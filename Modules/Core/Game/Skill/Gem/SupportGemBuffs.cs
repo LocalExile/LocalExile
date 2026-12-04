@@ -160,8 +160,11 @@ public static partial class Game
             long increase = FlaskEffectScaling.GlobalIncrease(Get, player.Pools.Level) + Get(Stat.FlaskEffectOnSelfPlusPct);
             flaskEffect = (long)Math.Clamp((decimal)increase * flaskShare / 100, int.MinValue, int.MaxValue);
         }
+        long kurgalEffect = Math.Min(40L, (long)Get(Stat.ArcaneSurgeEffectOnSelfPlusPctPerCasterAbyssJewelUpToPlus40Pct)
+            * Math.Max(0, Get(Stat.NumberOfCasterAbyssJewels)));
         long effect = Math.Clamp(100L + Get(Stat.ArcaneSurgeEffectPlusPct) + Get(Stat.BuffEffectOnSelfPlusPct) + flaskEffect
-            + (long)Get(Stat.ArcaneSurgeEffectPlusPctPerActiveTotem) * Hierophant.TotemCount(player), 0, int.MaxValue);
+            + kurgalEffect + (long)Get(Stat.ArcaneSurgeEffectPlusPctPerActiveTotem) * Hierophant.TotemCount(player)
+            + BrinerotArcaneSurgeBonusEffect(player, now), 0, int.MaxValue);
         long Buff(int value) => value * effect / 100;
         Add(Stat.HasArcaneSurge, 1);
         int castSpeed = Math.Max(timedSurge.CastSpeedPct, fromFlask ? ArcaneSurgeCastSpeed : 0);
@@ -174,6 +177,12 @@ public static partial class Game
         Add(SkillArea.BaseIncreased, Get(Stat.AreaOfEffectPlusPctWhileYouHaveArcaneSurge));
         Add(Stat.BaseLifeLeechFromSpellDamagePermyriad, Get(Stat.LifeLeechFromSpellDamagePermyriadWhileYouHaveArcaneSurge));
         Add(Stat.NonDamagingAilmentEffectPlusPctOnSelf, Get(Stat.NonDamagingAilmentEffectPlusPctOnSelfWhileYouHaveArcaneSurge));
+        if (Get(Stat.AbyssalGazeCasterAbyssJewelsNeeded) is int casterNeed and > 0
+            && Get(Stat.NumberOfCasterAbyssJewels) >= casterNeed)
+        {
+            Add(Stat.DamageTakenGoesToManaPct, Get(Stat.AbyssalGazeArcaneSurgeOnYouDamageTakenGoesToManaPctIfEnoughCasterAbyssJewels));
+            Add(Stat.BaseManaCostEfficiencyPlusPct, Get(Stat.AbyssalGazeArcaneSurgeOnYouManaCostEfficiencyPlusPctIfEnoughCasterAbyssJewels));
+        }
         return stats;
     }
 

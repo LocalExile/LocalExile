@@ -277,6 +277,20 @@ public static partial class Game
             || atlas is not null && atlas.GetValueOrDefault(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) != 0;
         if (appraiser && stats.Remove(Stat.MapItemDropQuantityPlusPct, out int quantity) && quantity != 0)
             Add(Stat.MapItemDropRarityPlusPct, 3 * quantity);
+
+        // Replica Cortex: extra Synthesis and special Synthesis modifiers add map drop quantity, rarity, and pack size.
+        if (stats.GetValueOrDefault(Stat.MapAddsXExtraSynthesisMods) is int extraSynth and > 0)
+        {
+            Add(Stat.MapItemDropQuantityPlusPct, extraSynth * 10);
+            Add(Stat.MapItemDropRarityPlusPct, extraSynth * 15);
+            Add(Stat.MapPackSizePlusPct, extraSynth * 5);
+        }
+        if (stats.GetValueOrDefault(Stat.MapAddsXExtraSynthesisSpecialMods) is int extraSpecialSynth and > 0)
+        {
+            Add(Stat.MapItemDropQuantityPlusPct, extraSpecialSynth * 15);
+            Add(Stat.MapItemDropRarityPlusPct, extraSpecialSynth * 25);
+            Add(Stat.MapPackSizePlusPct, extraSpecialSynth * 6);
+        }
     }
 
     public static Dictionary<uint, int> ComposeMapDisplayStats(MapMods? mods, IReadOnlyDictionary<uint, int> atlas)

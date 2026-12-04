@@ -159,6 +159,9 @@ public static partial class Game
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
         }
+        // Zerphi's Heart: "Gain Soul Eater for # seconds when you use a Vaal Skill".
+        if (stats.GetValueOrDefault(Stat.GainSoulEaterForXMsOnVaalSkillUse) is int seMs and > 0)
+            GrantTimedSoulEaterLocked(player, now, seMs / 1000.0);
         if (plan.Life > 0 || plan.Mana > 0)
             ApplyPaidSupportCostsLocked(player, plan.Skill, SupportedSkill(player, plan.Skill).Stats, plan.Mana, (int)plan.Life, now);
         uint sacrificed = SacrificeItemLifeLocked(player, plan.Effect, stats) + (plan.FireSacrifice?.Life ?? 0u);

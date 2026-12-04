@@ -141,10 +141,16 @@ public static partial class Game
                     if (displacedBefore is not null)
                         displacedSources = GemSourceRowsLocked(player, host.Id, (int)s.Socket, displacedBefore);
                 }
-                if (items.Items(PlayerInventories.Cursor) is [var held, ..]
-                    && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId) is { } unmet)
-                    missing = unmet;
-                else
+                if (items.Items(PlayerInventories.Cursor) is [var held, ..])
+                {
+                    if (items.Items(row).FirstOrDefault(i => i.Id == s.ItemId) is { } socketHost
+                        && ItemModStats.Local(socketHost.Item, ItemsFor(player).Mods).GetValueOrDefault(Stat.LocalCanOnlySocketCorruptedGems) != 0
+                        && !held.Item.Corrupted)
+                        missing = "item can only socket corrupted gems";
+                    else if (GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId) is { } unmet)
+                        missing = unmet;
+                }
+                if (missing is null)
                 {
                     done = items.Socket(row, s.ItemId, (int)s.Socket, ShapeOf, items.NewItemId, out why);
                     if (done is not null && ItemModStats.EquipmentRows.Contains(row))

@@ -196,21 +196,31 @@ public sealed class MonsterCatalog
         var row = t.Levels[level - 1];
         var type = v.MonsterType >= 0 && v.MonsterType < t.Types.Count ? t.Types[v.MonsterType] : default;
         int column = type.AltLife1 ? row.AltLife1 : type.AltLife2 ? row.AltLife2 : type.Minion ? row.MinionLife : row.MonsterLife;
-        return Math.Max(1, column * v.LifeMultiplier / 100);
+        int code = Math.Max(1, column * v.LifeMultiplier / 100);
+        return Quantities.Active("monster_base_life")
+            ? (int)Math.Clamp(Quantities.Of("monster_base_life", code, BaseLifeInputs, [column, v.LifeMultiplier, level]), 1, int.MaxValue) : code;
     }
+
+    static readonly string[] BaseLifeInputs = ["column", "multiplier", "level"], RarityInputs = ["rarity"],
+        BaseDamageInputs = ["column", "multiplier", "attack_ms", "ignores_attack_speed", "level"];
 
     /// <summary>
     /// monster_life_+%_final_from_rarity of the rarity's own monster mod (Mods.dat MonsterMagic2 148, MonsterRare2 390,
     /// MonsterUnique2 698): the life a magic, rare or unique monster has more than a normal one. Hillock at level 1:
     /// 39 → 311.
     /// </summary>
-    public static int RarityLifePct(MonsterRarity rarity) => rarity switch
+    public static int RarityLifePct(MonsterRarity rarity)
     {
-        MonsterRarity.Magic => 148,
-        MonsterRarity.Rare => 390,
-        MonsterRarity.Unique => 698,
-        _ => 0,
-    };
+        int code = rarity switch
+        {
+            MonsterRarity.Magic => 148,
+            MonsterRarity.Rare => 390,
+            MonsterRarity.Unique => 698,
+            _ => 0,
+        };
+        return Quantities.Active("monster_life_+%_from_rarity")
+            ? (int)Quantities.Of("monster_life_+%_from_rarity", code, RarityInputs, [(int)rarity]) : code;
+    }
 
     /// <summary>The maximum life with the rarity's monster_life_+%_final_from_rarity (<see cref="RarityLifePct"/>).</summary>
     public static int LifeWithRarity(int baseLife, MonsterRarity rarity) => (int)((long)baseLife * (100 + RarityLifePct(rarity)) / 100);
@@ -228,7 +238,9 @@ public sealed class MonsterCatalog
         var type = v.MonsterType >= 0 && v.MonsterType < t.Types.Count ? t.Types[v.MonsterType] : default;
         var row = t.Levels[level - 1];
         double baseDmg = type.AltLife1 ? row.AltDamage1 : type.AltLife2 ? row.AltDamage2 : type.Minion ? row.MinionDamage : row.Damage;
-        double d = baseDmg * v.DamageMultiplier / 100.0 * (type.IgnoresAttackSpeed ? 1 : v.AttackMs / 1000.0);
+        double code = baseDmg * v.DamageMultiplier / 100.0 * (type.IgnoresAttackSpeed ? 1 : v.AttackMs / 1000.0);
+        double d = Quantities.For("monster_base_damage", BaseDamageInputs, inDoubles: true) is { } formula
+            ? Quantities.RunDouble(formula, code, [baseDmg, v.DamageMultiplier, v.AttackMs, type.IgnoresAttackSpeed ? 1 : 0, level]) : code;
         double spread = (type.DamageSpread > 0 ? type.DamageSpread : 20) / 100.0;
         return (Math.Max(1, (int)Math.Round(d * (1 - spread))), Math.Max(1, (int)Math.Round(d * (1 + spread))));
     }
@@ -239,13 +251,17 @@ public sealed class MonsterCatalog
     /// hit). Hillock: × 1.7 × 0.67 per hit, 1.65 s → 1.24 s.</summary>
     public static (double DamageFactor, double SpeedFactor) RarityAttack(MonsterRarity rarity)
     {
-        var (more, faster) = rarity switch
+        var (moreCode, fasterCode) = rarity switch
         {
             MonsterRarity.Magic => (30, 20),
             MonsterRarity.Rare => (50, 33),
             MonsterRarity.Unique => (70, 33),
             _ => (0, 0),
         };
+        double more = Quantities.For("monster_damage_+%_from_rarity", RarityInputs, inDoubles: true) is { } moreFormula
+            ? Quantities.RunDouble(moreFormula, moreCode, [(int)rarity]) : moreCode;
+        double faster = Quantities.For("monster_attack_speed_+%_from_rarity", RarityInputs, inDoubles: true) is { } fasterFormula
+            ? Quantities.RunDouble(fasterFormula, fasterCode, [(int)rarity]) : fasterCode;
         return ((1 + more / 100.0) * (1 - faster / 100.0), 1 + faster / 100.0);
     }
 
@@ -280,6 +296,32 @@ public sealed class MonsterCatalog
     public int? BaseEvasion(int level) =>
         _life is { } t && level >= 1 && level <= t.Levels.Count ? t.Levels[level - 1].Evasion : null;
 
+    public static Func<int, int, int, int, int>? BaseEvasionFormula;
+    public static Func<int, int, int, int>? BaseArmourFormula;
+    public static Func<long, int, int, int, int>? BaseEnergyShieldFormula;
+
+    public static int ComputeBaseEvasion(int baseEvasion, int evasiveEvasion, int pct)
+    {
+        int code = pct <= 0 ? baseEvasion
+            : pct == 50 ? evasiveEvasion
+            : Math.Max(0, baseEvasion + (int)((long)(evasiveEvasion - baseEvasion) * pct / 50));
+        return BaseEvasionFormula is { } f ? f(baseEvasion, evasiveEvasion, pct, code) : code;
+    }
+
+    public static int ComputeBaseArmour(int levelArmour, int pct)
+    {
+        int code = pct <= 0 ? 0 : (int)Math.Clamp((long)levelArmour * pct / 100, 0, int.MaxValue);
+        return BaseArmourFormula is { } f ? f(levelArmour, pct, code) : code;
+    }
+
+    public static int ComputeBaseEnergyShield(long baseLife, int esRatio, int pct)
+    {
+        if (baseLife <= 0 || pct <= 0) return BaseEnergyShieldFormula is { } f0 ? f0(baseLife, esRatio, pct, 0) : 0;
+        long ratio = baseLife * esRatio / 100;
+        int code = (int)Math.Clamp(ratio * pct / 100, 0, int.MaxValue);
+        return BaseEnergyShieldFormula is { } f ? f(baseLife, esRatio, pct, code) : code;
+    }
+
     /// <summary>A variety's evasion rating at this level: interpolates/extrapolates from DefaultMonsterStats `Evasion`
     /// (MonsterTypes.Evasion = 0) through `EvasiveEvasion` (MonsterTypes.Evasion = 50), matching Game.exe 0x141e7813b.</summary>
     public int? BaseEvasion(Variety? variety, int level)
@@ -287,10 +329,7 @@ public sealed class MonsterCatalog
         if (_life is not { } t || level < 1 || level > t.Levels.Count) return null;
         var row = t.Levels[level - 1];
         if (variety is null || variety.MonsterType < 0 || variety.MonsterType >= t.Types.Count) return row.Evasion;
-        int pct = t.Types[variety.MonsterType].Evasion;
-        if (pct <= 0) return row.Evasion;
-        if (pct == 50) return row.EvasiveEvasion;
-        return Math.Max(0, row.Evasion + (int)((long)(row.EvasiveEvasion - row.Evasion) * pct / 50));
+        return ComputeBaseEvasion(row.Evasion, row.EvasiveEvasion, t.Types[variety.MonsterType].Evasion);
     }
 
     /// <summary>The evasion of an evasive (high-dexterity) monster at this level: DefaultMonsterStats `EvasiveEvasion`.
@@ -304,8 +343,7 @@ public sealed class MonsterCatalog
     {
         if (_life is not { } t || level < 1 || level > t.Levels.Count) return null;
         if (variety is null || variety.MonsterType < 0 || variety.MonsterType >= t.Types.Count) return 0;
-        int pct = t.Types[variety.MonsterType].Armour;
-        return pct <= 0 ? 0 : (int)Math.Clamp((long)t.Levels[level - 1].Armour * pct / 100, 0, int.MaxValue);
+        return ComputeBaseArmour(t.Levels[level - 1].Armour, t.Types[variety.MonsterType].Armour);
     }
 
     /// <summary>A variety's base energy shield at this level: ((baseLife × GameConstants.EnergyShieldRatioOfLife / 100)
@@ -314,10 +352,7 @@ public sealed class MonsterCatalog
     {
         if (_life is not { } t || level < 1 || level > t.Levels.Count) return null;
         if (variety is null || baseLife <= 0 || variety.MonsterType < 0 || variety.MonsterType >= t.Types.Count) return 0;
-        int pct = t.Types[variety.MonsterType].EnergyShield;
-        if (pct <= 0) return 0;
-        long ratio = baseLife * t.EnergyShieldRatioOfLife / 100;
-        return (int)Math.Clamp(ratio * pct / 100, 0, int.MaxValue);
+        return ComputeBaseEnergyShield(baseLife, t.EnergyShieldRatioOfLife, t.Types[variety.MonsterType].EnergyShield);
     }
 
     /// <summary>A variety's ailment threshold for a monster with <paramref name="maxLife"/>: scales <paramref name="maxLife"/>

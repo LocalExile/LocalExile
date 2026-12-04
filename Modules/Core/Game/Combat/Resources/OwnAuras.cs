@@ -145,7 +145,7 @@ public static partial class Game
         sources ??= CharacterStatSources(player).Stats;
         AddItemUtilityFlaskRawStats(new PlainStatMap(sources),
             player.UtilityFlaskEffects.Stats().Concat(player.FlaskGrounds.PlayerStats()), Stats);
-        return OwnAuraRestriction.Value(sources);
+        return sources.GetValueOrDefault(Stat.BaseYourAurasAreDisabled) != 0 ? 1 : OwnAuraRestriction.Value(sources);
     }
 
     static (string Family, uint Key)[] SublimeRestrictions = default!;

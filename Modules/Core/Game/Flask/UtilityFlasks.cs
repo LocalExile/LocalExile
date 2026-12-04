@@ -99,6 +99,10 @@ public static partial class Game
             if (player.UtilityFlaskEffects.Of(flask.Id) is { } previous)
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
+            // The rules: the flask was used (its own "when used" lines and the character's), and its "during Effect"
+            // lines hold from the next stat phase.
+            RaiseCombatEvent(player, new ChargeEvent.FlaskUse(flask.Id, "utility"));
+            if (EffectRules.HasCarrierRules(ItemCarrier)) TellStatsUpdated(player);
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalFlaskConsumesXFrenzyChargesOnUse) is > 0 and var frenzyCost)
             {
@@ -243,7 +247,8 @@ public static partial class Game
             rawPlayerIir = ActorScale.Saturate((long)rawPlayerIir
                 + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
                 + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
-                + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0));
+                + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0)
+                + (monster.Ailments.Shattered ? Get(Stat.GlacialHammerItemRarityOnShatteringEnemyPlusPct) : 0));
         }
         double effectivePlayerIir = ItemDrops.EffectivePlayerIir(rawPlayerIir)
             + Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
@@ -335,6 +340,7 @@ public static partial class Game
             () => RecomputePoolsAndSpeed(player), out _);
         bool geniusEnded = EndAlchemistsGeniusIfDue(player, now, dead);
         if (ended.Count == 0 && !geniusEnded) return;
+        if (ended.Count > 0 && EffectRules.HasCarrierRules(ItemCarrier)) TellStatsUpdated(player);   // its "during Effect" rules end
         var state = Automation(player);
         foreach (var effect in ended)
         {

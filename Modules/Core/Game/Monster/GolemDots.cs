@@ -286,7 +286,7 @@ public static partial class Game
             ? baseHit.Components.Where(c => !(elementalImmune && DamageTypes.IsElemental(c.Type)))
                 .Sum(c => c.Range.Min)
             : physical + chaos;
-        double poisonDamage = poisonBase * .30
+        double poisonDamage = poisonBase * GameServer.Core.World.Ailments.PoisonShare
             * Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100.0)
             * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100.0);
         double poisonSeconds = Ailments.PoisonDurationSeconds

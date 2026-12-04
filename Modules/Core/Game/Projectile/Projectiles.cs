@@ -1276,14 +1276,31 @@ public static partial class Game
             double more = contact.Multiplier * returnMore * elementalMore;
             if (ReferenceEquals(shot.BrandedTarget, target))
                 more *= Math.Max(0, 1 + GolemStat(shot.SkillStats, Stat.TriggerBrandSupportHitDamagePlusPctFinalVsBrandedEnemy) / 100.0);
+            if (contact.Projectile.Distance <= 15 && player.GetValueOrDefault(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0)
+                return ProjectileHitResult.Miss;
             if (!shot.Spell && shot.FarShot) more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
             if (!shot.Spell && shot.PointBlank) more *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
             more *= deadeyeFarShotMore;
+            if (!shot.Spell && contact.Projectile.Distance <= 15
+                && player.GetValueOrDefault(Stat.UniqueBowArborixCloseRangeBowDamagePlusPctFinalWhileHaveIronReflexes) is int arborixClose and not 0)
+                more *= Math.Max(0.0, 1.0 + arborixClose / 100.0);
+            // Chin Sol: "50% More Bow Damage at Close Range".
+            if (!shot.Spell && contact.Projectile.Distance <= 15
+                && player.GetValueOrDefault(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal) is int chinSolClose and not 0)
+                more *= Math.Max(0.0, 1.0 + chinSolClose / 100.0);
+            more *= ProjectileDistanceDamageFactor(contact.Projectile.Distance,
+                player.GetValueOrDefault(Stat.ProjectileDamagePlusPctMaxBeforeDistanceIncrease),
+                player.GetValueOrDefault(Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases));
             if (shot.ShatteringSteelAmmoHitBonus > 0)
                 more *= 1 + shot.ShatteringSteelAmmoHitBonus * Math.Clamp((70 - contact.Projectile.Distance) / 60, 0, 1);
             var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Hit(baseHit).Scale(more * chainsMore);
+            int chainsDone = contact.Projectile.Profile.Chain - contact.Projectile.ChainsRemaining;
+            if (chainsDone > 0 && player.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) is int gloomPct and > 0)
+                packet = WithGloomfangChainedChaos(packet, gloomPct);
             var hitRolls = HitRollsFor(player);
+            int vineDouble = NaturesPatienceDoubleDamagePct(Player, at, player);
+            if (vineDouble > 0) hitRolls = hitRolls with { DoubleDamageChance = ActorScale.Saturate((long)hitRolls.DoubleDamageChance + vineDouble) };
             var damageRoll = WithExertedAttackRollModifiers((hitRolls.WithoutDamageScaling())
                 .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
                     finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
@@ -1328,6 +1345,7 @@ public static partial class Game
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out bool twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
+            rolled = damageRoll.ApplyNonCritLightningLucky(packet, rolled, random, critical);
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
                 ? ActorScale.Saturate((long)shot.CriticalMultiplier + bonus) : shot.CriticalMultiplier;
@@ -1452,6 +1470,10 @@ public static partial class Game
                 && shot.ActualCaster is null && !shot.Spell && !shot.FromTrapOrMine && !shot.FromTotem
                 && shot.SkillStats.GetValueOrDefault(Stat.SummonSacredWispsOnHit) > 0)
                 SacredWispsOnHit(shot);
+            // Who made the hit (HitLanded): a totem's or a placed skill's projectile is not the character's own hit.
+            // Trap or mine is read from the skill, and only while someone listens for hits.
+            string who = shot.FromTotem ? CombatActors.Totem : !shot.FromTrapOrMine ? CombatActors.Self
+                : HitListened(Player) && PlacedKind(SupportedSkill(Player, shot.SourceSkill)).Mine ? CombatActors.Mine : CombatActors.Trap;
             if (!immune && shot.SourceSkill == 0 && shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine)
                 CaptureEquippedHitExplosionLocked(target, player);
             if (!immune && hit.Value.Life == 0 && !shot.Spell && shot.ActualCaster is null
@@ -1480,7 +1502,7 @@ public static partial class Game
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
                     hitOrigin: emitterTotem?.At,
                     attackerSize: emitterTotem?.BodySize ?? LivingCollision.PlayerSize,
-                    attackerHasReversedStat: emitterTotem is null, projectileDamage: true, projectileFreezeChance: projectileFreezeChance,
+                    attackerHasReversedStat: emitterTotem is null, projectileDamage: true, projectileFreezeChance: projectileFreezeChance, who: who,
                     areaHit: contact.IsArea, sourceEffect: shot.Effect, ownHit: ownHit, playerAilmentOwned: playerAilmentOwned,
                     kineticismKnockback: kineticism,
                     decay: shot.FromTotem ? new(DecayActor.Totem, contact.Projectile.Use.Emitter.Id)
@@ -1499,6 +1521,7 @@ public static partial class Game
                 if (critical && shot.DirectAttackContact && ownHit)
                     TryDeathmarkedLocked(Player, target, at, player);
             }
+            else HitLandedLocked(Player, target, critical, shot.Spell, shot.SkillStats, who, shot.SourceSkill);
             if (!immune && hit.Value.Life > 0 && shot.EssenceDrain is { } drain)
                 EssenceDrainOnHitLocked(contact.Target.Id, target, shot.FromTotem || shot.FromTrapOrMine
                     ? drain with { DamagePerSecond = drain.DamagePerSecond * shot.DotProfileMore } : drain, at);
@@ -2018,6 +2041,45 @@ public static partial class Game
     static readonly PlayerStatStep[] ProjectileClockSteps = [PlayerStatStep.PanelDefaults, PlayerStatStep.VaalPrevention, PlayerStatStep.Rage, PlayerStatStep.Rampage, PlayerStatStep.Resonance];
 
     public static void AdvanceProjectiles(Player player) => player.ProjectileRuntime?.Advance();
+
+    static readonly string[] ProjDistInputs = ["distance", "max_close_pct", "max_far_pct"];
+    static readonly string[] DeadeyeFarInputs = ["distance", "max_pct"];
+    static int _projDistFormulaVersion = -1;
+    static Formula? _projDistFormula, _deadeyeFarFormula;
+
+    static void RefreshProjectileDistanceFormulas()
+    {
+        int version = Quantities.Version;
+        if (version == _projDistFormulaVersion) return;
+        _projDistFormula = Quantities.For("projectile_distance_damage_factor", ProjDistInputs, inDoubles: true);
+        _deadeyeFarFormula = Quantities.For("deadeye_far_shot_multiplier", DeadeyeFarInputs, inDoubles: true);
+        _projDistFormulaVersion = version;
+    }
+
+    /// <summary>Deadeye Far Shot (<c>deadeye_projectile_damage_+%_final_max_as_distance_travelled_increases</c>):
+    /// linearly ramps up to <paramref name="maxPct"/>% more damage over 70 cells.</summary>
+    public static double DeadeyeFarShotMultiplier(double distance, int maxPct)
+    {
+        RefreshProjectileDistanceFormulas();
+        double code = maxPct == 0 ? 1.0 : Math.Max(0.0, 1.0 + maxPct * Math.Clamp(distance / 70.0, 0.0, 1.0) / 100.0);
+        return _deadeyeFarFormula is { } f ? Quantities.RunDouble(f, code, [distance, maxPct]) : code;
+    }
+
+    /// <summary>Longshot (<c>projectile_damage_+%_max_as_distance_travelled_increases</c>) and Adjacent Animosity
+    /// (<c>projectile_damage_+%_max_before_distance_increase</c>): linearly scales between 0 and 70 cells.</summary>
+    public static double ProjectileDistanceDamageFactor(double distance, int maxClosePct, int maxFarPct)
+    {
+        RefreshProjectileDistanceFormulas();
+        double code;
+        if (maxClosePct == 0 && maxFarPct == 0) code = 1.0;
+        else
+        {
+            double frac = Math.Clamp(distance / 70.0, 0.0, 1.0);
+            double bonus = maxClosePct * (1.0 - frac) + maxFarPct * frac;
+            code = Math.Max(0.0, 1.0 + bonus / 100.0);
+        }
+        return _projDistFormula is { } f ? Quantities.RunDouble(f, code, [distance, maxClosePct, maxFarPct]) : code;
+    }
 
     // Advance and replace actor motion/life in one step of the area's frame: the runtime is advanced to now before the
     // change, so the pump cannot read the replacement as past movement.

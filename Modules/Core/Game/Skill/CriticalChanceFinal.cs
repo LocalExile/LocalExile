@@ -14,7 +14,7 @@ public static class CriticalChanceFinal
 
     const uint SpellMore = Stat.AssassinAscendancySpellCriticalStrikeChancePlusPctFinal;
 
-    public static bool IsInput(uint name) => name == SpellMore || Sources.Contains(name);
+    public static bool IsInput(uint name) => name is SpellMore or Stat.MaximumCriticalStrikeChanceIs50Pct || Sources.Contains(name);
 
     public static int Project(long basis, long increased, Func<uint, int> player, Func<uint, int>? skill) =>
         Project(basis, increased, player, skill, spell: false);
@@ -41,6 +41,8 @@ public static class CriticalChanceFinal
                 denominator *= 100;
             }
         }
-        return (int)BigInteger.Min(10_000, (numerator + denominator / 2) / denominator);
+        int cap = player(Stat.MaximumCriticalStrikeChanceIs50Pct) != 0
+            || (skill?.Invoke(Stat.MaximumCriticalStrikeChanceIs50Pct) ?? 0) != 0 ? 5_000 : 10_000;
+        return (int)BigInteger.Min(cap, (numerator + denominator / 2) / denominator);
     }
 }

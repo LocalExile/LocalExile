@@ -180,7 +180,8 @@ public static partial class Game
                 local?.GetValueOrDefault(Stat.LocalCriticalStrikeChance) ?? 0,
                 local?.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) ?? 0,
                 (local?.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) ?? 0) != 0)
-            + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding));
+            + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding)
+            + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChancePermyriad));
 
     /// <summary>The off-hand swing's weapon base critical chance for the target-conditional chances (null: the main
     /// hand's, also for both hands at once).</summary>
@@ -280,11 +281,15 @@ public static partial class Game
     internal static int DefaultMainHandAttackSpeed(CharacterStats.Pools pools, SkillCatalog.Unarmed weapon,
         IReadOnlyDictionary<uint, int> stats, int speed)
     {
-        if (weapon is not { ItemClass: null, Melee: true }) return speed;
-        speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
-        double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault);
-        if (mult == 1.0) return speed;
-        return SkillAttackTiming.FinalSpeedPercent(speed, mult);
+        if (weapon is { ItemClass: null, Melee: true })
+        {
+            speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
+            double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault);
+            if (mult != 1.0)
+                speed = SkillAttackTiming.FinalSpeedPercent(speed, mult);
+        }
+        int mainHandMore = stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPctFinal);
+        return mainHandMore == 0 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + mainHandMore / 100d));
     }
 
     internal static double UnarmedMeleeAttackSpeedMultiplier(Func<uint, int> get)
@@ -414,6 +419,13 @@ public static partial class Game
 
     /// <summary>The swinging hand's local modifiers (on-hit chances, leech, penetration): the main hand's for both
     /// hands at once.</summary>
+    /// <summary>The hand's weapon's fixed critical strike chance in hundredths of a percent ("This Weapon's Critical
+    /// Strike Chance is 100%", "is #%"), or 0 without such a line. The panel, a swing and a release all read it.</summary>
+    public static int FixedWeaponCriticalChance(Player player, AttackHand hand) =>
+        HandLocalSources(player, hand) is not { } local ? 0
+        : local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0 ? 10000
+        : Math.Max(0, local.GetValueOrDefault(Stat.LocalWeaponCritChanceIsPct)) * 100;
+
     public static IReadOnlyDictionary<uint, int>? HandLocalSources(Player player, AttackHand hand) =>
         HandWeapon(player, hand).LocalSources;
 

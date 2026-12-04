@@ -26,14 +26,19 @@ public static partial class Game
         int Get(uint stat) => (raw ??= RawGemStats(player)).GetValueOrDefault(stat);
 
         long bonus = (long)intrinsic + supportedBonus;
+        bool elemental = skills.GemHasTag(type.Row, variant, "fire")
+            || skills.GemHasTag(type.Row, variant, "cold")
+            || skills.GemHasTag(type.Row, variant, "lightning");
         if (info.IsSupport)
         {
             if (!skills.IsExceptional(type.Row, variant)) bonus += Get(SkillGemLevel.NonExceptionalSupports);
             if (skills.GemHasTag(type.Row, variant, "critical")) bonus += Get(Stat.CriticalSupportGemLevelPlus);
+            if (elemental) bonus += Get(Stat.BaseElementalSupportGemLevelPlusIf6UniqueInfluenceAmoungEquippedNonAmuletItems);
         }
         else
         {
             bonus += Get(SkillGemLevel.AllSkillGems);
+            if (elemental) bonus += Get(Stat.BaseElementalSkillGemLevelPlusIf6UniqueInfluenceAmoungEquippedNonAmuletItems);
             foreach (uint stat in SkillGemLevel.FamilyStats)
                 if (skills.FamilyStatRaises(stat, type.Row, variant)) bonus += Get(stat);
             foreach (var (stat, tag) in SkillGemLevel.TaggedActiveLevelStats)

@@ -222,7 +222,7 @@ public static class IncursionTables
         if (BracketFor(level) is not { } bracket) return 0;
         int at = (int)rarity;
         if (at < 0 || at >= bracket.Kill.Count) return 0;
-        return bracket.Kill[at] / (bracket.Divisor == 0 ? 1 : bracket.Divisor);
+        return Wave18LiveContentFormulas.ComputeIncursionKillSecondsLive(bracket.Kill[at], bracket.Divisor);
     }
 
     /// <summary>The seconds a run starts with [data; capture: 10 at levels 68 and 69, 11 times].</summary>

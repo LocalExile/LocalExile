@@ -31,8 +31,32 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     // "X% of Overkill Damage is Leeched as Life" (Slayer's Endless Hunger): the share of a killing hit's damage beyond
     // the target's remaining Life.
     public int OverkillLifePct { get; init; }
+    // The Retch: "200% of Life Leech applies to Enemies as Chaos Damage".
+    public int LifeLeechAppliesToEnemiesPct { get; init; }
     internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool? attack, Func<uint, int>? local)
     {
+        if (pool == "life"
+            && get(Stat.LifeLeechUsesChaosDamageWhenXCorruptedItemsEquipped) is int required and > 0
+            && get(Stat.NumberOfEquippedCorruptedItems) >= required)
+        {
+            double chaos = (double)get(Stat.LifeLeechFromAnyDamagePermyriad)
+                + get(Stat.BaseLifeLeechFromElementalDamagePermyriad)
+                + (attack == true
+                    ? (double)get(Stat.BaseLifeLeechFromAttackDamagePermyriad)
+                        + (local?.Invoke(Stat.LocalLifeLeechFromAnyDamagePermyriad) ?? 0)
+                        + get(Stat.LifeLeechFromPhysicalAttackDamagePermyriad)
+                        + (local?.Invoke(Stat.LocalLifeLeechFromPhysicalDamagePermyriad) ?? 0)
+                        + get(Stat.LifeAndManaLeechFromPhysicalDamagePermyriad)
+                        + (local?.Invoke(Stat.LocalLifeAndManaLeechFromPhysicalDamagePermyriad) ?? 0)
+                    : attack == false ? get(Stat.BaseLifeLeechFromSpellDamagePermyriad) : 0);
+            foreach (var type in DamageTypes.ConversionOrder)
+            {
+                string name = DamageTypes.Name(type).ToLowerInvariant();
+                chaos += get(Stat.Of($"base_life_leech_from_{name}_damage_permyriad"))
+                    + get(Stat.Of($"horrible_ugly_life_leech_from_{name}_damage_perhundredthousand")) / 10.0;
+            }
+            return chaos > 0 ? DamagePacket.Of(DamageType.Chaos, chaos, chaos) : DamagePacket.Empty;
+        }
         var result = DamagePacket.Empty;
         foreach (var type in DamageTypes.ConversionOrder)
         {
@@ -76,6 +100,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             Coefficients("energy_shield", get, attack, local))
         {
             Attack = attack, Spell = spell, GainOnHit = gain, OverkillLifePct = Math.Max(0, get(Stat.LifeLeechOnOverkillDamagePct)),
+            LifeLeechAppliesToEnemiesPct = Math.Max(0, get(Stat.LifeLeechAppliesToEnemiesPct)),
             WeaponLifeLeechInstant = attack && Local(Stat.LocalLifeLeechIsInstant) != 0,
             InstantLeechPerEnemyPower = attack ? Local(Stat.HitsHaveLeechPctIsInstantPerMonsterPower) : 0,
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,

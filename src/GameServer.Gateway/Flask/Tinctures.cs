@@ -118,6 +118,41 @@ public static class Tinctures
         return def.BuffRow;
     }
 
+    public static Func<long, double, double>? EffectMultiplierFormula;
+    public static Func<double, int, int, int, double, double>? DebuffIntervalFormula;
+    public static Func<double, int, int, double, double>? CooldownSecondsFormula;
+    public static Func<int, uint, int, double, double>? BurnPerSecondFormula;
+    public static Func<double, double, double, double>? CooldownRemainingFormula;
+
+    public static double ComputeEffectMultiplier(long rawPct)
+    {
+        double code = Math.Max(0, rawPct) / 100.0;
+        return EffectMultiplierFormula is { } f ? f(rawPct, code) : code;
+    }
+
+    public static double ComputeDebuffInterval(double baseSec, int incPct, int wardenMore, int virtMore)
+    {
+        double increased = Math.Max(0.1, (100.0 + incPct) / 100.0);
+        double more = Math.Max(0.0, (100.0 + wardenMore) / 100.0) * Math.Max(0.0, (100.0 + virtMore) / 100.0);
+        double rate = Math.Max(0.1, increased * more);
+        double code = Math.Max(0.05, baseSec / rate);
+        return DebuffIntervalFormula is { } f ? f(baseSec, incPct, wardenMore, virtMore, code) : code;
+    }
+
+    public static double ComputeCooldownSeconds(double baseSec, int localCd, int charCd)
+    {
+        double rate = Math.Max(0.1, (100.0 + localCd + charCd) / 100.0);
+        double code = Math.Max(0.1, baseSec / rate);
+        return CooldownSecondsFormula is { } f ? f(baseSec, localCd, charCd, code) : code;
+    }
+
+    public static double ComputeCooldownRemaining(double until, double now)
+    {
+        if (!double.IsFinite(until) || !double.IsFinite(now)) return 0;
+        double code = Math.Max(0, until - now);
+        return CooldownRemainingFormula is { } f ? f(until, now, code) : code;
+    }
+
     /// <summary>Tincture effect multiplier: 1 + (quality + local effect + character effect) / 100.</summary>
     public static double EffectMultiplier(Item item, IReadOnlyDictionary<uint, int> local, Func<uint, int> character,
         int emptyFlaskSlots = 0, bool highToxicity = false, bool usedLifeFlaskRecently = false, bool usingFlask = false)
@@ -130,7 +165,7 @@ public static class Tinctures
             + (highToxicity ? character(Stat.TinctureEffectPlusPctAtHighToxicity) : 0)
             + (usedLifeFlaskRecently ? character(Stat.TinctureEffectPlusPctIfUsedLifeFlaskRecently) : 0)
             + (!usingFlask ? character(Stat.TinctureEffectPlusPctWhileNotUsingFlask) : 0);
-        return Math.Max(0, percent) / 100.0;
+        return ComputeEffectMultiplier(percent);
     }
 
     /// <summary>All non-local stats of a tincture item, scaled by its tincture effect multiplier (flag stats stay unscaled).</summary>
@@ -156,29 +191,26 @@ public static class Tinctures
     {
         if (local.GetValueOrDefault(Stat.LocalCannotGenerateToxicityStacksOverTime) != 0)
             return double.PositiveInfinity;
-        double increased = Math.Max(0.1, (100.0 + local.GetValueOrDefault(Stat.LocalTinctureToxicityRatePlusPct)
-            + character(Stat.TinctureToxicityRatePlusPct) + character(Stat.VirtualTinctureToxicityRatePlusPct)) / 100.0);
-        double more = Math.Max(0.0, (100.0 + character(Stat.WardenTinctureToxicityRatePlusPctFinal)) / 100.0)
-            * Math.Max(0.0, (100.0 + character(Stat.VirtualTinctureToxicityRatePlusPctFinal)) / 100.0);
-        double rate = Math.Max(0.1, increased * more);
-        return Math.Max(0.05, def.DebuffIntervalSeconds / rate);
+        int inc = local.GetValueOrDefault(Stat.LocalTinctureToxicityRatePlusPct)
+            + character(Stat.TinctureToxicityRatePlusPct) + character(Stat.VirtualTinctureToxicityRatePlusPct);
+        return ComputeDebuffInterval(def.DebuffIntervalSeconds, inc,
+            character(Stat.WardenTinctureToxicityRatePlusPctFinal),
+            character(Stat.VirtualTinctureToxicityRatePlusPctFinal));
     }
 
     /// <summary>Cooldown duration in seconds triggered when this tincture deactivates.</summary>
-    public static double CooldownSeconds(Definition def, IReadOnlyDictionary<uint, int> local, Func<uint, int> character)
-    {
-        double rate = Math.Max(0.1, (100.0 + local.GetValueOrDefault(Stat.LocalTinctureCooldownRecoveryPlusPct)
-            + character(Stat.TinctureCooldownRecoveryPlusPct)) / 100.0);
-        return Math.Max(0.1, def.CooldownSeconds / rate);
-    }
+    public static double CooldownSeconds(Definition def, IReadOnlyDictionary<uint, int> local, Func<uint, int> character) =>
+        ComputeCooldownSeconds(def.CooldownSeconds,
+            local.GetValueOrDefault(Stat.LocalTinctureCooldownRecoveryPlusPct),
+            character(Stat.TinctureCooldownRecoveryPlusPct));
 
     /// <summary>Mana (or Life under Bloodsoaked Blade) lost per second from Mana Burn / Weeping Wounds stacks:
     /// 1% of maximum resource per effective stack per second (minimum 1 per effective stack per second).</summary>
     public static double BurnPerSecond(int stacks, uint maxResource, int ignoredStacks = 0)
     {
         int effective = Math.Max(0, stacks - Math.Max(0, ignoredStacks));
-        if (effective <= 0) return 0;
-        return effective * Math.Max(1.0, maxResource * 0.01);
+        double code = effective <= 0 ? 0 : effective * Math.Max(1.0, maxResource * 0.01);
+        return BurnPerSecondFormula is { } f ? f(stacks, maxResource, ignoredStacks, code) : code;
     }
 
     public sealed record Active(uint ItemId, byte Slot, string Name, Item Item, Definition Definition,
@@ -303,7 +335,7 @@ public static class Tinctures
 
         public double CooldownRemaining(double now)
         {
-            lock (_lock) return Math.Max(0, CooldownUntil - now);
+            lock (_lock) return ComputeCooldownRemaining(CooldownUntil, now);
         }
 
         public Active? Of(uint itemId)

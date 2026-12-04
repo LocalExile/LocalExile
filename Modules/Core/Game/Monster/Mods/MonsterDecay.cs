@@ -36,6 +36,9 @@ public static partial class Game
         DecayContact contact)
     {
         long basis = (long)caster.GetValueOrDefault(DecayOnHit) + (skill?.GetValueOrDefault(DecayOnHit) ?? 0);
+        if (caster.GetValueOrDefault(Stat.Deal1000ChaosDamagePerSecondFor10SecondsOnHit) != 0
+            || (skill?.GetValueOrDefault(Stat.Deal1000ChaosDamagePerSecondFor10SecondsOnHit) ?? 0) != 0)
+            basis += 1000;
         if (basis <= 0 || target is not { Hostile: true, Dead: false, Invulnerable: false, EntranceGrace: false }) return;
 
         int Get(uint key) => ActorScale.Saturate((long)caster.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
@@ -178,7 +181,7 @@ public static partial class Game
         int damage = state.Damage.Advance(now, factor);
         if (!state.Damage.Burning) DecayIcon(player, state, now);
         damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct)
+            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct) + Get(Stat.ChaosDamageTakenOverTimePlusPct)
                 + (player.InCausticCloud ? Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         return DamagePlayerChaosOverTime(player, damage, now, playerStats, observationWeights);

@@ -206,6 +206,27 @@ public static partial class Game
     // that keeps the skill's own cooldown ticket and the Vaal/channel admission but not the token; what still stops a
     // stray placement is everything below. A live round should measure casts attempted against totems actually placed
     // (Agents/docs/protocol/11-skills.md §10g).
+    static readonly string[] TotemPlacementInputs = ["base_seconds", "speed_increased", "action_factor"],
+        TotemDurationInputs = ["increased"];
+    static (int Version, Formula? Placement, Formula? Duration) _totemFormulas = (-1, null, null);
+    static (int Version, Formula? Placement, Formula? Duration) TotemFormulas()
+    {
+        var cached = _totemFormulas;
+        int version = Quantities.Version;
+        if (cached.Version == version) return cached;
+        cached = (version,
+            Quantities.For("totem_placement_seconds", TotemPlacementInputs, inDoubles: true),
+            Quantities.For("totem_duration_factor", TotemDurationInputs, inDoubles: true));
+        _totemFormulas = cached;
+        return cached;
+    }
+
+    public static double TotemPlacementTime(double baseSeconds, double speedIncreased, double actionFactor)
+    {
+        double code = baseSeconds / Math.Max(.01, 1 + speedIncreased / 100) / Math.Max(.01, actionFactor);
+        return TotemFormulas().Placement is { } f ? Quantities.RunDouble(f, code, [baseSeconds, speedIncreased, actionFactor]) : code;
+    }
+
     static double TotemPlacementSeconds(Player player, ushort skillId, int effect)
     {
         double factor = player.ElementalAilments.ActionFactor(AreaTime(player));
@@ -216,10 +237,14 @@ public static partial class Game
             && GolemStat(SupportedSkill(player, skillId).Stats, Stat.IsRangedAttackTotem) != 0;
         double basis = SkillsFor(player).EffectId(effect) == VaalRejuvenationTotemEffect
             ? SkillsFor(player).CastTimeMs(effect) / 1000d : ballista ? .5 : .6;
-        return basis / Math.Max(.01, 1 + speed / 100) / Math.Max(.01, factor);
+        return TotemPlacementTime(basis, speed, factor);
     }
 
-    static double TotemDurationFactor(int increased) => Math.Max(0, 1 + increased / 100d);
+    public static double TotemDurationFactor(int increased)
+    {
+        double code = Math.Max(0, 1 + increased / 100d);
+        return TotemFormulas().Duration is { } f ? Quantities.RunDouble(f, code, [increased]) : code;
+    }
 
     static async Task PlaceTotem(Player player,
         ushort skillId, int effect, int level, MonsterCatalog.Variety variety, (int X, int Y) at, Func<bool> current, int count)
@@ -526,6 +551,7 @@ public static partial class Game
             if (flamewood is not null) FlamewoodTotems.Add(placed, flamewood with { });
             if (CastingMasterDistiller(player, skillId) is { } distiller) TotemDistillers.Add(placed, distiller);
             var replaced = player.Totems.Place(placed, limit, now, singleTotem ? null : ordinaryLimit, perEffectLimit);
+            RecordWave7TotemSummonedLocked(player, now);
             if (replaced.Count == 0 && playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) != 0)
                 PresentNearby(player);
             // The owner's minion roster lists a placed totem, as the official servers do; the client's totem counter counts
@@ -775,6 +801,7 @@ public static partial class Game
         var (keptChaos, left) = TotemState.Redirect(chaos, pct, life);
         totem.Life = left;
         RecoupTotemHitLocked(player, before - left, clock, stats);
+        if (before > left) OnWave7TotemHitLocked(player, totem, stats ?? StatSourceValues(player), clock);
         if (left == 0)
         {
             totem.DiedAt = clock;
@@ -791,6 +818,7 @@ public static partial class Game
     // has_trigger_on_totem_death_in_presence_of_unique; the shared Spirit cooldown decides).
     static void TotemsDiedLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
+        OnWave7TotemDiedLocked(player, stats, now);
         if (player.PlayerLife == 0 || !UniqueInPresenceLocked(player, now)) return;
         TriggerSpiritChieftainLocked(player, TotemDeathInPresenceOfUniqueTrigger, stats);
     }
@@ -1198,6 +1226,7 @@ public static partial class Game
                     playerHit: false, attackerSize: totem.BodySize, attackerHasReversedStat: false,
                     poison: RepeatAilment(poison, ailmentMore),
                     extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,
+                    who: CombatActors.Totem,
                     decay: new(DecayActor.Totem, totem.Id));
                 var hitIgnite = !ReferenceEquals(hitInputs, inputs)
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)

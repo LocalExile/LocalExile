@@ -25,6 +25,14 @@ public static class SupportedAttackDamage
             Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_daggers")))]),
     ];
 
+    // "Adds # to # ... Damage with Axe / Mace or Sceptre / Staff / Sword Attacks", by the tree's family name of the
+    // attacking hand (WeaponTypeDamage.FamilyOf). The tables have no chaos row for these four.
+    static readonly (string Family, (DamageType Type, uint Min, uint Max)[] Ranges)[] FamilyAddedRanges =
+        [.. new[] { ("axe", "axes"), ("mace", "maces"), ("staff", "staves"), ("sword", "swords") }.Select(f => (f.Item1,
+            new[] { DamageType.Physical, DamageType.Fire, DamageType.Cold, DamageType.Lightning }.Select(t => (t,
+                Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_{f.Item2}"),
+                Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_{f.Item2}"))).ToArray()))];
+
     static readonly (DamageType Type, uint Min1, uint Min2, uint Max1, uint Max2)[] BowAddedRanges =
         [.. DamageTypes.ConversionOrder.Select(t => (t,
             Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_bow"),
@@ -82,11 +90,14 @@ public static class SupportedAttackDamage
         AttackAccuracyProfile accuracy)
     {
         get = WeaponAttributeDamage.Read(WeaponAttributeDamage.Armed(weapon), get);
+        int extraIncreased = WeaponIncrease(weapon, get);
+        if (types.Contains(19) && types.Contains(7) && WeaponTypeDamage.TwoHanded(weapon.ItemClass) && !weapon.Bow)
+            extraIncreased = ActorScale.Saturate((long)extraIncreased + get(Stat.TwoHandedMeleeAreaDamagePlusPct));
         return PlayerHitDamage.Resolve(Raw(weapon, get, accuracy, melee: types.Contains(19)), HitModifiers(weapon, get, accuracy.Rating),
             WithWeaponGains(new(), weapon, get), spell: false,
             melee: types.Contains(19), area: types.Contains(7), projectile: types.Contains(2), skillTypes: types,
             wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand, retaliation: types.Contains(120),
-            additionalIncreased: WeaponIncrease(weapon, get), additional: WeaponTypeDamage.Of(weapon, get));
+            additionalIncreased: extraIncreased, additional: WeaponTypeDamage.Of(weapon, get));
     }
 
     // Fan of Blades' damage is "with" the attacking weapon, unlike its either-hand "while wielding" count.
@@ -154,6 +165,12 @@ public static class SupportedAttackDamage
                 || itemClass == "Dagger" && weapon.ItemClass == "Rune Dagger")
                 foreach (var (type, min, max) in ranges)
                     added = added.Add(type, new(get(min), get(max)));
+        string? family = WeaponTypeDamage.FamilyOf(weapon.ItemClass);
+        bool everyOneHand = WeaponIdentity.AllOneHandMelee(weapon.LocalSources);
+        foreach (var (name, ranges) in FamilyAddedRanges)
+            if (family == name || everyOneHand && name != "staff")
+                foreach (var (type, min, max) in ranges)
+                    added = added.Add(type, new(get(min), get(max)));
         if (weapon.WieldingWand)
             foreach (var (type, min, max) in WandAddedRanges)
                 added = added.Add(type, new(get(min), get(max)));
@@ -182,6 +199,8 @@ public static class SupportedAttackDamage
             ? weapon.LocalSources.GetValueOrDefault(Stat.WeaponPhysicalDamagePctToAddAsRandomElement)
             : get?.Invoke(Stat.WeaponPhysicalDamagePctToAddAsRandomElement) ?? 0;
         if (randomGain > 0) conversion.AddPhysicalRandomElementGain(randomGain);
+        int coldOrLightningGain = weapon.LocalSources?.GetValueOrDefault(Stat.LocalPhysicalDamagePctToGainAsColdOrLightning) ?? 0;
+        if (coldOrLightningGain > 0) conversion.AddPhysicalColdOrLightningGain(coldOrLightningGain);
         if (weapon.WieldingWand && get is not null)
         {
             conversion.AddGlobal(DamageType.Physical, DamageType.Lightning, get(Stat.WandPhysicalDamagePctToConvertToLightning));

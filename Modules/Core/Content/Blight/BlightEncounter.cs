@@ -1538,8 +1538,9 @@ public sealed class BlightEncounter
         if (wanted.MinLevel > d.Level && stats.GetValueOrDefault(Stat.MapCanHaveUnderlevelledBlight) <= 0)
             return true;
 
-        int percent = 100 + stats.GetValueOrDefault(Stat.MapBlightTowerCostPlusPct);
-        long cost = (long)wanted.Cost * Math.Max(0, percent) / 100 * (stats.GetValueOrDefault(Stat.MapBlightTowerCostDoubled) > 0 ? 2 : 1);
+        long cost = Wave18LiveContentFormulas.ComputeBlightTowerCostLive(
+            wanted.Cost, stats.GetValueOrDefault(Stat.MapBlightTowerCostPlusPct),
+            stats.GetValueOrDefault(Stat.MapBlightTowerCostDoubled) > 0 ? 1 : 0);
         uint oldId;
         SpotView built;
         Spot upgradedSpot;

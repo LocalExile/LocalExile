@@ -97,6 +97,14 @@ public sealed class SpiderWebState
         return min;
     }
 
+    public static Func<double, double, double, double, double>? UntilFormula;
+
+    public static double ComputeUntil(double now, double seconds, double expiryRate)
+    {
+        double code = now + seconds / expiryRate;
+        return UntilFormula is { } f ? f(now, seconds, expiryRate, code) : code;
+    }
+
     public void Apply(uint caster, double now, double seconds, int maximum, int taken, int resistance, int damage)
     {
         Expire(now);
@@ -119,7 +127,7 @@ public sealed class SpiderWebState
             if (casterCount < maximum) break;
             Webs.RemoveAt(earliest);
         }
-        Webs.Add(new(caster, now, now + seconds / ExpiryRate, taken, resistance, damage));
+        Webs.Add(new(caster, now, ComputeUntil(now, seconds, ExpiryRate), taken, resistance, damage));
     }
 
     public void Expire(double now)

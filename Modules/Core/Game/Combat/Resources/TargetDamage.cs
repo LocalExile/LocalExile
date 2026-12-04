@@ -109,7 +109,11 @@ public static partial class Game
         || get(Stat.LeechMasteryHitDamagePlusPctFinalVsLeechImmune) != 0
         || get(Stat.PassiveMasteryHitAilmentDamagePlusPctFinalVsEnemiesWith5PlusPoisons) != 0
         || get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) != 0
-        || get(Stat.MaximumAddedPhysicalDamagePerImpaledOnEnemy) > 0;
+        || get(Stat.MaximumAddedPhysicalDamagePerImpaledOnEnemy) > 0
+        || HasStateDamage(get);
+
+    // "Enemies Frozen by you take 20% increased Damage" (Replica Windripper).
+    static bool HasStateDamage(Func<uint, int> get) => get(Stat.FrozenMonstersTakeIncreasedDamage) != 0;
 
 
     static int ShieldedEnemyChaosMore(Func<uint, int> get) =>
@@ -189,6 +193,11 @@ public static partial class Game
         if (poison != 0 && target.Poisons.Stacks(at) < 5) poison = 0;
         int leechImmune = Get(Stat.LeechMasteryHitDamagePlusPctFinalVsLeechImmune);
         if (leechImmune != 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0) leechImmune = 0;
+        if (HasStateDamage(Get))
+        {
+            // "Enemies Frozen by you take 20% increased Damage" (Replica Windripper): a flag; the 20 is the line's own.
+            if (Get(Stat.FrozenMonstersTakeIncreasedDamage) != 0 && AilmentOn(target, AilmentType.Freeze, at)) hit += 20;
+        }
         long viper = viperStrike && Get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) is int perPoison and not 0
             ? (long)perPoison * target.Poisons.Stacks(at) : 0;
         int chaosMore = ShieldedEnemyChaosMore(Get);
@@ -328,6 +337,8 @@ public static partial class Game
                 ? (long)Math.Max(0, get(Stat.CurrentFrenzyCharges)) * get(DamageVsLowLifePerFrenzy)
                     + (attack && get(Stat.TinctureApplied) != 0 ? get(TinctureDamageVsLowLife) : 0)
                 : 0));
+
+    static readonly uint[] TypedTargetNames = [Stat.PhysicalDamagePlusPct, Stat.FireDamagePlusPct, Stat.DamagePlusPct, Stat.MeleePhysicalDamagePlusPct];
 
     static IReadOnlyDictionary<uint, int> TypedTargetDamageStats(IReadOnlyDictionary<uint, int> stats,
         bool ignited, bool bleeding, bool lowLife = false, bool attack = true, bool blinded = false)

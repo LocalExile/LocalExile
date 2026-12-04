@@ -15,6 +15,7 @@ public static class MonsterRegeneration
     {
         // Capture area-scoped handles (never the joining Player, who may leave while others stay in the instance).
         var frames = player.Frames;
+        Game.RegisterAreaFrames(area, frames);
         double last = double.NaN;
         area.Systems.Add("monster regeneration", AreaPhase.Recovery, a =>
         {
@@ -32,7 +33,7 @@ public static class MonsterRegeneration
                     int mastery = Game.PlayerStat(member, Stat.LifeMasteryNearbyEnemyLifeRegenerationRatePlusPct);
                     if (mastery < 0) (recoveryMasteries ??= []).Add((member.Walk.Position(now), mastery));
                 }
-                Game.RegenerateMonstersLocked(living, seconds, now, nearbyRegeneration:
+                Game.RegenerateMonstersLocked(a, living, seconds, now, nearbyRegeneration:
                     recoveryMasteries is null ? null : NearbyPct);
                 for (int i = 0; i < living.Count; i++)
                 {
@@ -57,6 +58,7 @@ public static class MonsterRegeneration
                 }
             }
             Game.StepMonsterAurasForPlayersLocked(a, players, living, seconds, now);
+            Game.StepMonsterRulesLocked(a, living, now);
         }, every: EveryFrames, source: source);
     }
 

@@ -43,7 +43,9 @@ public static partial class Game
         || (own?.GetValueOrDefault(Stat.CriticalStrikeMultiplierIs300) ?? 0) != 0;
 
     public static int CriticalHitMultiplier(long ordinary, IReadOnlyDictionary<uint, int> player,
-        IReadOnlyDictionary<uint, int>? own = null) => CriticalHitMultiplier(ordinary,
+        IReadOnlyDictionary<uint, int>? own = null) =>
+        // "Critical Strikes deal no Damage" (Shade of Solaris).
+        player.GetValueOrDefault(Stat.CriticalStrikesDealNoDamage) != 0 ? 0 : CriticalHitMultiplier(ordinary,
             CriticalHitsDealNoExtraDamage(player, own), FixedCriticalHitMultiplier(player, own));
 
     static long ClawDaggerCriticalBonus(SkillCatalog.Unarmed weapon, IReadOnlyDictionary<uint, int> player,
@@ -104,7 +106,8 @@ public static partial class Game
         return CriticalStrikePolicy.ExtraRolls(Sum(Stat.ExtraCriticalRolls),
             Sum(Stat.ExtraCriticalRollsWhileOnLowLife), onLowLife,
             Sum(Stat.ExtraCriticalRollsDuringFocus), Player(Stat.HasFocus) != 0,
-            Player(Stat.KeystoneSharpAndBrittle) != 0 || Own(Stat.KeystoneSharpAndBrittle) != 0);
+            Player(Stat.KeystoneSharpAndBrittle) != 0 || Own(Stat.KeystoneSharpAndBrittle) != 0,
+            extremeLuck: Player(Stat.ExtremeLuckUnluck) != 0);
     }
 
     public static bool CriticalProhibited(Player player, bool attack, IReadOnlyDictionary<uint, int>? own = null)

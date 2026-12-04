@@ -14,6 +14,20 @@ public static partial class Game
     public const uint MagebloodWord = 3562871479;
     public const uint MagebloodLeftmostStat = Stat.NumMagicUtilityFlasksAlwaysApply;
     public const uint MagebloodRightmostStat = Stat.NumMagicUtilityFlasksAlwaysApplyRightmost;
+    public static readonly uint MagebloodNoUseStat = Stat.Of("magic_utility_flasks_cannot_be_used");
+
+    // One stat summed over the worn items whose requirements are met, whatever slot they are in.
+    static int WornActiveStat(Player player, uint stat, IEnumerable<Item>? activeItems = null)
+    {
+        var mods = ItemsFor(player).Mods;
+        long sum = 0;
+        if (activeItems is not null)
+            foreach (var item in activeItems) sum += PlainItemSum(item, mods).GetValueOrDefault(stat);
+        else
+            foreach (var (_, worn) in EquipmentForStats(player))
+                if (!IsInactive(player, worn.Id)) sum += PlainItemSum(worn.Item, mods).GetValueOrDefault(stat);
+        return (int)Math.Clamp(sum, int.MinValue, int.MaxValue);
+    }
 
     /// <summary>The Mageblood the character wears (belt row 10), or null when it is not worn or its requirements are unmet.</summary>
     public static Item? MagebloodBelt(Player player)
@@ -24,6 +38,16 @@ public static partial class Game
 
     public static bool IsMageblood(Item item) =>
         item.Rarity == ItemRarity.Unique && item.NameWords.Contains(MagebloodWord);
+
+    /// <summary>How many magic utility flasks always apply from worn items (0..5), and whether they count from the
+    /// right (Foulborn Mageblood) instead of the left. Any worn item with the stat counts.</summary>
+    public static (int Count, bool Rightmost) MagebloodCount(Player player, IEnumerable<Item>? activeItems = null)
+    {
+        var active = activeItems as Item[] ?? activeItems?.ToArray();
+        int right = WornActiveStat(player, MagebloodRightmostStat, active);
+        return right > 0 ? (Math.Clamp(right, 0, 5), true)
+            : (Math.Clamp(WornActiveStat(player, MagebloodLeftmostStat, active), 0, 5), false);
+    }
 
     /// <summary>Whether the item is a magic utility flask: the flasks Mageblood's mod applies to (not normal or unique
     /// flasks, and not life/mana flasks).</summary>
@@ -65,9 +89,8 @@ public static partial class Game
     public static IReadOnlyList<UtilityFlasks.Source> MagebloodSources(Player player, Func<uint, int> character,
         int? playerLevel = null)
     {
-        if (MagebloodBelt(player) is not { } belt) return [];
         var items = ItemsFor(player);
-        var count = MagebloodFlaskCount(belt, items);
+        var count = MagebloodCount(player);
         if (count.Count == 0) return [];
         double finalMultiplier = MapFlaskEffectMultiplier(player);
         List<UtilityFlasks.Source> sources = [];
@@ -121,7 +144,9 @@ public static partial class Game
             || KillOnslaughtActiveLocked(player)
             || CatOnslaughtActiveLocked(player)
             || DancingDervishManifested(player)
-            || HasLinkedPeerOnslaught(player);
+            || HasLinkedPeerOnslaught(player)
+            || (MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0
+                && (player.FlaskEffects.Any || player.UtilityFlaskEffects.ActiveAt(AreaTime(player)));
     }
 
     /// <summary>Whether Mageblood or <c>magic_utility_flasks_cannot_be_used</c> forbids using this flask: magic utility

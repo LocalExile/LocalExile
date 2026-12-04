@@ -121,7 +121,14 @@ public static class AuraCatalog
         or "PurityOfLightning" or "Clarity" or "Vitality" or "Precision" or "Haste" or "Determination" or "Grace"
         or "Discipline" or "Anger" or "Hatred" or "Wrath" or "Zealotry" or "Malevolence" or "Envy";
 
-    public static double DistanceEffect(double distance, double radius) => radius > 0 ? Math.Clamp(1 - distance / radius, 0, 1) : 0;
+    public static Func<double, double, double, double>? DistanceEffectFormula;
+    public static Func<double, double, double, double, double>? PridePhysicalMoreFormula;
+
+    public static double DistanceEffect(double distance, double radius)
+    {
+        double code = radius > 0 ? Math.Clamp(1 - distance / radius, 0, 1) : 0;
+        return DistanceEffectFormula is { } f ? f(distance, radius, code) : code;
+    }
 
     /// <summary>Pride's BuffDefinitions row: the enemy debuff, also the player's aura icon.</summary>
     public const ushort PrideBuffRow = 1331;
@@ -178,8 +185,27 @@ public static class AuraCatalog
         PerAuraEffectPctFor(aura.EffectId, sources);
 
     /// <summary>One aura's own named effect term from the caster's raw sources, by effect id.</summary>
-    public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources) =>
-        PerAuraEffectStats.TryGetValue(Family(effectId), out uint key) ? sources.GetValueOrDefault(key) : 0;
+    public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources)
+    {
+        string family = Family(effectId);
+        long effect = PerAuraEffectStats.TryGetValue(family, out uint key) ? sources.GetValueOrDefault(key) : 0;
+        // The families the fx tables add (fx_aura_effects: a herald's "increased Buff Effect"), while the tables are on.
+        if (StatConditions.UseTable && Volatile.Read(ref _tableEffectStats).TryGetValue(family, out var more))
+            foreach (uint stat in more) effect += sources.GetValueOrDefault(stat);
+        return ActorScale.Saturate(effect);
+    }
+
+    static IReadOnlyDictionary<string, uint[]> _tableEffectStats = new Dictionary<string, uint[]>();
+
+    /// <summary>Takes fx_aura_effects when the game data loads: per aura or buff skill (its GrantedEffects Id), the
+    /// character's stats that are its own "increased effect".</summary>
+    public static void LoadEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
+    {
+        var table = rows.Where(r => Program.Stats.Key(r.Stat) is not null).GroupBy(r => r.Family, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(r => Program.Stats.Key(r.Stat)!.Value).ToArray(), StringComparer.Ordinal);
+        Volatile.Write(ref _tableEffectStats, table);
+        if (table.Count > 0) Console.WriteLine($"[rules] {table.Count} aura(s) with an effect stat of their own from the fx tables");
+    }
 
     /// <summary>The reservation exemption input by effect name. Preserve the derived key for mod-defined families.</summary>
     public static uint NoManaReservationStat(string effectId)
@@ -215,8 +241,11 @@ public static class AuraCatalog
 
     /// <summary>Pride's ramp: at least <paramref name="min"/> more Physical Damage, reaching
     /// <paramref name="max"/> after 4 seconds in the aura (linear).</summary>
-    public static double PridePhysicalMore(int min, int max, double secondsInAura) =>
-        min + Math.Max(0, max - min) * Math.Clamp(secondsInAura / 4.0, 0, 1);
+    public static double PridePhysicalMore(int min, int max, double secondsInAura)
+    {
+        double code = min + Math.Max(0, max - min) * Math.Clamp(secondsInAura / 4.0, 0, 1);
+        return PridePhysicalMoreFormula is { } f ? f(min, max, secondsInAura, code) : code;
+    }
 
     /// <summary>Blood Stance's more Physical Hit Damage taken at distance zero, scaled by aura effect.</summary>
     public static int FleshAndStonePhysicalTaken(Aura aura, int auraEffectPct, SkillCatalog skills, StatCatalog stats) =>
@@ -269,22 +298,34 @@ public static class AuraCatalog
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras)
         => Required(maximum, efficiencyPct, auras, false);
 
+    public static Func<int, int, int, double, double>? ReservationEfficiencyFormula;
+    public static Func<int, double, double, double>? ReservationFlatFormula;
+    public static Func<double, uint, double, int, int>? ReservationTotalFormula;
+
+    public static double ReservationEfficiency(bool fixedReservation, int globalEfficiencyPct, int skillEfficiencyPct)
+    {
+        double code = fixedReservation ? 1 : Math.Max(-99L, (long)globalEfficiencyPct + skillEfficiencyPct) / 100.0 + 1;
+        return ReservationEfficiencyFormula is { } f ? f(fixedReservation ? 1 : 0, globalEfficiencyPct, skillEfficiencyPct, code) : code;
+    }
+
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras, bool life)
     {
         double flat = 0, percent = 0;
         foreach (var aura in auras)
         {
-            double efficiency = (life ? aura.FixedLifeReservation : aura.FixedManaReservation) ? 1
-                : Math.Max(-99L, (long)efficiencyPct + aura.ReservationEfficiencyPct) / 100.0 + 1;
+            double efficiency = ReservationEfficiency(life ? aura.FixedLifeReservation : aura.FixedManaReservation,
+                efficiencyPct, aura.ReservationEfficiencyPct);
             var (flatCost, percentCost) = life
                 ? ExplicitLife(aura) ? (aura.LifeFlat, aura.LifePercent) : (aura.ManaFlat, aura.ManaPercent)
                 : (aura.ManaFlat, aura.ManaPercent);
-            flat += Math.Round(flatCost / efficiency, MidpointRounding.AwayFromZero);
+            double flatCode = Math.Round(flatCost / efficiency, MidpointRounding.AwayFromZero);
+            flat += ReservationFlatFormula is { } ff ? ff(flatCost, efficiency, flatCode) : flatCode;
             // PoB rounds each skill's reserved percent to two decimals before summing it.
             percent += Math.Round(percentCost / 100.0 / efficiency, 2, MidpointRounding.AwayFromZero);
         }
         double reserved = flat + maximum * percent / 100.0;
-        return (int)Math.Clamp(Math.Ceiling(reserved), 0, int.MaxValue);
+        int code = (int)Math.Clamp(Math.Ceiling(reserved), 0, int.MaxValue);
+        return ReservationTotalFormula is { } tf ? tf(flat, maximum, percent, code) : code;
     }
 
     static bool ExplicitLife(Aura aura) => aura.LifeFlat != 0 || aura.LifePercent != 0;
@@ -564,12 +605,36 @@ public static class AuraCatalog
     /// own effect (its ExternalEffectPct, else the caller's aura effect plus the aura's support effect, plus its
     /// per-aura effect stat, as <see cref="Value"/> reads them) and rounded down, per aura. Call only for an
     /// eligible aura.</summary>
+    public static Func<int, int, int, int, int>? CommanderSpeedFormula;
+    public static Func<int, int, int, int, int>? DefenceStatValueFormula;
+    public static Func<int, int, int, int, int>? GeneralStatValueFormula;
+
+    public static int ComputeCommanderSpeed(int baseVal, int effectPct, int morePct)
+    {
+        int value = Math.Max(0, baseVal);
+        int code = (int)Math.Clamp((decimal)value * Math.Max(0, 100 + effectPct)
+            * (100 + morePct) / 10_000m, 0, int.MaxValue);
+        return CommanderSpeedFormula is { } f ? f(baseVal, effectPct, morePct, code) : code;
+    }
+
+    public static int ComputeDefenceStatValue(int value, int effectPct, int morePct)
+    {
+        int code = (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + effectPct)
+            * (100 + morePct) / 10_000m), int.MinValue, int.MaxValue);
+        return DefenceStatValueFormula is { } f ? f(value, effectPct, morePct, code) : code;
+    }
+
+    public static int ComputeGeneralStatValue(int value, int effectPct, int morePct)
+    {
+        int code = (int)Math.Clamp(Math.Round(value * (double)Math.Max(0, 100 + effectPct)
+            * (100 + morePct) / 10_000.0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+        return GeneralStatValueFormula is { } f ? f(value, effectPct, morePct, code) : code;
+    }
+
     static int CommanderSpeed(Aura aura, int auraEffectPct)
     {
         int effect = (aura.ExternalEffectPct ?? auraEffectPct + aura.SupportEffectPct) + aura.PerAuraEffectPct;
-        int value = Math.Max(0, aura.CommanderAttackCastSpeedPct);
-        return (int)Math.Clamp((decimal)value * Math.Max(0, 100 + effect)
-            * (100 + aura.MoreEffectPct) / 10_000m, 0, int.MaxValue);
+        return ComputeCommanderSpeed(aura.CommanderAttackCastSpeedPct, effect, aura.MoreEffectPct);
     }
 
     private static int Value(SkillCatalog skills, StatCatalog stats, Aura aura, uint name, int auraEffectPct,
@@ -588,10 +653,8 @@ public static class AuraCatalog
         // PoB ModStore.ScaleAddList truncates these integer defence-aura stats before character-wide scaling.
         // Decimal preserves the exact hundredths from the integer aura-effect percentage.
         if (Family(aura.EffectId) is "Discipline" or "Determination" or "Grace")
-            return (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct)
-                * (100 + aura.MoreEffectPct) / 10_000m), int.MinValue, int.MaxValue);
-        return (int)Math.Clamp(Math.Round(value * (double)Math.Max(0, 100 + auraEffectPct)
-            * (100 + aura.MoreEffectPct) / 10_000.0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+            return ComputeDefenceStatValue(value, auraEffectPct, aura.MoreEffectPct);
+        return ComputeGeneralStatValue(value, auraEffectPct, aura.MoreEffectPct);
     }
 
     static IReadOnlyList<(uint Key, int Value)> EffectStats(Aura aura, SkillCatalog skills) =>

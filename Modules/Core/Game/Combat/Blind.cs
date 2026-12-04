@@ -150,7 +150,8 @@ public static partial class Game
     {
         var owner = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, owner)) return (0, 0);
-        bool immune = target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0;
+        bool immune = target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0
+            || target.OwnerId == player.Id && StatSourceValues(player).GetValueOrDefault(Stat.MinionsCannotBeBlinded) != 0;
         if (immune)
         {
             if (owner.Targets.TryGetValue(id, out var existing) && ReferenceEquals(existing.Target, target))
@@ -202,6 +203,12 @@ public static partial class Game
         => InflictMonsterBlind(player, id, target, at, input.Chance(spell, critical,
                 (input.GlobalVsBleedingChance > 0 || !spell && input.AttackVsBleedingChance > 0) && target.Bleeds.IgnitedAt(at)),
             input.Effect, input.Seconds, random);
+    sealed class DarkSeerMalediction { public double Until; }
+    static readonly RuleTable<SpawnedMonster, DarkSeerMalediction> DarkSeerMaledictions = new();
+
+    internal static bool HasDarkSeerMalediction(SpawnedMonster monster, double now) =>
+        DarkSeerMaledictions.TryGetValue(monster, out var m) && m.Until > now;
+
     static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at, int chance,
         int effect, double seconds, Random? random)
     {
@@ -212,6 +219,16 @@ public static partial class Game
         var state = ResourceEffectsOf(player);
         if (!(ResourceEffectsCurrent(player, state) && state.TargetBlind(id, target)
             .Inflict(at, seconds, effect, target.Mods.Effects[Stat.CannotBeBlinded] != 0))) return false;
+        var playerStats = CharacterPlayerStats(player);
+        // Retaliation Charm: "Blind you inflict is Reflected to you".
+        if (playerStats.GetValueOrDefault(Stat.BlindReflectedToSelf) != 0)
+            InflictPlayerBlind(player, seconds, effect);
+        // The Dark Seer: "Enemies Blinded by you have Malediction".
+        if (playerStats.GetValueOrDefault(Stat.EnemiesBlindedByYouHaveMalediction) != 0)
+        {
+            var mal = DarkSeerMaledictions.GetOrCreateValue(target);
+            mal.Until = Math.Max(mal.Until, at + seconds);
+        }
         target.PresentationChanged?.Invoke();
         return true;
     }

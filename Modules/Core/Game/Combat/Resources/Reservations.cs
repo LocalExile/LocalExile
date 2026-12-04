@@ -66,6 +66,8 @@ public static partial class Game
         {
             efficiency += Get(Stat.Of(name + "_mana_reservation_efficiency_+%"))
                 - 2 * Get(Stat.Of(name + "_mana_reservation_efficiency_-2%_per_1"));
+            if (effect == "Precision" && Get(Stat.PrecisionManaReservationEfficiencyPlus100Pct) != 0)
+                efficiency += 100;
             if (effect.StartsWith("HeraldOf", StringComparison.Ordinal))
                 efficiency += Get(Stat.HeraldSkillsManaReservationEfficiencyPlusPct)
                     - 2 * Get(Stat.HeraldSkillsManaReservationEfficiencyMinus2PctPer1);
@@ -74,7 +76,8 @@ public static partial class Game
                     - 2 * Get(Stat.SpellslingerManaReservationEfficiencyMinus2PctPer1);
             if (curse) efficiency += Get(Stat.CurseAuraSkillsManaReservationEfficiencyPlusPct)
                 - 2 * Get(Stat.CurseAuraSkillsManaReservationEfficiencyMinus2PctPer1);
-            int mineEfficiency = Get(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines);
+            int mineEfficiency = Get(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines)
+                - Get(Stat.ManaReservationPlusPctWithSkillsThatThrowMines);
             if (mineEfficiency != 0 && PlacedKind(gem).Mine)
                 efficiency = ActorScale.Saturate((long)efficiency + mineEfficiency);
         }

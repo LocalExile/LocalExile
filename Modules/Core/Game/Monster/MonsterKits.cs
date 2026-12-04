@@ -792,6 +792,7 @@ public static class MonsterKits
     /// Grapplers) gain their respective charges. A death-side Frenzy grant can reach any nearby hostile ally.</summary>
     public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
+        Game.MonsterDeathRulesLocked(area, deadId, dead, null, now);
         if (dead.KinDeathChargesGranted || !dead.Hostile) return;
         int frenzyRadius = dead.Effects[Stat.MonsterGrantsFrenzyChargesToAlliesWithinDistanceOnDeath];
         if (dead.Variety is null && frenzyRadius <= 0) return;

@@ -87,6 +87,15 @@ public static partial class Game
         }
     }
 
+    /// <summary>Spends one use of a flask, respecting flasks_%_chance_to_not_consume_charges (Pathfinder).</summary>
+    public static Item? TrySpendFlaskCharges(Item item, Flasks.Flask charges, int noConsumeChancePct, Random random, out bool enough)
+    {
+        enough = item.Charges >= charges.ChargesPerUse;
+        if (!enough) return null;
+        bool consume = !(noConsumeChancePct > 0 && GameServer.Core.World.RandomRolls.Chance(noConsumeChancePct, 100, random));
+        return Flasks.Spend(item, charges, consume);
+    }
+
     // A use's charges taken from the flask (still in its cell, with enough charges: checked again under the gate, as a
     // gain or another use may have run meanwhile) and sent (S→C 0xbf): the spent flask, or null when there were too few.
     public static Task<InventoryItem?> SpendFlask(Player player,
@@ -123,11 +132,15 @@ public static partial class Game
                 accepted(done, spentCharges);
                 ApplyEquipmentFlaskUseEffectsLocked(player, now);
                 ApplyFlaskUseHinderLocked(player, now);
+                OnWave7FlaskUsedLocked(player, done.Item, 4.0, CharacterPlayerStats(player), now);
+                OnWave8FlaskUsedLocked(player, done.Item, now);
                 if (player.PlayerLife > 0 && player.PlayerLife < player.PlayerMaxLife)
                 {
                     var stats = CharacterPlayerStats(player);
                     int Recover(uint key) => stats.GetValueOrDefault(key);
-                    int percent = Recover(Stat.RecoverPctMaximumLifeOnFlaskUse);
+                    // An effect rule live for the line (recover_life_on_flask_use) recovers by itself.
+                    int percent = EffectRules.LiveFor(player, Stat.RecoverPctMaximumLifeOnFlaskUse) ? 0
+                        : Recover(Stat.RecoverPctMaximumLifeOnFlaskUse);
                     if (percent > 0 && !LifeRecovery.NonLeechBlocked(Recover))
                     {
                         double carry = 0;
@@ -252,7 +265,8 @@ public static partial class Game
         {
             if (killGain is double computed) return computed;
             var stats = PlayerStatValues(player);
-            long finalPct = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique));
+            long finalPct = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique)
+                + stats.GetValueOrDefault(Stat.UniqueJewelFlaskChargesGainedPlusPctFinalFromKills));
             double gain = FlaskCharges.KillCharges(rarity, ItemsFor(player).Mods, grantedPct) * finalPct / 100d;
             killGain = gain;
             return gain;

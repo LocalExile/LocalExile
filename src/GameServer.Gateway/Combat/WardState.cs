@@ -28,9 +28,25 @@ public sealed class WardState
         if (Maximum > 0 && broken && remaining > 0) { Broken = true; RestoresAt = now + remaining; Changed?.Invoke(); }
     }
 
-    public static double Delay(Func<uint, int> get) =>
-        (get(Stat.BaseWardDelayOverride) is > 0 and var delay ? delay / 1000.0 : 2)
-        / Math.Max(.01, 1 + get(Stat.WardDelayRecoveryPlusPct) / 100.0);
+    public static Func<int, int, double, double>? DelayFormula;
+    public static Func<decimal, int, decimal, int, decimal, uint, uint>? MaxFormula;
+    public static Func<int, int, int, int>? BypassFormula;
+    public static Func<uint, int, int, int, int>? AbsorbedFormula;
+
+    public static int ComputeAbsorbed(uint maximum, int amount, int bypass)
+    {
+        int code = (int)Math.Min(maximum, (uint)Math.Max(0, amount - bypass));
+        return AbsorbedFormula is { } f ? f(maximum, amount, bypass, code) : code;
+    }
+
+    public static double Delay(Func<uint, int> get)
+    {
+        int overrideMs = get(Stat.BaseWardDelayOverride);
+        int recoveryInc = get(Stat.WardDelayRecoveryPlusPct);
+        double code = (overrideMs is > 0 ? overrideMs / 1000.0 : 2)
+            / Math.Max(.01, 1 + recoveryInc / 100.0);
+        return DelayFormula is { } f ? f(overrideMs, recoveryInc, code) : code;
+    }
 
     public static uint Max(decimal flat, int increased) => Max(flat, increased, 0, 0);
 
@@ -44,7 +60,8 @@ public sealed class WardState
         decimal ward = (Math.Max(0, flat + equipmentWard) * globalFactor
             + equipmentWard * (equipmentFactor - globalFactor)) / 100m;
         ward *= Math.Max(0m, (100m + morePct) / 100m);
-        return (uint)Math.Clamp(decimal.Truncate(ward), 0, int.MaxValue);
+        uint code = (uint)Math.Clamp(decimal.Truncate(ward), 0, int.MaxValue);
+        return MaxFormula is { } f ? f(flat, increased, equipmentWard, equipmentIncreased, morePct, code) : code;
     }
 
     public bool Advance(double now)
@@ -58,8 +75,10 @@ public sealed class WardState
     {
         Advance(now);
         if (amount <= 0 || Broken || Maximum == 0) return Math.Max(0, amount);
-        int bypass = (int)((long)amount * Math.Clamp(get(Stat.BaseDamageBypassWardPct), 0, 100) / 100);
-        int absorbed = (int)Math.Min(Maximum, (uint)(amount - bypass));
+        int bypassPct = get(Stat.BaseDamageBypassWardPct);
+        int bypassCode = (int)((long)amount * Math.Clamp(bypassPct, 0, 100) / 100);
+        int bypass = BypassFormula is { } f ? f(amount, bypassPct, bypassCode) : bypassCode;
+        int absorbed = ComputeAbsorbed(Maximum, amount, bypass);
         if (absorbed > 0 && get(Stat.WardDoesNotBreak) == 0)
         {
             Broken = true;

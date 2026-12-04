@@ -9,14 +9,29 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 {
     public int EnemyPhysicalExtraRolls { get; init; }
     public int NecromancerAuraMorePct { get; init; }
+    public bool NonCritLightningLucky { get; init; }
+    public int ColdExtraRolls { get; init; }
+    public int FireExtraRolls { get; init; }
+    public bool ShockedElementalLucky { get; init; }
+    public bool InvertChaosResistance { get; init; }
+    public int Area150MoreChance { get; init; }
+    public bool AreaHit { get; init; }
+    public int HarnessTheVoid25 { get; init; }
+    public int HarnessTheVoid50 { get; init; }
+    public int HarnessTheVoid100 { get; init; }
+    public int LightningAsColdPer2Shock { get; init; }
+    public int TargetShockExtraColdPct { get; init; }
     bool AlwaysDoubleDamage { get; init; }
     public bool DoubleDamageToChilled { get; init; }
+    public bool ZeroFireResistance { get; init; }
+    public bool ZeroColdResistance { get; init; }
+    public bool ZeroLightningResistance { get; init; }
     public bool ZeroChaosResistance { get; init; }
     public bool IgnoreLightningResistance { get; init; }
     public int DoubleDamageVsBleedingChance { get; init; }
     int DoubleStrikeDoubleDamageVsBleedingChance { get; init; }
+    public bool NonCritsDealNoDamage { get; init; }
     public int MoreAreaDamageChance { get; init; }
-    public bool AreaHit { get; init; }
     public int ExtraChaos25Chance { get; init; }
     public int ExtraChaos50Chance { get; init; }
     public int ExtraChaos100Chance { get; init; }
@@ -40,13 +55,22 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             Read(Stat.ElementalSkillsDealTripleDamage) != 0)
         {
             EnemyPhysicalExtraRolls = Read(Stat.EnemiesExtraDamageRollsWithPhysicalDamage),
+            NonCritLightningLucky = Read(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
+            ColdExtraRolls = Read(Stat.ExtraDamageRollsWithColdDamageIfHaveSuppressedSpellDamageRecently),
+            FireExtraRolls = Read(Stat.ExtraDamageRollsWithFireDamageIfHaveBlockedAttackRecently),
+            ShockedElementalLucky = Read(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && Read(Stat.IsShocked) != 0,
+            LightningAsColdPer2Shock = Read(Stat.LightningDamagePctToAddAsColdPer2PctShockEffectOnEnemy),
             DebilitateDamagePct = Read(Stat.DebilitateDamagePlusPctFinal),
             SappedDamagePct = Read(Stat.SappedDamagePlusPctFinal),
+            ZeroFireResistance = Read(Stat.ZeroFireResistance) != 0,
+            ZeroColdResistance = Read(Stat.ZeroColdResistance) != 0,
+            ZeroLightningResistance = Read(Stat.ZeroLightningResistance) != 0,
             ZeroChaosResistance = Read(Stat.ZeroChaosResistance) != 0,
             IgnoreLightningResistance = Read(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
             DoubleDamageVsBleedingChance = Read(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
             EnfeebleDamageMorePct = Read(Stat.EnfeebleDamagePlusPctFinal),
             DoubleStrikeDoubleDamageVsBleedingChance = Read(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
+            NonCritsDealNoDamage = Read(Stat.NonCriticalStrikesDealNoDamage) != 0,
             MoreAreaDamageChance = Read(Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal),
             ExtraChaos25Chance = Read(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage),
             ExtraChaos50Chance = Read(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage),
@@ -65,8 +89,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public HitRollModifiers ForSkill(Func<uint, int> skill, bool spell, bool finalRepeat = false, int intelligence = 0,
         bool elementalSkill = false, string? effectId = null, bool area = false) => this with
     {
-        AreaHit = AreaHit || area,
         DamageExtraRolls = ActorScale.Saturate((long)DamageExtraRolls + skill(Stat.BaseExtraDamageRolls)),
+        AreaHit = AreaHit || area || skill(Stat.IsAreaDamage) != 0,
         DoubleDamageChance = ActorScale.Saturate((long)DoubleDamageChance + skill(Stat.ChanceToDealDoubleDamagePct)
             + (long)(Math.Max(0, intelligence) / 10) * skill(Stat.ChanceToDealDoubleDamagePctPer10Intelligence)
             + (spell ? SpellDoubleDamageChance : 0)
@@ -95,12 +119,14 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         bool always = weaponLocal.GetValueOrDefault(Stat.LocalDoubleDamageWithAttacks) > 0;
         bool chilled = weaponLocal.GetValueOrDefault(Stat.LocalDoubleDamageToChilledEnemies) > 0;
         bool invertElemental = weaponLocal.GetValueOrDefault(Stat.LocalTreatEnemyResistancesAsNegatedOnElementalDamageHit) > 0;
-        if (!always && !chilled && !invertElemental) return this;
+        bool invertChaos = weaponLocal.GetValueOrDefault(Stat.LocalTreatTreatEnemyChaosResistancesAsNegatedOnHit) > 0;
+        if (!always && !chilled && !invertElemental && !invertChaos) return this;
         return this with
         {
             DoubleDamageChance = always ? 100 : DoubleDamageChance,
             DoubleDamageToChilled = DoubleDamageToChilled || chilled,
             InvertElementalResistanceChance = invertElemental ? 100 : InvertElementalResistanceChance,
+            InvertChaosResistance = InvertChaosResistance || invertChaos,
         };
     }
 
@@ -131,7 +157,11 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             extra += 100;
         if (DoubleDamageVsBleedingChance > 0 && target.Bleeds.IgnitedAt(now))
             extra += DoubleDamageVsBleedingChance;
-        return extra > 0 ? WithExtraDoubleDamage(extra) : this;
+        int extraCold = 0;
+        if (LightningAsColdPer2Shock > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) is double shock and >= 2)
+            extraCold = ActorScale.Saturate((long)LightningAsColdPer2Shock * ((int)shock / 2));
+        var result = extra > 0 ? WithExtraDoubleDamage(extra) : this;
+        return extraCold > 0 ? result with { TargetShockExtraColdPct = extraCold } : result;
     }
 
     internal HitRollModifiers ForCriticalStrike(bool critical, IReadOnlyDictionary<uint, int> caster,
@@ -152,13 +182,61 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     {
         if (criticalDoubleDamage == 0) return RollOutgoingHit(hit, random);
         double factor = DamageFactor * RollAreaMoreFactor(random);
-        hit = WithRolledChaosGain(hit, random);
+        hit = WithRolledChaosGain(WithHitExtras(hit), random);
         return RollHitPacket(factor == 1 ? hit : hit.Scale(factor), random);
     }
 
-    internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
-        criticalDoubleDamage == 0 ? rolled
+    DamagePacket WithHitExtras(DamagePacket hit)
+    {
+        if (TargetShockExtraColdPct > 0)
+        {
+            var lightning = hit[DamageType.Lightning];
+            if (!lightning.IsZero) hit = hit.Add(DamageType.Cold, lightning.Scale(TargetShockExtraColdPct / 100.0));
+        }
+        return hit;
+    }
+
+    /// <summary>Type-specific lucky damage rolls: Supercharge (non-crit lightning), Cold/Fire lucky after recent
+    /// suppress/block, and The Fulcrum (elemental lucky while Shocked).</summary>
+    public DamagePacket ApplyNonCritLightningLucky(DamagePacket raw, DamagePacket rolled, Random random, bool critical)
+    {
+        bool lightning = (!critical && NonCritLightningLucky) || ShockedElementalLucky;
+        int coldExtra = ColdExtraRolls + (ShockedElementalLucky ? 1 : 0);
+        int fireExtra = FireExtraRolls + (ShockedElementalLucky ? 1 : 0);
+        if (!lightning && coldExtra == 0 && fireExtra == 0) return rolled;
+        double scale = DamageFactor;
+        int baseExtra = DamageExtraRolls;
+        DamageRange Reroll(DamageType type, DamageRange current, int extra)
+        {
+            if (extra == 0) return current;
+            var baseRange = raw[type];
+            if (baseRange.Max <= baseRange.Min) return current;
+            var scaledRange = scale == 1 ? baseRange : baseRange.Scale(scale);
+            int best = (int)current.Min;
+            int count = Math.Abs(extra);
+            bool lucky = extra > 0;
+            for (int i = 0; i < count; i++)
+            {
+                int candidate = scaledRange.Roll(random, baseExtra);
+                if (lucky ? candidate > best : candidate < best) best = candidate;
+            }
+            return new DamageRange(best, best);
+        }
+        return rolled.Select((type, range) => type switch
+        {
+            DamageType.Lightning when lightning => Reroll(type, range, 1),
+            DamageType.Cold when coldExtra != 0 => Reroll(type, range, coldExtra),
+            DamageType.Fire when fireExtra != 0 => Reroll(type, range, fireExtra),
+            _ => range,
+        });
+    }
+
+    internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage)
+    {
+        if (!critical && NonCritsDealNoDamage) return DamagePacket.Empty;
+        return criticalDoubleDamage == 0 ? rolled
             : (critical ? WithExtraDoubleDamage(criticalDoubleDamage) : this).ApplyDamageMultiplier(rolled, random);
+    }
 
     internal DamagePacket ApplyDamageMultiplier(DamagePacket rolled, Random random)
     {
@@ -171,7 +249,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public DamagePacket RollOutgoingHit(DamagePacket hit, Random random)
     {
         double factor = DamageFactor * RollDamageMultiplier(random) * RollAreaMoreFactor(random);
-        hit = WithRolledChaosGain(hit, random);
+        hit = WithRolledChaosGain(WithHitExtras(hit), random);
         return RollHitPacket(factor == 1 ? hit : hit.Scale(factor), random);
     }
 
@@ -189,7 +267,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     internal DamagePacket WithPerHitChances(DamagePacket hit, Random random)
     {
         double areaMore = RollAreaMoreFactor(random);
-        hit = WithRolledChaosGain(hit, random);
+        hit = WithRolledChaosGain(WithHitExtras(hit), random);
         return areaMore == 1 ? hit : hit.Scale(areaMore);
     }
 
@@ -254,14 +332,18 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     {
         bool chosen = RandomRolls.Chance(EnemyHitsNinetyResistanceChance, 100, random);
         bool ignoreLightning = IgnoreLightningResistance;
-        bool zeroChaos = ZeroChaosResistance;
+        bool zeroFire = ZeroFireResistance, zeroCold = ZeroColdResistance, zeroLightning = ZeroLightningResistance, zeroChaos = ZeroChaosResistance;
         ninety = chosen;
         return hit.Select((type, range) =>
         {
             if (type == DamageType.Physical) return range; // physical armour/reduction is a separate caller stage
             if (type == DamageType.Lightning && ignoreLightning) return range;
             var r = chosen && DamageTypes.IsElemental(type) ? new DamageModel.ResistanceValue(90, 90) : resistance(type);
-            if (type == DamageType.Chaos && zeroChaos) r = new DamageModel.ResistanceValue(0, r.Maximum);
+            if ((type == DamageType.Fire && zeroFire)
+                || (type == DamageType.Cold && zeroCold)
+                || (type == DamageType.Lightning && zeroLightning)
+                || (type == DamageType.Chaos && zeroChaos))
+                r = new DamageModel.ResistanceValue(0, r.Maximum);
             return new(DamageModel.Mitigate(range.Min, r.Value, r.Maximum), DamageModel.Mitigate(range.Max, r.Value, r.Maximum));
         });
     }

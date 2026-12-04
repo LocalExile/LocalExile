@@ -66,10 +66,9 @@ public sealed class IncomingDamagingAilments
     {
         if (now < bleedProtectedUntil || victim is not null && PreventsBleeding(victim)) return false;
         if (!(perSecond > 0) || !(seconds > 0)) return false;
-        seconds *= SelfDuration(victim, bleed: true);
-        if (!reflected) seconds *= durationFactor;
+        seconds = ComputeEffectiveSeconds(seconds, SelfDuration(victim, bleed: true), durationFactor, reflected);
         if (!(seconds > 0)) return false;
-        bleeds.Add(new(now, now + seconds, perSecond, source, reflected));
+        bleeds.Add(new(now, ComputeBleedUntil(now, seconds), perSecond, source, reflected));
         latestStart = now;
         bleedRevision++;
         Changed?.Invoke();
@@ -84,10 +83,9 @@ public sealed class IncomingDamagingAilments
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (victim is not null && victim(Stat.CannotBePoisonedIfXPoisonsOnYou) is int poisonCap and > 0
             && PoisonStacks(now) >= poisonCap) return false;
-        seconds *= SelfDuration(victim, bleed: false);
-        if (!reflected) seconds *= durationFactor;
+        seconds = ComputeEffectiveSeconds(seconds, SelfDuration(victim, bleed: false), durationFactor, reflected);
         if (!(seconds > 0)) return false;
-        poisons.Add(new(now, now + seconds, perSecond, source, reflected));
+        poisons.Add(new(now, ComputeBleedUntil(now, seconds), perSecond, source, reflected));
         latestStart = now;
         poisonRevision++;
         Changed?.Invoke();
@@ -124,7 +122,7 @@ public sealed class IncomingDamagingAilments
         Prune(now);
         if (!Bleeding(now)) return false;
         RemoveBleeds(_ => true);
-        if (seconds > 0) bleedProtectedUntil = Math.Max(bleedProtectedUntil, now + seconds);
+        if (seconds > 0) bleedProtectedUntil = ComputeProtectedUntil(bleedProtectedUntil, now, seconds);
         return true;
     }
 
@@ -160,7 +158,7 @@ public sealed class IncomingDamagingAilments
         Prune(now);
         if (PoisonStacks(now) == 0) return false;
         RemovePoisons(_ => true);
-        if (seconds > 0) poisonProtectedUntil = Math.Max(poisonProtectedUntil, now + seconds);
+        if (seconds > 0) poisonProtectedUntil = ComputeProtectedUntil(poisonProtectedUntil, now, seconds);
         return true;
     }
 
@@ -270,7 +268,8 @@ public sealed class IncomingDamagingAilments
         int less = IncomingResourceDefences.LessTakenPct(pools, get);
         int chaosTaken = get(Stat.ChaosDamageTakenPlusPct)
             + (inCausticCloud ? get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0);
-        int bleedTaken = chaosBleed ? chaosTaken : get(Stat.PhysicalDamageTakenPlusPct);
+        int bleedTaken = chaosBleed ? chaosTaken
+            : get(Stat.PhysicalDamageTakenPlusPct) + get(Stat.BasePhysicalDamageOverTimeTakenPlusPct);
         int bleedReduction = chaosBleed ? 0 : ChargeEffects.Reduction(get).Physical;
         int bleedRaw = IncomingResourceDefences.TakenOverTime(bleedMitigated, get, ref bleedTakenFraction, less,
             typedIncreasedPct: bleedTaken,
@@ -398,6 +397,41 @@ public sealed class IncomingDamagingAilments
     static bool PreventsPoison(Func<uint, int> get) =>
         get(Stat.CannotBePoisoned) != 0 || get(Stat.ImmuneToPoison) != 0;
 
+    public static Func<double, int, int, int, int, double, double>? SelfDurationFormula;
+    public static Func<double, double, double, double>? BleedUntilFormula;
+    public static Func<double, double, double, bool, double, double>? EffectiveSecondsFormula;
+    public static Func<double, double, double, double, double>? ProtectedUntilFormula;
+
+    public static double ComputeBleedUntil(double now, double seconds)
+    {
+        double code = now + seconds;
+        return BleedUntilFormula is { } f ? f(now, seconds, code) : code;
+    }
+
+    public static double ComputeEffectiveSeconds(double seconds, double selfDur, double durFactor, bool reflected)
+    {
+        double code = seconds * selfDur;
+        if (!reflected) code *= durFactor;
+        return EffectiveSecondsFormula is { } f ? f(seconds, selfDur, durFactor, reflected, code) : code;
+    }
+
+    public static double ComputeProtectedUntil(double currentUntil, double now, double seconds)
+    {
+        double code = Math.Max(currentUntil, now + seconds);
+        if (!double.IsFinite(currentUntil)) return code;
+        return ProtectedUntilFormula is { } f ? f(currentUntil, now, seconds, code) : code;
+    }
+
+    public static double ComputeSelfDuration(double increased, int finalPct, int combinedFinalPct, int pantheonFinal, int timePassed)
+    {
+        double code = Math.Max(0, 1 + increased / 100.0)
+            * Math.Max(0, 1 + finalPct / 100.0)
+            * Math.Max(0, 1 + combinedFinalPct / 100.0)
+            * Math.Max(0, 1 + pantheonFinal / 100.0);
+        if (timePassed != 0) code /= Math.Max(0.1, 1 + timePassed / 100.0);
+        return SelfDurationFormula is { } f ? f(increased, finalPct, combinedFinalPct, pantheonFinal, timePassed, code) : code;
+    }
+
     public static double SelfDuration(Func<uint, int>? get, bool bleed)
     {
         if (get is null) return 1;
@@ -408,11 +442,10 @@ public sealed class IncomingDamagingAilments
         double increased = get(combined);
         if (increased == 0) increased = get(plain);
         increased += get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
-        return Math.Max(0, 1 + increased / 100.0)
-            * Math.Max(0, 1 + get(final) / 100.0)
-            * Math.Max(0, 1 + get(combinedFinal) / 100.0)
-            * Math.Max(0, 1 + get(bleed ? Stat.Of("pantheon_shakari_self_bleed_duration_+%_final")
-                : Stat.PantheonShakariSelfPoisonDurationPlusPctFinal) / 100.0);
+        int pantheon = get(bleed ? Stat.Of("pantheon_shakari_self_bleed_duration_+%_final")
+            : Stat.PantheonShakariSelfPoisonDurationPlusPctFinal);
+        int timePassed = !bleed ? get(Stat.PoisonTimePassedPlusPct) : 0;
+        return ComputeSelfDuration(increased, get(final), get(combinedFinal), pantheon, timePassed);
     }
 
 }

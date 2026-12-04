@@ -1,3 +1,4 @@
+-- (effect-rules branch: the view is made only where our fx_stats table, which the server reads, is not there.)
 -- Which stats the effect rules handle. A stat an enabled rule reads is 'rule' (fx_rules lists it); fx_stat_notes holds
 -- stats that are known and still handled elsewhere, and which step of the effect rules design takes them.
 CREATE TABLE fx_stat_notes (
@@ -7,7 +8,7 @@ CREATE TABLE fx_stat_notes (
     note TEXT
 ) STRICT;
 
-CREATE VIEW fx_stats (stat, handled, ref, note) AS
+CREATE VIEW IF NOT EXISTS fx_stats (stat, handled, ref, note) AS
 SELECT s.key, 'rule', min(s.rule), NULL
 FROM fx_rule_sources s JOIN fx_rules r ON r.id = s.rule
 WHERE r.enabled = 1 AND s.kind = 'stat'

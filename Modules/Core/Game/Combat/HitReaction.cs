@@ -32,31 +32,65 @@ public static class HitReaction
 {
     const double BaseSeconds = .35;
     const double BossImmunitySeconds = 4;
+    static readonly string[] EffectiveDamageInputs = ["damage", "physical_share", "melee"],
+        ChanceInputs = ["damage", "threshold", "reduction", "guaranteed"],
+        DurationInputs = ["base_seconds", "duration_increased", "final_duration_pct", "melee", "target_recovery"];
+    static int _formulaVersion = -1;
+    static Formula? _effectiveDamageFormula, _chanceFormula, _durationFormula;
+
+    static void RefreshFormulas()
+    {
+        int version = Quantities.Version;
+        if (version == _formulaVersion) return;
+        _effectiveDamageFormula = Quantities.For("stun_effective_damage", EffectiveDamageInputs, inDoubles: true);
+        _chanceFormula = Quantities.For("stun_chance", ChanceInputs, inDoubles: true);
+        _durationFormula = Quantities.For("monster_stun_duration_seconds", DurationInputs, inDoubles: true);
+        _formulaVersion = version;
+    }
 
     /// <summary>The hit's damage as the stun chance counts it, by Metadata/Characters/Character.ot:
     /// melee_hit_damage_stun_multiplier_+% 25, non_physical_hit_damage_stun_multiplier_+% -25 and
     /// non_melee_hit_damage_stun_multiplier_+%_final -25. The client reads none of them: the formula is the server's.</summary>
     public static double StunningDamage(double damage, double physicalShare, bool melee)
     {
+        RefreshFormulas();
         double inherent = melee ? 1.25 : 1;
-        return damage * (physicalShare * inherent + (1 - physicalShare) * (inherent - .25)) * (melee ? 1 : .75);
+        double code = damage * (physicalShare * inherent + (1 - physicalShare) * (inherent - .25)) * (melee ? 1 : .75);
+        return _effectiveDamageFormula is { } f
+            ? Quantities.RunDouble(f, code, [damage, physicalShare, melee ? 1 : 0]) : code;
     }
 
     public static double Chance(StunHit hit, double maxLife)
     {
-        if (hit.Damage <= 0) return 0;
-        if (hit.Guaranteed) return 100;
-        double reduction = hit.ThresholdReductionPct;
-        if (reduction > 75) reduction = 75 + 25 * (reduction - 75) / (reduction - 50);
-        double chance = 200 * hit.Damage / (maxLife * (1 - reduction / 100));
-        return chance <= 20 ? 0 : Math.Min(100, chance);
+        RefreshFormulas();
+        double code;
+        if (hit.Damage <= 0) code = 0;
+        else if (hit.Guaranteed) code = 100;
+        else
+        {
+            double reduction = hit.ThresholdReductionPct;
+            if (reduction > 75) reduction = 75 + 25 * (reduction - 75) / (reduction - 50);
+            double chance = 200 * hit.Damage / (maxLife * (1 - reduction / 100));
+            code = chance <= 20 ? 0 : Math.Min(100, chance);
+        }
+        return _chanceFormula is { } f
+            ? Quantities.RunDouble(f, code, [hit.Damage, maxLife, hit.ThresholdReductionPct, hit.Guaranteed ? 1 : 0]) : code;
     }
 
     // Character.ot's object_inherent_melee_hit_stun_duration_+%_final is 50.
-    static double Seconds(StunHit hit, SpawnedMonster m, double now) => (hit.BaseSeconds > 0 ? hit.BaseSeconds : BaseSeconds)
-        * Math.Max(0, 1 + (hit.DurationPct + (long)Game.IntimidateStunDuration(m, now)) / 100.0)
-        * Math.Max(0, 1 + hit.FinalDurationPct / 100.0)
-        * (hit.Melee ? 1.5 : 1) / Math.Max(.01, 1 + m.Mods.Effects[Stat.BaseStunRecoveryPlusPct] / 100.0);
+    static double Seconds(StunHit hit, SpawnedMonster m, double now)
+    {
+        RefreshFormulas();
+        double baseSec = hit.BaseSeconds > 0 ? hit.BaseSeconds : BaseSeconds;
+        long durationPct = hit.DurationPct + (long)Game.IntimidateStunDuration(m, now);
+        int targetRecovery = m.Mods.Effects[Stat.BaseStunRecoveryPlusPct];
+        double code = baseSec
+            * Math.Max(0, 1 + durationPct / 100.0)
+            * Math.Max(0, 1 + hit.FinalDurationPct / 100.0)
+            * (hit.Melee ? 1.5 : 1) / Math.Max(.01, 1 + targetRecovery / 100.0);
+        return _durationFormula is { } f
+            ? Quantities.RunDouble(f, code, [hit.BaseSeconds, durationPct, hit.FinalDurationPct, hit.Melee ? 1 : 0, targetRecovery]) : code;
+    }
 
     /// <summary>Rolls the stun; true when a new recovery started (<c>FlinchUntil</c>), to present. Call in the area's frame.</summary>
     public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
@@ -71,7 +105,7 @@ public static class HitReaction
         if (hit.Owner is { } owner)
         {
             Func<uint, int>? own = hit.Skill is { } skill ? key => skill.GetValueOrDefault(key) : null;
-            Game.ChargesOf(owner).Enqueue(new ChargeEvent.Stun(hit.Melee, own) { SkillEffect = hit.SkillEffect });
+            Game.RaiseCombatEvent(owner, new ChargeEvent.Stun(hit.Melee, own) { Monster = m, SkillEffect = hit.SkillEffect });
             if (hit.LifeGainedOnStun > 0) Game.GainLifeOnStunLocked(owner, hit.LifeGainedOnStun);
             if (m.Effects[Stat.EnemyGrantXRageOnStun] is > 0 and var rage)
                 Game.RageOnMarkedStunLocked(owner, rage, now);

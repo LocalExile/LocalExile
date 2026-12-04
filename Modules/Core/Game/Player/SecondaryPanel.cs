@@ -21,11 +21,13 @@ public static partial class Game
         var conversion = DamageStats.Conversion(merged, Stats, attack: null);
         var modifiers = supported.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
         bool area = get(Stat.IsAreaDamage) != 0, projectile = get(Stat.BaseIsProjectile) != 0;
-        long herald = SkillsFor(player).EffectId(supported.Effect) is { } effectId && IsHeraldAura(effectId)
-            ? get(Stat.DamagePlusPctWithHeraldSkills) : 0;
+        bool isHerald = SkillsFor(player).EffectId(supported.Effect) is { } effectId && IsHeraldAura(effectId);
+        long herald = isHerald ? get(Stat.DamagePlusPctWithHeraldSkills) : 0;
         var raw = SecondaryRawHit(player, supported, secondaryBase, get);
         var hit = PlayerHitDamage.Resolve(raw, get, conversion, spell: false, area: area, projectile: projectile,
             supportModifiers: modifiers, skillTypes: types, secondary: true, additionalIncreased: herald);
+        double loneHit = LoneMessengerHeraldHitFactor(playerStats, isHerald);
+        if (loneHit != 1) hit = hit.Scale(loneHit);
         int chance = SpellCriticalStrike.Chance(SkillsFor(player).SpellCritChance(supported.Effect, supported.Level), Player, Own,
             playerIncrease: Player(Stat.CriticalStrikeChancePlusPct));
         int multiplier = CriticalHitMultiplier((long)DamageModel.BaseCriticalStrikeMultiplier

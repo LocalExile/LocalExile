@@ -23,12 +23,23 @@ public static class RageStats
     {
         AdditionalLossPerMinute = get(Stat.ShouldNotLoseRage) == 0 ? Math.Max(0, get(Stat.AdditionalRageLossPerMinute)) : 0,
         ActiveDrainFractionPerUnitPerSecond = Math.Max(0, get(Stat.LifeLossPctPerMinutePerRageWhileNotLosingRage)) / 6000d,
+        Minimum = Math.Max(0, get(Stat.MinimumRage)),
     };
 
     public static RageState.Inputs Inputs(Player player, Func<uint, int> get)
     {
         Game.ConfigureWildSavagery(player, get);
-        return Inputs(get) with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
+        return Inputs(get) with
+        {
+            NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) + LifeRegenerationPerMinute(player, get),
+        };
+    }
+
+    internal static double LifeRegenerationPerMinute(Player player, Func<uint, int> get)
+    {
+        int divisor = get(Stat.Regenerate1RagePerXLifeRegeneration);
+        if (divisor <= 0) return 0;
+        return Math.Max(0, PanelStats.GrossLifeRegenerationPerMinute(get, player.Pools.Life) / divisor);
     }
 
     internal static double ManaRegenerationPerMinute(Player player, Func<uint, int> get)
@@ -65,6 +76,7 @@ public static class RageStats
     // and the native panel then floors it to 114. Promote before adding, including saturated effective Rage.
     public static DamagePacket ApplyAttack(DamagePacket hit, Func<uint, int> get)
     {
+        if (get(Stat.RageGrantsSpellDamageInstead) != 0) return hit;
         int percent = get(Stat.AttackDamagePlusPctFinalFromRage);
         if (percent == 0) return hit;
         double numerator = Math.Max(0, 100.0 + percent);

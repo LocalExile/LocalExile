@@ -163,6 +163,65 @@ public static partial class Game
         }
         await Send(player, InstanceNpcs.Talk(id), $"0x0084 talk to npc 0x{id:x} {npc.Npc.Name}",
             still: () => PlayerActionCurrent(player, action));
+        if (PlayerActionCurrent(player, action))
+            await AcknowledgeNpcTalkFlags(player, npc.Npc);
+    }
+
+    /// <summary>Marks an NPC's unread, non-scripted, non-reward dialogue rows (such as Gossip Introductions and
+    /// unscripted Quest chatter that did not trigger an automatic conversation) as heard so the client clears the
+    /// overhead <c>!</c> marker once the player talks to the NPC.</summary>
+    static async Task AcknowledgeNpcTalkFlags(Player player, NpcCatalog.Npc npc)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        var flags = Quests.Names(PlayerQuestFlags(player));
+        var leagueFlags = new HashSet<int>(player.Character.LeagueQuestFlags);
+        var talks = Npcs.TalksOf(npc).ToList();
+        if (talks.Count == 0) return;
+
+        var rewardGateFlags = new HashSet<string>(StringComparer.Ordinal);
+        var rewardGateLeagueFlags = new HashSet<int>();
+        foreach (var t in talks)
+        {
+            if (t.RewardOffer is null && t.Category != "QuestReward") continue;
+            if (t.ExcludedFlags.Any(flags.Contains) || t.LeagueFlagsRefused.Any(leagueFlags.Contains)) continue;
+            foreach (string req in t.RequiredFlags) rewardGateFlags.Add(req);
+            foreach (int req in t.LeagueFlagsRequired) rewardGateLeagueFlags.Add(req);
+        }
+
+        List<string>? questToSet = null;
+        List<int>? leagueToSet = null;
+        void AddQuestFlag(string? flag)
+        {
+            if (string.IsNullOrEmpty(flag) || flag == "NEVER_SET" || flags.Contains(flag) || rewardGateFlags.Contains(flag)) return;
+            questToSet ??= [];
+            if (!questToSet.Contains(flag)) questToSet.Add(flag);
+        }
+        void AddLeagueFlag(int? flag)
+        {
+            if (flag is not int f || f <= 1 || f > Quests.League.Count || leagueFlags.Contains(f) || rewardGateLeagueFlags.Contains(f)) return;
+            leagueToSet ??= [];
+            if (!leagueToSet.Contains(f)) leagueToSet.Add(f);
+        }
+
+        foreach (var t in talks)
+        {
+            if (t.RewardOffer is not null || t.Category == "QuestReward") continue;
+            if (!string.IsNullOrWhiteSpace(t.Script)) continue;
+            if (t.Category is not ("Gossip" or "Quests")) continue;
+            if (!t.Available(flags, leagueFlags)) continue;
+            bool hasMarkerFlag = t.StartFlag is not null || t.FinishFlag is not null || t.HeardFlags.Count > 0
+                || t.StartLeagueFlag is not null || t.FinishLeagueFlag is not null || t.HeardLeagueFlags.Count > 0;
+            if (!hasMarkerFlag) continue;
+            foreach (string h in t.HeardFlags) AddQuestFlag(h);
+            AddQuestFlag(t.StartFlag);
+            AddQuestFlag(t.FinishFlag);
+            foreach (int h in t.HeardLeagueFlags) AddLeagueFlag(h);
+            AddLeagueFlag(t.StartLeagueFlag);
+            AddLeagueFlag(t.FinishLeagueFlag);
+        }
+
+        if (questToSet is { Count: > 0 }) await SetQuestFlags(player, questToSet);
+        if (leagueToSet is { Count: > 0 }) await SetLeagueQuestFlags(player, leagueToSet);
     }
 
     // C→S 0x85: the dialogue window was closed or, while a talk plays, Continue was pressed. The client stays in its dialogue
@@ -196,7 +255,12 @@ public static partial class Game
             }
             if (await ContinueQuestConversation(player, id)) return;
             if (player.TalkingTo == id)
+            {
                 await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
+                SpawnedNpc? backSpeaker;
+                lock (player.Npcs) backSpeaker = player.Npcs.GetValueOrDefault(id);
+                if (backSpeaker is not null) await AcknowledgeNpcTalkFlags(player, backSpeaker.Npc);
+            }
             return;
         }
         if (player.NpcFinishFlag is { } pendingFinish)

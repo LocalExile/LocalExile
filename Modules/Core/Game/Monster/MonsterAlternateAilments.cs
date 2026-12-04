@@ -58,6 +58,21 @@ public static partial class Game
 
     /// <summary>Their base duration (ReminderText: "for 4 seconds"; PoB duration 4).</summary>
     public const double AlternateAilmentSeconds = 4;
+    static readonly string[] AlternateEffectInputs = ["base_value", "cap", "damage", "threshold", "modifiers"],
+        AlternateNonHitInputs = ["without_hit", "cap", "modifiers"];
+    static int _altFormulaVersion = -1;
+    static double _altBaseSeconds = AlternateAilmentSeconds;
+    static Formula? _altEffectFormula, _altNonHitFormula;
+
+    static void RefreshAlternateFormulas()
+    {
+        int version = Quantities.Version;
+        if (version == _altFormulaVersion) return;
+        _altBaseSeconds = Quantities.Constant("alternate_ailment_duration_seconds", AlternateAilmentSeconds);
+        _altEffectFormula = Quantities.For("alternate_ailment_effect", AlternateEffectInputs, inDoubles: true);
+        _altNonHitFormula = Quantities.For("alternate_ailment_non_hit_effect", AlternateNonHitInputs, inDoubles: true);
+        _altFormulaVersion = version;
+    }
 
     // "Critical Strikes inflict Scorch, Brittle and Sapped" (ReminderTextKeystoneSecretsOfSuffering), with "Cannot Ignite,
     // Chill, Freeze or Shock" (SecretsOfSufferingProhibitions, handed over in GameModule.Load). The cluster jewel's
@@ -79,9 +94,14 @@ public static partial class Game
 
     /// <summary>The effect a hit's <paramref name="damage"/> of the ailment gives against <paramref name="threshold"/>,
     /// through the effect <paramref name="modifiers"/>, floored and capped; 0 when it gives none.</summary>
-    public static int AlternateMagnitude(AlternateAilment a, double damage, double threshold, double modifiers) =>
-        damage <= 0 || threshold <= 0 ? 0
+    public static int AlternateMagnitude(AlternateAilment a, double damage, double threshold, double modifiers)
+    {
+        RefreshAlternateFormulas();
+        int code = damage <= 0 || threshold <= 0 ? 0
             : (int)Math.Min(a.Cap, Math.Floor(a.Base * Math.Pow(damage / threshold, .4) * Math.Max(0, modifiers)));
+        return _altEffectFormula is { } f
+            ? (int)Math.Round(Quantities.RunDouble(f, code, [a.Base, a.Cap, damage, threshold, modifiers]), MidpointRounding.AwayFromZero) : code;
+    }
 
     // The attacker's increased effect (the panel's virtual_X_effect_+%: the ailment's own, its element's and "Non-Damaging
     // Ailments") and the target's on itself.
@@ -96,8 +116,11 @@ public static partial class Game
                 : a.Element == DamageType.Lightning ? target(Stat.LightningAilmentEffectOnSelfPlusPct) : 0)) / 100.0);
 
     // The attacker's duration modifiers (the panel's virtual_X_duration_+%: elemental, all and the element's ailments').
-    static double AlternateSeconds(AlternateAilment a, Func<uint, int> attacker) =>
-        AlternateAilmentSeconds * Math.Max(0, 1 + attacker(a.VirtualDuration) / 100.0);
+    static double AlternateSeconds(AlternateAilment a, Func<uint, int> attacker)
+    {
+        RefreshAlternateFormulas();
+        return _altBaseSeconds * Math.Max(0, 1 + attacker(a.VirtualDuration) / 100.0);
+    }
 
     // Elemental Focus's cannot_inflict_status_ailments and the never_X stats.
     static bool CannotInflictAlternate(AlternateAilment a, Func<uint, int> attacker) =>
@@ -233,17 +256,21 @@ public static partial class Game
     {
         var a = AlternateAilmentOf(kind);
         if (CannotInflictAlternate(a, attacker) || AlternateImmune(a, target)) return null;
-        int magnitude = (int)Math.Min(a.Cap, Math.Floor(a.WithoutHit * AlternateEffectModifier(a, attacker, target)));
+        RefreshAlternateFormulas();
+        double mod = AlternateEffectModifier(a, attacker, target);
+        int code = (int)Math.Min(a.Cap, Math.Floor(a.WithoutHit * mod));
+        int magnitude = _altNonHitFormula is { } f
+            ? (int)Math.Round(Quantities.RunDouble(f, code, [a.WithoutHit, a.Cap, mod]), MidpointRounding.AwayFromZero) : code;
         return store.Add((int)kind, now, AlternateSeconds(a, attacker), magnitude,
             kind == AlternateKind.Scorch && attacker(Stat.CanApplyAdditionalScorch) != 0, source);
     }
 
     /// <summary>The player's "X% chance to Scorch Enemies when you Block their Damage" (and Brittle's, Sap's) on the
     /// monster whose hit was blocked, each on its own roll of Random.Shared. Under the Monsters lock.</summary>
-    static void AlternateAilmentsOnBlockLocked(Player player, SpawnedMonster m, Func<uint, int> stats, double now)
+    static void AlternateAilmentsOnBlockLocked(Player player, SpawnedMonster m, Func<uint, int> stats, double now, Func<uint, bool>? ruled = null)
     {
         foreach (var a in AlternateAilments)
-            if (RandomRolls.Chance(stats(a.OnBlock), 100, Random.Shared) && !m.EntranceGrace
+            if (ruled?.Invoke(a.OnBlock) != true && RandomRolls.Chance(stats(a.OnBlock), 100, Random.Shared) && !m.EntranceGrace
                 && AlternateAilmentWithoutHit(m.RuleAilments, a.Kind, now, stats, name => m.Effects[name], player.Id) is not null)
                 GainHeraldHivePressureLocked(player);
     }

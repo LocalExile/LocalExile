@@ -31,6 +31,31 @@ public sealed class PlayerHitRecovery
         return true;
     }
 
+    public static Func<double, double, bool, double, double>? EffectiveDamageFormula;
+    public static Func<int, int, double, bool, double, double>? StunDurationFormula;
+    public static Func<int, double, double, double>? BlockDurationFormula;
+    public static Func<uint, uint, int, int, double, double>? StunThresholdFormula;
+    public static Func<double, double, double, double>? StunRawChanceFormula;
+    public static Func<double, int, bool, double, double>? StunFinalChanceFormula;
+
+    public static double ComputeStunThreshold(uint maxLife, uint maxEs, int esPct, int thresholdIncPct)
+    {
+        double code = (maxLife + maxEs * (double)esPct / 100) * (1 + thresholdIncPct / 100.0);
+        return StunThresholdFormula is { } f ? f(maxLife, maxEs, esPct, thresholdIncPct, code) : code;
+    }
+
+    public static double ComputeStunRawChance(double effectiveDamage, double threshold)
+    {
+        double code = threshold <= 0 ? 0 : Math.Min(100, 200 * effectiveDamage / threshold) is var c && c <= 20 ? 0 : c;
+        return StunRawChanceFormula is { } f ? f(effectiveDamage, threshold, code) : code;
+    }
+
+    public static double ComputeStunFinalChance(double rawChance, int avoidPct, bool hasCurrentEs)
+    {
+        double code = rawChance * (100 - Math.Clamp(avoidPct, 0, 100)) / 100.0 * (hasCurrentEs ? 0.5 : 1.0);
+        return StunFinalChanceFormula is { } f ? f(rawChance, avoidPct, hasCurrentEs, code) : code;
+    }
+
     public static double Chance(int damage, uint maximumLife, Func<uint, int> get) =>
         Chance(damage, maximumLife, get, HitContext.Default);
 
@@ -60,22 +85,21 @@ public sealed class PlayerHitRecovery
         }
         else
         {
-            double threshold = (maximumLife + hit.MaximumEnergyShield * (double)get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield) / 100)
-                * (1 + get(Stat.StunThresholdPlusPct) / 100.0);
+            double threshold = ComputeStunThreshold(maximumLife, hit.MaximumEnergyShield,
+                get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield), get(Stat.StunThresholdPlusPct));
             if (threshold <= 0) return 0;
             double physShare = Math.Clamp(hit.PhysicalShare, 0.0, 1.0);
             double inherent = hit.Melee ? 1.25 : 1.0;
-            double effectiveDamage = damage * (physShare * inherent + (1.0 - physShare) * (inherent - 0.25))
+            double effectiveDamageCode = damage * (physShare * inherent + (1.0 - physShare) * (inherent - 0.25))
                 * (hit.Melee ? 1.0 : 0.75);
-            chance = Math.Min(100, 200 * effectiveDamage / threshold);
-            if (chance <= 20) return 0;
+            double effectiveDamage = EffectiveDamageFormula is { } f
+                ? f(damage, physShare, hit.Melee, effectiveDamageCode) : effectiveDamageCode;
+            chance = ComputeStunRawChance(effectiveDamage, threshold);
+            if (chance <= 0) return 0;
         }
         int avoidPct = get(Stat.AvoidStunPct);
         if (avoidPct == 0) avoidPct = get(Stat.BaseAvoidStunPct);
-        chance = chance * (100 - Math.Clamp(avoidPct, 0, 100)) / 100.0;
-        // Retail PoE: having > 0 current Energy Shield when hit grants a multiplicative 50% chance to avoid stun.
-        if (hit.HasCurrentEnergyShield) chance *= 0.5;
-        return chance;
+        return ComputeStunFinalChance(chance, avoidPct, hit.HasCurrentEnergyShield);
     }
 
     public static bool EnergyShieldPresent(Func<uint, int> get, int equippedBase = 0) =>
@@ -112,12 +136,16 @@ public sealed class PlayerHitRecovery
     {
         int stunRecovery = get(Stat.StunRecoveryPlusPct);
         if (stunRecovery == 0) stunRecovery = get(Stat.BaseStunRecoveryPlusPct);
+        int durationPct = get(Stat.StunDurationOnSelfPlusPct);
         double recovery = 1 + stunRecovery / 100.0;
-        double duration = 1 + (get(Stat.StunDurationOnSelfPlusPct) + stunDurationIncrease) / 100.0;
-        if (recovery <= 0 || duration <= 0 || !double.IsFinite(actionSpeed) || actionSpeed <= 0) return 0;
+        double duration = 1 + (durationPct + stunDurationIncrease) / 100.0;
+        if (!double.IsFinite(actionSpeed)) return 0;
         // Action speed also scales the recovery animation; stun_recovery_+% is the separate, additive stun stat.
         // Monster.ot adds 20% more melee stun duration (object_inherent_melee_hit_stun_duration_+%_final = 20).
-        double seconds = Math.Ceiling(.35 * (melee ? 1.2 : 1.0) * duration / recovery / actionSpeed / .033) * .033;
+        double code = recovery <= 0 || duration <= 0 || actionSpeed <= 0 ? 0
+            : Math.Ceiling(.35 * (melee ? 1.2 : 1.0) * duration / recovery / actionSpeed / .033) * .033;
+        if (code is not (> 0 and <= 60)) code = 0;
+        double seconds = stunDurationIncrease == 0 && StunDurationFormula is { } f ? f(durationPct, stunRecovery, actionSpeed, melee, code) : code;
         // Do not let malformed developer stats create an unrepresentable native time or an unbounded input lockout.
         return seconds is > 0 and <= 60 ? (float)seconds : 0;
     }
@@ -132,11 +160,15 @@ public sealed class PlayerHitRecovery
 
     public static float BlockDuration(Func<uint, int> get, double actionSpeed = 1)
     {
-        double recovery = 1 + BlockRecoveryPct(get) / 100.0;
-        if (recovery <= 0 || !double.IsFinite(actionSpeed) || actionSpeed <= 0) return 0;
+        int recoveryPct = BlockRecoveryPct(get);
+        double recovery = 1 + recoveryPct / 100.0;
+        if (!double.IsFinite(actionSpeed)) return 0;
         // Retail PoE / PoB CalcDefence: base block recovery is 350 ms scaled by 1 / (1 + block_recovery_+% / 100)
         // and action speed, rounded up to a 33 ms tick.
-        double seconds = Math.Ceiling(.35 / recovery / actionSpeed / .033) * .033;
+        double code = recovery <= 0 || actionSpeed <= 0 ? 0
+            : Math.Ceiling(.35 / recovery / actionSpeed / .033) * .033;
+        if (code is not (> 0 and <= 60)) code = 0;
+        double seconds = BlockDurationFormula is { } f ? f(recoveryPct, actionSpeed, code) : code;
         return seconds is > 0 and <= 60 ? (float)seconds : 0;
     }
 }

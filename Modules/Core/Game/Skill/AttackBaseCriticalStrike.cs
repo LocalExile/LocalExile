@@ -52,6 +52,8 @@ public static class AttackBaseCriticalStrike
         long increased = 0;
         foreach (var (stat, applies) in Increases)
             if (applies is null || applies(weapons)) increased += raw(stat);
+        if (weapons.Unarmed && raw(Stat.ModifiersToClawCriticalStrikeChanceAlsoAffectUnarmedMeleeCriticalStrikeChance) != 0)
+            increased += raw(Stat.ClawCriticalStrikeChancePlusPct);
         return increased;
     }
 
@@ -95,5 +97,6 @@ public static class AttackBaseCriticalStrike
         or AddedBaseCriticalStrike.Generic or AddedBaseCriticalStrike.Attack or AddedBaseCriticalStrike.Spell
         or Stat.GlobalCannotCrit or Stat.VirtualGlobalCannotCrit or Stat.CannotCriticalStrikeWithAttacks
         or Stat.SpellCriticalStrikeChancePlusPct // Also refresh the pooled spell reference used by /crit.
+        or Stat.ModifiersToClawCriticalStrikeChanceAlsoAffectUnarmedMeleeCriticalStrikeChance
         || CriticalChanceFinal.IsInput(name) || Increases.Any(input => input.Stat == name);
 }

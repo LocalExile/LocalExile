@@ -155,7 +155,7 @@ public static partial class Game
         if (hand is not var (item, type) || type is null || skills.WeaponBase(type.Row) is not var (ms, min, max, range)) return null;
         var handSubject = new StatConditions.Subject(Value: mainHand ? MainHandCondition : offHand ? OffHandCondition : null);
         var local = ItemWeaponStats.Calculate(item, (ms, min, max, range), catalog.Mods, handSubject,
-            mainHand || offHand ? Stats.Has : null, level);
+            mainHand || offHand ? Stats.Has : null, level, mainHand: !offHand);
         var physical = local.Damage[GameServer.Core.World.DamageType.Physical];
         var sources = SupportedAttackDamage.WeaponSources(item, catalog.Mods);
         // "+# to Weapon Range" is in the same tenths of a metre as WeaponTypes' range.
@@ -282,7 +282,10 @@ public static partial class Game
             // The main hand's local critical chance and accuracy feed its character calculations. Local attack speed
             // is item metadata here; ItemWeaponStats already includes it in that hand's duration.
             Critical: (main1 ?? main2) is { } main ? AddedBaseCriticalStrike.LocalWeaponChance(catalog.WeaponCritical(main),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance), local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct),
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct)
+                    + (mainItem is null ? 0 : (Math.Max(0, mainItem.Quality + local.GetValueOrDefault(Stat.LocalItemQualityPlus)) / 4)
+                        * local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPctPer4PctQuality)),
                 local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0) : 0,
             LocalAttackSpeedPct: local.GetValueOrDefault(Stat.LocalAttackSpeedPlusPct),
             LocalAccuracy: local.GetValueOrDefault(Stat.LocalAccuracyRating));

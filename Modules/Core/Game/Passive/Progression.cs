@@ -259,10 +259,33 @@ public static partial class Game
                 && (save.AtlasPassivePoints > 0 || player.Character.AtlasPassivePoints > 0
                     || visited.Contains("2_11_endgame_town") || visited.Contains("2_11_lab")))
             {
-                EnsureLqf(Quests.League.AtlasUnlocked);
-                EnsureLqf(Quests.League.UsedMapDevice);
-                EnsureLqf(Quests.League.UnlockedMapDevice);
-                EnsureLqf(Quests.League.KiracUnlocked);
+                // Endgame characters keep access to all league hub warps on the World/Waypoint panel
+                // (Menagerie, Mine Encampment, Rogue Harbour, Kingsmarch, Monastery of the Keepers,
+                // Forbidden Sanctum, Halls of the Dead, Necropolis) plus Aspirants' Plaza.
+                EnsureLqf(Quests.League.EinharMissionComplete);
+                EnsureLqf(Quests.League.MenagerieUnlocked);
+                EnsureLqf(Quests.League.NikoHaveMinedSulphite);
+                EnsureLqf(Quests.League.DelveSulphiteUnlocked);
+                EnsureLqf(Quests.League.DelveEncounterComplete);
+                EnsureLqf(Quests.League.HeistFoundCoin);
+                EnsureLqf(Quests.League.HeistVisitedHub);
+                EnsureLqf(Quests.League.VillageKingsmarchUnlocked);
+                EnsureLqf(Quests.League.VillageFaustusMet);
+                EnsureLqf(Quests.League.VillageFaustusMetInKingsmarch);
+                EnsureLqf(Quests.League.ChayulaLeagueAreaUnlocked);
+                EnsureLqf(Quests.League.ChayulaGraftLockerUnlocked);
+                EnsureLqf(Quests.League.SanctumIntroNewGivenTexts);
+                EnsureLqf(677); // AncestralHallsOfDeadUnlocked
+                EnsureLqf(419); // NecropolisAreaUnlocked
+                EnsureLqf(Quests.League.LillyHideoutUnlocked);
+                lock (player.Character.Waypoints) player.Character.Waypoints.Add(WaypointCatalog.LabyrinthPlaza);
+                if (save.AtlasPassivePoints > 0 || player.Character.AtlasPassivePoints > 0)
+                {
+                    EnsureLqf(Quests.League.AtlasUnlocked);
+                    EnsureLqf(Quests.League.UsedMapDevice);
+                    EnsureLqf(Quests.League.UnlockedMapDevice);
+                    EnsureLqf(Quests.League.KiracUnlocked);
+                }
             }
 
             if (player.Character.HasQuestFlag("ScionUnlocked"))
@@ -309,6 +332,7 @@ public static partial class Game
         sources = WithTinctures(player, sources);
         sources = WithAlchemistsGenius(player, sources);
         AddBannerAuraStats(player, sources);
+        sources = WithTimedBuffs(player, sources);
         AddWildSavageryStats(player, sources);
         AddPlayerSapStats(player, sources);
         AddGroundContactStats(player, sources);
@@ -331,6 +355,18 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyEnemy) is int perEnemy and not 0)
             sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + (long)Math.Min(8, sources.GetValueOrDefault(Stat.NumberOfNearbyEnemies)) * perEnemy);
+        if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyCorpse) is int perCorpse and not 0 && player.PlayerLife > 0)
+        {
+            double corpseNow = AreaTime(player);
+            var corpseHere = player.Walk.Position(corpseNow);
+            int nearbyCorpses = 0;
+            foreach (var m in player.Area.Monsters.Values)
+                if (m.Dead && !m.CorpseConsumed && Dist(corpseHere, m.Walk.Position(corpseNow)) <= 60)
+                    nearbyCorpses++;
+            if (nearbyCorpses > 0)
+                sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
+                    + (long)nearbyCorpses * perCorpse);
+        }
         if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyEnemyUpTo50Pct) is int cappedPerEnemy and not 0)
             sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + Math.Min(50L, (long)sources.GetValueOrDefault(Stat.NumberOfNearbyEnemies) * cappedPerEnemy));
@@ -347,6 +383,15 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.AdditiveModifiersToMinionCastSpeedAlsoAffectYou) != 0)
             sources[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
                 + sources.GetValueOrDefault(Stat.MinionCastSpeedPlusPct) + sources.GetValueOrDefault(Stat.MinionAttackAndCastSpeedPlusPct));
+        if (sources.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0 && IsUnencumbered(equipment, inactive))
+        {
+            var classInfo = SkillsFor(player).ClassFor(player.Character.ClassRow);
+            var (_, flatDex, _) = CharacterStats.Attributes(sources.GetValueOrDefault);
+            var (_, totalDex, _) = attributes.Apply(classInfo.Strength, (long)classInfo.Dexterity + flatDex, classInfo.Intelligence);
+            var (hpMin, hpMax) = HollowPalmAddedPhysical(totalDex);
+            sources[Stat.AttackMinimumAddedPhysicalDamage] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.AttackMinimumAddedPhysicalDamage) + hpMin);
+            sources[Stat.AttackMaximumAddedPhysicalDamage] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.AttackMaximumAddedPhysicalDamage) + hpMax);
+        }
         int lightRadius = sources.GetValueOrDefault(Stat.LightRadiusPlusPct);
         if (lightRadius != 0)
         {
@@ -1104,11 +1149,28 @@ public static partial class Game
         if (offHand is not null && (UsesBothHandSlots(offHand.Item, catalog.Mods)
             || mainHand is not null && UsesBothHandSlots(mainHand.Item, catalog.Mods)))
             invalidOffHand = offHand.Id;
-        var incompatible = passives.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0
-            ? wornItems.Where(w => IncompatibleWithChaosInoculation(w.Item, catalog.Mods)).Select(w => w.Id).ToHashSet()
-            : null;
-        var qualifying = invalidOffHand == 0 && incompatible is not { Count: > 0 }
-            ? wornItems : wornItems.Where(w => w.Id != invalidOffHand && incompatible?.Contains(w.Id) != true).ToList();
+        HashSet<uint>? slotDisabled = null;
+        void DisableItem(uint id) => (slotDisabled ??= []).Add(id);
+        if (invalidOffHand != 0) DisableItem(invalidOffHand);
+        var helmetItem = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item;
+        var bodyItem = equipment.FirstOrDefault(e => e.Row == PlayerInventories.BodyArmour).Item;
+        if (helmetItem is not null && bodyItem is not null
+            && ItemModStats.Global([helmetItem.Item], catalog.Mods, Stats).GetValueOrDefault(Stat.DisableChestSlot) != 0)
+            DisableItem(bodyItem.Id);
+        var leftRingItem = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Ring1).Item;
+        var rightRingItem = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Ring2).Item;
+        if (leftRingItem is not null && rightRingItem is not null)
+        {
+            if (ItemModStats.LocalValue(leftRingItem.Item, catalog.Mods, Stat.LocalRingDisableOtherRing) != 0)
+                DisableItem(rightRingItem.Id);
+            else if (ItemModStats.LocalValue(rightRingItem.Item, catalog.Mods, Stat.LocalRingDisableOtherRing) != 0)
+                DisableItem(leftRingItem.Id);
+        }
+        if (passives.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0)
+            foreach (var wornEntry in wornItems)
+                if (IncompatibleWithChaosInoculation(wornEntry.Item, catalog.Mods))
+                    DisableItem(wornEntry.Id);
+        var qualifying = slotDisabled is null ? wornItems : wornItems.Where(w => !slotDisabled.Contains(w.Id)).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.
         HashSet<uint> inactive;
         IReadOnlyList<Item> active;
@@ -1135,8 +1197,7 @@ public static partial class Game
             if (exempt.Count > 0) active = [.. active, .. exempt];
             inactive.ExceptWith(exemptions);
         }
-        if (invalidOffHand != 0) inactive.Add(invalidOffHand);
-        if (incompatible is { Count: > 0 }) inactive.UnionWith(incompatible);
+        if (slotDisabled is not null) inactive.UnionWith(slotDisabled);
         // Keep the actual active equipment set before Kalandra's Touch reflection or Necromantic Aegis filtering
         // so influence thresholds (Bound By Destiny) count genuine equipped items without double-counting reflections.
         var equippedActive = active;
@@ -1297,6 +1358,8 @@ public static partial class Game
             if (markLevel > 0) sources[itemMark] = markLevel;
         }
         ApplyMinionSocketConversions(active, catalog, sources);
+        ApplySocketCountStats(active, catalog, sources);
+        ApplyItemLocalRows(equipment, inactive, catalog.Mods, sources);
         // Clamp only this outgoing integer view; the authoritative attribute inputs remain wide beside it.
         foreach (var (name, value) in rawAttributes)
             sources[name] = AttributeModifiers.Signed(value);
@@ -1307,6 +1370,13 @@ public static partial class Game
         EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog.Mods, sources);
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
         ItemStatAliases.Apply(sources);
+        // "Increases and Reductions to Cast Speed apply to Attack Speed" (Wilma's Requital): the cast speed in this
+        // source sum (the cast half of "attack and cast speed" too: Repeater's 8% counts twice for attacks), at the
+        // line's share, counted as attack speed too. Cast speed added after this point (a buff's)
+        // is not carried over.
+        if (sources.GetValueOrDefault(Stat.UniqueHelmetCastSpeedPlusPctAppliesToAttackSpeedAtPctOfOriginalValue) is int castShare and not 0
+            && (long)sources.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + sources.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct) is var castSpeed and not 0)
+            GolemAdd(sources, Stat.AttackSpeedPlusPct, ActorScale.Saturate(castSpeed * castShare / 100));
         // The Cloak of Tawm'r Isley's identification flag is local in the item data.
         // Its drops use the same character sources as other equipment loot rules.
         if (equipment.FirstOrDefault(entry => entry.Row == PlayerInventories.BodyArmour).Item is { } lootArmour
@@ -1470,11 +1540,16 @@ public static partial class Game
                 || IsFlaggedItemStat(key)
                 || key is Stat.MovementSpeedPlusPctWhileNotUsingFlask or Stat.OnslaughtEffectPlusPct)
                 hasConditionalPassives = true;
-            if (!StatConditions.Counts(state)) continue;
+            // A stat whose rule records the event its condition waits for keeps its id (StatConditions.KeepsOwnId).
+            if (!StatConditions.Counts(state)) { if (StatConditions.KeepsOwnId(name)) Add(key, 1); continue; }
             int value = StatConditions.Counted(name, raw, state, subject, Stats.Has, out var targets);
             if (targets is null) Add(key, value);
-            else foreach (string target in targets)
+            else
+            {
+                foreach (string target in targets)
                     if (Stats.Key(target) is uint targetKey) Add(targetKey, value);
+                if (StatConditions.KeepsOwnId(name)) Add(key, 1);
+            }
         }
         return folded;
     }
@@ -1813,7 +1888,8 @@ public static partial class Game
         if (stationaryArmour != 0)
             sources[Stat.PhysicalDamageReductionRatingPlusPct] = ActorScale.Saturate(
                 (long)sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct) + stationaryArmour);
-        var bonus = PassiveBonus(sources, weapons, snapshot.Attributes);
+        bool hasGloves = ItemsOf(player).Items(PlayerInventories.Gloves).Any(i => !IsInactive(player, i.Id));
+        var bonus = PassiveBonus(sources, weapons, snapshot.Attributes, hasGloves);
         int rageSpeed = sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPer5Rage);
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);
         if (rageSpeed != 0 || rageArmour != 0)
@@ -1847,6 +1923,13 @@ public static partial class Game
                 ColdMaxResistance = bonus.ColdMaxResistance - 15,
                 LightningMaxResistance = bonus.LightningMaxResistance - 15,
             };
+        // "Your Maximum Resistances are #%" (Loreweave): the four maximums are that number, whatever else adds to them
+        // here. A temporary aura's own maximum resistance is still added afterwards.
+        if (EquipmentInput(Stat.OverrideMaximumDamageResistancePct) is int fixedMaximum and > 0)
+        {
+            int offset = fixedMaximum - GameServer.Core.World.DamageModel.DefaultMaxResistance;
+            bonus = bonus with { FireMaxResistance = offset, ColdMaxResistance = offset, LightningMaxResistance = offset, ChaosMaxResistance = offset };
+        }
         int EquipmentInput(uint key) => sources.GetValueOrDefault(key);
         var gear = EquippedBaseDefences(player, EquipmentInput);
         var slots = EquippedArmourDefences(player, EquipmentInput).ToArray();
@@ -1885,11 +1968,14 @@ public static partial class Game
         var converted = ConvertEquipmentEnergyShield(player, EquipmentStat, gear.EnergyShield);
         int bodyEvasionStep = EquipmentInput(Stat.MaximumEnergyShieldPlusPerXBodyArmourEvasionRating);
         long bodyArmourEnergyShield = bodyEvasionStep > 0 ? (long)(body.Evasion / bodyEvasionStep) : 0;
+        // Cerberus Limb / Ascendant Cerberus Limb: per-5 shield defence conversions.
+        decimal shieldEvasionToArmour = Math.Truncate(shieldDefence.Evasion / 5)
+            * EquipmentInput(Stat.PhysicalDamageReductionRatingPer5EvasionOnShield);
         var (shieldEvasionBonus, shieldEsBonus) = DynamicScalingStats.ShieldConversionBonuses(
             shieldDefence.Armour, shieldDefence.EnergyShield, EquipmentInput);
         bonus = bonus with
         {
-            Armour = bonus.Armour + gear.Armour + extraShieldArmour,
+            Armour = bonus.Armour + gear.Armour + extraShieldArmour + shieldEvasionToArmour,
             Evasion = bonus.Evasion + gear.Evasion
                 + helmet.EnergyShield * EquipmentInput(Stat.EvasionRatingPlusPer1HelmetEnergyShield)
                 + shieldEvasionBonus,
@@ -1941,6 +2027,19 @@ public static partial class Game
                 FireResistance = ActorScale.Saturate((long)bonus.FireResistance + helmetResistance),
                 ColdResistance = ActorScale.Saturate((long)bonus.ColdResistance + helmetResistance),
                 LightningResistance = ActorScale.Saturate((long)bonus.LightningResistance + helmetResistance),
+            };
+        }
+        if (EquipmentInput(Stat.MovementVelocityPlusPctWhileNoGemsInBoots) is int bootsSpeed and not 0
+            && Gemless(PlayerInventories.Boots))
+            bonus = bonus with { MovementVelocityPct = ActorScale.Saturate((long)bonus.MovementVelocityPct + bootsSpeed) };
+        if (EverlastingSacrificeActive(player, AreaTime(player)))
+        {
+            bonus = bonus with
+            {
+                FireMaxResistance = ActorScale.Saturate((long)bonus.FireMaxResistance + 5),
+                ColdMaxResistance = ActorScale.Saturate((long)bonus.ColdMaxResistance + 5),
+                LightningMaxResistance = ActorScale.Saturate((long)bonus.LightningMaxResistance + 5),
+                ChaosMaxResistance = ActorScale.Saturate((long)bonus.ChaosMaxResistance + 5),
             };
         }
         if (EquipmentInput(Stat.BodyArmourDefencesDoubledWhileNoGemsInBodyArmour) != 0
@@ -1996,7 +2095,9 @@ public static partial class Game
             });
         }
         int RawCritical(uint name) => (int)Math.Clamp(RawCriticalSum(name), int.MinValue, int.MaxValue);
-        long attackIncrease = AttackBaseCriticalStrike.IncreasedSum(activeWeapon, RawCriticalSum);
+        long attackIncrease = AttackBaseCriticalStrike.IncreasedSum(activeWeapon, RawCriticalSum)
+            + Math.Min(200L, Math.Max(0L, (long)sources.GetValueOrDefault(Stat.MainHandCriticalStrikeChancePlusPctPerMeleeAbyssJewelUpToPlus200Pct)
+                * sources.GetValueOrDefault(Stat.NumberOfMeleeAbyssJewels)));
         long spellIncrease = RawCriticalSum(Stat.CriticalStrikeChancePlusPct)
             + RawCriticalSum(Stat.SpellCriticalStrikeChancePlusPct)
             + (activeWeapon.Shield ? RawCriticalSum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
@@ -2198,37 +2299,47 @@ public static partial class Game
             // A pure base stat takes its place before the global increases: the weapon override (Slayer Overwhelm,
             // Blind Prophet's Sightless) replaces the armed weapon's base, already with its local mods, and unarmed
             // melee uses its own Behemoth base. Neither base is a spell value; the spell route stays on SpellCriticalStrike.
-            AttackCriticalStrikeChance = DisplayedCriticalChance(player,
-                RawCritical(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0 ? RawCritical(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink)
-                    : AttackBaseCriticalStrike.Chance(!activeWeapon.Unarmed, activeWeapon.Critical, pools.CriticalStrikeChancePct, RawCritical),
-                RawCritical),
+            // "This Weapon's Critical Strike Chance is 100%" (Trypanon) / "is #%" (Actum): the panel's number too.
+            AttackCriticalStrikeChance = FixedWeaponCriticalChance(player, AttackHand.Main) is int fixedCritical and > 0 ? fixedCritical
+                : DisplayedCriticalChance(player,
+                    RawCritical(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0 ? RawCritical(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink)
+                        : AttackBaseCriticalStrike.Chance(!activeWeapon.Unarmed, activeWeapon.Critical, pools.CriticalStrikeChancePct, RawCritical),
+                    RawCritical),
             SpellCriticalStrikeChance = DisplayedCriticalChance(player, SpellCriticalStrike.Chance(
                 DamageModel.BaseSpellCriticalStrikeChancePerMyriad, RawCritical,
                 playerIncrease: pools.SpellCriticalStrikeChancePct), RawCritical)
         };
         // Only the active usable shield contributes. The alternate set and unmet requirements cannot grant block.
+        var activeOffHand = ActiveOffHand(player);
         int localShieldBlock = 0, shieldBlock = 0;
         if (EquipmentInput(Stat.MinionsGetShieldStatsInsteadOfYou) == 0
-            && ActiveOffHand(player) is { Type.Class: "Shield" } shield)
+            && activeOffHand is { Type.Class: "Shield" } shield)
         {
             localShieldBlock = ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type);
             shieldBlock = EquipmentInput(Stat.BlockChanceFromEquippedShieldIsPct) is > 0 and var replacement
                 ? replacement : localShieldBlock;
         }
+        // Scaeva: "+#% Chance to Block Attack Damage when in Off Hand".
+        int offHandBlock = activeOffHand is { Type.Class: not "Shield" } offWeapon
+            ? PlainItemSum(offWeapon.Item, ItemsFor(player).Mods).GetValueOrDefault(Stat.AdditionalBlockChancePctWhenInOffHand)
+            : 0;
         // The Shield Mastery's "+1% Chance to Block Attack Damage per 5% Chance to Block on Equipped Shield".
         int bastionAttackStat = EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently);
         int bastionSpellStat = EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently);
         conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
         int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
         int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
-        int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
+        int rawAttack = pools.BlockChanceUncapped + shieldBlock + offHandBlock + bastionAttackBlock
             + Math.Max(0, localShieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
         double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
         double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
         if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
             blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
-        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
-        int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
+        int totalAttack = EquipmentInput(Stat.CannotBlockAttacks) != 0 ? 0
+            : (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
+        // "Cannot Block Spell Damage" (Iron Heart).
+        int totalSpell = EquipmentInput(Stat.CannotBlockSpells) != 0 ? 0
+            : (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
         pools = pools with
         {
             BlockChanceBase = shieldBlock,
@@ -2269,6 +2380,9 @@ public static partial class Game
                     SpellBlockChance = Math.Min(pools.SpellBlockChance + 2 * overcap, pools.SpellBlockChanceMax)
                 };
         }
+        // Magebane (spell_block_equals_attack_block): Spell Block Chance equals Attack Block Chance (capped to Spell Block max).
+        if (sources.GetValueOrDefault(Stat.SpellBlockEqualsAttackBlock) != 0)
+            pools = pools with { SpellBlockChance = Math.Clamp(pools.BlockChance, 0, pools.SpellBlockChanceMax) };
         // The source's condition has already been evaluated from the captured blocked history. The Replica's
         // retained value 75 is an unscalable flag, not a chance to add or a replacement for the current maximum.
         if (pools.SpellBlockAtMaximum) pools = pools with { SpellBlockChance = pools.SpellBlockChanceMax };
@@ -2353,6 +2467,11 @@ public static partial class Game
                 Ward = (uint)Math.Min(uint.MaxValue, Scale(pools.Ward)),
             };
         }
+        // "1% increased Movement Speed per # Evasion Rating, up to 75%" (Queen of the Forest): from the finished evasion
+        // rating, so it is added here and not with the other increases (a slow's "less" does not scale this part).
+        if (EquipmentInput(Stat.MovementVelocityPlus1PctPerXEvasionRating) is int perEvasion and > 0
+            && pools.MovementVelocityPct > -100 && EquipmentInput(Stat.MovementSpeedIsPctOfBase) <= 0)
+            pools = pools with { MovementVelocityPct = pools.MovementVelocityPct + (int)Math.Min(75, pools.Evasion / perEvasion) };
         int shieldEqualsLife = EquipmentInput(Stat.MaximumEnergyShieldIsXPctOfMaximumLife);
         // The native maximum-ES calculation (3.29.3c 0x142531880) returns the Life-based value from its own branch.
         if (!bonus.NoEnergyShield && shieldEqualsLife > 0)
@@ -2371,6 +2490,9 @@ public static partial class Game
             ImpalesNearbyEnemies = EquipmentInput(Stat.KeystoneImpale) != 0,
             HalveColdAndLightningResistance = EquipmentInput(Stat.KeystoneTemperedByWar) != 0,
             ZeroElementalResistance = EquipmentInput(Stat.ZeroElementalResistance) != 0,
+            ZeroFireResistance = EquipmentInput(Stat.ZeroFireResistance) != 0,
+            ZeroColdResistance = EquipmentInput(Stat.ZeroColdResistance) != 0,
+            ZeroLightningResistance = EquipmentInput(Stat.ZeroLightningResistance) != 0,
             ZeroChaosResistance = EquipmentInput(Stat.ZeroChaosResistance) != 0,
             IgnoreLightningResistance = EquipmentInput(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
             ImmuneToAllyBuffAuras = EquipmentInput(Stat.ImmuneToAllyBuffAuras) != 0,
@@ -2418,9 +2540,12 @@ public static partial class Game
     // block nodes when a shield is equipped, critical strike chance and multiplier, and reservation efficiency and aura
     // effect.
 
-    public static CharacterStats.Bonus PassiveBonus(Dictionary<uint, int> stats, WeaponProfile weapons, AttributeModifiers attributes)
+    public static CharacterStats.Bonus PassiveBonus(Dictionary<uint, int> stats, WeaponProfile weapons, AttributeModifiers attributes,
+        bool hasGloves = false)
     {
         int Get(uint k) => stats.GetValueOrDefault(k);
+        bool hollowPalm = HollowPalmActive(stats, weapons, hasGloves);
+        if (hollowPalm) weapons = weapons with { DualWield = true };
         int allRes = Get(Stat.BaseResistAllElementsPct);
         // "X% increased maximum Life, Mana and Global Energy Shield" is one increase on each of the three pools
         // (PoB ModParser.lua:427 lists Life, Mana and EnergyShield for that one phrase).
@@ -2479,6 +2604,7 @@ public static partial class Game
         // ItemWeaponStats already applies the weapon's local speed to its duration, before character increases.
         // The Claw Mastery doubles it while wielding two claws.
         int attackSpeedMore = InherentAttackSpeedMore(weapons, Get);
+        if (hollowPalm) attackSpeedMore = ActorScale.Saturate((long)Math.Round((100.0 + attackSpeedMore) * 1.4) - 100);
         // Unconditional critical strike chance and multiplier passives: generic, attack/melee/weapon-shape and spell.
         // Timed or enemy-state conditions are not modelled.
         long criticalChance = AttackBaseCriticalStrike.IncreasedSum(weapons, name => Get(name));
@@ -2624,7 +2750,9 @@ public static partial class Game
                 + pairRes + fireColdRes + coldChaosRes,
             LightningResistance: allRes + shieldElementalRes + Get(Stat.BaseLightningDamageResistancePct) + Get(Stat.LightningDamageResistancePlusPct)
                 + elementalRes + pairRes + fireLightningRes + lightningChaosRes,
-            ChaosResistance: Get(Stat.BaseChaosDamageResistancePct) + fireChaosRes + coldChaosRes + lightningChaosRes,
+            ChaosResistance: Get(Stat.ZeroChaosResistance) != 0 ? 0
+                : (Get(Stat.BaseChaosDamageResistancePct) + fireChaosRes + coldChaosRes + lightningChaosRes)
+                    * (Get(Stat.ChaosDamageResistanceIsDoubled) != 0 ? 2 : 1),
             FireMaxResistance: allMax + allElemMax + Get(Stat.BaseMaximumFireDamageResistancePct),
             ColdMaxResistance: allMax + allElemMax + Get(Stat.BaseMaximumColdDamageResistancePct),
             LightningMaxResistance: allMax + allElemMax + Get(Stat.BaseMaximumLightningDamageResistancePct),
@@ -2668,9 +2796,15 @@ public static partial class Game
             AuraEffectPct: auraEffect, AuraAreaPct: auraArea)
         {
             ConvertSuppressionToSpellDodge = Get(Stat.KeystoneAcrobatics) != 0,
-            BaseSpellDodgeChance = Get(Stat.ChanceToDodgeSpellsPct),
+            BaseSpellDodgeChance = Get(Stat.ChanceToDodgeSpellsPct) + (Get(Stat.KeystonePhaseAcrobatics) != 0 ? 30 : 0),
             NoEnergyShield = Get(Stat.KeystoneMiracleOfThaumaturgy) != 0 || Get(Stat.KeystoneVoranasAdaption) != 0
                 || Get(Stat.NoEnergyShield) != 0,
+            DefencesAreZero = Get(Stat.DefencesAreZero) != 0,
+            NoArmourOrEnergyShield = Get(Stat.YouHaveNoArmourOrEnergyShield) != 0,
+            FireResistanceOverride = Get(Stat.FireDamageResistanceIsPct) is int cowlFire and not 0 ? cowlFire : null,
+            ColdResistanceOverride = Get(Stat.ColdDamageResistanceIsPct) is int cowlCold and not 0 ? cowlCold : null,
+            LightningResistanceOverride = Get(Stat.LightningDamageResistanceIsPct) is int cowlLightning and not 0 ? cowlLightning : null,
+            AccuracyMorePct = Get(Stat.ReliquarianAccuracyRatingPlusPctFinalWhileAtMaximumFrenzyCharges),
             NoEnergyShieldFromIntelligence = Get(Stat.KeystoneSolipsism) != 0,
             GlobalDefencesPct = globalDefencesPct,
             EnergyShieldAdditiveModifiersInsteadApplyToWard = Get(Stat.EnergyShieldAdditiveModifiersInsteadApplyToWard) != 0,

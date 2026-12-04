@@ -262,7 +262,8 @@ public sealed partial class AbyssEncounter
         if (S(Stat.MapDisableAbyssFromChance) > 0) return false;
         long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss).Chance;
         long increased = S(Stat.MapLeagueBaseChancePlusPctFinal) + S(Stat.MapAbyssEncounterChancePlusPct);
-        long chance = Math.Clamp(baseChance * Math.Max(0, 100 + increased) / 100 + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAbyssChancePct), 0, 100);
+        long chance = Wave18LiveContentFormulas.ComputeAbyssSpawnChanceLive(
+            (int)baseChance, (int)increased, S(Stat.MapLeagueContentAdditionalChancePct), S(Stat.MapAbyssChancePct));
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
     }
 

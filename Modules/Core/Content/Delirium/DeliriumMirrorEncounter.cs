@@ -185,7 +185,7 @@ public sealed class DeliriumMirrorEncounter
             }
             int nextTotal = RewardCounts.Sum();
             if (nextTotal > prevTotal)
-                Splinters += Math.Max(1, (nextTotal - prevTotal) * (1 + depth / 35));
+                Splinters += Wave18LiveContentFormulas.ComputeDeliriumSplinterGainLive(nextTotal - prevTotal, depth);
             else if (rarity is MonsterRarity.Rare or MonsterRarity.Unique)
                 Splinters += rarity == MonsterRarity.Unique ? 3 : 1;
 
