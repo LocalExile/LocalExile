@@ -572,7 +572,7 @@ public static class CampaignChests
         int charLevel = player.Pools.Level;
         string areaId = player.Layout.Id;
         // Area quantity/rarity and the party's bonus; never the player's own (ContainerLoot).
-        var scale = ContainerLoot.Of(player, areaLevel: level);
+        var scale = ContainerLoot.Of(player, areaLevel: level, at: (chest.X, chest.Y));
         int areaIir = scale.IncreasedRarity();
         double areaIiq = scale.AreaQuantity, goldIiq = scale.GoldQuantity;
         var rules = LeagueFor(player).Rules;

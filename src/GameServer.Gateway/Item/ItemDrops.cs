@@ -1071,7 +1071,7 @@ public sealed class ItemDrops
                             for (int ex = 0; ex < moreRolls; ex++)
                                 if (RollCurrencyDrop(state, monsterLevel, itemLevel, rng, weights, in ctx, mods, quantity) is { } extraCur)
                                     drops.Add(extraCur);
-                            int partyRolls = (int)Math.Floor(partyExtra) + (rng.NextDouble() < partyExtra - Math.Floor(partyExtra) ? 1 : 0);
+                            int partyRolls = partyExtra > 0 ? (int)Math.Floor(partyExtra) + (rng.NextDouble() < partyExtra - Math.Floor(partyExtra) ? 1 : 0) : 0;
                             for (int ex = 0; ex < partyRolls; ex++)
                                 if (RollCurrencyDrop(state, monsterLevel, itemLevel, rng, weights, in ctx, mods, quantity, skipIgnoreQuantBonus: true) is { } extraCur)
                                     drops.Add(extraCur);

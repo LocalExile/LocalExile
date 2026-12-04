@@ -799,9 +799,8 @@ public static class MapVaultMechanism
         string areaId = player.Layout.Id;
         var mapMods = MapModsOf(player);
         // Area quantity/rarity and the party bonus (ContainerLoot); never the player's own.
-        var scale = ContainerLoot.Of(player, areaLevel: level);
+        var scale = ContainerLoot.Of(player, areaLevel: level, at: (pile.X, pile.Y));
         int areaIir = scale.IncreasedRarity();
-        double areaIiq = scale.AreaQuantity;
         int mapTier = Math.Max(0, MapRunOf(player)?.Area.Tier ?? 0);
         var rng = AreaRng(player);
         var drops = DropsFor(player);

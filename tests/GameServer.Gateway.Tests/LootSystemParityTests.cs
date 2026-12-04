@@ -161,7 +161,7 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
 
             // Verify the party factors: Standard +23%/player (items and cards), +100%/player (currency/gold), +50%/player (uniques); Ruthless +53%/player.
             f.Player.PartySize = 4;
-            Assert.Equal(1.69, Game.PartyQuantityFactor(f.Player), precision: 6);
+            Assert.Equal(1.69, Game.PartyFactorsOf(f.Player).Quantity, precision: 6);
             Assert.Equal(4.0, Game.PartyFactorsOf(f.Player).Currency, precision: 6);
             Assert.Equal(2.5, Game.PartyFactorsOf(f.Player).Unique, precision: 6);
             // Verify Eldritch Altar additive IIQ routes through Meticulous Appraiser & scales Map drops.
@@ -170,7 +170,7 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             Game.LootStateOf(f.Player.Instance).AltarIiqPct = 0;
             f.Player.LeagueModule = ServerLeagues.Resolve(null, "Ruthless", GameServer.Core.Accounts.LeagueCatalog.Startup);
             Assert.True(f.Player.LeagueModule.HardMode);
-            Assert.Equal(2.59, Game.PartyQuantityFactor(f.Player), precision: 6);
+            Assert.Equal(2.59, Game.PartyFactorsOf(f.Player).Quantity, precision: 6);
         }
 
         // 3b. End-to-End Monster Kill Monte Carlo across Campaign, T1, T16 Alch&Go, T16 Juiced, MF, and Over-levelled Penalty.

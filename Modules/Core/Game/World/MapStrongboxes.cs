@@ -956,7 +956,7 @@ public static partial class MapStrongboxes
         var mods = box.Explicits;
         var contents = StrongboxLoot.Roll(player, type,
             id => StrongboxMods.Stat(catalog, type, mods, id) + StrongboxMods.RarityStat(catalog, box.Rarity, id),
-            AreaLevel(player), AreaMods(player), AreaRng(player), box.Corrupted);
+            AreaLevel(player), AreaMods(player), AreaRng(player), box.Corrupted, (box.X, box.Y));
         // StrongboxLoot.Roll already applies party scaling to eligible boxes (excluding Diviner's, Cartographer's, and
         // Vaults of Atziri), so do not double-apply PartyCurrency here.
         GameEvents.RunChestDrops(player, box.Corrupted ? "corrupted strongbox" : "strongbox", box.Type, contents);

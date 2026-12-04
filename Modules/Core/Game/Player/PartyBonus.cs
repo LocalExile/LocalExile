@@ -114,8 +114,4 @@ public static partial class Game
         double perPlayer = LeagueFor(player).HardMode ? PartyConstants.QtyHardMode : PartyConstants.QtyNormal;
         return new(1.0 + extra * Math.Max(0.0, perPlayer), 1.0 + extra, 1.0 + extra * PartyUniquePerPlayer);
     }
-
-    /// <summary>The party's ordinary item quantity multiplier (<see cref="PartyFactors.Quantity"/>).</summary>
-    public static double PartyQuantityFactor(Player player, (int X, int Y)? killAt = null) =>
-        PartyFactorsOf(player, killAt).Quantity;
 }

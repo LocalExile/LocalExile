@@ -79,7 +79,7 @@ public static class StrongboxLoot
     /// corrupted 6-link chance on eligible 6-socket bases, corrupted maps, and corrupted/Vaal gems).</param>
     /// <param name="boxStat">A stat of the box's own mods (its implicits and rolled explicits).</param>
     public static List<ItemDrops.Drop> Roll(Player player, Definition box, Func<string, int> boxStat, int level,
-        MapMods stats, Random rng, bool corrupted = false)
+        MapMods stats, Random rng, bool corrupted = false, (int X, int Y)? at = null)
     {
         int Stat(string name) => Stats.Key(name) is uint key ? stats.Get(key) : 0;
         var catalog = ItemsFor(player);
@@ -98,11 +98,13 @@ public static class StrongboxLoot
         var boxLoot = LootModifiers.Neutral with { AreaIiqPct = areaIiq, AreaIirPct = areaIir };
         bool partyExempt = box.Kind is Contents.Map or Contents.Card || boxStat("chest_no_regular_drops") != 0
             || boxStat("map_disable_chest_drop_scaling") != 0;
-        var scale = ContainerLoot.Of(player, boxLoot, partyExempt);
+        var scale = ContainerLoot.Of(player, boxLoot, partyExempt, at: at);
         int boxIiqPct = Stat("map_strongbox_item_quantity_+%") + boxStat("chest_item_quantity_+%") + boxStat("chest_hidden_item_quantity_+%");
         double quantity = box.Items
             * scale.Quantity(boxIiqPct)
             * Math.Max(0, rules.ItemDropMultiplier);
+        // Items that ignore quantity bonuses keep a chance of 1 / (area and box quantity), without the base count.
+        double nonPartyQuantity = scale.Quantity(boxIiqPct) / scale.Party.Quantity * Math.Max(0, rules.ItemDropMultiplier);
         int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
         // The box's "more rarity" on top of its hidden rarity, multiplied by Area/Map IIR (never Player IIR).
         double moreRarity = 1 + boxStat("chest_item_rarity_+%_final_from_mod") / 100.0;
@@ -126,6 +128,7 @@ public static class StrongboxLoot
         bool uniformScarabs = boxStat("chest_all_dropped_scarabs_are_same_content_type") != 0;
         ItemCatalog.BaseType? sameScarab = null;
         // "Contains no regular drops" (the unique boxes that hold only their own contents).
+        int scaledCount = int.MaxValue;
         if (boxStat("chest_no_regular_drops") != 0) { }
         else if (box.Kind == Contents.General) result.AddRange(drops.Container(level, count, increasedRarity, rng, accepts: null, context: boxContext, rarityMultiplier: rules.EquipmentRarityMultiplier,
             uniqueMultiplier: scale.UniqueChanceRatio));
@@ -133,10 +136,14 @@ public static class StrongboxLoot
         {
             for (int i = 0; i < count; i++)
                 if (One() is { } drop) result.Add(drop);
+            scaledCount = result.Count;
             result.AddRange(drops.RollSourceExtras(level, rng, boxContext, increasedRarity, rules.EquipmentRarityMultiplier));
         }
         // The party bonus covers only the listed item classes; the rest stay at the solo rate.
-        scale.KeepSoloRate(result, rng, drops, level, boxContext);
+        // The source extras and chance overlays were never party-scaled, so they are skipped.
+        if (box.Kind == Contents.General) scaledCount = Math.Min(count, result.Count);
+        scale.KeepSoloRate(result, rng, drops, level, boxContext,
+            accepts: box.Kind == Contents.QualityCurrency ? t => QualityCurrency.Contains(t.Id) : null, scaledCount: scaledCount);
 
         // The contents the box's mods and the area add.
         int normal = boxStat("chest_drop_additional_normal_items_up_to"), magic = boxStat("chest_drop_additional_magic_items_up_to");
@@ -278,8 +285,7 @@ public static class StrongboxLoot
         // quantity; the party's part is thinned by KeepSoloRate.
         ItemDrops.Drop? ThinQuantityIgnoring(ItemDrops.Drop? drop)
         {
-            double nonParty = quantity / scale.Party.Quantity;
-            return drop is { Type.IgnoreQuantBonus: true } && nonParty > 1.0 && rng.NextDouble() >= 1.0 / nonParty ? null : drop;
+            return drop is { Type.IgnoreQuantBonus: true } && nonPartyQuantity > 1.0 && rng.NextDouble() >= 1.0 / nonPartyQuantity ? null : drop;
         }
 
         // A piece of equipment of these bases: of the given rarity, or by the box's rarity chances (unique, rare, else magic).

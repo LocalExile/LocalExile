@@ -264,7 +264,7 @@ public static class PartyRoster
                 description = PublicDescriptions.GetValueOrDefault(party);
             }
             foreach (var c in removed)
-                await Deliver(c, async () => { await Send(c, InstanceSocial.PartyRemove(party)); if (c.PartyId == party) c.PartyId = 0; await SetPartySize(c, 1); });
+                await Deliver(c, async () => { await Send(c, InstanceSocial.PartyRemove(party)); if (c.PartyId == party) { await SetPartySize(c, 1); c.PartyId = 0; } });
             if (humans.Length == 0) return;
             var leader = humans[0];
             string title = description ?? CharacterName(leader);

@@ -65,8 +65,8 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 
 | Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
 |---|---|---|---|---|---|---|---|---|
-| Strongboxes | `StrongboxLoot.Roll` | boxes | box items × area × party (`ContainerLoot`); listed classes only; HardMode weights | client `Strongboxes` | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | `StrongboxTests` | none |
-| Campaign chests | `CampaignChests.DropLoot` | chests | tier literals; area × party, no player IIQ; no Ruthless chest rows exist | client `Chests` | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | none | none |
+| Strongboxes | `StrongboxLoot.Roll` | boxes | box items × area × party (`ContainerLoot`); listed classes only; HardMode weights | client `Strongboxes` | poewiki Drop rate; client map_disable_chest_drop_scaling; `map_disable_chest_drop_scaling` read as "no party bonus for chests" (inferred from client mod id `DisablePartyScalingForChests`; live check open) | partial | `StrongboxTests` | none |
+| Campaign chests | `CampaignChests.DropLoot` | chests | tier literals; area × party, no player IIQ; no Ruthless chest rows exist | client `Chests` | poewiki Drop rate; client map_disable_chest_drop_scaling; `map_disable_chest_drop_scaling` read as "no party bonus for chests" (inferred from client mod id `DisablePartyScalingForChests`; live check open) | partial | none | none |
 | Trick chest | `Rules.TrickChests.DropTrickChestLoot` | Merveil chest | 3 items, rarity 50 (unknown source); area × party | code | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | none | none |
 | Vault piles | `MapVaultMechanism.DropTreasurePileLoot` | piles | area × party × league | client | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | `MapMechanicsBatchTests` | none |
 | Breach chests | `BreachTables.DropBreachChestRewards` | chests | no area IIQ/IIR | code | poewiki (area applies) | missing | `BreachRulesetTests` | none |
