@@ -49,7 +49,7 @@ public static partial class Game
             + $"planned={scheduler.Planned} "
             + $"budgetHits={runtime.Budget.Overruns} tickMs={runtime.Budget.LastMilliseconds:0.000} "
             + $"paths={runtime.Cadence.Paths.LastServed} pathDeferred={runtime.Cadence.Paths.Deferred} "
-            + $"host={host.Passes} hostSkipped={host.Skipped} "
+            + $"host={host.Pass.Passes} hostSkipped={host.Pass.Skipped} "
             + $"started={executor.Started} completed={executor.Completed} rejected={executor.Rejected} "
             + $"cancelled={executor.Cancelled} active={executor.ActiveCount} pending={executor.PendingCount} "
             + $"invariant={invariant}");

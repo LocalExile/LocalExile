@@ -53,9 +53,18 @@ public static class GruthkulEncounter
     static readonly RuleTable<Player, object> FissureSlows = new();
     const ushort FissureBuffRow = 883;
 
-    public static async Task Tick(Player player)
+    /// <summary>One step of the fight for the runner. Kept for parity harnesses and as a one-line rollback;
+    /// production steps through <see cref="HostStep"/> from the area's encounter host.</summary>
+    public static Task Tick(Player player) => StepOnce(player, runnersOnly: true);
+
+    /// <summary>One area-owned step of the fight, run once per area frame by the encounter host.</summary>
+    internal static Task HostStep(Player player) => StepOnce(player, runnersOnly: false);
+
+    static async Task StepOnce(Player player, bool runnersOnly)
     {
         if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
+            return;
+        if (runnersOnly && !IsMonsterRunner(player))
             return;
         if (!Fights.TryGetValue(player.Instance, out var fight))
         {
@@ -63,13 +72,7 @@ public static class GruthkulEncounter
                 return;
             fight = Fights.GetValue(player.Instance, _ => new Fight(player));
         }
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        await fight.Step(player, AreaTime(player));
     }
 
     public static Task Leaving(Player player)
@@ -108,7 +111,6 @@ public static class GruthkulEncounter
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
         readonly GameArea area;
         readonly List<(int X, int Y)> crackSpots;
 
