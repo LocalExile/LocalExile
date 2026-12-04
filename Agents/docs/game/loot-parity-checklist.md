@@ -33,7 +33,8 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Campaign bosses (267 of 290) | same | policy `campaign`: first-kill bonus + global | — | `drop_bosses.pool_policy` | policy documented; no guaranteed unique known | partial | `DropDataTests` | none |
 | Encounter jewels | `ItemDrops.EncounterJewels` | encounter-only uniques | per-row chance | `drop_boss_items` | poewiki | partial | `DropDataTests` | none |
 | King in the Mists | `KingInMists` | 4 uniques, supports, card, 50% corpse | code | none | unknown-source | hardcoded | none | none |
-| Sirus | `Sirus.Native` | 40/35/20/5 split; 15/10/4% | code | none | GGG unpublished | hardcoded | none | none |
+| Sirus | `Sirus.ClaimRewards` gate, `ItemDrops.BossDrops` | normal and uber pool (`AtlasExile5`) | poewiki percents as weights | `drop_boss_pools` | poewiki `Sirus,_Awakener_of_Worlds`, poedb `Sirus%2C_Awakener_of_Worlds` | partial until live | `LootSystemParityTests` | none |
+| Pinnacle bosses (Shaper, Elder, Uber Elder, Maven, Exarch, Eater, Black Star, Infinite Hunger, Incarnations, Conquerors, guardians, Catarina, Atziri/Uber) | `ItemDrops.BossDrops` | normal vs uber unique pools plus chance drops | poewiki percents as weights; unpublished rates marked `rate unknown-source` | `drop_boss_pools`, `drop_boss_items`, `drop_card_sources` | poewiki boss pages and poedb "Dropped by" (poedb wins a conflict, see boss-drops.md) | partial until live | `DropDataTests`, `LootSystemParityTests` | none |
 | Breach lords | `BreachBosses` | `drop_boss_items` | data | `drop_boss_items` | poewiki | partial | none | none |
 | Oshabi / Blossom | `OshabiEncounter`, `HarvestLifeforce.Blossom` | uniques, currency | data | `drop_boss_items` | poewiki | partial | none | none |
 | Atlas map-boss extras | `KillRewards` → `AtlasBossExtraDrops` | map boss only | stats | client stats | client | partial | `AtlasBossDriveTests` | none |

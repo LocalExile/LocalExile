@@ -58,6 +58,16 @@ percentage. Percentages marked "unknown" are not public.
 The King in the Mists also drops Hextoad Support (6%), Hexpass Support (10%) and
 The Endless Darkness (15%), all in `ItemDrops.KingInMistsExtras`.
 
+## 2b. Pinnacle pools (3.29)
+
+The pinnacle rows (`pool_policy = pinnacle`) follow poewiki's boss "Drops" tables, whose percentages are crowdsourced samples
+(GGG publishes none), so every row is `estimated` and the percent is the pool weight or the chance. Where a source lists a
+drop but no rate, the row is a small independent chance and its notes say `rate unknown-source`. When poedb's datamined
+"Dropped by" field and poewiki disagree, poedb wins and the row's notes record the conflict (Eternity Shroud, Echoforge,
+Sublime Vision, Forbidden Flame/Flesh, The Eternal Struggle, Impresence). Uber pools hold only the uber uniques; normal
+and uber pools are disjoint since 3.24. Sirus rolls from his pools like the others (`Sirus.ClaimRewards` only gates the
+once-per-fight kill). Cards that are area or other bosses' drops are not boss rows; they keep a non-boss restricted source.
+
 ## 3. Boss-only currency
 
 Boss-restricted currency is not in the core table and must not get a normal core

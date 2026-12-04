@@ -494,17 +494,17 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
         output.WriteLine($"[Bosses n={bossKills}] ShaperTouch={100.0 * shaperTouch / bossKills:0.0}%, DyingSun={100.0 * shaperDyingSun / bossKills:0.0}%, NormalStarforge={100.0 * shaperStarforgeNormal / bossKills:0.0}%, UberTides={100.0 * shaperTidesUber / bossKills:0.0}%, ElderWatchersEye={100.0 * elderWatcher / bossKills:0.0}%, SirusAwakener={100.0 * sirusAwakener / bossKills:0.0}%, UberProgenesis={100.0 * mavenProgenesisUber / bossKills:0.0}%, UberOmni={100.0 * exarchOmniUber / bossKills:0.0}%, UberNimis={100.0 * eaterNimisUber / bossKills:0.0}%, UberAshes={100.0 * eaterAshesUber / bossKills:0.0}%");
         Assert.InRange(100.0 * shaperTouch / bossKills, 48.0, 59.0);
         Assert.InRange(100.0 * shaperDyingSun / bossKills, 1.5, 4.5);
-        Assert.InRange(100.0 * shaperStarforgeNormal / bossKills, 2.2, 5.8);
+        Assert.Equal(0, shaperStarforgeNormal);
         Assert.InRange(100.0 * shaperTidesUber / bossKills, 9.0, 18.0);
-        Assert.InRange(100.0 * elderWatcher / bossKills, 20.0, 30.0);
+        Assert.InRange(100.0 * elderWatcher / bossKills, 35.0, 45.0);
         Assert.InRange(100.0 * sirusAwakener / bossKills, 16.5, 23.5);
         Assert.Equal(0, mavenProgenesisNormal);
         Assert.InRange(100.0 * mavenProgenesisUber / bossKills, 1.8, 4.8);
         Assert.Equal(0, exarchOmniNormal);
-        Assert.InRange(100.0 * exarchOmniUber / bossKills, 2.2, 6.2);
+        Assert.InRange(100.0 * exarchOmniUber / bossKills, 20.0, 28.0);
         Assert.Equal(0, eaterNimisNormal);
-        Assert.InRange(100.0 * eaterNimisUber / bossKills, 2.8, 7.2);
-        Assert.InRange(100.0 * eaterAshesUber / bossKills, 2.8, 7.2);
+        Assert.InRange(100.0 * eaterNimisUber / bossKills, 0.5, 3.8);
+        Assert.InRange(100.0 * eaterAshesUber / bossKills, 26.0, 34.0);
         // Verify newly seeded boss families (Delve, Bestiary, Synthesis, Incursion, Delirium, Infinite Hunger, Harvest, Incarnation) drop cleanly.
         foreach (string newBossId in new[]
         {
@@ -517,7 +517,7 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             "Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss",
             "Metadata/Monsters/AtlasMemory/BenevolenceBoss",
         })
-            Assert.NotEmpty(drops.BossDrops(newBossId, 84, rng, isUber: false));
+            Assert.NotEmpty(Enumerable.Range(0, 300).SelectMany(_ => drops.BossDrops(newBossId, 84, rng, isUber: false))); // chance drops only (Infinite Hunger)
     }
 
     [Fact]
