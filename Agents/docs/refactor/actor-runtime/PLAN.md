@@ -96,7 +96,7 @@ Rules:
 | 1 | delivered | [01-area-controller-host.md](01-area-controller-host.md) | area-owned encounter host; Gruthkul is the first controller; no per-player tick for it | medium |
 | 2 | delivered | [02-shared-encounter-model.md](02-shared-encounter-model.md) | Gruthkul's phases and timeline run on `BossEncounter` / `PhaseController` / `EncounterTimeline` | medium |
 | 3 | delivered | [03-atlas-boss-host.md](03-atlas-boss-host.md) | one `AtlasBossFight` step per area; all 15 subclasses unchanged; every viewer bound | high |
-| 4 | planned | [04-static-encounter-batches.md](04-static-encounter-batches.md) | Act 6-10 static encounters move in family batches; lifecycle hooks become real | high |
+| 4 | in progress | [04-static-encounter-batches.md](04-static-encounter-batches.md) | Act 6-10 static encounters move in family batches; lifecycle hooks become real | high |
 | 5 | planned | [05-king-in-the-mists.md](05-king-in-the-mists.md) | King in the Mists gets a host-owned lifecycle; dead hooks and fallbacks removed | very high |
 | 6 | planned | [06-final-validation.md](06-final-validation.md) | fallbacks removed, full suites, boss-scale perf, live co-op matrix, docs/status | medium |
 

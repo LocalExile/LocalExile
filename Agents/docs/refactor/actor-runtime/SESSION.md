@@ -8,24 +8,49 @@ Stage status: stages 1-3 delivered; stage 4 planned
 
 ## Goal of this stage
 
-Stage 4: split each static `*Encounter` into a per-viewer `Bind` and one `Step` per area frame,
-then move the Act 6-10 families in batches behind the host.
-
-(Stage 3, delivered: one `AtlasBossFight` step per area frame, every viewer bound, no per-fight
-`Gate`, executor-owned swings, all 15 subclasses unchanged. Stage 2: per-fight Gruthkul phase
-model. Stage 1: the area encounter host.)
+Stage 4: move the static `*Encounter` fights from per-player `AreaTick` to the area host in family
+batches, splitting each class into **Bind(viewer)** (bar, markers, per-player setup) and
+**Step(runner)** (phases, adds, hazards, damage), with one simulation owner per fight.
 
 ## Research absorbed
 
-Stage 3 (delivered):
-- Parallel Change -> host and old `AreaTick` never live together; the registration was removed.
-- Update Method -> bind every viewer, then one step per area frame.
-- Keep async methods alive / Task exception -> `SwingWith` is executor-owned; no `_ = Run`.
-- Single Writer -> the host/executor owns the fight; `Gate` deleted.
+- Branch by Abstraction / Legacy Seam -> the host binding table is the seam; each family moves
+  behind it, then its `AreaTick` row is deleted -> `AreaEncounterHost.cs`, the two registries.
+- Characterization Testing -> capture each class's current `Tick`/`Step` behavior before the split;
+  the parity contract per class and the live log lines are that record -> stage doc, per-class commit.
+- State -> per-player markers and first-initialization sends belong to `Bind`; phase/add/hazard
+  simulation stays in `Step` -> each `*Encounter`.
+- Update Method -> one `Step` per fight per area frame, after the ordinary AI start; packet order is
+  part of the contract.
+- Parallel Change -> keep the old `AreaTick`/`Gate` until the batch's solo+co-op check, then remove
+  the row and gate in a separate commit.
+- Stage 4 conflict to watch: `BossBars`/`Scenes` are area-wide sets while the bar is sent per player;
+  the bind split must not assume "once per area" means "once per viewer".
 
-Stage 4 rows to read before implementation: Branch by Abstraction, Legacy Seam, Characterization
-Testing, State, Update Method. The static families keep their authored `Fight.Step`; only the bind
-and step ownership moves.
+## Research absorbed
+
+Stage 4 (this stage):
+- Branch by Abstraction / Legacy Seam -> the host binding table is the seam; each family moves
+  behind it, then its `AreaTick` row is deleted -> `AreaEncounterHost.cs`, the two registries.
+- Characterization Testing -> capture each class's current `Tick`/`Step` behavior before the split;
+  the parity contract per class and the live log lines are that record -> stage doc, per-class commit.
+- State -> per-player markers and first-initialization sends belong to `Bind`; phase/add/hazard
+  simulation stays in `Step` -> each `*Encounter`.
+- Update Method -> one `Step` per fight per area frame, after the ordinary AI start; packet order is
+  part of the contract.
+- Parallel Change -> keep the old `AreaTick`/`Gate` until the batch's solo+co-op check, then remove
+  the row and gate in a separate commit.
+- Conflict to watch: `BossBars`/`Scenes` are area-wide sets while the bar is sent per player; the
+  bind split must not assume "once per area" means "once per viewer".
+- Primary sources read in full on 2026-12-04: Branch by Abstraction, Legacy Seam, Characterization
+  Testing, Update Method, State. Applied limits: the abstraction is temporary (delete the old
+  `AreaTick` row after parity); a seam must not require editing every boss; characterization records
+  current behavior including bugs; update order and list mutation are significant; markers are not
+  phase state.
+
+Earlier stages: Legacy Seam/Branch by Abstraction/Update Method/Keep async/TAP/Single Writer
+(stage 1), State/Game AI Pro/Siu/Characterization (stage 2), Parallel Change/Update Method/
+Keep async/Task exception/Single Writer (stage 3).
 
 ## Done
 
@@ -39,26 +64,31 @@ and step ownership moves.
 
 ## In progress
 
-- Stage 4 reconnaissance is next. No code changes for it yet.
+- Stage 4 Batch A code + solo live done (Ryslatha, Abberath, Tukohama, Shavronne). Co-op for
+  Abberath's per-viewer gates and the batch-end gate/Tick removal are pending.
 
 ## Blocked
 
-- Nothing.
+- Batch A co-op: the two clients did not form a party in the last run, so the second client created
+  its own instance. Needs a real party (or a bridge accept) before the batch can close.
 
 ## Next exact action
 
-- Read `04-static-encounter-batches.md` and its Research notes, then run the `explore` recon on
-  `Act6To8Encounters`/`Act9To10Encounters`, one representative `*Encounter` and its ABI/host seam.
+- Re-run the Abberath co-op check with a formed party; then remove the four `Gate`/old `Tick`
+  rollback lines in one batch commit.
 
 ## Evidence
 
-- stage 3: full Gateway 1465 passed / 1 skipped / 0 failed; Shaper `started=14 completed=14
-  invariant=ok`; co-op both viewers bound; hot reload resets the fight; Sirus static path recorded.
+- stage 4 Batch A solo: one controller per fight; Ryslatha `Parasite Spit`, Abberath
+  `Meteor Upheaval` + markers, Tukohama `Sunder`, Shavronne `Lightning Pulse`/`Summon Tome`.
+- stage 4 automated: full Gateway 1466 passed / 1 skipped / 0 failed; focused 25/25.
+- stage 3: full Gateway 1465/1466; Shaper/Elder/Sirus/Maven solo, co-op bind path, hot reload.
 - stage 2: focused 35/35; Gateway 1464/1465; enrage at 50%; saved phase restored.
 - stage 1: Data 47/47, Core 568/568, AI 133/133, Gateway 1463/1464; solo + co-op + trace + reload.
-- rollback stage 3: `f32433cf6`, `974c2bb1d`, `baa5eddb9`, `d5c3c3aa7`, `a10bf5e26`
-- rollback stage 2: `1cc4e193f` then `e3fc6e498`
-- rollback stage 1: `1c4c8ae05` then `410960d81`
+- rollback stage 4: revert the class commit to restore its `AreaTick` row; the table is independent.
+- rollback stage 3: `f32433cf6`, `974c2bb1d`, `baa5eddb9`, `d5c3c3aa7`, `a10bf5e26`.
+- rollback stage 2: `1cc4e193f` then `e3fc6e498`.
+- rollback stage 1: `1c4c8ae05` then `410960d81`.
 
 ## Subagent log
 
@@ -68,7 +98,12 @@ and step ownership moves.
 
 ## Open questions
 
-- Spawned/aggro boss bar can be sent twice on the spawn frame (AI pass + `Bind`), pre-existing and
-  idempotent. Recorded in stage 3; monitor in stage 6.
+- Stage 4 recon: registries are `Act6To8Encounters.cs:80-147` / `Act9To10Encounters.cs:53-106`;
+  Abberath already does per-player `SyncGatesForPlayer` + `BindSceneMarkers` before the runner check;
+  `Act6To8SideBossPolish` has 6 areas; Gruthkul has no `Gate`/`AreaTick`; no binding-table test exists.
+- Corrected earlier note: `ShowBossLifeBar` goes through `SendWorldRecord` -> `AreaDelta`, which
+  broadcasts a shared monster's state to every viewer (`Program.WorldOutput.cs:118-131`). The late
+  joiner does not need a second `ShowBossLifeBar` call; `BossBars`/`Scenes` being per area is the
+  broadcast design, not a missing-bar bug. `Bind` must therefore not re-send the bar per viewer.
 - "Boss runs in place": movement code untouched; `CastAction` orders a zero-length walk at the
   boss's cell for casts. Reproduce on base with the same area/seed before calling it a regression.

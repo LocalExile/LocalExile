@@ -1,6 +1,7 @@
 # 04 - Static encounter batches (Act 6-10)
 
-Status: planned. Depends on [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
+Status: in progress (Batch A code + solo live; co-op and batch-end gate removal pending). Depends
+on [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
 
@@ -9,8 +10,10 @@ family batches, with **one simulation owner per fight**.
 
 The important part is not the registration swap. It is the split that the per-player tick hid:
 
-- **Bind** per viewer: boss bar, scene markers, per-player objects and effects.
-- **Step** once per area: phases, adds, hazards, damage and packets.
+- **Bind** per viewer: genuinely per-player state and sends only (arena gates/blockers, exposures,
+  private/viewer-scoped entities).
+- **Step** once per area: phases, adds, hazards, damage, packets, and every area-broadcast record
+  (boss bars, scene markers, shared monsters/scenes).
 
 Without that split, moving to a single runner would silently break co-op: the runner would see the
 markers and the second player would not.
@@ -29,7 +32,7 @@ binding table and uses it as the table's first proof.
 
 ## Current pattern
 
-`Act6To8Encounters.cs:78-139` and `Act9To10Encounters.cs:51-104` register, per encounter:
+`Act6To8Encounters.cs:80-147` and `Act9To10Encounters.cs:53-106` register, per encounter:
 
 - `GameEvents.AreaTick.Add(owner, GameEvents.InArea(area, Tick))` - per player;
 - `PlayerLeaving` - per player;
@@ -49,32 +52,42 @@ main hazard of this stage.
 
 ## Host binding table
 
-Add to `AreaEncounterHost.cs`:
+`AreaEncounterHost.cs` holds:
 
 ```
-readonly record struct EncounterBinding(string Area, string Name, Func<Player, Task> Bind, Func<Player, Task> Step);
+readonly record struct EncounterBinding(string Area, string Name,
+    Func<Player, Task>? Bind, Func<Player, Task> Step);
 static readonly Dictionary<string, List<EncounterBinding>> Bindings = new(StringComparer.Ordinal);
-
-internal static void BindEncounter(EncounterBinding binding) { ... }   // idempotent by (Area, Name)
+internal static void BindEncounter(EncounterBinding binding) { ... }   // replace by (Area, Name), keep the index
+internal static IReadOnlyList<EncounterBinding> BindingsFor(string area) { ... }
 ```
 
 The pass:
 
 ```
-foreach (var binding in BindingsFor(runner.Layout.Id))
+var rows = BindingsFor(runner.Layout.Id);
+if (rows.Count > 0)
 {
-    foreach (var viewer in ActivePlayers(runner))
-        await binding.Bind(viewer);
-    await binding.Step(runner);
+    var viewers = ActivePlayers(runner);
+    foreach (var binding in rows)
+    {
+        if (binding.Bind is { } bind)
+            foreach (var viewer in viewers)
+                await bind(viewer);
+        await binding.Step(runner);
+    }
 }
+await AtlasBosses.Tick(runner);
 ```
 
-- The table is static Game-module state; it resets with the module on reload.
-- `BindEncounter` replaces an entry with the same `(Area, Name)`, so a repeated `Register` is safe.
-- Gruthkul becomes the first row: `Bind` is a no-op (its bar is ensured per active player), `Step` is
-  `GruthkulEncounter.HostStep`.
-- The table is small (one or two entries per area); a dictionary lookup is cheaper than the old
-  per-player callback list.
+- **No `RuleTable`.** `RuleTable` is a `ConditionalWeakTable` keyed by reference identity; area ids
+  are strings. The table's keys and delegates are module-internal, so the plain static dictionary
+  dies with the assembly on reload.
+- `BindEncounter` replaces the row at its existing index, so a repeated `Register` keeps the pass
+  order (part of the packet contract).
+- The runner's `AsPlayer` context is enough for `Bind`: records are routed by `AreaDelta.ViewerOf`,
+  not by the sender.
+- Gruthkul is the first row: `Bind` is `null`, `Step` is `GruthkulEncounter.HostStep`.
 
 ## Per-encounter split
 
@@ -88,18 +101,21 @@ static Task Step(Player runner)   // one step per area
 Guidelines:
 
 - `Bind` runs for every viewer before `Step`. It must be safe to call every frame; use the
-  existing `BossBars`/`Scenes`/`Bound*` sets to make it cheap.
-- Anything in the current `Step` that sends to a specific player only on first initialisation
-  belongs in `Bind`: scene markers, quest objects, boss bar, per-player effect records.
+  existing per-player sets to make it cheap.
+- **Only genuinely per-player work belongs in `Bind`.** A record about a shared monster or scene is
+  routed by `AreaDelta` (`Program.WorldOutput.cs:118-131`): `ShowBossLifeBar` and
+  `BindSceneMarkers` are area broadcasts, and a late joiner gets them from the area/join hand-over.
+  Re-sending them per viewer is at best a no-op and at worst a duplicate; they stay in `Step`.
 - Anything that changes the fight simulation, adds, phases, hazards or damage stays in `Step`.
 - A model/timeline registration is **per fight**, not per viewer. `Bind(viewer)` must not reset
   the timeline's start time or the phase index; register once on the first fight step and keep the
   registration idempotent.
-- If a class currently calls `BindSceneMarkers(runner, ...)` inside `Step`, move that call to
-  `Bind(viewer)` or make it iterate `ActivePlayers`. Do not leave it runner-only.
+- If a class currently calls `BindSceneMarkers(runner, ...)` inside `Step`, keep it there and make
+  it run once per area; do not move it to `Bind` or leave it runner-only by accident.
 - Keep the `Fight` store keyed by `InstanceState`; do not re-key in this stage.
-- Remove the per-fight `Gate` after the batch's solo/co-op check passes. The host pass is the only
-  caller. Until then, leave the gate in place.
+- Switch the class atomically: `BindEncounter(...)` and the removal of its `AreaTick` row go in the
+  same commit, or the fight steps twice. Keep `Tick`/`Gate` as the rollback line until the batch's
+  solo/co-op check, then remove them in a separate batch commit.
 - Keep `Leaving` and `CleanupOnUnload` exactly where they are. `Leaving` remains the per-player
   cleanup hook.
 - Do not add a second lifecycle path. `IMonsterController.OnDamaged`/`OnAddDied`/`OnPlayerLeft`
@@ -120,6 +136,9 @@ validation commit. A batch is not done until solo **and** co-op pass.
 | `TukohamaEncounter` | `2_6_5` | boss + three totem types |
 | `ShavronneBrutusEncounter` | `2_6_7_2` | two bosses, shared phase |
 
+`Bind`: Ryslatha/Tukohama/Shavronne `null`; Abberath syncs the per-player arena gates (bar and
+markers are area broadcasts and stay in `Step`). `Act6To8SideBossPolish` later has six areas.
+
 ### Batch B - Act 7
 
 | Class | Area | Notes |
@@ -136,7 +155,7 @@ Gruthkul (`2_7_9`) is the table's first row from stage 1.
 | `TolmanEncounter` | `2_8_8` | single boss |
 | `GemlingLegionEncounter` | `2_8_9` | four bosses + kill hooks |
 | `DawnDuskEncounters` | `2_8_12_2`, `2_8_7_2` | pair, two areas, one binding per area |
-| `Act6To8SideBossPolish` | 5 areas | one binding per area; kill hooks |
+| `Act6To8SideBossPolish` | 6 areas | one binding per area; kill hooks |
 
 ### Batch D - Act 9
 
@@ -157,23 +176,22 @@ Gruthkul (`2_7_9`) is the table's first row from stage 1.
 
 ## Work plan and commits
 
-1. **`refactor(actor-runtime): add the encounter binding table`**
-   - Add `EncounterBinding` and `BindEncounter`.
-   - Move Gruthkul from the hard-coded `if` into the table.
-   - No behavior change; verify Gruthkul solo.
-2. **Batch A** - one commit per class, then `refactor(act6): remove the migrated AreaTick rows and
-   gates`. Validate solo + co-op.
-3. **Batch B** - same pattern.
-4. **Batch C** - same pattern; the side-polish commit covers all five areas.
-5. **Batch D** - same pattern.
-6. **Batch E** - same pattern.
+1. **`refactor(encounter-host): add the binding table and move Gruthkul`** (`1d7fbc64d`)
+   - Table, `BindEncounter`, `BindingsFor`, loop, Gruthkul row; table tests.
+2. **`refactor(act6-ryslatha): own the fight from the area host`** (`7773ebc65`)
+   - `HostStep`, `BindEncounter`, remove the `AreaTick` row in the same commit; `Tick`/`Gate` stay.
+3. **`refactor(act6-abberath): bind gates and step from the host`** (`7fcb91834`)
+   - `Bind` = `SyncGatesForPlayer`; markers stay in `Step`; atomic registration.
+4. **`refactor(act6): own Tukohama and Shavronne from the host`** (`38f993814`)
+   - The two zero-`Bind` cases, one commit each in the original plan; they are mechanically identical.
+5. **`refactor(act6): drop the migrated per-fight gates and ticks`** (after Batch A live).
+6. Batch B-E: one family per batch, one class/pair per commit.
 7. **`chore(actor-runtime): audit the static encounter lifecycle`**
-   - List every remaining `AreaTick` in the two registries; none for migrated classes.
-   - Decide each unused `IMonsterController` hook: wire with a real consumer or delete in stage 5.
+   - List every remaining `AreaTick`; decide each unused hook.
 8. **`docs(actor-runtime): record the static encounter evidence`**
 
-Do not batch two families into one commit. A family that fails live can be reverted without
-touching the others.
+Do not register a binding and leave the `AreaTick` row live: both would step the fight. Do not
+combine two families in one commit.
 
 ## Parity contract per class
 
@@ -193,8 +211,9 @@ Automated:
   before).
 - `CampaignActs6To10ParityTests` stays green (catalog/drop parity; it does not step fights).
 - AI suite and Gateway suite.
-- One host-table test after step 1: two `BindEncounter` calls with the same `(Area, Name)` replace,
-  not duplicate, and a matching area returns exactly one binding. Reuse this for the whole stage.
+- One host-table test after step 1: two `BindEncounter` calls with the same `(Area, Name)` replace
+  in place, and `BindingsFor` returns exactly that area's rows. `AreaEncounterHostTests` now has
+  both facts.
 
 Live, per class:
 
@@ -207,6 +226,34 @@ Live, per class:
 - Logs: no duplicate `fight started`, no duplicate wave/phase log, no error line.
 
 Record the area, class, boss, solo/co-op, log excerpts and commit range per class.
+
+## Evidence
+
+Stage 4 Batch A, 2026-12-04, branch `refactor/actor-runtime-stage-1`.
+
+Commits: `1d7fbc64d` table + Gruthkul, `7773ebc65` Ryslatha, `7fcb91834` Abberath,
+`38f993814` Tukohama + Shavronne.
+
+Automated:
+
+- Focused set (host table, controllers, campaign parity, boss kits): 25/25.
+- Full Gateway stage gate: 1466 passed, 1 skipped
+  (`PublishedGmCommandsTests.Published_mod_sends_position_and_death_screen`), 0 failed.
+- `AreaEncounterHostTests` proves replace-in-place by `(Area, Name)` and per-area filtering.
+
+Live solo, real client, level 90, god mode:
+
+- Ryslatha (`2_6_11`): three nests killed, one `Ryslatha controller active for 0x800003b`;
+  `[Ryslatha] Parasite Spit` on cadence.
+- Abberath (`2_6_8`): one `Abberath Phase 1 controller active`; jump-out markers sent once from
+  `Step`; `[Abberath] Meteor Upheaval`.
+- Tukohama (`2_6_5`): one `Tukohama controller active ... (phases done 0)`; `[Tukohama] Sunder`.
+- Shavronne/Brutus (`2_6_7_2`): one `Shavronne & Brutus controller active (phase2=False)`;
+  `[Shavronne] Lightning Pulse`, `Summon Tome`.
+
+Co-op pending: the two clients did not form a party in this run (`/invite` produced no notice), so
+the second client created its own instance. Batch A is not closed and its `Gate`/old `Tick` stay in
+place until Abberath's per-viewer gates are checked with a real party.
 
 ## Research notes
 

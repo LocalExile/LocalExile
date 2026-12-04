@@ -316,10 +316,11 @@ Co-op, 2026-12-04, two real clients (one session client, one normal client), sam
 - One `Gruthkul controller active` for the instance. Every cast was one action: the same packet hex
   was sent once to each connection (`Despair Wave 3`, `Earthquake`, `Upheaval`), not a second
   `CastAction` per player. That is the single-step proof.
-- A late joiner does not receive a second `boss_life_bar` `0x02bc` send: `AreaShown.BossBars` is
-  keyed by the area (`SharedMonsters.cs:218-225`), and `ShowBossLifeBar` (`Combat.cs:6851`) sends
-  per player. This is pre-existing for every `EnsureBossBar` user, not a host regression, and is
-  carried into the multi-viewer bind work of stages 3-4.
+- A late joiner does not get a second `ShowBossLifeBar` call, but the bar record is added to
+  `AreaDelta` and broadcast to every viewer (`Program.WorldOutput.cs:118-131`), and
+  `BossLifeBarRecord` replays it on join. The per-area `AreaShown.BossBars` set is the broadcast
+  design, not a missing-bar bug. This applies to every `EnsureBossBar` user and is carried into the
+  multi-viewer bind work of stages 3-4.
 
 During the co-op run the user reported the boss "running in place". The authored movement is
 `Walk.Order`/`MoveToward`/`StepChaseOrMelee`, untouched by this stage; `CastAction` orders a
