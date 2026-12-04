@@ -258,9 +258,9 @@ public static class VaalCorruption
     // Maps & MapKeys (Normal/Magic/Rare/Unique):
     // Non-unique 4 equal outcomes:
     //   0: no change
-    //   1: unidentified (preserving existing mods; Normal maps stay identified)
+    //   1: add a map corruption implicit after the existing implicits (poewiki, 3.29)
     //   2: 8-mod corrupted rare (4 prefixes + 4 suffixes)
-    //   3: reroll rare (4-6 affixes) + tier upgrade (+1 tier for T1-15, T16 -> Vaal Temple Map)
+    //   3: reroll rare (4-6 affixes); T1-15: 50% chance of +1 tier, T16: ~2.25% chance of a Vaal Temple Map
     // Unique maps:
     //   0/3: no change, 1: unidentified (keeping unique mods), 2: brick to 4-6 mod rare of the same base.
     static Item CorruptMap(ItemCatalog catalog, ItemRolls rolls, MapDevice? maps, ItemCatalog.BaseType type, Item item, Random random)
@@ -292,11 +292,14 @@ public static class VaalCorruption
                 return item with { Corrupted = true };
 
             case 1:
-                return item with
-                {
-                    Corrupted = true,
-                    Identified = item.Rarity == ItemRarity.Normal,
-                };
+            {
+                if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } corruption)
+                    return item with { Corrupted = true };
+                var mods = item.Mods.ToList();
+                int at = mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1;
+                mods.Insert(at, corruption);
+                return item with { Mods = mods, Corrupted = true };
+            }
 
             case 2:
             {
@@ -316,7 +319,7 @@ public static class VaalCorruption
     static Item CorruptMapRerollAndUpgradeTier(ItemCatalog catalog, ItemRolls rolls, MapDevice? maps,
         ItemCatalog.BaseType type, Item item, Random random)
     {
-        var nextType = UpgradeMapTierBase(catalog, maps, type, random);
+        var nextType = MapTierUpgradeApplies(maps, type, random) ? UpgradeMapTierBase(catalog, maps, type, random) : null;
         var effectiveType = nextType ?? type;
         var target = item;
         if (nextType is not null && nextType.Hash != type.Hash)
@@ -343,6 +346,16 @@ public static class VaalCorruption
             Corrupted = true,
             Identified = true,
         };
+    }
+
+    // poewiki Vaal Orb (3.29): tier 1-15 maps gain a tier 50% of the time; a tier 16 map becomes a Vaal Temple Map
+    // with a low chance. The wiki gives "2% to 2.5%"; 2.25% is our estimate.
+    const double MapTierUpgradeChance = 0.5, VaalTempleChance = 0.0225;
+
+    static bool MapTierUpgradeApplies(MapDevice? maps, ItemCatalog.BaseType type, Random random)
+    {
+        int? tier = maps?.Atlas?.TierOf(type.Hash) ?? maps?.AreaOf(type.Hash)?.Tier;
+        return random.NextDouble() < (tier == 16 ? VaalTempleChance : MapTierUpgradeChance);
     }
 
     static ItemCatalog.BaseType? UpgradeMapTierBase(ItemCatalog catalog, MapDevice? maps, ItemCatalog.BaseType type, Random random)
