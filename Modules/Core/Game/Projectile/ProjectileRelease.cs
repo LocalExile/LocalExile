@@ -228,7 +228,10 @@ public static partial class Game
                 });
             return Task.CompletedTask;
         }
-        int repeats = attack ? 0 : SpellRepeats(player, skillId, gem.Effect);
+        // A ranged attack's repeats (RangedAttackRepeats, Fatal Flourish) restart the paid action a full attack time
+        // apart, each releasing at its contact with the use's critical roll; the last takes the final-repeat more.
+        int repeats = attack ? RangedAttackRepeats(player, skillId) : SpellRepeats(player, skillId, gem.Effect);
+        double repeatSeconds = attack ? attackSeconds : cast.Value / 1000d;
         var intensity = CastingIntensity(player, skillId);
         var ghorr = CastingGhorrSpell(player, skillId);
         var beidat = CastingBeidatSpell(player, skillId);
@@ -247,9 +250,12 @@ public static partial class Game
             int ordinal = Math.Max(0, release - seals);
             int left = repeats - ordinal;
             double more = release > 0 && release <= seals ? reoccurrenceMore : 1;
-            double beidatMore = beidat?.More ?? 1;
+            double releaseMore = (beidat?.More ?? 1) * (attack ? RangedRepeatDamageMore(player, ordinal, repeats) : 1);
             double castOffset = ordinal + Math.Min(release, seals) * .1;
-            session.Schedule(ProjectileRuntime.Time(acceptedAt + castOffset * cast.Value / 1000d + delay), Valid,
+            // A new action ends an attack's remaining repeats, as it ends the client's (the melee repeats' rule), though
+            // the paid first release survives a Move.
+            Func<bool> current = attack && ordinal > 0 ? () => PlayerActionCurrent(player, action) && Valid() : Valid;
+            session.Schedule(ProjectileRuntime.Time(acceptedAt + castOffset * repeatSeconds + delay), current,
                 () =>
                 {
                     using var scope = intensity is null ? null : new IntensityScope(intensity);
@@ -258,7 +264,7 @@ public static partial class Game
                     return ClientDrawnVolley(player, session, skillId, gem,
                         CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence, (uint)left, delay,
                             cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal, reoccurrenceMore: more,
-                            hitAndAilmentMore: beidatMore, rallyingDamage: rallyingDamage, allowDisgorge: gluttony, playerAction: true),
+                            hitAndAilmentMore: releaseMore, rallyingDamage: rallyingDamage, allowDisgorge: gluttony, playerAction: true),
                         sequence, (uint)left);
                 }, release == 0 ? firstCompleted : completed);
         }

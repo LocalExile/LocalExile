@@ -2942,7 +2942,11 @@ The Spirit chieftains are the first (section 10f).
 
 The timed chieftain controller still uses only its first skill. Golems have a separate controller and saved source
 intent (`GolemState`), rather than persisting their area objects. Minion commands and party buff sharing remain partial.
-Local rule: an activated golem returns two game seconds after its death while its source is usable.
+A golem that dies is gone until its skill is used again, as in the game; only living golems follow the character to the
+next area. Liege of the Primordial (`revive_golems_if_killed_by_enemies_ms`) resummons a golem killed in combat from the
+same source after the delay, in the same area while its owner lives (the owner's death, an area change, logout or a new
+cast of that golem cancels it). The owner's own skills (Death Wish, Bodyswap, a Reaper's meal) are not kills for Liege,
+while a Marionette Spectre still reforms after its native delay; a minion dying of its own pools reforms in neither case.
 Animated equipment admission respects melee/ranged variants, identification, item level and the six-socket weapon
 exclusion. Skitterbots apply scaled chill and shock and trigger placed traps and mines, rearming a mine once.
 Gem skill-id assignments live in the host too: a module-local allocator reset renumbered unchanged gems after reload,
@@ -4357,7 +4361,7 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
 - **Not modelled.** Held state and gain/expiry for the charge types without a reachable player source here: Spirit
   and Siphoning (their maxima come only from abyss-jewel and Elder/Shaper item counts the server does not model),
   Blitz and Challenger (no 3.29 player source: their stats appear only in monster/mercenary skill stat sets), Brine,
-  Divine, Crab, Fanatic and Celestial, beyond the three bounded maxima, the converted charges and the Blood Charges
+  Divine, Crab and Celestial, beyond the three bounded maxima, the converted charges and the Blood Charges
   above; stealing charges (monsters hold none); expiry triggers that use a skill (The Eternal Apple's warcry);
   gains that need an attack's own freeze or ignite, a taunt, a knockback, close range, totems, mines, Vaal souls,
   allies or the Charged Traps/Mines supports; Malachai's Loop's self-shock; conditional maxima and minima (while
