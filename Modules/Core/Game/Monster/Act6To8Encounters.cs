@@ -92,7 +92,7 @@ public static class Act6To8Encounters
         GameEvents.PlayerLeaving.Add(owner, (p, _) => AbberathEncounter.Leaving(p));
         lifetime?.Own(AbberathEncounter.CleanupOnUnload());
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(RyslathaEncounter.Area, RyslathaEncounter.Tick));
+        BindEncounter(new(RyslathaEncounter.Area, nameof(RyslathaEncounter), null, RyslathaEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(owner, (p, _) => RyslathaEncounter.Leaving(p));
         lifetime?.Own(RyslathaEncounter.CleanupOnUnload());
 
