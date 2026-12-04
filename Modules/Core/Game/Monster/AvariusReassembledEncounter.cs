@@ -63,19 +63,6 @@ public static class AvariusReassembledEncounter
         await fight.Step(player, AreaTime(player));
     }
 
-    /// <summary>The rollback path until Batch E's co-op check: the old per-player tick with its gate.</summary>
-    public static async Task Tick(Player player)
-    {
-        if (!Current(player) || !FightFor(player, out var fight)) return;
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
-    }
-
     static bool Current(Player player) =>
         player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
@@ -119,7 +106,6 @@ public static class AvariusReassembledEncounter
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
         readonly GameArea area;
         readonly List<TimedEffect> effects = [];
         readonly List<DelayedAttack> attacks = [];
