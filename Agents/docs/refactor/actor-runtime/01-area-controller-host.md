@@ -227,6 +227,21 @@ Live, real client via `scripts/dev/live.ps1`:
 
 Record: area, class/level, solo/co-op, log excerpts, reload result, and the commit range.
 
+## Research notes
+
+- [Legacy Seam](https://martinfowler.com/bliki/LegacySeam.html) - the host is the seam/enabling
+  point; the old `Tick` stays callable while the new path is observed.
+- [Branch by Abstraction](https://martinfowler.com/bliki/BranchByAbstraction.html) - one
+  abstraction, two implementations, then delete the old one.
+- [Update Method](https://gameprogrammingpatterns.com/update-method.html) - one step per area
+  frame; update order is part of the contract.
+- [Keep async methods alive](https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/keep-async-methods-alive)
+  - the host pass is stored and observed, not fire-and-forget.
+- [Single Writer Principle](https://mechanical-sympathy.blogspot.com/2011/09/single-writer-principle.html)
+  - one execution context owns the fight mutation; the `Gate` and per-player tick are not owners.
+
+The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#runtime-update-order-and-ownership).
+
 ## Rollback
 
 - Revert the Gruthkul commit: restore the `AreaTick` line and `Fight.Gate`, delete `HostStep`.

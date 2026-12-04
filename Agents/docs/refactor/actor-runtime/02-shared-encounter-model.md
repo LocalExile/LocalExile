@@ -215,6 +215,20 @@ Live:
   the live transition.
 - Hot reload mid-fight: model state is rebuilt from the instance save and does not double-advance.
 
+## Research notes
+
+- [State](https://gameprogrammingpatterns.com/state.html) - authored FSMs/HFSMs fit small phase
+  sets; the article also explains where an FSM stops being enough.
+- [Structural Architecture: Tricks of the Trade](https://gameaipro.com/papers/structural-architecture-tricks-of-the-trade.html)
+  - keep hierarchy/modularity, do not force one AI architecture; phase-only state belongs to the
+  phase.
+- [A Programming Model for Boss Encounters in 2D Action Games](https://doi.org/10.1609/aiide.v12i2.12891)
+  - authored boss behavior + separate world state/encounter direction.
+- [Characterization Testing](https://michaelfeathers.silvrback.com/characterization-testing) - record
+  the old phase transition before the model becomes authoritative.
+
+The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#authored-boss-behavior-and-encounter-direction).
+
 ## Rollback
 
 - Revert the model commit; the old local `phaseModel` and `Fight.Step` are self-contained.
