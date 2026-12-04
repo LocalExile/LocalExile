@@ -21,7 +21,7 @@ stage is fixed or reverted.
 
 ## 1. Scaffolding removal
 
-Run these checks and remove only what is truly unused:
+Check these and remove only what is truly unused:
 
 - [ ] No `_ =` start for a migrated fight. Grep:
   - `KingInMists.cs` for `_ = new Fight`;
