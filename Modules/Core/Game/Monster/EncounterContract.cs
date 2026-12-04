@@ -28,6 +28,7 @@ internal sealed class EncounterContext
     public required EncounterRng Rng { get; init; }
     public required EncounterOutput Output { get; init; }
     public required EncounterMath Formulas { get; init; }
+    public required BossCombat Combat { get; init; }
 }
 
 /// <summary>Presentation and per-viewer sends. It delegates to the framework's helpers in this stage; only helpers a
@@ -46,6 +47,25 @@ internal sealed class EncounterMath
     public bool InGracePeriod(Player player) => Game.InGracePeriod(player);
 
     public double ActionFactor(SpawnedMonster monster, double now) => Game.MonsterActionFactor(monster, now);
+}
+
+/// <summary>Shared combat primitives an encounter uses: visibility/shield toggles and per-player debuffs. Pure
+/// forwarding in this stage; implementations move here only when a family's live behavior has been checked.</summary>
+internal sealed class BossCombat
+{
+    public Task SetWorldHidden(Player player, uint id, SpawnedMonster monster, bool hidden) =>
+        Game.SetWorldHidden(player, id, monster, hidden);
+
+    public void SetEncounterProximityShield(GameArea area, SpawnedMonster monster, int radius) =>
+        Game.SetEncounterProximityShield(area, monster, radius);
+
+    public Task AddPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
+        double seconds) => Game.AddPlayerDebuff(player, row, caster, stats, seconds);
+
+    public Task HoldPlayerDebuff(Player player, object holder, ushort row, uint caster,
+        IReadOnlyDictionary<uint, int> stats) => Game.HoldPlayerDebuff(player, holder, row, caster, stats);
+
+    public Task ReleasePlayerDebuff(Player player, object holder) => Game.ReleasePlayerDebuff(player, holder);
 }
 
 /// <summary>The area's seeded randomness, wrapped so an encounter cannot reach <see cref="Random.Shared"/> by accident:

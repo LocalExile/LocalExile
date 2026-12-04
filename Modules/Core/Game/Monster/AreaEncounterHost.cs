@@ -118,6 +118,7 @@ public static partial class Game
                 Rng = new(runner.Frames.Rng),
                 Output = new(),
                 Formulas = new(),
+                Combat = new(),
             });
         }
         await AtlasBosses.Tick(runner);

@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -20,7 +19,7 @@ using static Program;
 /// <item><b>Finale (33%→0%)</b>: Maligaro returns with accelerated teleport slams and telekinetic blade volleys.</item>
 /// </list>
 /// </summary>
-public static class MaligaroSanctumEncounter
+internal sealed class MaligaroSanctumEncounter : IEncounter
 {
     public const string Area = "2_7_5_map";
     public const string Maligaro = "Metadata/Monsters/Maligaro/Maligaro2";                            // MV 5692
@@ -46,53 +45,70 @@ public static class MaligaroSanctumEncounter
     const string FidelitasSlamArt = "Metadata/Effects/Spells/monsters_effects/maligaro_act7_e/fourleggeddemon/ground_slam/groundslam.ao";
     const string FidelitasStrikeArt = "Metadata/Effects/Spells/monsters_effects/maligaro_act7_e/fourleggeddemon/purple_lightning_strike/lightning_strike.ao";
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
-    static readonly RuleTable<Player, ArenaHazards.Exposure> CausticExposures = new();
+    // Per-instance fight and per-player hazard state: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    readonly Dictionary<Player, ArenaHazards.Exposure> causticExposures = [];
+    Fight? fight;
 
-    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
-    internal static async Task HostStep(Player player)
+    public MaligaroSanctumEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    EncounterRng Rng => context.Rng;
+    BossCombat Combat => context.Combat;
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (!Current(player) || !FightFor(player, out var fight)) return;
-        await fight.Step(player, AreaTime(player));
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
     }
 
-    static bool Current(Player player) =>
-        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
-        && !player.Closed && !player.LeavingArea && !player.Paused;
-
-    static bool FightFor(Player player, out Fight fight)
+    public Task Leaving(Player player)
     {
-        if (Fights.TryGetValue(player.Instance, out fight!)) return true;
-        if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Maligaro or BlackDeath or Fidelitas))
-        {
-            fight = null!;
-            return false;
-        }
-        fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        return true;
-    }
-
-    public static Task Leaving(Player player)
-    {
-        if (CausticExposures.TryGetValue(player, out var exp)) exp.Last = double.NaN;
+        if (causticExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
         return Task.CompletedTask;
     }
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
+    public void Stop()
     {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-            foreach (var pair in CausticExposures) pair.Value.Last = double.NaN;
-        }
+        fight?.StopAndClear();
+        fight = null;
+        foreach (var exposure in causticExposures.Values) exposure.Last = double.NaN;
+        causticExposures.Clear();
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Maligaro or BlackDeath or Fidelitas);
+
+    ArenaHazards.Exposure ExposureFor(Player player) =>
+        causticExposures.TryGetValue(player, out var exposure) ? exposure : causticExposures[player] = new();
+
+    bool TryExposure(Player player, out ArenaHazards.Exposure exposure) =>
+        causticExposures.TryGetValue(player, out exposure!);
+
+    void ResetExposures()
+    {
+        foreach (var exposure in causticExposures.Values) exposure.Last = double.NaN;
     }
 
     sealed record CausticPool((int X, int Y) At, double Ends, double Radius);
 
     sealed class Fight
     {
+        readonly MaligaroSanctumEncounter encounter;
         readonly GameArea area;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        EncounterRng Rng => encounter.Rng;
+        BossCombat Combat => encounter.Combat;
         readonly (int X, int Y)? cachedMiddle;
 
         readonly List<TimedEffect> effects = [];
@@ -106,8 +122,9 @@ public static class MaligaroSanctumEncounter
         double nextChaseAt, nextTeleportSlamAt, nextWhirlAt, nextBladesAt;
         double nextSubChaseAt, nextMortarAt, nextCausticNovaAt, nextRapidSlamAt, nextVortexAt;
 
-        public Fight(Player owner)
+        public Fight(MaligaroSanctumEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             cachedMiddle = AreaPlacements(owner).Of("Metadata/MiscellaneousObjects/ArenaMiddle").FirstOrDefault() is { } m
                 ? (m.X, m.Y) : null;
@@ -129,7 +146,7 @@ public static class MaligaroSanctumEncounter
             if (fidelitasId != 0 && area.Monsters.TryGetValue(fidelitasId, out var fid))
             {
                 ClearInvulnerableOnUnload(area, fidelitasId, fid, CannotBeDamagedBuff);
-                SetEncounterProximityShield(area, fid, 0);
+                Combat.SetEncounterProximityShield(area, fid, 0);
                 area.Buffs.Clear(fidelitasId, ProximityShieldAuraBuff, fidelitasId);
                 fid.WorldHidden = false;
             }
@@ -137,7 +154,7 @@ public static class MaligaroSanctumEncounter
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             pools.RemoveAll(p => now >= p.Ends);
@@ -199,7 +216,7 @@ public static class MaligaroSanctumEncounter
             var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: vanished ? null : maligaroId);
             if (target is null)
             {
-                ResetCausticExposures(runner);
+                encounter.ResetExposures();
                 return;
             }
 
@@ -253,7 +270,7 @@ public static class MaligaroSanctumEncounter
             if (maligaro.Effects[Stat.BaseCannotBeDamaged] != 0)
                 SetInvulnerable(runner, maligaroId, maligaro, false, CannotBeDamagedBuff);
             if (maligaro.WorldHidden)
-                await SetWorldHidden(runner, maligaroId, maligaro, false);
+                await Combat.SetWorldHidden(runner, maligaroId, maligaro, false);
 
             // Trigger 66% (Black Death) and 33% (Fidelitas) Vanish intermissions
             if (!phases.Active && phases.Completed < 2 && phases.Begin(maligaro.Life, maligaro.MaxLife))
@@ -277,7 +294,7 @@ public static class MaligaroSanctumEncounter
                 if (await CastAction(runner, maligaroId, maligaro, 6412, landing, 1.35, now, "[Maligaro] Teleport Slam") is { } gen)
                 {
                     maligaro.Walk.Teleport(landing.X, landing.Y, now);
-                    await SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, landing.X, landing.Y), null);
+                    await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, landing.X, landing.Y), null);
                     await SpawnTimedEffect(runner, effects, landing, ComboArt, now + 1.2, scale: 1.25f);
                     hits.Add(new(now + 0.85, maligaroId, maligaro, landing, 14,
                         HybridAttack(maligaro, DamageType.Chaos, 0.9, 0.7, 14), gen, DesecrateArt, 1.15f));
@@ -290,7 +307,7 @@ public static class MaligaroSanctumEncounter
             {
                 nextBladesAt = now + (finale ? 5.5 : 7.5);
                 int[] bladeEffects = [6418, 6420, 6422, 6424];
-                int eff = bladeEffects[AreaRng(runner).Next(bladeEffects.Length)];
+                int eff = bladeEffects[Rng.Next(bladeEffects.Length)];
                 if (await CastAction(runner, maligaroId, maligaro, eff, aim, 1.15, now, "[Maligaro] Telekinetic Blades") is { } gen)
                 {
                     double baseAngle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
@@ -320,7 +337,7 @@ public static class MaligaroSanctumEncounter
                 {
                     var mid = ((pos.X + dest.X) / 2, (pos.Y + dest.Y) / 2);
                     maligaro.Walk.Teleport(dest.X, dest.Y, now);
-                    await SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, dest.X, dest.Y), null);
                     var atk = HybridAttack(maligaro, DamageType.Chaos, 0.8, 0.45, 11);
                     hits.Add(new(now + 0.35, maligaroId, maligaro, mid, 10, atk, gen));
                     hits.Add(new(now + 0.6, maligaroId, maligaro, dest, 11, atk, gen, ComboArt, 1.0f));
@@ -346,10 +363,10 @@ public static class MaligaroSanctumEncounter
             {
                 try
                 {
-                    await AreaDelay(runner, 0.65);
-                    if (!stopped && vanished && CurrentGameWork && !runner.Closed && !runner.LeavingArea
+                    await Output.AreaDelay(runner, 0.65);
+                    if (!stopped && vanished && Game.CurrentGameWork && !runner.Closed && !runner.LeavingArea
                         && ReferenceEquals(runner.Area, targetArea) && runner.Area.Monsters.TryGetValue(hideId, out var m))
-                        await SetWorldHidden(runner, hideId, m, true);
+                        await Combat.SetWorldHidden(runner, hideId, m, true);
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
@@ -363,12 +380,12 @@ public static class MaligaroSanctumEncounter
                     blackDeathId = existing.Key;
                     await HoldSubBoss(runner, blackDeathId, bd, hold: false);
                     bd.Walk.Teleport(arenaCenter.X, arenaCenter.Y, now);
-                    await SendWorldRecord(runner, blackDeathId, InstanceProtocol.Teleport(blackDeathId, arenaCenter.X, arenaCenter.Y), null);
+                    await Output.SendWorldRecord(runner, blackDeathId, InstanceProtocol.Teleport(blackDeathId, arenaCenter.X, arenaCenter.Y), null);
                 }
-                else if (Monsters.Find(BlackDeath) is { Supported: true, Id: BlackDeath } bdVar)
+                else if (Game.Monsters.Find(BlackDeath) is { Supported: true, Id: BlackDeath } bdVar)
                 {
                     var spot = WalkableNear(runner, arenaCenter);
-                    blackDeathId = await SpawnMonster(runner, bdVar, maligaro.Level, MonsterRarity.Unique, spot.X, spot.Y,
+                    blackDeathId = await Game.SpawnMonster(runner, bdVar, maligaro.Level, MonsterRarity.Unique, spot.X, spot.Y,
                         instanceOwned: true, owned: (_, m) => { m.Aggro = true; m.NoRewards = false; },
                         ownedCurrent: () => !stopped && !cleaned);
                 }
@@ -387,19 +404,19 @@ public static class MaligaroSanctumEncounter
                     fidelitasId = existing.Key;
                     await HoldSubBoss(runner, fidelitasId, fid, hold: false);
                     fid.Walk.Teleport(arenaCenter.X, arenaCenter.Y, now);
-                    await SendWorldRecord(runner, fidelitasId, InstanceProtocol.Teleport(fidelitasId, arenaCenter.X, arenaCenter.Y), null);
+                    await Output.SendWorldRecord(runner, fidelitasId, InstanceProtocol.Teleport(fidelitasId, arenaCenter.X, arenaCenter.Y), null);
                 }
-                else if (Monsters.Find(Fidelitas) is { Supported: true, Id: Fidelitas } fidVar)
+                else if (Game.Monsters.Find(Fidelitas) is { Supported: true, Id: Fidelitas } fidVar)
                 {
                     var spot = WalkableNear(runner, arenaCenter);
-                    fidelitasId = await SpawnMonster(runner, fidVar, maligaro.Level, MonsterRarity.Unique, spot.X, spot.Y,
+                    fidelitasId = await Game.SpawnMonster(runner, fidVar, maligaro.Level, MonsterRarity.Unique, spot.X, spot.Y,
                         instanceOwned: true, owned: (_, m) => { m.Aggro = true; m.NoRewards = true; },
                         ownedCurrent: () => !stopped && !cleaned);
                 }
                 if (fidelitasId != 0 && runner.Area.Monsters.TryGetValue(fidelitasId, out var fidActor))
                 {
                     await BindEffects(runner, fidelitasId, fidActor, FidelitasEffects);
-                    SetEncounterProximityShield(runner.Area, fidActor, FidelitasShieldRadius);
+                    Combat.SetEncounterProximityShield(runner.Area, fidActor, FidelitasShieldRadius);
                     runner.Area.Buffs.Set(fidelitasId, new(ProximityShieldAuraBuff, fidelitasId));
                     await SpawnTimedEffect(runner, effects, fidActor.Walk.Position(now), FidelitasShieldArt, now + 4.0, scale: 1.25f);
                 }
@@ -414,9 +431,9 @@ public static class MaligaroSanctumEncounter
             vanished = false;
             activeSubBoss = 0;
             SetInvulnerable(runner, maligaroId, maligaro, false, CannotBeDamagedBuff);
-            await SetWorldHidden(runner, maligaroId, maligaro, false);
+            await Combat.SetWorldHidden(runner, maligaroId, maligaro, false);
             maligaro.Walk.Teleport(arenaCenter.X, arenaCenter.Y, now);
-            await SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, arenaCenter.X, arenaCenter.Y), null);
+            await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, arenaCenter.X, arenaCenter.Y), null);
             MarkPhaseCompleted(runner.Instance, PhaseKey, phases.Completed);
             phases.Finish();
             nextTeleportSlamAt = now + 3.0;
@@ -431,7 +448,7 @@ public static class MaligaroSanctumEncounter
                 if (m.Effects[Stat.BaseCannotBeDamaged] == 0)
                     SetInvulnerable(runner, id, m, true, CannotBeDamagedBuff);
                 if (!m.WorldHidden)
-                    await SetWorldHidden(runner, id, m, true);
+                    await Combat.SetWorldHidden(runner, id, m, true);
                 m.EntranceGrace = true;
             }
             else
@@ -439,7 +456,7 @@ public static class MaligaroSanctumEncounter
                 m.EntranceGrace = false;
                 m.Aggro = true;
                 SetInvulnerable(runner, id, m, false, CannotBeDamagedBuff);
-                await SetWorldHidden(runner, id, m, false);
+                await Combat.SetWorldHidden(runner, id, m, false);
             }
         }
 
@@ -456,7 +473,7 @@ public static class MaligaroSanctumEncounter
                 nextMortarAt = now + 5.5;
                 if (await CastAction(runner, id, bd, 6335, aim, 1.35, now, "[Black Death] Caustic Mortar Barrage") is { } gen)
                 {
-                    var rng = AreaRng(runner);
+                    var rng = Rng;
                     var atk = ElementalSpellAttack(bd, DamageType.Chaos, 1.0, 10.5);
                     for (int i = 0; i < 4; i++)
                     {
@@ -491,7 +508,7 @@ public static class MaligaroSanctumEncounter
             fid.Target = target;
             if (fid.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] == 0)
             {
-                SetEncounterProximityShield(runner.Area, fid, FidelitasShieldRadius);
+                Combat.SetEncounterProximityShield(runner.Area, fid, FidelitasShieldRadius);
                 runner.Area.Buffs.Set(id, new(ProximityShieldAuraBuff, id));
             }
             if (!CanAct(fid, now)) return;
@@ -532,14 +549,14 @@ public static class MaligaroSanctumEncounter
         {
             if (pools.Count == 0)
             {
-                ResetCausticExposures(runner);
+                encounter.ResetExposures();
                 return;
             }
-            var (min, max) = Monsters.BaseDamage(source.Variety!, source.Level) ?? (25, 35);
+            var (min, max) = Game.Monsters.BaseDamage(source.Variety!, source.Level) ?? (25, 35);
             double dps = (min + max) * 0.45;
-            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
+            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)))
             {
-                var exp = CausticExposures.GetValue(p, _ => new());
+                var exp = encounter.ExposureFor(p);
                 await ArenaHazards.Ground(p, exp, now, (at, _) =>
                     pools.Any(z => Distance(at, z.At) <= z.Radius)
                         ? DamagePacket.Of(DamageType.Chaos, dps, dps)
@@ -547,13 +564,6 @@ public static class MaligaroSanctumEncounter
                     () => !stopped);
             }
         }
-
-        static void ResetCausticExposures(Player runner)
-        {
-            foreach (var p in ActivePlayers(runner))
-                if (CausticExposures.TryGetValue(p, out var exp)) exp.Last = double.NaN;
-        }
-
         async Task Cleanup(Player runner, SpawnedMonster maligaro)
         {
             cleaned = true;
@@ -561,12 +571,12 @@ public static class MaligaroSanctumEncounter
             SetInvulnerable(runner, maligaroId, maligaro, false, CannotBeDamagedBuff);
             if (fidelitasId != 0 && runner.Area.Monsters.TryGetValue(fidelitasId, out var fid))
             {
-                SetEncounterProximityShield(runner.Area, fid, 0);
+                Combat.SetEncounterProximityShield(runner.Area, fid, 0);
                 runner.Area.Buffs.Clear(fidelitasId, ProximityShieldAuraBuff, fidelitasId);
             }
             hits.Clear();
             pools.Clear();
-            ResetCausticExposures(runner);
+            encounter.ResetExposures();
             await ClearAllEffects(runner, effects);
             Console.WriteLine("[gateway] Maligaro defeated; Sanctum hazards cleared");
         }

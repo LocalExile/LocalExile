@@ -90,20 +90,14 @@ public static class Act6To8Encounters
         RegisterEncounter(new(RyslathaEncounter.Area, nameof(RyslathaEncounter), ctx => new RyslathaEncounter(ctx)));
 
         // Act 7
-        BindEncounter(new(MaligaroSanctumEncounter.Area, nameof(MaligaroSanctumEncounter), null, MaligaroSanctumEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => MaligaroSanctumEncounter.Leaving(p));
-        lifetime?.Own(MaligaroSanctumEncounter.CleanupOnUnload());
+        RegisterEncounter(new(MaligaroSanctumEncounter.Area, nameof(MaligaroSanctumEncounter),
+            ctx => new MaligaroSanctumEncounter(ctx)));
 
-        BindEncounter(new(RalakeshEncounter.Area, nameof(RalakeshEncounter), null, RalakeshEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => RalakeshEncounter.Leaving(p));
-        lifetime?.Own(RalakeshEncounter.CleanupOnUnload());
+        RegisterEncounter(new(RalakeshEncounter.Area, nameof(RalakeshEncounter), ctx => new RalakeshEncounter(ctx)));
 
-        // Act 7 - Dread Thicket (Gruthkul): stepped once per area frame by the encounter host
-        // (AreaEncounterHost.cs), not by an AreaTick per player. Its per-viewer state is the bar and the
-        // hazard exposures, both handled by Step; the row has no Bind.
-        BindEncounter(new(GruthkulEncounter.Area, nameof(GruthkulEncounter), null, GruthkulEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => GruthkulEncounter.Leaving(p));
-        lifetime?.Own(GruthkulEncounter.CleanupOnUnload());
+        // Act 7 - Dread Thicket (Gruthkul): stepped once per area frame by the encounter host, not by an
+        // AreaTick per player. Its per-viewer state is the bar and the hazard exposures, both handled by Step.
+        RegisterEncounter(new(GruthkulEncounter.Area, nameof(GruthkulEncounter), ctx => new GruthkulEncounter(ctx)));
 
         // Act 8
         BindEncounter(new(TolmanEncounter.Area, nameof(TolmanEncounter), null, TolmanEncounter.HostStep));
