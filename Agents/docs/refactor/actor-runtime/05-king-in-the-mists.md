@@ -164,6 +164,19 @@ Live, real client:
 - Hot reload mid-fight: task cancels, no unobserved exception, re-entry starts cleanly.
 - Logs: `controller: phase`, `phase 1 ends ... maze`, no `failed`/`UnobservedTaskException`.
 
+## Research notes
+
+- [Keep async methods alive](https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/keep-async-methods-alive)
+  - the King loop is a long-lived task; store it, observe it, drain/cancel it.
+- [Task cancellation](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/task-cancellation)
+  - cooperative token through every `AreaDelay`; cancel on unload, not on a single viewer's leave.
+- [Assembly unloadability](https://learn.microsoft.com/en-us/dotnet/standard/assembly/unloadability)
+  - a task or static reference from the module can prevent hot reload; the host must release both.
+- [State](https://gameprogrammingpatterns.com/state.html) - keeping the authored script is valid;
+  the plan unifies ownership, not the King's state model.
+
+The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#async-ownership-cancellation-and-shutdown).
+
 ## Rollback
 
 - Revert the cancellation commit first if the loop stalls; the host-owned task commit is

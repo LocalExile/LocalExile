@@ -208,6 +208,20 @@ Live, per class:
 
 Record the area, class, boss, solo/co-op, log excerpts and commit range per class.
 
+## Research notes
+
+- [Branch by Abstraction](https://martinfowler.com/bliki/BranchByAbstraction.html) and
+  [Legacy Seam](https://martinfowler.com/bliki/LegacySeam.html) - move each family behind the same
+  host seam, then delete its old `AreaTick` row.
+- [Characterization Testing](https://michaelfeathers.silvrback.com/characterization-testing) - capture
+  the current `Fight.Step` behavior before splitting `Bind` and `Step`.
+- [State](https://gameprogrammingpatterns.com/state.html) - per-player markers are not phase state;
+  keep first-initialization sends in `Bind`, keep simulation in `Step`.
+- [Update Method](https://gameprogrammingpatterns.com/update-method.html) - one `Step` per fight per
+  area frame; the update order remains part of the packet contract.
+
+The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#migration-mechanics).
+
 ## Rollback
 
 - Each encounter is one commit. Revert it to restore its `AreaTick` row and `Gate`.

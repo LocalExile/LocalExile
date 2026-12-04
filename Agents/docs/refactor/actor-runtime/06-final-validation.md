@@ -189,9 +189,22 @@ Revert stages in reverse order: 6 (docs/cleanup), 5 (King), 4 (batches), 3 (Atla
 1 (host). Each stage is independently revertible; the game must remain playable after every
 intermediate revert. Do not squash the ownership commits if a staged rollback is still possible.
 
+## Research notes
+
+- [Feature Flag](https://martinfowler.com/bliki/FeatureFlag.html) - temporary migration switches are
+  retired; this stage is the contract phase.
+- [Characterization Testing](https://michaelfeathers.silvrback.com/characterization-testing) -
+  parity evidence must describe current behavior, not an intended redesign.
+- [Assembly unloadability](https://learn.microsoft.com/en-us/dotnet/standard/assembly/unloadability)
+  - the final hot-reload proof is part of the same ownership claim.
+- [Single Writer Principle](https://mechanical-sympathy.blogspot.com/2011/09/single-writer-principle.html)
+  - the final audit checks one owner per body/encounter, not only passing tests.
+
+The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#testing-and-behavior-capture).
+
 ## References
 
-- [PLAN.md](PLAN.md), [00-context.md](00-context.md)
+- [PLAN.md](PLAN.md), [00-context.md](00-context.md), [RESEARCH.md](RESEARCH.md)
 - [01](01-area-controller-host.md), [02](02-shared-encounter-model.md), [03](03-atlas-boss-host.md),
   [04](04-static-encounter-batches.md), [05](05-king-in-the-mists.md)
 - [monster-ai.md](../monster-ai.md)
