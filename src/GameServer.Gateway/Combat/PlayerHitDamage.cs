@@ -24,7 +24,7 @@ public static class PlayerHitDamage
     {
         var modifiers = supportModifiers?.ToArray() ?? [];
         var hit = ResolveOnce(raw, get, conversion, spell, melee, area, projectile, modifiers, skillTypes, secondary,
-            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin);
+            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin, typedMore);
         if (get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage) <= 0
             && get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage) <= 0
             && get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage) <= 0) return hit;
@@ -33,14 +33,14 @@ public static class PlayerHitDamage
         foreach (var type in DamageTypes.ConversionOrder)
             if (type != DamageType.Chaos) fullGain.AddGain(type, DamageType.Chaos, 100);
         var gained = ResolveOnce(raw, get, fullGain, spell, melee, area, projectile, modifiers, skillTypes, secondary,
-            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin);
+            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin, typedMore);
         return hit.WithPendingChaosGainFrom(gained);
     }
 
     static DamagePacket ResolveOnce(DamagePacket raw, Func<uint, int> get, DamageConversion conversion,
         bool spell, bool melee, bool area, bool projectile, (uint Id, int Value)[] modifiers, IReadOnlySet<int>? skillTypes,
         bool secondary, bool wieldingWand, bool retaliation, long additionalIncreased, bool wieldingBow,
-        HitIncreases additional, bool trackPhysicalOrigin)
+        HitIncreases additional, bool trackPhysicalOrigin, Func<DamageTypeHistory, double>? typedMore)
     {
         // Secondary damage (Bear Trap, Herald of Ice's shatter) is neither an attack nor a spell: only the generic,
         // area and projectile buckets apply, and no attack/spell support classification.
