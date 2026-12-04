@@ -328,8 +328,9 @@ and the display base radius 800; the effect uses Path of Building 3_16's Small r
 Items made before the graph-id fix store the row and are migrated when the save loads.
 
 Rule: the jewel socket must be allocated and connected, and the chosen keystone must be allocated. Every ordinary
-passive within **960** of that keystone is a bypass node with the jewel socket as provider; the keystone itself is
-excluded. The server refuses taking the jewel out or swapping it while one of those nodes remains. Live: Versatile
+passive within **960** of that keystone (jewel sockets excluded) is a bypass node with the jewel socket as provider;
+the keystone itself is excluded. The server refuses taking the jewel out or swapping it while one of those nodes
+remains. Live: Versatile
 Combatant (row 2444, graph 50679) showed the client's ring; node 29547 (Life Leech, 293 units from the keystone) was
 accepted without a path, and the pickup was refused until 29547 was refunded. Supreme Ego (row 2312, graph 49639)
 showed no ring while the keystone was unallocated; after allocating it the ring appeared and Dire Torment (9015) next
@@ -504,8 +505,8 @@ Large Ring and Massive Ring (Uber); `RingRadii` maps the selected `local_jewel_v
 (ring size `JewelRingRadiusValuesUnique__1`/`__2`, donut allocation `AllocateDisconnectedPassivesDonutUnique__1`, and
 `AllResistancesUnique__6`) are **explicit**, matching retail: there is no `local_jewel_effect_base_radius` stat to draw
 a filled disc, Divine Orbs reroll Variable rings (1-4) while keeping Massive (5), and Vaal Orbs / The Gulf add corrupted
-implicits without replacing the ring. Following the wiki, Thread of Hope does not enable jewel sockets in the ring (Intuitive Leap
-does). Implemented with the same removal refusal as Intuitive Leap.
+implicits without replacing the ring. Following the wiki, Thread of Hope does not enable jewel sockets in the ring (no
+Passage jewel does). Implemented with the same removal refusal as Intuitive Leap.
 
 **Unnatural Instinct** (Viridian, Small, limit 1): allocated small passives in radius grant nothing; unallocated small
 passives in radius grant all their bonuses. This is not an allocation bypass; it swaps which small passives contribute.

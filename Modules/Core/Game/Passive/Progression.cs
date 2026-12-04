@@ -30,7 +30,41 @@ public static partial class Game
             Game.Descendancies.Validate(descRow, save.DescendancyNodes ?? [], mainSpent, ascendancy.EarnedPoints,
                 DescendancyCatalog.BonusPoints(descRow));
         }
-        ValidateOrdinaryPassives(player, ordinary, ascendancy);
+        ValidateOrdinaryPassives(player, SavedOrdinaryPassives(player, ordinary, ascendancy, log: false), ascendancy);
+    }
+
+    // Before 686414176 Intuitive Leap and Impossible Escape also let a jewel socket in their radius stand without a path;
+    // no Passage jewel does now (poewiki "Jewel"). A save holding such a socket would fail validation and lock the
+    // character out, so the saved sockets that only that old rule held are left out as it loads: their points are unspent
+    // again and NormalizePassiveJewels returns their jewels. Any other detached passive still fails validation.
+    internal static List<ushort> SavedOrdinaryPassives(Player player, List<ushort> saved, AscendancyProgress ascendancy, bool log)
+    {
+        var tree = PassivesFor(player);
+        // No allocated socket, no Passage jewel: and a save-less character must not load (and so build) its items here.
+        if (!saved.Any(id => tree.Find(id) is { IsJewelSocket: true })) return saved;
+        var mods = ItemsFor(player).Mods;
+        var allocated = saved.ToHashSet();
+        var held = new HashSet<ushort>();
+        foreach (var item in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+        {
+            if (tree.ClusterNodeForSlot(item.X) is not null || tree.JewelNodeForSlot(item.X) is not ushort socket
+                || !allocated.Contains(socket)) continue;
+            IEnumerable<ushort> reach = ImpossibleEscapeCatalogue.Read(item.Item, mods) is { } escape
+                ? ImpossibleEscapeCatalogue.ForStoredValue(escape.Value) is { GraphId: var keystone } ? tree.NodesInRadius(keystone, escape.Radius) : []
+                : RadiusJewelCatalogue.ReadConversion(item.Item, mods) is { AllocateDisconnected: true, Ring: 0 } leap
+                    ? tree.NodesInRadius(socket, leap.Radius) : [];
+            foreach (ushort node in reach)
+                if (allocated.Contains(node) && tree.Find(node) is { IsJewelSocket: true }) held.Add(node);
+        }
+        if (held.Count == 0) return saved;
+        var bypass = AllocationBypassNodes(player, saved);
+        var detached = OrdinaryPassives.Detached((byte)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId,
+            ascendancy.Selection?.Family ?? AscendancyFamily.Normal, saved, ascendancy.Allocated, bypass.Keys.ToHashSet(), bypass);
+        if (detached.Length == 0 || !detached.All(held.Contains)) return saved;
+        if (log)
+            Console.WriteLine($"[gateway] {CharacterName(player)}: jewel socket(s) {string.Join(", ", detached)} held only by the old "
+                + "Passage rule left the tree; their points are unspent again");
+        return [.. saved.Where(id => Array.IndexOf(detached, id) < 0)];
     }
 
     // The character's experience and passives from its save; returns its level. The saved experience decides the level: the
@@ -48,8 +82,8 @@ public static partial class Game
         }
         level = CharacterSaves.LevelOf(save, level);
         ValidateSavedProgress(player, save);
-        var ordinary = save?.Passives ?? [];
         var ascendancy = save?.MainAscendancy ?? new();
+        var ordinary = SavedOrdinaryPassives(player, save?.Passives ?? [], ascendancy, log: true);
         // Gold is the account's (AccountStash.Gold): gold an older save kept with the character moves into the account, in one
         // transaction with the save letting go of it.
         if (save?.Gold is > 0 and uint oldGold)

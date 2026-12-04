@@ -102,6 +102,38 @@ public class UniqueJewelExecutionTests
                 .Select(r => (ushort)r.Int("PassiveSkillGraphId")).ToList();
             Assert.NotEmpty(anointOnly);
             Assert.All(anointOnly, id => Assert.Null(tree.Position(id)));
+
+            // A save from before no Passage jewel enabled a jewel socket: Supreme Ego's Impossible Escape held socket
+            // 33989 (303 units from the keystone) without a path. Loading leaves that socket out instead of failing.
+            inventory.Remove(PlayerInventories.PassiveJewels, 4);
+            inventory.Remove(PlayerInventories.PassiveJewels, 3);
+            inventory.Put(PlayerInventories.PassiveJewels, new(5, 3, 0, ImpossibleEscapeCatalogue.Create(Program.Items, "Supreme Ego")!));
+            const ushort heldSocket = 33989;
+            ushort egoSocket = tree.JewelNodeForSlot(3)!.Value;
+            Assert.NotEqual(heldSocket, egoSocket);
+            byte baseClass = (byte)Game.SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId;
+            List<ushort> PathTo(ushort target)
+            {
+                var prev = new Dictionary<ushort, ushort>();
+                var queue = new Queue<ushort>();
+                foreach (ushort seed in Game.OrdinaryPassives.Frontier(baseClass, AscendancyFamily.Normal, []))
+                    if (seed != heldSocket && prev.TryAdd(seed, 0)) queue.Enqueue(seed);
+                while (!prev.ContainsKey(target) && queue.TryDequeue(out ushort cur))
+                    foreach (ushort next in Game.OrdinaryPassives.Adjacent(cur, AscendancyFamily.Normal))
+                        if (next != heldSocket && tree.Find(next) is { IsStart: false, IsAscendancy: false, IsMastery: false,
+                            IsProxy: false, IsExpansion: false } && prev.TryAdd(next, cur))
+                            queue.Enqueue(next);
+                var route = new List<ushort>();
+                for (ushort at = target; at != 0; at = prev[at]) route.Add(at);
+                return route;
+            }
+            var connected = PathTo(egoSocket).Union(PathTo(49639)).ToList();
+            Assert.DoesNotContain(Game.OrdinaryPassives.Adjacent(heldSocket, AscendancyFamily.Normal), connected.Contains);
+            List<ushort> legacy = [.. connected, heldSocket];
+            Assert.Throws<AscendancyRuleException>(() => Game.ValidateOrdinaryPassives(player, legacy, new()));
+            var loaded = Game.SavedOrdinaryPassives(player, legacy, new(), log: false);
+            Assert.Equal(connected.Order(), loaded.Order());
+            Game.ValidateOrdinaryPassives(player, loaded, new());
         }
         finally
         {
