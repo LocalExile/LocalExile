@@ -38,6 +38,22 @@ public sealed class SlayerNodesTests
         Assert.Equal(10, Slayer.UpToCap(15, 10, 100));
         Assert.Equal(7, Slayer.UpToCap(7, 10, 100));
         Assert.Equal(17, Slayer.UpToCap(40, 3, 50));
+        // Soul of Solaris ("only one nearby enemy") flips only on count == 1; 0, 2, 12, 19 share the same key.
+        var solaris = With((Stat.PhysicalDamageReductionPctIfOnlyOneEnemyNearby, 6));
+        Assert.Equal(Slayer.NearbyKey(0, 0, solaris), Slayer.NearbyKey(12, 0, solaris));
+        Assert.Equal(Slayer.NearbyKey(12, 0, solaris), Slayer.NearbyKey(19, 0, solaris));
+        Assert.NotEqual(Slayer.NearbyKey(0, 0, solaris), Slayer.NearbyKey(1, 0, solaris));
+        // Block with 5+ nearby enemies flips only across 5; capped attack/cast speed stops at ceil(30 / per).
+        var fivePlus = With((Stat.AdditionalBlockPctWith5OrMoreNearbyEnemies, 6));
+        Assert.Equal(Slayer.NearbyKey(0, 0, fivePlus), Slayer.NearbyKey(4, 0, fivePlus));
+        Assert.NotEqual(Slayer.NearbyKey(4, 0, fivePlus), Slayer.NearbyKey(5, 0, fivePlus));
+        Assert.Equal(Slayer.NearbyKey(5, 0, fivePlus), Slayer.NearbyKey(20, 0, fivePlus));
+        var cappedSpeed = With((Stat.AttackAndCastSpeedPlusPctPerNearbyEnemyUpTo30Pct, 6));
+        Assert.Equal(Slayer.NearbyKey(5, 0, cappedSpeed), Slayer.NearbyKey(14, 0, cappedSpeed));
+        Assert.NotEqual(Slayer.NearbyKey(4, 0, cappedSpeed), Slayer.NearbyKey(5, 0, cappedSpeed));
+        // Uncapped nearby reader keeps every distinct enemy count.
+        var uncapped = With((Stat.PhysicalDamageReductionPctPerNearbyEnemy, 2));
+        Assert.NotEqual(Slayer.NearbyKey(12, 0, uncapped), Slayer.NearbyKey(13, 0, uncapped));
         var state = new Slayer.State();
         foreach (double at in new[] { 0.0, 1, 3.9 }) state.Kills.Enqueue(at);
         Assert.Equal(3, state.KilledWithin(3.95));

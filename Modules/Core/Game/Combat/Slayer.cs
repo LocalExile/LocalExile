@@ -49,6 +49,29 @@ public static class Slayer
     public static int UpToCap(int count, int perUnit, int cap) =>
         perUnit > 0 ? Math.Min(count, (cap + perUnit - 1) / perUnit) : count;
 
+    /// <summary>Effective nearby-enemy key across all active readers so boolean thresholds (e.g. Soul of Solaris's
+    /// "only one nearby enemy" or "5 or more nearby enemies") and capped per-enemy modifiers do not rebuild pools and
+    /// resend skill lists whenever the count fluctuates outside their active breakpoints.</summary>
+    public static (int Capped, bool OnlyOne, bool FiveOrMore) NearbyKey(int count, int critPerEnemy, Func<uint, int> get)
+    {
+        int msUpTo50 = get(Stat.MovementSpeedPlusPctPerNearbyEnemyUpTo50Pct);
+        int acsUpTo30 = get(Stat.AttackAndCastSpeedPlusPctPerNearbyEnemyUpTo30Pct);
+        if (critPerEnemy < 0 || msUpTo50 < 0 || acsUpTo30 < 0
+            || get(Stat.PhysicalDamageReductionPctPerNearbyEnemy) != 0
+            || get(Stat.MovementSpeedPlusPctPerNearbyEnemy) != 0)
+            return (count, false, false);
+
+        int cap = 0;
+        if (critPerEnemy > 0) cap = Math.Max(cap, (100 + critPerEnemy - 1) / critPerEnemy);
+        if (msUpTo50 > 0) cap = Math.Max(cap, (50 + msUpTo50 - 1) / msUpTo50);
+        if (acsUpTo30 > 0) cap = Math.Max(cap, (30 + acsUpTo30 - 1) / acsUpTo30);
+        int capped = cap > 0 ? Math.Min(count, cap) : 0;
+        bool onlyOne = (get(Stat.PhysicalDamageReductionPctIfOnlyOneEnemyNearby) != 0
+            || get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfOnlyOneNearbyEnemy) != 0) && count == 1;
+        bool fiveOrMore = get(Stat.AdditionalBlockPctWith5OrMoreNearbyEnemies) != 0 && count >= 5;
+        return (capped, onlyOne, fiveOrMore);
+    }
+
     // Other stats the client reads in the same calculators as number_of_nearby_enemies (0x18a1: 0x14251aa40,
     // 0x142525b99, 0x142710f20, 0x142753203, 0x14285d770) or number_of_enemies_killed_recently (0x1f22, area
     // 0x14274c820), each with its own cap or threshold.
@@ -190,13 +213,11 @@ public static class Slayer
         }
         int movement = now < state.MovementUntil ? Raw(player, MovementOnKill) : 0;
         int attackSpeed = now < state.AttackSpeedUntil ? Raw(player, AttackSpeedOnRareKill) : 0;
-        // The counts sent are the real ones; a resend happens when a value one of the player's stats reads changes.
-        // With only Slayer's stats that is each count up to where its capped product stops (at one for Bane's
-        // "killed recently" alone); another stat reading a count makes every change of it count.
-        int Near(int count) => otherNearby ? count : UpToCap(count, critPerEnemy, 100);
+        // The counts sent are the real ones; a resend happens only when a reader's effective value/threshold changes.
+        int GetCurrent(uint key) => currentStats.GetValueOrDefault(key);
         int Kills(int count) => otherKills ? count : areaPerKill != 0 ? UpToCap(count, areaPerKill, 50) : Math.Min(count, 1);
-        changed = (Near(nearby), Kills(killed), movement, attackSpeed, close)
-            != (Near(state.Nearby), Kills(state.Killed), state.Movement, state.AttackSpeed, state.Close);
+        changed = (NearbyKey(nearby, critPerEnemy, GetCurrent), Kills(killed), movement, attackSpeed, close)
+            != (NearbyKey(state.Nearby, critPerEnemy, GetCurrent), Kills(state.Killed), state.Movement, state.AttackSpeed, state.Close);
         Present(player, ref state.MovementBuff, ref state.MovementShown, MovementBuffRow, movement != 0, state.MovementUntil, now, packets);
         Present(player, ref state.AttackSpeedBuff, ref state.AttackSpeedShown, AttackSpeedBuffRow, attackSpeed != 0,
             state.AttackSpeedUntil, now, packets);
