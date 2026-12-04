@@ -45,12 +45,46 @@ public static class DawnDuskEncounters
     static readonly RuleTable<InstanceState, DuskFight> DuskFights = new();
     static readonly RuleTable<Player, object> ColdGroundHolders = new();
 
+    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
+    internal static async Task HostStep(Player player)
+    {
+        if (!Current(player)) return;
+        if (player.Layout.Id == SolarisArea) await StepDawn(player);
+        else if (player.Layout.Id == LunarisArea) await StepDusk(player);
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id is SolarisArea or LunarisArea && CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    /// <summary>The rollback path until Batch C's co-op check: the old per-player tick with its gates.</summary>
     public static async Task Tick(Player player)
     {
-        if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
+        if (!Current(player)) return;
         if (player.Layout.Id == SolarisArea) await TickDawn(player);
         else if (player.Layout.Id == LunarisArea) await TickDusk(player);
+    }
+
+    static async Task StepDawn(Player player)
+    {
+        if (!DawnFights.TryGetValue(player.Instance, out var fight))
+        {
+            if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Dawn))
+                return;
+            fight = DawnFights.GetValue(player.Instance, _ => new DawnFight());
+        }
+        await fight.Step(player, AreaTime(player));
+    }
+
+    static async Task StepDusk(Player player)
+    {
+        if (!DuskFights.TryGetValue(player.Instance, out var fight))
+        {
+            if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Dusk))
+                return;
+            fight = DuskFights.GetValue(player.Instance, _ => new DuskFight());
+        }
+        await fight.Step(player, AreaTime(player));
     }
 
     static async Task TickDawn(Player player)

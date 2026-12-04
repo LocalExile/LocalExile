@@ -128,14 +128,14 @@ public static class Act6To8Encounters
         GameEvents.PlayerLeaving.Add(owner, (p, _) => GemlingLegionEncounter.Leaving(p));
         lifetime?.Own(GemlingLegionEncounter.CleanupOnUnload());
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(DawnDuskEncounters.SolarisArea, DawnDuskEncounters.Tick));
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(DawnDuskEncounters.LunarisArea, DawnDuskEncounters.Tick));
+        BindEncounter(new(DawnDuskEncounters.SolarisArea, nameof(DawnDuskEncounters), null, DawnDuskEncounters.HostStep));
+        BindEncounter(new(DawnDuskEncounters.LunarisArea, nameof(DawnDuskEncounters), null, DawnDuskEncounters.HostStep));
         GameEvents.PlayerLeaving.Add(owner, (p, _) => DawnDuskEncounters.Leaving(p));
         lifetime?.Own(DawnDuskEncounters.CleanupOnUnload());
 
         // Act 6 & 8 side boss polish
         foreach (string sideArea in Act6To8SideBossPolish.Areas)
-            GameEvents.AreaTick.Add(owner, GameEvents.InArea(sideArea, Act6To8SideBossPolish.Tick));
+            BindEncounter(new(sideArea, nameof(Act6To8SideBossPolish), null, Act6To8SideBossPolish.HostStep));
         GameEvents.MonsterKilled.Add(owner, Act6To8SideBossPolish.OnMonsterKilled);
         GameEvents.Kill.Add(owner, kill =>
         {

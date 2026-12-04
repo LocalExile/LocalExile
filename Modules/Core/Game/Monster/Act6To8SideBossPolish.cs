@@ -57,13 +57,24 @@ public static class Act6To8SideBossPolish
     static readonly RuleTable<InstanceState, AreaPolish> States = new();
     static readonly RuleTable<Player, ArenaHazards.Exposure> MagmaExposures = new();
 
+    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
+    internal static async Task HostStep(Player player)
+    {
+        if (!Current(player)) return;
+        string area = player.Layout.Id;
+        var state = States.GetValue(player.Instance, _ => new AreaPolish(player.Area, area));
+        await state.Step(player, AreaTime(player));
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id is WesternForest or CavernOfAnger or ToxicConduits or BathHouse or LunarisConcourse or SolarisConcourse
+        && CurrentGameWork && player.Connection.PlayerSent && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    /// <summary>The rollback path until Batch C's co-op check: the old per-player tick with its gate.</summary>
     public static async Task Tick(Player player)
     {
-        if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
+        if (!Current(player)) return;
         string area = player.Layout.Id;
-        if (area is not (WesternForest or CavernOfAnger or ToxicConduits or BathHouse or LunarisConcourse or SolarisConcourse))
-            return;
         var state = States.GetValue(player.Instance, _ => new AreaPolish(player.Area, area));
         await state.Gate.WaitAsync();
         try
@@ -74,17 +85,14 @@ public static class Act6To8SideBossPolish
         finally { state.Gate.Release(); }
     }
 
-    public static async Task OnMonsterKilled(MonsterKill kill)
+    public static Task OnMonsterKilled(MonsterKill kill)
     {
         var player = kill.Player;
-        if (player.Layout.Id != ToxicConduits || kill.Monster.VarietyId != LingeringAberration) return;
+        if (player.Layout.Id != ToxicConduits || kill.Monster.VarietyId != LingeringAberration) return Task.CompletedTask;
+        // The host pass is the single writer: the kill hook only reports the death and Step applies it next frame.
         var state = States.GetValue(player.Instance, _ => new AreaPolish(player.Area, ToxicConduits));
-        await state.Gate.WaitAsync();
-        try
-        {
-            await state.CheckToxicConduitsGiant(player, (kill.Monster.X, kill.Monster.Y), (byte)Math.Clamp(kill.Monster.Level, 1, 100));
-        }
-        finally { state.Gate.Release(); }
+        state.ReportLingeringAberrationDeath((kill.Monster.X, kill.Monster.Y), (byte)Math.Clamp(kill.Monster.Level, 1, 100));
+        return Task.CompletedTask;
     }
 
     public static Task Leaving(Player player)
@@ -111,6 +119,7 @@ public static class Act6To8SideBossPolish
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<MagmaPatch> magma = [];
+        readonly System.Collections.Concurrent.ConcurrentQueue<((int X, int Y) At, byte Level)> reportedGiantDeaths = new();
 
         uint tituciusId;
         bool tituciusShielded, giantSpawned, cleaned, stopped;
@@ -128,12 +137,18 @@ public static class Act6To8SideBossPolish
             }
         }
 
+        public void ReportLingeringAberrationDeath((int X, int Y) at, byte level) =>
+            reportedGiantDeaths.Enqueue((at, level));
+
         public async Task Step(Player runner, double now)
         {
             if (stopped || !CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             magma.RemoveAll(m => now >= m.Ends);
+
+            while (reportedGiantDeaths.TryDequeue(out var death))
+                await CheckToxicConduitsGiant(runner, death.At, death.Level);
 
             switch (area)
             {
