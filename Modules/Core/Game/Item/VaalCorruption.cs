@@ -33,10 +33,11 @@ public static class VaalCorruption
 
     /// <summary>
     /// Applies a Vaal Orb to <paramref name="item"/> using <paramref name="random"/> (deterministic under Hinekora's Lock
-    /// foresight). Returns <c>null</c> when the target is refused before spending the orb.
+    /// foresight). Returns <c>null</c> when the target is refused before spending the orb. <paramref name="ignoreUnmodifiable"/>
+    /// lets a caller that has decided a flagged base takes the orb anyway skip the base's Unmodifiable refusal.
     /// </summary>
     public static Item? Apply(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
-        MapDevice? maps, Func<string, double>? uniqueWeight, Item item, Random random)
+        MapDevice? maps, Func<string, double>? uniqueWeight, Item item, Random random, bool ignoreUnmodifiable = false)
     {
         if (item.Corrupted || item.Mirrored || item.Vestigial) return null;
         if (catalog.ByHash(item.TypeHash) is not { Supported: true } type) return null;
@@ -45,7 +46,7 @@ public static class VaalCorruption
             return CorruptGem(catalog, type, item, random);
 
         // Non-gem targets require Mods, modifiable base, and must be identified (retail refuses unidentified targets).
-        if (!item.Components.Contains("Mods") || !type.Components.Contains("Mods") || type.Unmodifiable || !item.Identified)
+        if (!item.Components.Contains("Mods") || !type.Components.Contains("Mods") || type.Unmodifiable && !ignoreUnmodifiable || !item.Identified)
             return null;
 
         if (item.Components.Contains("Tincture") || type.Class == "Tincture")

@@ -213,6 +213,17 @@ public sealed class ItemRolls
         return true;
     }
 
+    /// <summary><see cref="TryModifiable"/> without the base's Unmodifiable flag, for a caller that has decided the
+    /// flagged base takes this currency anyway.</summary>
+    bool TryModifiableBase(Item item, out ItemCatalog.BaseType type)
+    {
+        type = null!;
+        if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
+            catalog.ByHash(item.TypeHash) is not { } found || !found.Supported || !found.Components.Contains("Mods")) return false;
+        type = found;
+        return true;
+    }
+
     /// <summary>Hinekora's Lock: a modifiable item of any rarity (uniques included) that is not already foreseeing
     /// enters the state with a non-zero seed. The client's CurrencyItems text says "left click an item", with no
     /// rarity limit. Gem, corrupted, mirrored and unmodifiable items are refused (gems have no Mods component and the
@@ -315,9 +326,10 @@ public sealed class ItemRolls
     /// <summary>Chaos Orb's validated rare reroll: every unprotected explicit affix is replaced by 4-6 new weighted
     /// ones, a new rare name is drawn, and metamod-protected affixes stay. Flasks and tinctures are magic-only and cannot be
     /// rare.</summary>
-    public Item? Chaos(Item item, Random random)
+    public Item? Chaos(Item item, Random random, bool ignoreUnmodifiable = false)
     {
-        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type) ||
+        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) ||
+            !(ignoreUnmodifiable ? TryModifiableBase(item, out var type) : TryModifiable(item, out type)) ||
             Pool(type, item).Count == 0) return null;
         return Roll(item, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true };
     }
