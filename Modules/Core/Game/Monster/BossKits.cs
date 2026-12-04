@@ -12,8 +12,19 @@ public static class BossKits
 {
     internal const int GlaceIceNovaEffect = 75;
     internal const int VaultHunterFrenzyEffect = 371;
+    /// <summary>Brutus, Lord Incarcerator and the values his kit is tuned with: his spiked ground (16 cells of area,
+    /// a 0.15 s delay before the impact, impact art for 3.5 s), his chain hook (ranged 30-80, its hit resolved by
+    /// BrutusHookPolish) and his ground slam (ranged so he casts it from afar instead of walking into the player).
+    /// </summary>
+    public const string BrutusVariety = "Metadata/Monsters/Brute/BossBrute";
+    public const double BrutusSpikeRadius = 16, BrutusSpikeDelay = 0.15, BrutusSpikeImpactSeconds = 3.5;
+    public const double BrutusHookRange = 80, BrutusHookMinRange = 30, BrutusSlamRange = 80;
+
     static uint ProjectileMinimumRangeStat;
     static uint LeapSlamMinimumDistanceStat;
+
+    /// <summary>Brutus's spike art: the <c>MiscAnimated</c> row <c>BrutusGroundSpike</c>, resolved once at load.</summary>
+    static string BrutusSpikeArtPath = "Metadata/Effects/Spells/monsters_effects/act1/brute/spikes/spike.ao";
 
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadBossKitsData()
@@ -24,6 +35,7 @@ public static class BossKits
             .SelectMany(g => new[] { g.IntOrNull("GrantedEffect"), g.IntOrNull("GrantedEffect2") }).OfType<int>()];
         ProjectileMinimumRangeStat = Stat.Of("projectile_minimum_range");
         LeapSlamMinimumDistanceStat = Stat.Of("leap_slam_minimum_distance");
+        BrutusSpikeArtPath = LoadBrutusSpikeArt();
     }
 
     const int ChargedBlastSharedCooldownGroup = 100001;
@@ -373,9 +385,53 @@ public static class BossKits
         var catalog = SkillsFor(player);
         if (!IsKitBoss(catalog, variety) && !(unique && UniqueEffects(catalog, variety).Count > 1)) return [];
         IReadOnlyList<int> effects = unique ? UniqueEffects(catalog, variety) : Effects(catalog, variety);
+        // Brutus, Lord Incarcerator: the whole kit the tables give him, with our tuning for the three abilities that
+        // needed it. His spiked ground places a delayed strike whose impact art is the boss's own spike effect at the
+        // skill's radius, laid out on rings by BossMoves. His chain hook is a ranged skill whose hit BrutusHookPolish
+        // resolves. His ground slam casts from range too, so he does not have to walk into the player for it.
+        if (variety.Id == BrutusVariety)
+            return [.. BuildKit(player, variety, level, effects, defaultAttack: null, unique, keepFirst: true,
+                    modifiers, mapDamage)
+                .Select(entry => entry.Effect switch
+                {
+                    3971 => entry with
+                    {
+                        Attack = entry.Attack with
+                        {
+                            // The skill's own row carries no area radius, so the tuned base is scaled by the same
+                            // area modifiers BuildKit applied to the rest of the kit (map/rarity area scaling).
+                            AreaRadius = BrutusSpikeRadius * (modifiers?.AreaScaleFactor ?? 1),
+                            Strike = new MonsterDelayedStrike(BrutusSpikeDelay, null, BrutusSpikeArt(),
+                                BrutusSpikeImpactSeconds, false),
+                        },
+                    },
+                    2395 => entry with
+                    {
+                        // BrutusHookPolish owns this contact (MonsterKitHooks.AddContactOwner): the native swing lands
+                        // nothing, and the module lands the skill's own scaled attack at the clip's contact.
+                        Attack = entry.Attack with { Ranged = true, Range = BrutusHookRange },
+                        MinRange = BrutusHookMinRange,
+                    },
+                    4003 => entry with { Attack = entry.Attack with { Ranged = true, Range = BrutusSlamRange } },
+                    _ => entry,
+                })];
         if (defaultEffect >= 0 && effects.Contains(defaultEffect) && !IsDamageTakenTrigger(catalog, defaultEffect)) effects = [defaultEffect, .. effects.Where(e => e != defaultEffect)];
         return BuildKit(player, variety, level, effects, defaultAttack, unique, keepFirst: true, modifiers, mapDamage);
     }
+
+    const string FallbackSpikeArt = "Metadata/Effects/Spells/monsters_effects/act1/brute/spikes/spike.ao";
+
+    /// <summary>The client's own Brutus spike art: the MiscAnimated row <c>BrutusGroundSpike</c>, looked up by Id so a
+    /// patch that reorders the table cannot move it; the fallback path when the table has no such row.</summary>
+    static string LoadBrutusSpikeArt()
+    {
+        if (!GameServer.Core.ClientTables.Has("MiscAnimated")) return FallbackSpikeArt;
+        foreach (var row in GameServer.Core.ClientTables.TableOrEmpty("MiscAnimated"))
+            if (row.TextOrNull("Id") == "BrutusGroundSpike" && row.TextOrNull("AOFile") is { } art) return art;
+        return FallbackSpikeArt;
+    }
+
+    static string BrutusSpikeArt() => BrutusSpikeArtPath;
 
     /// <summary>The entries of a kit for these effects, in order. <paramref name="keepFirst"/>: the first entry is kept whatever
     /// it does (it is the monster's own default attack); without it every entry must do something.</summary>

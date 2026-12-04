@@ -2396,6 +2396,9 @@ public static partial class Game
 // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;
+        // A module that owns this contact lands the hit itself; returning here still runs the swing's normal completion
+        // (a clip-only action would leave the AI cadence waiting).
+        if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;
         if (a.Effect == TempleScholarIncinerate && a.Projectile is not null)
         {
             using (ProjectileMutation(player))
@@ -2569,13 +2572,22 @@ public static partial class Game
             // the rest around it, and each strikes again while its art stands.
             if (a.Effect is int strikeEffect && BossMoves.StrikeOf(SkillsFor(player), strikeEffect, m.Level) is { } many)
             {
-                List<(int X, int Y)> spots = [areaAim, .. BossMoves.StrikeSpots(areaAim, many.Count - 1, many.Spread, AreaRng(player), player.Layout, player.Barrier)];
-                foreach (var spot in spots)
+                var rings = BossMoves.RingsOf(SkillsFor(player).EffectId(strikeEffect));
+                List<(int X, int Y)> otherSpots = rings is not null
+                    ? BossMoves.RingSpots(areaAim, rings, player.Layout, player.Barrier)
+                    : BossMoves.StrikeSpots(areaAim, many.Count - 1, many.Spread, AreaRng(player), player.Layout, player.Barrier);
+                List<(int X, int Y)> spots = [areaAim, .. otherSpots];
+                for (int i = 0; i < spots.Count; i++)
                 {
-                    await PlaceMonsterMarker(player, id, m, a, strike, spot);
+                    // The ring strikes of a ring layout (Brutus's spiked ground) are the field's own visual: only the
+                    // centre strike lands the damaging area, so a target inside the field takes one hit, not one per spike.
+                    var markerPayload = rings is not null && i > 0
+                        ? a with { Damage = DamagePacket.Empty, Debuffs = [], HitDebuffs = [] }
+                        : a;
+                    await PlaceMonsterMarker(player, id, m, markerPayload, strike, spots[i]);
                     for (int pulse = 1; pulse <= many.Pulses; pulse++)
-                        await PlaceMonsterMarker(player, id, m, a,
-                            strike with { Seconds = strike.Seconds + pulse * many.Pulse, MarkerArt = null, ImpactArt = null }, spot);
+                        await PlaceMonsterMarker(player, id, m, markerPayload,
+                            strike with { Seconds = strike.Seconds + pulse * many.Pulse, MarkerArt = null, ImpactArt = null }, spots[i]);
                 }
                 return false;
             }

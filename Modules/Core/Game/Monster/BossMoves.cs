@@ -82,6 +82,10 @@ public static partial class BossMoves
 
     public static readonly Dictionary<string, StrikeRow> Strikes = new(StringComparer.Ordinal)
     {
+        // Brutus, Lord Incarcerator's spiked ground: his own spike art, one strike under the aim and the rest on
+        // rings (StrikeRings below), 16 cells of area. The art, delay and impact time come from the kit skill.
+        ["BrutusSpikedGround"] = new(
+            "Metadata/Effects/Spells/monsters_effects/act1/brute/spikes/spike.ao", 0.15, 16, 0, 49, 0, 0, 0, 0),
         // One under the player and a few around; ten across the arena.
         ["MerveilGeyser"] = new(GeyserArt, 1.0, 6, 0, 4, 22, 10, 1, 4),
         ["MerveilMultiGeyser"] = new(GeyserArt, 1.2, 6, Stat.MerveilNumberOfGeysers, 10, 55, 6, 1, 9),
@@ -127,4 +131,38 @@ public static partial class BossMoves
     /// <summary>The cooldown a kit gives a move the tables give none (seconds, ours): a boss that teleports every free
     /// turn only blinks around the player and never casts.</summary>
     public const double TeleportCooldown = 8, MoveCooldown = 6;
+    /// <summary>Strike layouts that fill even rings around the aim instead of scattering, by GrantedEffects Id: each
+    /// ring is a distance from the aim (cells) and how many spikes it holds.</summary>
+    static readonly Dictionary<string, IReadOnlyList<(double Distance, int Count)>> StrikeRings =
+        new(StringComparer.Ordinal)
+    {
+        // Brutus, Lord Incarcerator's spiked ground: three even rings, five cells apart, 8/16/24 spikes.
+        ["BrutusSpikedGround"] = [(5, 8), (10, 16), (15, 24)],
+    };
+
+    /// <summary>The ring layout of a strike, or null when it scatters within its spread.</summary>
+    public static IReadOnlyList<(double Distance, int Count)>? RingsOf(string? effectId) =>
+        effectId is not null && StrikeRings.TryGetValue(effectId, out var rings) ? rings : null;
+
+    /// <summary>The cells of even rings around the aim, unwalkable cells and barriers left out.</summary>
+    public static List<(int X, int Y)> RingSpots((int X, int Y) at, IReadOnlyList<(double Distance, int Count)> rings,
+        AreaLayout layout, IReadOnlySet<(int X, int Y)>? barrier = null) =>
+        [.. RingCells(at, rings).Where(cell =>
+            barrier?.Contains(cell) != true && layout.WalkableFor(cell.X, cell.Y, 1))];
+
+    /// <summary>The cells of even rings around the aim, in ring order: each ring's spikes start at its top and go
+    /// round.</summary>
+    public static List<(int X, int Y)> RingCells((int X, int Y) at, IReadOnlyList<(double Distance, int Count)> rings)
+    {
+        var spots = new List<(int X, int Y)>();
+        foreach (var (distance, count) in rings)
+            for (int i = 0; i < count; i++)
+            {
+                double angle = i * (Math.Tau / count);
+                spots.Add((at.X + (int)Math.Round(Math.Cos(angle) * distance),
+                           at.Y + (int)Math.Round(Math.Sin(angle) * distance)));
+            }
+        return spots;
+    }
+
 }
