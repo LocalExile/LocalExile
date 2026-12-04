@@ -151,7 +151,8 @@ public sealed class PassiveTree
     public bool HasGeometry => _positions.Count > 0;
 
     /// <summary>The client's tree position of a node: its group's centre plus its orbit radius at the orbit angle. Null
-    /// for a node the graph does not carry (cluster expansion nodes are not in the ordinary PSG).</summary>
+    /// for a node the graph does not carry (cluster expansion nodes are not in the ordinary PSG) and for an anoint-only
+    /// passive, which is not on the drawn tree.</summary>
     public (double X, double Y)? Position(ushort graphId) =>
         _positions.TryGetValue(graphId, out var position) ? position : null;
 
