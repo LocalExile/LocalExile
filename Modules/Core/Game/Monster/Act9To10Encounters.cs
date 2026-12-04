@@ -82,7 +82,7 @@ public static class Act9To10Encounters
         lifetime?.Own(RottingCoreSoulsEncounter.CleanupOnUnload());
 
         // Act 10 — Bannon Defense & Plaguewing (2_10_1 Cathedral Rooftop)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(PlaguewingBannonEncounter.Area, PlaguewingBannonEncounter.Tick));
+        BindEncounter(new(PlaguewingBannonEncounter.Area, nameof(PlaguewingBannonEncounter), null, PlaguewingBannonEncounter.HostStep));
         GameEvents.MonsterKilled.Add(id, PlaguewingBannonEncounter.OnMonsterKilled);
         GameEvents.Kill.Add(id, kill =>
         {
