@@ -316,6 +316,17 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::DoedreSewers.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DoedreSewers.Leaving(player));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::BrineKing.Area, global::BrineKing.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::UniqueMapFloors.CowardsTrial, global::UniqueMapFloors.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::UniqueMapFloors.ObasTrove, global::UniqueMapFloors.Tick));
+        GameEvents.MapObjectiveCompleted.Add(id, (player, _) => global::Game.CompleteMapRun(player));
+        global::Machinarium.Register(id);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Machinarium.Area, global::Machinarium.Tick));
+        GameEvents.ObjectUse.Add(id, global::Machinarium.Use);
+        GameEvents.MonsterKilled.Add(id, global::Machinarium.OnMonsterKilled);
+        GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Game.MapModExtrasTick(player)));
+        GameEvents.MonsterKilled.Add(id, global::Game.MapRestlessDead);
+        GameEvents.MonsterHitTaken.Add(id, global::Game.MapRandomCurseOnHit);
+        GameEvents.Kill.Add(id, global::Game.MapSynthesisKill);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::AtlasBosses.Tick(player)));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VaalOversoul.Area, global::VaalOversoul.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DepravedTrinity.Area, global::DepravedTrinity.Tick));

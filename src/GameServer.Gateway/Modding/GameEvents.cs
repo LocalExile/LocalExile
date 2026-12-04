@@ -817,6 +817,9 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, (int X, int Y), int, Task>> ChestsOpened = new();
     /// <summary>A named container has opened and advanced its instance state.</summary>
     public static readonly GameEvent<Func<Player, string, Task>> ContainerOpened = new();
+    /// <summary>The map's own objective is done in this player's instance where no boss kill marks it (a map whose rooms
+    /// must be cleared): the string says what was done.</summary>
+    public static readonly GameEvent<Func<Player, string, Task>> MapObjectiveCompleted = new();
     /// <summary>A party line ("%…"), cleaned: the party is a module's to know, the text is the Chat module's; true when
     /// the module delivered it to the party.</summary>
     public static readonly GameEvent<Func<Player, string, IReadOnlyList<ChatLineItem>?, Task<bool>>> PartyChat = new();
@@ -1182,6 +1185,11 @@ public static class GameEvents
     public static async Task RunContainerOpened(Player player, string id)
     {
         foreach (var run in ContainerOpened.For(player)) await run(player, id);
+    }
+
+    public static async Task RunMapObjectiveCompleted(Player player, string objective)
+    {
+        foreach (var run in MapObjectiveCompleted.For(player)) await run(player, objective);
     }
 
     public static async Task RunNpcDialogueClosing(Player player)

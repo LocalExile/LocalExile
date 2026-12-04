@@ -152,6 +152,7 @@ public static partial class Game
             var (atlas, families, preset) = LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed);
             int spawnEnvoy = ResolveMapEnvoyStat(request.League, map);
             stats = ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy);
+            AddSynthesisExtraMods(stats, map.Area.Level, request.Seed);
         }
         else
             stats = ComposeMapAreaStats(request.Map?.Mods, 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
@@ -167,7 +168,9 @@ public static partial class Game
     {
         if (request.Map is not { } map) return new Dictionary<uint, int>();
         var atlas = map.Atlas ? LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed).Atlas : new Dictionary<uint, int>();
-        return ComposeMapDisplayStats(map.Mods, atlas);
+        var display = ComposeMapDisplayStats(map.Mods, atlas);
+        AddSynthesisExtraMods(display, map.Area.Level, request.Seed);
+        return display;
     }
 
     static (Dictionary<uint, int> Atlas, HashSet<string> Families, int Preset) LoadMapAtlas(string? league, string owner,

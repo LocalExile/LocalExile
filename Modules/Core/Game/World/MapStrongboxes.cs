@@ -223,7 +223,14 @@ public static partial class MapStrongboxes
     static Player? Survivor(Player player) =>
         player.Instance is null ? null : Members(player).FirstOrDefault(p => p.Connection.PlayerSent);
 
-    public readonly record struct SpawnRequest(int X, int Y, StrongboxCatalog.Contents? Kind, int Level, MapMods Mods, string? PackArea = null);
+    public readonly record struct SpawnRequest(int X, int Y, StrongboxCatalog.Contents? Kind, int Level, MapMods Mods, string? PackArea = null)
+    {
+        /// <summary>A unique box placed by its map (UniqueChests Id: Oba's ObaChest1-3), not rolled.</summary>
+        public string? Unique { get; init; }
+        /// <summary>A strongbox type by its Chests Id, and the rarity it has (a map's own fixed boxes).</summary>
+        public string? TypeId { get; init; }
+        public byte? Rarity { get; init; }
+    }
 
     static StrongboxCatalog.Definition? PickKind(StrongboxCatalog.Contents kind, int level, bool hardMode, MapMods mods, Random random)
     {
@@ -266,7 +273,25 @@ public static partial class MapStrongboxes
                 var mods = req.Mods;
                 bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
                 Box box;
-                if (req.Kind is null
+                if (req.Unique is { } uniqueId && StrongboxCatalog.FindUnique(uniqueId) is { } fixedUnique
+                    && StrongboxCatalog.All.FirstOrDefault(t => t.Row == fixedUnique.ChestRow) is { } fixedType)
+                {
+                    box = new(player.Instance.World.TakeObjectId(), area.Boxes.Count, req.X, req.Y, fixedType.Id)
+                    {
+                        Unique = fixedUnique.Id, Rarity = 3, Corrupted = corrupted, PackArea = req.PackArea,
+                        Mods = Kept(fixedUnique.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, random)).OfType<ItemMod>()),
+                    };
+                }
+                else if (req.TypeId is { } typeId && StrongboxCatalog.All.FirstOrDefault(t => t.Id == typeId) is { } fixedKind)
+                {
+                    byte rarity = req.Rarity ?? (fixedKind.Rollable ? StrongboxMods.RollRarity(mods, random) : (byte)0);
+                    box = new(player.Instance.World.TakeObjectId(), area.Boxes.Count, req.X, req.Y, fixedKind.Id)
+                    {
+                        Rarity = rarity, Mods = Kept(StrongboxMods.Roll(modCatalog, fixedKind, rarity, level, mods, random)),
+                        Corrupted = corrupted, PackArea = req.PackArea,
+                    };
+                }
+                else if (req.Kind is null
                     && random.NextDouble() * 100 < UniqueChance * Math.Max(0, 100 + mods.Get(Stat.MapStrongboxesChanceToBeUniquePlusPct)) / 100.0
                     && StrongboxCatalog.RollUnique(level, random) is { } special)
                 {
