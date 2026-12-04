@@ -22,8 +22,6 @@ interface IMonsterController
     IReadOnlyList<GrantedSkill>? SkillsFor(in MonsterControllerContext context) => null;
 
     Task Bind(Player player, uint id, SpawnedMonster monster) => Task.CompletedTask;
-
-    Task Tick(Player player, uint id, SpawnedMonster monster, double now) => Task.CompletedTask;
 }
 
 /// <summary>A registry entry for an existing controller whose variety predicate is still its public entry point. A

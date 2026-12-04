@@ -19,6 +19,4 @@ abstract class BossEncounter(PhaseController phases, EncounterTimeline timeline)
         MonsterAiTimelines.Register(monster, Timeline, Game.AreaTime(player), Phases);
         return Task.CompletedTask;
     }
-
-    public abstract Task Tick(Player player, uint id, SpawnedMonster monster, double now);
 }

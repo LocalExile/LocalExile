@@ -182,9 +182,6 @@ internal sealed class GruthkulEncounter : IEncounter
 
         public override bool Matches(MonsterCatalog.Variety variety) => variety.Id == Boss;
 
-        // Unreachable while the fight is not registered: stage 3 dispatch will call Tick, not Bind again.
-        public override Task Tick(Player player, uint id, SpawnedMonster monster, double now) => Step(player, now);
-
         public void StopAndClear()
         {
             stopped = true;
