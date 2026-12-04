@@ -29,6 +29,11 @@ public static partial class Game
             || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Frames.Area is not { } area
             || PlayerStat(player, Stat.GainShapersPresenceFor10SecondsOnKillingRareOrUniqueMonster) == 0) return;
 
+        ApplyShapersPresence(player, area);
+    }
+
+    static void ApplyShapersPresence(Player player, GameArea area)
+    {
         var window = ShapersPresenceWindows.GetValue(player, _ => new(area));
         if (!ReferenceEquals(window.Area, area))
         {

@@ -34,7 +34,7 @@ public static partial class Game
         }
     }
 
-    static List<(uint Id, (int X, int Y) At, int Percent)> OwnCursedCorpses(Player player, double now,
+    static IReadOnlyList<(uint Id, (int X, int Y) At, int Percent)> OwnCursedCorpses(Player player, double now,
         int playerPercent, SpawnedMonster? except = null)
     {
         var fighters = player.Summons.Fighters;
@@ -42,7 +42,13 @@ public static partial class Game
             guardian.Definition.Kind == "AnimatedGuardian" && !guardian.Monster.Dead && guardian.Monster.Life > 0
                 && GolemCurrent(player, guardian) ? guardian.Monster.Effects[CursedCorpseBlast] : 0;
 
-        if (playerPercent <= 0 && !fighters.Values.Any(fighter => GuardianPercent(fighter) > 0)) return [];
+        bool HasGuardianSource()
+        {
+            foreach (var fighter in fighters.Values)
+                if (GuardianPercent(fighter) > 0) return true;
+            return false;
+        }
+        if (playerPercent <= 0 && !HasGuardianSource()) return [];
         var area = player.Area;
         var corpses = CursedCorpsesOf(area);
         var result = new List<(uint Id, (int X, int Y) At, int Percent)>();
@@ -51,22 +57,22 @@ public static partial class Game
             List<uint>? expired = null;
             foreach (var (id, corpse) in corpses)
             {
-                if (corpse.CorpseConsumed || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), corpse)
-                    || !corpse.Curses.All.Values.Any(c => c.RemainsOnDeath && c.Until > now))
-                {
-                    (expired ??= []).Add(id);
-                    continue;
-                }
-                if (ReferenceEquals(corpse, except)) continue;
+                bool hasActiveCurse = false;
                 int percent = 0;
-                foreach (var curse in corpse.Curses.All.Values)
+                if (!corpse.CorpseConsumed && ReferenceEquals(area.Monsters.GetValueOrDefault(id), corpse))
                 {
-                    if (!curse.RemainsOnDeath || curse.Until <= now) continue;
-                    int source = curse.Caster == player.Id ? playerPercent
-                        : fighters.GetValueOrDefault(curse.Caster) is { } guardian ? GuardianPercent(guardian) : 0;
-                    percent = Math.Max(percent, source);
+                    foreach (var curse in corpse.Curses.All.Values)
+                    {
+                        if (!curse.RemainsOnDeath || curse.Until <= now) continue;
+                        hasActiveCurse = true;
+                        if (ReferenceEquals(corpse, except)) break;
+                        int source = curse.Caster == player.Id ? playerPercent
+                            : fighters.GetValueOrDefault(curse.Caster) is { } guardian ? GuardianPercent(guardian) : 0;
+                        percent = Math.Max(percent, source);
+                    }
                 }
-                if (percent > 0) result.Add((id, corpse.Walk.Position(now), percent));
+                if (!hasActiveCurse) (expired ??= []).Add(id);
+                else if (percent > 0) result.Add((id, corpse.Walk.Position(now), percent));
             }
             if (expired is not null)
                 foreach (uint id in expired) corpses.Remove(id);
