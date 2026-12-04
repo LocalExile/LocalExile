@@ -126,7 +126,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 if (directRecipients.TryGetValue(id, out var sent) && sent.Contains(player)) continue;
                 if (area.Delta.HasCreateFor(id, player)) continue;
                 // An allocated ground item: its recorded create has the allocation time as it was at the drop, so it is rebuilt.
-                bool held = id >= InstanceGround.FirstItemId && player.Instance.Ground.AllocationOf(id) is not null;
+                bool held = id >= InstanceGround.FirstItemId && player.Instance?.Ground.AllocationOf(id) is not null;
                 foreach (var record in records)
                 {
                     var replay = record;
