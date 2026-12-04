@@ -60,6 +60,10 @@ public static class BreachRulesets
     /// <summary>Kill-driven 44-byte ExpandingBrequelEncounterRules body (reader 0x141686ef0):
     /// u8 0, u8 breachIndex, i32 LE x, i32 LE y, u8 state, ExpandingRadius (29B), f32 LE maxRadius.</summary>
     public static byte[] Body(byte index, int x, int y, int state, float progress, float radius, float timerValue, float maxRadius = FullRadius)
+        => Body(index, x, y, state, progress, radius, timerValue, maxRadius, -Rate, 0);
+
+    internal static byte[] Body(byte index, int x, int y, int state, float progress, float radius, float timerValue,
+        float maxRadius, float holdRemaining, float holdDuration)
     {
         if (state is < BreachTables.Inactive or > BreachTables.Closing)
             throw new ArgumentOutOfRangeException(nameof(state), state, "an encounter_state 0 .. 4");
@@ -75,9 +79,7 @@ public static class BreachRulesets
             float r = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 0f : Math.Clamp(radius, 0f, maxRadius);
             float v = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 5f : Math.Max(0f, timerValue);
             float second = state is BreachTables.Enraged or BreachTables.Closing ? v : Rate;
-            ReadOnlySpan<float> numbers = [p, r, v, second, 0f, -Rate, 0f];
-            for (int i = 0; i < numbers.Length; i++)
-                BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(11 + 4 * i), numbers[i]);
+            WriteExpandingRadius(body.AsSpan(11, 29), p, r, v, second, holdTimer: holdRemaining, param14: holdDuration);
         }
         BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(40), maxRadius);
         return body;

@@ -145,19 +145,10 @@ public sealed class BreachEncounter
     const uint RollSalt = 0x42726561;
 
     /// <summary>Kill score required to reach 100% stabilisation (BreachRulesets.Progress(965) ~= 100).</summary>
-    const double StabiliseScore = 965.0 * StabilisePace;
-
-    /// <summary>How many times the kills a Breach needs to stabilise (1: 965 score): 1.5 x 1.3 x 1.35, by live play
-    /// (2026-12-01: T16 Breaches stabilised in 6-15 s at 1; then 50%, 30% and 35% slower asked).</summary>
-    const double StabilisePace = 1.5 * 1.3 * 1.35;
-
-    /// <summary>How much faster than the atlas collapse seconds the time bar runs: 1.2 x 1.2 x 1.2, by live play (2026-12-02).</summary>
-    const double TimePace = 1.2 * 1.2 * 1.2;
+    const double StabiliseScore = 965.0;
 
     /// <summary>The Breach monsters' map drop chance (Mods LeagueDropPenalty: map_related_item_drop_chance_+%_final_from_league).</summary>
     const int LeagueMapDropPct = -50;
-
-    static double CollapseSeconds(BreachAtlas atlas) => atlas.EffectiveCollapseSeconds / TimePace;
 
     /// <summary>The share of the collapse seconds the blue bar (the ring) takes to fill: retail's ramp is 172 lines
     /// 0.2 s apart (34.4 s) of a 60 s Breach [data]. A 3.27 recording shows the blue bar full some 8 s before the pink
@@ -713,7 +704,7 @@ public sealed class BreachEncounter
                         if (RollsBoss(runner, breach, atlas)) await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                         changed = true;
                     }
-                    else if (age >= CollapseSeconds(atlas))
+                    else if (age >= atlas.EffectiveCollapseSeconds)
                     {
                         await SetState(runner, breach, Closing, now);
                         await SendLine(members, row, breach, Closing, atlas, now, "collapsed");
@@ -931,10 +922,10 @@ public sealed class BreachEncounter
     {
         if (breach.TouchedAt is not { } touched) return;
         int due = (int)Math.Floor((now - touched) / RulesetGap) + 1;
-        float progress = (float)Math.Clamp(BreachRulesets.Progress(breach.KillScore / StabilisePace), 0.0, 100.0);
+        float progress = (float)Math.Clamp(BreachRulesets.Progress(breach.KillScore), 0.0, 100.0);
         float kills = BreachRulesets.KillBar(progress);
         if (breach.TimeBarAt <= 0) breach.TimeBarAt = touched;
-        breach.TimeBar = Math.Min(1.0, Math.Max(breach.TimeBar + Math.Max(0, now - breach.TimeBarAt) / (CollapseSeconds(atlas) * RingShare), kills));
+        breach.TimeBar = Math.Min(1.0, Math.Max(breach.TimeBar + Math.Max(0, now - breach.TimeBarAt) / (atlas.BaseCollapseSeconds * RingShare), kills));
         breach.TimeBarAt = now;
         if (due <= breach.Ramp && progress - breach.LastProgress < 0.5f) return;
         bool first = breach.Ramp == 0;
@@ -968,13 +959,17 @@ public sealed class BreachEncounter
     {
         float max = atlas.EffectiveMaxRadius;
         byte[] body;
-        if (state == Expanding && breach.TouchedAt is not null)
+        if (state == Expanding && breach.TouchedAt is { } touched)
         {
             // Retail (3.27 capture): the blue bar with the thin line (BreachActiveBarFill) is the target radius, the time;
             // the pink bar with the spark (BreachActiveBossBarFill) is the eased radius, steered onto the kills (Ramp);
-            // the red overlay (BreachActiveTransparentFill, the hold) is never used.
+            // Clawed Open shows the hold overlay only during its extra seconds.
             float left = (float)Math.Max(0.05, breach.Ease - (now - breach.EaseAt));
-            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, ShownAt(breach, now), breach.Target, left + BreachRulesets.Rate, max);
+            double age = now - touched;
+            int hold = age >= atlas.BaseCollapseSeconds ? atlas.AdditionalSecondsBeforeCollapse : 0;
+            float remaining = hold > 0 ? (float)Math.Max(0, atlas.EffectiveCollapseSeconds - age) : -BreachRulesets.Rate;
+            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, ShownAt(breach, now), breach.Target,
+                left + BreachRulesets.Rate, max, remaining, hold);
         }
         else if (state == Enraged)
             // Stabilised: the timer jumps to its end (3.27: "the timer accelerate[s] to max") and the ring stops there.

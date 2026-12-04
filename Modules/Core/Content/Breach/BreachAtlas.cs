@@ -225,10 +225,12 @@ public sealed record BreachAtlas
     /// <summary>Effective max Breach radius factoring <c>map_breach_size_+%</c>.</summary>
     public float EffectiveMaxRadius => (float)Math.Clamp(BreachRulesets.FullRadius * (1.0 + SizePct / 100.0), 100.0, 240.0);
 
+    public double BaseCollapseSeconds => Math.Max(15.0, BreachTables.OpenSeconds / TimeSpeedFactor);
+
     /// <summary>Effective open duration before collapse (seconds): base 60 s scaled by time speed + additional seconds
     /// before collapse from Atlas passives.</summary>
     public double EffectiveCollapseSeconds =>
-        Math.Max(15.0, BreachTables.OpenSeconds / TimeSpeedFactor + AdditionalSecondsBeforeCollapse);
+        BaseCollapseSeconds + AdditionalSecondsBeforeCollapse;
 
     /// <summary>Scales a base Hiveblood reward by map/Atlas Hiveblood quantity, broken spawners (Adaptive Reaction),
     /// and player <c>brequel_resource_gained_+%</c>.</summary>
