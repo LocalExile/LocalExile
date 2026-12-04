@@ -1,7 +1,8 @@
 # Session state — actor-runtime refactor
 
 Updated: 2026-12-04 (Stage 4 delivered; Stage 5 next; Stage 6 contract planned)
-Branch: `refactor/actor-runtime-stage-1`; HEAD `0a061879b`
+Branch: `refactor/actor-runtime-stage-1`; plan docs commit `8c3938b92` (run `git log -1`
+for the current head).
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
 
@@ -55,8 +56,9 @@ The sub-plans repeat this list on purpose; if one is missing, stop and restore i
 - Batch E code: `c746128e6` Plaguewing + Bannon, `10a3288e9` Avarius + Vilenta, `1b715f886`
   removed their `Gate`/old `Tick`.
 - Dev tooling: `ecae712ca` party invite/accept in the client bridge.
-- Docs: `06`/`06a`-`06d`/`07`, `PLAN.md`, `SESSION.md`, `RESEARCH.md` modified, uncommitted; last
-  docs commit `0a061879b`.
+- Docs: `06`/`06a`-`06d`/`07`, `PLAN.md`, `SESSION.md`, `RESEARCH.md` are committed in
+  `8c3938b92`; the working tree is clean except the untracked
+  `src/GameServer.Patch/Properties/`.
 - Full Gateway suite on `1b715f886`: **1466 passed, 1 skipped, 0 failed** (1467 total); focused
   Batch E set 24/24.
 - Stage 4 is delivered; next is Stage 5 (King in the Mists). Stage 6 is the contract; Stage 7 is
