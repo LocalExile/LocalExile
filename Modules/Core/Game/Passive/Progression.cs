@@ -417,7 +417,6 @@ public static partial class Game
         var socketed = items.Items(PlayerInventories.PassiveJewels);
         List<InventoryItem> treeJewels = [];
         List<InventoryItem>? clusterImplicits = null;
-        List<InventoryItem>? treeClusterJewels = null;
         List<InventoryItem>? charms = null;
         foreach (var jewel in socketed)
         {
@@ -428,16 +427,11 @@ public static partial class Game
                 continue;
             }
             bool normal = IsNormalJewel(jewel.Item);
-            if (!normal && ClusterSize(jewel.Item) is null) continue;
+            if (!normal && (ClusterSize(jewel.Item) is null || !HasImplicitMods(jewel.Item))) continue;
             bool inTree = tree.JewelNodeForSlot(jewel.X) is { } node && allocated.Contains(node);
             if (!inTree && !ClusterSlotOpen(player, jewel.X)) continue;
             if (normal) treeJewels.Add(jewel);
-            else
-            {
-                // Ngamahu reads every non-unique jewel in an ordinary tree socket, cluster jewels included.
-                if (inTree) (treeClusterJewels ??= []).Add(jewel);
-                if (HasImplicitMods(jewel.Item)) (clusterImplicits ??= []).Add(jewel);
-            }
+            else (clusterImplicits ??= []).Add(jewel);
         }
 
         InventoryItem[] WornWithJewels()
@@ -509,7 +503,8 @@ public static partial class Game
             auraEffects, recentEvents, recentExpiry, strength, dexterity, intelligence, life, mana, energyShield,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player));
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
-            && cached.GrantedPassivesRevision == grantedPassivesRev && cached.Key.Matches(sourcesKey))
+            && cached.GrantedPassivesRevision == grantedPassivesRev && cached.Key.Matches(sourcesKey)
+            && (cached.NgamahuJewels is null || cached.NgamahuJewels.SequenceEqual(socketed)))
         {
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
@@ -519,6 +514,7 @@ public static partial class Game
         var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
             : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev ? "mod hooks"
+            : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketed) ? "Ngamahu jewels"
             : previous.Key.Difference(sourcesKey);
         // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
         // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
@@ -654,10 +650,10 @@ public static partial class Game
         if (forbiddenStats is not null) CheckNgamahu(forbiddenStats);
         if (ngamahuFire || ngamahuStrength != 0)
         {
-            void ApplyNgamahu(InventoryItem jewel)
+            foreach (var jewel in socketed)
             {
-                if (Passives.ClusterNodeForSlot(jewel.X) is not null || jewel.Item.Rarity == ItemRarity.Unique) return;
-                if (tree.JewelNodeForSlot(jewel.X) is not ushort socket || !allocated.Contains(socket)) return;
+                if (jewel.Item.Rarity == ItemRarity.Unique || tree.JewelNodeForSlot(jewel.X) is not ushort socket
+                    || !allocated.Contains(socket) || !IsNormalJewel(jewel.Item) && ClusterSize(jewel.Item) is null) continue;
                 foreach (ushort node in tree.NodesInRadius(socket, RadiusJewelCatalogue.LargeRadius))
                 {
                     if (!allocated.Contains(node) || conquered.Contains(node) || !nodeStats.TryGetValue(node, out var stats)) continue;
@@ -666,10 +662,6 @@ public static partial class Game
                     nodeStats[node] = NgamahuTransformed(stats, ngamahuStrength, ngamahuFire);
                 }
             }
-            foreach (var jewel in treeJewels) ApplyNgamahu(jewel);
-            // A non-unique cluster jewel in an ordinary tree socket counts too: its socket's radius covers main-tree passives.
-            if (treeClusterJewels is not null)
-                foreach (var jewel in treeClusterJewels) ApplyNgamahu(jewel);
         }
         // Radius jewels run in Path of Building's order: the first pass applies conversions, notable replacements,
         // passive additions and resistance additions; Might of the Meek's effect/suppression are collected here and
@@ -1377,6 +1369,7 @@ public static partial class Game
             extraModsRev, grantedPassivesRev)
         {
             HasConditionalPassives = hasConditionalPassives,
+            NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketed : null,
         };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
@@ -1668,6 +1661,8 @@ public static partial class Game
         HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0)
     {
         public bool HasConditionalPassives { get; init; }
+        // A cluster jewel with no implicit mods is absent from Worn but still gives Ngamahu its radius.
+        internal IReadOnlyList<InventoryItem>? NgamahuJewels { get; init; }
     }
 
     // Only raw attribute keys are inputs. A final pool/panel attribute must never feed the flat bucket on a rebuild.

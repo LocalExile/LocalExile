@@ -270,12 +270,16 @@ public sealed class AscendancyParityTests
             var largeClusterTheme = ClusterJewels.FindTheme(largeClusterType.Cluster!, "affliction_dagger_and_claw_damage")!;
             var largeCluster = ClusterJewels.Create(largeClusterType, largeClusterTheme, 8, 2,
                 [Program.Items.Mods.ById("AfflictionNotableFanofBlades_")!])! with { Rarity = ItemRarity.Magic };
-            items.Put(PlayerInventories.PassiveJewels, new(1003, 20, 0, largeCluster));
-            SetAscendancy(player, 0, "Chieftain");
-            long strengthBeforeCluster = Game.CharacterStatSources(player).Attributes.Strength;
             SetAscendancy(player, 0, "Chieftain", ChieftainNgamahuNode);
-            Assert.True(Game.CharacterStatSources(player).Attributes.Strength >= strengthBeforeCluster + 4);
+            long strengthBeforeCluster = Game.CharacterStatSources(player).Attributes.Strength;
+            items.Put(PlayerInventories.PassiveJewels, new(1003, 20, 0, largeCluster));
+            Assert.Equal(strengthBeforeCluster + 4, Game.CharacterStatSources(player).Attributes.Strength);
+            items.Change(PlayerInventories.PassiveJewels, 1003, _ => Game.Uniques.Create("Voices", new Random(1))!);
+            Assert.Equal(strengthBeforeCluster, Game.CharacterStatSources(player).Attributes.Strength);
+            items.Change(PlayerInventories.PassiveJewels, 1003, _ => largeCluster);
+            Assert.Equal(strengthBeforeCluster + 4, Game.CharacterStatSources(player).Attributes.Strength);
             items.Remove(PlayerInventories.PassiveJewels, 1003);
+            Assert.Equal(strengthBeforeCluster, Game.CharacterStatSources(player).Attributes.Strength);
             player.Character.Passives.Remove(socket20);
             player.Character.Passives.Remove(28887);
 
