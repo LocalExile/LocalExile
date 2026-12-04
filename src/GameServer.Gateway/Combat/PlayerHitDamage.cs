@@ -33,9 +33,8 @@ public static class PlayerHitDamage
         foreach (var type in DamageTypes.ConversionOrder)
             if (type != DamageType.Chaos) fullGain.AddGain(type, DamageType.Chaos, 100);
         var gained = ResolveOnce(raw, get, fullGain, spell, melee, area, projectile, modifiers, skillTypes, secondary,
-            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin: false)[DamageType.Chaos];
-        var own = hit[DamageType.Chaos];
-        return hit.WithPendingChaosGain(new(Math.Max(0, gained.Min - own.Min), Math.Max(0, gained.Max - own.Max)));
+            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin);
+        return hit.WithPendingChaosGainFrom(gained);
     }
 
     static DamagePacket ResolveOnce(DamagePacket raw, Func<uint, int> get, DamageConversion conversion,
