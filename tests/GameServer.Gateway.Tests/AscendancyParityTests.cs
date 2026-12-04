@@ -425,6 +425,22 @@ public sealed class AscendancyParityTests
             Assert.False(Game.TryConsumeHallowingFlameLocked(player, hallowTarget, ref selfRoll, clock.At));
             Assert.True(hallowTarget.HallowingFlameUntil > clock.At);
             long consumedBefore = player.RecentEvents.Amount(Game.HallowingFlameConsumedEvent, clock.At);
+            // A skeleton archer's avoided arrow leaves both flames available for the next successful attacks.
+            ushort skeletonSource = Assert.Single(fixture.Equip(("Summon Skeletons of Archers", 20)));
+            uint skeletonId = await Game.SummonFighter(player, skeletonSource, Game.SummonData.Find("SummonSkeletonsAltX")!, (100, 100));
+            var skeleton = player.Summons.Fighters[skeletonId];
+            var arrow = skeleton.Abilities.First(a => a.Projectile is not null && !a.Attack.Spell);
+            hallowTarget.SetTemporaryStats("avoid", new Dictionary<uint, int> { [Stat.BaseAvoidProjectilesPctChance] = 100 });
+            player.ProjectileRuntimeState = fixture.Session;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            Game.GolemAbilityContactLocked(player, skeleton, new(arrow, 830, hallowTarget, (108, 100), clock.At, 1), clock.At);
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At) + 1);
+            Assert.NotEmpty(fixture.Session.Runtime.Projectiles);
+            clock.At += .5;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            Assert.Equal(hallowTarget.MaxLife, hallowTarget.Life);
+            Assert.Equal(consumedBefore, player.RecentEvents.Amount(Game.HallowingFlameConsumedEvent, clock.At));
+            hallowTarget.RemoveTemporaryStats("avoid");
             // Another player's attack consumes one stack for 25% of its physical as extra fire.
             using (var allyFixture = new TriggeredSummonTests.Fixture())
             {
