@@ -86,6 +86,10 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 - Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
   instance; the Vastiri mummy `Use` wave was not repeated; the Stage 5 one-hit King run skipped the
   92/73/55 rituals.
+- Pre-existing issues found live, not caused by this refactor: `Act6To8Driver.CastAction` orders a
+  zero-length walk, so a boss can look like it runs in place while casting; and a boss bar may not
+  replay after a portal re-entry when the area-level `BossBars` already contains the id and the boss
+  was asleep at the join. Both are separate fixes.
 
 ## Rollback
 
@@ -101,6 +105,10 @@ Keep the ownership commits separate while a staged rollback is still possible.
 - Audit and migrate the hybrid bosses one family at a time.
 - Re-run the Act 6-10 co-op rows with joins before and after their first phase; use the map
   device/portal path for private arenas.
+- Fix the `CastAction` zero-length walk so a boss stops without a run animation, and prove it on the
+  Act 6-10 controllers.
+- Fix the boss-bar replay after a portal re-entry (per-player `BossBars`, or re-send once the boss is
+  awake), and prove it on Abberath phase 2.
 - Optional: split `Modules/Core/Game/Monster/` into subject folders after this refactor lands.
 
 ## References
