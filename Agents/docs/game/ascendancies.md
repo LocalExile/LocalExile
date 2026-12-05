@@ -72,12 +72,15 @@ zero extra allocation points but five refund points to remove.
 A single-node gold respec (C→S 0x36 with the gold flag) also refunds an ascendancy node or choice effect, for five
 times an ordinary passive's gold at the character's level (one per refund point it would cost;
 `GameConstants.AscendancyRespecCost`, the client's `0x141f01950`); a descendancy node costs one regret or one node's
-gold, as an ordinary node. Refund All (0x37) and `/reset_passives` affect ordinary nodes only. Not checked live.
+gold, as an ordinary node (that price is not checked live). Refund All (0x37) and `/reset_passives` affect ordinary
+nodes only.
+At Bestel, picking a choice effect also picks its parent (0 gold), and for that pair the screen keeps "2 unconfirmed
+Passive Skill refunds" until it closes, although both 0x36 were answered (live 2026-12-05).
 The server refuses any refund that would disconnect a branch or remove ordinary points that are still spent.
 Refund the dependent ordinary nodes first.
 Once all main ascendancy nodes are refunded, `/ascendancy normal <name>`, or the Altar's selector in any Labyrinth's
-Ascendancy Chamber (C→S 0x39; the client offers it again then, statically traced at `0x140dcb330`), can choose another
-ordinary class; descendancy nodes do not block it. Not checked live.
+Ascendancy Chamber (C→S 0x39; the client offers it again then, `0x140dcb330`), can choose another ordinary class;
+descendancy nodes do not block it.
 
 ## Saves and validation
 

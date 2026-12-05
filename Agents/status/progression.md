@@ -46,7 +46,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   [13](../docs/protocol/13-items.md), "What some flasks and Rational Doctrine make".
 - Watcher's Eye, Bound By Destiny, Sublime Vision, The Balance of Terror and Megalomaniac items; their drops and
   conditional consumers are partial. Docs: [unique jewels](../docs/game/unique-jewels.md).
-- Ordinary ascendancy selection, point awards, allocations, paid refunds and saves.
+- Ordinary ascendancy selection, point awards, allocations, paid refunds (refund points or gold) and saves; changing
+  class at the Altar once no main ascendancy node is allocated.
   Docs: [ascendancies](../docs/game/ascendancies.md).
 - Descendancy (the Bloodline and Wildwood classes) and the Wildwood Primalist's nodes; the charm modifiers chain
   projectiles off terrain, add physical damage after a recent critical strike and explode bleeding kills (phasing on
@@ -76,11 +77,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Far Shot, Endless Munitions and Occupying Force; Inquisitor Instruments of Zeal; Chieftain Ngamahu, Flame's Advance;
   Occultist Vile Bastion and Unhallowed Rite; Elementalist Liege of the Primordial; Gladiator More Than Skill; Guardian
   Marshal of Divinity; Saboteur Pyromaniac, Demolitions Specialist and Bomb Specialist.
-- Ordinary ascendancy refunds with gold (5x a node's gold; a descendancy node 1x) and changing class at the Altar with
-  no main ascendancy node allocated (statically traced in the client, not checked live).
-- Scion's Reliquarian options (checked offline, not live): Polaric Devastation's Ash and Frost, Ahn's Might's accuracy,
-  Al Dhih's 4-second warcry cooldown, Elevore's Life on suppressing spell damage, Vaal Caress's Onslaught on using a
-  Vaal skill, Gloomfang's chaos after a chain (a share of the resolved hit).
+- A descendancy node's gold refund (1x a node's gold; statically traced in the client, not checked live).
+- Scion's Reliquarian options: Elevore's Life on suppressing spell damage and Ahn's Might's accuracy (checked live);
+  Polaric Devastation's Ash and Frost, Al Dhih's 4-second warcry cooldown, Vaal Caress's Onslaught on using a Vaal
+  skill and Gloomfang's chaos after a chain (a share of the resolved hit) checked offline, not live.
 - Main-tree keystones The Agnostic, Solipsism, Runebinder (-1 maximum summoned totems), Ghost Dance and Divine Shield
   (not checked live). Docs: [15](../docs/protocol/15-progression.md) §2.
 - Berserker's Defy Pain: Defiance for 10 seconds on losing Life to an enemy hit (at most once per 0.3 s),
