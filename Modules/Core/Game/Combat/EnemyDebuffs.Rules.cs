@@ -561,7 +561,7 @@ public static partial class Game
                 fleshPhysical = AuraCatalog.FleshAndStonePhysicalTaken(flesh, player.Pools.AuraEffectPct, skills, Stats);
         }
         var impurities = AddImpurityEnemyAuras(player, now, auras);
-        var curses = CurseAuras(player, out var curseStats);
+        var curses = CurseAuras(player, now, out var curseStats);
         // Doryani's Prototype: its aura carries the wearer's own effective (capped) lightning resistance to the enemies
         // around him, negative included (floored at -200% and capped at his max lightning resistance).
         int? lightningEquals = alive && StatOf(playerStats, Stat.NearbyEnemiesLightningResistEqualToYours) > 0
@@ -607,7 +607,7 @@ public static partial class Game
                 .. nearbyExposures.Cold < 0 ? [(NearbyColdExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyExposures.Lightning < 0 ? [(NearbyLightningExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. fortifyDamageTaken != 0 ? [(FortifyTakenZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. cursing ? curses.Select(c => (CurseZone + c.Aura.SkillId, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
+                .. cursing ? curses.Select(c => (CurseZone + c.Skill, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
         // Yoke of Suffering: each wearer keeps their own value on a shared monster (PerAilmentTypeTaken).
         int perAilmentType = StatOf(playerStats, Stat.AilmentTypesApplyDamageTakenPlusPct);
@@ -635,13 +635,62 @@ public static partial class Game
         if (impurities is not null)
             foreach (var (row, until) in impurities) { hash.Add(row); hash.Add(until); }
         // A curse aura's application reads the player's stats.
-        foreach (var c in curses) { hash.Add(c.Aura.SkillId); hash.Add(c.Radius); hash.Add(c.MadnessSeconds); }
+        foreach (var c in curses)
+        {
+            hash.Add(c.Skill); hash.Add(c.Radius); hash.Add(c.MadnessSeconds);
+            if (c.Skill == 0) hash.Add(c.Gem.Level);
+        }
         if (curseStats is not null) hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(curseStats));
+        hash.Add(playerStats.GetValueOrDefault(Stat.TauntedEnemiesByWarcryDamageTakenPlusPct));
+        hash.Add(blindRadius);
         return new(alive, auras, pride?.Buff, prideValues, fleshRadius, fleshPhysical, lightningEquals, zeroChaosResistance,
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
             impurities, nearbyChill ? playerStats : null, chillRadius, nearbyExposures,
             totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, hash.ToHashCode());
+    }
+
+    const int HelmetElementalTakenTemplate = 252;
+    // Native BuffTemplates 251–252 and 297–300 all have a 60-cell enemy radius.
+    static readonly (uint Display, uint Applied, int Template, ushort Buff, string Name)[] HelmetEnemyAuras =
+    [
+        (Stat.LocalDisplayNearbyEnemyPhysicalDamageTakenPlusPct, Stat.PhysicalDamageTakenPlusPct, 251, 1192, "EnemyPhysicalDamageTakenAuraUber1_"),
+        (Stat.LocalDisplayNearbyEnemyElementalDamageTakenPlusPct, Stat.ElementalDamageTakenPlusPct, HelmetElementalTakenTemplate, 1529, "EnemyElementalDamageTakenAuraUber1"),
+        (Stat.LocalDisplayNearbyEnemyLightningDamageResistancePct, Stat.BaseLightningDamageResistancePct, 297, 1190, "EnemyLightningResistanceAuraInfluence1_"),
+        (Stat.LocalDisplayNearbyEnemyFireDamageResistancePct, Stat.BaseFireDamageResistancePct, 298, 1188, "EnemyFireResistanceAuraInfluence1"),
+        (Stat.LocalDisplayNearbyEnemyColdDamageResistancePct, Stat.BaseColdDamageResistancePct, 299, 1189, "EnemyColdResistanceAuraInfluence1__"),
+        (Stat.LocalDisplayNearbyEnemyChaosDamageResistancePct, Stat.BaseChaosDamageResistancePct, 300, 1191, "EnemyChaosResistanceAuraInfluence1_"),
+    ];
+
+    static void AddHelmetEnemyAuras(Player player, List<PassiveBuffAuras.Aura> auras)
+    {
+        if (ItemsOf(player).Items(PlayerInventories.Helmet).FirstOrDefault() is not { } helmet
+            || IsInactive(player, helmet.Id)) return;
+        var mods = ItemsFor(player).Mods;
+        foreach (var (display, applied, template, buff, name) in HelmetEnemyAuras)
+            if (ItemModStats.LocalValue(helmet.Item, mods, display) is int value and not 0)
+                auras.Add(new(template, name, buff, 60, [3], [(applied, value)]));
+    }
+
+    static int EquippedBlindingAuraRadius(Player player, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        var worn = AllWornGrantedSkillsOf(player);
+        int radius = 0;
+        foreach (var grant in worn)
+        {
+            if (grant.EffectId != "BlindingAura" || grant.Support || grant.ManuallyCast || IsInactive(player, grant.Host)
+                || !LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId))
+                continue;
+            var gem = WornSupportedSkill(player, grant, ItemsOf(player).EquipmentSnapshot(), requirements: null);
+            if (!gem.RequirementsMet) continue;
+            var own = new Dictionary<uint, int>(gem.Stats);
+            if (own.GetValueOrDefault(Stat.LightRadiusIncreasesApplyToAreaOfEffect) != 0)
+                own[SkillArea.BaseIncreased] = ActorScale.Saturate((long)own.GetValueOrDefault(SkillArea.BaseIncreased)
+                    + AdditiveLightRadiusPct(player, playerStats));
+            int baseRadius = own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
+            radius = Math.Max(radius, SkillRadius(player, baseRadius > 0 ? baseRadius : 35, own, spell: true, grant.Effect, playerStats));
+        }
+        return radius;
     }
 
     public static async Task EnemyDebuffsTick(Player player, double now)
