@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
 using static Game;
 
@@ -26,7 +27,7 @@ public static class CampaignChests
     };
 
     sealed record ChestDef(string Id, string Name, string Model, IReadOnlyList<string> Components, int States,
-        int MinLevel, int MaxLevel, ChestTier Tier);
+        int MinLevel, int MaxLevel, ChestTier Tier, bool WoodenBarrel);
 
     sealed record ClusterDef(string Id, IReadOnlyList<(ChestDef Chest, int Weight)> Entries, int MinCount, int MaxCount, int Radius);
 
@@ -129,8 +130,9 @@ public static class CampaignChests
                 int minLevel = row.IntOrNull("MinLevel") ?? 0;
                 int maxLevel = row.IntOrNull("MaxLevel") ?? 100;
                 string name = row.Text("Name") ?? id.Split('/')[^1];
-                var tier = isSpecial ? ChestTier.Rich : ClassifyTier(id, name);
-                var def = new ChestDef(id, name, model, components, states, minLevel, maxLevel, tier);
+                bool woodenBarrel = isOrdinary && IsWoodenBarrel(id);
+                var tier = isSpecial ? ChestTier.Rich : woodenBarrel ? ChestTier.Breakable : ClassifyTier(id, name);
+                var def = new ChestDef(id, name, model, components, states, minLevel, maxLevel, tier, woodenBarrel);
                 catalog[id] = def;
                 if (isSpecial && inheritsFrom is { Length: > 0 } specialParent && SpecialStaticChests.Contains(specialParent))
                     catalog.TryAdd(specialParent, def with { Id = specialParent });
@@ -212,6 +214,10 @@ public static class CampaignChests
         "Prophecy", "Descent", "Royale", "TreasureHunter", "SideArea", "BootyChest", "SilverChestBathhouse",
         "StatueMakersTools", "ChestGroundDrop", "TidalIsland", "SouthernForest", "VastiriDesert",
     ];
+
+    static bool IsWoodenBarrel(string id) =>
+        id[(id.LastIndexOf('/') + 1)..] is "Barrel1" or "Barrel2" or "Barrel3" or "Barrel4" or "Barrel5"
+            or "Barrel1old" or "Barrel2old" or "Barrel3old" or "Barrel4old" or "Barrel5old";
 
     static ChestTier ClassifyTier(string id, string name)
     {
@@ -530,6 +536,29 @@ public static class CampaignChests
         finally { area.Gate.Release(); }
     }
 
+    internal static async Task BreakWoodenBarrels(Player player, Func<bool> active, Func<int> radius)
+    {
+        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area)
+            || area.Chests is not { } chests || player.Layout.Sight is not { } sight || !area.Gate.Wait(0)) return;
+        try
+        {
+            for (int index = 0; index < chests.Count; index++)
+            {
+                var candidate = chests[index];
+                if (!Catalog.TryGetValue(candidate.Type, out var def) || !def.WoodenBarrel
+                    || instance.ChestOpened(candidate.X, candidate.Y)) continue;
+                var at = player.Walk.Position(AreaTime(player));
+                var target = (candidate.X, candidate.Y);
+                long dx = (long)target.X - at.X, dy = (long)target.Y - at.Y;
+                int reach = radius();
+                if (dx * dx + dy * dy > (long)reach * reach || ClientPathfinder.LineBelow(at, target, sight, 1)) continue;
+                if (!ReferenceEquals(player.Instance, instance) || !active()) return;
+                await Open(player, area, candidate);
+            }
+        }
+        finally { area.Gate.Release(); }
+    }
+
     static async Task Open(Player player, Area area, PlacedChest chest)
     {
         if (!Catalog.TryGetValue(chest.Type, out var def)) return;
@@ -607,6 +636,7 @@ public static class CampaignChests
                 if (rng.Next(100) < 25 && drops.Gold(level, MonsterRarity.Normal, rng, multiplier: 0.4, increasedRarity: areaIir, quantityFactor: areaIiq) is { } smallGold) rolled.Add(smallGold);
                 break;
         }
+        GameEvents.RunChestDrops(player, "chest", def.Id, rolled);
         if (rolled.Count == 0) return;
         var stacked = ItemDrops.Stacked(rolled);
         foreach (var drop in stacked)

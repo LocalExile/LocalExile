@@ -216,11 +216,14 @@ public sealed class NpcCatalog
         // renders with Einhar's model while keeping the Menagerie's own NPCTalk rows ("The Blood Altar", row 1600).
         [StashCatalog.MenagerieHub] = [new("Metadata/NPC/League/Bestiary/EinharMenagerie", 495, 485, 290 * MathF.PI / 180,
             Model: "Metadata/NPC/League/Bestiary/Einhar.ao")],
-        // The Forbidden Sanctum (SanctumFoyer_Fellshrine): Divinia by the waypoint (126, 149), to be placed live with /npc_place.
+        // The Forbidden Sanctum (SanctumFoyer_Fellshrine): church_intro.arm's own NPC line (placement code 0 at
+        // origin (46, 46) in the 391x391 grid): (96 + 46, 87 + 46) = (142, 133) — Divinia standing by the Relic Locker
+        // (129, 130) and the Sanctum entrance archway (151, 161).
         // Kingsmarch (KalguuranSettlersLeague), the Rogue Harbour (HeistHub) and the Monastery of the Keepers
         // (ChayulaLeague) are not here: their hub rooms name their NPCs, so they are placed from their rooms' lines
         // (TownNpcs), as a campaign town's are.
-        [StashCatalog.SanctumHub] = [new("Metadata/NPC/League/Sanctum/SanctumNPCTown", 136, 158, 4.0f)],
+        [StashCatalog.SanctumHub] = [new("Metadata/NPC/League/Sanctum/SanctumNPCAirlock", 142, 133, 2 * MathF.PI - 2.27165f,
+            Model: "Metadata/NPC/League/Sanctum/Valencienne/Valencienne.ao") { FromRoom = true }],
     };
 
     sealed record RegisteredNpcOverlay(long Id, string Owner, Npc Npc, int SyntheticRow);

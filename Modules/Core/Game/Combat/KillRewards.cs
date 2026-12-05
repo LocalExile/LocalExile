@@ -15,6 +15,17 @@ public static partial class Game
         (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
             && monster.Effects[Stat.MonsterGrantsNoFlaskCharges] == 0;
 
+    // A kill with none of these effects costs the same single stat read as Adrenaline alone.
+    // Refresh after a grant so a later effect still sees any newly active conditional stats.
+    static bool GrantKillBuffsLocked(Player player, SpawnedMonster monster, bool meleeKill, double now, Random random)
+    {
+        if (player.PlayerLife == 0 || player.RageRetired) return false;
+        var stats = PlayerStatValues(player);
+        if (ArcaneSurgeOnKillLocked(player, now, random, stats)) stats = PlayerStatValues(player);
+        if (FortificationOnMeleeKillLocked(player, monster, meleeKill, now, stats)) stats = PlayerStatValues(player);
+        return AdrenalineOnKillLocked(player, now, stats);
+    }
+
     /// <summary>Death Rush (<c>gain_adrenaline_for_X_seconds_on_kill</c>): grants timed Adrenaline on kill when not
     /// already active, applies Champion on-gain-Adrenaline effects if present, and returns true when Adrenaline started
     /// so the caller can publish <see cref="SendWardBreak"/>.</summary>
@@ -28,6 +39,36 @@ public static partial class Game
         ApplyOnGainAdrenalineEffectsLocked(player, now, resolved);
         EnsureWardBreakPools(player);
         MarkPlayerStats(player, PlayerStatStep.Sources);
+        return true;
+    }
+
+    /// <summary>Grants Arcane Surge on kill when <c>gain_arcane_surge_on_kill_chance_%</c> succeeds.</summary>
+    public static bool ArcaneSurgeOnKillLocked(Player player, double now, Random random,
+        IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        if (player.PlayerLife == 0 || player.RageRetired) return false;
+        var resolved = stats ?? PlayerStatValues(player);
+        int chance = resolved.GetValueOrDefault(Stat.GainArcaneSurgeOnKillChancePct);
+        if (chance <= 0 || !RandomRolls.Chance(chance, 100, random)) return false;
+        GainArcaneSurgeLocked(player, now);
+        return true;
+    }
+
+    /// <summary>Grants explicit Fortification stacks on melee kill against a Rare or Unique monster.</summary>
+    public static bool FortificationOnMeleeKillLocked(Player player, SpawnedMonster killed, bool meleeKill,
+        double now, IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        if (!meleeKill || player.PlayerLife == 0 || player.RageRetired
+            || killed.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return false;
+        var resolved = stats ?? PlayerStatValues(player);
+        int count = resolved.GetValueOrDefault(Stat.GainXFortificationOnKillingRareOrUniqueMonster);
+        if (count <= 0 || resolved.GetValueOrDefault(FortificationSession.CannotGain) != 0) return false;
+        var session = FortificationOf(player);
+        session.Observe(now, resolved.GetValueOrDefault);
+        if (!session.State.GrantExplicitStacks(now, count, resolved.GetValueOrDefault(FortificationState.DurationStat)))
+            return false;
+        session.Read(now);
+        AfterFortificationGainLocked(player, resolved);
         return true;
     }
 
@@ -199,7 +240,7 @@ public static partial class Game
 
             var map = MapRunOf(player);
             int mapTier = map?.Area.Tier ?? 0;
-            string dropAreaId = map?.Area.DivinationCardArea ?? player.Layout.Id;
+            string dropAreaId = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mapMods, rng);
             var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
             drops.AddRange(DropsFor(player).Roll(

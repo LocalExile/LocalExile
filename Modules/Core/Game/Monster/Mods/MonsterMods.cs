@@ -40,7 +40,8 @@ public static partial class Game
     public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
         MonsterModSet? kept, bool alone, int extraMagicMods)
     {
-        if (kept is { Mods.Count: > 0 } || kept is not null && rarity == MonsterRarity.Normal) return kept;
+        if (kept is { Mods.Count: > 0 } or { ShrineBuffRows: not null }
+            || kept is not null && rarity == MonsterRarity.Normal) return kept;
         var rolls = MonsterModRolls;
         int magicExtra = rarity == MonsterRarity.Magic
             ? Math.Max(0, extraMagicMods + (MapModsOf(player)?.Get(Stat.MapMagicMonsterNumAdditionalModifiers) ?? 0))
@@ -407,7 +408,7 @@ public static partial class Game
             && additionalElementalTakenPct == 0 ? common
             : MonsterDamageTaken(m, spell, now, elemental: true, hit: true, chaos: false,
                 increasedPct: (double)additionalTakenPct + additionalElementalTakenPct, mineAuraTaken: mineAuraTaken);
-        double withered = hasChaos ? WitheredTaken(m, now) : 0;
+        double withered = hasChaos ? WitheredTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0;
         double chaos = withered == 0 ? common : MonsterDamageTaken(m, spell, now, elemental: false, hit: true, chaos: false,
             increasedPct: additionalTakenPct + withered, mineAuraTaken: mineAuraTaken);
         double chill = hasCold ? m.Ailments.ColdDamageTakenFromChillPct(now) : 0;
@@ -501,6 +502,9 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
             && AreaTime(player) - player.LastCritTakenAt <= RecentEvents.WindowSeconds)
             return 100;
+        if (stats.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikesWhileAffectedByElusive) != 0
+            && ElusiveFactor(player) > 0)
+            return 100;
         return SelfCriticalReduction(name => name is var key ? stats.GetValueOrDefault(key) : 0);
     }
 
@@ -527,8 +531,15 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? attacker = null, uint playerId = 0) =>
         MonsterBlocks(m, random, spell, now, skill, attacker, projectile: false, playerId: playerId);
 
+    public static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now,
+        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, uint playerId,
+        SkillCatalog.Unarmed? weapon = null, string? weaponClass = null, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
+        MonsterBlocks(m, random, spell, now, skill, attacker, projectile: false, playerId: playerId, weapon: weapon,
+            weaponClass: weaponClass, weaponLocal: weaponLocal);
+
     static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now,
-        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, bool projectile, uint playerId = 0)
+        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, bool projectile, uint playerId = 0,
+        SkillCatalog.Unarmed? weapon = null, string? weaponClass = null, IReadOnlyDictionary<uint, int>? weaponLocal = null)
     {
         if (TargetStateModifiers.CannotBeBlockedOrSuppressed(m, now, playerId, attacker, skill)) return false;
         var effects = m.Effects;
@@ -539,8 +550,11 @@ public static partial class Game
         static int Skill(IReadOnlyDictionary<uint, int>? skill, uint name) => skill?.GetValueOrDefault(name) ?? 0;
         if (!spell && ((attacker?.GetValueOrDefault(Stat.YourAttacksCannotBeBlocked) ?? 0) != 0
             || Skill(skill, Stat.YourAttacksCannotBeBlocked) != 0)) return false;
+        long swordReduce = MasteryMechanics.SwordReduceEnemyBlockPct(
+            skill, attacker, weaponClass ?? weapon?.ItemClass, weaponLocal ?? weapon?.LocalSources, spell);
         long globalReduce = spell ? 0 : Math.Max(0L, (long)Skill(skill, Stat.GlobalReduceEnemyBlockPct)
-            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0));
+            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0)
+            + swordReduce);
         long chance = baseChance - Math.Max(0L, Skill(skill, Stat.SupportReduceEnemyBlockAndSpellBlockPct)) - globalReduce;
         if (m.OverpoweredUntil > now) chance -= m.OverpoweredPercent;
         if (chance <= 0 || random.Next(100) >= chance) return false;
@@ -759,13 +773,13 @@ public static partial class Game
     /// changed, with their new life. The part of the step within 4 s of the player's last hit on a monster regenerates at
     /// (1 + <paramref name="onHitPct"/> / 100) of its rate, at least 0.</summary>
     public static List<(uint Id, uint Life)> RegenerateMonstersLocked(IReadOnlyList<(uint Id, SpawnedMonster Monster)> monsters,
-        double seconds, double now = 0, int onHitPct = 0)
+        double seconds, double now = 0, int onHitPct = 0, Func<SpawnedMonster, int>? nearbyRegeneration = null)
     {
         var changed = new List<(uint, uint)>();
         for (int i = 0; i < monsters.Count; i++)
         {
             var (id, m) = monsters[i];
-            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed);
+            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed, nearbyRegeneration);
         }
         return changed;
     }
@@ -806,7 +820,8 @@ public static partial class Game
         leech.Grant(now, amount, monster.MaxLife, monster.MaxLife * LeechLimits.BaseInstancePercent / 100d);
     }
 
-    static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct, List<(uint Id, uint Life)> changed)
+    static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct,
+        List<(uint Id, uint Life)> changed, Func<SpawnedMonster, int>? nearbyRegeneration = null)
     {
         double spreadRecovery = SpreadPoisonRecovery(m, now);
         if (Enervated(m, now)) spreadRecovery = 0;
@@ -845,8 +860,15 @@ public static partial class Game
             if (MonsterOnLowLife(m))
                 perSecond += m.MaxLife * (double)effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] / 6000d;
         }
+        var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
+        if (rejuvenation is { } expired && expired.End <= now - seconds)
+        {
+            aura!.Rejuvenation = null;
+            rejuvenation = null;
+        }
         double recovery = 0, periodicRecovery = 0;
-        if (seconds > 0 && (perSecond > 0 || periodic > 0))
+        if (seconds > 0 && (perSecond > 0 || periodic > 0 || rejuvenation is not null)
+            && (!m.HasCurses || !m.Curses.PreventsRegeneration(now)))
         {
             double from = now - seconds;
             FrostBombDebuffs.TryGetValue(m, out var frostBomb);
@@ -856,8 +878,12 @@ public static partial class Game
                 frostBomb = null;
             }
             double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
+            int nearbyPct = nearbyRegeneration?.Invoke(m) ?? 0;
             if (perSecond > 0)
                 recovery = perSecond * Integrate(static (first, last) => Math.Max(0, last - first));
+            if (rejuvenation is { } pulse)
+                recovery += (double)m.MaxLife * pulse.PerMinute / 6000 * Integrate((first, last) =>
+                    Math.Max(0, Math.Min(last, pulse.End) - Math.Max(first, pulse.Start)));
             if (m.PeriodicLifeRegenStarted is double start)
                 periodicRecovery = (double)m.MaxLife * periodic / 6000
                     * Math.Max(0, 1 + m.Effects[Stat.LifeRegenerationRatePlusPct] / 100.0)
@@ -866,9 +892,11 @@ public static partial class Game
 
             double Integrate(Func<double, double, double> window)
             {
-                double AfterRecentHit(double first, double last) => window(first, last)
+                double nearbyFactor = Math.Max(0, 1 + nearbyPct / 100d);
+                double recentFactor = Math.Max(0, 1 + ((double)nearbyPct + onHitPct) / 100d);
+                double AfterRecentHit(double first, double last) => window(first, last) * nearbyFactor
                     + window(Math.Max(first, m.PlayerHitAt), Math.Min(last, m.PlayerHitAt + RecentlySeconds))
-                        * (Math.Max(0, 1 + onHitPct / 100d) - 1);
+                        * (recentFactor - nearbyFactor);
                 double AfterOwnedHits(double first, double last) => EnemyRegenWindowTime(windows, first, last, AfterRecentHit);
                 double AfterHinder(double first, double last) => hinder?.ReducedTime(first, last, AfterOwnedHits)
                     ?? AfterOwnedHits(first, last);

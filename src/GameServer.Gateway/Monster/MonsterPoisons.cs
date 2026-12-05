@@ -32,6 +32,7 @@ public sealed class MonsterPoisons
         public bool AllDamageWithTriggeredSpell { get; init; }
         public bool TriggeredSpellPoisonsOnHit { get; init; }
         public int AdditionalWithWeapon { get; init; }
+        public int PlacedChance { get; init; }
 
         /// <summary><paramref name="local"/>: the attacking weapon's local stats (none for a spell).</summary>
         public static Settings From(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,

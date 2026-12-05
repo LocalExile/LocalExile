@@ -16,10 +16,14 @@ public static partial class Game
     public const string RemnantFleshmonster = "Metadata/Monsters/Essence/EssenceFleshmonsterSummonedOnDeath";
     const string EssenceInsectEffect = "InsectSuicideExplosionHuge";
     const string EssenceCrawlerEffect = "InsectSuicideExplosionLarge";
+    public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
+    const int UberVolatileExplosion = 2709;
     // SuicideExplosion::execute (3.29.3d, 141a462cc): floor(15 * radius_percentage / 100).
     const int EssenceInsectBaseRadius = 15;
     public static bool IsEssenceExplosiveInsect(string? varietyId) =>
         varietyId is EssenceExplosiveInsect or EssenceExplosiveCrawler;
+    static bool IsChasingSuicideMonster(string? varietyId) =>
+        IsEssenceExplosiveInsect(varietyId) || varietyId == UberMapVolatileCore;
     public static string EssenceInsectEffectFor(string? varietyId) =>
         varietyId == EssenceExplosiveCrawler ? EssenceCrawlerEffect : EssenceInsectEffect;
     public sealed record EssenceDeathDefinition(int Variety, int Count)
@@ -28,6 +32,7 @@ public static partial class Game
         /// next stage (Anguish's rubble fractures 1st → 2nd → 3rd). Null for a one-stage spawn.</summary>
         public uint? NextStat { get; init; }
         public int NextVariation { get; init; }
+        public bool Fractured { get; init; }
     }
     public sealed class EssenceDeathSpawn(InstanceState instance, uint parent, byte level, (int X, int Y) at,
         EssenceDeathDefinition definition)
@@ -42,7 +47,8 @@ public static partial class Game
     }
     sealed class EssenceDeathQueue { public readonly List<EssenceDeathSpawn> Pending = []; }
     static readonly RuleTable<InstanceState, EssenceDeathQueue> EssenceDeathQueues = new();
-    static readonly RuleTable<SpawnedMonster, EssenceDeathSpawn> EssenceDeathReceipts = new();
+    static readonly RuleTable<SpawnedMonster, object> EssenceDeathReceipts = new();
+    static readonly object DeathSpawnRolled = new();
 
     /// <summary>The essence on-death stats and the variety each accepts. Anguish's rubble stages chain through
     /// NextStat/NextVariation; Delirium's insect, Suffering's Arctic Golem and Remnant's Fleshmonsters are one stage.</summary>
@@ -82,17 +88,23 @@ public static partial class Game
         foreach (var (stat, accept) in EssenceDeathSources)
             if (source.Effects[stat] is > 0 and var v && EssenceDeathDefinitionFor(v, accept) is { } d)
                 (definitions ??= []).Add(d);
+        var map = source.Rarity == MonsterRarity.Rare && !MonsterGivesNoRewards(source) ? MapModsOf(player) : null;
+        int volatileChance = map?.Get(Stat.MapRareMonsterVolatileOnDeathPct) ?? 0;
+        if (volatileChance > 0 && EssenceDeathDefinitionFor(21, UberMapVolatileCore) is { } core
+            && RandomRolls.Chance(volatileChance, 100, AreaRng(player)))
+            (definitions ??= []).Add(core);
+        int fractureChance = source is { Variety.Supported: true } && source.Effects[Stat.MonsterDoNotFracture] == 0
+            ? map?.Get(Stat.MapRareMonsterFractureOnDeathChancePct) ?? 0 : 0;
+        // The map modifier gives the probability. The local implementation uses four ordinary copies.
+        if (fractureChance > 0 && source.Variety is { } variety && RandomRolls.Chance(fractureChance, 100, AreaRng(player)))
+            (definitions ??= []).Add(new(variety.Row, 4) { Fractured = true });
+        if (definitions is null && volatileChance <= 0 && fractureChance <= 0) return false;
+        EssenceDeathReceipts.Add(source, DeathSpawnRolled);
         if (definitions is null) return false;
         var at = source.Walk.Position(AreaTime(player));
         var queue = EssenceDeathQueues.GetOrCreateValue(instance).Pending;
-        EssenceDeathSpawn? first = null;
         foreach (var definition in definitions)
-        {
-            var spawn = new EssenceDeathSpawn(instance, id, source.Level, at, definition);
-            first ??= spawn;
-            queue.Add(spawn);
-        }
-        EssenceDeathReceipts.Add(source, first!);
+            queue.Add(new(instance, id, source.Level, at, definition));
         return true;
     }
 
@@ -133,17 +145,28 @@ public static partial class Game
             try
             {
                 if (Monsters.Find(spawn.Definition.Variety.ToString()) is not { Supported: true } variety) continue;
-                var deathKit = IsEssenceExplosiveInsect(variety.Id) ? null : BossKits.SummonKit(player, variety, spawn.Level);
+                bool fractured = spawn.Definition.Fractured;
+                if (fractured) variety = variety with { LifeData = variety.LifeData with { CorpseUsable = false } };
+                var deathKit = fractured || IsChasingSuicideMonster(variety.Id)
+                    ? null : BossKits.SummonKit(player, variety, spawn.Level);
                 while (true)
                 {
                     if (!EssenceDeathSpawnCurrentLocked(player, spawn)) break;
+                    var at = spawn.At;
+                    if (fractured)
+                    {
+                        double angle = Math.Tau * spawn.Created / spawn.Definition.Count;
+                        at = CampaignBossHelpers.WalkableNear(player, (at.X + (int)Math.Round(4 * Math.Cos(angle)),
+                            at.Y + (int)Math.Round(4 * Math.Sin(angle))));
+                    }
                     uint created = await SpawnMonster(player, variety, spawn.Level, MonsterRarity.Normal,
-                        spawn.At.X, spawn.At.Y, alone: true, unrisen: false, extraKit: deathKit,
+                        at.X, at.Y, alone: true, unrisen: false, extraKit: deathKit,
                         ownedAdmission: () => EssenceDeathSpawnCurrentLocked(player, spawn),
                         owned: (_, child) =>
                         {
                             child.SummonerId = spawn.Parent; // not linked to the already-dead parent's Life
                             child.Aggro = true;
+                            if (fractured || variety.Id == UberMapVolatileCore) child.NoRewards = true;
                             if (spawn.Definition.NextStat is { } next && spawn.Definition.NextVariation > 0)
                                 child.EncounterStats = new Dictionary<uint, int> { [next] = spawn.Definition.NextVariation };
                             CompleteEssenceDeathSpawnLocked(player, spawn, true);
@@ -195,6 +218,23 @@ public static partial class Game
         return SkillArea.Radius(EssenceInsectBaseRadius,
             k => stats.GetValueOrDefault(k) + (effects?[k] ?? 0), spell: true);
     }
+
+    static MonsterAttack UberMapCoreAttack(Player player, MonsterCatalog.Variety variety, byte level, ushort skillId,
+        MonsterModEffects mods)
+    {
+        var stats = NativeMonsterSkillStats(SkillsFor(player), UberVolatileExplosion, level);
+        int Get(uint key) => NativeMonsterStat(stats, key);
+        var fire = DamagePacket.Of(DamageType.Fire, Get(Stat.SpellMinimumBaseFireDamage), Get(Stat.SpellMaximumBaseFireDamage));
+        double seconds = mods.CastSeconds(SkillsFor(player).CastTimeMs(UberVolatileExplosion) / 1000d);
+        return new(skillId, seconds, variety.AttackRange, mods.Hit(fire, level))
+        {
+            Effect = UberVolatileExplosion,
+            Spell = true,
+            Secondary = true,
+            Release = new("spellcast", .75, null, false),
+        };
+    }
+
     public sealed record EssenceInsectBlast(InstanceState Instance, (int X, int Y) At, int Radius);
     sealed record EssenceInsectContact(uint Id, SpawnedMonster Monster, MonsterAttack Attack, int Action);
     sealed class EssenceInsectContacts { public readonly List<EssenceInsectContact> Pending = []; }
@@ -224,7 +264,8 @@ public static partial class Game
 
     public static EssenceInsectBlast? CommitEssenceInsectExplosionLocked(Player player, uint id, SpawnedMonster insect, int action)
     {
-        if (!IsEssenceExplosiveInsect(insect.Variety?.Id) || player.Paused || !MonsterActionCurrent(player, id, insect, action)
+        var varietyId = insect.Variety?.Id;
+        if (!IsChasingSuicideMonster(varietyId) || player.Paused || !MonsterActionCurrent(player, id, insect, action)
             || MonsterActionFactor(insect, AreaTime(player)) <= 0) return null;
         var at = insect.Walk.Position(AreaTime(player));
         insect.Life = 0;
@@ -232,7 +273,10 @@ public static partial class Game
         insect.NoRewards = true; // self-destruction has no killer and earns no kill rewards
         insect.ActionGeneration++;
         insect.Walk.Teleport(at.X, at.Y, AreaTime(player));
-        return new(player.Instance, at, EssenceInsectRadius(player, insect.Mods.Effects, EssenceInsectEffectFor(insect.Variety?.Id)));
+        int radius = varietyId == UberMapVolatileCore
+            ? SkillArea.Radius(EssenceInsectBaseRadius, key => insect.Effects[key], spell: true)
+            : EssenceInsectRadius(player, insect.Mods.Effects, EssenceInsectEffectFor(varietyId));
+        return new(player.Instance, at, radius);
     }
 
     public static bool InEssenceInsectBlast(EssenceInsectBlast blast, (int X, int Y) at) =>
@@ -247,7 +291,7 @@ public static partial class Game
             blast = CommitEssenceInsectExplosionLocked(player, id, insect, action);
             return blast is null ? null : [.. InstanceProtocol.ActionEnded(id),
                 .. InstanceEntities.StatsUpdate(id, [(Stat.HideMiniLifeBar, 1)]), .. InstanceProtocol.LifeUpdate(id, 0)];
-        }, "Essence explosive insect detonates")) return;
+        }, "Chasing monster detonates")) return;
         var accepted = blast!;
         var members = player.Instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray();
         foreach (var member in members)

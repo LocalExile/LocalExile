@@ -120,7 +120,7 @@ public static partial class Game
         deadline = null;
         if (!SkillsFor(player).IsAttack(plan.Effect)) return true;
         double now = AreaTime(player), duration = SupportedAttackSeconds(player, plan.Skill);
-        if (!AttackTiming.Ready(now, player.NextAttackAt, duration)) return false;
+        if (!AttackReadyAt(player, now, player.NextAttackAt, duration)) return false;
         deadline = AttackTiming.After(now, player.NextAttackAt, duration);
         return true;
     }
@@ -151,8 +151,11 @@ public static partial class Game
         ManaSpentLocked(player, plan.Mana, stats);
         ManaCostSelfHitLocked(player, plan.Mana, stats);
         uint adrenaline = Stat.AdrenalineOnVaalSkillUseDurationMs;
-        if (player.WardBreak.GrantAdrenaline(now, stats.GetValueOrDefault(adrenaline), adrenaline))
+        int adrenalineMs = stats.GetValueOrDefault(adrenaline);
+        if (adrenalineMs > 0 && !AlreadyHasAdrenaline(player, now, stats)
+            && player.WardBreak.GrantAdrenaline(now, adrenalineMs, adrenaline))
         {
+            OnAdrenalineGainedLocked(player, now, stats);
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
         }
@@ -220,6 +223,9 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.Sources);
             }
         }
+        int soulEaterMs = CharacterPlayerStats(player).GetValueOrDefault(Stat.GainSoulEaterForXMsOnVaalSkillUse);
+        if (soulEaterMs > 0)
+            player.SoulEater.GrantNearbyUntil(AreaTime(player) + soulEaterMs / 1000.0);
         return paid;
     }
 

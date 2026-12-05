@@ -127,6 +127,7 @@ public static partial class Game
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
             scoped += pact;
         scoped += WardCooldownRecoveryPct(player, playerStats, own);
+        scoped += SpellslingerCooldownSpeedBonus(supported, playerStats);
         uint scopedRecovery = skills.IsGuard(effect) ? Stat.GuardSkillCooldownRecoveryPlusPct
             : retaliation ? Stat.CounterattacksCooldownRecoveryPlusPct : 0;
         if (scopedRecovery != 0 || scoped != 0)
@@ -169,6 +170,9 @@ public static partial class Game
             plan = plan with { BaseMilliseconds = plan.BaseMilliseconds
                 + MadnessSkillValue(player, Stat.EmbraceMadnessAmountOfCooldownToGainMs) };
         long extraUses = trapUses + (frozenLegion ? Bonus(Stat.FrozenLegionAddedCooldownCount) : 0);
+        // The ordinary support gets the right-ring modifier. The shared plan already counts Shockwave's global stat.
+        if (skills.EffectId(effect) == ShockwaveEffect)
+            extraUses += playerStats.GetValueOrDefault(Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount);
         if (extraUses != 0)
             plan = plan with { Uses = (int)Math.Clamp(plan.Uses + extraUses, 1, 255) };
         int? shared = skills.CooldownGroup(effect, supported.Level) switch
@@ -369,7 +373,7 @@ public static partial class Game
                     || IsTotemSkill(player, attacking) || vaal is not null) return false;
                 double at = requestedAt ?? ProjectileWorldTime(player);
                 double seconds = SupportedAttackSeconds(player, attacking);
-                if (!AttackTiming.Ready(at, MeleeRepeatAttackDeadline(player, at), seconds)) return false;
+                if (!AttackReadyAt(player, at, MeleeRepeatAttackDeadline(player, at), seconds)) return false;
                 attack = (attacking, at, seconds);
             }
             if (skillId is ushort banner && BannerAuraRow(SkillsFor(player).EffectId(effect)) != 0

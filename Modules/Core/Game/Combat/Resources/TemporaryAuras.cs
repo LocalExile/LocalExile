@@ -43,7 +43,7 @@ public static partial class Game
         return own;
     }
 
-    static bool IsTemporaryAura(Player player, AuraCatalog.Aura aura) =>
+    internal static bool IsTemporaryAura(Player player, AuraCatalog.Aura aura) =>
         TemporaryAuraStates.TryGetValue(player, out var state) && state.Active.TryGetValue(aura.SkillId, out var current)
         && current.Aura.Buff == aura.Buff;
 

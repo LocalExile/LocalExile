@@ -9,6 +9,8 @@ public readonly record struct MinionTarget(uint Id, SpawnedMonster Monster, (int
 
 public static partial class Game
 {
+    public const string EinharMonsterType = "Metadata/Monsters/Masters/Einhar";
+
     sealed record FriendlyAttackDamage(DamagePacket Raw, MonsterModEffects Mods, byte Level, double Effectiveness);
     static readonly RuleTable<MonsterAttack, FriendlyAttackDamage> FriendlyAttackDamageInputs = new();
 
@@ -93,7 +95,8 @@ public static partial class Game
 
     internal static MinionContact? MinionHitTargetLocked(Player player, uint id, SpawnedMonster m,
         uint targetId, SpawnedMonster targetMonster, double now, Random random, bool checkReach,
-        MonsterAttack? attack = null, int? accuracy = null, DamageRange addedFire = default)
+        MonsterAttack? attack = null, int? accuracy = null, GolemState.Ability? beastAttack = null,
+        double damageMore = 1, DamageRange addedFire = default)
     {
         var t = targetMonster;
         if (!CurrentGameWork || (attack ?? m.Attack) is not { } a || m.Dead || !player.Minions.Fights(id) && !m.FightsForPlayers || !player.Area.Monsters.TryGetValue(id, out var self)
@@ -108,7 +111,8 @@ public static partial class Game
             if (!DamageModel.Hits(MonsterAdditionalEvasion(t, DamageModel.AccuracyHitChance(evasion, hitAccuracy)), random.Next(100))) return null;
         }
         if (!a.Secondary && MonsterBlocks(t, random, spell: a.Spell)) return null;
-        var supported = BeastSupportedAttack(player, id, m, a, now, out var beast);
+        var supportedFromBeast = BeastSupportedAttack(player, id, m, a, now, out var beast);
+        var supported = beastAttack ?? supportedFromBeast;
         MinionHitProfile? profile = null;
         if (supported is not null) MinionHitProfiles.TryGetValue(supported, out profile);
         DamagePacket offense = supported is not null
@@ -144,6 +148,8 @@ public static partial class Game
             offense = offense.Scale(ailmentFactor * conditional * Math.Max(0, crit));
         }
         var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(offense.Roll(random), random);
+        if (!a.Spell && !a.Secondary)
+            TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
         var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, random, supported?.Stats);
@@ -203,6 +209,42 @@ public static partial class Game
         return new(hit, damage, HitCode(mitigated), critical, knockedBack);
     }
 
+    static PlayerMinions.MeleeSequence? BeastMeleeSequence(Player player, uint id, SpawnedMonster minion,
+        MonsterAttack attack, double startsAt)
+    {
+        if (attack.Spell || attack.Ranged || attack.Projectile is not null || attack.Effect is not int effect
+            || player.Beasts.Active is not { } beast || beast.Id != id || !ReferenceEquals(beast.Monster, minion)) return null;
+        int Get(uint stat) => beast.SkillStats.GetValueOrDefault(stat);
+        int repeats = Math.Clamp(Get(Stat.BaseMeleeAttackRepeatCount), 0, 3);
+        if (repeats == 0 || Get(Stat.DisableAttackRepeats) != 0 || Get(Stat.DisableSkillRepeats) != 0
+            || !SkillsFor(player).IsMelee(effect) || !MinionSupportMatches(effect, "SupportMultistrike")) return null;
+        double seconds = Math.Max(.1, attack.Seconds /
+            Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100d));
+        return new(attack, startsAt, seconds, 0, repeats);
+    }
+
+    static void ReserveBeastMeleeRepeat(Player player, PlayerMinions.Attack previous, MonsterAttack attack,
+        (int X, int Y) at, double now)
+    {
+        if (previous.Repeats is not { Remaining: > 0 } repeats || player.PlayerLife == 0
+            || player.Beasts.Active is not { } beast || !ReferenceEquals(beast.Monster, previous.Monster)
+            || !player.Minions.Owns(previous.Id, previous.Monster) || previous.Monster.Dead
+            || !BeastSourceGenerationCurrentLocked(player, beast.Source)) return;
+        var next = player.Area.MonstersNear(at, attack.Range)
+            .Where(entry => !entry.Value.WorldHidden && MinionMayTarget(entry.Value)
+                && Dist(at, entry.Value.Walk.Position(now)) <= MinionReach(attack, entry.Value) + 2)
+            .OrderBy(entry => entry.Key == previous.TargetId ? 0 : 1)
+            .ThenBy(entry => Dist(at, entry.Value.Walk.Position(now))).FirstOrDefault();
+        if (next.Value is not { } target) return;
+        double start = Math.Max(now, repeats.StartsAt + repeats.Seconds);
+        previous.Monster.BusyUntil = start + repeats.Seconds;
+        player.Minions.Attacks[previous.Id] = new(previous.Id, previous.Monster, at, next.Key, target,
+            target.Walk.Position(now), start + repeats.Seconds * (attack.Release?.Fraction ?? .5))
+        {
+            Repeats = repeats with { StartsAt = start, Index = repeats.Index + 1, Remaining = repeats.Remaining - 1 },
+        };
+    }
+
     // A fighting minion attacks its target: its skill aimed at it (0x1ab with the target's id, as a monster's swing at the
     // player), and at the contact point (half the attack time) the hit lands (MinionHitTargetLocked): 0x1af from the minion, then
     // the target's hit and death as for the player's hits. Its kills give the player their experience, items and quest
@@ -237,10 +279,11 @@ public static partial class Game
             && player.Area.Monsters.TryGetValue(id, out var held) && ReferenceEquals(held, m) && !m.Dead
             && player.Minions.Attacks.TryGetValue(id, out var pending) && ReferenceEquals(pending, attack);
         if (!Current()) return;
-        var a = m.Attack!;
+        var a = attack.Repeats?.Attack ?? m.Attack!;
+        if (attack.Repeats is { Index: > 0 } repeat && !await WaitForSwingTime(repeat.StartsAt)) return;
         if (!attack.Started)
             await SendWorldRecord(player, id, [],
-                $"0x01ab minion 0x{id:x} ({m.Label}) attacks monster 0x{target.Id:x}, attack time {a.Seconds:0.00} s", atGate: () =>
+                $"0x01ab minion 0x{id:x} ({m.Label}) attacks monster 0x{target.Id:x}, attack time {attack.Repeats?.Seconds ?? a.Seconds:0.00} s", atGate: () =>
                 {
                     if (!Current() || attack.Started) return null;
                     attack.Started = true;
@@ -274,25 +317,52 @@ public static partial class Game
                         return;
                     }
                     player.Minions.Attacks.Remove(id);
-                    landed = MinionHitTargetLocked(player, id, m, target.Id, target.Monster, now, AreaRng(player), checkReach: true);
-                    if (landed is { Hit.StageStarts: true } staged)
-                    {
-                        CommitBossStage(player, target.Id, target.Monster, now);
-                        landed = staged with { Hit = staged.Hit with { StageStarts = false } };
-                    }
+                    var random = AreaRng(player);
+                    var supported = BeastSupportedAttack(player, id, m, a, now, out _);
+                    double repeatMore = attack.Repeats is { Index: > 0 } swing && player.Beasts.Active is { } source
+                        ? MinionRepeatDamageMore(swing.Index, source.SkillStats.GetValueOrDefault) : 1;
+                    landed = MinionHitTargetLocked(player, id, m, target.Id, target.Monster, now, random,
+                        checkReach: true, attack: a, beastAttack: supported, damageMore: repeatMore);
                     if (landed is { } accepted)
                     {
-                        // Immediate kind 3 reaches the attacker's native result consumer; 0xffff never supplies a consuming action.
-                        player.Minions.OutputQueue.Add(new(MinionActionHit(id, target.Id, accepted.HitCode,
-                            HitAngle(to.X - at.X, to.Y - at.Y), accepted.Critical, accepted.KnockedBack ? target.Monster : null),
-                            $"0x01af minion 0x{id:x} hit on monster 0x{target.Id:x}", target.Id, target.Monster, WorldId: id));
                         bool owned = player.Minions.Owns(id, m);
                         var fighter = owned ? OwnedFighter(player, id) : null;
-                        IReadOnlyDictionary<uint, int>? skill = fighter?.Own;
-                        if (owned && skill is null && player.Beasts.Active is { } beast && beast.Id == id) skill = beast.SkillStats;
-                        CommitMinionHitLocked(player, target.Id, target.Monster, accepted.Hit, accepted.Damage, now,
-                            $"minion 0x{id:x} ({m.Label})", source: owned ? m : null, skill: skill, fighter: fighter);
+                        var beast = owned && player.Beasts.Active is { } active && active.Id == id ? active : null;
+                        IReadOnlyDictionary<uint, int>? skill = (IReadOnlyDictionary<uint, int>?)fighter?.Own ?? beast?.SkillStats;
+                        CommitContact(target.Id, target.Monster, accepted, to);
+                        if (beast is not null && supported is not null && MinionMelee(player, supported)
+                            && MinionSupportMatches(supported.Effect, "SupportMeleeSplash")
+                            && MeleeSplash.Settings(beast.SkillStats.GetValueOrDefault) is { } splash)
+                        {
+                            foreach (var (otherId, other) in player.Area.MonstersNear(to, splash.Radius).ToArray())
+                            {
+                                if (otherId == target.Id || other.WorldHidden || !MinionMayTarget(other)) continue;
+                                var otherAt = other.Walk.Position(now);
+                                if (Dist(otherAt, to) > splash.Radius + LivingCollision.Size(other)) continue;
+                                if (MinionHitTargetLocked(player, id, m, otherId, other, now, random,
+                                        checkReach: false, attack: a, beastAttack: supported, damageMore: splash.More * repeatMore) is { } splashHit)
+                                    CommitContact(otherId, other, splashHit, otherAt);
+                            }
+                        }
+
+                        void CommitContact(uint victimId, SpawnedMonster victim,
+                            MinionContact contact, (int X, int Y) victimAt)
+                        {
+                            var result = contact.Hit;
+                            if (result.StageStarts)
+                            {
+                                CommitBossStage(player, victimId, victim, now);
+                                result = result with { StageStarts = false };
+                            }
+                            // The immediate result reaches the minion's native action consumer.
+                            player.Minions.OutputQueue.Add(new(MinionActionHit(id, victimId, contact.HitCode,
+                                HitAngle(victimAt.X - at.X, victimAt.Y - at.Y), contact.Critical, contact.KnockedBack ? victim : null),
+                                $"0x01af minion 0x{id:x} hit on monster 0x{victimId:x}", victimId, victim, WorldId: id));
+                            CommitMinionHitLocked(player, victimId, victim, result, contact.Damage, now,
+                                $"minion 0x{id:x} ({m.Label})", source: owned ? m : null, skill: skill, fighter: fighter);
+                        }
                     }
+                    ReserveBeastMeleeRepeat(player, attack, a, at, now);
                     break;
                 }
             }
@@ -304,6 +374,18 @@ public static partial class Game
             return;
         }
         await PublishMinionOutcomesFor(player, rules);
+
+        async Task<bool> WaitForSwingTime(double deadline)
+        {
+            while (Current())
+            {
+                double left = deadline - AreaTime(player);
+                if (!player.Paused && left <= 0) return true;
+                int wait = player.Paused ? 100 : (int)Math.Clamp(Math.Ceiling(left * 1000), 1, 1000);
+                await AreaWait(PlayerUpdateRole.MonsterAction, wait);
+            }
+            return false;
+        }
         }
         finally
         {

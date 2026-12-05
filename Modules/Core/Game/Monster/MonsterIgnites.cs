@@ -70,8 +70,11 @@ public static partial class Game
         if (m.Dead || m.Life == 0) return null;
         double freshRecovery = LifeOnFreshIgnite(player, m, now);
         if (!m.Ignites.Add(now, ignite.DamagePerSecond, ignite.RemainingSeconds,
-                aggravated: false, spread: 0, damageTakenPct: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat))) return null;
+                aggravated: false, spread: 0, damageTakenPct: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat),
+                malediction: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
+                    || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0)) return null;
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
+        m.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
         if (m.Hostile)
         {
@@ -321,11 +324,18 @@ public static partial class Game
             Chance = ActorScale.Saturate((long)settings.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
         };
         double freshRecovery = playerIgnite && ownIgnite ? LifeOnFreshIgnite(player, target, now) : 0;
+        int flaskIgnitedTaken = playerIgnite ? UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat) : 0;
+        bool maledictionIgnite = playerIgnite
+            && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
+                || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
         if (!target.Ignites.TryApply(settings, critical, now, e[Stat.AvoidIgnitePct],
                 e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0, player.IgniteRandom,
-                UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat), out igniteDps, player)) return null;
+                flaskIgnitedTaken, out igniteDps,
+                player, malediction: maledictionIgnite)) return null;
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
+        if (playerIgnite)
+            target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds);
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (playerIgnite && target.Hostile)
@@ -342,6 +352,8 @@ public static partial class Game
                 && PlayerStatValues(player).GetValueOrDefault(Stat.FireDamageTakenWhenEnemyIgnited) is int fireSelfDamage and > 0)
                 ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Fire, fireSelfDamage, fireSelfDamage), now,
                     "death from Eye of Innocence self-damage");
+            if (ownIgnite)
+                ReflectIgniteToSelfLocked(player, igniteDps, settings.Seconds, now, playerStats, AreaRng(player));
         }
         ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);
         return [];

@@ -7,7 +7,7 @@ using GameServer.Modding;
 
 public static partial class Game
 {
-    /// <summary>ModuleData key storing completed <c>AchievementItems.Id</c> values (account-wide in <see cref="AccountStash"/>, with character fallback when no account is bound).</summary>
+    /// <summary>ModuleData key storing completed item IDs and partial counters (account-wide in <see cref="AccountStash"/>, with character fallback).</summary>
     public const string AchievementsSaveKey = "Game.Achievements";
 
     public sealed record AchievementEntry(ushort Row, string Id, byte SetId, int MinCompletedItems,
@@ -34,7 +34,10 @@ public static partial class Game
         public byte RuthlessChallengeSetId { get; private set; } = InstanceAchievements.DefaultRuthlessChallengeSetId;
         public Dictionary<string, ushort[]> KillItemsByVariety { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, ushort[]> FullClearItemsByArea { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, ushort> EntryItemByArea { get; } = new(StringComparer.Ordinal);
         public Dictionary<uint, ushort> EquipItemByTypeHash { get; } = [];
+        public Dictionary<uint, ushort[]> VendorRecipeItemsByTypeHash { get; } = [];
+        public HashSet<string> DeicideKillFlags { get; } = new(StringComparer.Ordinal);
 
         public bool IsLoaded => Sets.Count > 0;
 
@@ -227,27 +230,51 @@ public static partial class Game
             foreach (var (varietyId, rows) in killMap)
                 catalog.KillItemsByVariety[varietyId] = [.. rows];
 
+            if (catalog.ItemsById.TryGetValue("SlayAGod", out var deicide)
+                && ClientTables.TableOrNull("QuestAchievements") is { } questAchievements
+                && ClientTables.TableOrNull("QuestFlags") is { } questFlags)
+                foreach (var entry in questAchievements)
+                    if (entry.Ints("AchievementItems").Contains(deicide.Row))
+                        foreach (int flag in entry.Ints("QuestStates"))
+                            if (questFlags.Row(flag)?.TextOrNull("Id") is { Length: > 0 } id)
+                                catalog.DeicideKillFlags.Add(id);
+
             if (ClientTables.Has("WorldAreas"))
             {
                 var waTable = ClientTables.Table("WorldAreas");
-                if (waTable.HasColumn("FullClear_AchievementItemsKeys"))
+                bool hasEntry = waTable.HasColumn("Enter_AchievementItemsKey");
+                bool hasFullClear = waTable.HasColumn("FullClear_AchievementItemsKeys");
+                foreach (var row in waTable)
                 {
-                    foreach (var row in waTable)
-                    {
-                        if (row.Text("Id") is not { Length: > 0 } areaId) continue;
-                        List<ushort>? matched = null;
-                        foreach (int key in row.Ints("FullClear_AchievementItemsKeys"))
-                            if (key >= 0 && key <= ushort.MaxValue && IsTrackableItem((ushort)key))
-                                (matched ??= []).Add((ushort)key);
-                        if (matched is { Count: > 0 })
-                            catalog.FullClearItemsByArea[areaId] = [.. matched];
-                    }
+                    if (row.Text("Id") is not { Length: > 0 } areaId) continue;
+                    if (hasEntry && row.IntOrNull("Enter_AchievementItemsKey") is int entry
+                        && entry >= 0 && entry <= ushort.MaxValue && IsTrackableItem((ushort)entry))
+                        catalog.EntryItemByArea[areaId] = (ushort)entry;
+                    if (!hasFullClear) continue;
+                    List<ushort>? matched = null;
+                    foreach (int key in row.Ints("FullClear_AchievementItemsKeys"))
+                        if (key >= 0 && key <= ushort.MaxValue && IsTrackableItem((ushort)key))
+                            (matched ??= []).Add((ushort)key);
+                    if (matched is { Count: > 0 })
+                        catalog.FullClearItemsByArea[areaId] = [.. matched];
                 }
             }
 
             if (ClientTables.Has("BaseItemTypes"))
             {
                 var bitTable = ClientTables.Table("BaseItemTypes");
+                if (bitTable.HasColumn("VendorRecipe_AchievementItems"))
+                {
+                    foreach (var row in bitTable)
+                    {
+                        if (row.Text("Id") is not { Length: > 0 } baseId) continue;
+                        var matched = row.Ints("VendorRecipe_AchievementItems")
+                            .Where(key => key >= 0 && key <= ushort.MaxValue && IsTrackableItem((ushort)key))
+                            .Select(key => (ushort)key).ToArray();
+                        if (matched.Length > 0)
+                            catalog.VendorRecipeItemsByTypeHash[InstanceEntities.ObjectTypeHash(baseId)] = matched;
+                    }
+                }
                 if (bitTable.HasColumn("Equip_AchievementItemsKey"))
                 {
                     foreach (var row in bitTable)
@@ -291,7 +318,18 @@ public static partial class Game
         }
     }
 
-    sealed record ParsedAchievementSet(string? AccountRaw, string? CharacterRaw, HashSet<string> Items);
+    sealed record AchievementProgressState
+    {
+        public readonly HashSet<string> Completed = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, int> Partial = new(StringComparer.Ordinal);
+
+        public string Format() => string.Join(',', Completed.Concat(
+            Partial.Where(pair => !Completed.Contains(pair.Key))
+                .Select(pair => FormattableString.Invariant($"{pair.Key}={pair.Value}")))
+            .OrderBy(entry => entry, StringComparer.Ordinal));
+    }
+
+    sealed record ParsedAchievementSet(string? AccountRaw, string? CharacterRaw, AchievementProgressState State);
     static readonly ConcurrentDictionary<string, ParsedAchievementSet> AchievementParseCache = new(StringComparer.OrdinalIgnoreCase);
 
     public static void ResetAchievementCache() => AchievementParseCache.Clear();
@@ -309,6 +347,24 @@ public static partial class Game
         "Metadata/Monsters/IncaShadowBoss/BossIncaShadowStandalone",
         "Metadata/Monsters/IncaShadowBoss/BossIncaShadowGauntlet__",
     };
+    sealed record VaalDeathFortification(Player Owner, bool Fortified, Player? DotOwner, bool DotFortified)
+    {
+        public bool For(Player killer) => ReferenceEquals(killer, Owner) ? Fortified
+            : ReferenceEquals(killer, DotOwner) && DotFortified;
+    }
+    static readonly RuleTable<SpawnedMonster, VaalDeathFortification> VaalDeathFortifications = new();
+
+    static void RecordVaalDeathFortification(Player player, SpawnedMonster monster)
+    {
+        if (monster.Variety is not { } variety || !VaalOversoulVarieties.Contains(variety.Id)) return;
+        VaalDeathFortifications.GetValue(monster, _ =>
+        {
+            var dotOwner = OtherDotKillOwner(player, monster);
+            return new(player, Fortified(player), dotOwner, dotOwner is not null && Fortified(dotOwner));
+        });
+
+        static bool Fortified(Player owner) => FortificationOf(owner).Read(AreaTime(owner)).Current > 0;
+    }
 
     static readonly Dictionary<string, string> QuestFlagAchievementItems = new(StringComparer.Ordinal)
     {
@@ -343,7 +399,7 @@ public static partial class Game
         player.Character.Account is { Length: > 0 } account && Program.Items is { } catalog
             ? AccountStash.For(account, catalog) : null;
 
-    static void ParseCompletedInto(string? raw, HashSet<string> target)
+    static void ParseAchievementProgressInto(string? raw, AchievementProgressState target)
     {
         if (string.IsNullOrWhiteSpace(raw)) return;
         string trimmed = raw.Trim();
@@ -353,19 +409,24 @@ public static partial class Game
             {
                 if (JsonSerializer.Deserialize<string[]>(trimmed) is { } arr)
                     foreach (string s in arr)
-                        if (!string.IsNullOrWhiteSpace(s)) target.Add(s.Trim());
+                        if (!string.IsNullOrWhiteSpace(s)) target.Completed.Add(s.Trim());
                 return;
             }
             catch (JsonException) { }
         }
-        foreach (string part in trimmed.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            target.Add(part);
+        foreach (string token in trimmed.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int separator = token.IndexOf('=');
+            if (separator < 0) target.Completed.Add(token);
+            else if (separator > 0 && int.TryParse(token.AsSpan(separator + 1), out int count) && count > 0)
+            {
+                string id = token[..separator];
+                target.Partial[id] = Math.Max(count, target.Partial.GetValueOrDefault(id));
+            }
+        }
     }
 
-    static string FormatCompleted(IEnumerable<string> items) =>
-        string.Join(',', items.OrderBy(s => s, StringComparer.Ordinal));
-
-    static HashSet<string> ReadCompletedItems(Player player)
+    static AchievementProgressState ReadAchievementProgress(Player player)
     {
         var stash = AccountAchievementStore(player);
         string? accountRaw = stash?.ModuleData(AchievementsSaveKey);
@@ -374,18 +435,18 @@ public static partial class Game
         if (AchievementParseCache.TryGetValue(key, out var cached)
             && ReferenceEquals(cached.AccountRaw, accountRaw)
             && ReferenceEquals(cached.CharacterRaw, charRaw))
-            return cached.Items;
+            return cached.State;
 
-        var parsed = new HashSet<string>(StringComparer.Ordinal);
-        ParseCompletedInto(accountRaw, parsed);
-        ParseCompletedInto(charRaw, parsed);
+        var parsed = new AchievementProgressState();
+        ParseAchievementProgressInto(accountRaw, parsed);
+        ParseAchievementProgressInto(charRaw, parsed);
         AchievementParseCache[key] = new(accountRaw, charRaw, parsed);
         return parsed;
     }
 
     /// <summary>Snapshot of completed <c>AchievementItems.Id</c> strings for <paramref name="player"/>.</summary>
     public static IReadOnlySet<string> CompletedAchievementItems(Player player) =>
-        new HashSet<string>(ReadCompletedItems(player), StringComparer.Ordinal);
+        new HashSet<string>(ReadAchievementProgress(player).Completed, StringComparer.Ordinal);
 
     static bool IsAchievementComplete(AchievementEntry achievement, AchievementCatalog catalog, IReadOnlySet<string> completed)
     {
@@ -403,9 +464,9 @@ public static partial class Game
     /// <c>ChallengesPanel</c> (3.29.3c <c>0x1407fa940</c>) and <c>0x14220fb20</c>.
     /// </summary>
     public static byte[] BuildAchievementProgressBitset(Player player, byte setId = InstanceAchievements.PermanentAchievementSetId) =>
-        BuildAchievementProgressBitset(AchievementsCatalog(), ReadCompletedItems(player), setId);
+        BuildAchievementProgressBitset(AchievementsCatalog(), ReadAchievementProgress(player), setId);
 
-    static byte[] BuildAchievementProgressBitset(AchievementCatalog catalog, IReadOnlySet<string> completed, byte setId)
+    static byte[] BuildAchievementProgressBitset(AchievementCatalog catalog, AchievementProgressState progress, byte setId)
     {
         if (!catalog.Sets.TryGetValue(setId, out var layout) || layout.ByteLength == 0) return [];
         var bitset = new byte[layout.ByteLength];
@@ -413,8 +474,10 @@ public static partial class Game
         {
             if (item.BitOffset < 0 || item.BitWidth <= 0) continue;
             if (((item.BitOffset + item.BitWidth - 1) >> 3) >= bitset.Length) continue;
-            if (!completed.Contains(item.Id)) continue;
-            uint value = (uint)Math.Max(1, item.CompletionsRequired);
+            int needed = Math.Max(1, item.CompletionsRequired);
+            uint value = (uint)(progress.Completed.Contains(item.Id) ? needed
+                : Math.Min(needed, progress.Partial.GetValueOrDefault(item.Id)));
+            if (value == 0) continue;
             InstanceAchievements.WriteBitField(bitset, item.BitOffset, item.BitWidth, value);
         }
         return bitset;
@@ -448,12 +511,12 @@ public static partial class Game
     {
         if (!player.HasClient) return [];
         var catalog = AchievementsCatalog();
-        var completed = ReadCompletedItems(player);
+        var progress = ReadAchievementProgress(player);
         var messages = new List<(string Log, byte[] Bytes)>();
         foreach (byte setId in ActiveAchievementSets(player))
         {
             if (!catalog.Sets.ContainsKey(setId)) continue;
-            byte[] bitset = BuildAchievementProgressBitset(catalog, completed, setId);
+            byte[] bitset = BuildAchievementProgressBitset(catalog, progress, setId);
             messages.Add(($"0x0126 achievement progress (set {setId}, {bitset.Length} bytes)",
                 InstanceAchievements.AchievementProgress(setId, bitset)));
         }
@@ -472,7 +535,7 @@ public static partial class Game
         if (!player.HasClient || player.Closed || player.LeavingArea) return Task.CompletedTask;
         var catalog = AchievementsCatalog();
         if (!catalog.Sets.ContainsKey(setId)) return Task.CompletedTask;
-        byte[] bitset = BuildAchievementProgressBitset(catalog, ReadCompletedItems(player), setId);
+        byte[] bitset = BuildAchievementProgressBitset(catalog, ReadAchievementProgress(player), setId);
         byte[] packet = InstanceAchievements.AchievementProgress(setId, bitset);
         string log = $"0x0126 achievement progress (set {setId}, {bitset.Length} bytes)";
         return SendAchievementPacket(player, packet, log);
@@ -502,7 +565,16 @@ public static partial class Game
             : Task.FromResult(false);
     }
 
-    static async Task<bool> AwardAchievementItemCore(Player player, AchievementCatalog catalog, AchievementItemEntry item)
+    internal static Task AdvanceAchievementCounter(Player player, string itemId)
+    {
+        var catalog = AchievementsCatalog();
+        return catalog.ItemsById.TryGetValue(itemId, out var item) && item.CompletionsRequired > 1
+            ? AwardAchievementItemCore(player, catalog, item, advanceCounter: true)
+            : Task.CompletedTask;
+    }
+
+    static async Task<bool> AwardAchievementItemCore(Player player, AchievementCatalog catalog, AchievementItemEntry item,
+        bool advanceCounter = false)
     {
         if (!player.EarnsProgress || HardcoreProgressBlocked(player)) return false;
         if (!catalog.AchievementsByRow.TryGetValue(item.AchievementRow, out var parent)) return false;
@@ -511,7 +583,7 @@ public static partial class Game
         if (!player.Character.Hardcore && parent.HardcoreOnly) return false;
 
         // Fast zero-alloc check before entering persistence transaction.
-        if (ReadCompletedItems(player).Contains(item.Id)) return false;
+        if (ReadAchievementProgress(player).Completed.Contains(item.Id)) return false;
 
         bool added = false;
         bool parentCompletedNow = false;
@@ -519,16 +591,24 @@ public static partial class Game
 
         string? MergeAndAdd(string? existing, string? extraRaw)
         {
-            var merged = new HashSet<string>(StringComparer.Ordinal);
-            ParseCompletedInto(existing, merged);
-            ParseCompletedInto(extraRaw, merged);
-            if (merged.Contains(item.Id)) return null;
-            bool wasComplete = IsAchievementComplete(parent, catalog, merged);
-            merged.Add(item.Id);
+            var merged = new AchievementProgressState();
+            ParseAchievementProgressInto(existing, merged);
+            ParseAchievementProgressInto(extraRaw, merged);
+            var completed = merged.Completed;
+            if (completed.Contains(item.Id)) return null;
+            int prior = merged.Partial.GetValueOrDefault(item.Id);
+            if (advanceCounter && prior < item.CompletionsRequired - 1)
+            {
+                merged.Partial[item.Id] = prior + 1;
+                afterSet = completed;
+                return merged.Format();
+            }
+            bool wasComplete = IsAchievementComplete(parent, catalog, completed);
+            completed.Add(item.Id);
             added = true;
-            parentCompletedNow = !wasComplete && IsAchievementComplete(parent, catalog, merged);
-            afterSet = merged;
-            return FormatCompleted(merged);
+            parentCompletedNow = !wasComplete && IsAchievementComplete(parent, catalog, completed);
+            afterSet = completed;
+            return merged.Format();
         }
 
         if (AccountAchievementStore(player) is { } stash)
@@ -541,13 +621,14 @@ public static partial class Game
             CharacterSaves.ChangeModuleData(CharacterName(player), AchievementsSaveKey, existing => MergeAndAdd(existing, null));
         }
 
-        if (!added || afterSet is null) return false;
+        if (afterSet is null) return false;
 
         if (player.Connection.PlayerSent && !player.Closed && !player.LeavingArea)
         {
-            await SendAchievementPacket(player, InstanceAchievements.AchievementItemComplete(item.Row),
-                $"0x0125 achievement item complete: {item.Id} (row {item.Row})");
-            byte[] bitset = BuildAchievementProgressBitset(catalog, afterSet, parent.SetId);
+            if (added)
+                await SendAchievementPacket(player, InstanceAchievements.AchievementItemComplete(item.Row),
+                    $"0x0125 achievement item complete: {item.Id} (row {item.Row})");
+            byte[] bitset = BuildAchievementProgressBitset(catalog, ReadAchievementProgress(player), parent.SetId);
             await SendAchievementPacket(player, InstanceAchievements.AchievementProgress(parent.SetId, bitset),
                 $"0x0126 achievement progress (set {parent.SetId}, {bitset.Length} bytes)");
             if (parentCompletedNow)
@@ -569,7 +650,7 @@ public static partial class Game
                 }
             }
         }
-        return true;
+        return added;
     }
 
     /// <summary>Notifies the client via <c>S->C 0x127</c> that an achievement/challenge item failed.</summary>
@@ -593,12 +674,25 @@ public static partial class Game
 
     // ---- Gameplay Triggers ----
 
-    /// <summary><see cref="GameEvents.PlayerEntered"/>: awards <c>OpenAndEnterAMap</c> when entering a Map Device map.</summary>
+    /// <summary><see cref="GameEvents.PlayerEntered"/>: awards area-entry and Map Device entry achievements.</summary>
     public static async Task CheckAreaEntryAchievements(Player player)
     {
-        if (!player.EarnsProgress || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || !AchievementsCatalog().IsLoaded) return;
+        if (!player.EarnsProgress || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        var catalog = AchievementsCatalog();
+        if (!catalog.IsLoaded) return;
+        if (catalog.EntryItemByArea.TryGetValue(player.Layout.Id, out ushort row))
+            await AwardAchievementItem(player, row);
         if (MapRunOf(player) is not null && MapDevices.IsMapArea(player.Layout.Hash))
             await AwardAchievementItem(player, "OpenAndEnterAMap");
+    }
+
+    public static async Task CheckVendorRecipeAchievements(Player player, IReadOnlyList<Item> rewards)
+    {
+        var mapped = AchievementsCatalog().VendorRecipeItemsByTypeHash;
+        foreach (var rewardHash in rewards.Select(reward => reward.TypeHash).Distinct())
+            if (mapped.TryGetValue(rewardHash, out var rows))
+                foreach (ushort row in rows)
+                    await AwardAchievementItem(player, row);
     }
 
     /// <summary><see cref="GameEvents.Kill"/>: O(1) lookup by monster variety for boss/warband/endgame achievements.</summary>
@@ -610,11 +704,16 @@ public static partial class Game
         if (!catalog.KillItemsByVariety.TryGetValue(kill.VarietyId, out var rows) || rows.Length == 0) return;
 
         bool isDominus = DominusVarieties.Contains(kill.VarietyId);
-        bool isVaal = VaalOversoulVarieties.Contains(kill.VarietyId);
-        kill.Later(() => AwardKillAchievements(player, rows, isDominus, isVaal));
+        bool fortifiedVaalKill = kill.PlayerKill && !kill.CreditedByGravebind
+            && VaalDeathFortifications.TryGetValue(kill.Monster, out var death)
+            && death.For(player);
+        ushort? fortifiedItem = catalog.ItemsById.TryGetValue("VaalOversoulKilledWithFortify", out var item)
+            ? item.Row : null;
+        kill.Later(() => AwardKillAchievements(player, rows, isDominus, fortifiedVaalKill, fortifiedItem));
     }
 
-    static async Task AwardKillAchievements(Player player, ushort[] rows, bool isDominus, bool isVaal)
+    static async Task AwardKillAchievements(Player player, ushort[] rows, bool isDominus, bool fortifiedVaalKill,
+        ushort? fortifiedItem)
     {
         Player[] recipients = [player, .. (player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
             .Where(p => !ReferenceEquals(p, player))];
@@ -623,11 +722,12 @@ public static partial class Game
             if (!recipient.EarnsProgress || recipient.Closed || recipient.LeavingArea || !recipient.Connection.PlayerSent || recipient.PlayerLife == 0)
                 continue;
             foreach (ushort itemRow in rows)
-                await AwardAchievementItem(recipient, itemRow);
+                if (itemRow != fortifiedItem)
+                    await AwardAchievementItem(recipient, itemRow);
             if (isDominus && DominusClassAchievement(recipient) is { } classItem)
                 await AwardAchievementItem(recipient, classItem);
-            if (isVaal && FortificationOf(recipient).Read(AreaTime(recipient)).Current > 0)
-                await AwardAchievementItem(recipient, "VaalOversoulKilledWithFortify");
+            if (fortifiedVaalKill && fortifiedItem is ushort fortifiedRow && ReferenceEquals(recipient, player))
+                await AwardAchievementItem(recipient, fortifiedRow);
         }
     }
 
@@ -651,7 +751,9 @@ public static partial class Game
     /// <summary>Called when character quest flags are published (<c>Quests.cs</c>).</summary>
     public static async Task CheckQuestFlagAchievements(Player player, IReadOnlyList<string> flags)
     {
-        if (!player.EarnsProgress || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || flags.Count == 0 || !AchievementsCatalog().IsLoaded) return;
+        var catalog = AchievementsCatalog();
+        if (!player.EarnsProgress || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || flags.Count == 0 || !catalog.IsLoaded) return;
+        if (flags.Any(catalog.DeicideKillFlags.Contains)) await AwardAchievementItem(player, "SlayAGod");
         foreach (string flag in flags)
         {
             if (QuestFlagAchievementItems.TryGetValue(flag, out var itemId))
@@ -709,6 +811,7 @@ public static partial class Game
 
         bool anyUnique = false;
         bool duplicateUnique = false;
+        int colouredSockets = 0;
         List<IReadOnlyList<uint>>? uniqueNames = null;
         List<ushort>? marakethRows = null;
 
@@ -717,6 +820,7 @@ public static partial class Game
             var worn = items.Items(slot);
             if (worn.Count == 0 || IsInactive(player, worn[0].Id)) continue;
             var item = worn[0].Item;
+            colouredSockets += item.Sockets.Count(socket => socket.Colour is SocketColour.Red or SocketColour.Green or SocketColour.Blue);
             if (item.Rarity == ItemRarity.Unique)
             {
                 anyUnique = true;
@@ -737,6 +841,7 @@ public static partial class Game
 
         if (anyUnique) await AwardAchievementItem(player, "EquipUnique");
         if (duplicateUnique) await AwardAchievementItem(player, "EquipTwoOfTheSameUnique");
+        if (colouredSockets >= 15) await AwardAchievementItem(player, "DeepwaterCraftingChromatic1_2");
         if (marakethRows is not null)
             foreach (ushort row in marakethRows)
                 await AwardAchievementItem(player, row);
@@ -768,6 +873,11 @@ public static partial class Game
         }
         if (allRareOrUnique) await AwardAchievementItem(player, "EquipRareEachSlot");
     }
+
+    static Task CheckRadiusJewelAchievement(Player player, Item jewel) =>
+        jewel.Rarity == ItemRarity.Unique
+        && ItemModStats.Local(jewel, ItemsFor(player).Mods).GetValueOrDefault(Stat.LocalJewelEffectBaseRadius) > 0
+            ? AwardAchievementItem(player, "EquipUniqueJewelRadius") : Task.CompletedTask;
 
     /// <summary>Called after passive nodes are allocated (<c>Progression.cs</c>).</summary>
     public static async Task CheckPassiveAchievements(Player player, IReadOnlyList<ushort> allocatedNodes)
@@ -831,12 +941,20 @@ public static partial class Game
         }
         else if (currencyId == CurrencyEffects.VaalOrb)
         {
+            var itemCatalog = ItemsFor(player);
+            if (after.Corrupted && after.TypeHash == before.TypeHash
+                && itemCatalog.ByHash(after.TypeHash) is { } gemType && itemCatalog.Gem(gemType) is { } gem
+                && ((gem.Level(after.GemExperience) == 21 && gem.Level(before.GemExperience) != 21)
+                    || (after.Quality == 23 && before.Quality != 23)))
+                await AwardAchievementItem(player, "DeepwaterGemCrafting1_3");
             if (after.Sockets.Any(s => s.Colour == SocketColour.White) && !before.Sockets.Any(s => s.Colour == SocketColour.White))
                 await AwardAchievementItem(player, "CorruptItemWhiteSocket");
             if (ImplicitModsChanged(before, after))
                 await AwardAchievementItem(player, "CorruptItemNewImplicit");
             if (before.Components.Contains("SkillGem") && after.TypeHash != before.TypeHash && IsVaalSkillGem(ItemsFor(player), after))
                 await AwardAchievementItem(player, "CorruptGemVaalGem");
+            if (before.TypeHash != after.TypeHash && VaalCorruption.IsVaalTemple(ItemsFor(player).ByHash(after.TypeHash)?.Id))
+                await AwardAchievementItem(player, "CorruptMapTier14");
             if (ItemsFor(player).ByHash(after.TypeHash) is { } targetType
                 && CurrencyEffects.IsMap(after, targetType)
                 && after.Mods.Count(m => m.Section == ModSection.Explicit) >= 8)

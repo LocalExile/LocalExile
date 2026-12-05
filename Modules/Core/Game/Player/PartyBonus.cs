@@ -2,6 +2,21 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    sealed class PartyMembersRegistration(Func<Player, IReadOnlyList<Player>> provider) : IDisposable
+    {
+        public void Dispose() => Interlocked.CompareExchange(ref partyMembersProvider, null, provider);
+    }
+
+    static volatile Func<Player, IReadOnlyList<Player>>? partyMembersProvider;
+
+    public static IDisposable RegisterPartyMembers(Func<Player, IReadOnlyList<Player>> provider)
+    {
+        partyMembersProvider = provider;
+        return new PartyMembersRegistration(provider);
+    }
+
+    internal static IReadOnlyList<Player>? HumanPartyMembers(Player player) => partyMembersProvider?.Invoke(player);
+
     // The party bonus by the client's own rules, as its party panel shows them (0x14023bbc0 with the constants of
     // 0x1424840d0, read live 2026-11-04): each player beyond the first (Program.SetPartySize) adds to the monsters' life by
     // rarity (+50% normal, +60% magic, +80% rare, +100% unique) and 23% more currency items; other items' quantity and

@@ -35,7 +35,7 @@ Phrecia class's and are not covered here. Every stat is applied through its sum,
   `spell_damage_+%_final_from_arcane_surge`; `arcane_surge_effect_+%` raises the three (truncated), so Arcane Blessing's
   20% more is 28% with both 20% nodes. The support's own more Spell Damage is a gem stat, not raised.
 - `cast_speed_+%` did not sum `arcane_surge_cast_speed_+%`, so the support's buff had no cast speed on the server; it
-  now joins the sum. A totem casts with its owner's stats, minus the buff's cast speed and more Spell Damage.
+  now joins the sum. A spell totem uses the owner's current skill stats, including the buff's cast speed and more Spell Damage.
 - Arcane Blessing gains it on a spell hit that lands on a hostile monster, in the area and projectile executors (a
   spell totem's shots are projectiles). A refresh moving the deadline by less than 0.25 s keeps the client's buff.
 

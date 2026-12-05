@@ -83,6 +83,7 @@ public static partial class Game
 
                 if (CremationEffect(effect))
                 {
+                    using var scope = intensity is null ? null : new IntensityScope(intensity);
                     ReleaseCremation(gem.Id, aim, target, effect == "CremationAltY", now, Current,
                         (at, radius, time) => Hit(at, radius, time), more * beidatMore);
                     return;
