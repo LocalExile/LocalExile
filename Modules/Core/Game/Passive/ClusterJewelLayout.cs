@@ -71,18 +71,18 @@ public static class ClusterJewelLayout
     }
 
     // The layouts already worked out, by the jewel (an Item never changes: a crafted or rerolled jewel is a new one) and
-    // the cell, for the data they were built from (the tree, the templates and the item catalogue, whose mods give the
-    // jewel's counts). Passive buffs, the item-stat lookup and the cluster checks ask for them many times a frame
+    // the cell, for the data they were built from (the tree, the templates, the item catalogue and the extra mods a hook
+    // adds, whose stats give the jewel's counts). A RuleTable, so it empties with the module. Passive buffs, the item-stat lookup and the cluster checks ask for them many times a frame
     // (2026-12-05: 16% of a fighting Gateway's CPU with six cluster jewels).
     sealed class Built
     {
         public object? Tree, Shapes, Catalogue;
-        public long Mods = -1;
+        public long Mods = -1, ExtraMods = -1;
         public readonly Dictionary<int, Layout?> ByCell = [];
-        public bool For(object tree, object shapes, object catalogue, long mods) => ReferenceEquals(Tree, tree)
-            && ReferenceEquals(Shapes, shapes) && ReferenceEquals(Catalogue, catalogue) && Mods == mods;
+        public bool For(object tree, object shapes, object catalogue, long mods, long extraMods) => ReferenceEquals(Tree, tree)
+            && ReferenceEquals(Shapes, shapes) && ReferenceEquals(Catalogue, catalogue) && Mods == mods && ExtraMods == extraMods;
     }
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, Built> Layouts = new();
+    static readonly RuleTable<Item, Built> Layouts = new();
 
     /// <summary>The layout of the cluster jewel in this pane cell, or null when the cell's block is not known or the
     /// jewel's shape is not measured yet (the caller falls back to the count-based estimate). The layout is shared:
@@ -90,21 +90,21 @@ public static class ClusterJewelLayout
     public static Layout? For(int cell, Item jewel)
     {
         object tree = Program.Passives, shapes = Templates, catalogue = Program.Items;
-        long mods = Program.Items.Mods.Revision;
+        long mods = Program.Items.Mods.Revision, extraMods = GameEvents.ItemExtraMods.Revision;
         var built = Layouts.GetValue(jewel, static _ => new Built());
         lock (built)
         {
-            if (!built.For(tree, shapes, catalogue, mods))
+            if (!built.For(tree, shapes, catalogue, mods, extraMods))
             {
                 built.ByCell.Clear();
-                (built.Tree, built.Shapes, built.Catalogue, built.Mods) = (tree, shapes, catalogue, mods);
+                (built.Tree, built.Shapes, built.Catalogue, built.Mods, built.ExtraMods) = (tree, shapes, catalogue, mods, extraMods);
             }
             if (built.ByCell.TryGetValue(cell, out var known)) return known;
         }
         var layout = Build(cell, jewel);
         lock (built)
         {
-            if (built.For(tree, shapes, catalogue, mods)) built.ByCell[cell] = layout;
+            if (built.For(tree, shapes, catalogue, mods, extraMods)) built.ByCell[cell] = layout;
         }
         return layout;
     }

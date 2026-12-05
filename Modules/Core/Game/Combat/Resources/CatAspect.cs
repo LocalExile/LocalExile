@@ -333,16 +333,18 @@ public static partial class Game
 
     // The Aspect of the Cat item stats of the worn, active items, summed once per item-stat lookup result (it holds the
     // items and their inactive set) and mod revision: the cat's reconcile reads them on every reservation tick, and
-    // summing every mod of the equipment four times a tick was 14% of a fighting Gateway's CPU (2026-12-05).
+    // summing every mod of the equipment four times a tick was 14% of a fighting Gateway's CPU (2026-12-05). A RuleTable,
+    // so it empties with the module.
     sealed record CatEquipment(long ModRevision, int StealthCharges, int AgilityCharges, int Onslaught, int Phasing);
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StatSourcesResult, CatEquipment> CatEquipmentBySources = new();
+    static readonly RuleTable<StatSourcesResult, CatEquipment> CatEquipmentBySources = new();
+    static readonly CatEquipment NoCatEquipment = new(-1, 0, 0, 0, 0);
 
     static CatEquipment CatQualifiedEquipment(Player player, StatSourcesResult? sources)
     {
         sources ??= player.StatSourcesCache;
         var mods = ItemsFor(player).Mods;
         long revision = mods.Revision;
-        if (sources is null) return new(revision, 0, 0, 0, 0);
+        if (sources is null) return NoCatEquipment;
         if (CatEquipmentBySources.TryGetValue(sources, out var known) && known.ModRevision == revision) return known;
         var active = sources.Worn.Where(w => !sources.Inactive.Contains(w.Id)).Select(w => w.Item);
         var sum = ItemModStats.Sum(active, mods);
