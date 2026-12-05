@@ -133,6 +133,10 @@ public static partial class Game
                 AddTo(stats, Stat.EnergyShieldRechargeRatePlusPct, (long)player.Pools.ArmourPct * rechargeShare / 100);
             if (GetIn(stats, Stat.AdditiveEvasionIncreaseModifiersApplyToSpellDamageAtPctValue) is int evasionSpellShare and not 0)
                 AddTo(stats, Stat.SpellDamagePlusPct, (long)player.Pools.EvasionPct * evasionSpellShare / 100);
+            int weaponDoubleDamage = GetIn(stats, Stat.DoubleDamagePctChanceWhileWieldingMaceSceptreStaff);
+            if (weaponDoubleDamage != 0 && WeaponProfileFor(player, activeSet: true) is { } weaponsForDouble
+                && (weaponsForDouble.Mace || weaponsForDouble.Staff))
+                AddTo(stats, Stat.ChanceToDealDoubleDamagePct, weaponDoubleDamage);
             int daggerSpeed = GetIn(stats, Stat.ProjectileSpeedPlusPctWithDaggers);
             int poisonMultiplier = GetIn(stats, Stat.PosionDamageOverTimeMultiplierPlusPctWhileWieldingClawsDaggers);
             if (daggerSpeed != 0 || poisonMultiplier != 0)
@@ -150,7 +154,6 @@ public static partial class Game
                 AddTo(stats, Stat.AttackDamagePlusPct, (long)((shield.Armour + shield.Evasion) / 75) * shieldDamage);
             if (GetIn(stats, Stat.AdditiveEnergyShieldModifiersApplyToSpellDamageAt30PctValue) != 0)
                 AddTo(stats, Stat.SpellDamagePlusPct, GetIn(stats, Stat.MaximumEnergyShieldPlusPct) * 30L / 100);
-            MasteryMechanics.ApplyManaModifiersToShockEffect(stats);
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);
