@@ -183,11 +183,13 @@ public static partial class Game
     {
         var session = FortificationOf(player);
         int GetStat(uint key) => (stats ?? player.StatSourcesCache?.Sources)?.GetValueOrDefault(key) ?? 0;
-        int addedMax = stats is not null ? GetStat(FortificationState.MaximumStat) : session.AddedMaximum;
+        int addedMax = stats is not null ? FortificationSession.AddedMaximumFrom(GetStat) : session.AddedMaximum;
         int maximum = FortificationState.Maximum(addedMax);
         bool hasChampionFortitude = GetStat(Stat.YouHaveYourMaximumFortification) != 0;
         var ally = allyOverride ?? (skipPeerShare ? default : SelfAllyFortificationBonusLocked(player, now));
         int minimumOverride = Math.Max(hasChampionFortitude ? maximum : 0, ally.ChampionFortification);
+        if (!skipPeerShare)
+            session.State.SetRecoveryFloors(now, ally.KingmakerFortify, minimumOverride);
         var value = session.Read(now, addedMax, ally.KingmakerFortify, minimumOverride);
         int above20 = Math.Max(0, value.Current - 20);
         int speed = above20 * GetStat(Stat.AttackSpeedPlusPctPerFortificationAbove20);
