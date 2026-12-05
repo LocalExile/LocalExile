@@ -841,7 +841,7 @@ public static partial class Game
                 damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, contactAt, playerStats);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, ownPenetration);
                 var ownRolled = GameEvents.WithOutgoingDamage(player, playerStats, m,
-                    damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage));
+                    damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage), targetIncreasesApplied: true);
                 var hallowingFlame = AddHallowingFlameDamageLocked(player, m, ref ownRolled, contactAt);
                 int defaultExertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(defaultTotalWarcries, playerStats, ownPenetration)
                     + criticalRoll.AmbushBaseCrit);
@@ -5776,8 +5776,10 @@ public static partial class Game
                     var addedPhysical = PoachersAddedPhysical(m, hitAt).Add(MasterOfMetalAddedPhysical(playerStats, m));
                     var immolateFire = sweepSpider is not null
                         ? ImmolateAddedFire(player, sweepSpider.Stats, m, hitAt) : default;
+                    bool targetIncreasesApplied = false;
                     if (sweepSpider is { } spider && (spider.HasTargetConditions || !addedPhysical.IsZero || !immolateFire.IsZero))
                     {
+                        targetIncreasesApplied = true;
                         var effectiveSpider = immolateFire.IsZero ? spider
                             : spider with { Raw = spider.Raw.Add(DamageType.Fire, immolateFire.Scale(spider.AddedDamageEffectiveness)) };
                         if (burningChanged)

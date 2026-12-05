@@ -1122,6 +1122,8 @@ public static partial class Game
                 return ProjectileHitResult.Blocked;
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
             TargetContact conditional = default;
+            bool targetIncreasesApplied = shot.Spider?.HasTargetConditions == true
+                && (!contact.IsArea || shot.SpiderArea is not null || shot.ConeAilments is null && shot.AreaHit is null);
             var addedPhysical = shot.Spider is not null || shot.ExplosiveBlast is not null
                 ? PoachersAddedPhysical(target, at)
                     .Add(MasterOfMetalAddedPhysical(shot.Spider?.Stats ?? shot.ActualCaster ?? StatSourceValues(Player), target))
@@ -1235,7 +1237,10 @@ public static partial class Game
                     conditional, areaContact: contact.IsArea, targetEffects: targetEffects, random: random);
             }
             if (contact.IsArea && !addedPhysical.IsZero && shot.ExplosiveBlast is { } blast)
+            {
                 shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical) };
+                targetIncreasesApplied = false;
+            }
             var steel = shot.LancingSteelHits;
             if (steel?.Targets.Contains(contact.Target) == true)
                 shot = shot.ScaleDamage(steel.RepeatMultiplier);
@@ -1301,7 +1306,7 @@ public static partial class Game
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
             var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
                 GameEvents.WithOutgoingDamage(Player, player, target,
-                    damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage)), at,
+                    damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage), targetIncreasesApplied), at,
                 immolateResolved: immolateResolved);
             var hallowingFlame = ownHit && !shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
                 ? AddHallowingFlameDamageLocked(Player, target, ref rolled, at) : null;
