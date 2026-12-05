@@ -165,7 +165,48 @@ public static partial class Game
             if (ItemEffectRules.Enabled) CastSocketedSpellOnBlock(player, now, attacker);
             ApplyOnBlockEffectsLocked(player, PlayerStatValues(player), attacker, now);
         }
-        if (suppressed) player.RecentEvents.Record(StatConditions.SuppressedSpell, now);
+        if (suppressed)
+        {
+            player.RecentEvents.RecordAmount(StatConditions.SuppressedSpell, now);
+            if (player.PlayerLife > 0)
+            {
+                var recoveryStats = PlayerStatValues(player);
+                if (recoveryStats.GetValueOrDefault(Stat.LifeFlasksGainXChargesOnSuppressingSpell) is > 0 and var charges)
+                    _ = AreaFrames.Start(() => GainLifeFlaskCharges(player, charges, "spell suppression"));
+                if (recoveryStats.GetValueOrDefault(Stat.RecoverXEnergyShieldOnSuppressingSpell) is > 0 and var recoverShield
+                    && recoveryStats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
+                    && recoveryStats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
+                {
+                    player.EnergyShield.Gain((uint)recoverShield,
+                        EnergyShieldCapForKeystones(player, player.EnergyShield.Maximum, recoveryStats));
+                    TrimLeechLocked(player);
+                }
+                if (recoveryStats.GetValueOrDefault(Stat.RecoverXLifeOnSuppressingSpell) is > 0 and var recoverLife
+                    && !LifeRecovery.NonLeechBlocked(recoveryStats.GetValueOrDefault))
+                {
+                    var leech = LeechOf(player);
+                    player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, recoverLife,
+                        ref leech.LifeInstantCarry, minimum: 1);
+                    TrimLeechLocked(player);
+                }
+            }
+            if (attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, EntranceGrace: false }
+                && attacker.Effects[Stat.ImmuneToExposure] == 0)
+            {
+                var sources = PlayerStatValues(player);
+                if (sources.GetValueOrDefault(Stat.InflictAllExposureOnEnemiesWhenSuppressingTheirSpell) != 0)
+                {
+                    bool inflicted = false;
+                    for (int i = 0; i < ExposureTypes.Length; i++)
+                        if (InflictedExposure(sources.GetValueOrDefault, ExposureTypes[i], DefaultExposure) is < 0 and var magnitude)
+                        {
+                            Expose(attacker, i, magnitude, now);
+                            inflicted = true;
+                        }
+                    if (inflicted) player.RecentEvents.Record("inflicted_exposure", now);
+                }
+            }
+        }
         if (lifeDamage > 0 && lifeDamage * 100 >= (long)player.PlayerMaxLife * 15)
         {
             player.RecentEvents.Record(StatConditions.TakenSavageHit, now);
