@@ -613,8 +613,46 @@ public partial class Program
             }
             still = null; atGate = null;
         }
+        if (!player.Area.Owned && player.Connection.LockstepClient && player.Connection.WorldOutput.Started
+            && PlayerWorldMessage(atGate is null ? bytes : null) is not false)
+            return SendFramedTalk(player, bytes, log, still, atGate, sync);
         return player.Connection.Session.Connected ? Send(player.Connection.Session.Remote, player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes, log, still, atGate, sync)
             : Task.CompletedTask;
+    }
+
+    static async Task SendFramedTalk(Player player, byte[] bytes, string? log,
+        Func<bool>? still, Func<byte[]?>? atGate, string? sync)
+    {
+        var performance = sync is not null ? MetricsFor(player.Connection.Session.Ciphers) : null;
+        if (performance is not null && !performance.SyncReady(sync!, SyncPublishMilliseconds)) return;
+        if (still is not null && !still()) return;
+        if (atGate is not null) bytes = atGate() ?? [];
+        if (bytes.Length == 0) return;
+        if (PlayerWorldMessage(bytes) is not true)
+        {
+            if (player.Connection.Session.Connected)
+                await Send(player.Connection.Session.Remote, player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes, log, sync: sync);
+            return;
+        }
+        // Keep player-private 0x0084 NPC Talk ordered behind queued 0x02bc quest/league-flag updates in WorldOutput
+        // even when triggered outside an owned area frame (e.g. C→S 0x0082 ChooseNpcOption on the connection reader loop).
+        uint npcId = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2));
+        var order = new WorldOrder(
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
+        var target = player.Connection.WorldOutput.PublishedObject(npcId);
+        var previousView = ViewOf.Value;
+        ViewOf.Value = player;
+        try
+        {
+            await SendRecords(player, [target], _ =>
+            {
+                performance?.SyncPublished(sync!);
+                player.Connection.QueueTalk(bytes);
+                return new(OutputRecord.World(target, order, bytes, log));
+            }, still);
+        }
+        finally { ViewOf.Value = previousView; }
     }
 
     /// <summary>Whether a message is a player-private world-group message that must preserve order with <see cref="AreaDelta"/>
