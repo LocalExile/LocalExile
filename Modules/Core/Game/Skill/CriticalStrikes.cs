@@ -151,7 +151,7 @@ public static partial class Game
         bool forced, Random? random, bool finalRepeat = false, bool guaranteed = false)
     {
         twice = false;
-        if (!forced && chance <= 0 && !(playerStats is null
+        if (!forced && !guaranteed && chance <= 0 && !(playerStats is null
             ? BoundFateRotations.TryGetValue(player, out _)
             : playerStats.GetValueOrDefault(Stat.AlwaysCrit) != 0) && !HoldingFishingRod(player)) return false;
         playerStats ??= CharacterPlayerStats(player);
