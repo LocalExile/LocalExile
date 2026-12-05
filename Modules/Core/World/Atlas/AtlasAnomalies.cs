@@ -61,6 +61,8 @@ public static partial class AtlasAnomalies
         public uint InteractiveObjectId;
         public int ObjX, ObjY;
         public string ObjPath = "";
+        /// <summary>The Gold cost of the next Strongbox open the player was shown and may now pay with another click.</summary>
+        public uint ConfirmedCost;
     }
 
     static readonly Store<InstanceState, EncounterState> Instances = new();
@@ -157,6 +159,7 @@ public static partial class AtlasAnomalies
         GameEvents.PlayerEntered.Add(owner, OnPlayerEntered);
         GameEvents.ObjectUse.Add(owner, OnObjectUse);
         GameEvents.NpcOption.Add(owner, OnNpcOption);
+        GameEvents.Command(owner, "lockpick", "/lockpick (next to Ventor's Strongbox: one free attempt, a chance of a reward, then the box is done)", LockpickCommand);
         GameEvents.NpcDialogueClosing.Add(owner, ClearOfferWindow);
         GameEvents.Packet(InstanceNpcs.BuyId).Add(owner, HandleOfferBuy);
         GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(owner, HandleOfferCtrlBuy);
@@ -394,6 +397,11 @@ public static partial class AtlasAnomalies
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action) || state.Cleared) return true;
+        if (state.ObjPath == VentorsStrongboxPath)
+        {
+            await OpenVentorsBox(player, state, lockpick: false);
+            return true;
+        }
         state.Cleared = true;
 
         if (state.ObjPath == VaalSacrificeDevicePath && QuestObjectTypes.Find(VaalSacrificeDevicePath) is { } sacInfo)
@@ -417,26 +425,6 @@ public static partial class AtlasAnomalies
             }
             await DropAnomalyReward(player, state.ObjX, state.ObjY, corrupted: false, mirrored: true, count: 1);
         }
-        else if (state.ObjPath == VentorsStrongboxPath)
-        {
-            if (QuestObjectTypes.Find(VentorsStrongboxPath) is { } boxInfo)
-            {
-                int smIdx = boxInfo.Components.ToList().IndexOf("StateMachine");
-                if (smIdx >= 0)
-                {
-                    var openedSm = VentorsStateMachine()
-                        .Set("opened", 1)
-                        .Set("started", 1)
-                        .Set("dropping_item", 1)
-                        .Set("complete", 1);
-                    await global::Game.SendWorldRecord(player, state.InteractiveObjectId,
-                        InstanceEntities.StateMachineUpdate(state.InteractiveObjectId, (byte)smIdx, openedSm),
-                        $"0x02bc VentorsStrongbox 0x{state.InteractiveObjectId:x} opened=1 started=1");
-                }
-            }
-            await DropAnomalyReward(player, state.ObjX, state.ObjY, corrupted: false, mirrored: false, count: 3);
-        }
-
         await ClearInstanceAnomaly(player, state);
         return true;
     }

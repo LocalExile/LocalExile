@@ -236,5 +236,18 @@ public sealed class Act11ZanaEagonAtlasTests
             Assert.True(i.Corrupted);
             Assert.True(i.Mods.Count(m => m.Section == ModSection.Implicit) >= 1);
         });
+
+        // Ventor's Strongbox: 250 Gold first, every next open 6 to 12 times dearer (324,000 to 5,184,000 for the fifth), and
+        // each open's reward builds (Ventor's Gamble, a unique, Threads, an exceptional support gem).
+        Assert.Equal(AtlasAnomalies.BoxFirstCost, new AtlasAnomalies.BoxProgress().Cost);
+        foreach (int seed in Enumerable.Range(0, 20))
+        {
+            var costRandom = new Random(seed);
+            uint cost = AtlasAnomalies.BoxFirstCost;
+            for (int open = 1; open < AtlasAnomalies.BoxMaxOpens; open++) cost = AtlasAnomalies.NextBoxCost(cost, costRandom);
+            Assert.InRange(cost, 324_000u, 5_184_000u);
+        }
+        var rewardRandom = new Random(11);
+        for (int i = 0; i < 40; i++) Assert.NotNull(AtlasAnomalies.RollBoxReward(player, rewardRandom));
     }
 }

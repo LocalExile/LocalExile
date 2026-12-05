@@ -55,7 +55,7 @@ public static partial class AtlasAnomalies
     /// roller's eligibility and weights, with the area's IIQ/IIR not applied: nothing here reads them), each twice
     /// corrupted for Ipaatiki (<see cref="VaalCorruption.CorruptTwice"/>, estimated). Unique jewels, flasks and maps cannot
     /// take the corruption and are not offered by Ipaatiki.</summary>
-    internal static List<Item> RollOffer(Player player, bool twiceCorrupted, Random rng)
+    internal static List<Item> RollOffer(Player player, bool twiceCorrupted, Random rng, int count = OfferSize)
     {
         var catalog = ItemsFor(player);
         var uniques = UniquesFor(player);
@@ -68,7 +68,7 @@ public static partial class AtlasAnomalies
                 && type.Components.Contains("Mods") && !type.Components.Contains("Flask"))).ToList();
         var result = new List<Item>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (int attempt = 0; attempt < 80 && result.Count < OfferSize && pool.Count > 0; attempt++)
+        for (int attempt = 0; attempt < 80 && result.Count < count && pool.Count > 0; attempt++)
         {
             var def = drops.PickUnique(pool, rng, OfferLevel, context) ?? pool[rng.Next(pool.Count)];
             if (names.Contains(def.Name) || uniques.Create(def, rng) is not { } item) continue;
