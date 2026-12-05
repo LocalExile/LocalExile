@@ -208,9 +208,10 @@ public static partial class Game
         if (!MonsterGivesNoRewards(monster) && player.PlayerLife > 0 && Dist(at, player.Walk.Position(now)) <= ExperienceRange)
             (xp, gemXp) = ComputeKillExperience(player, monster, variety, modMonster, PartyExperienceShareOf(partyShares, player));
         var gemRows = new List<(byte Row, uint[] Items)>();
-        var (_, leveled) = CommitGemExperience(player, gemXp, gemRows);
-        foreach (var (row, ids) in gemRows)
-            state.OutputQueue.Add(new([], "gem experience (current)", Kind: PlayerMinions.OutputKind.GemInventory, InventoryRow: row, ItemIds: ids));
+        var (gemPackets, leveled) = CommitGemExperience(player, gemXp, gemRows);
+        if (gemRows.Count > 0)
+            state.OutputQueue.Add(new(gemPackets.SingleOrDefault() ?? [], "gem experience", Kind: PlayerMinions.OutputKind.GemInventory,
+                GemRows: gemRows, GemLayout: ItemsOf(player).GemLayout));
         if (leveled) state.StatRevision++;
         if (QuestsOf(player).LevelAfterKill(player.Layout.Id, variety.Id) is int required and > 1 && required <= CharacterStats.LevelStarts.Count)
             xp = (uint)Math.Max(xp, Math.Max(0L, (long)CharacterStats.LevelStarts[required - 1] - player.Character.Experience));
@@ -344,9 +345,13 @@ public static partial class Game
                 if (output.Kind == PlayerMinions.OutputKind.Passives) return PassivesMessage(player).Bytes;
                 if (output.Kind == PlayerMinions.OutputKind.GemInventory)
                 {
-                    var items = ItemsOf(player); byte row = output.InventoryRow!.Value;
-                    return InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), output.ItemIds!,
-                        [.. items.Items(row).Where(item => output.ItemIds!.Contains(item.Id)).Select(item => EnergyBladeItem(player, row, item))]);
+                    // The kill's S→C 0x00c3, the same as a direct kill's; or the earning hosts as they are now (0x00bf).
+                    if (output.Packet.Length > 0 && CommittedGemExperienceStillLands(player, output.GemLayout)) return output.Packet;
+                    var items = ItemsOf(player);
+                    items.GemRowsResent();
+                    return [.. output.GemRows!.SelectMany(gems => InstanceItems.InventoryChange(PlayerInventories.InventoryId(gems.Row),
+                        items.NextRevision(gems.Row), gems.Items,
+                        [.. items.Items(gems.Row).Where(item => gems.Items.Contains(item.Id)).Select(item => EnergyBladeItem(player, gems.Row, item))]))];
                 }
                 if (output.Kind == PlayerMinions.OutputKind.Charges) return AcceptedChargePresentationLocked(player, player.Connection.Remote);
                 if (output.Kind == PlayerMinions.OutputKind.RighteousFireRing)
