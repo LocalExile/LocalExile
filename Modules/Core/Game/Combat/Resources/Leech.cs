@@ -195,6 +195,10 @@ public static partial class Game
             sources.Attack, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant);
         if (instant.Life > 0 && RecoverVampiricRecipients(player, instant.Life, now)) instant.Life = 0;
         var gain = sources.GainOnHit;
+        if (RandomRolls.Chance(sources.ChanceToGain200LifeOnAttackHit, 100, AreaRng(player)))
+            gain.Life = ActorScale.Saturate((long)gain.Life + 200);
+        if (sources.ManaOnAttackHitAfterManaFlask != 0 && player.RecentEvents.Happened(UsedManaFlaskInPastTenSeconds, now))
+            gain.Mana = ActorScale.Saturate((long)gain.Mana + sources.ManaOnAttackHitAfterManaFlask);
         var cursedGain = sources.GainOnCursedAttackHit;
         if (sources.Attack && (cursedGain.Life > 0 || cursedGain.Mana > 0) && target.HasCurses
             && target.Curses.All.Values.Any(curse => curse.Until > now))
