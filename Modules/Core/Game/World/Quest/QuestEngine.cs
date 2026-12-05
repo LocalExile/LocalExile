@@ -829,18 +829,15 @@ public static partial class Game
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
             return;
         }
-        uint opened = player.TakeObjectId();
-        lock (player.QuestChests) { player.QuestChests.Remove(use.TargetId); player.QuestChests[opened] = (rule, at); }
-        player.RemoveBlocker(use.TargetId);
-        player.SetObjectBlocker(opened, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
+        if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int tSlot and >= 0)
+            await SendWorldRecord(player, use.TargetId, InstanceEntities.TransitionableUpdate(use.TargetId, (byte)tSlot, (byte)info.States), null);
         await HideQuestObjectMinimapIcon(player, use.TargetId, rule.ChestType);
-        await Game.SendWorldRemoval(player, use.TargetId, null);
-        await SendWorldCreate(player, opened, () => InstanceEntities.CreateObject(opened, InstanceEntities.ObjectTypeHash(rule.ChestType), QuestChestBlob(player, rule, at, true)),
-            $"0x02bb opened quest chest 0x{opened:x} (was 0x{use.TargetId:x})", wake: true, awaitBirth: false);
+        await ChestAnimations.Open(player, use.TargetId);
         if (QuestsOf(player).OnUsed(player.Layout.Id, rule.ChestType, f => ClientHasQuestFlag(player, f)) is { Count: > 0 } used) await SetQuestFlags(player, used);
         if (rule.ChestType == "Metadata/Chests/QuestChests/Ossuary/PurityBox")
             await SpawnOssuaryTombAmbush(player, (at.X, at.Y));
-        await DropQuestItem(player, rule.Item, (at.X, at.Y), rule.ChestType.Split('/')[^1]);
+        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+            viewer => DropQuestItem(viewer, rule.Item, (at.X, at.Y), rule.ChestType.Split('/')[^1]));
         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
     }
 

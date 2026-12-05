@@ -564,34 +564,17 @@ public static class CampaignChests
         if (!Catalog.TryGetValue(chest.Type, out var def)) return;
         if (!player.Instance.OpenChest(chest.X, chest.Y)) return;
 
-        // Chest has no 0x2bc update reader: always recreate under a new 0x04xxxxxx object id with Opened = true
-        // (matching QuestEngine.OpenQuestChest so Chest.Opened and nameplate removal sync reliably).
-        uint oldId = chest.Id;
-        uint openedId = player.Instance.World.TakeObjectId();
-        var opened = chest with { Id = openedId };
-        if (chest.Index < area.Chests!.Count) area.Chests[chest.Index] = opened;
-        area.Shown.Remove(oldId);
-        area.Shown[openedId] = true;
-        await SendWorldRemoval(player, oldId, null);
-        var blob = new QuestObject(opened.X, opened.Y, def.Components, opened.Rotation, opened.Z, def.Model,
-            TransitionState: (byte)def.States, Opened: true).Blob();
-        await SendWorldCreate(player, openedId,
-            () => InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(opened.Type), blob),
-            $"campaign chest 0x{openedId:x} {def.Name} opened at ({opened.X}, {opened.Y})",
-            wake: true, awaitBirth: false);
-        foreach (var member in Members(player))
-        {
-            member.RemoveBlocker(oldId);
-            if (def.Tier != ChestTier.Breakable) member.SetBlocker(openedId, opened.X, opened.Y, 1);
-            var presented = Presented.GetOrCreateValue(member);
-            presented.Remove(oldId);
-            presented.Add(openedId);
-        }
+        // S→C 0x01bd (ChestUpdate) opens the chest in place: no entity removal/recreation flash, plays the client's
+        // native directional open/break animation and SoundEvents from frame 0, and drops the nameplate.
+        area.Shown[chest.Id] = true;
+        if (def.Tier == ChestTier.Breakable)
+            foreach (var member in Members(player)) member.RemoveBlocker(chest.Id);
 
-        await DropLoot(player, chest, def);
-        // The non-breakable campaign models' opening animation is clip 0.
-        if (def.Tier != ChestTier.Breakable && def.Components.Contains("Animated"))
-            await ChestAnimations.PlayOpen(player, openedId, 0);
+        await ChestAnimations.Open(player, chest.Id);
+        double dropDelay = def.Tier == ChestTier.Breakable
+            ? ChestAnimations.BreakableDropDelaySeconds
+            : ChestAnimations.ChestDropDelaySeconds;
+        await ChestAnimations.DropAfterOpen(player, dropDelay, viewer => DropLoot(viewer, chest, def));
     }
 
     static async Task DropLoot(Player player, PlacedChest chest, ChestDef def)

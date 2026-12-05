@@ -529,20 +529,16 @@ static partial class LegionMonolith
             int i = Array.FindIndex(e.Boxes ?? [], b => b.Id == targetId);
             if (i < 0 || e.Boxes![i].Opened) return true;
             oldSymbols = e.Boxes[i].SymbolIds;
-            opened = e.Boxes[i] with { Id = player.TakeObjectId(), Opened = true, SymbolIds = null };
+            opened = e.Boxes[i] with { Opened = true, SymbolIds = null };
             e.Boxes = [.. e.Boxes.Select((b, n) => n == i ? opened : b)];
             Keep(player, e);
         }
-        foreach (var member in Members(player)) member.RemoveBlocker(targetId);
         if (oldSymbols is { Length: > 0 })
             foreach (uint symId in oldSymbols)
                 if (symId != 0 && InArea(player, symId)) await LegionOutput.Remove(player, symId);
-        if (InArea(player, targetId)) await LegionOutput.Remove(player, targetId);
-        if (await ShowBox(player, opened, info))
-            foreach (var member in Members(player)) BlockBox(member, opened, info);
-        await DropBox(module, player, e, opened, info.Size);
-        if (info.Components.Contains("Animated"))
-            await LegionOutput.ToArea(player, member => ChestAnimations.PlayOpen(member, opened.Id, 0));
+        await LegionOutput.ToArea(player, member => ChestAnimations.Open(member, targetId, openerId: player.Id));
+        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+            viewer => DropBox(module, viewer, e, opened, info.Size));
         return true;
     }
 

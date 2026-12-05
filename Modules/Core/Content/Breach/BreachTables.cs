@@ -426,21 +426,14 @@ public static class BreachTables
         };
     }
 
-    /// <summary>Shows a Breach chest opened: the client's Chest component has no 0x02bc update reader (CampaignChests.Open),
-    /// so a state update left it closed and clickable with its label (live 2026-11-30, Hive Fortress coffers). The closed
-    /// object goes and an opened one comes under a new id, which is returned for the chest to keep.</summary>
+    /// <summary>Shows a Breach chest opened in place via S→C 0x01bd (<see cref="ChestAnimations.Open"/>) and its
+    /// StateMachine's <c>open</c> state: no entity removal/recreation flash, plays the native open animation, and
+    /// drops the nameplate.</summary>
     public static async Task<uint> ShowChestOpened(Player player, uint oldId, int x, int y, float rotation, string model)
     {
-        uint id = player.Instance!.World.TakeObjectId();
-        string log = $"0x02bb Breach chest 0x{oldId:x} opened as 0x{id:x} at ({x}, {y})";
-        await global::Game.SendToAreaMembers(Members(player), async member =>
-        {
-            await SendWorldRemoval(member, oldId, null);
-            await CreateWorldObject(member, id, ChestBaseType, x, y, rotation, model: model, opened: true,
-                log: log, states: [("open", 1)]);
-            await ChestAnimations.PlayOpen(member, id, 0);
-        });
-        return id;
+        await SetObjectStates(player, oldId, ChestBaseType, ("open", 1));
+        await global::Game.SendToAreaMembers(Members(player), member => ChestAnimations.Open(member, oldId, openerId: player.Id));
+        return oldId;
     }
 
     public static async Task<bool> CreateWorldObject(Player player, uint id, string type, int x, int y,

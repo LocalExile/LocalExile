@@ -186,11 +186,8 @@ static class QuestObjectsFeature
         // The walk-up and a warcry can both get here at once: only the first opens it.
         if(Interlocked.Exchange(ref player.TutorialChestOpening,1)==1) return false;
         CharacterSaves.ChangeTutorial(CharacterName(player),t=>t with { ChestOpened=true });
-        await global::Game.SendWorldRemoval(player, id,null);
-        await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,InstanceEntities.ObjectTypeHash(chest.Type),TutorialObjects.ChestBlob(chest,true)),"0x02bb opened support gem chest");
-        await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id),null);
-        await DropTutorialGem(player,true,chest.X,chest.Y);
-        await ChestAnimations.PlayOpen(player, id, 0);
+        await ChestAnimations.Open(player, id);
+        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, viewer => DropTutorialGem(viewer, true, chest.X, chest.Y));
         return true;
     }
 
@@ -219,20 +216,11 @@ static class QuestObjectsFeature
         var at = nest.At;
         int index = player.Glyphs is { } layout ? layout.Nests.ToList().IndexOf(nest) : -1;
         if (index < 0 || !player.Instance.OpenChest(at.X, at.Y)) return false;
-        // Chest has no update reader: the opened nest replaces the closed one, under its own id (the same id again made
-        // the client log "Replacing awake object", live 2026-10-25).
-        uint opened = OpenedNestFirstId + (uint)index;
-        lock (player.GlyphNests) { player.GlyphNests.Remove(id); player.GlyphNests[opened] = nest; }
-        player.RemoveBlocker(id);
-        player.SetObjectBlocker(opened, at.X, at.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true);
         int miIdx = QuestObjectTypes.Find(nest.Type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
         if (miIdx >= 0)
             await global::Game.SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
-        await global::Game.SendWorldRemoval(player, id, null);
-        await global::Game.SendWorldCreate(player, opened, () => InstanceEntities.CreateObject(opened, InstanceEntities.ObjectTypeHash(nest.Type), GlyphQuest.NestBlob(at, true)),
-            $"0x02bb opened Rhoa Nest 0x{opened:x} (was 0x{id:x})", wake: true, awaitBirth: false);
-        await DropGlyph(player, nest);
-        await ChestAnimations.PlayOpen(player, opened, 0);
+        await ChestAnimations.Open(player, id);
+        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, viewer => DropGlyph(viewer, nest));
         return true;
     }
 

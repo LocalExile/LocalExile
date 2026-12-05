@@ -2,6 +2,53 @@ using GameServer.Core.Protocol.Instance;
 
 public static class ChestAnimations
 {
+    /// <summary>Delay between starting a breakable container's shatter animation (0x01bd) and popping its loot onto
+    /// the ground, so the container visibly breaks before items appear.</summary>
+    public const double BreakableDropDelaySeconds = 0.2;
+
+    /// <summary>Delay between starting a chest's opening animation (0x01bd) and popping its loot onto the ground,
+    /// matching the lid swing so loot does not appear before the animation opens the chest.</summary>
+    public const double ChestDropDelaySeconds = 0.5;
+
+    /// <summary>Opens an existing <c>Chest</c> entity in place via S→C 0x01bd (<see cref="InstanceProtocol.ChestUpdate"/>):
+    /// no entity removal or recreation (no flash), plays the client's native directional open animation and SoundEvents
+    /// from frame 0, clears the closed glow and plays <c>ChestEffects</c> <c>*_Open_AOFile</c>, and hides nameplate/minimap
+    /// icon. Recorded by <see cref="AreaObjectRecords"/> for late joiners.</summary>
+    public static Task Open(Player player, uint id, uint? openerId = null, bool locked = false, byte stage = 0)
+    {
+        uint opener = openerId ?? player.Id;
+        return Game.SendWorldRecord(player, id, InstanceProtocol.ChestUpdate(id, opened: true, locked: locked, stage: stage, openerId: opener),
+            $"0x01bd chest 0x{id:x} opened by 0x{opener:x}");
+    }
+
+    /// <summary>Locks an existing <c>Chest</c> entity in place via S→C 0x01bd (<c>opened=false, locked=true</c>):
+    /// keeps the lid closed (no open animation yet), hides the nameplate, blocks currency use, and triggers a strongbox's
+    /// trap warning sound (<c>0x1415d8720</c>) while its ambush guards spawn and fight.</summary>
+    public static Task Lock(Player player, uint id, uint? openerId = null, byte stage = 0)
+    {
+        uint opener = openerId ?? player.Id;
+        return Game.SendWorldRecord(player, id, InstanceProtocol.ChestUpdate(id, opened: false, locked: true, stage: stage, openerId: opener),
+            $"0x01bd chest 0x{id:x} locked by 0x{opener:x}");
+    }
+
+    /// <summary>Runs <paramref name="drop"/> after <paramref name="delaySeconds"/> on live clients so loot drops as the
+    /// opening animation completes rather than before it starts; runs immediately for headless callers/tests. Resolves a
+    /// surviving live party member if the opener leaves during the clip.</summary>
+    public static Task DropAfterOpen(Player player, double delaySeconds, Func<Player, Task> drop)
+    {
+        if (!player.HasClient || !player.Frames.Running || delaySeconds <= 0)
+            return drop(player);
+        var instance = player.Instance;
+        Game.SendAfter(player, delaySeconds, async () =>
+        {
+            if (instance is null) return;
+            var viewer = instance.PlayersExcept(player.Id).Prepend(player)
+                .FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance) && p.Connection.PlayerSent);
+            if (viewer is not null) await drop(viewer);
+        });
+        return Task.CompletedTask;
+    }
+
     // The opened creation is durable. The opening clip belongs only to the clients present for this click.
     public static async Task PlayOpen(Player player, uint id, uint clip)
     {

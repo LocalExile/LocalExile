@@ -243,14 +243,13 @@ public sealed class HeistCacheEncounter
             if (box.Stage != "closed") return false;
             box.Stage = "open";
             Save(player, state);
-            await SendWorldRemoval(player, box.Id);
-            await Present(player, box);
+            await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, 6), null);
+            await ChestAnimations.Open(player, box.Id);
         }
         finally { state.Gate.Release(); }
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
             await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
-        await DropLoot(player, box);
-        await ChestAnimations.PlayOpen(player, box.Id, 0);
+        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, viewer => DropLoot(viewer, box));
         return true;
     }
 
