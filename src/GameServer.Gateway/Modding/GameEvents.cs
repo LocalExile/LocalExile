@@ -665,6 +665,12 @@ public static class GameEvents
         foreach (var (owner, run) in AreaGenerated.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(AreaGenerated), () => run(player));
     }
 
+    public static async Task RunCurrencyUsed(Player player, Item currency, uint inventoryId, Item before, Item after)
+    {
+        foreach (var (owner, run) in CurrencyUsed.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(CurrencyUsed), () => run(player, currency, inventoryId, before, after));
+    }
+
     public static async Task RunPlayerEntered(Player player)
     {
         foreach (var (owner, run) in PlayerEntered.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(PlayerEntered), () => run(player));
@@ -1067,6 +1073,9 @@ public static class GameEvents
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
+    /// <summary>A currency item was used on an item and both were saved (C→S 0x71 / 0x72): the currency as it was, the
+    /// inventory id it was used from, and the target before and after.</summary>
+    public static readonly GameEvent<Func<Player, Item, uint, Item, Item, Task>> CurrencyUsed = new();
     /// <summary>Optional <c>Mods</c>-component wire extension for an item (flag-only bits, bit-6 bytes before
     /// <c>RelicStyle</c>, and bit-7 bytes between <c>MagicProperties</c> and <c>MemoryStrands</c>). Filtered by the
     /// active league (<see cref="GameArea.Current"/> / <see cref="Program.ViewOf"/> / <see cref="Program.ActingPlayer"/>;

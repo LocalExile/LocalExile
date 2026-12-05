@@ -134,6 +134,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Temple, unique maps), jewels (standard, Abyss, Cluster, corrupted-only uniques) and flasks (-10% to +10% quality);
   unidentified items and tinctures are refused, and Hinekora's Lock previews match commits.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption", [notes](../docs/re/vaal-coe.md).
+- **Corruption Altar in The Vaal Ruins** (live 2026-12-05): once per character, an item corrupted by Vaal Orb rules
+  through the altar's window; the altar turns off after. The Temple's double-corrupting altar is not implemented.
+  Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 - **Eldritch Ichors.** Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers",
   [evidence](../docs/re/eldritch-ichor-coe.md).
 - **Eldritch Embers.** Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers",

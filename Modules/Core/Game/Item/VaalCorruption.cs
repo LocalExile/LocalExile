@@ -1,13 +1,16 @@
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// Retail Path of Exile 3.29 Vaal Orb (<c>Metadata/Items/Currency/CurrencyCorrupt</c>) corruption rules.
+/// Retail Path of Exile 3.29 Vaal Orb (<c>Metadata/Items/Currency/CurrencyCorrupt</c>) corruption rules, also the Vaal
+/// Ruins Corruption Altar's Corrupt (<see cref="AltarCorrupt"/>, the same Action <c>corrupt_item</c> and description).
 /// Lives in the Core Game module so policy stays out of the Gateway framework (<c>ItemRolls</c>), while
-/// <c>CurrencyMoreCorrupt</c> and <c>CurrencyIncursionCorrupt1</c> keep their separate paths through
-/// <see cref="CurrencyEffects.TryAction"/>.
+/// <c>CurrencyMoreCorrupt</c> keeps its separate path through <see cref="CurrencyEffects.TryAction"/>.
 /// </summary>
 public static class VaalCorruption
 {
+    /// <summary>The Corruption Altar's currency (BaseItemTypes 44, "Corrupt").</summary>
+    public const string AltarCorrupt = "Metadata/Items/Currency/CurrencyIncursionCorrupt1";
+
     const string CrimsonJewel = "Metadata/Items/Jewels/JewelStr";
     const string ViridianJewel = "Metadata/Items/Jewels/JewelDex";
     const string CobaltJewel = "Metadata/Items/Jewels/JewelInt";

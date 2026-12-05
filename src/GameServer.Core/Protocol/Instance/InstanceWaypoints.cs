@@ -86,6 +86,13 @@ public static class InstanceWaypoints
     /// does not open it.</summary>
     public const byte LabyrinthCraftingUi = 7;
 
+    /// <summary>S→C 0x7b kind 0x1a: <c>IncursionCorruptionWindow</c>, the Corruption Altar (handler 0x140dd98d0, setter
+    /// 0x1404e0f00 on the window at UI +0x840). The first u32 picks its text: 0 ClientStrings 3976 "Corrupts an item,
+    /// modifying it unpredictably.", 1 row 3977 (the Temple's, which may destroy the item). The second is an inventory id:
+    /// the window has no slot, only a button that shows while that inventory holds exactly one item and uses it as
+    /// currency (C→S 0x71 from that inventory). The item must be there before the window opens.</summary>
+    public const byte IncursionCorruptionUi = 0x1a;
+
     /// <summary>S→C 0x7b kind 0x2b: HideoutMapDeviceScreen, the Atlas map device with the four starting nodes
     /// (C→S 0x00e7 picks one). 21-hideouts.md §4.</summary>
     public const byte HideoutMapDeviceUi = 0x2b;

@@ -1216,8 +1216,8 @@ bench recipes (at an added Vaal Orb cost); nothing removes corruption.
 `CurrencyCorrupt` (`VaalCorruption.Apply` in `Modules/Core/Game/Item/VaalCorruption.cs`), same handler (`0x71`, `0x72`
 with Shift, and Hinekora's Lock `0x29d`/`0x2a0` foresight via `CurrencyResult`). Already-corrupted, mirrored, vestigial,
 unmodifiable, unidentified (non-gem) and non-corruptible bases (including Tinctures, whose `ItemClasses.CanBeCorrupted`
-is 0) are refused before spending. `CurrencyMoreCorrupt` and `CurrencyIncursionCorrupt1` remain separate via
-`CurrencyEffects.TryAction`.
+is 0) are refused before spending. The Corruption Altar's `CurrencyIncursionCorrupt1` (the same Action `corrupt_item`)
+takes the same rules; `CurrencyMoreCorrupt` remains separate via `CurrencyEffects.TryAction`.
 
 - **Gems** (active and support): four equal outcomes — no change, one level up or down (`-1` experience represents one
   level over the cap), 1–10 quality up or down (clamped 0–23), or conversion to the matching Vaal variant via
@@ -1247,6 +1247,14 @@ is 0) are refused before spending. `CurrencyMoreCorrupt` and `CurrencyIncursionC
   +10% (clamped 0–40%, allowing 20% flasks to reach up to 30%).
 
 See [the admission check and CoE notes](../re/vaal-coe.md).
+
+The Corruption Altar in The Vaal Ruins (`CorruptionDevice`, room `corruption_altar_1.arm`, every layout; live
+2026-12-05) corrupts one item per character with Vaal Orb rules. Its window is `IncursionCorruptionWindow` (S→C 0x7b
+kind 0x1a; first u32 0 picks its text, 1 the Temple's): it has no slot, only a button that shows while the inventory
+named by the second u32 holds exactly one item and uses that item as currency, so the server keeps one
+`CurrencyIncursionCorrupt1` (Action `corrupt_item`) in row 71 and the client sends an ordinary 0x71 from it. The use
+sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off. The Temple's double corruption is the
+same window with 1 and one `CurrencyIncursionCorrupt2` (`incursion_corrupt`), not implemented.
 
 ### Eldritch Ichors and Embers (2026-10-30)
 
