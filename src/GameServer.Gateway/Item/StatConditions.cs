@@ -71,6 +71,7 @@ public static class StatConditions
     static readonly HashSet<string> DedicatedConsumers = new(StringComparer.Ordinal)
     {
         "accuracy_rating_while_dual_wielding_+%",
+        "cannot_be_stunned_if_have_not_been_hit_recently",
         "add_frenzy_charge_on_kill_%_chance_while_dual_wielding",
         "attack_speed_while_dual_wielding_+%",
         "off_hand_attack_speed_+%_while_dual_wielding",

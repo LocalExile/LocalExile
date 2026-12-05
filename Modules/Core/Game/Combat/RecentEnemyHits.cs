@@ -43,13 +43,17 @@ public static partial class Game
     }
 
     public static RecentEnemyHits.Decision IncomingArmourLocked(Player player, bool relevant, int priorContacts,
-        IReadOnlyDictionary<uint, int> stats, bool projectile = false)
+        IReadOnlyDictionary<uint, int> stats, bool projectile = false, bool attack = false)
     {
         // The caller captures membership before ALL stat readers, which may prune a later clock boundary.
         EnsureConditionalItemPools(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         int doubleArmourChance = RecentEnemyHits.Chance(priorContacts, Get(RecentEnemyHits.PerHit), Get(RecentEnemyHits.GenericChance));
         int armour = HitArmour(player, stats, projectile);
+        int rangedAttackArmour = projectile && attack ? Get(Stat.DefendWithPctArmourAgainstRangedAttacks) : 0;
+        if (rangedAttackArmour > 0) armour = ActorScale.Saturate((long)armour * rangedAttackArmour / 100);
+        // The mitigation pass already applies Imbalanced Guard's guaranteed 200% armour.
+        if (Get(Stat.KeystoneSacredBastion) != 0) return new(armour, doubleArmourChance, false);
         if (!relevant || armour <= 0 || doubleArmourChance == 100)
             return RecentEnemyHits.Resolve(armour, doubleArmourChance, relevant, player.IncomingHitRandom);
         int perMissingShield = Get(Stat.ChanceToDefendWith150PctArmourPctPer5PctMissingEnergyShield);

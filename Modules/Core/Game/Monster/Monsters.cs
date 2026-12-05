@@ -3797,7 +3797,7 @@ public static partial class Game
             : PlayerHitMitigation.ArmourPercent(player.Pools, type, StatOf);
         bool armourRelevant = mitigated.Components.Any(c => !immune.Contains(c.Type)
             && Math.Round(c.Range.Min) > 0 && ArmourPercent(c.Type) > 0);
-        var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats, projectile);
+        var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats, projectile, attack: attackHit);
         int rawDamage = (int)Math.Round(taken[DamageType.Physical].Min);
         int damage = 0, chaosDamage = 0, physicalDamage = 0;
         int unblockedDamage = 0, unblockedPhysical = 0;
@@ -3983,6 +3983,7 @@ public static partial class Game
         if (!blocked) LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0,
             physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage));
         foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
+        bool hadRecentHit = player.RecentEvents.Happened(StatConditions.BeenHit, now);
         RecordIncomingHitLocked(player, stats, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
@@ -4138,6 +4139,7 @@ public static partial class Game
         else
         {
             player.RecentEvents.Record(StatConditions.BeenStunned, now);
+            AdrenalineOnStunLocked(player, now, seconds, stats);
             player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
                 Get(WardBreakEffects.StunRecoverySource));
         }

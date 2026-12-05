@@ -128,6 +128,17 @@ public static partial class Game
         return factor != 1 && ChannelPaymentActionCurrent(player, paid, now) ? factor : 1;
     }
 
+    static void AdrenalineOnStunLocked(Player player, double now, double seconds, IReadOnlyDictionary<uint, int> stats)
+    {
+        const uint source = Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou;
+        int millisecondsPerGroup = stats.GetValueOrDefault(source);
+        if (millisecondsPerGroup <= 0) return;
+        int milliseconds = (int)Math.Min(int.MaxValue, Math.Floor(seconds * 10 + 1e-6) * millisecondsPerGroup);
+        if (!player.WardBreak.GrantAdrenaline(now, milliseconds, source)) return;
+        ApplyOnGainAdrenalineEffectsLocked(player, now, stats);
+        EnsureWardBreakPools(player);
+    }
+
     // Every accepted enemy hit records the same events, whether it came from a monster action or a testing tool.
     // Call in the area's frame after applying damage. Presentation must not create gameplay events a second time.
     static void RecordIncomingHitLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now, bool spell, bool blocked, bool suppressed,

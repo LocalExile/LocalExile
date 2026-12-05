@@ -38,6 +38,7 @@ public sealed class PlayerHitRecovery
     {
         if ((damage <= 0 && !hit.AlwaysStun) || maximumLife == 0
             || get(Stat.CannotBeStunned) != 0 || get(Stat.BaseCannotBeStunned) != 0
+            || !hit.HadRecentHit && get(Stat.CannotBeStunnedIfHaveNotBeenHitRecently) != 0
             || hit.Attack && get(Stat.CannotBeStunnedByAttacks) != 0
             || hit.Spell && get(Stat.CannotBeStunnedBySpells) != 0
             || hit.Suppressed && get(Stat.CannotBeStunnedBySuppressedSpellDamage) != 0
@@ -89,6 +90,7 @@ public sealed class PlayerHitRecovery
         name.StartsWith("cannot_be_stunned_", StringComparison.Ordinal)
             && id is not (Stat.CannotBeStunnedByAttacks or Stat.CannotBeStunnedByHitsOfOnlyPhysicalDamage
                 or Stat.CannotBeStunnedBySpells or Stat.CannotBeStunnedBySuppressedSpellDamage or Stat.CannotBeStunnedByBlockedHits
+                or Stat.CannotBeStunnedIfHaveNotBeenHitRecently
                 or Stat.CannotBeStunnedWhileLeeching or Stat.CannotBeStunnedWith25Rage
                 or Stat.CannotBeStunnedWhileNoGemsInHelmet
                 or Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds

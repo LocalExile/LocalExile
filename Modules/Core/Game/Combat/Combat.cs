@@ -6999,6 +6999,7 @@ public static partial class Game
             Attack: attack, Spell: spell, OnlyPhysical: physicalOnly,
             HasCurrentEnergyShield: hadShield ?? player.EnergyShield.Current > 0)
         {
+            HadRecentHit = player.RecentEvents.Happened(StatConditions.BeenHit, now),
             MaximumEnergyShield = player.EnergyShield.Maximum,
         };
         double chance = PlayerHitRecovery.Chance(damage, player.PlayerMaxLife, Get, hit);
@@ -7013,6 +7014,7 @@ public static partial class Game
         Trace($"accepted ({seconds:0.###} s, {Get(WardBreakEffects.StunRecoverySource)}% Life over one second)");
         player.LastStunnedOrBlockedStunAt = now;
         player.RecentEvents.Record(StatConditions.BeenStunned, now);
+        AdrenalineOnStunLocked(player, now, seconds, stats);
         player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
             Get(WardBreakEffects.StunRecoverySource));
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
