@@ -366,9 +366,10 @@ public static partial class Game
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
-                    // there at its own speed instead (ShieldCharge.cs).
+                    // there at its own speed instead (ShieldCharge.cs). Flicker Strike commits its server teleport atomically
+                    // with its 0x01ab/0x01b7 send gate below so an unacknowledged use never desyncs player.Walk.
                     if (leap is not null) { CommitLeapSlam(player, leap); movedByCast = leap.Landing != leap.From; }
-                    else if (flicker && flickerTo is { } to) { player.Walk.Teleport(to.Landing.X, to.Landing.Y, at); movedByCast = to.Landing != (px, py); }
+                    else if (flicker && flickerTo is { } to) { movedByCast = to.Landing != (px, py); }
                     else if (resolvedTravel && travelTo is { } fd)
                     {
                         player.Walk.Teleport(fd.X, fd.Y, at);
@@ -494,6 +495,13 @@ public static partial class Game
                             var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
                                 SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
                             var started = InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
+                            if (flicker && flickerTo is { } to)
+                            {
+                                using (ProjectileMutation(player, phase: "send"))
+                                    player.Walk.Teleport(to.Landing.X, to.Landing.Y, Math.Max(at, ProjectileWorldTime(player)));
+                                return [started, InstanceProtocol.ActionEnded(player.Id),
+                                    InstanceProtocol.Teleport(player.Id, to.Landing.X, to.Landing.Y)];
+                            }
                             return cast ? [started, InstanceProtocol.ActionEnded(player.Id)] : [started];
                         }, echoLog, still: EchoStill);
                     if (acknowledged) await SendNativeCooldownRefresh(player);
@@ -519,12 +527,7 @@ public static partial class Game
                     await CloseInteractionsIfMovingAway(player, (use.X, use.Y), at);
                 if (cooldownUse?.Current(player) == false) continue;
                 if (flickerTo is { } flickerDestination)
-                {
                     await FlickerArt(player, gem.Gem, (px, py), flickerDestination.Landing);
-                    await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, flickerDestination.Landing.X, flickerDestination.Landing.Y),
-                        $"0x01b7 {gem.Name} to ({flickerDestination.Landing.X}, {flickerDestination.Landing.Y}) for monster 0x{flickerDestination.Id:x} "
-                        + $"at ({flickerDestination.At.X}, {flickerDestination.At.Y}) (t={at:0.000})");
-                }
                 if (flicker) await GrantFlickerSpeed(player, use.SkillId);
                 if (flameDash && movedByCast)
                 {

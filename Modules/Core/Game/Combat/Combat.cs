@@ -1407,8 +1407,9 @@ public static partial class Game
             if (leap is not null) CommitLeapSlam(player, leap);
             else if (flicker && flickerTo is { } to)
             {
+                // Commit player.Walk.Teleport atomically at the ActionRecords send gate alongside 0x01ab/0x01b7 so an
+                // unacknowledged use never moves the server without teleporting the client.
                 (aim, landing, flickers, struckId) = (to.At, to.Landing, true, to.Id);
-                player.Walk.Teleport(landing.X, landing.Y, castAt);
             }
             else if (resolvedTravel && travelTo is { } fd)
             {
@@ -1481,8 +1482,16 @@ public static partial class Game
         byte[][] ActionRecords()
         {
             Interlocked.Exchange(ref startCharge, null)?.Invoke();
-            return [InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, aim.X, aim.Y,
-                use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId), InstanceProtocol.ActionEnded(player.Id)];
+            var started = InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, aim.X, aim.Y,
+                use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId);
+            if (flickers)
+            {
+                using (ProjectileMutation(player, phase: "send"))
+                    player.Walk.Teleport(landing.X, landing.Y, Math.Max(castAt, ProjectileWorldTime(player)));
+                return [started, InstanceProtocol.ActionEnded(player.Id),
+                    InstanceProtocol.Teleport(player.Id, landing.X, landing.Y)];
+            }
+            return [started, InstanceProtocol.ActionEnded(player.Id)];
         }
         bool Acknowledge() => spellAcknowledged = SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
             () => spellUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, castAction));
@@ -1495,11 +1504,7 @@ public static partial class Game
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
         if (shieldCharge && !spellAcknowledged) return;
         if (flickers && spellAcknowledged)
-        {
             await FlickerArt(player, gem.Gem, stand, landing);
-            await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y),
-                $"0x01b7 {gem.Name} to ({landing.X}, {landing.Y}) for the monster at ({aim.X}, {aim.Y}) (t={castAt:0.000})");
-        }
         if (flicker && spellAcknowledged) await GrantFlickerSpeed(player, use.SkillId);
         if (spellAcknowledged && movedByCast && flameDash)
         {
