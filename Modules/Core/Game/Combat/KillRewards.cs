@@ -18,7 +18,7 @@ public static partial class Game
     // A kill with none of these effects costs the same single stat read as Adrenaline alone.
     // Refresh after a grant so a later effect still sees any newly active conditional stats.
     static bool GrantKillBuffsLocked(Player player, SpawnedMonster monster, bool meleeKill, double now, Random random,
-        IReadOnlyDictionary<uint, int>? skillStats)
+        IReadOnlyDictionary<uint, int>? skillStats = null)
     {
         if (player.PlayerLife == 0 || player.RageRetired) return false;
         var stats = PlayerStatValues(player);

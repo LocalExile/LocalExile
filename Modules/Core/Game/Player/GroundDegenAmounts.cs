@@ -1,3 +1,5 @@
+using GameServer.Core.World;
+
 public static partial class Game
 {
     static double GroundDegenAmounts(Player player, double groundSeconds, ref double elementalSeconds, Func<uint, int> incomingStat,
