@@ -47,6 +47,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public MonsterIgnites.Settings Bleed { get; init; }
     /// <summary>The maim chance an attack's hits can inflict, captured at release; the default maims nothing.</summary>
     public int MaimChance { get; init; }
+    internal int MaimMovementSlowPct { get; init; }
     /// <summary>The poison damage and duration its hits deal, captured at release (MonsterPoisons); the default poisons
     /// nothing.</summary>
     public MonsterPoisons.Settings Poison { get; init; }
