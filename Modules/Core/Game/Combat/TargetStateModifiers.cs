@@ -71,6 +71,7 @@ public readonly record struct TargetStateSnapshot(
         bool shocked = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0;
         bool bleeding = target.Bleeds.IgnitedAt(now);
         int poisonStacks = target.Poisons.Stacks(now);
+        int impales = target.Impale.LiveStacks(now);
         bool scorched = target.RuleAilments.Magnitude((int)Game.AlternateKind.Scorch, now) > 0;
         bool brittle = target.RuleAilments.Magnitude((int)Game.AlternateKind.Brittle, now) > 0;
         bool sapped = target.RuleAilments.Magnitude((int)Game.AlternateKind.Sap, now) > 0;
@@ -93,7 +94,7 @@ public readonly record struct TargetStateSnapshot(
         bool noEvasion = target.Effects.Evasion(baseEvasion) <= 0;
         int presence = presenceSeconds > 0 ? presenceSeconds : target.PresenceSecondsAt(playerId, now);
 
-        return new(
+        var snapshot = new TargetStateSnapshot(
             Ignited: ignited,
             Burning: burning || ignited,
             Chilled: chilled,
@@ -112,7 +113,7 @@ public readonly record struct TargetStateSnapshot(
             Intimidated: intimidated,
             Unnerved: target.UnnervedUntil > now || HasPlayerAura(target, Game.UnnervedBuffRow),
             Taunted: taunted,
-            Impaled: target.Impale.Stacks > 0,
+            Impaled: impales > 0,
             CoveredInAsh: coveredInAsh,
             Withered: withered,
             Stunned: target.FlinchUntil > now,
@@ -308,6 +309,7 @@ public static class TargetStateModifiers
         || get(Stat.BleedingDamagePlusPctVsPoisonedEnemies) != 0
         || get(Stat.BleedDamagePlusPctVsMaimedEnemiesFinal) != 0
         || get(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies) != 0
+        || get(Stat.BleedDotMultiplierPlusPerImpaleOnEnemy) != 0
         || get(Stat.IgniteDamageAgainstCursedEnemiesPlusPct) != 0
         || (weaponLocal is not null && (
             weaponLocal.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
