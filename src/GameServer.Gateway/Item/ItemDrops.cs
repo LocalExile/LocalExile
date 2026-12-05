@@ -771,6 +771,21 @@ public sealed class ItemDrops
         return (IReadOnlyList<ResolvedOverlayEntry>?)hits ?? [];
     }
 
+    static Drop? RollScarabStack(PoolState state, Drop scarab, int mapTier, Random rng,
+        Func<int, double, int>? stackSize)
+    {
+        if (stackSize is null || scarab.Item.StackSize != 1 || state.MaxScarabWeight <= 0
+            || !state.ScarabWeights.TryGetValue(scarab.Type.Id, out double weight) || weight <= 0)
+            return scarab;
+
+        int requested = stackSize(mapTier, weight / state.MaxScarabWeight);
+        ushort stack = ClampStack(scarab.Type, (ushort)Math.Clamp(requested, 1, ushort.MaxValue));
+        if (stack == 1) return scarab;
+        return rng.Next(stack) == 0
+            ? scarab with { Item = scarab.Item with { StackSize = stack } }
+            : null;
+    }
+
     static ushort ClampStack(ItemCatalog.BaseType type, ushort stackSize) =>
         (ushort)Math.Clamp(stackSize == 0 ? 1 : stackSize, 1, Math.Max(1, (int)type.MaxStack));
 
