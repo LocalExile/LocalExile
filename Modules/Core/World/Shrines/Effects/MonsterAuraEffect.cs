@@ -8,6 +8,9 @@ namespace GameServer.Modules.Shrines;
 sealed class MonsterAuraEffect : IShrineEffect
 {
     static readonly ConditionalWeakTable<SpawnedMonster, Dictionary<ushort, HashSet<MonsterAuraEffect>>> Owners = new();
+    // The maximum life before the first aura and the one the auras produced: a ratio of the truncated value cannot return it.
+    sealed class Memo { public uint Original, Produced; }
+    static readonly ConditionalWeakTable<SpawnedMonster, Memo> Memos = new();
     readonly Dictionary<uint, SpawnedMonster> affected = [];
     static string Key(ushort row) => $"Shrine/{row}";
 
@@ -53,6 +56,13 @@ sealed class MonsterAuraEffect : IShrineEffect
             int before = was.MaxLife(100000);
             uint oldLife = monster.MaxLife;
             uint maximum = (uint)Math.Clamp((long)oldLife * effects.MaxLife(100000) / Math.Max(1, before), 1, uint.MaxValue);
+            bool last = !Owners.TryGetValue(monster, out var owners) || owners.Count == 0;
+            // Someone else changed the maximum since the auras did (Torment, Legion): the memo is stale, keep the ratio.
+            if (!Memos.TryGetValue(monster, out var memo) || memo.Produced != oldLife)
+                Memos.AddOrUpdate(monster, memo = new() { Original = oldLife });
+            else if (last) maximum = memo.Original;
+            memo.Produced = maximum;
+            if (last) Memos.Remove(monster);
             monster.MaxLife = maximum;
             monster.Life = (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)maximum / Math.Max(1, oldLife)), 0, maximum);
             var stats = new List<(uint, int)> { (Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum)) };

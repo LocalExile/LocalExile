@@ -437,6 +437,40 @@ public sealed partial class ShrineTests
     }
 
     [Fact]
+    public Task Massive_shrine_round_trip_restores_a_maximum_life_that_truncates() => MassiveRoundTrip(1_021_973, 1_635_156);
+
+    [Fact]
+    public Task Massive_shrine_round_trip_restores_a_maximum_life_that_does_not_truncate() => MassiveRoundTrip(41_620, 66_592);
+
+    static async Task MassiveRoundTrip(uint original, uint inside)
+    {
+        ShrineRegistry.RegisterDefaults();
+        await using var owner = await ShrineWire.Open(new InstanceState());
+        var player = owner.Player;
+        try
+        {
+            var monster = new SpawnedMonster("massive target", new(112, 100, 10, (_, _) => true, 1000, 1000), 20, 5, original);
+            player.Area.Monsters[0x7072] = monster;
+            _ = monster.Effects;
+            monster.StatsByFrame = true;   // the Stats phase applies the aura's stats and then rescales the maximum
+            var definition = ShrineCatalog.Find("Massive")!;
+            var shrine = new ShrineInstance { Definition = definition, At = (112, 100), Before = ShrineRegistry.Before(definition) };
+            var ctx = new ShrineContext(player, 0);
+            foreach (var effect in shrine.Before) await effect.OnNearbyMonsterEnter(ctx, shrine, 0x7072);
+            monster.RebuildStats();
+            Assert.Equal(inside, monster.MaxLife);
+            foreach (var effect in shrine.Before) await effect.OnNearbyMonsterLeave(ctx, shrine, 0x7072);
+            monster.RebuildStats();
+            Assert.Equal(original, monster.MaxLife);
+        }
+        finally
+        {
+            await ShrineManager.LeaveArea(player);
+            ShrineRegistry.RegisterDefaults();
+        }
+    }
+
+    [Fact]
     public async Task PlayerEntered_rebuilds_shrine_instances_after_leave_without_duplicate_creates()
     {
         TestEnvironment.OpenOwnSaves("shrine-reentry");
