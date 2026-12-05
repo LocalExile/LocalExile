@@ -306,9 +306,9 @@ public static partial class Game
         // Divination cards are not among the items a party drops more of (ClientStrings PartyModifierInfoHoverLootNoArgs).
         double iiqScale = (loot?.MonsterQuantityFactor ?? 1.0) * league.Rules.ItemDropMultiplier;
         var cat = categoryMults ?? DropCategoryMultipliers.Neutral;
-        double packShare = mods.PacksDropCards / (12.0 + mods.PacksDropCards);
+        double packShare = mods.PacksDropCards / (ItemDrops.PackCardBase.Value + mods.PacksDropCards);
         double expected = Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0
-            * 10.0 * packShare * iiqScale * cat.CardIncreased * cat.CardMore * penalty * (weights?.Cards ?? 1.0);
+            * ItemDrops.PackCardScale.Value * packShare * iiqScale * cat.CardIncreased * cat.CardMore * penalty * (weights?.Cards ?? 1.0);
         int count = (int)Math.Min(Math.Floor(expected), 20) + (rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
         for (int i = 0; i < count; i++)
             if (drops.Card(rng, monsterLevel, cardArea, tier, weights, ctx) is { } packCard)

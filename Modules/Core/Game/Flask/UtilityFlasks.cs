@@ -4,6 +4,9 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    static readonly LootConstant RareAffixIiqPct = new("drop_engine.rare_monster.extra_affix_iiq_pct", 15.0);
+    static readonly LootConstant RareAffixIirPct = new("drop_engine.rare_monster.extra_affix_iir_pct", 30.0);
+
     static int SpendCharacterChargesOnFlaskUse(Player player, ChargeType type, int count, double now)
     {
         var charges = ChargesOf(player);
@@ -288,7 +291,7 @@ public static partial class Game
             int extraRareMods = monster.Rarity == MonsterRarity.Rare ? Math.Max(0, monster.Mods.AffixCount - 2) : 0;
             double extraMonsterIiq = monster.Effects[Stat.BaseItemFoundQuantityPlusPct]
                 + monster.Effects[MapSulphite.EnragedQuantity] / 100.0
-                + extraRareMods * 15.0;
+                + extraRareMods * RareAffixIiqPct.Value;
             monsterIiq = innateIiq * Math.Max(0.0, 1.0 + extraMonsterIiq / 100.0);
 
             int rawMonsterIir = monster.Effects[Stat.MonsterDroppedItemRarityPlusPct];
@@ -306,7 +309,7 @@ public static partial class Game
             }
             double extraMonsterIir = monster.Effects[Stat.BaseItemFoundRarityPlusPct]
                 + monster.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] / 100.0
-                + extraRareMods * 30.0;
+                + extraRareMods * RareAffixIirPct.Value;
             monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
         }
 

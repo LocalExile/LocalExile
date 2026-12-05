@@ -132,7 +132,15 @@ public sealed class ItemDrops
         return new(Math.Min(1, u), Math.Min(1, chances.Rare * factor), Math.Min(1, chances.Magic * factor));
     }
 
-    static double TaperUnique(double u) => u > 0.15 ? 0.15 + 0.35 * (u - 0.15) / (u + 0.20) : u;
+    static readonly LootConstant TaperKnee = new("drop_engine.unique_taper.knee", 0.15);
+    static readonly LootConstant TaperSlope = new("drop_engine.unique_taper.slope", 0.35);
+    static readonly LootConstant TaperHalf = new("drop_engine.unique_taper.half", 0.20);
+
+    static double TaperUnique(double u)
+    {
+        double knee = TaperKnee.Value;
+        return u > knee ? knee + TaperSlope.Value * (u - knee) / (u + TaperHalf.Value) : u;
+    }
 
     // (BaseItemTypes Id, weight), each only from its own DropLevel: Scrolls of Wisdom most, then the basic orbs, down to the
     // Exalted and Divine Orbs and the Mirror of Kalandra.
@@ -978,8 +986,8 @@ public sealed class ItemDrops
         var ctx = NormalizeContext(context, DropSourceMask.MapCurrency, rarity);
         if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0)
         {
-            double packShare = mods.PacksDropCards / (12.0 + mods.PacksDropCards);
-            double plentyChance = Math.Min(1.0, Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0 * 10.0 * packShare);
+            double packShare = mods.PacksDropCards / (PackCardBase.Value + mods.PacksDropCards);
+            double plentyChance = Math.Min(1.0, Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0 * PackCardScale.Value * packShare);
             if (plentyChance > 0 && rng.NextDouble() < plentyChance && Card(rng, monsterLevel, factors: null, context: ctx) is { } packCard)
                 yield return packCard;
         }
@@ -1226,16 +1234,28 @@ public sealed class ItemDrops
     /// <summary>Retail Divine Vessel drop roll at monster level 68+ (or inside Atlas maps), scaled by monster rarity
     /// and item quantity via <c>drop_divine_vessel_chance_pct</c> (normalized so Unique = 1.0x base, Rare = 0.25x,
     /// Magic = 0.08x, Normal = 0.025x -> ~0.06 vessels per unjuiced T16 map).</summary>
+    static readonly LootConstant VesselScaleNormal = new("drop_engine.divine_vessel.rarity_scale.normal", 0.025);
+    static readonly LootConstant VesselScaleMagic = new("drop_engine.divine_vessel.rarity_scale.magic", 0.08);
+    static readonly LootConstant VesselScaleRare = new("drop_engine.divine_vessel.rarity_scale.rare", 0.25);
+    static readonly LootConstant VesselScaleUnique = new("drop_engine.divine_vessel.rarity_scale.unique", 1.0);
+    static readonly LootConstant RuthlessUncarvedShare = new("drop_engine.ruthless_uncarved_gemstone_share", 0.35);
+    public static readonly LootConstant PackCardBase = new("drop_engine.pack_cards.share_base", 12.0);
+    public static readonly LootConstant PackCardScale = new("drop_engine.pack_cards.chance_scale", 10.0);
+    static readonly LootConstant TierSpreadCurrent = new("drop_engine.map_tier_spread.current_pct", 55);
+    static readonly LootConstant TierSpreadMinus1 = new("drop_engine.map_tier_spread.minus1_pct", 25);
+    static readonly LootConstant TierSpreadMinus2 = new("drop_engine.map_tier_spread.minus2_pct", 11);
+    static readonly LootConstant TierSpreadMinus3 = new("drop_engine.map_tier_spread.minus3_pct", 5);
+
     public Drop? DivineVessel(int monsterLevel, MonsterRarity rarity, double quantityMultiplier, Random rng)
     {
         double baseChance = SystemSettings.Default.DropDivineVesselChancePct / 100.0;
         if (baseChance <= 0) return null;
         double rarityScale = rarity switch
         {
-            MonsterRarity.Magic => 0.08,
-            MonsterRarity.Rare => 0.25,
-            MonsterRarity.Unique => 1.0,
-            _ => 0.025,
+            MonsterRarity.Magic => VesselScaleMagic.Value,
+            MonsterRarity.Rare => VesselScaleRare.Value,
+            MonsterRarity.Unique => VesselScaleUnique.Value,
+            _ => VesselScaleNormal.Value,
         };
         double quantity = double.IsFinite(quantityMultiplier) ? Math.Max(0, quantityMultiplier) : 1.0;
         double chance = Math.Min(1.0, baseChance * rarityScale * quantity);
@@ -1936,9 +1956,13 @@ public sealed class ItemDrops
             // Geometric PoE tier spread: ~55% current tier, ~25% tier-1, ~11% tier-2, ~5% tier-3, ~4% lower.
             // High rolls (>= 0.45) retain baseTier so deterministic high-roll tests stay unchanged.
             double tRoll = rng.NextDouble();
-            if (tRoll < 0.45)
+            // The cutoffs are the tail of the spread (default 0.45 / 0.20 / 0.09 / 0.04); the rest (4%) falls 4 tiers or more.
+            double s1 = TierSpreadMinus1.Value / 100.0, s2 = TierSpreadMinus2.Value / 100.0, s3 = TierSpreadMinus3.Value / 100.0;
+            double tail = 1.0 - TierSpreadCurrent.Value / 100.0;
+            if (tRoll < tail)
             {
-                int dropDown = tRoll >= 0.20 ? 1 : tRoll >= 0.09 ? 2 : tRoll >= 0.04 ? 3 : 4 + (int)(tRoll * 100);
+                double edge3 = tail - s1 - s2 - s3, edge2 = tail - s1 - s2, edge1 = tail - s1;
+                int dropDown = tRoll >= edge1 ? 1 : tRoll >= edge2 ? 2 : tRoll >= edge3 ? 3 : 4 + (int)(tRoll * 100);
                 tier = Math.Max(1, baseTier - dropDown);
             }
         }
@@ -2247,7 +2271,7 @@ public sealed class ItemDrops
         // Official PoE Ruthless: monsters drop Support Gems directly (rarely) and Uncarved Gemstones instead of active skill gems.
         if (hardMode && !supportsOnly && regularOverlays is not { Count: > 0 })
         {
-            if (rng.NextDouble() < 0.35 && catalog.Find(UncarvedGemstoneId) is { Supported: true } token)
+            if (rng.NextDouble() < RuthlessUncarvedShare.Value && catalog.Find(UncarvedGemstoneId) is { Supported: true } token)
                 return token;
             supportsOnly = true;
         }
@@ -2611,16 +2635,20 @@ public sealed class ItemDrops
     /// distortion against low-level chase bases (e.g. Heavy Belt, Leather Belt, Simple Robe). Sub-pools with tiny unique
     /// counts (Recovery/Utility Flasks, Tinctures) apply density normalization so flasks and tinctures match retail
     /// share (~2–3% of total uniques instead of ~14%).</summary>
+    static readonly LootConstant RecoveryFlaskDensity = new("drop_engine.unique_density.recovery_flask", 0.12);
+    static readonly LootConstant UtilityFlaskDensity = new("drop_engine.unique_density.utility_flask", 0.28);
+    static readonly LootConstant TinctureDensity = new("drop_engine.unique_density.tincture", 0.12);
+
     Drop? UniqueFromCategory(PoolState state, ItemCatalog.BaseType rolledType, int monsterLevel, int itemLevel, bool inMap,
         Random rng, in DropContext context, Func<ItemCatalog.BaseType, bool>? acceptsBase = null)
     {
         if (state.Uniques is not { } index) return null;
         (UniqueEntry[] pool, double densityScale) = rolledType.Class is "LifeFlask" or "ManaFlask" or "HybridFlask"
-            ? (index.RecoveryFlaskPool, 0.12)
+            ? (index.RecoveryFlaskPool, RecoveryFlaskDensity.Value)
             : rolledType.Class is "UtilityFlask" or "UtilityFlaskCritical"
-                ? (index.UtilityFlaskPool, 0.28)
+                ? (index.UtilityFlaskPool, UtilityFlaskDensity.Value)
                 : rolledType.Class == "Tincture"
-                    ? (index.TincturePool, 0.12)
+                    ? (index.TincturePool, TinctureDensity.Value)
                     : rolledType.Class is "Jewel" or "AbyssJewel"
                         ? (index.JewelPool, 1.0)
                         : (index.EquipmentPool, 1.0);
