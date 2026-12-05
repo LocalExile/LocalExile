@@ -179,29 +179,44 @@ public sealed class IncursionEncounter
     /// not roll (+0xa0 set, so <see cref="LeagueChances.Count"/> gives none): its row names the stats instead
     /// [data: DisableStat map_disable_missions, ForcedSpawnStat map_incursion_league, LeagueChanceStat
     /// map_master_mission_alva_%_chance, BaseLeagueChanceStat map_master_mission_alva_chance_+%], which a map's Atlas
-    /// passives and mods give (<see cref="AreaLeagueStats"/>; none outside a map). The chance is increased as the client's
+    /// passives and mods give (<see cref="AreaLeagueStats"/>). Campaign areas use their WorldAreaLeagueChances entry.
+    /// The map chance is increased as the client's
     /// league roll increases one, chance × (100 + increased) / 100 [ESTIMATE for this row: no capture shows a roll]. It is
     /// off where the map disables missions or the Incursion league (MapDisableLeagues bit of the row), has no extra
     /// content, nukes everything or is underlevelled; the row has no base chance, so a map with
     /// MapExtraContentHasNoBaseChanceToSpawn loses nothing else. <c>Game_LEAGUE_CHANCES=Incursion=N</c> is a test's chance
     /// for every populated area. An Incursion area itself never has one.
     /// </summary>
-    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced = null)
+    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced = null) =>
+        Rolled(stats, isMap, incursionArea, rng, forced, campaignChance: 0);
+
+    static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced,
+        int campaignChance)
     {
         if (incursionArea) return false;
         int S(uint stat) => stats.GetValueOrDefault(stat);
         if (S(Stat.MapDisableMissions) > 0 || IncursionTables.LeagueRow is >= 0 and < 31 && (S(Stat.MapDisableLeagues) & (1 << IncursionTables.LeagueRow)) != 0
             || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0 || S(Stat.MapAreaUnderlevelled) > 0) return false;
-        int chance;
+        long chance;
         if (forced is int test) chance = test;
+        else if (!isMap) chance = campaignChance;
         else
         {
-            if (!isMap) return false;
             if (S(Stat.MapIncursionLeague) > 0) return true;
-            chance = S(Stat.MapMasterMissionAlvaPctChance) * (100 + S(Stat.MapMasterMissionAlvaChancePlusPct)) / 100;
+            chance = MapIncursionChance(stats, 0);
         }
         chance = Math.Clamp(chance, 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
+    }
+
+    static long MapIncursionChance(IReadOnlyDictionary<uint, int> stats, int baseChance)
+    {
+        int S(uint stat) => stats.GetValueOrDefault(stat);
+        if (S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0) baseChance = 0;
+        long baseScale = Math.Max(0L, 100L + S(Stat.MapLeagueBaseChancePlusPctFinal));
+        long alvaScale = Math.Max(0L, 100L + S(Stat.MapMasterMissionAlvaChancePlusPct));
+        return (baseChance * baseScale / 100 + S(Stat.MapMasterMissionAlvaPctChance)
+            + S(Stat.MapLeagueContentAdditionalChancePct)) * alvaScale / 100;
     }
 
     /// <summary>The test chance <c>Game_LEAGUE_CHANCES</c> gives the Incursion row, as <see cref="LeagueChances"/> reads it for
@@ -220,9 +235,14 @@ public sealed class IncursionEncounter
     static bool RolledFor(Player player, int populationSeed, out Random rng)
     {
         rng = new Random(populationSeed ^ 0x496e6375);
+        if (MapDevices.IsMapArea(player.Layout.Hash)) return RolledMap(player, rng);
         var layout = player.Layout;
-        return Rolled(AreaLeagueStats(player) ?? new Dictionary<uint, int>(), MapDevices.IsMapArea(layout.Hash),
-            layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")));
+        bool isMap = MapDevices.IsMapArea(layout.Hash);
+        int campaignChance = isMap ? 0 : LeagueChances.Current.ChanceOf(layout.Id, IncursionTables.LeagueRow,
+            alternate: LeagueFor(player).HardMode).Chance;
+        return Rolled(AreaLeagueStats(player) ?? new Dictionary<uint, int>(), isMap,
+            layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng,
+            ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")), campaignChance);
     }
 
 
@@ -706,13 +726,16 @@ public sealed class IncursionEncounter
             }
         // The monsters go in as an area's population does (Monsters.PopulateArea): created in bulk, a lockstep client's together
         // so they share frames, and the overlay's count waits for the last of them.
+        int quantity = mods?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0;
+        MonsterModSet? roomRewards = quantity == 0 ? null
+            : new([], [], new MonsterModEffects(new Dictionary<uint, int> { [Stat.MapIncursionItemQuantityPlusPct] = quantity }));
         uint[] made;
         lock (live.Spawned) live.Spawned.Clear();
         using (HoldMonstersRemaining(player))
         {
             async Task<uint> Spawn((MonsterCatalog.Variety Variety, MonsterRarity Rarity, (int X, int Y) Cell, bool Architect, int Row) m)
             {
-                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y, log: false, alone: false, bulk: true);
+                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y, log: false, alone: false, bulk: true, extraMods: roomRewards);
                 if (id != 0) lock (live.Spawned) live.Spawned.Add(id);
                 return id;
             }
