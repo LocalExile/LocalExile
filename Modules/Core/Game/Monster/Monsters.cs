@@ -3728,8 +3728,15 @@ public static partial class Game
         if (StatOf(Stat.EnemiesYouBlindHaveCriticalStrikeChancePlusPct) is int blindEnemyCrit and not 0
             && Blinded(player, id, now))
             enemyCritAgainstSelf += blindEnemyCrit;
+        int IncomingCriticalReduction()
+        {
+            int reduction = SelfCriticalReduction(player);
+
+            return reduction;
+        }
+
         rolled = MonsterModHitAgainstTarget(m, rolled, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
-            () => SelfCriticalReduction(player),
+            IncomingCriticalReduction,
             now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a)
                 || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
             additionalCritical: ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
@@ -3939,6 +3946,7 @@ public static partial class Game
             out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
         if (damage > 0 && player.PlayerLife > 0) LeechOnHitTakenLocked(player, damage, now, stats);
+
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
         // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
         if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
