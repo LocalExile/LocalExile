@@ -26,7 +26,7 @@ public static partial class Game
         }, at), () => ResourceEffectsTime(player), (from, until) => player.Walk.MovingSeconds(from, until))
         {
             DegenerationDamageTime = () => GuardDamageOverTime(player, DamageType.Fire),
-            ShareCharge = (type, at) => ShareConduitChargeLocked(player, type, at),
+            ShareCharges = (type, count, at) => ShareConduitChargesLocked(player, type, count, at),
             OnslaughtFromFrenzy = (at, seconds) =>
             {
                 if (player.PlayerLife == 0 || !KillOnslaughtOf(player).Gain(at, seconds)) return;
@@ -37,7 +37,7 @@ public static partial class Game
 
     const int ConduitRadius = 120;
 
-    static void ShareConduitChargeLocked(Player player, ChargeType type, double now)
+    static void ShareConduitChargesLocked(Player player, ChargeType type, int count, double now)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || HumanPartyMembers(player) is not { } party) return;
         var at = player.Walk.Position(now);
@@ -45,7 +45,7 @@ public static partial class Game
             if (!ReferenceEquals(member, player) && ReferenceEquals(member.Instance, player.Instance)
                 && !member.Closed && !member.LeavingArea && member.Connection.PlayerSent && member.PlayerLife > 0
                 && Dist(at, member.Walk.Position(AreaTime(member))) <= ConduitRadius)
-                ChargesOf(member).Enqueue(new ChargeEvent.Grant(type, 1, "Conduit") { Shared = true });
+                ChargesOf(member).Enqueue(new ChargeEvent.Grant(type, count, "Conduit") { Shared = true });
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkillCatalog, System.Collections.Concurrent.ConcurrentDictionary<(int Effect, int Level, int Quality), Func<uint, int>>> ChargeHitSkillStats = new();
@@ -409,7 +409,7 @@ public static partial class Game
             reduction.Physical, reduction.Elemental, effectiveArmour, PlayerHitMitigation.ArmourPercent(player.Pools, type, Get),
             imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0)
             + PlayerDamageTaken.Flat(type, attack, Get));
-        if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && ranged, Get);
+        if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && !spell && ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
             * WindDancerHitFactor(player, attack, now, stats) * hitMore);
@@ -683,16 +683,11 @@ public static partial class Game
         }
         await SendPlayerStatSnapshot(player,
             () => PublishPlayerStats(player), $"0x01b3 player stats ({why})");
-        bool skillsSent = false;
+        // PlayerSkillsBatchesIfChanged already calls RestoreSkillBarAfterActorUpdate whenever it sends the whole list
+        // (0x1b4 records replace no skill record, so no skill-bar restore is due).
         await SendPlayerStatSnapshot(player,
-            () =>
-            {
-                var batches = PlayerSkillsBatchesIfChanged(player, skills, out bool wholeList);
-                skillsSent = wholeList;   // 0x1b4 records replace no skill record, so no skill-bar restore is due
-                return batches;
-            },
+            () => PlayerSkillsBatchesIfChanged(player, skills),
             $"0x02bc player Actor: {skills.Count} skill(s), charge stats");
-        if (skillsSent) await RestoreSkillBarAfterActorUpdate(player);
         await SendPlayerEnergyShield(player);
     }
 }

@@ -301,6 +301,7 @@ public sealed partial class DeepwaterModule
             return;
         }
         module.Log($"{PlayerOf(player).Character} {source}: lantern {placed}/{total}{note}");
+        if (manual) await AwardAchievementItem(player, "DeepwaterLeagueChallenge1_2");
         var members = DeepwaterLoot.Members(player).ToList();
         await DeepwaterLanterns.BroadcastShow(module, members, run, lantern, dropping: true);
         foreach (var member in members)

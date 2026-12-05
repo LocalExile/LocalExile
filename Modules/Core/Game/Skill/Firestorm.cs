@@ -45,6 +45,11 @@ public static partial class Game
                 int Own(uint key) => source.Stats.GetValueOrDefault(key);
                 int Caster(uint key) => playerStats.GetValueOrDefault(key);
                 var area = placedArea ?? source.Stats;
+                if (repeat > 0 && area.GetValueOrDefault(SkillArea.IncreasedPerRepeat) is var perRepeat and not 0)
+                    area = new Dictionary<uint, int>(area)
+                    {
+                        [SkillArea.Increase] = ActorScale.Saturate((long)area.GetValueOrDefault(SkillArea.Increase) + (long)perRepeat * repeat)
+                    };
                 string? effect = SkillsFor(Player).EffectId(gem.Effect);
                 bool ice = effect == IcestormEffect;
                 int radius = SkillRadius(Player, area, spell: true, gem.Effect);

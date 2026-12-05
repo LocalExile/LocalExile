@@ -74,6 +74,7 @@ public static partial class Game
                 malediction: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                     || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0)) return null;
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
+        m.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
         if (m.Hostile)
         {
@@ -333,6 +334,8 @@ public static partial class Game
                 player, malediction: maledictionIgnite)) return null;
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
+        if (playerIgnite)
+            target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds);
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (playerIgnite && target.Hostile)

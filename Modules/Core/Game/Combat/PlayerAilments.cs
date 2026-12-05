@@ -18,6 +18,7 @@ public static partial class Game
         get(Stat.ActiveSkillIgniteDamagePlusPctFinal))
     {
         NeverFreeze = get(Stat.NeverFreeze) != 0,
+        IgniteDamageIncreasedPct = get(Stat.BurnDamagePlusPct),
         PhysicalDamageCanChill = get(Stat.PhysicalDamageCanChill) != 0,
         AllDamageCanIgnite = get(Stat.AllDamageCanIgnite) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
         AllDamageCanFreeze = get(Stat.AllDamageCanFreeze) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
@@ -336,7 +337,9 @@ public static partial class Game
                 poisonRes, poisonMaxRes, cannotBeDamaged,
                 bleedImmune, poisonImmune, player.Walk.MovingSeconds,
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
-                letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud, observeBleed));
+                letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud, observeBleed,
+                physicalTakenFactor: player.IncomingAilments.Bleeding(until) || player.IncomingAilments.Bleeding(from)
+                    ? MonsterPrideTakenFactorLocked(player, until) : 1));
         }
         bool decayImmune = immunities.Contains(DamageType.Chaos);
         double decayFactor = letheFactor;

@@ -167,6 +167,7 @@ public class DamageTakenTriggerTests
     public void Cast_on_crit_keeps_socket_order_when_alternating_attacks()
     {
         using var f = new TriggeredSummonTests.Fixture();
+        using var clock = new FixedAreaClock(f.Lifetime);
         f.Equip(("Heavy Strike", 1), ("Glacial Hammer", 1), ("Fireball", 1), ("Freezing Pulse", 1),
             ("Cast On Critical Strike Support", 1));
         var gems = Game.GemSkillEffects(f.Player).ToDictionary(gem => gem.Name, gem => gem.Id);

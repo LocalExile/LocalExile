@@ -392,7 +392,8 @@ public sealed partial class PlayerInventories
             bool canMerge = inTheWay is [var mergeTarget] && mergeTarget.Item.TypeHash == held.Item.TypeHash
                 && held.Item.MercenaryContract is null && mergeTarget.Item.MercenaryContract is null
                 && held.Item.ContentData is not { Count: > 0 } && mergeTarget.Item.ContentData is not { Count: > 0 }
-                && shape.MaxStack > 1 && mergeTarget.Item.StackSize < shape.MaxStack;
+                && shape.MaxStack > 1 && mergeTarget.Item.StackSize < shape.MaxStack
+                && CanMergeNotes(mergeTarget.Item.Note, held.Item.Note);
             if (!allowDisplace && inTheWay.Count > 0 && !canMerge) { why = "cell is occupied"; return null; }
             if (inTheWay is [var lockedTarget] && lockedTarget.Item.MercenaryLocked && !IsPermanentMercenaryRow(row))
             { why = "locked mercenary gear cannot be removed"; return null; }
@@ -403,10 +404,18 @@ public sealed partial class PlayerInventories
             if (inTheWay is [var under] && under.Item.TypeHash == held.Item.TypeHash
                 && held.Item.MercenaryContract is null && under.Item.MercenaryContract is null
                 && held.Item.ContentData is not { Count: > 0 } && under.Item.ContentData is not { Count: > 0 }
-                && shape.MaxStack > 1 && under.Item.StackSize < shape.MaxStack)
+                && shape.MaxStack > 1 && under.Item.StackSize < shape.MaxStack
+                && CanMergeNotes(under.Item.Note, held.Item.Note))
             {
                 int moved = Math.Min(amount, shape.MaxStack - under.Item.StackSize);
-                var filled = Completed(under with { Item = under.Item with { StackSize = (ushort)(under.Item.StackSize + moved) } }, shape);
+                var filled = Completed(under with
+                {
+                    Item = under.Item with
+                    {
+                        StackSize = (ushort)(under.Item.StackSize + moved),
+                        Note = MergeNotes(under.Item.Note, held.Item.Note),
+                    },
+                }, shape);
                 items[items.IndexOf(under)] = filled;
                 InventoryItem? rest = null;
                 if (moved < held.Item.StackSize)
@@ -1362,6 +1371,17 @@ public sealed partial class PlayerInventories
         return result;
     }
 
+    /// <summary>Whether two stacks' notes are compatible for merging: either side may be unmarked, or both carry the same note.</summary>
+    internal static bool CanMergeNotes(string? targetNote, string? incomingNote) =>
+        string.IsNullOrEmpty(targetNote) || string.IsNullOrEmpty(incomingNote)
+        || string.Equals(targetNote, incomingNote, StringComparison.Ordinal);
+
+    /// <summary>Preserves an existing note when merging an unmarked stack with a noted one.</summary>
+    internal static string? MergeNotes(string? targetNote, string? incomingNote) =>
+        !string.IsNullOrEmpty(targetNote) ? targetNote
+        : !string.IsNullOrEmpty(incomingNote) ? incomingNote
+        : null;
+
     Stacking StackInto(byte row, List<InventoryItem> items, Item item, Func<Item, Shape?> shapeOf, ref uint nextId,
         bool stacksOnly = false)
     {
@@ -1370,12 +1390,23 @@ public sealed partial class PlayerInventories
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
         if (max > 1 && item.MercenaryContract is null && item.ContentData is not { Count: > 0 })
-            foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.MercenaryContract is null && i.Item.ContentData is not { Count: > 0 } && i.Item.TypeHash == item.TypeHash && i.Item.StackSize < max).OrderByDescending(i => i.Item.StackSize).ToList())
+            foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.MercenaryContract is null
+                         && i.Item.ContentData is not { Count: > 0 } && i.Item.TypeHash == item.TypeHash
+                         && i.Item.StackSize < max && CanMergeNotes(i.Item.Note, item.Note))
+                         .OrderBy(i => string.Equals(i.Item.Note, item.Note, StringComparison.Ordinal) ? 0 : 1)
+                         .ThenByDescending(i => i.Item.StackSize).ToList())
             {
                 if (left == 0) break;
                 int take = Math.Min(left, max - s.Item.StackSize);
                 left -= take;
-                var grown = Completed(s with { Item = s.Item with { StackSize = (ushort)(s.Item.StackSize + take) } }, shape);
+                var grown = Completed(s with
+                {
+                    Item = s.Item with
+                    {
+                        StackSize = (ushort)(s.Item.StackSize + take),
+                        Note = MergeNotes(s.Item.Note, item.Note),
+                    },
+                }, shape);
                 items[items.IndexOf(s)] = grown;
                 changed.Add(grown);
             }

@@ -387,6 +387,7 @@ static class VendorsFeature
                 return;
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} sale accepted: {offered.Count} item(s), {sale.QuotedRewards.Count} reward stack(s)");
+            await CheckVendorRecipeAchievements(player, sale.QuotedRewards);
             // Offered items were already removed from the client's inventory view.
             if (added is { Any: true })
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),

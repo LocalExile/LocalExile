@@ -1120,6 +1120,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
 
     /// <summary>Facing in radians (Positioned +0x29c); the create blobs of the Mystic Fetishes carry 5.236, 1.047 and 3.142.</summary>
     public float Rotation { get; init; }
+    public float Scale { get; init; } = 1;
 
     /// <summary>The action the client creates the monster running (Actor f0 0x04, <see cref="ActorAction"/>), from its first
     /// frame; null: none. Kept on the instance's record, so a client that joins later is created with it too.</summary>
@@ -1222,7 +1223,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                 // x, y, f32 rotation (+0x29c), u16 team (+0x1e0; low 15 bits = team, 0 = friendly / 1 = hostile;
                 // bit 15 0x8000 = Is Minion so players pass through allied minions/totems while hostiles stay blocked);
                 // blocking is the type's own unless overridden as non-blocking (flags1 0x0a).
-                case "Positioned": w.Positioned(GridX, GridY, Rotation, (ushort)(Team | (IsMinion ? 0x8000 : 0)), blocking: Blocking ? null : false, blocksNoWalker: !Blocking); break;
+                case "Positioned": w.Positioned(GridX, GridY, Rotation, (ushort)(Team | (IsMinion ? 0x8000 : 0)), scale: Scale,
+                    blocking: Blocking ? null : false, blocksNoWalker: !Blocking); break;
                 case "Stats": w.Stats(Stats).U32(0).U32(0).U8(0); break;
                 // base magic properties (0x142208700, Instance.MagicProperties): u16 flags (bits 0-2 rarity → +0x7c,
                 // 0 = normal; bit 3 identified → +0x78, which gates the name and the explicit list), u8 +0x7a, the mod

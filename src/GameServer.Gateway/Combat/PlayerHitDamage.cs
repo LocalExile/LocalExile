@@ -20,11 +20,11 @@ public static class PlayerHitDamage
         bool spell, bool melee = false, bool area = false, bool projectile = false,
         IEnumerable<(uint Id, int Value)>? supportModifiers = null, IReadOnlySet<int>? skillTypes = null,
         bool secondary = false, bool wieldingWand = false, bool retaliation = false, long additionalIncreased = 0, bool wieldingBow = false,
-        HitIncreases additional = default, bool trackPhysicalOrigin = false)
+        HitIncreases additional = default, bool trackPhysicalOrigin = false, Func<DamageTypeHistory, double>? typedMore = null)
     {
         var modifiers = supportModifiers?.ToArray() ?? [];
         var hit = ResolveOnce(raw, get, conversion, spell, melee, area, projectile, modifiers, skillTypes, secondary,
-            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin);
+            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin, typedMore);
         if (get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage) <= 0
             && get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage) <= 0
             && get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage) <= 0) return hit;
@@ -33,14 +33,14 @@ public static class PlayerHitDamage
         foreach (var type in DamageTypes.ConversionOrder)
             if (type != DamageType.Chaos) fullGain.AddGain(type, DamageType.Chaos, 100);
         var gained = ResolveOnce(raw, get, fullGain, spell, melee, area, projectile, modifiers, skillTypes, secondary,
-            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin);
+            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin, typedMore);
         return hit.WithPendingChaosGainFrom(gained);
     }
 
     static DamagePacket ResolveOnce(DamagePacket raw, Func<uint, int> get, DamageConversion conversion,
         bool spell, bool melee, bool area, bool projectile, (uint Id, int Value)[] modifiers, IReadOnlySet<int>? skillTypes,
         bool secondary, bool wieldingWand, bool retaliation, long additionalIncreased, bool wieldingBow,
-        HitIncreases additional, bool trackPhysicalOrigin)
+        HitIncreases additional, bool trackPhysicalOrigin, Func<DamageTypeHistory, double>? typedMore)
     {
         // Secondary damage (Bear Trap, Herald of Ice's shatter) is neither an attack nor a spell: only the generic,
         // area and projectile buckets apply, and no attack/spell support classification.
@@ -123,6 +123,7 @@ public static class PlayerHitDamage
                 : DamageStats.IncreaseAttackRange(path.Range, increased);
             var support = GemSupportDamage.Multipliers(path.History, modifiers, supportTypes, fullShield, shieldLeech);
             range = range.Scale(support.GeneralOrPhysical).Scale(support.ElementalOrChaos);
+            if (typedMore is not null) range = range.Scale(typedMore(path.History));
             if ((path.History & DamageTypeHistory.Physical) != 0)
             {
                 range = range.Scale(Math.Max(0, 1 + get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100.0));
