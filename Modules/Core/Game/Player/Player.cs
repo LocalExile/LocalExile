@@ -524,8 +524,8 @@ public static partial class Game
             return Lifetap.PresentationRecords(player);
         });
 
-    // The client's Life step reads life_recovery_per_minute and cannot know Petrified Blood's Low Life cap. Send 0
-    // while the pool is at or above the boundary and the real modelled rate once it is below, so the local prediction
+    // The client's Life step reads life_recovery_per_minute and cannot know Petrified Blood's Low Life cap or a
+    // "cannot recover above X%" ceiling. Send 0 while the pool is at or above the boundary and the real modelled rate once it is below, so the local prediction
     // and the server agree. Pool updates themselves remain authoritative whole points.
     public static Task SendPetrifiedBloodRecoveryRate(Player player, bool blocked) => SendWorldRecord(player, player.Id, [], null, atGate: () =>
         {
@@ -1933,13 +1933,15 @@ public static partial class Game
                     }
                     else
                     {
-                        // The client's own Life step must stop at the same Low Life boundary. Publish the real recovery
-                        // rate only while Life is more than a short prediction margin below it; inside the margin, the
-                        // server's own updates finish the recovery, so the client cannot predict across the boundary.
+                        // The client's own Life step must stop at the same Low Life boundary and "cannot recover above
+                        // X%" ceiling. Publish the real recovery rate only while Life is more than a short prediction
+                        // margin below them; inside the margin, the server's own updates finish the recovery, so the
+                        // client cannot predict across the boundary.
                         uint lowLife = (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(recoveryStats) / 100);
                         uint margin = PetrifiedBlood.RecoveryMargin(suppressLifeRegen ? 0 : lifeRate);
                         bool recoveryBlocked = player.PetrifiedBlood.Active && lifeAfter > 0
-                            && (long)lifeAfter + margin >= lowLife;
+                            && (long)lifeAfter + margin >= lowLife
+                            || PetrifiedBlood.LifeCeilingReached(player, lifeAfter, recoveryCeilingPct, margin);
                         if (recoveryBlocked != player.PetrifiedBlood.SentRecoveryBlocked)
                         {
                             player.PetrifiedBlood.SentRecoveryBlocked = recoveryBlocked;
