@@ -4398,6 +4398,7 @@ public static partial class Game
             if (!Current() || !PlayerStateAllowsAction(player)) return;
             using (ProjectileMutation(player))
             {
+                if (!Current() || !PlayerStateAllowsAction(player)) return;
                 double now = ProjectileWorldTime(player);
                 from = player.Walk.Position(now);
                 (targetId, to) = repeatTargets.Select(repeat, now);
@@ -4620,7 +4621,7 @@ public static partial class Game
             : katabasisStrike || flickerStrike || effectId == VaalBladeFlurryEffect
                 || contactTargets is not null || infernalBlast is not null
                 || swordstorm && retainedAttack is not null || IsSmite(gem.Effect) && singleStrikeTarget is null ? to
-            : wave || vaalSlam || bladestorm || vaalSweep ? from
+            : wave || vaalSlam || bladestorm || vaalSweep || effectId == VaalCycloneEffect ? from
             : spell ? SpellCentre(player, gem.Effect, from, to)
             : MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), from, to, radius + MeleeSkillReach(player, weapon, gem.Effect, skillStats));
         int action = actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount;
@@ -6064,6 +6065,41 @@ public static partial class Game
                     if (cleaveAttack) more *= VaalCleaveExecutionerLowLifeMore(player, m, at);
                     if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, at, damage, takenRules);
+                    if (flickerCuts is not null)
+                    {
+                        if (m is { Invulnerable: false, EntranceGrace: false }
+                            && m.Effects[global::Stat.BaseCannotBeDamaged] == 0 && (damage <= 0 || !AvoidsMonsterHit(m)))
+                        {
+                            var captured = profile;
+                            var ailmentStats = ailmentSkillStats!;
+                            var attackGains = sweepAttackGains;
+                            var capturedLeech = leech!;
+                            int capturedDamage = damage;
+                            flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? cullCritical : cullNormal,
+                                (when, alive) =>
+                                {
+                                    LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
+                                    if (!alive) return;
+                                    bool cursed = m.HasCurses && m.Curses.HasActive(when);
+                                    AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
+                                        ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect, poison: captured.Poison,
+                                        sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
+                                        meleeStrike: true);
+                                    if (IgniteOnHitLocked(player, id, m, captured.Ignite, critical, when, attackGains, out _,
+                                        playerIgnite: true, ownIgnite: true, playerStats: playerStats,
+                                        skillStats: skillStats, cursedBeforeHit: cursed) is { } flames)
+                                        foreach (var packet in flames) ProjectilesFor(player).Packet(packet, null);
+                                    bool physical = rolled[DamageType.Physical].Max > 0;
+                                    if ((physical || CanAggravateBleed(captured.Bleed))
+                                        && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),
+                                            playerOwned: true, playerStats: playerStats, skillStats: skillStats,
+                                            cursedBeforeHit: cursed, physicalHit: physical) is { } bleeding)
+                                        foreach (var packet in bleeding) ProjectilesFor(player).Packet(packet, null);
+                                });
+                            ChargesOnHit(player, m, critical, false, gem.Effect, gem.Level, gem.Quality, melee: true, skillStats: skillStats);
+                        }
+                        continue;
+                    }
                     if (ownerContact) LeechOnHitTargetLocked(player, m, taken, damage, leech!, id, critical);
                     int directDamage = damage;
                     var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
@@ -6762,7 +6798,7 @@ public static partial class Game
 
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
-        Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
+        Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null, bool hitAvoidanceResolved = false,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
         Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null)
     {
@@ -6774,7 +6810,7 @@ public static partial class Game
         // A proximity shield rejects hits outside the ring. Whole-hit avoidance is separate from type avoidance.
         if (!ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)
             || MonsterProximityShieldBlocksLocked(player, m, allyAt, hitContact))) return null;
-        if (damage > 0 && AvoidsMonsterHit(m)) return null;
+        if (!hitAvoidanceResolved && damage > 0 && AvoidsMonsterHit(m)) return null;
         onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
         if (hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
@@ -6961,6 +6997,7 @@ public static partial class Game
 
     static int ActiveSkillStunAvoidance(Player player, double now)
     {
+        if (VaalCycloneHolds(player, now)) return 100;
         var active = CurrentActiveSkillImmunity(player, now, includeStunAvoidanceRepeats: true);
         if (active is not null && now < active.StunUntil) return 100;
         if (player.PaidChannel is { } channel && PaidChannelCurrent(player, channel))
@@ -6984,7 +7021,7 @@ public static partial class Game
     /// <summary>Whether the player is actively executing a skill that cannot be knocked back
     /// (<c>skill_cannot_be_knocked_back</c>).</summary>
     public static bool ActiveSkillCannotBeKnockedBack(Player player, double now) =>
-        (CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true })
+        VaalCycloneHolds(player, now) || CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true }
         || PaidChannelHasSkillStat(player, Stat.SkillCannotBeKnockedBack);
 
     static bool InSpellCast(Player player, double now) =>
