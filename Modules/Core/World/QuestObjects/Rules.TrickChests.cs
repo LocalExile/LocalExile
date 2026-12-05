@@ -33,9 +33,33 @@ static partial class QuestobjectsRules
     /// point when available.</summary>
     internal static PlacedTrickChest? FindTrickChestPlacement(string areaId, uint seed, ServerLevels.Level? level, TrickChestRule rule)
     {
-        var points = AreaPopulation.LoadPoints(areaId, seed, []);
-        (int X, int Y)? bossPoint = points.FirstOrDefault(p => p.Name.Equals("mapboss1", StringComparison.OrdinalIgnoreCase)) is { } bp
-            ? (bp.X, bp.Y) : null;
+        (int X, int Y)? bossPoint = null;
+        if (level is not null)
+        {
+            foreach (var room in level.PackRooms)
+                foreach (var p in room.Points)
+                    if (p.Name.Equals("mapboss1", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bossPoint = (p.X, p.Y);
+                        break;
+                    }
+            if (bossPoint is null)
+                foreach (var record in level.Records)
+                    foreach (var room in record.Rooms)
+                        foreach (var p in room.Room.Points)
+                            if (p.Name.Equals("mapboss1", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var (px, py, _) = AreaObjects.Place(room, p.X, p.Y, p.Angle);
+                                bossPoint = (px, py);
+                                break;
+                            }
+        }
+        if (bossPoint is null)
+        {
+            var points = AreaPopulation.LoadPoints(areaId, seed, []);
+            bossPoint = points.FirstOrDefault(p => p.Name.Equals("mapboss1", StringComparison.OrdinalIgnoreCase)) is { } bp
+                ? (bp.X, bp.Y) : null;
+        }
 
         if (level is not null)
         {
@@ -86,8 +110,11 @@ static partial class QuestobjectsRules
         return layout.Walkable is { } walk && !walk(desired.X, desired.Y) ? layout.Near(desired) : desired;
     }
 
+    internal static void ClearTrickChests(Player player) => ActiveTrickChests.Remove(player);
+
     internal static async Task SpawnTrickChests(Player player)
     {
+        ActiveTrickChests.Remove(player);
         if (TrickChestForArea(player.Layout.Id) is not { } rule) return;
         if (QuestObjectTypes.Find(rule.ChestType) is not { } info || !QuestObject.CanSerialize(info.Components))
         {
@@ -184,6 +211,7 @@ static partial class QuestobjectsRules
     static async Task ReplaceOpenedTrickChest(Player player, uint oldId, PlacedTrickChest chest, QuestObjectTypes.Info info)
     {
         // Chest has no update reader: replace with a new object id in Opened=true state (plays CopperChestEpicTrick.ao's trap sound).
+        // Scope to this player because ActiveTrickChests allocates per-player object ids.
         uint openedId = player.TakeObjectId();
         var map = ActiveTrickChests.GetOrCreateValue(player);
         lock (map)
@@ -193,15 +221,21 @@ static partial class QuestobjectsRules
         }
         player.RemoveBlocker(oldId);
         player.SetObjectBlocker(openedId, chest.X, chest.Y, info.Size, info.ActorOrChest);
-        await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1),
-            $"0x01b2 trick chest 0x{oldId:x} {chest.Rule.ChestType} opens");
-        await AreaDelay(player, 0.4);
-        if (player.Closed || player.LeavingArea) return;
-        await SendWorldRemoval(player, oldId, null);
-        await SendWorldCreate(player, openedId,
-            InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(chest.Rule.ChestType), TrickChestBlob(chest, info, opened: true)),
-            $"0x02bb opened trick chest 0x{openedId:x} {chest.Rule.ChestType} (was 0x{oldId:x})");
-        await SendWorldRecord(player, openedId, InstanceProtocol.EnterWakeZone(openedId), null);
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1),
+                $"0x01b2 trick chest 0x{oldId:x} {chest.Rule.ChestType} opens");
+            await AreaDelay(player, 0.4);
+            if (player.Closed || player.LeavingArea) return;
+            await SendWorldRemoval(player, oldId, null);
+            await SendWorldCreate(player, openedId,
+                InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(chest.Rule.ChestType), TrickChestBlob(chest, info, opened: true)),
+                $"0x02bb opened trick chest 0x{openedId:x} {chest.Rule.ChestType} (was 0x{oldId:x})");
+            await SendWorldRecord(player, openedId, InstanceProtocol.EnterWakeZone(openedId), null);
+        }
+        finally { Program.ViewOf.Value = previousView; }
     }
 
     static async Task DropTrickChestLoot(Player player, PlacedTrickChest chest, byte level)
@@ -236,12 +270,8 @@ static partial class QuestobjectsRules
             Console.WriteLine($"[gateway] {player.Connection.Remote} trick chest {chest.Rule.ChestType}: ambush! {boss.Name} appears at ({origin.X}, {origin.Y})");
             // Spawn risen (Transitionable state 2: create_transitioned runs EnableTargetable(), immediately targetable & collidable).
             uint bossId = await SpawnMonster(player, boss, level, MonsterRarity.Unique, origin.X, origin.Y,
-                unrisen: false, alone: false, log: true);
-            if (bossId != 0)
-            {
-                spawnedAny = true;
-                if (player.Area.Monsters.TryGetValue(bossId, out var m)) m.Aggro = true;
-            }
+                unrisen: false, alone: false, log: true, owned: (_, m) => m.Aggro = true);
+            if (bossId != 0) spawnedAny = true;
         }
         if (chest.Rule.AddCount > 0 && Monsters.Find(chest.Rule.AddVariety) is { Supported: true } add && add.Id == chest.Rule.AddVariety)
         {
@@ -250,12 +280,8 @@ static partial class QuestobjectsRules
                 double angle = i * Math.Tau / chest.Rule.AddCount;
                 var spot = player.Layout.Near((chest.X + (int)Math.Round(Math.Cos(angle) * 7), chest.Y + (int)Math.Round(Math.Sin(angle) * 7)));
                 uint addId = await SpawnMonster(player, add, level, MonsterRarity.Normal, spot.X, spot.Y,
-                    unrisen: false, alone: false, log: false);
-                if (addId != 0)
-                {
-                    spawnedAny = true;
-                    if (player.Area.Monsters.TryGetValue(addId, out var m)) m.Aggro = true;
-                }
+                    unrisen: false, alone: false, log: false, owned: (_, m) => m.Aggro = true);
+                if (addId != 0) spawnedAny = true;
             }
         }
         if (spawnedAny) await SendRemainingMonsters(player);
