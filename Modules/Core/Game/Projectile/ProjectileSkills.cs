@@ -181,6 +181,8 @@ public static partial class Game
                     && Stat.VirtualKinecticBlastNumberOfClusters is var key)
                     stats[key] = area.Count;
                 if (IsSpectralHelix(effect)) stats[Stat.SpectralSpiralWeaponNumberOfBounces] = profile.TerrainBounces;
+                if (effect == VaalLightningArrowEffect)
+                    stats[Stat.VirtualVaalLightningArrowNumberOfRedirects] = profile.ZigZags;
             }
         };
 
