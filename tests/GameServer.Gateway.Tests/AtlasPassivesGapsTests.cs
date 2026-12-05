@@ -526,8 +526,8 @@ public sealed class AtlasPassivesGapsTests
         Assert.Equal(20, normalMirror.DepthAt(64, 0));
         Assert.Equal(40, nightmareMirror.DepthAt(64, 0));
 
-        // 4. Cluster Jewel increased chance is multiplicative (10% increase takes 0.4% -> 0.44%, not 10.4%)
-        // and Delusions of Persecution scales Unique Cluster Jewel drops from Delirium bosses.
+        // 4. The ordinary 0.4% cluster roll is unchanged by the independent mirror-spawn-only atlas roll.
+        // Delusions of Persecution scales Unique Cluster Jewel drops from Delirium bosses.
         if (AfflictionRuleset.TerrainPlugin is { } plugin)
         {
             var clusterStats = new Dictionary<uint, int>
@@ -543,11 +543,11 @@ public sealed class AtlasPassivesGapsTests
             clusterState.DepthPercent = 0;
 
             var normalHit = new DropRoll(clusterPlayer, new MonsterInfo("Metadata/Monsters/LeagueAffliction/AfflictionMinion1", "Mob", 83, MonsterRarity.Normal, 0, 0));
-            encounter.OnDrop(normalHit, new FixedRollRandom(unit: 0.0043));
+            encounter.OnDrop(normalHit, new FixedRollRandom(unit: 0.0039));
             Assert.Single(normalHit.RolledItems);
 
             var normalMiss = new DropRoll(clusterPlayer, new MonsterInfo("Metadata/Monsters/LeagueAffliction/AfflictionMinion1", "Mob", 83, MonsterRarity.Normal, 0, 0));
-            encounter.OnDrop(normalMiss, new FixedRollRandom(unit: 0.0045));
+            encounter.OnDrop(normalMiss, new FixedRollRandom(unit: 0.0043));
             Assert.Empty(normalMiss.RolledItems);
 
             var bossUniqueHit = new DropRoll(clusterPlayer, new MonsterInfo(SimulacrumRules.Omniphobia, "Omniphobia", 83, MonsterRarity.Unique, 0, 0));

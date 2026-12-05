@@ -176,6 +176,9 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// <summary>What died.</summary>
     public MonsterInfo Monster { get; } = monster;
 
+    /// <summary>The body that supplied the loot event, retained even if its corpse was already removed.</summary>
+    public SpawnedMonster? SourceMonster { get; internal init; }
+
     /// <summary>True when the caller previews loot. Subscribers should leave one-time rewards available.</summary>
     public bool IsPreview { get; internal init; }
 

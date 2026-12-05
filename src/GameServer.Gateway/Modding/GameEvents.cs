@@ -799,13 +799,17 @@ public static class GameEvents
     public static DropRoll? RunDrops(Player player, MonsterInfo monster) => RunDrops(player, monster, preview: false);
 
     /// <summary>Collects drop changes with the caller's preview or award intent.</summary>
-    public static DropRoll? RunDrops(Player player, MonsterInfo monster, bool preview)
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, bool preview) =>
+        RunDrops(player, monster, preview, sourceMonster: null);
+
+    /// <summary>Collects drop changes with the body retained by the kill, even after corpse removal.</summary>
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, bool preview, SpawnedMonster? sourceMonster)
     {
         if (!Drops.Any) return null;
         DropRoll? roll = null;
         foreach (var (owner, run) in Drops.Subscribers(player))
         {
-            roll ??= new DropRoll(player, monster) { IsPreview = preview };
+            roll ??= new DropRoll(player, monster) { IsPreview = preview, SourceMonster = sourceMonster };
             GameEventOwners.Guard(owner, nameof(Drops), () => run(roll));
         }
         return roll;

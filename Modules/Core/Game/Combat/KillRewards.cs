@@ -192,7 +192,7 @@ public static partial class Game
         var lootStats = PlayerStatValues(player);
         var league = LeagueFor(player);
         var balance = league.Rules;
-        var modded = GameEvents.RunDrops(player, ModMonster(m, at), preview: !award);
+        var modded = GameEvents.RunDrops(player, ModMonster(m, at), preview: !award, sourceMonster: m);
         int iir = IncreasedItemRarity(player, m);
         double iiq = ItemQuantityFactor(player, m);
         bool noMaps = m.Effects[Stat.MonsterNoMapDrops] > 0
@@ -275,7 +275,7 @@ public static partial class Game
                 drops.Add(new(ItemCatalog.Create(wisdom) with { StackSize = 1 }, wisdom));
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            drops.AddRange(ExtraDropsFromMap(player, m, rng, dropAreaId, modded?.Weights, mapCurrencyContext));
+            drops.AddRange(ExtraDropsFromMap(player, m, rng, modded?.Weights, mapCurrencyContext));
             drops.AddRange(sirusRewards);
         }
 

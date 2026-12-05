@@ -399,6 +399,7 @@ public class DeliriumHeistTests
                 [Stat.MapAfflictionLeague] = 1, [Stat.MapAfflictionEncounterRewardTypesPlus] = 2,
                 [Stat.MapAfflictionContainsBosses] = 1,
                 [Stat.MapAfflictionPctChanceAdditionalRewardOnAfflictionUniqueMonsterKilled] = 100,
+                [Stat.MapDeliriumMonsterClusterJewelDropChancePermyriad] = 500,
             },
         };
         var terrain = Assert.Single(DeliriumMirrorEncounter.PlanTerrain(beachStats)!);
@@ -484,6 +485,32 @@ public class DeliriumHeistTests
                 peer1.Player.Area.Monsters.Remove(id);
                 instance.World.MonsterOrigins.TryRemove(id, out _);
             }
+            var mirrorMonster = state.Monsters.Where(id => !state.Bosses.ContainsKey(id))
+                .Select(id => peer1.Player.Area.Monsters[id]).First();
+            // A killing skill can consume the body before loot is rolled.
+            Assert.True(peer1.Player.Area.Monsters.Remove(mirrorMonster.ObjectId));
+            try
+            {
+                Assert.Empty(RollMirrorClusters(500));
+                Assert.NotNull(Program.Items.Find(Assert.Single(RollMirrorClusters(499)))?.Cluster);
+            }
+            finally { peer1.Player.Area.Monsters[mirrorMonster.ObjectId] = mirrorMonster; }
+
+            string[] RollMirrorClusters(int permyriad)
+            {
+                DropRoll? observed = null;
+                using var hook = GameEvents.Drops.Add("Game", (DropRoll drop) =>
+                {
+                    observed = drop;
+                    encounter.OnDrop(drop, new MirrorClusterRoll(permyriad));
+                });
+                var at = mirrorMonster.Walk.Position(Game.AreaTime(peer1.Player));
+                Game.RollKillLoot(peer1.Player, mirrorMonster, at, new Random(47));
+                Assert.NotNull(observed);
+                Assert.Same(mirrorMonster, observed.SourceMonster);
+                return observed.RolledItems.ToArray();
+            }
+
             foreach (uint id in state.Bosses.Keys)
             {
                 var boss = peer1.Player.Area.Monsters[id];
@@ -1008,6 +1035,13 @@ public class DeliriumHeistTests
             reader.Dispose();
             listener.Stop();
         }
+    }
+
+    sealed class MirrorClusterRoll(int permyriad) : Random
+    {
+        public override double NextDouble() => 0.9999;
+        public override int Next(int maxValue) => 0;
+        public override int Next(int minValue, int maxValue) => maxValue == 10_000 ? permyriad : minValue;
     }
 
     sealed class MirrorTestContext : IModuleContext, IDisposable
