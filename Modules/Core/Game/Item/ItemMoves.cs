@@ -728,9 +728,7 @@ public static class ItemMoves
         Saves.Atomically<(InventoryItem?, InventoryItem?, InventoryItem?)?>(() =>
         {
             if (used == target) return null;
-            bool there(Spot s) => s.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(i => i.Id == s.Id)
-                : items.Items(s.Row).Any(i => i.Id == s.Id);
-            if (change is null && held is null || !there(used) || !there(target)) return null;
+            if (change is null && held is null || !Present(items, stash, used) || !Present(items, stash, target)) return null;
             if (target.Tab is null && items.IsOffered(target.Id)) return null;
             if (held is not null && items.Items(Cursor).Count > 0) return null;
             if (!TakeOne(items, stash, used, out var left)) return null;
@@ -742,6 +740,31 @@ public static class ItemMoves
             }
             return (left, changed, held is null ? null : items.Add(Cursor, 0, 0, held));
         });
+
+    /// <summary>A currency item used on two items, the first consumed (an Awakener's Orb's donor, C→S 0x73), each in a
+    /// character inventory or a stash tab: one leaves the currency's stack, <paramref name="consumed"/> is gone and
+    /// <paramref name="target"/> becomes <paramref name="change"/>, together. Returns the currency's stack as it is now
+    /// (null when it is gone), the consumed item and the changed one, or null (nothing changes) when the three are not
+    /// distinct, one is gone, or the consumed or the changed item is offered in a trade.</summary>
+    public static (InventoryItem? Left, InventoryItem Consumed, InventoryItem Changed)? UseConsuming(PlayerInventories items,
+        AccountStash stash, Spot used, Spot consumed, Spot target, Item change) =>
+        Saves.Atomically<(InventoryItem?, InventoryItem, InventoryItem)?>(() =>
+        {
+            if (used == consumed || used == target || consumed == target
+                || !Present(items, stash, used) || !Present(items, stash, consumed) || !Present(items, stash, target)) return null;
+            if (consumed.Tab is null && items.IsOffered(consumed.Id) || target.Tab is null && items.IsOffered(target.Id)) return null;
+            if (!TakeOne(items, stash, used, out var left)) return null;
+            // All three were checked above; a failure now would leave the currency spent, so it undoes the whole save.
+            var gone = (consumed.Tab is int tab ? stash.Take(tab, consumed.Id) : items.Remove(consumed.Row, consumed.Id))
+                ?? throw new InvalidOperationException($"item {consumed.Id} could not be consumed");
+            var changed = (target.Tab is int targetTab ? stash.Change(targetTab, target.Id, _ => change) : items.Change(target.Row, target.Id, _ => change))
+                ?? throw new InvalidOperationException($"item {target.Id} could not be changed");
+            return (left, gone, changed);
+        });
+
+    static bool Present(PlayerInventories items, AccountStash stash, Spot spot) =>
+        spot.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(i => i.Id == spot.Id)
+            : items.Items(spot.Row).Any(i => i.Id == spot.Id);
 
     // One currency item leaves its stack, in a stash tab or a character inventory row (the last one removes the stack).
     // False when the stack is gone or offered in a trade; nothing changes then.

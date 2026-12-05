@@ -749,6 +749,8 @@ public static partial class Game
                 await UseFlask(player, InstanceItems.ReadUseFlask(bytes));
             else if (id == InstanceItems.UseItemOnId)
                 await UseItemOn(player, InstanceItems.ReadUseItemOn(bytes), Convert.ToHexString(bytes));
+            else if (id == InstanceItems.UseItemOnTwoId)
+                await UseItemOnTwo(player, InstanceItems.ReadUseItemOnTwo(bytes), Convert.ToHexString(bytes));
             else if (id == InstanceItems.UseItemTypeOnId)
             {
                 // Shift held: empty the most recently added matching stack in the inventory before moving to another.

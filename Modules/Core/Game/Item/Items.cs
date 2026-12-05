@@ -2469,12 +2469,8 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or something is held)");
             return null;
         }
-        async Task SendPlace(ItemMoves.Spot spot, List<uint> gone, List<InventoryItem> now, string what)
-        {
-            if (spot.Tab is int t) await SendTabChange(player, stash, t, gone, now, $"0x00bf stash tab {t}: {what}");
-            else await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(spot.Row), items.NextRevision(spot.Row), gone, now),
-                $"0x00bf inventory {PlayerInventories.InventoryId(spot.Row)}: {what}");
-        }
+        Task SendPlace(ItemMoves.Spot spot, List<uint> gone, List<InventoryItem> now, string what) =>
+            SendItemPlace(player, items, stash, spot, gone, now, what);
         List<InventoryItem> usedNow = left is { } l ? [l] : [];
         string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
         if (changed is null)
@@ -2490,20 +2486,36 @@ public static partial class Game
         if (heldItem is not null)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor), items.NextRevision(PlayerInventories.Cursor), [], [heldItem]),
                 $"0x00bf cursor: {name} made item {heldItem.Id}");
+        await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name);
+        return (changed, heldItem);
+    }
+
+    // One 0xbf for a place a currency use changed: a stash tab (loaded again first when the panel shows it after a tab
+    // switch unloaded it, SendTabChange) or a character inventory row.
+    static async Task SendItemPlace(Player player, PlayerInventories items, AccountStash stash, ItemMoves.Spot spot,
+        List<uint> gone, List<InventoryItem> now, string what)
+    {
+        if (spot.Tab is int t) await SendTabChange(player, stash, t, gone, now, $"0x00bf stash tab {t}: {what}");
+        else await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(spot.Row), items.NextRevision(spot.Row), gone, now),
+            $"0x00bf inventory {PlayerInventories.InventoryId(spot.Row)}: {what}");
+    }
+
+    // After a currency use's places: 0x263 the currency used and, when an item changed, 0x225 the currency's effect on it
+    // and 0x174 its slot flash.
+    static async Task SendCurrencyUsed(Player player, AccountStash stash, ItemMoves.Spot used, ItemMoves.Spot target,
+        InventoryItem? changed, uint currencyTypeHash, string name)
+    {
         uint srcInvId = used.Tab is int st ? stash.InventoryOf(st) : PlayerInventories.InventoryId(used.Row);
         await Send(player, InstanceItems.ItemUsed(currencyTypeHash, srcInvId, used.Id), $"0x0263 {name} used");
-        if (changed is not null)
-        {
-            uint targetInvId = target.Tab is int tt ? stash.InventoryOf(tt) : PlayerInventories.InventoryId(target.Row);
-            var shape = ShapeOf(changed.Item);
-            uint w = (uint)Math.Max(1, (int)(shape?.Width ?? 1));
-            uint h = (uint)Math.Max(1, (int)(shape?.Height ?? 1));
-            await Send(player, InstanceItems.CurrencyUseEffect(changed.X, changed.Y, changed.X + w, changed.Y + h,
-                currencyTypeHash, targetInvId), $"0x0225 {name} effect on item {changed.Id}");
-            await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
-                $"0x0174 item {changed.Id} slot flash");
-        }
-        return (changed, heldItem);
+        if (changed is null) return;
+        uint targetInvId = target.Tab is int tt ? stash.InventoryOf(tt) : PlayerInventories.InventoryId(target.Row);
+        var shape = ShapeOf(changed.Item);
+        uint w = (uint)Math.Max(1, (int)(shape?.Width ?? 1));
+        uint h = (uint)Math.Max(1, (int)(shape?.Height ?? 1));
+        await Send(player, InstanceItems.CurrencyUseEffect(changed.X, changed.Y, changed.X + w, changed.Y + h,
+            currencyTypeHash, targetInvId), $"0x0225 {name} effect on item {changed.Id}");
+        await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
+            $"0x0174 item {changed.Id} slot flash");
     }
 
     // C→S 0x4a: the held item clicked on an item. A stack of the same type with room takes what fits (PlayerInventories.MergeOnto,

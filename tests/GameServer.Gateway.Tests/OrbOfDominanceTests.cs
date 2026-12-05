@@ -2,7 +2,8 @@ using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Gateway.Tests;
 
-/// <summary>Orb of Dominance (CurrencyItems Action upgrade_influence_mod) on influenced armour.</summary>
+/// <summary>Orb of Dominance (CurrencyItems Action upgrade_influence_mod) and Awakener's Orb (transfer_item_influence) on
+/// influenced armour.</summary>
 public class OrbOfDominanceTests
 {
     static ModCatalog.Mod Mod(int row) => Program.Items.Mods.Row(row)!;
@@ -13,14 +14,19 @@ public class OrbOfDominanceTests
     // StrMasterItemGenerationCannotChangePrefixes, the crafted "Prefixes Cannot Be Changed" suffix.
     const int PrefixesLocked = 9403;
 
-    static Item HunterBodyArmour(params int[] rows) =>
+    // The Crusader body armour mod PhysTakenAsLightningInfluence1 and the Hunter PhysTakenAsChaosInfluence1_ of its family.
+    const int CrusaderPhysAsLightning = 21932, HunterPhysAsChaos = 21978;
+
+    static Item HunterBodyArmour(params int[] rows) => BodyArmour(ItemInfluence.Hunter, rows);
+
+    static Item BodyArmour(ItemInfluence influence, params int[] rows) =>
         ItemCatalog.Create(Program.Items.Find("Metadata/Items/Armours/BodyArmours/BodyStr1")!) with
         {
             Rarity = ItemRarity.Rare,
             NameWords = [111u, 222u],
             ItemLevel = 82,
             Identified = true,
-            Influences = ItemInfluence.Hunter,
+            Influences = influence,
             Mods = [.. rows.Select(r => Mod(r).Roll(ModSection.Explicit, new Random(1)))],
         };
 
@@ -28,7 +34,7 @@ public class OrbOfDominanceTests
         [.. item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => Program.Items.Mods.ByHash(m.Hash)!.Row)];
 
     [Fact]
-    public async Task Dominance_through_the_currency_use_upgrades_by_the_client_table_and_spends_one_orb()
+    public async Task Dominance_and_awakening_through_the_currency_use_follow_their_rules_and_spend_one_orb()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;
@@ -86,6 +92,58 @@ public class OrbOfDominanceTests
             var (rows, spent, _) = await Use(refused);
             Assert.Equal(0, spent);
             Assert.Equal(Rows(refused), rows);
+        }
+
+        // Awakener's Orb (C→S 0x73): the first item is destroyed and the second comes back rare with both influences, one
+        // influenced mod of each that share no family (Craft of Exile's awaken) and new mods to 4-6, for one orb. The Hunter
+        // physical-as-chaos mod shares its family with the Crusader physical-as-lightning one, so the curse is always kept
+        // and the other never comes back.
+        var awakeners = items.Add(PlayerInventories.MainInventory, 1, 0,
+            ItemCatalog.Create(Program.Items.Find(InfluencedItems.AwakenersOrb)!) with { StackSize = 10 });
+        int Awakeners() => items.Items(PlayerInventories.MainInventory).FirstOrDefault(i => i.Id == awakeners.Id)?.Item.StackSize ?? 0;
+        async Task<(Item? Donor, Item Target, int Spent)> Awaken(Item donor, Item target)
+        {
+            var placedDonor = items.Add(PlayerInventories.MainInventory, 4, 0, donor);
+            var placedTarget = items.Add(PlayerInventories.MainInventory, 6, 0, target);
+            int before = Awakeners();
+            await Game.UseItemOnTwo(player, new(inventory, awakeners.Id, inventory, placedDonor.Id, inventory, placedTarget.Id), "");
+            var main = items.Items(PlayerInventories.MainInventory);
+            var donorAfter = main.FirstOrDefault(i => i.Id == placedDonor.Id)?.Item;
+            var targetAfter = main.Single(i => i.Id == placedTarget.Id).Item;
+            if (donorAfter is not null) items.Remove(PlayerInventories.MainInventory, placedDonor.Id);
+            items.Remove(PlayerInventories.MainInventory, placedTarget.Id);
+            return (donorAfter, targetAfter, before - Awakeners());
+        }
+        var hunter = BodyArmour(ItemInfluence.Hunter, Curse, HunterPhysAsChaos);
+        var crusader = BodyArmour(ItemInfluence.Crusader, CrusaderPhysAsLightning);
+        for (int i = 0; i < 8; i++)
+        {
+            var (gone, awakened, spent) = await Awaken(hunter, crusader);
+            Assert.Null(gone);
+            Assert.Equal(1, spent);
+            Assert.Equal((ItemInfluence.Hunter | ItemInfluence.Crusader, ItemRarity.Rare, 82),
+                (awakened.Influences, awakened.Rarity, awakened.ItemLevel));
+            var rows = Rows(awakened);
+            Assert.Contains(Curse, rows);
+            Assert.Contains(CrusaderPhysAsLightning, rows);
+            Assert.DoesNotContain(HunterPhysAsChaos, rows);
+            Assert.InRange(rows.Length, 4, 6);
+        }
+
+        // Refused, with no orb spent and both items as they were: the same influence, an only pair of one family, a donor
+        // with two influences, a corrupted target, and another item class.
+        foreach (var (donor, target) in new[]
+        {
+            (hunter, hunter), (BodyArmour(ItemInfluence.Hunter, HunterPhysAsChaos), crusader),
+            (hunter with { Influences = ItemInfluence.Hunter | ItemInfluence.Warlord }, crusader),
+            (hunter, crusader with { Corrupted = true }),
+            (hunter, crusader with { TypeHash = Program.Items.Find("Metadata/Items/Rings/Ring1")!.Hash }),
+        })
+        {
+            var (donorAfter, targetAfter, spent) = await Awaken(donor, target);
+            Assert.Equal(0, spent);
+            Assert.Equal(Rows(donor), Rows(Assert.IsType<Item>(donorAfter)));
+            Assert.Equal(Rows(target), Rows(targetAfter));
         }
     }
 

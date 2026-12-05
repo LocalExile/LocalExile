@@ -1040,6 +1040,24 @@ public static class InstanceItems
         return new(r.U32(), r.U32(), r.U32(), r.U32());
     }
 
+    public const ushort UseItemOnTwoId = 0x73;
+    public const int UseItemOnTwoLength = 26;
+
+    /// <summary>
+    /// C→S 0x73 (26 bytes, live 2026-12-05): use an item on two others, sent once, after the third click: an Awakener's
+    /// Orb (CurrencyUseType 4) right-clicked, then the item to take the influence from, then the one to apply it to; the
+    /// first two clicks send nothing. u32 inventory id and u32 item id of the used item, of the first item clicked, then
+    /// of the second, all big-endian.
+    /// </summary>
+    public sealed record UseItemOnTwo(uint InventoryId, uint ItemId, uint FirstInventoryId, uint FirstId,
+        uint SecondInventoryId, uint SecondId);
+
+    public static UseItemOnTwo ReadUseItemOnTwo(ReadOnlySpan<byte> m)
+    {
+        var r = new LoginReader(m[2..]);
+        return new(r.U32(), r.U32(), r.U32(), r.U32(), r.U32(), r.U32());
+    }
+
     public const ushort UseItemOnObjectId = 0x74;
     public const int UseItemOnObjectLength = 14;
 

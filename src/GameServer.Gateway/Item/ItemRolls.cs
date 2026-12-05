@@ -372,6 +372,10 @@ public sealed class ItemRolls
         return Math.Min(cap, weighted + extra);
     }
 
+    /// <summary>A rare affix count for this item, drawn as a reroll draws it (<see cref="RareAffixCount(int, int, int, int)"/>);
+    /// four when its base is unknown.</summary>
+    public int RareAffixCount(Item item, Random rng) => catalog.ByHash(item.TypeHash) is { } type ? RarePlan(type, item, rng).Count : 4;
+
     (int Count, int MaxPrefix, int MaxSuffix) RarePlan(ItemCatalog.BaseType type, Item item, Random rng)
     {
         bool jewel = SmallAffixClass(type.Class);

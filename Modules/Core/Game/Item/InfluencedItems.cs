@@ -49,6 +49,71 @@ public static class InfluencedItems
         return rolls.AddAffixSpawnedBy(influenced, rolls.RareMaxAffixes(influenced), random, tag);
     }
 
+    /// <summary>Awakener's Orb (BaseItemTypes 3919, CurrencyItems 1157, Action <c>transfer_item_influence</c>, the only
+    /// CurrencyUseType 4; C→S 0x73).</summary>
+    public const string AwakenersOrb = "Metadata/Items/AtlasExiles/ApplyInfluence";
+
+    /// <summary>An Awakener's Orb: <paramref name="donor"/> is destroyed and <paramref name="target"/> comes back rare with
+    /// both influences, one influenced modifier of each (values rolled again) and new modifiers for the rest, as Craft of
+    /// Exile's <c>awaken</c> handler does (re/awakener-coe.md): the pair is drawn evenly among the donor's and the
+    /// target's influenced modifiers that share no family; the item's 4-6 affixes are then filled from its pool with both
+    /// influences open. Each item is magic or rare, modifiable, not synthesised or fractured, with no Eldritch implicit and
+    /// exactly one influence, a different one each; both are of the same item class (a One Hand Sword and a Thrusting One
+    /// Hand Sword go together). Implicits, enchantments, quality, sockets and links stay. Null with
+    /// <paramref name="refusal"/> when refused (nothing is spent).</summary>
+    public static Item? Awaken(ItemCatalog catalog, ItemRolls rolls, Item donor, Item target, Random random, out string refusal)
+    {
+        if (catalog.ByHash(donor.TypeHash) is not { } donorType || catalog.ByHash(target.TypeHash) is not { } targetType)
+        {
+            refusal = "unknown base";
+            return null;
+        }
+        refusal = Unawakenable(rolls, donor) is { } donorWhy ? $"the donor {donorWhy}"
+            : Unawakenable(rolls, target) is { } targetWhy ? $"the target {targetWhy}"
+            : donor.Influences == target.Influences ? "both have the same influence"
+            : donorType.Class != targetType.Class && !(SwordClasses.Contains(donorType.Class) && SwordClasses.Contains(targetType.Class))
+                ? $"item classes differ ({donorType.Class}, {targetType.Class})" : "";
+        if (refusal.Length > 0) return null;
+        var fromDonor = InfluencedMods(catalog, rolls, donorType, donor);
+        var fromTarget = InfluencedMods(catalog, rolls, targetType, target);
+        var pairs = (from d in fromDonor from t in fromTarget
+                     where d.Hash != t.Hash && !d.Families.Intersect(t.Families).Any() select (d, t)).ToList();
+        if (pairs.Count == 0)
+        {
+            refusal = fromDonor.Count == 0 ? "the donor has no influenced modifier"
+                : fromTarget.Count == 0 ? "the target has no influenced modifier" : "no two influenced modifiers go together";
+            return null;
+        }
+        var (kept, own) = pairs[random.Next(pairs.Count)];
+        var awakened = target with
+        {
+            Influences = donor.Influences | target.Influences, Rarity = ItemRarity.Rare, Identified = true,
+            // Prefixes first, as ItemRolls orders them.
+            Mods = [.. target.Mods.Where(m => m.Section != ModSection.Explicit),
+                .. new[] { kept, own }.OrderBy(m => m.GenerationType).Select(m => m.Roll(ModSection.Explicit, random))],
+        };
+        var max = rolls.RareMaxAffixes(awakened);
+        for (int n = 2, count = rolls.RareAffixCount(awakened, random);
+             n < count && rolls.AddAffix(awakened, max, random, respectMetamods: false) is { } added; n++) awakened = added;
+        return awakened with { NameWords = rolls.RareName(targetType, random) };
+    }
+
+    static readonly string[] SwordClasses = ["One Hand Sword", "Thrusting One Hand Sword"];
+
+    static string? Unawakenable(ItemRolls rolls, Item item) =>
+        item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) ? "is not magic or rare"
+        : !rolls.Modifiable(item) ? "is corrupted, mirrored or unmodifiable"
+        : item.Synthesised ? "is synthesised"
+        : item.FracturedCount > 0 ? "is fractured"
+        : rolls.HasEldritchImplicit(item) ? "has an Eldritch implicit"
+        : !Influences.Contains(item.Influences) ? "does not have exactly one influence" : null;
+
+    /// <summary>The item's explicit modifiers of its influence: those its influence's item tag spawns.</summary>
+    static List<ModCatalog.Mod> InfluencedMods(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item) =>
+        InfluenceTag(rolls, type, item.Influences) is not { } tag ? []
+            : [.. item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash))
+                .OfType<ModCatalog.Mod>().Where(m => m.SpawnWeights.Any(w => w.Tag == tag && w.Weight > 0))];
+
     /// <summary>A dropped magic or rare influenced item gets at least one affix of each of its influences: when it has
     /// none, one is added, or, on a full item, a random unfractured explicit is replaced by one. The item stays as it is
     /// when its level is below that influence's pool.</summary>
