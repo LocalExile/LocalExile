@@ -95,11 +95,9 @@ public static partial class Game
         return sources;
     }
 
-    static void GainPlayerGraspingVinesLocked(Player player, double now)
+    static void GainPlayerGraspingVinesLocked(Player player, double now, int amount)
     {
-        if (player.PlayerLife == 0) return;
-        int amount = PlayerStatValues(player).GetValueOrDefault(Stat.GainXGraspingVinesWhenYouTakeACriticalStrike);
-        if (amount <= 0) return;
+        if (player.PlayerLife == 0 || amount <= 0) return;
         if (!PlayerVines.TryGetValue(player, out var vines) || !vines.Current(player))
         {
             PlayerVines.AddOrUpdate(player, vines = new(player, now));
