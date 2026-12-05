@@ -13,8 +13,8 @@ namespace GameServer.Modules.Blight;
 ///   <c>enemies_killed_on_fungal_ground_explode_for_10%_chaos_damage_%_chance</c>): creates Fungal Ground on kill / while stationary
 ///   (enemies on Fungal Ground deal 10% less damage; player takes 10% less damage) and explodes enemies killed on Fungal Ground for
 ///   10% of their maximum life as mitigated Chaos damage (consuming the corpse with purple <c>ChaosExplosionAo</c> art).
-/// - <b>Worship the Blightheart</b> (<c>create_fungal_ground_instead_of_consecrated_ground</c>): treats the player's active
-///   Consecrated Ground zones (<c>player.FlaskGrounds</c>) as Fungal Ground for both player bonuses, enemy debuffs, and corpse explosions.
+/// - <b>Worship the Blightheart</b> (<c>create_fungal_ground_instead_of_consecrated_ground</c>): applies Fungal Ground's
+///   effects to the replacement patches recorded by the ground's creator.
 /// </summary>
 public static class BlightSpores
 {
@@ -40,6 +40,8 @@ public static class BlightSpores
     // Per-monster applied debuff mask (bit 1 = SporeSlow, bit 2 = FungalGround) so SetTemporaryStats only runs on enter/exit.
     sealed class DebuffMask { public byte Mask; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, DebuffMask> MonsterDebuffs = new();
+    sealed class FungalGroundDebuffs { }
+    static readonly Store<InstanceState, FungalGroundDebuffs> FungalGroundMonsters = new();
     const byte MaskSporeSlow = 1, MaskFungal = 2;
 
     static bool HasAnySporeEquipment(Player player)
@@ -147,22 +149,6 @@ public static class BlightSpores
     static bool SporesOrPatches<T>(Store<InstanceState, List<T>> store, InstanceState instance, out List<T> list) =>
         store.TryGetValue(instance, out list!);
 
-    /// <summary>Returns whether cell <paramref name="at"/> sits inside a Consecrated Ground zone converted into Fungal Ground
-    /// by the Prismatic Oil keystone <b>Worship the Blightheart</b> (<c>create_fungal_ground_instead_of_consecrated_ground</c>).</summary>
-    static bool IsOnConvertedConsecratedGround(Player player, (int X, int Y) at, double now, IReadOnlyDictionary<uint, int>? stats = null)
-    {
-        if (!player.FlaskGrounds.Any) return false;
-        stats ??= PlayerStatValues(player);
-        if (stats.GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) <= 0) return false;
-        foreach (var ground in player.FlaskGrounds.Grounds)
-        {
-            if (ground.Kind != FlaskGrounds.Kind.ConsecratedGround || now >= ground.Ends) continue;
-            double dx = ground.X - at.X, dy = ground.Y - at.Y;
-            if (dx * dx + dy * dy <= (double)ground.Radius * ground.Radius) return true;
-        }
-        return false;
-    }
-
     /// <summary>Spawns a Blighted Spore at <paramref name="at"/> for 10 seconds (called on Rare kill with Breathstealer or directly by tests).</summary>
     public static ActiveSpore? SpawnSpore(InstanceState instance, (int X, int Y) at, double now, Random rng)
     {
@@ -212,12 +198,12 @@ public static class BlightSpores
         double now = AreaTime(player);
         var rng = AreaRng(player);
 
-        // Check whether victim died on Fungal Ground (existing patch, stationary Sporeguard radius, or Worship the Blightheart Consecrated Ground).
+        // Check whether victim died on Fungal Ground (existing patch, stationary Sporeguard radius, or a Worship the Blightheart replacement).
         bool victimOnFungal = false;
         if (chaosExplodeChance > 0)
         {
             victimOnFungal = IsOnFungalGround(instance, kill.At, now)
-                || IsOnConvertedConsecratedGround(player, kill.At, now, stats);
+                || FungalFlaskGrounds(player, now).Any(ground => ground.Covers(kill.At));
             if (!victimOnFungal)
             {
                 int stationaryRadius = stats.GetValueOrDefault(Stat.FungalGroundWhileStationaryRadius);
@@ -296,24 +282,16 @@ public static class BlightSpores
         if (instance is null || player.Closed || player.LeavingArea) return Task.CompletedTask;
         bool hasSpores = Spores.TryGetValue(instance, out var sporeList);
         bool hasFungal = FungalPatches.TryGetValue(instance, out var fungalList);
-        bool hasFlaskGround = player.FlaskGrounds.Any;
-        int stationaryRadius = ActiveEquippedStatSum(player, Stat.FungalGroundWhileStationaryRadius);
-        if (!hasSpores && !hasFungal && stationaryRadius <= 0 && !hasFlaskGround)
-        {
-            if (!PlayerSporeStates.IsEmpty) PlayerSporeStates.TryRemove(player, out _);
-            return Task.CompletedTask;
-        }
-
-        IReadOnlyDictionary<uint, int>? pStats = hasFlaskGround ? PlayerStatValues(player) : null;
-        bool worshipBlightheart = hasFlaskGround
-            && pStats!.GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) > 0;
-        if (!hasSpores && !hasFungal && stationaryRadius <= 0 && !worshipBlightheart)
-        {
-            if (!PlayerSporeStates.IsEmpty) PlayerSporeStates.TryRemove(player, out _);
-            return Task.CompletedTask;
-        }
-
         double now = AreaTime(player);
+        var flaskGrounds = FungalFlaskGrounds(player, now);
+        int stationaryRadius = ActiveEquippedStatSum(player, Stat.FungalGroundWhileStationaryRadius);
+        bool hadFungalMonsters = FungalGroundMonsters.TryGetValue(instance, out _);
+        if (!hasSpores && !hasFungal && stationaryRadius <= 0 && flaskGrounds.Count == 0 && !hadFungalMonsters)
+        {
+            if (!PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _))
+                MarkPlayerStats(player, PlayerStatStep.Subscribers);
+            return Task.CompletedTask;
+        }
         var pos = player.Walk.Position(now);
         var merged = new Dictionary<uint, int>();
         List<ActiveSpore> liveSpores = [];
@@ -337,22 +315,19 @@ public static class BlightSpores
         bool stationaryFungal = stationaryRadius > 0 && now >= player.Walk.ArrivesAt;
         bool onFungal = IsOnFungalGround(instance, pos, now)
             || stationaryFungal
-            || (worshipBlightheart && IsOnConvertedConsecratedGround(player, pos, now, pStats));
-        if (onFungal)
-        {
-            merged[Stat.IsOnFungalGround] = 1;
-            merged[Stat.BaseDamageTakenPlusPct] = merged.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) - 10;
-        }
-
+            || flaskGrounds.Any(ground => ground.Covers(pos));
+        bool wasOnFungal = PlayerSporeStates.TryGetValue(player, out var previous) && previous.OnFungalGround;
         if (merged.Count > 0 || onFungal)
             PlayerSporeStates[player] = new PlayerSporeState(merged, onFungal);
         else
             PlayerSporeStates.TryRemove(player, out _);
+        if (wasOnFungal != onFungal)
+            MarkPlayerStats(player, PlayerStatStep.Subscribers);
 
         // Apply enemy-affecting spores (monster_aura_slow) and Fungal Ground enemy debuff (-10% damage dealt)
         // ONLY on enter/exit transitions so StatGraph is never dirtied every tick.
-        bool anyEnemyFungalSource = hasFungal || stationaryFungal || worshipBlightheart;
-        if (IsMonsterRunner(player) && (liveSpores.Any(s => s.Aura.AffectsEnemies) || anyEnemyFungalSource))
+        bool anyEnemyFungalSource = hasFungal || stationaryFungal || flaskGrounds.Count > 0;
+        if (IsMonsterRunner(player) && (liveSpores.Any(s => s.Aura.AffectsEnemies) || anyEnemyFungalSource || hadFungalMonsters))
         {
             foreach (var (_, m) in player.Area.Monsters)
             {
@@ -366,7 +341,7 @@ public static class BlightSpores
                     if (dx * dx + dy * dy <= (double)sp.Aura.Radius * sp.Aura.Radius) { slowed = true; break; }
                 }
                 bool enemyOnFungal = IsOnFungalGround(instance, mp, now)
-                    || (worshipBlightheart && IsOnConvertedConsecratedGround(player, mp, now, pStats));
+                    || flaskGrounds.Any(ground => ground.Covers(mp));
                 if (!enemyOnFungal && stationaryFungal)
                 {
                     double dx = pos.X - mp.X, dy = pos.Y - mp.Y;
@@ -389,20 +364,47 @@ public static class BlightSpores
                 }
                 if (((prev ^ want) & MaskFungal) != 0)
                 {
-                    if (enemyOnFungal) m.SetTemporaryStats(FungalGroundEnemyKey, FungalEnemyDebuffStats);
+                    if (enemyOnFungal)
+                    {
+                        m.SetTemporaryStats(FungalGroundEnemyKey, FungalEnemyDebuffStats);
+                        if (!hadFungalMonsters)
+                        {
+                            FungalGroundMonsters.GetValue(instance, static _ => new());
+                            hadFungalMonsters = true;
+                        }
+                    }
                     else m.RemoveTemporaryStats(FungalGroundEnemyKey);
                 }
             }
+            if (!anyEnemyFungalSource && hadFungalMonsters) FungalGroundMonsters.Remove(instance);
         }
         return Task.CompletedTask;
     }
 
-    /// <summary>GameEvents.FinalStatsBuilding: adds active Breathstealer Spore &amp; Fungal Ground stats (O(1) no-op otherwise).</summary>
-    public static void ApplyStats(Player player, Dictionary<uint, int> stats)
+    static readonly IReadOnlyList<(uint Stat, int Value)> FungalPlayerStats =
+        [(Stat.IsOnFungalGround, 1), (Stat.BaseDamageTakenPlusPct, -10)];
+
+    internal static void ApplyFungalStats(StatSheet sheet)
+    {
+        if (!PlayerSporeStates.TryGetValue(sheet.Player, out var state) || !state.OnFungalGround) return;
+        foreach (var (stat, value) in FungalPlayerStats)
+            sheet.Add(stat, value);
+    }
+
+    internal static void ApplySporeStats(Player player, Dictionary<uint, int> stats)
     {
         if (PlayerSporeStates.IsEmpty || !PlayerSporeStates.TryGetValue(player, out var state)) return;
         foreach (var (k, v) in state.Stats)
             stats[k] = stats.GetValueOrDefault(k) + v;
+    }
+
+    /// <summary>Returns the combined contribution of active spores and Fungal Ground.</summary>
+    public static void ApplyStats(Player player, Dictionary<uint, int> stats)
+    {
+        ApplySporeStats(player, stats);
+        if (!PlayerSporeStates.TryGetValue(player, out var state) || !state.OnFungalGround) return;
+        foreach (var (stat, value) in FungalPlayerStats)
+            stats[stat] = stats.GetValueOrDefault(stat) + value;
     }
 
     public static Task ClearPlayer(Player player)
@@ -418,6 +420,7 @@ public static class BlightSpores
         PlayerSporeStates.Clear();
         EquipCaches.Clear();
         MonsterDebuffs.Clear();
+        FungalGroundMonsters.Clear();
     }
 
     /// <summary>Returns active spores in an instance (for diagnostics and unit tests).</summary>

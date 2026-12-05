@@ -340,10 +340,43 @@ public static class FlaskGrounds
             }
         }
 
+        public List<Ground> Remove(Kind kind)
+        {
+            lock (_lock)
+            {
+                List<Ground> removed = [.. _grounds.Where(ground => ground.Kind == kind)];
+                _grounds.RemoveAll(ground => ground.Kind == kind);
+                return removed;
+            }
+        }
+
+        public int SlipstreamAt((int X, int Y) at, double now)
+        {
+            lock (_lock)
+            {
+                int strongest = 0;
+                foreach (var ground in _grounds)
+                    if (ground.Kind == Slipstream && ground.Ends > now && ground.Covers(at))
+                        strongest = Math.Max(strongest, ground.ActionSpeedPct);
+                return strongest;
+            }
+        }
+
         /// <summary>The grounds now, the stationary one included.</summary>
         public Ground[] Grounds
         {
             get { lock (_lock) return [.. _grounds.Append(_stationary).OfType<Ground>()]; }
+        }
+
+        public bool HasGround(Kind kind)
+        {
+            lock (_lock)
+            {
+                if (_stationary?.Kind == kind) return true;
+                foreach (var ground in _grounds)
+                    if (ground.Kind == kind) return true;
+                return false;
+            }
         }
 
         /// <summary>Whether a ground of this kind covers the cell.</summary>
