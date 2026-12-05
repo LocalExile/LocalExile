@@ -942,9 +942,9 @@ public static partial class Game
             fighter.Gear = ItemModStats.Sum(items, ItemsFor(player).Mods);
             if (definition.Family == "AnimatedGuardian")
             {
-                var catalog = ItemsFor(player);
                 foreach (var (slot, defenceItem) in fighter.Equipment)
                 {
+                    if (inheritGloves && slot != PlayerInventories.Gloves) continue;
                     if (slot is not (PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves
                         or PlayerInventories.Boots or PlayerInventories.Offhand1)
                         || catalog.ByHash(defenceItem.TypeHash) is not { } type
