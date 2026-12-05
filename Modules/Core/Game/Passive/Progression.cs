@@ -790,7 +790,7 @@ public static partial class Game
                     if (independentAdditions.TryGetValue(node, out var additions))
                     {
                         int pct = effectPct.GetValueOrDefault(node);
-                        AddCounts(copiedSmallStats, pct == 0 ? additions : ScaleStats(additions, pct));
+                        AddCounts(copiedPassiveStats, pct == 0 ? additions : ScaleStats(additions, pct));
                     }
                 }
             if (conversion.Scaling is { } scaling)
