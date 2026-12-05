@@ -554,10 +554,11 @@ public static partial class Game
                 if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;
-                if (m.Life > 0 && (physicalHit || CanAggravateBleed(bleed)
+                if (m.Life > 0 && (physicalHit || CanAggravateBleed(bleed, m, now)
                         || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
                     && BleedOnHitLocked(player, id, m, bleed, critical, now, BleedReflected(playerStats), playerOwned: true,
-                        playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, exerted: totalExertWarcries > 0) is { } cut)
+                        playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true,
+                        exerted: totalExertWarcries > 0) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
                 if (hit.StageStarts)
                 {

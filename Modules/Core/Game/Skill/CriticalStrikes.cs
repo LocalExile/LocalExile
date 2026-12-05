@@ -137,10 +137,19 @@ public static partial class Game
 
     static bool RollCriticalStrike(Player player, int chance, out bool twice, bool finalRepeat,
         IReadOnlyDictionary<uint, int>? own = null, bool attack = true, SkillCriticalRoll? skillRoll = null,
-        IReadOnlyDictionary<uint, int>? playerStats = null, bool forced = false, Random? random = null)
+        IReadOnlyDictionary<uint, int>? playerStats = null, bool forced = false, Random? random = null) =>
+        RollCriticalStrikeCore(player, chance, out twice, own, attack, spell: !attack, skillRoll, playerStats, forced, random, finalRepeat);
+
+    internal static bool RollSecondaryCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int> stats) =>
+        RollCriticalStrikeCore(player, chance, out _, own: null, attack: false, spell: false, skillRoll: null,
+            playerStats: stats, forced: false, random: null);
+
+    static bool RollCriticalStrikeCore(Player player, int chance, out bool twice, IReadOnlyDictionary<uint, int>? own,
+        bool attack, bool spell, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats, bool forced, Random? random,
+        bool finalRepeat = false)
     {
         twice = false;
-        if (!attack)
+        if (spell)
         {
             playerStats ??= CharacterPlayerStats(player);
             bool Flag(uint stat) => playerStats.GetValueOrDefault(stat) != 0 || (own?.GetValueOrDefault(stat) ?? 0) != 0;
@@ -162,7 +171,7 @@ public static partial class Game
         random ??= player.CriticalRandom;
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
         bool first = skillRoll?.Check(allowedChance, random) ?? CriticalStrikePolicy.Roll(allowedChance, random, luck);
-        if (attack || forced || !BifurcatesSpellCritical(playerStats, own)) return first;
+        if (!spell || forced || !BifurcatesSpellCritical(playerStats, own)) return first;
         bool second = skillRoll?.CheckSecond(allowedChance, random) ?? CriticalStrikePolicy.Roll(allowedChance, random, luck);
         twice = first && second;
         return first || second;

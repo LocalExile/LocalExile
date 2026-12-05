@@ -260,18 +260,20 @@ public sealed class DamagePacket
         return new DamagePacket(ranges, scaled);
     }
 
-    public DamagePacket ScalePhysicalOrigin(double factor)
+    public DamagePacket ScalePhysicalOrigin(double factor) => ScalePhysicalOrigin(new DamageRange(factor, factor));
+
+    public DamagePacket ScalePhysicalOrigin(DamageRange factors)
     {
-        if (_physicalOrigin is not { } physical || factor == 1) return this;
+        if (_physicalOrigin is not { } physical || factors == new DamageRange(1, 1)) return this;
         var ranges = new DamageRange[5];
-        double change = Math.Max(0, factor) - 1;
+        double minChange = Math.Max(0, factors.Min) - 1, maxChange = Math.Max(0, factors.Max) - 1;
+        DamageRange ScaleShare(DamageRange total, DamageRange share) => new DamageRange(
+            total.Min + share.Min * minChange, total.Max + share.Max * maxChange).Normalized.NonNegative;
         for (int i = 0; i < ranges.Length; i++)
-            ranges[i] = new DamageRange(_ranges[i].Min + physical[i].Min * change,
-                _ranges[i].Max + physical[i].Max * change).Normalized.NonNegative;
+            ranges[i] = ScaleShare(_ranges[i], physical[i]);
         var pending = PendingChaosGain;
         if (physical.Length > PendingPhysicalSlot)
-            pending = new DamageRange(pending.Min + physical[PendingPhysicalSlot].Min * change,
-                pending.Max + physical[PendingPhysicalSlot].Max * change).Normalized.NonNegative;
+            pending = ScaleShare(pending, physical[PendingPhysicalSlot]);
         return With(ranges, null, pending);
     }
 

@@ -85,6 +85,7 @@ public static partial class Game
         if (effect == "VaalSummonSkeletons")
         {
             var definition=SummonData.Find("VaalSummonSkeletons")!;
+            duration = SummonDuration(player, definition, gem);
             foreach (var (stat,body,variants) in new[] { ("melee","Melee",2), ("archer","Ranged",2), ("mage","Spellcaster",3), ("leader","General",4) })
                 for (int i=0;i<Math.Clamp(GolemStat(gem.Stats,Stat.Of("number_of_"+stat+"_skeletons_to_summon")),0,200)&&Live();i++)
                 {

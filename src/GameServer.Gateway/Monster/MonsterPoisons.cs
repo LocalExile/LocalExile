@@ -159,7 +159,7 @@ public sealed class MonsterPoisons
     public static double SelfDuration(Func<uint, int> target) =>
         IncomingDamagingAilments.SelfDuration(target, bleed: false);
 
-    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot);
+    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot, Player? Owner);
     readonly List<Poison> active = [];
     List<(double From, double Until)>? lifeRegenerationBlocks;
     double last, carry;
@@ -225,15 +225,15 @@ public sealed class MonsterPoisons
     public bool Add(double now, double perSecond, double seconds) => Add(now, perSecond, seconds, default);
 
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot) =>
-        Add(now, perSecond, seconds, loot, preventsLifeRegeneration: false);
+        Add(now, perSecond, seconds, loot, null);
 
-    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, bool preventsLifeRegeneration)
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner = null, bool preventsLifeRegeneration = false)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
         double until = now + seconds / expiryRate;
-        active.Add(new(now, until, perSecond, loot));
+        active.Add(new(now, until, perSecond, loot, owner));
         if (preventsLifeRegeneration)
         {
             var blocks = lifeRegenerationBlocks ??= [];
@@ -335,8 +335,9 @@ public sealed class MonsterPoisons
     }
 
     readonly record struct DeathPoison(double At, double Remaining, (double DamagePerSecond, double Until) Strongest, int Stacks,
-        DegenLootSource Loot);
+        DegenLootSource Loot, Player? Owner);
     DeathPoison? cleared, advancedDeath;
+    public Player? LethalPoisonOwner => advancedDeath?.Owner;
     public DegenLootSource? DeathLoot => (cleared ?? advancedDeath)?.Loot;
     public double? DeathLootAt => (cleared ?? advancedDeath)?.At;
 
@@ -360,7 +361,7 @@ public sealed class MonsterPoisons
 
     DeathPoison? CaptureDeath(double at, double sample)
     {
-        (double DamagePerSecond, double Until)? strongest = null;
+        Poison? strongest = null;
         double remaining = 0;
         int count = 0;
         Poison? first = null;
@@ -373,10 +374,10 @@ public sealed class MonsterPoisons
             count++;
             if (strongest is not { } old || poison.DamagePerSecond > old.DamagePerSecond
                 || poison.DamagePerSecond == old.DamagePerSecond && poison.Until > old.Until)
-                strongest = (poison.DamagePerSecond, poison.Until);
+                strongest = poison;
         }
         return strongest is { } best && first is { } source
-            ? new(at, remaining, best, count, new(source.From, source.Loot)) : null;
+            ? new(at, remaining, (best.DamagePerSecond, best.Until), count, new(source.From, source.Loot), source.Owner) : null;
     }
 
     /// <summary>The highest damage stack still running at <paramref name="now"/>, or the one the death that cleared the
