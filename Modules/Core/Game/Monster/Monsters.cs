@@ -1519,6 +1519,14 @@ public static partial class Game
                 {
                     m.BossBarShown = true;
                     plan.BossBars.Add((id, m));
+                    // Merveil Form 1's Transitionable 1 -> 2 plays speech_intro ("This is love's true face!"):
+                    // hold her immediately on this tick so a chase/cast order cannot interrupt the intro clip.
+                    if (m.Variety.Id == "Metadata/Monsters/seawitchillusion/BossMerveil")
+                    {
+                        m.EntranceGrace = true;
+                        m.BusyUntil = Math.Max(m.BusyUntil, now + BossForms.MerveilIntroSeconds);
+                        continue;
+                    }
                 }
                 // A flee walk is not cut short. A minion or temporary ally keeps its own target policy.
                 // Retail leash: break pursuit when the player pulls beyond MonsterLeashRange OR when an ordinary monster
@@ -2161,6 +2169,7 @@ public static partial class Game
         {
             bytes.Add(InstanceProtocol.ActionEnded(id));
             m.StageRunning = false;
+            CampaignBossHelpers.SetInvulnerable(player, id, m, false, BossForms.CannotBeDamagedBuff);
         }
         return bytes.Count > 0 ? bytes.ToArray() : null;
     }

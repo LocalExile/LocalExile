@@ -6904,6 +6904,7 @@ public static partial class Game
                 m.StageEffectAt = now + stage.EffectSeconds(m.Variety is { } variety
                     ? SkillsFor(player).MonsterContact(variety.Id, "Throw", 0xffff) : null);
                 m.StageActionStarted = true;
+                CampaignBossHelpers.SetInvulnerable(player, id, m, true, BossForms.CannotBeDamagedBuff);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} => monster 0x{id:x} ({m.Label}) starts its stage at " +
                     $"{m.Life}/{m.MaxLife} life, game time {now:0.000}; effect at {m.StageEffectAt:0.000}, recovery at {m.BusyUntil:0.000}");
                 return [.. InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, StageSkillId, m.NextSequence(), player.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)];
@@ -6928,11 +6929,12 @@ public static partial class Game
         }
         else if (m.Variety?.Id == "Metadata/Monsters/seawitchillusion/BossMerveil")
         {
-            int transition = m.Variety.ComponentsOrBase.ToList().IndexOf("Transitionable");
-            if (transition >= 0)
-                await SendWorldRecord(player, id,
-                    InstanceEntities.TransitionableUpdate(id, (byte)transition, 2),
-                    $"0x02bc Merveil 0x{id:x} fight intro Transitionable → 2");
+            // Hold Merveil invulnerable and idle while her Transitionable 1 -> 2 speech_intro + MerveilStartFight
+            // ("This is love's true face!") plays so combat orders and player hits cannot cut the intro short.
+            CampaignBossHelpers.SetInvulnerable(player, id, m, true, BossForms.CannotBeDamagedBuff);
+            await CampaignBossHelpers.SetMonsterTransition(player, id, m, 2,
+                $"0x02bc Merveil 0x{id:x} fight intro Transitionable → 2");
+            _ = BossForms.FinishIntro(player, id, m, BossForms.MerveilIntroSeconds);
         }
     }
 

@@ -321,20 +321,28 @@ public static partial class Game
         if (next is not null && Monsters.Find(next) is { Supported: true } form && form.Id == next)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} {m.Label} died: its second form {form.Name} appears");
-            // The new form cannot be hurt while it takes shape, opens with its teleport when it has one, and the body
+            // The new form cannot be hurt while it takes shape, plays its emerge/transform clip when present
+            // (e.g. BossMerveil2's merveil_transformed, 2.666 s), opens with its teleport when it has one, and the body
             // of the form before it leaves when the change is done instead of lying under it (BossForms).
+            double transformSeconds = Math.Max(BossForms.TransformSeconds, Emerges.Seconds(form));
             uint before = player.Area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, m)).Key;
             SpawnedMonster? formedRef = null;
             uint formed = await SpawnMonster(player, form, m.Level, MonsterRarity.Unique, at.X, at.Y,
-                owned: (_, spawned) =>
+                owned: (spawnedId, spawned) =>
                 {
                     formedRef = spawned;
                     spawned.EntranceGrace = true;
-                    spawned.BusyUntil = AreaTime(player) + BossForms.TransformSeconds;
+                    spawned.BusyUntil = AreaTime(player) + transformSeconds;
+                    CampaignBossHelpers.SetInvulnerable(player, spawnedId, spawned, true, BossForms.CannotBeDamagedBuff);
                     BossKits.OpenWithTeleport(spawned);
                 });
             if (formed != 0 && formedRef is not null)
-                _ = BossForms.Finish(player, before, m, formed, formedRef);
+            {
+                if (Emerges.Kind(form, MonsterRarity.Unique) == EmergeKind.None && Emerges.ClipIndex(form) is uint emergeClip)
+                    await SendWorldRecord(player, formed, InstanceProtocol.AnimationUpdate(formed, 0, emergeClip, 1),
+                        $"0x01b2 {form.Name} 0x{formed:x} transform animation (clip {emergeClip}, {transformSeconds:0.###} s)");
+                _ = BossForms.Finish(player, before, m, formed, formedRef, transformSeconds);
+            }
         }
         // A room NPC this death frees (Quests.NpcRule.FreedBy): its last Transitionable state (UpdateQuestNpcs, QuestNpcs.cs).
         bool frees;
