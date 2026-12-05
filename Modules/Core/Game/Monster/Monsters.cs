@@ -3986,6 +3986,8 @@ public static partial class Game
         RecordIncomingHitLocked(player, stats, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
+        if (!blocked && m.Hostile)
+            GainPlayerGraspingVinesLocked(player, now, MapModsOf(player)?.Get(Stat.MapMonsterAddXGraspingVinesOnHit) ?? 0);
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
         if (report.Taken is { } hitTaken)
             GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));
