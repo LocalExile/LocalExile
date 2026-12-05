@@ -200,7 +200,8 @@ public static partial class Game
                 {
                     int level = Math.Clamp(context.Own(Stat.UnearthBaseCorpseLevel)
                         + context.Get(Stat.UnearthAdditionalCorpseLevel), 1, 100);
-                    var corpse = new UnearthCorpse((byte)level, context.Get(Stat.DesecrateMaximumNumberOfCorpses));
+                    var corpse = new UnearthCorpse((byte)level, context.Get(Stat.DesecrateMaximumNumberOfCorpses),
+                        context.Get(Stat.MaximumLifePlusPctForCorpsesYouCreate));
                     return use with { Payload = shot with { Unearth = corpse } };
                 }
                 if (effect is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale"
