@@ -527,7 +527,7 @@ public static partial class Game
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
-            && (cached.NgamahuJewels is null || cached.NgamahuJewels.SequenceEqual(socketed)))
+            && (cached.NgamahuJewels is null || cached.NgamahuJewels.SequenceEqual(socketedJewels)))
         {
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
@@ -537,7 +537,7 @@ public static partial class Game
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
             : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev
                 || previous.RequirementAttributeRevision != reqAttrRev ? "mod hooks"
-            : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketed) ? "Ngamahu jewels"
+            : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketedJewels) ? "Ngamahu jewels"
             : previous.Key.Difference(sourcesKey);
         // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
         // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
@@ -672,7 +672,7 @@ public static partial class Game
         if (forbiddenStats is not null) CheckNgamahu(forbiddenStats);
         if (ngamahuFire || ngamahuStrength != 0)
         {
-            foreach (var jewel in socketed)
+            foreach (var jewel in socketedJewels)
             {
                 if (jewel.Item.Rarity == ItemRarity.Unique || tree.JewelNodeForSlot(jewel.X) is not ushort socket
                     || !allocated.Contains(socket) || !IsNormalJewel(jewel.Item) && ClusterSize(jewel.Item) is null) continue;
@@ -1495,7 +1495,7 @@ public static partial class Game
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
             HasConditionalPassives = hasConditionalPassives,
-            NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketed : null,
+            NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketedJewels : null,
         };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
