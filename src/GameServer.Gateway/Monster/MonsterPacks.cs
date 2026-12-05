@@ -960,7 +960,8 @@ public static class AreaPopulation
         int placedPacks = 0;
         for (int i = 0; i < plans.Count && spawns.Count - scatteredStart < memberBudget; i++)
         {
-            AddPack(spawns, taken, ReachableMember, plans[i].At, plans[i].Pack, rarities[i], true, rng, spawnable,
+            bool allowAdditionalMonsters = true;
+            AddPack(spawns, taken, ReachableMember, plans[i].At, plans[i].Pack, rarities[i], allowAdditionalMonsters, rng, spawnable,
                 packSize: scale.SizeOf(plans[i].Pack, size), memberLimit: memberBudget - (spawns.Count - scatteredStart), packId: nextPackId++);
             placedPacks++;
         }
