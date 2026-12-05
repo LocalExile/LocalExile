@@ -241,6 +241,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   ceiling; shrine, daemon, essence and Breach hits feed Divine Shield and use a Ghost Shroud. "Cannot Recover Energy
   Shield", "Cannot gain Energy Shield" and the no-recharge map mod stop recharge; Feast of Flesh recovers through the
   shared Life and mana rules (Petrified Blood, Vaal Pact, no mana recovery).
+- "Cannot Recover Life or Energy Shield above 50%" from Valdo's Ritual map mod (inside a Ritual) and Executioner's
+  Presence (radius 30 debuff) caps every Life and Energy Shield recovery, and the client's Life rate goes out as 0 at
+  the cap (not checked live).
   Two-handed melee and mace stun modifiers, and doubled stun duration, apply on qualifying hits.
 
 - Summoned followers stop pathless walk orders and retry when a route becomes available.

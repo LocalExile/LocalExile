@@ -305,10 +305,12 @@ public static partial class Game
     {
         Volatile.Write(ref Program.Joining, Join);
         Volatile.Write(ref AreaLife.ReservedMana, ReservedManaOf);
+        Volatile.Write(ref PetrifiedBlood.CeilingPctOf, RecoveryCeilingPctOf);
         Volatile.Write(ref AreaStats.Written, RelayWalk);
         return new JoiningRelease();
     }
     static readonly Func<Player, uint> ReservedManaOf = p => (uint)ReservedMana(p);
+    static readonly Func<Player, int> RecoveryCeilingPctOf = p => PetrifiedBlood.RecoveryCeilingPct(CharacterPlayerStats(p).GetValueOrDefault);
     static readonly Action<GameArea, uint, IReadOnlyList<(uint Key, int Value)>> RelayWalk = RelayWalkForStats;
     sealed class JoiningRelease : IDisposable
     {
@@ -316,6 +318,7 @@ public static partial class Game
         {
             Interlocked.CompareExchange(ref Program.Joining, null, Join);
             Interlocked.CompareExchange(ref AreaLife.ReservedMana, null, ReservedManaOf);
+            Interlocked.CompareExchange(ref PetrifiedBlood.CeilingPctOf, null, RecoveryCeilingPctOf);
             Interlocked.CompareExchange(ref AreaStats.Written, null, RelayWalk);
         }
     }

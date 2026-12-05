@@ -241,21 +241,18 @@ public static class PetrifiedBlood
         return remaining;
     }
 
-    /// <summary>
-    /// Life recovery other than flasks, including life leech, cannot raise Life above Low Life. A pool already above
-    /// it gains nothing; below it the recovery stops at the boundary. Damage (a negative amount) keeps the ordinary
-    /// full maximum. Leech instances themselves are not cleared at Low Life: their own cap is maximum unreserved Life,
-    /// but the recovery they apply through this function is capped like regeneration and Recoup.
-    /// </summary>
     /// <summary>The lowest active life/ES recovery ceiling percentage (1..100), or 100 when no recovery ceiling applies.
-    /// Reads <c>cannot_recover_life_or_energy_shield_above_%</c> and, while <c>is_in_ritual</c> is active,
-    /// <c>map_ritual_cannot_recover_life_or_energy_shield_above_x_%</c> and
+    /// Reads <c>cannot_recover_life_or_energy_shield_above_%</c>, Executioner's Presence's
+    /// <c>archnemesis_cannot_recover_life_or_energy_shield_above_%</c> and, while <c>is_in_ritual</c> is active,
+    /// <c>map_ritual_cannot_recover_life_or_energy_shield_above_X_%</c> and
     /// <c>cannot_recover_life_or_energy_shield_above_%_while_in_ritual</c>.</summary>
     public static int RecoveryCeilingPct(Func<uint, int> get)
     {
         int cap = 100;
         int general = get(Stat.CannotRecoverLifeOrEnergyShieldAbovePct);
         if (general is > 0 and < 100) cap = Math.Min(cap, general);
+        int archnemesis = get(Stat.ArchnemesisCannotRecoverLifeOrEnergyShieldAbovePct);
+        if (archnemesis is > 0 and < 100) cap = Math.Min(cap, archnemesis);
         if (get(Stat.IsInRitual) > 0)
         {
             int ritual = get(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct);
@@ -266,21 +263,41 @@ public static class PetrifiedBlood
         return cap;
     }
 
-    public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0, int ceilingPct = 100)
+    /// <summary>The player's <see cref="RecoveryCeilingPct"/> from their current stats, for a <see cref="RecoverLife"/>
+    /// caller that passes no ceiling (leech, on kill, on block, charges, banners, warcries...). Set by the rules that
+    /// build player stats; without them no ceiling applies.</summary>
+    public static Func<Player, int>? CeilingPctOf;
+
+    /// <summary>The whole Life a "cannot recover above X%" ceiling allows, or null without one below the maximum.</summary>
+    public static uint? LifeCeiling(Player player, int ceilingPct) =>
+        ceilingPct is > 0 and < 100 ? (uint)((long)player.PlayerMaxLife * ceilingPct / 100) : null;
+
+    /// <summary>Life is at, above, or within <paramref name="margin"/> of a "cannot recover above X%" ceiling: the
+    /// client's own Life step only clamps to the maximum pool, so its recovery rate goes out as 0 (as Petrified Blood's
+    /// Low Life boundary does).</summary>
+    public static bool LifeCeilingReached(Player player, uint life, int ceilingPct, uint margin) =>
+        life > 0 && LifeCeiling(player, ceilingPct) is uint ceiling && (long)life + margin >= ceiling;
+
+    /// <summary>
+    /// Life recovery other than flasks, including life leech, cannot raise Life above Low Life while Petrified Blood
+    /// runs, nor above a "cannot recover above X%" ceiling (<paramref name="ceilingPct"/>, or the player's own through
+    /// <see cref="CeilingPctOf"/> when null). A pool already above gains nothing; below, the recovery stops at the
+    /// boundary. Damage (a negative amount) keeps the ordinary full maximum. Leech instances themselves are not cleared
+    /// there: their own cap is maximum unreserved Life, but the recovery they apply here is capped like regeneration.
+    /// </summary>
+    public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0, int? ceilingPct = null)
     {
         uint maximum = player.PlayerUnreservedLife;
         if (amount > 0)
         {
+            int pct = ceilingPct ?? CeilingPctOf?.Invoke(player) ?? 100;
             if (player.PetrifiedBlood.Active)
             {
                 uint half = LowLifeMaximum(player);
                 maximum = Math.Min(maximum, current >= half ? current : half);
             }
-            if (ceilingPct is > 0 and < 100)
-            {
-                uint ceil = (uint)((long)player.PlayerMaxLife * ceilingPct / 100);
+            if (LifeCeiling(player, pct) is uint ceil)
                 maximum = Math.Min(maximum, current >= ceil ? current : ceil);
-            }
         }
         return RecoveryPool.Advance(current, maximum, amount, ref carry, minimum);
     }
