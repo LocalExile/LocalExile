@@ -43,3 +43,12 @@ INSERT INTO drop_boss_items (boss_id, item_id, item_kind, chance, confidence, so
 ('Metadata/Monsters/AtlasMemory/BenevolenceBossUBER', 'Metadata/Items/Currency/AstrolabeExpedition', 'other', 0.067, 'estimated', 'poewiki Incarnation of Dread drops (3.26)', 'guaranteed Astrolabe: another type'),
 ('Metadata/Monsters/AtlasMemory/BenevolenceBossUBER', 'Metadata/Items/Currency/AstrolabeSettlers', 'other', 0.067, 'estimated', 'poewiki Incarnation of Dread drops (3.26)', 'guaranteed Astrolabe: another type'),
 ('Metadata/Monsters/AtlasMemory/BenevolenceBossUBER', 'Metadata/Items/MapFragments/UberBenevolenceVaultKey', 'currency', 0.01, 'estimated', 'poewiki Incarnation of Dread drops (3.26)', 'Reverent Reliquary Key (~1%)');
+
+-- The boss-exclusive uniques of its pool stay out of the general drop pool (the others already are).
+UPDATE unique_items
+SET encounter_only = 1
+WHERE name IN (
+    'Seven Teachings',
+    'The Golden Charlatan',
+    'Wellwater Phylactery'
+);
