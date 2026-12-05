@@ -17,6 +17,15 @@ sealed class DropDataDiagnostics
         Console.WriteLine($"[drops] {category}: {reason} at level {band * 10}-{Math.Min(100, band * 10 + 9)}, rolling the substitute pool");
     }
 
+    int _mapWeightLogged;
+
+    /// <summary>A core unique map without a <c>unique_weights</c> row takes the default weight; logged once per data revision (this instance).</summary>
+    public void CoreUniqueMapDefaultWeight(string name, double weight)
+    {
+        if (Interlocked.Exchange(ref _mapWeightLogged, 1) != 0) return;
+        Console.WriteLine($"[drops] unique_weights: core unique maps without a weight row use the default weight {weight.ToString(System.Globalization.CultureInfo.InvariantCulture)} (first: {name})");
+    }
+
     /// <summary>Collects the unknown ids of one table and logs them once.</summary>
     public sealed class Skips(string table)
     {

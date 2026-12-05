@@ -382,7 +382,8 @@ public sealed class ItemDrops
             }
         }
 
-        UniqueIndex? uniqueIndex = BuildUniqueIndex(dropData, uniqueOverlaysByName);
+        var diag = new DropDataDiagnostics();
+        UniqueIndex? uniqueIndex = BuildUniqueIndex(dropData, uniqueOverlaysByName, diag);
         long stamp = Interlocked.Increment(ref _stateBuildCount);
         AuditDropData(dropData);
         return new PoolState(
@@ -390,7 +391,7 @@ public sealed class ItemDrops
             pools, cards, genericCards, cardWeights, disabledCardIds, scarabs, scarabWeights, uniqueIndex,
             currencyOverlays, equipmentOverlays, flaskOverlays, tinctureOverlays, gemOverlays,
             cardOverlays, scarabOverlays, uniqueOverlays, bossOverlays, generalOverlays, uniqueOverlaysByName,
-            overlayBaseIds, new DropDataDiagnostics());
+            overlayBaseIds, diag);
 
         ItemCatalog.BaseType? ResolveBase(string idOrName)
         {
@@ -2826,8 +2827,10 @@ public sealed class ItemDrops
         return dropLevel;
     }
 
+    static readonly LootConstant CoreUniqueMapDefaultWeight = new("drop_engine.core_unique_map.default_weight", 0.20);
+
     UniqueIndex? BuildUniqueIndex(DropDataProvider.Snapshot dropData,
-        Dictionary<string, List<ResolvedOverlayEntry>> uniqueOverlaysByName)
+        Dictionary<string, List<ResolvedOverlayEntry>> uniqueOverlaysByName, DropDataDiagnostics diag)
     {
         if (uniques is null) return null;
         var all = uniques.All;
@@ -2886,7 +2889,7 @@ public sealed class ItemDrops
             if (stock.Item.Rarity != ItemRarity.Unique) continue;
             if (disabledUniqueMaps.Contains(stock.Name) || ExcludedCoreUniqueMaps.Contains(stock.Name)) continue;
             double w = StockUniqueWeight(stock.Name);
-            if (w <= 0) w = 0.20;
+            if (w <= 0) { w = CoreUniqueMapDefaultWeight.Value; diag.CoreUniqueMapDefaultWeight(stock.Name, w); }
             coreUniqueMaps.Add(new UniqueMapEntry(stock, w));
         }
         return new UniqueIndex(byBase, [.. equipment], [.. recoveryFlasks], [.. utilityFlasks], [.. tinctures], [.. jewels], [.. mapUniques], [.. allDroppable], [.. coreUniqueMaps]);
