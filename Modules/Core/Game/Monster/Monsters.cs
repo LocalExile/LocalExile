@@ -3968,7 +3968,7 @@ public static partial class Game
         {
             ApplyEqualisingHitLocked(player, m);
             if (m.Effects[Stat.AddXGraspingVinesOnHit] is > 0 and var hitVines)
-                AddHitGraspingVinesLocked(player, hitVines);
+                AddHitGraspingVinesLocked(player, hitVines, now);
             ApplyCurrentResourceLossOnHitLocked(player, m);
             if (player.PlayerLife > 0)
             {

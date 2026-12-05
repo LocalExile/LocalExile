@@ -96,6 +96,7 @@ public static partial class Game
         public int GraspingVineStacks;
         /// <summary>Vines added by monster hits (Nightmare map "Grasping"); share the one buff row with Nature's Patience.</summary>
         public int HitVineStacks;
+        public double HitVineTravel;
         public int ShownGraspingVineStacks;
 
         public bool WasNonVaalGuardActive;
@@ -130,6 +131,7 @@ public static partial class Game
             LastWalkArrivesAt = double.NaN;
             GraspingVineStacks = 0;
             HitVineStacks = 0;
+            HitVineTravel = 0;
             ShownGraspingVineStacks = 0;
             WasNonVaalGuardActive = false;
             ActiveGuardUntil = 0;
@@ -394,19 +396,31 @@ public static partial class Game
         return guardActive || recentlyExpired;
     }
 
-    /// <summary>Adds <paramref name="count"/> Grasping Vines from a monster hit (cap 10 with Nature's Patience's).
-    /// Not added while the player is moving; the vines break all at once when the player next moves (estimated rate).</summary>
-    public static void AddHitGraspingVinesLocked(Player player, int count)
+    /// <summary>Adds <paramref name="count"/> Grasping Vines from a monster hit (cap 10 including Nature's Patience's).
+    /// Hit vines break gradually by observed travel, one per <c>GraspingVineBreakSeconds</c> of movement (estimated;
+    /// the client text only says "Broken by moving"). Nature's Patience's damage bonuses count only its own stacks by
+    /// choice: the client stats are per grasping_vine_count, to confirm live.</summary>
+    public static void AddHitGraspingVinesLocked(Player player, int count, double now)
     {
-        if (count <= 0 || player.PlayerLife == 0 || player.Walk.Moving(AreaTime(player))) return;
+        if (count <= 0 || player.PlayerLife == 0) return;
         var state = KeystoneStates.GetOrCreateValue(player);
+        if (HitVinesAfterMovement(player, state, now) == 0)
+            state.HitVineTravel = player.Walk.ObserveTravel(now).Moving;
         state.HitVineStacks = Math.Min(GraspingVinesMaxOnPlayer, state.HitVineStacks + count);
     }
 
     static int HitVinesAfterMovement(Player player, KeystoneState state, double now)
     {
-        if (state.HitVineStacks > 0 && (player.PlayerLife == 0 || player.Walk.Moving(now)))
+        if (state.HitVineStacks == 0) return 0;
+        if (player.PlayerLife == 0)
+        {
             state.HitVineStacks = 0;
+            return 0;
+        }
+        double moved = Math.Max(0, player.Walk.ObserveTravel(now).Moving - state.HitVineTravel);
+        int broken = (int)Math.Min(state.HitVineStacks, moved / GraspingVineBreakSeconds);
+        state.HitVineStacks -= broken;
+        state.HitVineTravel += broken * GraspingVineBreakSeconds;
         return state.HitVineStacks;
     }
 
@@ -418,7 +432,6 @@ public static partial class Game
         if (moving || movedSinceLast)
         {
             state.GraspingVineStacks = 0;
-            state.HitVineStacks = 0;
             state.StationaryBeganAt = moving ? double.NegativeInfinity
                 : double.IsFinite(arrivesAt) && arrivesAt <= now ? arrivesAt : now;
             state.LastWalkArrivesAt = arrivesAt;
@@ -499,11 +512,13 @@ public static partial class Game
         if (vineStacks > 0)
         {
             merged[Stat.GraspingVineCount] = vineStacks;
-            merged[Stat.ChanceToDealDoubleDamagePct] = ActorScale.Saturate(
-                (long)merged.GetValueOrDefault(Stat.ChanceToDealDoubleDamagePct)
-                + (long)natureStacks * NaturesPatienceDoubleDamagePctPerVine);
             if (natureStacks > 0)
+            {
+                merged[Stat.ChanceToDealDoubleDamagePct] = ActorScale.Saturate(
+                    (long)merged.GetValueOrDefault(Stat.ChanceToDealDoubleDamagePct)
+                    + (long)natureStacks * NaturesPatienceDoubleDamagePctPerVine);
                 merged[NaturesPatienceDamageTakenFinalStat] = -natureStacks * NaturesPatienceLessDamageTakenPctPerVine;
+            }
             merged[Stat.GraspingVinesMovementSpeedPlusPctFinal] = -vineStacks * NaturesPatienceLessMovementSpeedPctPerVine;
             merged[Stat.YourTravelSkillsAreDisabled] = 1;
         }
