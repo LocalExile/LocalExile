@@ -283,7 +283,8 @@ public static partial class Game
             int corruptionChance = m.Rarity switch
             {
                 MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterItemsDropCorruptedPct),
-                MonsterRarity.Unique => mapMods.Get(Stat.MapUniqueMonsterItemsDropCorruptedPct),
+                // map_unique_monsters_drop_corrupted_items (Mods 6234, a flag): every corruptible item of a unique's drop. ESTIMATED as 100%.
+                MonsterRarity.Unique => mapMods.Get(Stat.MapUniqueMonstersDropCorruptedItems) != 0 ? 100 : mapMods.Get(Stat.MapUniqueMonsterItemsDropCorruptedPct),
                 _ => 0,
             };
             if (corruptionChance > 0) CorruptDrops(drops, corruptionChance, rng);
