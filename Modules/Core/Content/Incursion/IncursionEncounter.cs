@@ -225,9 +225,10 @@ public sealed class IncursionEncounter
             layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")));
     }
 
+
     // ---- the area ------------------------------------------------------------------------------------------------
 
-    /// <summary>A new instance's incursion: up to three spots where a league encounter stands
+    /// <summary>A new instance's incursion: spots where a league encounter stands
     /// (<see cref="AreaPopulation.EncounterSpot"/>), <see cref="IncursionTables.SpotSeparation"/> apart, each one reachable
     /// from where the character arrives.</summary>
     public Task Populated(AreaPopulated area)
@@ -238,7 +239,9 @@ public sealed class IncursionEncounter
         var taken = area.Taken.ToList();
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
         var spots = new List<(int X, int Y)>();
-        for (int tries = 0; tries < IncursionTables.SpotsPerArea * 2 && spots.Count < IncursionTables.SpotsPerArea; tries++)
+        int extra = Math.Clamp(MapModsOf(player)?.Get(Stat.MapExtraIncursionPerArea) ?? 0, 0, IncursionTables.SpotsPerArea);
+        int wanted = IncursionTables.SpotsPerArea + extra;
+        for (int tries = 0; tries < wanted * 2 && spots.Count < wanted; tries++)
         {
             if (AreaPopulation.EncounterSpot(area, taken, rng)
                 is not { } at) break;
@@ -754,6 +757,16 @@ public sealed class IncursionEncounter
 
     // ---- the kills -----------------------------------------------------------------------------------------------
 
+    static void ApplyRoom(Player player, IncursionRun run, IncursionTemple temple, IncursionTemple.PickedRoom pick,
+        IReadOnlyList<int> killed, int spot)
+    {
+        var mods = MapModsOf(player);
+        bool inheritTier = mods?.Get(Stat.MapIncursionAddRoomTierToOtherArchitectsRoomWhenKillingArchitect) > 0;
+        int chance = Math.Clamp(mods?.Get(Stat.MapIncursionChanceForAdditionalUpgradeWhenKillingNonResidentArchitectPct) ?? 0, 0, 100);
+        bool upgrade = chance > 0 && new Random(run.Seed ^ 0x524f4f4d ^ spot * 7919).Next(100) < chance;
+        temple.Apply(pick, killed, run.Level, inheritTier, upgrade);
+    }
+
     /// <summary>A kill (<see cref="GameEvents.Kill"/>, the character's or a minion's): a monster of the run adds its
     /// bracket's seconds and moves the progress bar; an architect's kill adds the unique rarity's (0 in every bracket) and is
     /// counted for the temple, not in the bar's denominator. The messages follow at the next tick.</summary>
@@ -770,7 +783,7 @@ public sealed class IncursionEncounter
         if (!kill.Player.Instance.ContentState.TryAdd(key, "1")) return;
         var copy = IncursionTemple.FromJson(live.Temple.ToJson());
         if (copy is null) { kill.Player.Instance.ContentState.TryRemove(key, out _); return; }
-        if (live.Pick is { } pick) copy.Apply(pick, live.Run.KilledArchitects, live.Run.Level);
+        if (live.Pick is { } pick) ApplyRoom(kill.Player, live.Run, copy, pick, live.Run.KilledArchitects, live.Run.Used);
         var rng = new Random(live.Run.Seed ^ 0x54494d45);
         var item = ItemCatalog.Create(type, random: rng) with
         {
@@ -817,7 +830,7 @@ public sealed class IncursionEncounter
         {
             if (live.Pick is { } pick && live.Owner is { } owner && Clients(player).Contains(owner))
             {
-                temple.Apply(pick, killed, run.Level);
+                ApplyRoom(player, run, temple, pick, killed, run.Used - 1);
                 await Save(owner, temple);
             }
             // The panel closes for everyone inside, whether or not the owner is still here to be given the outcome.

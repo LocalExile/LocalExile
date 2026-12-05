@@ -104,6 +104,8 @@ public sealed class HeistCacheEncounter
                 increased: S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? -100 : S(Stat.MapLeagueBaseChancePlusPctFinal),
                 added: S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapSmugglersCacheAdditionalChancePct),
                 encounterIncrease: S(Stat.MapHeistSmugglersCacheEncounterChancePlusPct));
+            if (count > 0 && RandomRolls.Chance(S(Stat.MapHeistSpawn6AdditionalSmugglersCachesChancePct), 100, rng))
+                count += 6;
             state.Why = $"league roll Heist {count}";
             if (count <= 0) return;
             await PlaceBoxes(player, area.Level, area.Taken, count, rng, state);
