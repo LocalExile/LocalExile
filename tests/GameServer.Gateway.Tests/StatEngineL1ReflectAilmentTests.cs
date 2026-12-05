@@ -292,6 +292,25 @@ public sealed class StatEngineL1ReflectAilmentTests
             Assert.Equal(player.PlayerMaxLife - 500u, player.PlayerLife);
             overrides.Remove(Stat.ImmuneToReflectDamageIfCastPunishmentInPast10Seconds);
 
+            // Map Thorns can be evaded: with +100% evade chance and a fresh entropy counter the Thorns packet is dropped.
+            overrides.Remove(Stat.CannotEvade);
+            overrides[Stat.ChanceToEvadeAttacksPct] = 100;
+            player.EvasionEntropy = 0;
+            player.LastEvasionAt = clock.At;
+            player.PlayerLife = player.PlayerMaxLife;
+            player.NextAttackAt = 0;
+            targetBefore = rareMob.Life;
+            Assert.True(await Game.CastGemSkill(player, heavyId, (100, 100), (104, 100), 960));
+            while (rareMob.Life == targetBefore && clock.At < 60)
+            {
+                clock.At += 0.05;
+                f.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+                await Drain(f.Session);
+            }
+            Assert.Equal(player.PlayerMaxLife, player.PlayerLife);
+            overrides.Remove(Stat.ChanceToEvadeAttacksPct);
+            overrides[Stat.CannotEvade] = 1;
+
             // Percentage reflect on the map and its normal monster stacks without either rare-only thorns buff.
             player.Area.Monsters.Remove(960);
             var area = new MapDevice.MapArea(player.Layout.Hash, "MapWorldsStrand", "Strand", 1);
