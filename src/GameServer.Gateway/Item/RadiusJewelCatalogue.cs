@@ -361,6 +361,9 @@ public static class RadiusJewelCatalogue
                     case Stat.LocalUniqueJewelEnergyShieldIncreasesAppliesToArmourDoubled:
                         AddMove(moves, Stat.MaximumEnergyShieldPlusPct, Stat.PhysicalDamageReductionRatingPlusPct, 2);
                         break;
+                    case Stat.LocalUniqueJewelEvasionIncreasesAppliesToArmour:
+                        if (mod.Values[i] != 0) AddMove(moves, Stat.EvasionRatingPlusPct, Stat.PhysicalDamageReductionRatingPlusPct);
+                        break;
                     case Stat.LocalUniqueJewelMeleeAppliesToBow:
                         if (mod.Values[i] != 0) moves.AddRange(MeleeToBow);
                         break;
