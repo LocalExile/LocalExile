@@ -996,7 +996,7 @@ public static partial class Game
             m.MaxLife = 1; m.Life = 1;
             golem.ShieldPool.SetMaximum(0);
             golem.ShieldPool.Empty();
-            golem.Abilities = []; golem.Skills = [];
+            golem.Abilities = []; golem.Skills = []; golem.LastSkillsBytes = null;
             golem.OwnerBuff.Clear();
             foreach (var hazard in golem.Hazards)
                 if (hazard.Object is uint art) player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(art), null, WorldId: art, RemovesObject: true));
@@ -1031,7 +1031,13 @@ public static partial class Game
         {
             golem.Abilities = GolemAbilities(player, m.Variety!, m.Level, golem, playerStats, now, ownerResistances);
             golem.Skills = GolemNativeSkills(player, m.Level, golem.Abilities);
-            player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerSkillsChange(golem.Id, golem.Skills, []), "golem abilities updated", golem.Id, m, WorldId: golem.Id));
+            byte[] skillsBytes = InstanceEntities.PlayerSkillsChange(golem.Id, golem.Skills, []);
+            if (golem.LastSkillsBytes is not { } prevSkills || !prevSkills.AsSpan().SequenceEqual(skillsBytes))
+            {
+                // Keep a private copy: the network send path encrypts queued packet buffers in place.
+                golem.LastSkillsBytes = skillsBytes.ToArray();
+                player.Minions.OutputQueue.Add(new(skillsBytes, "golem abilities updated", golem.Id, m, WorldId: golem.Id));
+            }
         }
         if (!m.MaimedMovementShown || m.Mods.Effects[Stat.ActiveSkillMinionMovementVelocityPlusPctFinal] == 0)
             SetStats(player, golem.Id, [(Stat.MovementVelocityPlusPct,

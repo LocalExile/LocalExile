@@ -1962,7 +1962,8 @@ public static partial class Game
         // so the bar stays frozen; a zero-rate refresh replaces the entry without restarting its animation.
         // Built at the send gate: a guard that ended while this send waited has its counting entry queued behind, and a
         // held entry built before would go out after it and freeze the bar with no buff.
-        if (TriggeredGuards.TryGetValue(player, out _))
+        if (TriggeredGuards.TryGetValue(player, out var runningGuard) && runningGuard.Until > AreaTime(player)
+            && TriggeredGuardCurrent(player, runningGuard))
             await Send(player, [], "0x02bc guard cooldown re-held after its skill refresh",
                 atGate: () => HeldGuardCooldownRefresh(player));
         if (gone.Count > 0) await EndSkillEffects(player, gone);

@@ -226,6 +226,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>Item price note (Base flag bit 4 = 0x10, WStr32 at Base+0x60 via 0x1421ed864; C→S 0x1a1).</summary>
     public string? Note { get; init; }
 
+    /// <summary>Optional wire-only hover note provider by item TypeHash when <see cref="Note"/> is empty. Not persisted
+    /// to saves, so fungibility and stacking checks stay unaffected.</summary>
+    public static Func<uint, string?>? DefaultNoteForType { get; set; }
+
     /// <summary>The four item types whose data ends with an extra u16 (0x1421f2800; the writer sends 1).</summary>
     static readonly uint[] TrailingU16 = [0x192c7aab, 0x365f206a, 0x503da850, 0x9aff2df6];
 
@@ -285,10 +289,11 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // Bit 7 (a vendor price): u8 n, then n × (u32 item type hash, compact uint amount; 0x141fabcc0 looks the type
                 // up, 0x141e655b0 reads the amount); stored in the Base's +0xb8 item list.
                 case "Base":
+                    string? wireNote = Note is { Length: > 0 } ? Note : DefaultNoteForType?.Invoke(TypeHash);
                     w.U16(VisualIdentity).U8(0).U8((byte)(Corrupted ? 1 : 0))
                         .U16((ushort)((Price.Count > 0 ? 0x80 : 0) | (SkinTransferSource is not null ? 0x40 : 0)
-                            | (Note is { Length: > 0 } ? 0x10 : 0))).U8((byte)Influences);
-                    if (Note is { Length: > 0 } note) w.WStr32(note);
+                            | (wireNote is { Length: > 0 } ? 0x10 : 0))).U8((byte)Influences);
+                    if (wireNote is { Length: > 0 }) w.WStr32(wireNote);
                     if (SkinTransferSource is { } skin)
                     {
                         if (skin.SkinTransferSource is not null) throw new InvalidDataException("Nested skin transfers are not supported");

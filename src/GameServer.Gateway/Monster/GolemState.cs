@@ -57,6 +57,7 @@ public sealed class GolemState
         public SoulEaterState? DevouredSouls;
         public IReadOnlyList<GrantedSkill> Skills = [];
         public IReadOnlyList<Ability> Abilities = [];
+        public byte[]? LastSkillsBytes;
         public Action? Pending;
         public Action? Repeat;
         public readonly List<Hazard> Hazards = [];

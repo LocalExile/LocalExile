@@ -234,8 +234,9 @@ public sealed class CosmeticEffects(string folder = "data")
 /// </summary>
 public sealed class SkillArt
 {
-    readonly (Dictionary<(string, int), string> Animated, Dictionary<(string, int), ushort> BuffVisuals,
-        Dictionary<(string, int), string> Projectiles, Dictionary<(string, int), string> MonsterVarieties) _data = Load();
+    readonly (Dictionary<(string, int), string> Animated, Dictionary<(string, int), int[]> MiscRows,
+        Dictionary<(string, int), ushort> BuffVisuals, Dictionary<(string, int), string> Projectiles,
+        Dictionary<(string, int), string> MonsterVarieties) _data = Load();
     readonly Dictionary<string, int> _radii = Radii();
     readonly Dictionary<string, int> _miscRows = Rows("MiscAnimated")
         .Select(row => (Id: row.TextOrNull("Id"), Row: row.Index))
@@ -264,6 +265,10 @@ public sealed class SkillArt
     /// <summary>The .ao this MiscAnimatedArtVariations Id draws for the variation, or null when it has no row (the
     /// variation draws nothing there, e.g. Righteous Fire's NoRing).</summary>
     public string? Animated(string id, int variation) => _data.Animated.GetValueOrDefault((id, variation));
+
+    /// <summary>The MiscAnimated row(s) this MiscAnimatedArtVariations Id draws for the variation, or empty when none.</summary>
+    public IReadOnlyList<int> MiscAnimatedRows(string id, int variation) =>
+        _data.MiscRows.TryGetValue((id, variation), out var rows) ? rows : [];
 
     /// <summary>The BuffVisuals row this BuffVisualsArtVariations Id shows for the variation, or null for the buff's own.</summary>
     public ushort? BuffVisual(string id, int variation) =>
@@ -315,9 +320,10 @@ public sealed class SkillArt
         return result;
     }
 
-    static (Dictionary<(string, int), string>, Dictionary<(string, int), ushort>, Dictionary<(string, int), string>, Dictionary<(string, int), string>) Load()
+    static (Dictionary<(string, int), string>, Dictionary<(string, int), int[]>, Dictionary<(string, int), ushort>, Dictionary<(string, int), string>, Dictionary<(string, int), string>) Load()
     {
         var animated = new Dictionary<(string, int), string>();
+        var miscRows = new Dictionary<(string, int), int[]>();
         var buffs = new Dictionary<(string, int), ushort>();
         var projectiles = new Dictionary<(string, int), string>();
         var monsterVarieties = new Dictionary<(string, int), string>();
@@ -328,9 +334,17 @@ public sealed class SkillArt
                 projectiles.TryAdd((row.Text("Id") ?? "", v), pid);
         var misc = Rows("MiscAnimated");
         foreach (var row in Rows("MiscAnimatedArtVariations"))
-            if (Int(row, "Variant") is int v && row.Ints("Animation") is [int m, ..] && m >= 0 && m < misc.Count
-                && misc[m].Text("AOFile") is { Length: > 0 } ao)
-                animated.TryAdd((row.Text("Id") ?? "", v), ao);
+            if (Int(row, "Variant") is int v && row.Ints("Animation") is { Length: > 0 } anims)
+            {
+                string key = row.Text("Id") ?? "";
+                var valid = anims.Where(m => m >= 0 && m < misc.Count).ToArray();
+                if (valid.Length > 0)
+                {
+                    miscRows.TryAdd((key, v), valid);
+                    if (misc[valid[0]].Text("AOFile") is { Length: > 0 } ao)
+                        animated.TryAdd((key, v), ao);
+                }
+            }
         foreach (var row in Rows("BuffVisualsArtVariations"))
             if (Int(row, "__col2") is int v && row.Ints("BuffVisual") is [int b, ..])
                 buffs.TryAdd((row.Text("Buff") ?? "", v), (ushort)b);
@@ -339,7 +353,7 @@ public sealed class SkillArt
             if (Int(row, "__col1") is int v && row.Ints("MonsterVarietiesKeys") is [int mv, ..] && mv >= 0 && mv < varietyRows.Count
                 && varietyRows[mv].Text("Id") is { Length: > 0 } mvid)
                 monsterVarieties.TryAdd((row.Text("Id") ?? "", v), mvid);
-        return (animated, buffs, projectiles, monsterVarieties);
+        return (animated, miscRows, buffs, projectiles, monsterVarieties);
     }
 
     static int? Int(ClientRow row, string name) => row.LongOrNull(name) is long v and >= int.MinValue and <= int.MaxValue ? (int)v : null;

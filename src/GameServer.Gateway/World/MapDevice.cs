@@ -70,6 +70,45 @@ public sealed class MapDevice
 
     static HashSet<uint>? _mavenInvitationHashes;
     static HashSet<uint>? _recipeItemHashes;
+    static HashSet<uint>? _openCommandItemHashes;
+
+    /// <summary>Wire-only hover note shown on non-Atlas Map Device invitations, boss keys, Reliquary Keys, and boss
+    /// fragment sets so players know they can be opened via the Open Map button or <c>/open</c>.</summary>
+    public const string OpenCommandHint = "Non-Atlas area: place in Map Device (any slot) and click Open Map or type /open";
+
+    /// <summary>Whether <paramref name="typeHash"/> belongs to a standalone non-Atlas MapDeviceRecipes set (excluding
+    /// Maligaro's Map and single Sacrifice/Mortal map-modifier fragments).</summary>
+    public static bool IsOpenCommandItem(uint typeHash)
+    {
+        if (typeHash == 0) return false;
+        var hashes = _openCommandItemHashes ??= LoadOpenCommandHashes();
+        return hashes.Contains(typeHash);
+    }
+
+    /// <summary>Wire-only hover note for <see cref="Item.DefaultNoteForType"/>.</summary>
+    public static string? DefaultHoverNote(uint typeHash) => IsOpenCommandItem(typeHash) ? OpenCommandHint : null;
+
+    static HashSet<uint> LoadOpenCommandHashes()
+    {
+        var hashes = new HashSet<uint>();
+        if (!ClientTables.Has("BaseItemTypes") || !ClientTables.Has("MapDeviceRecipes")) return hashes;
+        var baseItems = ClientTables.Table("BaseItemTypes");
+        int baseCount = baseItems.Count;
+        foreach (var row in ClientTables.Table("MapDeviceRecipes"))
+        {
+            if ((row.IntOrNull("WorldArea") ?? 0) <= 0) continue;
+            if (row.BoolOrNull("__col11") == true) continue; // single-fragment map modifiers (Sacrifice/Mortal)
+            if (string.Equals(row.Text("Id"), "MaligaroMap", StringComparison.Ordinal)) continue;
+            foreach (int itemRow in row.Ints("RecipeItems"))
+            {
+                if (itemRow < 0 || itemRow >= baseCount) continue;
+                var bt = baseItems[itemRow];
+                if (bt.Text("Id") is { Length: > 0 } id && !id.StartsWith("Metadata/Items/Weapons/", StringComparison.Ordinal))
+                    hashes.Add(InstanceEntities.ObjectTypeHash(id));
+            }
+        }
+        return hashes;
+    }
 
     /// <summary>Whether <paramref name="typeHash"/> is one of the Maven invitations (MapDeviceRecipes <c>MavenFight</c>
     /// / <c>MavenFights.BaseItemType</c>, including QuestItem invitations <c>MavenMapAtlas1..4</c>).</summary>
@@ -377,7 +416,7 @@ public sealed class MapDevice
         if (maps.Count == 0 && _runs.Match([.. slots.Select(s => s.BaseRow)]) is { } earlyRecipe
             && !string.Equals(earlyRecipe.Id, "MaligaroMap", StringComparison.Ordinal)
             && AreaOfWorld(earlyRecipe) is { } earlyArea)
-            return new Opening(earlyArea, mods is null ? MapMods.None : _runs.OfRecipe(earlyRecipe, mods),
+            return new Opening(earlyArea, mods is null ? MapMods.None : _runs.OfRecipe(earlyRecipe, slots, mods),
                 slots.Count > 0 ? slots[0].BaseRow : 0) { PortalVariation = earlyRecipe.PortalVariation };
         if (slots.FirstOrDefault(s => !AcceptsClass(s.Class) && !s.IsMap && s.Class.Length > 0 && !AcceptsItem(s.TypeHash, s.Class, player)) is { Class: not null } wrong)
         {
@@ -443,7 +482,7 @@ public sealed class MapDevice
             return new Opening(area, mods is null ? MapMods.None : _runs.Of(slots, mods)) { PantheonSoul = pantheonSoul };
         }
         if (_runs.Match([.. slots.Select(s => s.BaseRow)]) is { } recipe && AreaOfWorld(recipe) is { } recipeArea)
-            return new Opening(recipeArea, mods is null ? MapMods.None : _runs.OfRecipe(recipe, mods),
+            return new Opening(recipeArea, mods is null ? MapMods.None : _runs.OfRecipe(recipe, slots, mods),
                 slots.Count > 0 ? slots[0].BaseRow : 0) { PortalVariation = recipe.PortalVariation };
         why = maps.Count == 0 && slots.Count > 0
             ? "These items do not open an area."

@@ -44,6 +44,7 @@ public static partial class Game
     {
         void ReleaseIfRejected()
         {
+            ClearPendingShieldCharge(player, sequence);
             if (actionBefore >= 0 && player.ActionCount == actionBefore && player.LockstepBusyUntil == busySet)
             {
                 player.LockstepBusyUntil = busyBefore;
