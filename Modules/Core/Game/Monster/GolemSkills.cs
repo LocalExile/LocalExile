@@ -304,9 +304,8 @@ public static partial class Game
         }
         // Unnatural Strength: "Your Minions have Unholy Might". The buff row (BuffDefinitions unholy_might)
         // grants full physical-to-chaos conversion and a 25% chance to Wither on hit for 2 seconds; the minion's
-        // own mods gain both here, so GolemAbilities converts the damage and the minion hit path rolls the wither
-        // from them. The row's withered_effect_+% and reduce_enemy_chaos_resistance_% carry no value from this
-        // grant and are left out.
+        // own mods gain both here, so GolemAbilities converts the damage and the minion hit path rolls the Wither.
+        // Ghastly Gaze can add penetration and Wither effect to the active grant.
         bool skeletonWeaponMight = golem.SkeletonWeapon is not null
             && GolemStat(golem.Gear, Stat.BaseShouldHaveUnholyMight) > 0;
         if (values.GetValueOrDefault(Stat.HasUnholyMight) > 0 || skeletonWeaponMight || now < golem.UnholyMightUntil
@@ -316,6 +315,14 @@ public static partial class Game
             values[chaos] = values.GetValueOrDefault(chaos) + 100;
             values[Stat.WitheredOnHitFor2SecondsPctChance] =
                 values.GetValueOrDefault(Stat.WitheredOnHitFor2SecondsPctChance) + 25;
+            int needed = GolemStat(playerStats, Stat.AbyssalGazeMinionAbyssJewelsNeeded);
+            if (needed > 0 && GolemStat(playerStats, Stat.NumberOfMinionAbyssJewels) >= needed)
+            {
+                GolemAdd(values, Stat.WitheredEffectPlusPct,
+                    GolemStat(playerStats, Stat.AbyssalGazeUnholyMightOnYouWitheredEffectPlusPctIfEnoughMinionAbyssJewels));
+                GolemAdd(values, Stat.ReduceEnemyChaosResistancePct,
+                    GolemStat(playerStats, Stat.AbyssalGazeUnholyMightOnYouPenetrateEnemyChaosResistancePctIfEnoughMinionAbyssJewels));
+            }
         }
         int Get(uint n) => GolemStat(playerStats, n);
         if (Get(Stat.MinionsDealNoDamage) != 0) values[Stat.BaseDealNoDamage] = 1;
