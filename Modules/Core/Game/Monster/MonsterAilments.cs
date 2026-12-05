@@ -856,6 +856,8 @@ public static partial class Game
                     ApplyPolaricFrostOnFreezeLocked(player, m, now);
                     GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
                         ChargeType.Endurance, EnduranceOnAttackFreeze);
+                    if (RandomRolls.Chance(Player(Stat.ChilledGroundOnFreezePctChanceFor3Seconds), 100, random))
+                        CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ChilledGround, now, playerStats);
                 }
             }
             else if (effect.Kind == Kind.Shock)
