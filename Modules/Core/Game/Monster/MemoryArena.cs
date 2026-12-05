@@ -18,11 +18,16 @@ using static Game;
 sealed class MemoryArena(MemoryScene scene)
 {
     readonly List<uint> props = [];
+    /// <summary>Objects that dissolve through their own <c>dissolve</c> state (the Moment of Reverence's crowd and
+    /// railings), with their type.</summary>
+    readonly List<(uint Id, string Type)> stateProps = [];
     uint valdo, zana, candle, floating;
     /// <summary>The objects that speak the memory's lines (0 when not created); a line played at its object is heard
     /// from there, as the live client plays it, instead of globally.</summary>
     internal uint Valdo => valdo;
     internal uint YoungZana => zana;
+    /// <summary>The floating Zana, who stays through the fight and calls out.</summary>
+    internal uint FloatingZana => floating;
     internal bool Placed { get; private set; }
     internal MemoryScene Scene => scene;
 
@@ -36,14 +41,15 @@ sealed class MemoryArena(MemoryScene scene)
         foreach (var o in player.Layout.Level?.RoomObjects ?? [])
         {
             if (o.Type == scene.DissolveType) { if (await Spawn(player, o) is var piece and not 0) props.Add(piece); }
-            else if (o.Type == scene.ValdoType) valdo = await Spawn(player, o);
+            else if (scene.StateDissolveTypes.Contains(o.Type)) { if (await Spawn(player, o) is var piece and not 0) stateProps.Add((piece, o.Type)); }
+            else if (o.Type == scene.ValdoType) { ValdoAt = (o.X, o.Y); ValdoFacing = o.Rotation; valdo = await Spawn(player, o); }
             else if (o.Type == scene.ZanaType) zana = await Spawn(player, o);
             else if (scene.CandleType is { } candleType && o.Type == candleType) candle = await Spawn(player, o);
             else if (o.Type == scene.FloatingZanaType) floating = await Spawn(player, o);
         }
         await Animate(player, valdo, scene.ValdoIdle);
         await Animate(player, zana, scene.ZanaIdle);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} {scene.Area} memory: {props.Count} props, valdo 0x{valdo:x}, "
+        Console.WriteLine($"[gateway] {player.Connection.Remote} {scene.Area} memory: {props.Count + stateProps.Count} props, valdo 0x{valdo:x}, "
             + $"young zana 0x{zana:x}, candle 0x{candle:x}, floating zana 0x{floating:x}");
     }
 
@@ -64,6 +70,11 @@ sealed class MemoryArena(MemoryScene scene)
         // S→C 0x285 calls it as a server script's CallOnClient would.
         foreach (uint piece in props)
             await SendWorldRecord(player, piece, InstanceEntities.CallFunction(piece, "disolve_epk"), null);
+        // FemaleCivilian/MaleCivilian.ot: on dissolve 1 each one waits by its distance to the boss, breaks into petals
+        // (disintegrate_petals.epk) and deletes itself; RailingDissolve.ot plays disintegrate_doodads.epk.
+        foreach (var (piece, type) in stateProps)
+            if (Machine(type)?.Set("dissolve", 1) is { } dissolved)
+                await SendWorldRecord(player, piece, InstanceEntities.StateMachineUpdate(piece, ComponentIndex(type, "StateMachine"), dissolved), null);
         if (valdo != 0) { await SendWorldRemoval(player, valdo, $"0x02bd Valdo 0x{valdo:x} became the Incarnation"); valdo = 0; }
     }
 
@@ -72,14 +83,30 @@ sealed class MemoryArena(MemoryScene scene)
     internal async Task Clear(Player player, bool all = false)
     {
         foreach (uint piece in props)
-            await SendWorldRecord(player, piece, InstanceEntities.TransitionableUpdate(piece, TransitionIndex(scene.DissolveType), 1), null);
+            await SendWorldRecord(player, piece, InstanceEntities.TransitionableUpdate(piece, ComponentIndex(scene.DissolveType!, "Transitionable"), 1), null);
         foreach (uint piece in props) await SendWorldRemoval(player, piece);
         props.Clear();
+        foreach (var (piece, _) in stateProps) await SendWorldRemoval(player, piece);
+        stateProps.Clear();
         foreach (uint id in new[] { zana, candle, all ? floating : 0, all ? valdo : 0 })
             if (id != 0) await SendWorldRemoval(player, id);
         zana = candle = 0;
         if (all) floating = valdo = 0;
     }
+
+    /// <summary>Sets one shared state of a server-only object of <paramref name="type"/> (its StateMachine's defaults
+    /// with that state).</summary>
+    internal static Task SetState(Player player, uint id, string type, string state, int value) =>
+        Machine(type)?.Set(state, value) is { } machine
+            ? SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, ComponentIndex(type, "StateMachine"), machine), null)
+            : Task.CompletedTask;
+
+    /// <summary>Valdo's room line (null before <see cref="Place"/>).</summary>
+    internal (int X, int Y)? ValdoAt { get; private set; }
+
+    /// <summary>Valdo's facing (his room line's angle, radians): the cinematic clips move their models from it, so the
+    /// Incarnation's plays from it too.</summary>
+    internal float ValdoFacing { get; private set; }
 
     /// <summary>Where the room places objects of <paramref name="type"/> (markers the boss's skills read).</summary>
     internal static IEnumerable<PlacedTileObject> Points(Player player, string type) =>
@@ -88,8 +115,12 @@ sealed class MemoryArena(MemoryScene scene)
     static Task Animate(Player player, uint id, uint clip) =>
         id == 0 ? Task.CompletedTask : SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 1f), null);
 
-    static byte TransitionIndex(string type) =>
-        (byte)Math.Max(0, QuestObjectTypes.Find(type)?.Components.ToList().IndexOf("Transitionable") ?? 0);
+    static byte ComponentIndex(string type, string component) =>
+        (byte)Math.Max(0, QuestObjectTypes.Find(type)?.Components.ToList().IndexOf(component) ?? 0);
+
+    /// <summary>The type's StateMachine with its defaults, or null without one.</summary>
+    static StateMachineData? Machine(string type) =>
+        ObjectTypes.All().Where(t => t.Type == type).Select(t => ObjectTypes.StateMachine(t.Row, ObjectTypes.SharedStates())).FirstOrDefault();
 
     /// <summary>A server-only object at its room line: the type's components, its StateMachine's defaults (with
     /// <paramref name="states"/> applied), and the line's model, rotation, height and scale. 0 when the server cannot
@@ -98,9 +129,7 @@ sealed class MemoryArena(MemoryScene scene)
     {
         var info = QuestObjectTypes.Find(at.Type);
         if (info?.Components is not { Count: > 0 } components) return 0;
-        var machine = components.Contains("StateMachine")
-            ? ObjectTypes.All().Where(t => t.Type == at.Type).Select(t => ObjectTypes.StateMachine(t.Row, ObjectTypes.SharedStates())).FirstOrDefault()
-            : null;
+        var machine = components.Contains("StateMachine") ? Machine(at.Type) : null;
         if (machine is not null)
             foreach (var (name, value) in states ?? []) machine = machine.Set(name, value);
         if (!QuestObject.CanSerialize(components, machine is not null)) return 0;
@@ -121,10 +150,13 @@ sealed class MemoryArena(MemoryScene scene)
 
 /// <summary>One memory's room and cinematic: its object types, the rig clips its figures play (indices in their .ast)
 /// and Valdo's <c>transform</c> event.</summary>
-sealed record MemoryScene(string Area, string UberArea, string DissolveType, string ValdoType, string ZanaType,
+sealed record MemoryScene(string Area, string UberArea, string? DissolveType, string ValdoType, string ZanaType,
     string FloatingZanaType, string? CandleType, uint ValdoCine, uint ValdoIdle, uint ZanaCine, uint ZanaIdle, uint? CandleCine,
     double TransformSeconds)
 {
+    /// <summary>Types that dissolve through their own <c>dissolve</c> state at the transform.</summary>
+    internal IReadOnlyList<string> StateDissolveTypes { get; init; } = [];
+
     /// <summary>The Moment of Trauma (<c>MapAtlasMemoryBoss1</c>): Valdo <c>boss_cine_01</c> (5, idle
     /// <c>boss_cine_idle_01</c> 8, transform 5.3 s), young Zana <c>boss_cine_01</c> (0, idle 3), the candle 0.</summary>
     internal static readonly MemoryScene Trauma = new("MapWorldsMemoryBoss1", "MapWorldsMemoryBoss1_Uber",
@@ -132,4 +164,26 @@ sealed record MemoryScene(string Area, string UberArea, string DissolveType, str
         "Metadata/Monsters/AtlasMemories/AngerBoss/NPC/Valdo", "Metadata/Monsters/AtlasMemories/AngerBoss/NPC/ChildZana",
         "Metadata/Monsters/AtlasMemories/AngerBoss/NPC/FloatingZana", "Metadata/Monsters/AtlasMemories/AngerBoss/NPC/Candle",
         5, 8, 0, 3, 0, 5.3);
+
+    /// <summary>The Moment of Reverence (<c>MapAtlasMemoryBoss3</c>): Valdo's speech to the crowd. Valdo
+    /// <c>boss_cine_03</c> (7, idle <c>boss_cine_idle_03</c> 10 in YoungShaper's rig.amd), young Zana
+    /// <c>boss_cine_03</c> (2, idle 5); no candle. Its room has no <c>Doodad_Dissolve</c>: the crowd (25 FemaleCivilian,
+    /// 13 MaleCivilian) and two railings dissolve through their <c>dissolve</c> state at the boss clip's
+    /// <c>dissolve</c> event (7.19 s of <c>boss_cine_03</c>, SpectacularDemonBoss.ao), which is the transform here:
+    /// this Valdo has no <c>transform</c> event.</summary>
+    internal static readonly MemoryScene Reverence = new("MapWorldsMemoryBoss3", "MapWorldsMemoryBoss3_Uber", null,
+        "Metadata/Monsters/AtlasMemories/BenevolenceBoss/NPC/Valdo", "Metadata/Monsters/AtlasMemories/BenevolenceBoss/NPC/ChildZana",
+        "Metadata/Monsters/AtlasMemories/BenevolenceBoss/NPC/FloatingZana", null,
+        7, 10, 2, 5, null, 7.19)
+    {
+        StateDissolveTypes =
+        [
+            "Metadata/Monsters/AtlasMemories/BenevolenceBoss/NPC/FemaleCivilian",
+            "Metadata/Monsters/AtlasMemories/BenevolenceBoss/NPC/MaleCivilian",
+            "Metadata/Monsters/AtlasMemories/BenevolenceBoss/NPC/RailingDissolve",
+        ],
+        // Valdo and young Zana stand on mapboss1 (304, 276) at the foot of the stairs: boss_cine_03 carries Valdo to
+        // the pulpit on the dais and Zana onto the stairs. Moved there themselves, they were drawn past the dais, out
+        // of the room (live 2026-12-03).
+    };
 }

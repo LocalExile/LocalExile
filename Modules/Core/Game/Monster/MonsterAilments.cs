@@ -470,6 +470,10 @@ public static partial class Game
                 + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
                 * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1);
         if (m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0) factor = Math.Min(factor, 0.9);
+        // A row-stated floor (CannotBeSlowedBelowValueBosses: "Action Speed cannot be modified to below 50% of base
+        // value") holds against chill and every other slow, not only Temporal Chains; freeze still stops it above.
+        // Looked up only when slowed below base, so unslowed monsters pay nothing.
+        if (factor > 0 && factor < 1 && BossMods.ActionFloor(m.Variety) is double floor) factor = Math.Max(factor, floor);
         return Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0, factor);
     }
 

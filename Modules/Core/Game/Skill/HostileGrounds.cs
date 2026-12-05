@@ -97,6 +97,16 @@ public static partial class Game
                 + $"({at.X}, {at.Y}), radius {radius:0.#}, {seconds:0.#} s: " + string.Join(", ", stats.Select(s => $"{s.Key} {s.Value}")));
     }
 
+    /// <summary>The owner's grounds in the player's area end now (a fight's lasting ground when the fight is over); the
+    /// next tick takes them away.</summary>
+    public static void ExpireHostileGrounds(Player player, uint owner)
+    {
+        if (!HostileGrounds.TryGetValue(player.Area, out var grounds)) return;
+        double now = AreaTime(player);
+        foreach (var (id, ground) in grounds)
+            if (ground.Owner == owner && ground.Until > now) grounds[id] = ground with { Until = now };
+    }
+
     /// <summary>World units per cell (the client's 10.869565 = 250 / 23).</summary>
     const double WorldPerCell = 250.0 / 23;
 

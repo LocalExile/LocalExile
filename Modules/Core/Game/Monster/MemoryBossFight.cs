@@ -101,5 +101,12 @@ abstract class MemoryBossFight(uint id, SpawnedMonster boss, Player player) : At
     protected bool Settling(double now) => now - LastMoveAt < SettleSeconds;
     protected const double SettleSeconds = 0.5;
 
+    /// <summary>The point <paramref name="length"/> cells from <paramref name="from"/> toward <paramref name="to"/>.</summary>
+    protected static (int X, int Y) Beyond((int X, int Y) from, (int X, int Y) to, double length)
+    {
+        double d = Math.Max(1, Distance(from, to));
+        return ((int)Math.Round(from.X + (to.X - from.X) / d * length), (int)Math.Round(from.Y + (to.Y - from.Y) / d * length));
+    }
+
     protected double LifeFraction => boss.MaxLife == 0 ? 1 : (double)boss.Life / boss.MaxLife;
 }

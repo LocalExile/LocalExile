@@ -210,6 +210,30 @@ static class AtlasBosses
     internal const int DreadShrinkingNovaEffect = 7649;
     internal const int DreadEyebeamIceEffect = 7650;
     internal const int DreadTeleSlamEffect = 7661;
+    // The casts that own the clips (GrantedEffects.Animation through SpectacularDemonBoss.act); the effects above with no
+    // Animation are the sub-skills they land.
+    internal const int DreadAltMeleeEffect = 12695;        // BenevolenceAltMelee: OffMelee attack_01, cascadeslam at 1.91 s
+    internal const int DreadEyebeamCastEffect = 3912;      // MPSBenevolenceBossEyebeamBlast: eyebeam_blast_01, blast at 3.55 s
+    internal const int DreadHarnessMemoryEffect = 3906;    // EASBenevolenceBossHarnessMemory: tentacle_wing_beat_02
+    internal const int DreadTeleSlamCastEffect = 8360;     // EAABenevolenceTeleSlam: teleport_slam_01
+    // The portal phases' starts: SpellProjectileCold portal_open_epic_start_01b (stance5) and SpellProjectileFire
+    // portal_open_epic_start_01c (stance6); DreadBulletHellStartEffect (8348) is SpellAreaOfEffect, 01a (stance3).
+    internal const int DreadBulletHellStartColdEffect = 8355;   // EASBenevolenceBossBulletHellStartB
+    internal const int DreadBulletHellStartFireEffect = 8356;   // EASBenevolenceBossBulletHellStartC
+    // Volatile Orbs: SSMBenevolenceBossChaosProjectile summons BenevolenceBossChaosBall (SummonedSpecificMonsters 666) at
+    // each of portal_open_01's four contacts; the ball's BenevolenceBossChaosBallSpawnSuicideExplosion (chaos_orb_explosion.ao)
+    // and CGEBenevolenceBossChaosBallChaosGround (ground_caustic_art_variation 22) are its own skills.
+    internal const int DreadChaosOrbSummonEffect = 3902;
+    internal const int DreadChaosOrbExplosionEffect = 12574;
+    internal const int DreadChaosOrbGroundEffect = 5774;
+    // GSBenevolenceBossEyebeamBlastBulletHellVariant (chaos_blast.ao, Hinder): the chaos portals' blast.
+    internal const int DreadChaosBlastEffect = 7641;
+    // GSBenevolenceBossEmberTendrilTrigger (always_ignite, chance_to_scorch_% 20): the fire portals' beams.
+    internal const int DreadEmberTendrilEffect = 7633;
+    // MPSBenevolenceBossChaosProjectileTargeted (variation 260): the chaos portals' shots.
+    internal const int DreadChaosShotEffect = 3921;
+    // TBBenevolenceBossCentipedeBarage (always_shock, chance_to_inflict_sapped_% 100): Centipede Barrage's tendrils.
+    internal const int DreadCentipedeTendrilEffect = 9543;
 
     internal const int FragNeglectBeamBlastEffect = 12591;
     internal const int FragNeglectCorridorEffect = 12593;
@@ -333,14 +357,17 @@ static class AtlasBosses
         new("Metadata/Projectiles/ZAngerOrbSpear", 2400, false, 4);
     internal static SkillCatalog.MonsterProjectileInfo DreadCentipedeShot { get; } =
         new("Metadata/Projectiles/BenevolenceBossCentipedeProjectile", 750, false, 2) { Count = 6, SpreadRadians = 1.0 };
+    // The portals' MPSBenevolenceBoss*Projectile skills (3904/3916/3918/3920): projectiles_nova, 1 + 14 additional
+    // (chaos 1 + 15), their monster_projectile_variation (251/258/259/260, MonsterProjectileSpell) the slow
+    // BenevolenceBoss*Bullet orbs (Projectiles 1334-1337: speed and collision radius).
     internal static SkillCatalog.MonsterProjectileInfo DreadLightningShot { get; } =
-        new("Metadata/Projectiles/BenevolenceBossLightningProjectile", 600, false, 2) { Count = 5, SpreadRadians = 0.8 };
+        new("Metadata/Projectiles/BenevolenceBossLightningBullet", 220, false, 2) { Count = 15, SpreadRadians = Math.Tau };
     internal static SkillCatalog.MonsterProjectileInfo DreadFireShot { get; } =
-        new("Metadata/Projectiles/BenevolenceBossFireBullet", 210, false, 2) { Count = 8, SpreadRadians = Math.Tau };
+        new("Metadata/Projectiles/BenevolenceBossFireBullet", 210, false, 2) { Count = 15, SpreadRadians = Math.Tau };
     internal static SkillCatalog.MonsterProjectileInfo DreadColdShot { get; } =
-        new("Metadata/Projectiles/BenevolenceBossColdProjectile", 600, false, 3) { Count = 5, SpreadRadians = 0.8 };
+        new("Metadata/Projectiles/BenevolenceBossColdBullet", 200, false, 2) { Count = 15, SpreadRadians = Math.Tau };
     internal static SkillCatalog.MonsterProjectileInfo DreadChaosShot { get; } =
-        new("Metadata/Projectiles/BenevolenceBossChaosProjectile", 200, false, 4) { Count = 6, SpreadRadians = Math.Tau };
+        new("Metadata/Projectiles/BenevolenceBossChaosBullet", 200, false, 2) { Count = 16, SpreadRadians = Math.Tau };
     internal static SkillCatalog.MonsterProjectileInfo FragNeglectDeathShot { get; } =
         new("Metadata/Projectiles/FragmentOfIgnoranceDeathProjectile", 800, false, 2) { Count = 5, SpreadRadians = 0.75 };
     internal static SkillCatalog.MonsterProjectileInfo FragFearShardsShot { get; } =
@@ -367,6 +394,7 @@ static class AtlasBosses
     internal static bool IsFear(MonsterCatalog.Variety? variety) => variety?.Id is FearBoss or FearBossUber or FearBossGauntlet or FearBossUberGauntlet;
     internal static bool IsUberFear(MonsterCatalog.Variety? variety) => variety?.Id is FearBossUber or FearBossUberGauntlet;
     internal static bool IsDread(MonsterCatalog.Variety? variety) => variety?.Id is DreadBoss or DreadBossUber or DreadBossGauntlet or DreadBossUberGauntlet;
+    internal static bool IsDreadUber(MonsterCatalog.Variety? variety) => variety?.Id is DreadBossUber or DreadBossUberGauntlet;
     internal static bool IsFragmentOfNeglect(MonsterCatalog.Variety? variety) => variety?.Id is FragmentOfNeglect or FragmentOfNeglectStandalone;
     internal static bool IsFragmentOfFear(MonsterCatalog.Variety? variety) => variety?.Id is FragmentOfFear or FragmentOfFearStandalone;
     internal static bool IsFragmentOfDread(MonsterCatalog.Variety? variety) => variety?.Id is FragmentOfDread or FragmentOfDreadStandalone;
@@ -393,7 +421,9 @@ static class AtlasBosses
     internal static LifePhaseGate? Phases(MonsterCatalog.Variety variety) =>
         // The Incarnation of Fear fights without a shielded phase (poewiki's moves; two live videos): a 75/50/25 gate kept
         // it standing at the arena centre for most of a fast kill.
+        // Dread: its rose phases at 75/50/25% life, the uber's at 90/60/30% (poewiki); DreadFight runs them.
         IsFear(variety) ? null
+        : IsDread(variety) ? new(IsDreadUber(variety) ? [90, 60, 30] : [75, 50, 25])
         : IsInfiniteHunger(variety) || IsBlackStar(variety) ? new([66, 33])
         : IsMavenBrain(variety) || IsFragmentOfNeglect(variety) || IsFragmentOfFear(variety) || IsFragmentOfDread(variety) ? new([50])
         : new([75, 50, 25]);
@@ -461,7 +491,16 @@ static class AtlasBosses
     internal static readonly int[] DreadEffects = [UniqueMeleeEffect, DreadCascadeSlamEffect, DreadBulletHellStartEffect,
         DreadFusionBlastEffect, DreadCentipedeEffect, DreadDoubleFrontSlamEffect, DreadEyebeamEffect, DreadLightningProjEffect,
         DreadCelestialBeamEffect, DreadTentacleWaveEffect, DreadFireProjEffect, DreadColdProjEffect, DreadChaosProjEffect,
-        DreadShrinkingNovaEffect, DreadEyebeamIceEffect, DreadTeleSlamEffect];
+        DreadShrinkingNovaEffect, DreadEyebeamIceEffect, DreadTeleSlamEffect, DreadAltMeleeEffect, DreadEyebeamCastEffect,
+        DreadHarnessMemoryEffect, DreadTeleSlamCastEffect, DreadBulletHellStartColdEffect, DreadBulletHellStartFireEffect,
+        DreadChaosOrbSummonEffect, DreadChaosOrbExplosionEffect, DreadChaosBlastEffect, DreadEmberTendrilEffect,
+        DreadChaosShotEffect, DreadCentipedeTendrilEffect];
+    /// <summary>Kit effects the boss's actor plays that its own GrantedEffects do not list: they belong to what it makes
+    /// (the volatile orb's BenevolenceBossChaosBallSpawnSuicideExplosion; GSBenevolenceBossEmberTendrilTrigger, which its
+    /// SOBenevolenceBossEmberTendrils 9905 triggers) and the server draws them from the boss.</summary>
+    internal static readonly int[] DreadTriggeredEffects = [DreadChaosOrbExplosionEffect, DreadEmberTendrilEffect];
+    internal static bool TriggeredEffect(MonsterCatalog.Variety variety, int effect) =>
+        IsDread(variety) && DreadTriggeredEffects.Contains(effect);
     internal static readonly int[] FragNeglectEffects = [BossMeleeEffect, FragNeglectBeamBlastEffect, FragNeglectCorridorEffect,
         FragNeglectCircleMazeEffect, FragNeglectCloneBeamEffect, FragNeglectBeamBombEffect, FragNeglectMeteorEffect,
         FragNeglectRainOfStarsEffect, FragNeglectDeathProjEffect];
@@ -503,7 +542,7 @@ static class AtlasBosses
         : IsMavenBrain(variety) ? (ushort)0x4090
         : IsNeglect(variety) ? (ushort)0x40A0
         : IsFear(variety) ? (ushort)0x4100   // 23 effects: past the sixteen of the 0x40B0 slot
-        : IsDread(variety) ? (ushort)0x40C0
+        : IsDread(variety) ? (ushort)0x4120   // 28 effects: past the sixteen of the 0x40C0 slot and Fear's 0x4100..0x4116
         : IsFragmentOfNeglect(variety) ? (ushort)0x40D0
         : IsFragmentOfFear(variety) ? (ushort)0x40E0
         : IsFragmentOfDread(variety) ? (ushort)0x40F0
@@ -585,9 +624,9 @@ static class AtlasBosses
         // orb summon 3.56 s into Fear's 3.93 s ice_groundpound_01) was dropped and the boss stood in its pose while the
         // server played on (live 2026-12-02, 16:48). The swing's busy time and its contact (Seconds × the clip's contact
         // fraction) follow the clip.
-        // Fear's clips hold the actor to their end whatever the stat says (AngerBossGigaBeam lacks it and its 7.87 s
-        // tendril_attack_02 dropped the orders sent at 4.2 s).
-        if ((Get(Stat.ActionAttackOrCastTimeUsesAnimationLength) != 0 || IsFear(variety))
+        // The memory bosses' clips hold the actor to their end whatever the stat says (AngerBossGigaBeam lacks it and
+        // its 7.87 s tendril_attack_02 dropped the orders sent at 4.2 s).
+        if ((Get(Stat.ActionAttackOrCastTimeUsesAnimationLength) != 0 || IsFear(variety) || IsDread(variety))
             && SkillCatalog.EffectAnimationName(effect) is { Length: > 0 } animation
             && catalog.MonsterContactPool(variety.Id, animation) is { Length: > 0 } pool)
             seconds = pool.Max(clip => clip.LengthMs) / 1000.0;
@@ -600,13 +639,20 @@ static class AtlasBosses
             Ranged = projectile is not null,
             Projectile = projectile,
             Ailments = IncomingAilmentSettings(Get),
-            // Only a certain Crush: the hit-debuff list has no chance roll.
-            HitDebuffs = Get(Stat.ChanceToCrushOnHitPct) >= 100
-                ? [new(CrushedBuffRow, new Dictionary<uint, int> { [Stat.BaseAdditionalPhysicalDamageReductionPct] = -CrushReductionPct },
+            // voll_slam_damage_+%_final_at_centre (GABenevolenceTeleSlam 100): more damage in the area's inner third.
+            DamageMoreAtAreaCentre = Get(Stat.VollSlamDamagePlusPctFinalAtCentre),
+            // Only a certain Crush or Hinder: the hit-debuff list has no chance roll.
+            HitDebuffs = [.. Get(Stat.ChanceToCrushOnHitPct) >= 100
+                ? [new MonsterDebuffSpec(CrushedBuffRow, new Dictionary<uint, int> { [Stat.BaseAdditionalPhysicalDamageReductionPct] = -CrushReductionPct },
                     CrushSeconds)]
-                : [],
+                : Array.Empty<MonsterDebuffSpec>(),
+                .. Get(Stat.SpellsChanceToHinderOnHitPct) >= 100 ? [HinderOnHit] : Array.Empty<MonsterDebuffSpec>()],
         };
     }
+
+    /// <summary>Hinder on the player (ReminderTextHinder: 4 seconds, 30% reduced Movement Speed; BuffDefinitions 505).</summary>
+    internal static MonsterDebuffSpec HinderOnHit { get; } =
+        new(HinderedBuffRow, new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30 }, HinderSeconds);
 
     /// <summary>When the clip the variety plays for <paramref name="effect"/> lands its contact, as a fraction of the
     /// action (its GrantedEffects.Animation pool's first clip in monster_contact_clips), or null without one.</summary>
@@ -730,15 +776,16 @@ static class AtlasBosses
         return sources;
     }
 
-    /// <summary>The Incarnation of Fear's uniques (world.db <c>drop_boss_items</c>): the rows noted "guaranteed unique"
-    /// are the shares of the one unique a kill drops (poewiki: Servant of Decay 50%, The Unseen Hue 37%, ...); any other
-    /// unique row with a chance rolls by itself (Bound By Destiny 10%). ItemDrops.BossDrops leaves rows with a chance
-    /// to such handlers and rolls the boss's currency, gem and Astrolabe rows.</summary>
-    sealed record FearDropTable(DropDataProvider.Snapshot Source, string BossId, (string Item, double Weight)[] Guaranteed,
+    /// <summary>The Incarnations' uniques (world.db <c>drop_boss_items</c>): the rows noted "guaranteed unique" are the
+    /// shares of the one unique a kill drops (poewiki: Fear's Servant of Decay 50%, The Unseen Hue 37%, ...; Dread's
+    /// Bonemeld 55%, The Dark Monarch 35%, ...); any other unique row with a chance rolls by itself (Bound By Destiny
+    /// 10%). ItemDrops.BossDrops leaves rows with a chance to such handlers and rolls the boss's currency, gem and
+    /// Astrolabe rows.</summary>
+    sealed record IncarnationDropTable(DropDataProvider.Snapshot Source, string BossId, (string Item, double Weight)[] Guaranteed,
         (string Item, double Chance)[] Extra);
-    static FearDropTable? _fearDrops, _uberFearDrops;
+    static IncarnationDropTable? _fearDrops, _uberFearDrops, _dreadDrops, _uberDreadDrops;
 
-    static FearDropTable FearDrops(DropDataProvider.Snapshot snapshot, string bossId, ref FearDropTable? cache)
+    static IncarnationDropTable IncarnationDrops(DropDataProvider.Snapshot snapshot, string bossId, ref IncarnationDropTable? cache)
     {
         if (Volatile.Read(ref cache) is { } cached && ReferenceEquals(cached.Source, snapshot) && cached.BossId == bossId) return cached;
         List<(string, double)> guaranteed = [], extra = [];
@@ -750,12 +797,12 @@ static class AtlasBosses
                 if (row.Notes?.StartsWith("guaranteed unique", StringComparison.Ordinal) == true) guaranteed.Add((row.ItemId, chance));
                 else extra.Add((row.ItemId, Math.Min(1, chance)));
             }
-        var table = new FearDropTable(snapshot, bossId, [.. guaranteed], [.. extra]);
+        var table = new IncarnationDropTable(snapshot, bossId, [.. guaranteed], [.. extra]);
         Volatile.Write(ref cache, table);
         return table;
     }
 
-    static void AddFearUnique(DropRoll drop, UniqueCatalog? uniques, string name, Random random)
+    static void AddIncarnationUnique(DropRoll drop, UniqueCatalog? uniques, string name, Random random)
     {
         if (uniques?.Find(name) is not { } def || def.Name != name) return;
         int bonus = def.EncounterItemLevelBonus ?? ItemDrops.ItemLevelBonus(MonsterRarity.Unique);
@@ -764,14 +811,21 @@ static class AtlasBosses
             drop.Made.Add(item with { Identified = false });
     }
 
-    /// <summary>GameEvents.Drops: the Incarnation of Fear's uniques on its kill.</summary>
+    /// <summary>GameEvents.Drops: the Incarnations of Fear's and Dread's uniques on their kills (the gauntlet's ones
+    /// drop their own Incarnation's), and Dread's Memory Strand equipment.</summary>
     internal static void Drops(DropRoll drop)
     {
-        bool uber = drop.Monster.VarietyId is FearBossUber or FearBossUberGauntlet;
-        if (!uber && drop.Monster.VarietyId is not (FearBoss or FearBossGauntlet)) return;
-        string bossId = uber ? FearBossUber : FearBoss;
-        var table = uber ? FearDrops(DropDataProvider.Default.Current, bossId, ref _uberFearDrops)
-            : FearDrops(DropDataProvider.Default.Current, bossId, ref _fearDrops);
+        var current = DropDataProvider.Default.Current;
+        bool dread = drop.Monster.VarietyId is DreadBoss or DreadBossGauntlet or DreadBossUber or DreadBossUberGauntlet;
+        var table = drop.Monster.VarietyId switch
+        {
+            FearBoss or FearBossGauntlet => IncarnationDrops(current, FearBoss, ref _fearDrops),
+            FearBossUber or FearBossUberGauntlet => IncarnationDrops(current, FearBossUber, ref _uberFearDrops),
+            DreadBoss or DreadBossGauntlet => IncarnationDrops(current, DreadBoss, ref _dreadDrops),
+            DreadBossUber or DreadBossUberGauntlet => IncarnationDrops(current, DreadBossUber, ref _uberDreadDrops),
+            _ => null,
+        };
+        if (table is null) return;
         var uniques = UniquesFor(drop.Player);
         var random = AreaRng(drop.Player);
         double total = table.Guaranteed.Sum(u => u.Weight);
@@ -784,10 +838,22 @@ static class AtlasBosses
                 if (pick < weight) { chosen = item; break; }
                 pick -= weight;
             }
-            AddFearUnique(drop, uniques, chosen, random);
+            AddIncarnationUnique(drop, uniques, chosen, random);
         }
         foreach (var (item, chance) in table.Extra)
-            if (random.NextDouble() < chance) AddFearUnique(drop, uniques, item, random);
+            if (random.NextDouble() < chance) AddIncarnationUnique(drop, uniques, item, random);
+        if (!dread) return;
+        // poewiki lists "Memory Strand items" among Dread's drops (no odds): the kill's own equipment, not unique or
+        // corrupted, carries 1-3 strands (every piece: chosen), as Voidstone rewards' equipment does.
+        drop.Changes.Add((d, rng) =>
+        {
+            var type = d.Type;
+            bool equipment = type.Components.Contains("Weapon") || type.Components.Contains("Armour")
+                || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver";
+            return equipment && d.Item.Rarity != ItemRarity.Unique && !d.Item.Corrupted && d.Item.MemoryStrands == 0
+                ? [d with { Item = d.Item with { MemoryStrands = (byte)rng.Next(1, 4) } }]
+                : [d];
+        });
     }
 
     internal static Task Leaving(Player player)
@@ -839,7 +905,19 @@ static class AtlasBosses
                     + $"({variety.Id}, level {monster.Level}, life {monster.MaxLife}): fight started, "
                     + $"{(IsMonsterRunner(player) ? "its steps run here" : "another connection runs its steps")}");
             }
-            await fight.Gate.WaitAsync();
+            // A step that never finishes holds the gate, and the fight stands still from then on (the Incarnation of
+            // Dread stuck in its memory, live 2026-12-05): say so instead of waiting behind it unseen.
+            if (!fight.Gate.Wait(0))
+            {
+                long held = Environment.TickCount64 - fight.StepSince;
+                if (held > 3000 && Environment.TickCount64 - fight.StuckReported > 5000)
+                {
+                    fight.StuckReported = Environment.TickCount64;
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} {monster.Variety!.Id} 0x{id:x} step still running after {held / 1000.0:0.#} s");
+                }
+                continue;
+            }
+            fight.StepSince = Environment.TickCount64;
             try
             {
                 await fight.Bind(player);
@@ -923,7 +1001,7 @@ static class AtlasBosses
     {
         public void Dispose()
         {
-            _fearDrops = _uberFearDrops = null;
+            _fearDrops = _uberFearDrops = _dreadDrops = _uberDreadDrops = null;
             foreach (var pair in Fights)
                 foreach (var fight in pair.Value.Values) fight.Stop();
             foreach (var pair in PlayerEffects)

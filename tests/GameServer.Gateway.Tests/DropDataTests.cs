@@ -12,7 +12,7 @@ public sealed class DropDataTests
         var counts = store.DropCounts();
         Assert.Equal(36, counts.CurrencyWeights);
         Assert.Equal(635, counts.Bosses);
-        Assert.Equal(292, counts.BossItems);
+        Assert.Equal(317, counts.BossItems);
         Assert.Equal(788, counts.CardAreas);
         Assert.Equal(531, counts.ItemWeights);
 
@@ -135,12 +135,14 @@ public sealed class DropDataTests
         var fragFear = drops.BossDrops("Metadata/Monsters/AtlasMemory/FragmentOfAnger", 83, rng, provider.Current);
         Assert.Contains(fragFear, d => d.Type.Id == "Metadata/Items/MapFragments/AtlasMemory/CurrencyFearKey");
 
-        // Pinnacle bosses roll 1 guaranteed unique from their NULL-chance retail unique pool (including Incarnations & Maven Nucleus).
+        // Pinnacle bosses roll 1 guaranteed unique from their NULL-chance retail unique pool (including Maven Nucleus).
         var exarch = drops.BossDrops("Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss", 84, rng, provider.Current);
         Assert.Contains(exarch, d => d.Item.Rarity == ItemRarity.Unique && !d.Item.Identified);
 
+        // The Incarnations' uniques have shares (AtlasBosses.Drops picks them); the boss roll keeps the guaranteed Astrolabe.
         var dread = drops.BossDrops("Metadata/Monsters/AtlasMemory/BenevolenceBoss", 83, rng, provider.Current);
-        Assert.Contains(dread, d => d.Item.Rarity == ItemRarity.Unique && !d.Item.Identified);
+        Assert.Single(dread, d => d.Type.Id.StartsWith("Metadata/Items/Currency/Astrolabe", StringComparison.Ordinal));
+        Assert.DoesNotContain(dread, d => d.Item.Rarity == ItemRarity.Unique);
 
         var nucleus = drops.BossDrops("Metadata/Monsters/MavenBoss/MavenBrainBoss", 84, rng, provider.Current);
         Assert.Contains(nucleus, d => d.Item.Rarity == ItemRarity.Unique && !d.Item.Identified);

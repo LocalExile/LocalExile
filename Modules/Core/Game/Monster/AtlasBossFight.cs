@@ -18,6 +18,8 @@ abstract class AtlasBossFight
 {
     // One step at a time: Tick runs per connection, and the arena's runner and a joining player both reach the fight.
     internal readonly SemaphoreSlim Gate = new(1, 1);
+    /// <summary>When the step holding <see cref="Gate"/> began (wall clock), and when a stuck step was last reported.</summary>
+    internal long StepSince, StuckReported;
     protected readonly uint id;
     protected readonly SpawnedMonster boss;
     protected readonly List<Player> players = [];
@@ -134,6 +136,10 @@ abstract class AtlasBossFight
         boss.Walk.Order(at.X, at.Y, now);
         action = ++boss.ActionGeneration;
         busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
+        var target = Watchers().MinBy(p => Distance(at, p.Walk.Position(now)));
+        Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} skill {effect} (0x{attack.SkillId:x}) from {at}"
+            + (target is null ? "" : $", nearest player at {target.Walk.Position(now)} ({Distance(at, target.Walk.Position(now)):0.#} cells)")
+            + $", busy {attack.Seconds + 0.2:0.##} s");
         _ = Run(player, action, attack, area, radius, effect);
     }
 
@@ -142,7 +148,12 @@ abstract class AtlasBossFight
     {
         try
         {
-            await MonsterSwing(player, id, boss, action, attack, area, radius);
+            bool sent = await MonsterSwingCore(player, id, boss, action, attack, area, radius);
+            // A clip-only action reports whether its order went out: a dropped one leaves the caller's timed parts
+            // (a marker, a blast) playing without the boss's clip.
+            if (attack.NoContact && !sent)
+                Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} skill {effect} clip not sent"
+                    + $" (action {action}/{boss.ActionGeneration}, flinch until {boss.FlinchUntil:0.###}, now {AreaTime(player):0.###})");
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         catch (Exception ex)
