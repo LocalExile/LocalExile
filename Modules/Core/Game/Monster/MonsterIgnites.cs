@@ -80,6 +80,7 @@ public static partial class Game
         {
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
             ApplyPolaricAshOnIgniteLocked(player, m, now);
+            DraugurflameOnIgniteLocked(player, now, ignite.DamagePerSecond);
         }
         ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
         return [];
@@ -346,7 +347,11 @@ public static partial class Game
             if (ownIgnite) ApplyPolaricAshOnIgniteLocked(player, target, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
             HerEmbraceOnIgniteLocked(player, now);
-            if (ownIgnite) RecordUnboundFuryIgniteLocked(player, now);
+            if (ownIgnite)
+            {
+                RecordUnboundFuryIgniteLocked(player, now);
+                DraugurflameOnIgniteLocked(player, now, igniteDps, playerStats);
+            }
             GainFromAttackAilmentLocked(player, attackGains.IgniteFrenzy, ChargeType.Frenzy, FrenzyOnAttackIgnite);
             if (ownIgnite && player.PlayerLife > 0
                 && PlayerStatValues(player).GetValueOrDefault(Stat.FireDamageTakenWhenEnemyIgnited) is int fireSelfDamage and > 0)
@@ -385,10 +390,18 @@ public static partial class Game
     {
         if (settings.FireExposure >= 0) return;
         double until = now + settings.Seconds;
-        var key = (DamageType.Fire, settings.FireExposure);
-        target.Exposures[key] = Math.Max(target.Exposures.GetValueOrDefault(key, double.NegativeInfinity), until);
-        target.ExposureUntil[0] = Math.Max(target.ExposureUntil[0], until);
-        target.PresentationChanged?.Invoke();
+        var penalties = target.IgniteFireResistancePenalties ??= [];
+        int penalty = settings.FireExposure;
+        penalties[penalty] = Math.Max(penalties.GetValueOrDefault(penalty, double.NegativeInfinity), until);
+    }
+
+    static int IgniteFireResistancePenalty(SpawnedMonster target, double now)
+    {
+        int strongest = 0;
+        if (target.IgniteFireResistancePenalties is { } penalties)
+            foreach (var (penalty, until) in penalties)
+                if (until > now) strongest = Math.Min(strongest, penalty);
+        return strongest;
     }
 
     public static string IgnitedLog(uint id, SpawnedMonster target, bool critical, double now) =>
