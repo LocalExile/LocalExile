@@ -80,7 +80,8 @@ The server refuses any refund that would disconnect a branch or remove ordinary 
 Refund the dependent ordinary nodes first.
 Once all main ascendancy nodes are refunded, `/ascendancy normal <name>`, or the Altar's selector in any Labyrinth's
 Ascendancy Chamber (C→S 0x39; the client offers it again then, `0x140dcb330`), can choose another ordinary class;
-descendancy nodes do not block it.
+descendancy nodes do not block it. The Altar takes a choice (the first one too) only once Izaro is beaten in that
+instance, as its font does.
 
 ## Saves and validation
 

@@ -3032,14 +3032,20 @@ public static partial class Game
     }
 
     // C→S 0x39: the Ascendancy Chamber's class selector (opened by its font, InstanceWaypoints.AscendancySelectUi) chose an
-    // Ascendancy.dat row. Only in a Labyrinth's last room, for an unascended character or one with no main ascendancy node
-    // allocated (the client offers the selector again then); the area reloads with the new class.
+    // Ascendancy.dat row. Only in a Labyrinth's last room once Izaro is beaten there (the font opens the selector only then),
+    // for an unascended character or one with no main ascendancy node allocated (the client offers the selector again
+    // then); the area reloads with the new class.
     public static async Task ChooseAscendancyClass(Player player, byte row)
     {
         byte baseClass = (byte)Skills.ClassFor(player.Character.ClassRow).IntegerId;
         var chosen = Ascendancies.Choices(baseClass).FirstOrDefault(d => d.Identity.Family == AscendancyFamily.Normal && d.TableRow == row);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0039 ascendancy row {row} chosen: {chosen?.Name ?? "not one of this class's"}");
         if (chosen is null || !LabyrinthDay.IsChamber(player.Layout.Id)) return;
+        if (!player.Instance.HasState(IzaroFights.Beaten))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {chosen.Name} refused: Izaro is not beaten in this instance");
+            return;
+        }
         // An ascended character changes class at any Labyrinth's Altar once its main ascendancy nodes are unallocated
         // (AscendancyRules.Select refuses otherwise); descendancy nodes do not block it, as the client's selector test
         // (0x140dcb330) does not count them. Choosing the same class again changes nothing.
