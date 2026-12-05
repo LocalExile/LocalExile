@@ -193,7 +193,7 @@ public static class GatewayProjectileSkillProfiles
                 EndArea = new("pyroclast-mine", 0),
                 EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing },
             };
-        else if (effect == "VolcanicFissure")
+        else if (effect is "VolcanicFissure" or Game.VaalVolcanicFissureEffect)
             p = p with
             {
                 Count = p.Count + Math.Max(0, get(Stat.VolcanicFissureNumberOfAdditionalProjectiles)),
@@ -269,12 +269,14 @@ public static class GatewayProjectileSkillProfiles
                 => get(Stat.SplitArrowNumOfAdditionalProjectiles),
             "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark"
                 => get(Stat.SparkNumOfAdditionalProjectiles),
+            Game.VaalLightningTrapEffect => get(Stat.LightningTrapNumberOfAdditionalProjectiles),
             _ => 0
         };
         int pierce = IsIceShot(effect) ? get(Stat.IceShotPiercePlus) : 0;
         // Item supports such as Sire of Shards grant the shared circular release stat to the socketed skill.
         bool nova = get(Stat.ProjectilesNova) != 0 || (effect switch
         {
+            Game.VaalLightningTrapEffect => get(Stat.ProjectilesNova) != 0,
             "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark" => get(Stat.SparkProjectilesNova) != 0,
             "EtherealKnives" or "EtherealKnivesAltX" or "EtherealKnivesAltY" or "EtherealKnivesRoyale"
                 => get(Stat.EtherealKnivesProjectilesNova) != 0,

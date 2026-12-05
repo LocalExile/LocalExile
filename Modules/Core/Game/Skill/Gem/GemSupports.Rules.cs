@@ -1446,7 +1446,7 @@ public static partial class Game
             if (strikeFollowup) types.Remove(19);
             if (!projectile) types.Remove(2);
         }
-        bool volcanicFissure = IsVolcanicFissure(gem.Effect);
+        bool volcanicFissure = IsVolcanicFissure(gem.Effect) || skills.EffectId(gem.Effect) == VaalVolcanicFissureEffect;
         if (volcanicFissure) types.Remove(projectile ? 19 : 2);
         if (area is true) types.Add(7);
         else if (area is false) types.Remove(7);

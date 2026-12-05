@@ -937,7 +937,10 @@ public static partial class Game
             new(life, DamagePacket.Empty, DamagePacket.Empty), targetId);
     }
 
-    static bool LightningTrapEffect(string? effect) => effect is "LightningTrap" or "LightningTrapAltX" or "LightningTrapRoyale";
+    internal const string VaalLightningTrapEffect = "VaalLightningTrap";
+
+    static bool LightningTrapEffect(string? effect) =>
+        effect is "LightningTrap" or "LightningTrapAltX" or "LightningTrapRoyale" or VaalLightningTrapEffect;
 
     sealed class FogOfWarCooldown
     {
@@ -1465,6 +1468,8 @@ public static partial class Game
                 if (pyroclast) use = PyroclastMortars(player, placed, use);
                 // The rig's flight clip is what shows art that has no default animation (Spark's sparks).
                 var offense = ((ProjectileOffense)use.Payload!).ScaleDamage(releaseMore);
+                if (effect == VaalLightningTrapEffect)
+                    use = VaalLightningTrapTrail(use, offense, CharacterPlayerStats(player));
                 return use with { Payload = offense with { ClientPredicted = false, FromTrapOrMine = true, FromMine = placed.Mine,
                     Penetration = WithPlacedPenetration(offense.Penetration,
                         offense.ActualCaster ?? CharacterPlayerStats(player), offense.SkillStats, placed.Mine),

@@ -11,6 +11,8 @@ public static partial class Game
         internal (uint Id, (int X, int Y) At)? ProxyActor { get; init; }
         internal bool MirageProxy { get; init; }
         internal bool AmbushExerted { get; init; }
+        internal VaalUseReservation? VaalPayment { get; init; }
+        internal ProjectileUse? FissureMortar { get; init; }
         internal WeaponHitTrigger[]? WeaponHitTriggers { get; init; }
     }
 
@@ -65,45 +67,64 @@ public static partial class Game
     static void ScheduleEarthquakeAftershockLocked(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) centre, ushort sequence, AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical,
-        SkillCriticalRoll critical, double now, double radiusMore, double damageMore, RuthlessUse ruthlessUse, bool cryExerted,
-        bool seismicExerted, int? rallyingDamage, (uint Id, (int X, int Y) At)? mirage = null)
+        SkillCriticalRoll critical, double now, double radiusMore, double damageMore, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted,
+        int? rallyingDamage, IReadOnlyDictionary<uint, int> areaStats, (uint Id, (int X, int Y) At)? mirage = null)
     {
         var session = ProjectilesFor(player);
-        if (mirage is null && session.EarthquakePending) return;
+        var vaal = mirage is null ? critical.VaalEarthquake : null;
+        if (vaal is null && mirage is null && session.EarthquakePending) return;
         var stats = CharacterPlayerStats(player);
         int PlayerStat(uint key) => stats.GetValueOrDefault(key);
         int Own(uint key) => admitted.Stats.GetValueOrDefault(key);
-        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, Own);
+        var kinds = vaal is null ? SkillDurationModifiers.Kinds.None : SkillDurationModifiers.Kinds.Vaal;
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, Own, kinds);
         int steps = (int)Math.Floor(seconds * 10 + 1e-9);
         int commonMore = Own(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal);
         double More(uint key) => Math.Max(0, 1 + (commonMore + Own(key) * (double)steps) / 100);
         double areaMore = Math.Max(0, 1 + Own(Stat.EarthquakeSkillAftershockAreaOfEffectPlusPctFinalPer100msDuration) * (double)steps / 100);
-        var area = SkillAreaStats(player, admitted.Stats, gem.Effect, stats);
+        var area = SkillAreaStats(player, areaStats, gem.Effect, stats);
         int radius = SkillArea.Radius(28, key => area.GetValueOrDefault(key), spell: false, areaMore);
         var source = CaptureExertedAreaAttack(player, skillId, admitted, hand, weapon, offCritical,
             More(Stat.EarthquakeSkillAftershockHitDamagePlusPctFinalPer100msDuration) * damageMore,
             More(Stat.EarthquakeSkillAftershockAilmentDamagePlusPctFinalPer100msDuration) * damageMore, "aftershock",
             cryExerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
+
         if (mirage is not null)
             source = source with { ProxyActor = mirage, MirageProxy = true };
 
-        long at = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now + seconds));
-        bool Current() => session.Active && player.PlayerLife != 0;
-        if (mirage is null) session.ScheduleEarthquake(at, Erupt);
-        else session.Runtime.Schedule(at, Erupt);
-
-        void Erupt()
+        void Impact((int X, int Y) point, int impactRadius, RetainedAreaAttack attack, Func<bool> current)
         {
-            if (!Current()) return;
-            var hit = AreaSkillHitStrike(player, skillId, gem, centre, centre, immediate: true, sequence,
+            if (!current()) return;
+            var hit = AreaSkillHitStrike(player, skillId, gem, point, point, immediate: true, sequence,
                 actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0, critical,
-                channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: radius, once: null, repeatDelay: 0,
-                radiusMore, sacrifice: null, swingAt: null, triggeredCurrent: Current, discharge: null, strikeIndex: 0,
+                channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: impactRadius, once: null, repeatDelay: 0,
+                radiusMore, sacrifice: null, swingAt: null, triggeredCurrent: current, discharge: null, strikeIndex: 0,
                 firstContactAt: null, ruthlessUse, priorTargets: null, scaledBlastChaos: 0,
                 singleStrikeTarget: null, onHit: null, scheduledSession: session, cryExerted, prepaidRawExtra: 0,
-                baseChaos: 0, hammer: null, retainedAttack: source, seismicExerted: seismicExerted, rallyingDamage: rallyingDamage);
-            if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Earthquake aftershock must not yield.");
+                baseChaos: 0, hammer: null, retainedAttack: attack, seismicExerted: seismicExerted, rallyingDamage: rallyingDamage);
+            if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Earthquake contact must not yield.");
             hit.GetAwaiter().GetResult();
         }
+
+        bool Current() => session.Active && player.PlayerLife != 0;
+        if (vaal is not { Payment.Executed: true } vaalUse)
+        {
+            long at = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now + seconds));
+            void Erupt() => Impact(centre, radius, source, Current);
+            if (mirage is null) session.ScheduleEarthquake(at, Erupt);
+            else session.Runtime.Schedule(at, Erupt);
+            return;
+        }
+        var lease = CaptureGemSourceLifetimeLocked(player, skillId, gem.Effect);
+        bool VaalCurrent() => Current() && (lease is null
+            ? SameTriggerSource(admitted, SupportedSkill(player, skillId))
+            : GemSourceLifetimeCurrentLocked(player, skillId, gem.Effect, lease));
+        double runSeconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), PlayerStat,
+            Own, kinds | SkillDurationModifiers.Kinds.Secondary);
+        var step = source with { VaalPayment = vaalUse.Payment, HitMore = damageMore, AilmentMore = damageMore, Phase = "footstep" };
+        var aftershock = source with { VaalPayment = vaalUse.Payment };
+        session.StartVaalEarthquake(centre, skillId, now, seconds, runSeconds, Own(Stat.VaalEarthquakeMaximumAftershocks),
+            VaalCurrent, at => Impact(at, vaalUse.ImpactRadius, step, VaalCurrent),
+            at => Impact(at, radius, aftershock, VaalCurrent), radius);
     }
 }

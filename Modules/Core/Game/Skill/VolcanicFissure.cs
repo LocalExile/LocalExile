@@ -37,6 +37,8 @@ public static class VolcanicFissureSweep
 
 public static partial class Game
 {
+    internal const string VaalVolcanicFissureEffect = "VaalVolcanicFissure";
+
     static bool IsVolcanicFissure(int effect) => Skills.EffectId(effect) == "VolcanicFissure";
 
     static void ScheduleFissureEruption(Player player, ProjectileSession session, ushort skillId,
@@ -45,24 +47,17 @@ public static partial class Game
         ushort sequence, int repeat, double more, bool cryExerted, bool seismicExerted, double radiusMore,
         int? rallyingDamage, ProjectileUse? prepared = null, uint? mirage = null)
     {
-        var origin = ProjectileSession.Vector(end);
-        var direction = (origin - ProjectileSession.Vector(from)).Unit;
-        var aim = direction.Length > 0 ? origin + direction * 20 : origin + new ProjectileVector(20, 0);
+        var aim = FissureMortarAim(from, end);
         var target = ((int)Math.Round(aim.X), (int)Math.Round(aim.Y));
         var use = prepared ?? CaptureGemProjectile(player, session, skillId, gem, target, roll, weaponHand: null, sequence: sequence,
             cryExerted: cryExerted, repeat: repeat, otherWarcryExertions: seismicExerted ? 1 : 0, rallyingDamage: rallyingDamage,
             seismicExerted: seismicExerted);
         var shot = (ProjectileOffense)use.Payload!;
-        var profile = use.Profile with
-        {
-            NativeVolley = new() { Angles = RandomVolleyAngles(sequence, use.Profile.Count, mirage ?? player.Id, aim - origin, (uint)repeat) },
-            EndArea = use.Profile.EndArea is { } area ? area with { Radius = area.Radius * radiusMore } : null
-        };
+        var volley = FissureMortarVolley(player, use, from, end, sequence, (uint)repeat, radiusMore, mirage);
         session.Schedule(ProjectileRuntime.Time(now + GroundSlamWave.AdvanceSeconds(Dist(from, end))),
             () => player.ProjectileActive(epoch) && player.PlayerLife > 0,
-            () => use with
+            () => volley with
             {
-                Origin = origin, Aim = aim, Profile = profile,
                 Payload = shot with
                 {
                     Hit = shot.Hit.Scale(more), AreaHit = shot.AreaHit?.Scale(more)
@@ -70,8 +65,31 @@ public static partial class Game
             },
             released: () =>
             {
-                if (mirage is null && profile.EndArea is { Radius: > 0 } eruption)
+                if (mirage is null && volley.Profile.EndArea is { Radius: > 0 } eruption)
                     TriggerEarthshatterSpikesLocked(player, end, eruption.Radius, ProjectileWorldTime(player));
             });
+    }
+
+    static ProjectileVector FissureMortarAim((int X, int Y) from, (int X, int Y) end)
+    {
+        var origin = ProjectileSession.Vector(end);
+        var direction = (origin - ProjectileSession.Vector(from)).Unit;
+        return origin + (direction.Length > 0 ? direction : new ProjectileVector(1, 0)) * 20;
+    }
+
+    static ProjectileUse FissureMortarVolley(Player player, ProjectileUse use, (int X, int Y) from, (int X, int Y) end,
+        ushort sequence, uint ordinal, double radiusMore, uint? mirage = null)
+    {
+        var origin = ProjectileSession.Vector(end);
+        var aim = FissureMortarAim(from, end);
+        return use with
+        {
+            Origin = origin, Aim = aim,
+            Profile = use.Profile with
+            {
+                NativeVolley = new() { Angles = RandomVolleyAngles(sequence, use.Profile.Count, mirage ?? player.Id, aim - origin, ordinal) },
+                EndArea = use.Profile.EndArea is { } area ? area with { Radius = area.Radius * radiusMore } : null,
+            },
+        };
     }
 }
