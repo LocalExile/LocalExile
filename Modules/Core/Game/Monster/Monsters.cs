@@ -649,6 +649,11 @@ public static partial class Game
             && MapDevices.IsMapArea(player.Layout.Hash);
         if (mapBoss && MapModsOf(player) is { } bossMap)
             mods = mods with { Effects = mods.Effects.Combine(MapBossEffects(bossMap)) };
+        // Some bosses named by WorldAreas have no boss health bar (for example, Strand's Kraityn).
+        else if (!friendly && rarity == MonsterRarity.Unique
+            && MapModsOf(player)?.Get(Stat.MapBossAreaOfEffectPlusPct) is int bossArea and not 0
+            && AtlasKeystoneMechanics.IsAuthoredAreaBoss(player.Layout.Id, variety.Id))
+            mods = mods with { Effects = mods.Effects.Plus(Stat.BaseSkillAreaOfEffectPlusPct, bossArea) };
         var mapBossScaling = mapBoss ? Monsters.MapBossScaling(level) : (Life: 1.0, Damage: 1.0);
         int baseLife = Monsters.BaseLife(variety, level) ?? 100;
         if (mapBoss) baseLife = (int)Math.Round(baseLife * mapBossScaling.Life);
