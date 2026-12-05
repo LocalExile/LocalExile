@@ -94,6 +94,18 @@ public sealed class LegionTests
         Assert.True(frozen.EntranceGrace);
         Assert.Equal((1u, false), Game.TakeDamageLocked(frozen, 50));
         Assert.Equal(1, floorHits);
+        // Final Gasp's one-shot lethal hook: a non-lethal hit does not fire it, the first lethal one leaves 1 life and fires it once,
+        // and after the owner lifts the immunity and sets life 0 itself no second death is produced by the hook.
+        var ghost = new SpawnedMonster("ghost", new(100, 100, 0), 40, 4, 100);
+        int ghostHits = 0;
+        ghost.OnFirstLethal = target => { ghostHits++; target.DamageImmune = true; };
+        Assert.Equal((70u, false), Game.TakeDamageLocked(ghost, 30));
+        Assert.Equal(0, ghostHits);
+        ghost.Life = 70;
+        Assert.Equal((1u, false), Game.TakeDamageLocked(ghost, 500));
+        Assert.Equal((1u, 1, true, null), (ghost.Life, ghostHits, ghost.DamageImmune, ghost.OnFirstLethal));
+        Assert.Equal((1u, false), Game.TakeDamageLocked(ghost, 500));   // immune: nothing more happens
+        Assert.Equal(1, ghostHits);
         // Capture-verified wire primitives: LegionRules 0x2c9 mode 0/1/5, 0xdf environments, LegionFlashLight (46 bytes) and chest symbols.
         var data = LegionData.Current;
         Assert.True(data.RulesetRow is not null && data.EnvWorld > 0 && data.EnvBattle > 0 && data.EnvPostBattle > 0);

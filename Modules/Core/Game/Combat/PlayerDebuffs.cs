@@ -263,7 +263,9 @@ public static partial class Game
         double now = AreaTime(player);
         if (row == 207 && DynamicScalingStats.UnaffectedByDesecratedGround(player)) return;
         if (FlaskMovementImmune(player, row, now)
-            || row == MaimedBuffRow && PlayerAvoidsMaim(PlayerStatValues(player).GetValueOrDefault, AreaRng(player)))
+            || row == MaimedBuffRow && PlayerAvoidsMaim(PlayerStatValues(player).GetValueOrDefault, AreaRng(player))
+            || row == HinderedBuffRow && PlayerStatValues(player) is var own
+                && (own.GetValueOrDefault(Stat.YouCannotBeHindered) != 0 || own.GetValueOrDefault(Stat.ImmuneToHinder) != 0))
             return;
         bool curse = PlayerCurseRows.TryGetValue(row, out var definition);
         bool isCurse = curse || row == SilencePlayerBuffRow;

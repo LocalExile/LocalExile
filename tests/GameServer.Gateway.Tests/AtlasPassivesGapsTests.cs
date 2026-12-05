@@ -720,6 +720,8 @@ public sealed class AtlasPassivesGapsTests
 
         // 2. Invasive Adversaries T17 pack requests & replacement: skips when inactive, preserves scarab packs & mirrored rares.
         Assert.NotEmpty(MapStatMonsters.Requests(mods));
+        Assert.Equal(24, Assert.Single(MapStatMonsters.Requests(mods.WithFragmentStat(Stat.MapContainsXLabyrinthHazards, 24)),
+            r => r.Source == "MapStatMonster/map_contains_x_labyrinth_hazards").Count);
         var scarabSpawn = new AreaPopulation.Spawn(1, 30, 30, MonsterRarity.Rare, "scarab_pack")
         {
             PackId = 1,

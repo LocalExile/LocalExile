@@ -500,6 +500,12 @@ public sealed class DeepwaterLeagueTests
             [Stat.MapMonstersCurseEffectOnSelfPlusPctFinal] = -50,
             [Stat.MapMonstersChanceToBlindOnHitPct] = 100,
             [Stat.MapMonstersAdditionalElementalResistance] = 30,
+            [Stat.MapMonstersAreaOfEffectPlusPct] = 40,
+            [Stat.MapMonstersBaseSpellBlockPct] = 25,
+            [Stat.MapMonstersUnaffectedByCurses] = 1,
+            [Stat.MapMonstersAvoidElementalAilmentsPct] = 35,
+            [Stat.MapMonstersMaimOnHitPctChance] = 20,
+            [Stat.MapMonstersSpellsChanceToHinderOnHitPctChance] = 15,
         }));
         Assert.Equal(300, combatAffixes[Stat.CriticalStrikeChancePlusPct]);
         Assert.Equal(45, combatAffixes[Stat.BaseCriticalStrikeMultiplierPlus]);
@@ -508,6 +514,15 @@ public sealed class DeepwaterLeagueTests
         Assert.Equal(-50, combatAffixes[Stat.MapMonstersCurseEffectOnSelfPlusPctFinal]);
         Assert.Equal(100, combatAffixes[Stat.GlobalChanceToBlindOnHitPct]);
         Assert.Equal(30, combatAffixes[Stat.BaseResistAllElementsPct]);
+        Assert.Equal(40, combatAffixes[Stat.BaseSkillAreaOfEffectPlusPct]);
+        Assert.Equal(25, combatAffixes[Stat.BaseSpellBlockPct]);
+        Assert.Equal(1, combatAffixes[Stat.UnaffectedByCurses]);
+        Assert.Equal(35, combatAffixes[Stat.AvoidIgnitePct]);
+        Assert.Equal(35, combatAffixes[Stat.BaseAvoidChillPct]);
+        Assert.Equal(35, combatAffixes[Stat.BaseAvoidFreezePct]);
+        Assert.Equal(35, combatAffixes[Stat.BaseAvoidShockPct]);
+        Assert.Equal(20, combatAffixes[Stat.MaimOnHitPct]);
+        Assert.Equal(15, combatAffixes[Stat.SpellsChanceToHinderOnHitPct]);
 
         // Regression checks: truncated 0x2ca compact-uint, orientation >= 4, Diamond Flask class, Synthesised Ukatoa guard,
         // spellcaster cast speed, and self critical strike reduction against extra monster crit multiplier.

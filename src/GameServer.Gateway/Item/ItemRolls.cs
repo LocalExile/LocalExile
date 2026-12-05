@@ -95,24 +95,34 @@ public sealed class ItemRolls
     /// <paramref name="itemLevel"/>, filtered by domain, level bounds (<c>Level &lt;= itemLevel &lt;= MaxLevel</c>)
     /// and positive spawn weight for the base's tags.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> CorruptedImplicitPool(
-        ItemCatalog.BaseType type, int itemLevel, int? domainOverride = null)
+        ItemCatalog.BaseType type, int itemLevel, int? domainOverride = null, Item? item = null)
     {
         int domain = domainOverride ?? type.ModDomain;
         if (!CurrentTables().CorruptedImplicitsByDomain.TryGetValue(domain, out var domainMods)) return [];
+        // An item's non-explicit mods add item tags (as in ItemPool), e.g. an implicit that makes a map infected_map.
+        IReadOnlySet<string> tags = type.Tags;
+        if (item is not null)
+        {
+            HashSet<string>? merged = null;
+            foreach (var mod in item.Mods)
+                if (mod.Section != ModSection.Explicit && catalog.Mods.ByHash(mod.Hash) is { AddedTags.Count: > 0 } row)
+                    (merged ??= new HashSet<string>(type.Tags)).UnionWith(row.AddedTags);
+            if (merged is not null) tags = merged;
+        }
         var result = new List<(ModCatalog.Mod, int)>();
         for (int i = 0; i < domainMods.Length; i++)
         {
             var m = domainMods[i];
             if (m.Level > itemLevel || itemLevel > m.MaxLevel) continue;
-            int weight = m.WeightFor(type.Tags);
+            int weight = m.WeightFor(tags);
             if (weight > 0) result.Add((m, weight));
         }
         return result;
     }
 
-    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride = null)
+    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride = null, Item? item = null)
     {
-        var pool = CorruptedImplicitPool(type, itemLevel, domainOverride);
+        var pool = CorruptedImplicitPool(type, itemLevel, domainOverride, item);
         if (pool.Count == 0) return null;
         long pick = random.NextInt64(pool.Sum(entry => (long)entry.Weight));
         foreach (var (mod, weight) in pool)
@@ -199,6 +209,17 @@ public sealed class ItemRolls
         if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
             catalog.ByHash(item.TypeHash) is not { } found || !found.Supported || !found.Components.Contains("Mods") ||
             found.Unmodifiable) return false;
+        type = found;
+        return true;
+    }
+
+    /// <summary><see cref="TryModifiable"/> without the base's Unmodifiable flag, for a caller that has decided the
+    /// flagged base takes this currency anyway.</summary>
+    bool TryModifiableBase(Item item, out ItemCatalog.BaseType type)
+    {
+        type = null!;
+        if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
+            catalog.ByHash(item.TypeHash) is not { } found || !found.Supported || !found.Components.Contains("Mods")) return false;
         type = found;
         return true;
     }
@@ -305,9 +326,10 @@ public sealed class ItemRolls
     /// <summary>Chaos Orb's validated rare reroll: every unprotected explicit affix is replaced by 4-6 new weighted
     /// ones, a new rare name is drawn, and metamod-protected affixes stay. Flasks and tinctures are magic-only and cannot be
     /// rare.</summary>
-    public Item? Chaos(Item item, Random random)
+    public Item? Chaos(Item item, Random random, bool ignoreUnmodifiable = false)
     {
-        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type) ||
+        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) ||
+            !(ignoreUnmodifiable ? TryModifiableBase(item, out var type) : TryModifiable(item, out type)) ||
             Pool(type, item).Count == 0) return null;
         return Roll(item, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true };
     }

@@ -315,6 +315,8 @@ public sealed class MapDevice
         /// map_is_corrupted, the scarabs by kind; <see cref="MapMods"/>).</summary>
         public ItemRarity Rarity { get; init; }
         public bool Corrupted { get; init; }
+        /// <summary>Whether the item's mods are revealed (a map key stays unidentified until a Scroll of Wisdom or similar).</summary>
+        public bool Identified { get; init; } = true;
         public string BaseId { get; init; } = "";
 
         /// <summary>The item's name words (Words HASH32): a unique map's name, which picks its legendary area.</summary>

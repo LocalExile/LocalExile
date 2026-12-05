@@ -9,11 +9,11 @@ Vaal Orb (`Metadata/Items/Currency/CurrencyCorrupt`) uses the shared `0x71`/`0x7
 Full 3.29 retail Vaal Orb outcomes are implemented for skill/support gems, equipment (weapons, armour, shields, quivers,
 rings, amulets, belts, fishing rods — normal through unique, including 3.29 white-to-coloured socket corruption,
 `GenerationType = 5` implicits respecting `Level`/`MaxLevel`, Eldritch single-implicit replacement, and 6-affix rare
-bricking with 1/36 max-socket full-link chance), maps/MapKeys (no-change, unidentified, 8-mod rare, +1 tier / T16 to
-Vaal Temple, plus unique map rules), jewels (standard, Abyss, Cluster, Prismatic, Timeless and unique, including
-base-matched corruption-exclusive unique jewels), and flasks (-10% to +10% quality shift). Unidentified non-gem items,
-tinctures (`CanBeCorrupted = 0`), already-corrupted, mirrored, vestigial and unmodifiable bases are refused before
-spending. `CurrencyMoreCorrupt` and `CurrencyIncursionCorrupt1` keep their separate paths via
+bricking with 1/36 max-socket full-link chance), maps/MapKeys (corrupt only, map implicit, 8-mod rare, reroll with a
+50% tier gain / T16 to a rare Vaal Temple ~2.25%, plus unique map rules), jewels (standard, Abyss, Cluster, Prismatic,
+Timeless and unique, including base-matched corruption-exclusive unique jewels), and flasks (-10% to +10% quality shift).
+Unidentified non-gem items, tinctures (`CanBeCorrupted = 0`), already-corrupted, mirrored, vestigial and unmodifiable
+bases are refused before spending. `CurrencyMoreCorrupt` and `CurrencyIncursionCorrupt1` keep their separate paths via
 `CurrencyEffects.TryAction` (and `ItemRolls.Vaal`).
 
 ## Pinned reference

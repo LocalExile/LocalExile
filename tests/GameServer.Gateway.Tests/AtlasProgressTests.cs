@@ -41,12 +41,37 @@ public sealed class AtlasProgressTests
         Assert.False(AtlasProgress.MeetsBonusObjective(MapRun(0, ItemRarity.Rare, corrupted: true)));
         Assert.False(AtlasProgress.MeetsBonusObjective(MapRun(17, ItemRarity.Rare, corrupted: true)));
 
+        // A non-unique map below the node's natural tier earns no bonus; unique maps and maps at the tier do.
+        var strand = AtlasProgress.Find("MapWorldsStrand")!;
+        int natural = Game.MapDevices.Atlas!.ByHash16(strand.Hash16)!.Tier;
+        Assert.True(strand.IsNormalMap && natural > 1);
+        MapDevice.Run StrandRun(int tier, ItemRarity rarity) =>
+            new("Tester", new MapDevice.MapArea(strand.Hash16, strand.Id, strand.Name, tier),
+                new MapMods(new Dictionary<uint, int>()) { MapRarity = rarity, Corrupted = true });
+        Assert.False(AtlasProgress.MeetsBonusObjective(StrandRun(natural - 1, ItemRarity.Rare), strand));
+        Assert.True(AtlasProgress.MeetsBonusObjective(StrandRun(natural, ItemRarity.Rare), strand));
+        Assert.True(AtlasProgress.MeetsBonusObjective(StrandRun(natural - 1, ItemRarity.Unique), strand));
+
         Assert.True(AtlasProgress.Complete(data, [Chateau]));
         Assert.Contains(Chateau.Id, AtlasProgress.Completed(data));
         Assert.Empty(AtlasProgress.BonusCompleted(data));
 
         Assert.True(AtlasProgress.CompleteBonus(data, [Chateau]));
         Assert.False(AtlasProgress.CompleteBonus(data, [Chateau]));
+        Assert.Single(AtlasProgress.BonusCompleted(data));
+
+        // Standard catch-up: only on a permanent league, and only once a Voidstone was acquired; completion only.
+        Assert.True(StandardCatchUp.IsPermanent("Standard"));
+        Assert.False(StandardCatchUp.IsPermanent("Allflame"));
+        var atlas = Game.MapDevices.Atlas!;
+        var lowest = AtlasProgress.Maps.First(n => n.IsNormalMap && !n.RequiresSpecificItem && atlas.ByHash16(n.Hash16) is { Tier: 1 });
+        Assert.False(StandardCatchUp.Apply(player, data, strand));
+        Assert.DoesNotContain(lowest.Id, AtlasProgress.Completed(data));
+        data.Change(StandardCatchUp.AcquiredKey, _ => "1");
+        Assert.True(StandardCatchUp.Apply(player, data, strand));
+        Assert.Contains(lowest.Id, AtlasProgress.Completed(data));
+        var above = AtlasProgress.Maps.First(n => n.IsNormalMap && !n.RequiresSpecificItem && atlas.ByHash16(n.Hash16) is { } l && l.Tier > natural);
+        Assert.DoesNotContain(above.Id, AtlasProgress.Completed(data));
         Assert.Single(AtlasProgress.BonusCompleted(data));
     }
 

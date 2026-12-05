@@ -1195,10 +1195,13 @@ is 0) are refused before spending. `CurrencyMoreCorrupt` and `CurrencyIncursionC
   implicit when Eldritch implicits are present, otherwise replacing implicits); or bricking into a 6-affix corrupted
   rare (respecting base affix caps, preserving fractured mods, restoring base artwork and clearing unique hidden mods,
   with freshly rolled sockets/links and a 1/36 chance for maximum sockets fully linked when no gems are socketed).
-- **Maps and MapKeys** (normal, magic, rare and unique): non-unique maps roll four equal outcomes — no change;
-  unidentified preserving existing mods (normal maps stay identified); an 8-mod corrupted rare (4 prefixes, 4 suffixes;
-  awards `CorruptMap8Mods`); or a rerolled 4–6 mod corrupted rare upgraded by +1 tier (`MapKeyTier1..15` -> `+1`,
-  `MapKeyTier16` -> `MapKeyVaalTemple` with its Vaal Vessels implicit; matching legacy `MapWorlds*` upgrades). Unique
+- **Maps and MapKeys** (normal, magic, rare and unique): non-unique maps roll four equal outcomes (poewiki Vaal Orb) —
+  corrupted only; one added map corruption implicit (domain 5, `GenerationType = 5`, weighted by the map's own implicit
+  tags); an 8-mod corrupted rare (4 prefixes, 4 suffixes; awards `CorruptMap8Mods`); or a rerolled 4–6 mod corrupted
+  rare where `MapKeyTier1..15` gains a tier 50% of the time and `MapKeyTier16` becomes a rare `MapKeyVaalTemple`
+  ~2.25% (estimate of the wiki's 2–2.5%). Special keys keep their base. The old unidentify outcome is gone (removed in
+  3.24). Implicits with no effect yet: empowered Vaal chests, unique monsters dropping corrupted items,
+  Atlas passive effect, extra scarab effects. Unique
   maps roll no change (50%), unidentified preserving unique mods (25%), or brick to a 4–6 mod rare on the same base
   (25%).
 - **Jewels** (standard Crimson/Viridian/Cobalt, Prismatic, Timeless, Abyss, Cluster and unique): four equal outcomes —

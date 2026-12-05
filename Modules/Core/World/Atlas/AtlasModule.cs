@@ -104,6 +104,7 @@ public sealed class AtlasModule : IModule
                 var data = WorldOf(modPeer).AccountData;
                 var mapRun = global::Game.MapRunOf(peer);
                 bool completed = AtlasProgress.Complete(data, [node]);
+                if (completed) StandardCatchUp.Apply(peer, data, node);
                 EldritchInfluence.SyncKiracProgress(peer, data, mapRun?.Area.Tier);
                 bool bonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node)
                     && AtlasProgress.CompleteBonus(data, [node]);
@@ -181,11 +182,14 @@ public sealed class AtlasModule : IModule
             bossFights.DeferMavenHubSpawn = true;
             module.Lifetime.Own(new DeferCrucibleScope());
         }
+        GameEvents.MapOpening.Add(module.Manifest.Id, MapTierGate.Check);
+        // First, so the gate sees the area the player's map was meant for, before Twist of Fate swaps it.
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnMapOpening);
         MemoryTears.Register(module.Manifest.Id);
         AstrolabesAndVaults.Register(module.Manifest.Id);
         AtlasAnomalies.Register(module.Manifest.Id);
         ValdoMaps.Register(module.Manifest.Id);
+        NightmareMaps.Register(module.Manifest.Id);
         module.Lifetime.Own(new FoilRewardTables());
         VoidbornReliquary.Register(module.Manifest.Id);
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
@@ -1256,7 +1260,11 @@ public static class AtlasFeature
             uint revision = spot.Tab is int t ? stash.NextRevision(t) : items.NextRevision(spot.Row);
             return InstanceItems.InventoryChange(req.InventoryId, revision, [used.Id], remaining is null ? [] : [remaining]);
         });
-        if (inventoryUpdate is null) return;
+        if (inventoryUpdate is null)
+        {
+            if (applyOutcome.Label is { Length: > 0 }) await PlayerOf(player).Tell($"Failed to apply item: {applyOutcome.Label}");
+            return;
+        }
         await Send(player, inventoryUpdate, $"0x00bf consume Atlas currency on {node.Name}");
         if (applyOutcome.Kind != AstrolabesAndVaults.NodeApplyKind.None)
             await AstrolabesAndVaults.NotifyApplied(player, applyOutcome);

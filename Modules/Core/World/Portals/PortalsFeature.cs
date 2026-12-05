@@ -225,7 +225,7 @@ static class PortalsFeature
             ? new MapDevice.Slot(i.Item.TypeHash, t.Class, t.Name, t.Row, i.Item.Mods, i.Item.Quality)
             {
                 AlternateQualityType = i.Item.AlternateQualityType, Components = t.Components,
-                Rarity = i.Item.Rarity, Corrupted = i.Item.Corrupted, BaseId = t.Id, NameWords = i.Item.NameWords,
+                Rarity = i.Item.Rarity, Corrupted = i.Item.Corrupted, Identified = i.Item.Identified, BaseId = t.Id, NameWords = i.Item.NameWords,
                 SourceItem = i.Item,
             }
             : new MapDevice.Slot(i.Item.TypeHash, "", $"Item 0x{i.Item.TypeHash:x8}", -1, [], 0) { SourceItem = i.Item })];
@@ -244,6 +244,9 @@ static class PortalsFeature
             || consumedIndices.Distinct().Count() != consumedIndices.Length
             || consumedIndices.Any(i => i < 0 || i >= slots.Count)))
         { opening = null; why = "The selected recipe has no valid inputs."; }
+        // Only a map the opening consumes counts: a map left in the device does not make the opened area unidentified.
+        if (opening is not null)
+            opening = global::Game.ApplyUnidentifiedMap(opening, [.. consumedIndices.Select(i => checkedSlots[i])]);
         if (opening is null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} map device not activated: {why}");

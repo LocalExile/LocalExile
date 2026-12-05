@@ -68,6 +68,14 @@ public sealed class Act11ZanaEagonAtlasTests
         Assert.Contains(targetNode.Id, shapedRegions[0].RemainingNodeIds);
         Assert.Contains(AstrolabesAndVaults.LqfShapedRegionStarted, player.Character.LeagueQuestFlags);
 
+        // Nodes beyond the Voidstones (Nightmare) take neither an Astrolabe nor a Memory Thread; the client's text names why.
+        var beyond = AtlasProgress.Maps.First(n => n.IsNightmareMap);
+        Assert.Equal("Cannot apply Astrolabes to Maps beyond Voidstones.", AstrolabesAndVaults.RefusalFor(beyond, astrolabeType.Id));
+        Assert.False(AstrolabesAndVaults.TryApplyInTransaction(data, beyond, astrolabeType, out var refused));
+        Assert.Equal(AstrolabesAndVaults.NodeApplyKind.None, refused.Kind);
+        Assert.Null(AstrolabesAndVaults.RefusalFor(targetNode, astrolabeType.Id));
+        Assert.Single(AstrolabesAndVaults.LoadShapedRegions(data));
+
         // Complete every map in the Shaped Region -> unlocks Memory Vault (LQF 1717) & LQF 1686.
         foreach (string nodeId in shapedRegions[0].RemainingNodeIds.ToArray())
             await AstrolabesAndVaults.OnMapCompleted(player, AtlasProgress.Find(nodeId)!);
