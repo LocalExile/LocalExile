@@ -199,7 +199,7 @@ public sealed partial class AbyssEncounter
         }
     }
 
-    public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural)
+    public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural, Random? random = null)
     {
         if (stats.GetValueOrDefault(Stat.MapDisableBreachAbyss) > 0 || stats.GetValueOrDefault(Stat.AtlasKeystoneNoExtraContent) > 0
             || (stats.GetValueOrDefault(Stat.MapDisableLeagues) & (1 << AbyssTables.LeagueRow)) != 0) return 0;
@@ -207,6 +207,13 @@ public sealed partial class AbyssEncounter
         natural |= stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) > 0;
         int count = natural ? 1 + 2 * extra : extra > 0 ? 2 * extra - 1 : 0;
         if (count == 1 && stats.GetValueOrDefault(Stat.MapAbyssesCanSpawnCrystals) > 0) count = 2;
+        if (count > 0 && stats.GetValueOrDefault(Stat.MapAbyssPctChanceFor3AdditionalPits) is > 0 and var chance)
+        {
+            var rng = random ?? Random.Shared;
+            if (RandomRolls.Chance(chance, 100, rng)
+                || (stats.GetValueOrDefault(Stat.MapAbyssLuckyPitCount) > 0 && RandomRolls.Chance(chance, 100, rng)))
+                count += 3;
+        }
         return Math.Min(21, count);
     }
 
@@ -265,7 +272,9 @@ public sealed partial class AbyssEncounter
         if (S(Stat.MapDisableAbyssFromChance) > 0) return false;
         long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss, hardMode).Chance;
         long increased = S(Stat.MapLeagueBaseChancePlusPctFinal) + S(Stat.MapAbyssEncounterChancePlusPct);
-        long chance = Math.Clamp(baseChance * Math.Max(0, 100 + increased) / 100 + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAbyssChancePct), 0, 100);
+        long packChance = (long)(Math.Max(0, S(Stat.MapPackSizePlusPct)) / 2) * S(Stat.MapAbyssChancePctPerPlus2PctPackSize);
+        long chance = Math.Clamp(baseChance * Math.Max(0, 100 + increased) / 100
+            + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAbyssChancePct) + packChance, 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
     }
 
@@ -292,7 +301,7 @@ public sealed partial class AbyssEncounter
         if (AllOf(player).Count > 0) return null;
         var stats = AreaLeagueStats(player);
         int wanted = PitCount(stats, Rolled(stats, layout.Id, rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")),
-            LeagueFor(player).HardMode));
+            LeagueFor(player).HardMode), rng);
         if (wanted == 0) return null;
         // Only lattice points the arrival walks to: an arm behind a wall would never be reached.
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
