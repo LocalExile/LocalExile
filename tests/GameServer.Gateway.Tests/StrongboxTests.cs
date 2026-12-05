@@ -77,6 +77,7 @@ public sealed class StrongboxTests
         // The Vaal Vessel (Chests 2337) is a strongbox the server can create, with its two mods (guards 7970, corrupted drops 13163).
         var vessel = StrongboxCatalog.Find("Metadata/Chests/StrongBoxes/VaalTempleChest")!;
         Assert.Equal(2, vessel.Mods.Count);
+        Assert.Equal(2, StrongboxCatalog.Find("Metadata/Chests/StrongBoxes/VaalEmpoweredChest")!.Mods.Count);
         var word = BitConverter.GetBytes(kaom.NameWord);
         Assert.True(named.AsSpan().IndexOf(word) >= 0 || named.AsSpan().IndexOf(word.Reverse().ToArray()) >= 0);
     }

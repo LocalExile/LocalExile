@@ -338,6 +338,7 @@ public static partial class MapStrongboxes
         var boxes = new List<Box>();
         if (PlanAtziriVessel(player, boxes.Count) is { } vessel) boxes.Add(vessel);
         PlanVaalVessels(player, boxes, VaalVessel, Stat.MapVaalTempleSpawnAdditionalVaalVessels, 0x5641564C);
+        PlanVaalVessels(player, boxes, EmpoweredVaalVessel, Stat.MapSpawnAdditionalEmpoweredVaalChests, 0x5641454C);
         int firstRandom = boxes.Count;
         int level = AreaLevel(player);
         var (count, roll) = Count(player, level);
@@ -382,7 +383,15 @@ public static partial class MapStrongboxes
 
     const string VaalVessel = "Metadata/Chests/StrongBoxes/VaalTempleChest";
 
-    static bool HasVessels(Player player) => AreaMods(player).Get(Stat.MapVaalTempleSpawnAdditionalVaalVessels) > 0;
+    /// <summary>Chests 2338 "Exquisite Vaal Vessel" (Strongboxes row 32), the map corruption implicit
+    /// <c>map_spawn_additional_empowered_vaal_chests</c> (Mods 6233, value 1).</summary>
+    const string EmpoweredVaalVessel = "Metadata/Chests/StrongBoxes/VaalEmpoweredChest";
+
+    static bool HasVessels(Player player)
+    {
+        var mods = AreaMods(player);
+        return mods.Get(Stat.MapVaalTempleSpawnAdditionalVaalVessels) > 0 || mods.Get(Stat.MapSpawnAdditionalEmpoweredVaalChests) > 0;
+    }
 
     /// <summary>Plans the map's guarded Vaal Vessels (Chests 2337, Strongboxes row 31; the Vaal Temple's implicit 13962
     /// <c>map_vaal_temple_spawn_additional_vaal_vessels</c> = 10): one box per stat point, placed on walkable cells apart
