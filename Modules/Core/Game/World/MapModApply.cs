@@ -164,9 +164,10 @@ public static partial class Game
         Gain(Stat.MapMonstersAreaOfEffectPlusPct, Stat.BaseSkillAreaOfEffectPlusPct);
         Gain(Stat.MapMonstersSpellDamagePctSuppressed, Stat.BaseSpellDamagePctSuppressed);
         Gain(Stat.MapMonstersBaseSpellBlockPct, Stat.BaseSpellBlockPct);
-        Gain(Stat.MapMonstersUnaffectedByCurses, Stat.ImmuneToCurses);
+        Gain(Stat.MapMonstersUnaffectedByCurses, Stat.UnaffectedByCurses);
         Gain(Stat.MapMonstersAccuracyRatingPlusPct, Stat.AccuracyRatingPlusPct);
         Gain(Stat.MapMonstersAlwaysIgnite, Stat.AlwaysIgnite);
+        Gain(Stat.MapMonstersAlwaysIgnite, Stat.AllDamageCanIgnite);
         Gain(Stat.MapMonstersCannotBeTaunted, Stat.CannotBeTaunted);
         Gain(Stat.MapMonstersWitheredOnHitFor2SecondsPctChance, Stat.WitheredOnHitFor2SecondsPctChance);
         Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.AvoidIgnitePct);

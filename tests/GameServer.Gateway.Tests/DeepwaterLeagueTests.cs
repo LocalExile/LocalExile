@@ -514,7 +514,7 @@ public sealed class DeepwaterLeagueTests
         Assert.Equal(30, combatAffixes[Stat.BaseResistAllElementsPct]);
         Assert.Equal(40, combatAffixes[Stat.BaseSkillAreaOfEffectPlusPct]);
         Assert.Equal(25, combatAffixes[Stat.BaseSpellBlockPct]);
-        Assert.Equal(1, combatAffixes[Stat.ImmuneToCurses]);
+        Assert.Equal(1, combatAffixes[Stat.UnaffectedByCurses]);
         Assert.Equal(35, combatAffixes[Stat.AvoidIgnitePct]);
         Assert.Equal(35, combatAffixes[Stat.BaseAvoidChillPct]);
         Assert.Equal(35, combatAffixes[Stat.BaseAvoidFreezePct]);
