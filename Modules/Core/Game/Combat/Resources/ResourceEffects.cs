@@ -79,7 +79,10 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
             Game.RestoreChargeDegeneration(player, degeneration, at);
         if (player is not null) Game.RestoreRecentHitLifeLoss(player, TransferCheckpoint?.RecentHitLifeLoss, at);
         if (player is not null) Game.RestoreCatCycle(player, TransferCheckpoint?.Cat);
-        if (TransferCheckpoint is { } snapshot) RestoreDelayedHitLifeLoss(snapshot, at);
+        if (TransferCheckpoint is { } snapshot)
+        {
+            RestoreDelayedHitLifeLoss(snapshot, at);
+        }
         RestoreTemptation(TransferCheckpoint?.Temptation, at);
         Mana.Take(at); Mana.DiscardRecoveryFraction(); PlayerBlind.Read(at); TransferCheckpoint = null;
     }
@@ -215,7 +218,10 @@ public static partial class Game
             if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
         }
         var raw = StatSourceValues(player);
-        if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
+        if (activated && effect >= 0)
+        {
+            BlindOnElementalSkillUseLocked(player, effect, now, raw);
+        }
         ApplySiphoningSkillUseLocked(player, now, raw);
         long loss = activated ? Math.Max(0, raw.GetValueOrDefault(Stat.LoseXManaWhenYouUseSkill)) : 0;
         if (activated && raw.GetValueOrDefault(Stat.LosePctOfManaWhenYouUseAnAttackSkill) is > 0 and var percent

@@ -125,7 +125,8 @@ public static partial class Game
                     }
                     aura.Applications.TryAdd(id.Value, now);
                     double dealt = damageOverTime.DamagePerSecond * RavenousDealtFactor(player, m);
-                    var (damage, carry) = MonsterBurn(m, damageOverTime with { DamagePerSecond = dealt }, seconds, now);
+                    var appliedDot = damageOverTime with { DamagePerSecond = dealt };
+                    var (damage, carry) = MonsterBurn(m, appliedDot, seconds, now);
                     m.Burn = carry;
                     if (damage == 0) continue;
                     int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: damageOverTime.Type == DamageType.Chaos, AreaTime(player));
@@ -139,8 +140,8 @@ public static partial class Game
                         m.Dead = true;
                         CleanupDeadMonsterLocked(player.Area, id.Value, m);
                         CollectVaalSoulAtDeathLocked(player, m);
-                        ShockOnKillLocked(player, m, stats, now);
                         if (aura.Marks.Remove(id.Value, out ushort b)) aura.Left.Add((id.Value, b));
+                        ShockOnKillLocked(player, m, stats, now);
                         TriggerElementalRelicLocked(player, m, hit: false, killed: true);   // damage over time is no hit
                     }
                     hits.Add((id.Value, m, m.Life, damage));
