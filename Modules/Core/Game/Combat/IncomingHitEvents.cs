@@ -173,7 +173,7 @@ public static partial class Game
             if (enemy && damaged) GainPlayerGraspingVinesLocked(player, now);
         }
         if (enemy || blocked)
-            RetaliationOnHitLocked(player, enemy, blocked, now, PlayerStatValues(player).GetValueOrDefault);
+            RetaliationOnHitLocked(player, enemy, blocked, now, stats.GetValueOrDefault(Stat.KeystoneRetaliationHits) != 0);
         if (blocked)
         {
             player.RecentEvents.Record(StatConditions.Blocked, now);
