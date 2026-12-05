@@ -198,7 +198,7 @@ public static partial class Game
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
             int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-                stats, weapon.IncreasedAttackSpeed(stats));
+                stats, weapon.IncreasedAttackSpeed(stats), HandLocalAccuracyDifference(weapon, off));
             list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
             AddHand(offHit, "off_hand");
             // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand

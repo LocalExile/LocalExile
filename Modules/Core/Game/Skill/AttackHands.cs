@@ -238,15 +238,26 @@ public static partial class Game
     /// off-hand-only increased attack speed scaled by the inherent dual-wield more multiplier. Neither hand strips
     /// <c>local_attack_speed_+%</c>, because <c>main_hand_attack_speed_+%</c> does not carry it.</summary>
     internal static int DefaultOffHandAttackSpeedPct(CharacterStats.Pools pools, WeaponProfile weapons,
-        IReadOnlyDictionary<uint, int> stats, int mainHandSpeedPct)
+        IReadOnlyDictionary<uint, int> stats, int mainHandSpeedPct, long localAccuracyDifference)
     {
-        int bonus = OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault);
+        long bonus = OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault);
+        int per150 = stats.GetValueOrDefault(Stat.AttackSpeedPlusPctPer200AccuracyRating);
+        if (per150 != 0 && localAccuracyDifference != 0)
+        {
+            int offAccuracy = PlayerAccuracyModifiers.Selected(pools, weapons, static _ => 0,
+                stats.GetValueOrDefault(PlayerAccuracyModifiers.BootsMore), localAccuracyDifference, blindLess: 0);
+            bonus += (long)per150 * (Math.Max(0, offAccuracy) / 150 - Math.Max(0, pools.Accuracy) / 150);
+        }
         if (bonus == 0) return mainHandSpeedPct;
         long delta = pools.AttackSpeedIncreasedPct is not null
             ? (long)pools.AttackSpeedWithIncrease(bonus) - pools.AttackSpeedPct
             : (long)Math.Round(bonus * (1 + InherentAttackSpeedMore(weapons, stats.GetValueOrDefault) / 100d));
         return ActorScale.Saturate((long)mainHandSpeedPct + delta);
     }
+
+    static long HandLocalAccuracyDifference(SkillCatalog.Unarmed main, SkillCatalog.Unarmed off) =>
+        (off.LocalSources?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0L)
+        - (main.LocalSources?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
 
     /// <summary>The default attack's attack time with the swinging hand, before the action factor: the off hand's own
     /// duration at the off-hand increased speed, as its panel row.</summary>
@@ -259,7 +270,7 @@ public static partial class Game
             return Math.Max(TickSeconds, main.AttackMs / 1000d / Math.Max(0.01, 1 + speed / 100d));
         }
         int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-            playerStats, main.IncreasedAttackSpeed(playerStats));
+            playerStats, main.IncreasedAttackSpeed(playerStats), HandLocalAccuracyDifference(main, off));
         return DualWieldPanel.OffHandSeconds(off, offSpeed);
     }
 
