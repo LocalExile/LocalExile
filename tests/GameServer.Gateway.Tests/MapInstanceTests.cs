@@ -72,9 +72,17 @@ public sealed class MapInstanceTests
             Assert.Equal(40, Game.ComposeMapAreaStats(unique, 3, atlas, new HashSet<string>(), 0)[life]);
             var rare = new MapMods(explicitStats) { ExplicitMods = [explicitStats] };
             Assert.Equal(60, Game.ComposeMapAreaStats(rare, 3, atlas, new HashSet<string>(), 0)[life]);
-            var corrupted = new MapMods(explicitStats) { ExplicitMods = [explicitStats],
-                Implicit = new Dictionary<uint, int> { [Stat.LocalExplicitModEffectPlusPct] = 20 } };
-            Assert.Equal(68, Game.ComposeMapAreaStats(corrupted, 3, atlas, new HashSet<string>(), 0)[life]);
+            // The real path: a corrupted map item's own mod-effect implicit scales its explicit value first (30 -> 36), then
+            // the Atlas effect applies on top (36 * 150 / 100 = 54); the local stat itself is no area stat.
+            var type = Program.Items.Find("Metadata/Items/Maps/MapWorldsStrand")!;
+            var catalog = MapRunCatalog.Load("data");
+            MapDevice.Slot mapSlot = new(type.Hash, type.Class, type.Name, type.Row,
+                [Program.Items.Mods.ById("MapMonsterLife")!.With(GameServer.Core.Protocol.Instance.ModSection.Explicit, [30, 30], Random.Shared),
+                 Program.Items.Mods.ById("MapCorruptionModEffect")!.With(GameServer.Core.Protocol.Instance.ModSection.Implicit, [20], Random.Shared)], 0)
+                { Rarity = GameServer.Core.Protocol.Instance.ItemRarity.Rare, Corrupted = true, Components = ["Map"] };
+            var real = Game.ComposeMapAreaStats(catalog.Of([mapSlot], Program.Items.Mods), 3, atlas, new HashSet<string>(), 0);
+            Assert.Equal(54, real[life]);
+            Assert.False(real.ContainsKey(Stat.LocalExplicitModEffectPlusPct));
             Assert.Equal(40, Game.ComposeMapAreaStats(first, 3, atlas, new HashSet<string>(), 0)[life]);
         }
         finally { MapDevice.Close(owner); }
