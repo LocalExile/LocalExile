@@ -134,6 +134,7 @@ public sealed class GameModule : IModule, IDisposable
         global::MapScarabContent.LoadGameData();
         global::MapScarabPacks.LoadGameData();
         global::MapTempests.LoadGameData();
+        global::MapAmbushes.LoadGameData();
         global::MapWisps.LoadGameData();
         global::MapAllflame.LoadGameData();
         global::MapStatMonsters.LoadGameData();
@@ -214,6 +215,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Drops.Add(module.Manifest.Id, MapWisps.Drops);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapTempests.ForArea);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapEnemyAuras.ForArea);
+        GameEvents.AreaTick.Add(module.Manifest.Id, MapAmbushes.ForArea);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapAmbushes.Leaving(player));
+        module.Lifetime.Own(MapAmbushes.CleanupOnUnload());
         module.Lifetime.Own(MapEnemyAuras.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapTempests.Leaving(player));
         module.Lifetime.Own(MapTempests.CleanupOnUnload());

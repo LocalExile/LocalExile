@@ -164,5 +164,14 @@ public class AtlasBossSkillTests
             Assert.DoesNotContain("doom_transition.ao", art, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("drown.ao", art, StringComparison.OrdinalIgnoreCase);
         });
+
+        // The Drowning Orbs map ambush finds its InfluenceAmbushVariations row (17: 10 s, 20 units, one orb 9597) by the
+        // table's Stat column and shares the Eater's orb chase constants.
+        MapAmbushes.LoadGameData();
+        var orbs = MapAmbushes.VariationOf(Stat.MapUberDrowningOrbAmbush);
+        Assert.NotNull(orbs);
+        Assert.Equal((17, 10d, 20, 20, 1), (orbs!.Row, orbs.IntervalSeconds, orbs.MinDistance, orbs.MaxDistance, orbs.Count));
+        Assert.Equal([9597], orbs.Monsters);
+        Assert.True(DrownOrbs.Touches((0, 0), (4, 4)) && !DrownOrbs.Touches((0, 0), (6, 6)));
     }
 }
