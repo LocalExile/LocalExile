@@ -1508,24 +1508,29 @@ public static partial class Game
                     // The influenced body armour suffix: its id says ten seconds, its text "Every 4 seconds".
                     int periodic = RecoveryStat(Stat.VirtualGainLifeRegenerationPerMinutePctFor1SecondEvery4Seconds)
                         + RecoveryStat(Stat.GuardianGainLifeRegenerationPerMinutePctFor1SecondEvery10Seconds);
-                    periodicRegenStart = periodic > 0 && player.PlayerLife > 0 ? periodicRegenStart ?? now : null;
+                    int fromDefences = RecoveryStat(Stat.Every4SecondsRegeneratePctOfArmourAndEvasionAsLifeOver1Second);
+                    double flatPeriodic = fromDefences > 0
+                        ? ((long)player.Pools.Armour + PlayerEvasion(player, recoveryStats)) * (fromDefences / 100d)
+                        : 0;
+                    bool periodicActive = periodic > 0 || flatPeriodic > 0;
+                    periodicRegenStart = periodicActive && player.PlayerLife > 0 ? periodicRegenStart ?? now : null;
                     cleanseAilments = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0
                         || RecoveryStat(Stat.GuardianEvery4SecondsRemoveElementalAilmentsOnYou) > 0;
                     cleanseCurses = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0
                         || RecoveryStat(Stat.GuardianEvery4SecondsRemoveCursesOnYou) > 0;
                     periodicCleanseStart = (cleanseCurses || cleanseAilments) && player.PlayerLife > 0 ? periodicCleanseStart ?? now : null;
-                    if (periodic > 0 && !lifeBlocked)
+                    if (periodicActive && !lifeBlocked)
                     {
                         if (zealotsOath)
                         {
                             periodicLifePerSecond = 0;
                             periodicEsPerSecond = convertLifeRegen
-                                ? player.Pools.EnergyShield * (double)periodic / 6000 * EnergyShield.RegenerationMultiplier(RecoveryStat)
+                                ? (player.Pools.EnergyShield * (double)periodic / 6000 + flatPeriodic) * EnergyShield.RegenerationMultiplier(RecoveryStat)
                                 : 0;
                         }
                         else
                         {
-                            double periodicBeforeRecovery = player.PlayerMaxLife * (double)periodic / 6000
+                            double periodicBeforeRecovery = (player.PlayerMaxLife * (double)periodic / 6000 + flatPeriodic)
                                 * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100.0) * lifeRegenFactor;
                             periodicLifePerSecond = periodicBeforeRecovery
                                 * Math.Max(0, 1 + RecoveryStat(Stat.LifeRecoveryRatePlusPct) / 100.0)
@@ -1535,7 +1540,8 @@ public static partial class Game
                             {
                                 int sharePct = RecoveryStat(Stat.XPctLifeRegenerationAppliesToEnergyShield);
                                 double shareRate = sharePct > 0
-                                    ? player.Pools.EnergyShield * (periodic * Math.Min(sharePct, 100) / 100.0) / 6000 * EnergyShield.RegenerationMultiplier(RecoveryStat)
+                                    ? (player.Pools.EnergyShield * (double)periodic / 6000 + flatPeriodic)
+                                        * (Math.Min(sharePct, 100) / 100d) * EnergyShield.RegenerationMultiplier(RecoveryStat)
                                     : 0;
                                 double piousRate = PanelStats.PiousPathActive(RecoveryStat)
                                     ? periodicBeforeRecovery * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0)
@@ -1656,6 +1662,21 @@ public static partial class Game
                         : PlayerFinalOverTimeTakenFactor(player, RecoveryStat, lifeFlaskActive)
                             * Math.Max(0, 1 + RecoveryStat(Stat.DegenEffectPlusPct) / 100.0);
                     bool movingNow = player.Walk.Moving(now);
+                    double lifeRecovery = lifeRate * seconds, shieldRecovery = esFromLifeRate * seconds;
+                    bool lifeDependsOnMoving = RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) != 0
+                        || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileMoving) != 0
+                        || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileStationary) != 0;
+                    double extraMoving = lifeDependsOnMoving
+                        ? player.Walk.MovingSeconds(recoveryFrom, now) - (recoverySampleMoving ? seconds : 0) : 0;
+                    if (extraMoving != 0)
+                    {
+                        var moved = PanelStats.LifeRegeneration(PanelStats.WhileMoving(RecoveryStat, true),
+                            player.Pools.Life, player.Pools.EnergyShield, lifeRegenFactor);
+                        var still = PanelStats.LifeRegeneration(PanelStats.WhileMoving(RecoveryStat, false),
+                            player.Pools.Life, player.Pools.EnergyShield, lifeRegenFactor);
+                        lifeRecovery += (moved.Life - still.Life) * extraMoving / 60;
+                        shieldRecovery += (moved.EnergyShield - still.EnergyShield) * extraMoving / 60;
+                    }
                     if (movingNow) player.StationarySince = double.NegativeInfinity;
                     else if (!double.IsFinite(player.StationarySince)) player.StationarySince = now;
                     bool takingDotNow = player.TrapDegenPerSecond > 0 || burnPerSecond > 0
@@ -1663,7 +1684,10 @@ public static partial class Game
                         || player.IncomingAilments.Bleeding(now)
                         || player.IncomingAilments.PoisonStacks(now) > 0
                         || player.ResourceEffectsState is ResourceEffectsState { Temptation.Active: true }
-                        || CorruptedBloodStacks(player, now) > 0;
+                        || CorruptedBloodStacks(player, now) > 0
+                        || takenFactor > 0 && !player.Immune && !InGracePeriod(player) && !InTown(player)
+                            && player.UtilityFlaskEffects.SelfDamageActiveAt(now)
+                            && !PlayerImmunities(player).Contains(DamageType.Chaos);
                     if (player.TakingDotLastTick && !takingDotNow)
                     {
                         player.LastStoppedTakingDotAt = now;
@@ -1673,13 +1697,16 @@ public static partial class Game
                             MarkPlayerStats(player, PlayerStatStep.Recovery);
                         }
                     }
+                    if (takingDotNow && !player.TakingDotLastTick) dotOnset = recoveryFrom;
                     player.TakingDotLastTick = takingDotNow;
+                    var lethe = takingDotNow && now < dotOnset + 1 + seconds && RecoveryStat(Stat.KeystoneLetheShade) != 0
+                        ? new DamageTakenWindow(dotOnset, dotOnset + 1, .5) : default;
                     double trapTakenFactor = takenFactor
                         * Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
                     burnCarry += (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
-                        * elementalWindow.Seconds(recoveryFrom, now) * takenFactor;
+                        * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * takenFactor;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
                     if (!healsElemental && burnWhole > 0) GameEvents.RunPlayerDamageOverTime(player, DamageType.Fire, burnWhole, now);
@@ -2250,8 +2277,10 @@ public static partial class Game
         var stats = SelfCurseConditionInputs(player, conditionTime: now);
         int fullShield = player.PlayerLife > 0 && player.EnergyShield.Full
             ? stats.GetValueOrDefault(Stat.SpellDamagePctSuppressedWhileOnFullEnergyShield) : 0;
+        int preventedPerHit = stats.GetValueOrDefault(Stat.SpellDamagePctSuppressedPerHitSuppressedRecently);
+        long prevented = preventedPerHit == 0 ? 0 : preventedPerHit * player.RecentEvents.Amount(StatConditions.SuppressedSpell, now);
         return (SpellDefences(player, stats, now).Suppression,
-            (int)Math.Clamp((long)player.Pools.SpellSuppressionEffect + fullShield, 0, 100),
+            (int)Math.Clamp((long)player.Pools.SpellSuppressionEffect + fullShield + prevented, 0, 100),
             player.Pools.SpellSuppressionLucky, player.Pools.SpellSuppressionUnlucky);
     }
 
@@ -2264,8 +2293,17 @@ public static partial class Game
         bool fullEnergyShield = player.PlayerLife > 0 && player.EnergyShield.Full;
         bool hitRecently = now - player.LastEnemyHitAt <= RecentlySeconds;
         bool moving = player.Walk.Moving(now);
-        return (CharacterStats.SuppressionChance(player.Pools, fullLife, moving, hitRecently, fullEnergyShield),
-            CharacterStats.SpellDodgeChance(player.Pools, fullLife, moving, hitRecently, fullEnergyShield));
+        var pools = player.Pools;
+        int chancePerHit = stats.GetValueOrDefault(Stat.SpellSuppressionChancePctPerHitSuppressedRecently);
+        if (chancePerHit != 0)
+        {
+            long count = player.RecentEvents.Amount(StatConditions.SuppressedSpell, now);
+            if (count > 0)
+                pools = pools with { SpellSuppressionChanceUncapped = ActorScale.Saturate(
+                    (long)(pools.SpellSuppressionChanceUncapped ?? pools.SpellSuppressionChance) + chancePerHit * count) };
+        }
+        return (CharacterStats.SuppressionChance(pools, fullLife, moving, hitRecently, fullEnergyShield),
+            CharacterStats.SpellDodgeChance(pools, fullLife, moving, hitRecently, fullEnergyShield));
     }
 
     static bool DodgesSpellHit(Player player) =>

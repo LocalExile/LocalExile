@@ -454,7 +454,9 @@ public static partial class Game
         On([PlayerStatStep.Sources], a => player.RecentEvents.Changed = a);
         player.RecentEvents.AmountChanged = key =>
         {
-            if (key == StatConditions.UsedSkill && MapSkillActionSpeedPerUse(player) != 0)
+            if (key == StatConditions.UsedSkill && MapSkillActionSpeedPerUse(player) != 0
+                || key == StatConditions.SuppressedSpell
+                    && graph.Values.GetValueOrDefault(Stat.SpellSuppressionChancePctPerHitSuppressedRecently) != 0)
                 MarkPlayerStats(player, PlayerStatStep.TailCritical);
             if (player.StatSourcesCache?.Key.Amounts?.WasRead(key) == true
                 || key == StatConditions.ConsumedCorpse
