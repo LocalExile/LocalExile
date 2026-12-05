@@ -653,7 +653,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0036 refund passive {node} ({(node <= ushort.MaxValue ? PassivesFor(player).Find((ushort)node)?.Name : null) ?? "unknown"})" +
                     $"{(expansion ? ", expansion node" : "")}, {(gold ? "gold respec" : "refund points")}: {Convert.ToHexString(bytes)}");
                 if (expansion && node <= ushort.MaxValue)
-                    await ChangeClusterPassive(player, (ushort)node, allocate: false);
+                    await ChangeClusterPassive(player, (ushort)node, allocate: false, goldRespec: gold);
                 else if (!expansion && node <= ushort.MaxValue)
                 {
                     if (gold)

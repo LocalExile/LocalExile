@@ -497,6 +497,19 @@ public static partial class Game
         return (ids, cost);
     }
 
+    /// <summary>What refunding one allocated cluster node costs, as the client prices it (0x141f01860, the row's +0xb2 as in
+    /// <see cref="ClusterSubtree"/>): one refund point (or one passive's gold) for a jewel socket or keystone, none for a
+    /// small or a notable, nor for a node of a jewel whose layout is not known.</summary>
+    public static int ClusterNodeRefundCost(Player player, ushort node)
+    {
+        foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+            if (ClusterSize(jewel.Item) is not null && ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout
+                && node >= layout.Base && node < layout.Base + layout.Total)
+                return layout.ByOffset.GetValueOrDefault(node - layout.Base)
+                    is ClusterJewelLayout.Kind.Socket or ClusterJewelLayout.Kind.Keystone ? 1 : 0;
+        return 0;
+    }
+
     /// <summary>Refunds a leaving cluster jewel's subtree: its allocated nodes go (each returns its passive point) and
     /// the refund points the dialog named are spent. Saved before it applies; the caller holds the transaction.</summary>
     static void RefundClusterSubtree(Player player, ushort[] ids, int cost)

@@ -152,6 +152,33 @@ public class ClusterJewelTests
         ushort small = (ushort)(layout.Base + layout.ByOffset.First(p => p.Value == ClusterJewelLayout.Kind.Small).Key);
         ushort socket = (ushort)(layout.Base + layout.ByOffset.First(p => p.Value == ClusterJewelLayout.Kind.Socket).Key);
         player.Character.ClusterPassives.UnionWith([small, socket]);
+
+        // One node through 0x36 costs what the client charges for it: the small none, the socket one refund point, or
+        // with the gold flag one passive's gold (refused without it).
+        Assert.Equal(0, Game.ClusterNodeRefundCost(player, small));
+        Assert.Equal(1, Game.ClusterNodeRefundCost(player, socket));
+        await Game.ChangeClusterPassive(player, small, allocate: false);
+        Assert.DoesNotContain(small, player.Character.ClusterPassives);
+        Assert.Equal((ushort)5, player.Character.RefundPoints);
+        await Game.ChangeClusterPassive(player, socket, allocate: false);
+        Assert.DoesNotContain(socket, player.Character.ClusterPassives);
+        Assert.Equal((ushort)4, player.Character.RefundPoints);
+        Assert.Equal((ushort)4, CharacterSaves.Load(name)!.RefundPoints);
+        player.Character.ClusterPassives.Add(socket);
+        long gold = Game.PassivesFor(player).GoldRespecCostPerPassive(player.Pools.Level);
+        Game.PersonalStashOf(player).AddGold(gold - Game.PersonalStashOf(player).Gold);
+        await Game.ChangeClusterPassive(player, socket, allocate: false, goldRespec: true);
+        Assert.DoesNotContain(socket, player.Character.ClusterPassives);
+        Assert.Equal(0u, Game.PersonalStashOf(player).Gold);
+        Assert.Equal((ushort)4, player.Character.RefundPoints);
+        player.Character.ClusterPassives.Add(socket);
+        await Game.ChangeClusterPassive(player, socket, allocate: false, goldRespec: true);
+        Assert.Contains(socket, player.Character.ClusterPassives);
+        player.Character.ClusterPassives.Add(small);
+        player.Character.RefundPoints = 5;
+        player.Character.SavedPassiveProgress = new(default, player.Character.Passives, player.Character.MasteryEffects, 5);
+        CharacterSaves.SetRefundPoints(name, 5);
+
         var subtree = Game.ClusterSubtree(player, placed)!.Value;
         Assert.Equal(new[] { small, socket }.Order(), subtree.Ids);
         Assert.Equal(1, subtree.RefundCost);

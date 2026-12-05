@@ -3085,13 +3085,18 @@ public static partial class Game
     /// (C->S 0x34/0x36). The client's layout decides which ids it offers, so the server keeps the set and answers with
     /// the tree, which carries them in its third list. Any socketed cluster jewel has such nodes (a large jewel in a
     /// tree socket, a medium one in a large tree socket or in a large jewel's socket, and so on), and their ids are the
-    /// client's layout indices (202, 206 live), never a PassiveSkillGraphId.
+    /// client's layout indices (202, 206 live), never a PassiveSkillGraphId. A refund costs what the client charges for
+    /// the node (<see cref="ClusterNodeRefundCost"/>): refund points, or with <paramref name="goldRespec"/> (0x36's gold
+    /// flag) that many times a passive's gold.
     /// </summary>
     public static async Task ChangeClusterPassive(Player player,
-        ushort node, bool allocate)
+        ushort node, bool allocate, bool goldRespec = false)
     {
         bool changed = false;
         string? refusal = null;
+        int refundCost = 0;
+        long goldCost = 0;
+        uint? goldLeft = null;
         if (!ClusterJewelSocketed(player)) refusal = "no cluster jewel socketed";
         else if (node > MaxClusterNodeId) refusal = "not a cluster node id";
         else
@@ -3106,6 +3111,18 @@ public static partial class Game
                 else if (!ClusterNodeExists(player, node)) refusal = "node absent from socketed cluster jewels";
                 else if (player.Character.ClusterPassives.Count >= ClusterNodeBudget(player)) refusal = "cluster jewel passive budget reached";
             }
+            else if (willChange && (refundCost = ClusterNodeRefundCost(player, node)) > 0)
+            {
+                // The client prices a single refund as the Refund Subtree dialog does (0x141f01860, gold 0x141f018f0).
+                if (goldRespec)
+                {
+                    goldCost = refundCost * PassivesFor(player).GoldRespecCostPerPassive(player.Pools.Level);
+                    if (PersonalStashOf(player).Gold < goldCost)
+                        refusal = $"not enough gold ({goldCost} needed, {PersonalStashOf(player).Gold} held)";
+                }
+                else if (player.Character.RefundPoints < refundCost)
+                    refusal = $"refunding it costs {refundCost} refund point(s), {player.Character.RefundPoints} held";
+            }
             if (refusal is null)
             {
                 IReadOnlyList<PlayerSkillSource> sourcesBefore = willChange
@@ -3113,12 +3130,36 @@ public static partial class Game
                 changed = allocate ? player.Character.ClusterPassives.Add(node) : player.Character.ClusterPassives.Remove(node);
                 if (changed)
                 {
-                    Saves.Atomically(() =>
+                    ushort refundsLeft = (ushort)(player.Character.RefundPoints - (goldRespec ? 0 : refundCost));
+                    // Saved before it applies, in one transaction with what it costs (nothing is taken when refused).
+                    refusal = Saves.Atomically(() =>
                     {
+                        if (goldCost > 0)
+                        {
+                            if (PersonalStashOf(player).TrySpendGold(goldCost) is not uint left)
+                                return $"not enough gold ({goldCost} needed, {PersonalStashOf(player).Gold} held)";
+                            goldLeft = left;
+                        }
                         CharacterSaves.SetClusterPassives(CharacterName(player), player.Character.ClusterPassives);
+                        if (refundsLeft != player.Character.RefundPoints) CharacterSaves.SetRefundPoints(CharacterName(player), refundsLeft);
                         if (allocate && HasPassiveFreeReset(player)) SetPassiveFreeReset(player, false);
+                        return (string?)null;
                     });
-                    CompletePassiveJewelMutationLocked(player, sourcesBefore);
+                    if (refusal is not null)
+                    {
+                        player.Character.ClusterPassives.Add(node);
+                        changed = false;
+                    }
+                    else
+                    {
+                        if (refundsLeft != player.Character.RefundPoints)
+                        {
+                            player.Character.RefundPoints = refundsLeft;
+                            player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
+                                player.Character.Passives, player.Character.MasteryEffects, refundsLeft);
+                        }
+                        CompletePassiveJewelMutationLocked(player, sourcesBefore);
+                    }
                 }
             }
         }
@@ -3129,7 +3170,10 @@ public static partial class Game
             return;
         }
         Console.WriteLine($"[gateway] {player.Connection.Remote} cluster jewel node {node} {(allocate ? "allocated" : "refunded")}" +
-            $"{(changed ? "" : " (no change)")}, {player.Character.ClusterPassives.Count} cluster node(s)");
+            $"{(changed ? "" : " (no change)")}, {player.Character.ClusterPassives.Count} cluster node(s)" +
+            (goldLeft is uint g ? $", {goldCost} gold paid, {g} left"
+                : changed && refundCost > 0 ? $", {refundCost} refund point(s) spent, {player.Character.RefundPoints} left" : ""));
+        if (goldLeft is uint gold) await Send(player, InstanceEntities.Gold(gold), $"0x02aa gold: {gold} (cluster node refund, {goldCost} paid)");
         await SendPassives(player);
         if (!changed) return;
         // A cluster's passives give their stats only when the whole cluster is allocated (ClusterJewelStats), so the

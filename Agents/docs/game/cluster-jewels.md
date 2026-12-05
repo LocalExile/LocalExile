@@ -89,9 +89,10 @@ Voices, the unique large cluster jewel, is the exception the server uses as its 
   its 0x33 diff skips ids of a slot without one, so later it could not clear them
   (`PassiveAllocation::IsAllocatedLeaf`). A swap (0x4a, 0x2a) has no dialog: refused while own nodes are allocated, free
   otherwise. On the right-click pick-up a stale id in the jewel's block goes with it for free. A Ctrl+click of a
-  socketed jewel into the stash (0xe0/0xe1) or into a sell or trade offer (0xb2–0xb5) is refused. Not handled: the
-  controller UI's 0x2c (slot +0x4d0, same dialog); refunding one cluster socket or keystone through 0x36 costs 1 refund
-  point in the client (`0x141f01860`, gold variant `0x141f018f0`), which the server does not charge yet.
+  socketed jewel into the stash (0xe0/0xe1) or into a sell or trade offer (0xb2–0xb5) is refused. Refunding one cluster
+  socket or keystone through 0x36 costs what the client charges (`0x141f01860`, gold variant `0x141f018f0`): 1 refund
+  point, or with the gold flag one passive's gold; a small or a notable is free. Not handled: the controller UI's 0x2c
+  (slot +0x4d0, same dialog).
 - **Notables**: one jewel never has the same notable twice; the same notable in two jewels stacks.
 - **Radius**: cluster passives are never in the radius of a jewel, and a radius jewel socketed into a cluster jewel
   socket has no radius effect, a Passage jewel's bypass included (poewiki "Cluster jewel"); it may still be socketed
