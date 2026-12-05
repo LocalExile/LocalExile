@@ -160,6 +160,22 @@ public static partial class Game
         Gain(Stat.MapMonsterAllDamageCanIgniteFreezeShock, Stat.AllDamageCanIgnite);
         Gain(Stat.MapMonsterAllDamageCanIgniteFreezeShock, Stat.AllDamageCanFreeze);
         Gain(Stat.MapMonsterAllDamageCanIgniteFreezeShock, Stat.AllDamageCanShock);
+        // Red-map monster buffs; each monster stat is read per hit from the monster's own merged effects.
+        Gain(Stat.MapMonstersAreaOfEffectPlusPct, Stat.BaseSkillAreaOfEffectPlusPct);
+        Gain(Stat.MapMonstersSpellDamagePctSuppressed, Stat.BaseSpellDamagePctSuppressed);
+        Gain(Stat.MapMonstersBaseSpellBlockPct, Stat.BaseSpellBlockPct);
+        Gain(Stat.MapMonstersUnaffectedByCurses, Stat.ImmuneToCurses);
+        Gain(Stat.MapMonstersAccuracyRatingPlusPct, Stat.AccuracyRatingPlusPct);
+        Gain(Stat.MapMonstersAlwaysIgnite, Stat.AlwaysIgnite);
+        Gain(Stat.MapMonstersCannotBeTaunted, Stat.CannotBeTaunted);
+        Gain(Stat.MapMonstersWitheredOnHitFor2SecondsPctChance, Stat.WitheredOnHitFor2SecondsPctChance);
+        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.AvoidIgnitePct);
+        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidChillPct);
+        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidFreezePct);
+        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidShockPct);
+        Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidPoisonPct);
+        Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidBleedPct);
+        Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidImpalePct);
         return extra;
     }
 
