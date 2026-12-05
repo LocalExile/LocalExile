@@ -227,32 +227,22 @@ public static partial class Game
 
     // One evade roll and one block roll for a map Thorns packet (poewiki Thorns: reflected Thorns damage can be mitigated by
     // Evasion and Block). ESTIMATED: no 3.29 source gives Thorns' accuracy or block type; it uses the Thorns monster's own
-    // accuracy as its attack hit does, and the attack block chance. No on-block recovery or triggers fire.
-    static bool MapThornsAvoidedLocked(Player player, uint id, SpawnedMonster monster,
+    // accuracy and the attack block chance, as that monster's melee attack hit does. Returns null when evaded, else the
+    // share of the packet kept: 100, or the player's "% of damage taken from blocked hits" for the packet's type when
+    // blocked. No on-block recovery or triggers fire.
+    static double? MapThornsKeptLocked(Player player, uint id, SpawnedMonster monster, DamageType type,
         IReadOnlyDictionary<uint, int> stats, MapMods? map, double now)
     {
-        int StatOf(uint key) => stats.GetValueOrDefault(key);
-        bool cannotEvade = StatOf(Stat.KeystoneUnwaveringStance) != 0 || StatOf(Stat.CannotEvade) != 0
-            || StatOf(Stat.BaseCannotEvade) != 0 || StatOf(Stat.MapCannotEvade) != 0
-            || StatOf(Stat.AttacksAlwaysHitYou) != 0 || monster.Effects[Stat.GlobalAlwaysHit] != 0;
-        if (!cannotEvade)
-        {
-            int accuracy = MonsterBlindRating(player, id, monster,
-                monster.Effects.Accuracy(Monsters.BaseAccuracy(monster.Variety, monster.Level) ?? 0), now, stats);
-            int evasion = TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, stats));
-            int hitChance = DamageModel.AccuracyHitChance(evasion, accuracy);
-            if (StatOf(Stat.ChanceToEvadeAttacksPct) is int additional and not 0)
-                hitChance = (int)Math.Clamp((long)hitChance - additional, 5L, 100L);
-            if (StatOf(Stat.ChanceToEvadeAttacksPlusPctFinal) is int more and not 0)
-                hitChance = (int)Math.Clamp(100 - (100L - hitChance) * Math.Max(0, 100L + more) / 100, 5, 100);
-            if (EvadesLocked(player, hitChance, now)) return true;
-        }
-        int blockChance = player.Pools.BlockChance;
-        if (StatOf(Stat.NeverBlock) != 0 || StatOf(Stat.CannotBlockAttacks) != 0
-            || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0 || map.Get(Stat.MapPlayerCannotBlockAttacks) != 0))
-            return false;
-        return DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
-            player.Pools.AttackBlockLucky, player.Pools.AttackBlockUnlucky);
+        // Entropy's reset clock must not move backwards if the player's last evade roll is later than this frame.
+        double at = Math.Max(now, player.LastEvasionAt);
+        int hitChance = AttackHitChanceAgainstPlayer(player, id, monster, stats, at, projectile: false, melee: false,
+            attackHit: true, out bool cannotEvade, out _, out _);
+        if (!cannotEvade && EvadesLocked(player, hitChance, at)) return null;
+        int blockChance = PlayerBlockChanceAgainst(player, monster, stats, map, now, spell: false, projectile: false,
+            attackHit: true);
+        if (!DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
+                player.Pools.AttackBlockLucky, player.Pools.AttackBlockUnlucky)) return 100;
+        return PlayerDamageTaken.BlockedPct(type, stats.GetValueOrDefault);
     }
 
     static void ApplyMonsterReflectToPlayerLocked(Player player, uint enemyId, SpawnedMonster monster,
@@ -301,16 +291,18 @@ public static partial class Game
             if (physThorns > 0 && hit[DamageType.Physical].Min > 0
                 && MapThornsActiveLocked(player, enemyId, monster, 2759, now, ref activation.PhysicalAt, received.PhysicalAt))
             {
-                if (!MapThornsAvoidedLocked(player, enemyId, monster, playerStats, mapMods, now)) rawPhys += physThorns;
+                if (MapThornsKeptLocked(player, enemyId, monster, DamageType.Physical, playerStats, mapMods, now) is { } kept)
+                    rawPhys += physThorns * kept / 100d;
                 received.PhysicalAt = now;
             }
             if (elemThorns > 0 && MapThornsElement(hit) is { } strongestType
                 && MapThornsActiveLocked(player, enemyId, monster, 2760, now, ref activation.ElementalAt, received.ElementalAt))
             {
-                if (!MapThornsAvoidedLocked(player, enemyId, monster, playerStats, mapMods, now))
+                if (MapThornsKeptLocked(player, enemyId, monster, strongestType, playerStats, mapMods, now) is { } kept)
                 {
-                    rawElem = rawElem.Add(strongestType, new(elemThorns, elemThorns));
-                    anyElem = true;
+                    double part = elemThorns * kept / 100d;
+                    rawElem = rawElem.Add(strongestType, new(part, part));
+                    anyElem = part > 0 || anyElem;
                 }
                 received.ElementalAt = now;
             }

@@ -200,6 +200,7 @@ public sealed class StatEngineL1ReflectAilmentTests
             var items = Game.ItemsOf(player);
             overrides[Stat.BaseMaximumLife] = 10_000;
             overrides[Stat.GlobalAlwaysHit] = 1;
+            overrides[Stat.CannotEvade] = 1;
             Game.RecomputePoolsAndSpeed(player);
             player.PlayerLife = player.Pools.Life;
 
@@ -220,6 +221,7 @@ public sealed class StatEngineL1ReflectAilmentTests
             overrides.Clear();
             overrides[Stat.BaseMaximumLife] = 10_000;
             overrides[Stat.GlobalAlwaysHit] = 1;
+            overrides[Stat.CannotEvade] = 1;
             var leftEntry = items.Put(PlayerInventories.Ring1, new(501, 0, 0, sibylLeft));
             var rightEntry = items.Put(PlayerInventories.Ring2, new(502, 0, 0, sibylRight));
             Assert.Equal(100, Game.PlayerReflectReductionPct(player, DamageType.Cold, Game.CharacterPlayerStats(player), clock.At));
@@ -308,6 +310,7 @@ public sealed class StatEngineL1ReflectAilmentTests
                 await Drain(f.Session);
             }
             Assert.Equal(player.PlayerMaxLife, player.PlayerLife);
+            Assert.NotEqual(0, player.EvasionEntropy); // the evade roll ran
             overrides.Remove(Stat.ChanceToEvadeAttacksPct);
             overrides[Stat.CannotEvade] = 1;
 

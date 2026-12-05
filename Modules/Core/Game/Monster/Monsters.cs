@@ -3619,6 +3619,56 @@ public static partial class Game
         internal SpawnedMonster? GlaceNovaSource { get; init; }
     }
 
+    // The player's chance to block a monster's hit (0 when blocking is disabled). Shared by monster hits and map Thorns.
+    internal static int PlayerBlockChanceAgainst(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> stats,
+        MapMods? map, double now, bool spell, bool projectile, bool attackHit)
+    {
+        int StatOf(uint key) => stats.GetValueOrDefault(key);
+        int blockChance = spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
+        if (projectile)
+            blockChance = stats.GetValueOrDefault(spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
+        if (attackHit && StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
+            blockChance = (int)Math.Clamp((long)blockChance + cursedBlock, 0, Math.Max(0, player.Pools.BlockChanceMax));
+        if (StatOf(Stat.NeverBlock) != 0 || StatOf(spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
+            || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
+            || map.Get(spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0))
+            return 0;
+        return blockChance;
+    }
+
+    // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
+    // evasion rating, the cannot-evade list and the attack-only evade terms. Shared by monster hits and map Thorns.
+    internal static int AttackHitChanceAgainstPlayer(Player player, uint id, SpawnedMonster m,
+        IReadOnlyDictionary<uint, int> stats, double now, bool projectile, bool melee, bool attackHit,
+        out bool cannotEvade, out int monsterAccuracy, out int evasion)
+    {
+        int StatOf(uint key) => stats.GetValueOrDefault(key);
+        int baseAccuracy = m.Effects.Accuracy(Monsters.BaseAccuracy(m.Variety, m.Level) ?? 0);
+        monsterAccuracy = MonsterBlindRating(player, id, m, baseAccuracy, now, stats);
+        evasion = TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, stats));
+        evasion = EvasionKeystones.Rating(evasion, projectile, melee, StatOf);
+        int hitChance = DamageModel.AccuracyHitChance(evasion, monsterAccuracy);
+        cannotEvade = StatOf(Stat.KeystoneUnwaveringStance) != 0 || StatOf(Stat.CannotEvade) != 0
+            || StatOf(Stat.BaseCannotEvade) != 0 || StatOf(Stat.MapCannotEvade) != 0
+            || StatOf(Stat.AttacksAlwaysHitYou) != 0 || m.Effects[Stat.GlobalAlwaysHit] != 0;
+        if (attackHit && !cannotEvade && StatOf(Stat.ChanceToEvadeAttacksPct) is int additionalEvade and not 0)
+            hitChance = (int)Math.Clamp((long)hitChance - additionalEvade, 5L, 100L);
+        if (attackHit && !cannotEvade && melee && !projectile
+            && StatOf(Stat.MasteryChanceToEvadeMeleeAttacksPlusPctFinal) is int evadeMore and not 0)
+        {
+            long evade = (100L - hitChance) * Math.Max(0, 100L + evadeMore) / 100;
+            hitChance = (int)Math.Clamp(100 - evade, 5, 100);
+        }
+        if (attackHit && !cannotEvade && StatOf(Stat.ChanceToEvadeAttacksPlusPctFinal) is int attackEvadeMore and not 0)
+        {
+            long evade = (100L - hitChance) * Math.Max(0, 100L + attackEvadeMore) / 100;
+            hitChance = (int)Math.Clamp(100 - evade, 5, 100);
+        }
+        if (attackHit && !cannotEvade && StatOf(Stat.KeystoneWindDancer) != 0 && player.RecentEvents.Happened(EnemyAttackHit, now))
+            hitChance = Math.Max(5, 100 - (100 - hitChance) * 110 / 100);
+        return hitChance;
+    }
+
     // The monster's hit on the player, committed in the area's frame at the moment it lands: reach (melee only),
     // evasion, the mod-rolled packet, block, armour, resistances, ailments, recovery and death. Null when it misses or is
     // evaded. `from` is where the hit comes from: the monster for a swing, the shot's contact point for a projectile.
@@ -3648,29 +3698,8 @@ public static partial class Game
         // The monster's accuracy comes from DefaultMonsterStats at its level. Evasion uses PoE's shared entropy
         // counter: every attack adds its hit chance, and reaching 100 consumes 100 and hits (evasion cannot streak
         // indefinitely). A new counter starts after 3.33 s without an attack.
-        int baseAccuracy = m.Effects.Accuracy(Monsters.BaseAccuracy(m.Variety, m.Level) ?? 0);
-        int monsterAccuracy = MonsterBlindRating(player, id, m, baseAccuracy, now, stats);
-        int evasion = TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, stats));
-        evasion = EvasionKeystones.Rating(evasion, projectile, !a.Ranged && !a.Spell, StatOf);
-        int hitChance = DamageModel.AccuracyHitChance(evasion, monsterAccuracy);
-        bool cannotEvade = StatOf(Stat.KeystoneUnwaveringStance) != 0 || StatOf(Stat.CannotEvade) != 0
-            || StatOf(Stat.BaseCannotEvade) != 0 || StatOf(Stat.MapCannotEvade) != 0
-            || StatOf(Stat.AttacksAlwaysHitYou) != 0 || m.Effects[Stat.GlobalAlwaysHit] != 0;
-        if (attackHit && !cannotEvade && StatOf(Stat.ChanceToEvadeAttacksPct) is int additionalEvade and not 0)
-            hitChance = (int)Math.Clamp((long)hitChance - additionalEvade, 5L, 100L);
-        if (attackHit && !cannotEvade && !a.Ranged && !projectile
-            && StatOf(Stat.MasteryChanceToEvadeMeleeAttacksPlusPctFinal) is int evadeMore and not 0)
-        {
-            long evade = (100L - hitChance) * Math.Max(0, 100L + evadeMore) / 100;
-            hitChance = (int)Math.Clamp(100 - evade, 5, 100);
-        }
-        if (attackHit && !cannotEvade && StatOf(Stat.ChanceToEvadeAttacksPlusPctFinal) is int attackEvadeMore and not 0)
-        {
-            long evade = (100L - hitChance) * Math.Max(0, 100L + attackEvadeMore) / 100;
-            hitChance = (int)Math.Clamp(100 - evade, 5, 100);
-        }
-        if (attackHit && !cannotEvade && StatOf(Stat.KeystoneWindDancer) != 0 && player.RecentEvents.Happened(EnemyAttackHit, now))
-            hitChance = Math.Max(5, 100 - (100 - hitChance) * 110 / 100);
+        int hitChance = AttackHitChanceAgainstPlayer(player, id, m, stats, now, projectile, !a.Ranged && !a.Spell,
+            attackHit, out bool cannotEvade, out int monsterAccuracy, out int evasion);
         if (attackHit && !cannotEvade && EvadesLocked(player, hitChance, now))
         {
             if (ServerTrace.Combat)
@@ -3777,15 +3806,7 @@ public static partial class Game
         bool RollBlock()
         {
             if (a.Secondary || a.CannotBeBlockedDodgedOrSuppressed) return false;
-            int blockChance = a.Spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
-            if (projectile)
-                blockChance = stats.GetValueOrDefault(a.Spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
-            if (attackHit && StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
-                blockChance = (int)Math.Clamp((long)blockChance + cursedBlock, 0, Math.Max(0, player.Pools.BlockChanceMax));
-            if (StatOf(Stat.NeverBlock) != 0 || StatOf(a.Spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
-                || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
-                || map.Get(a.Spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0))
-                blockChance = 0;
+            int blockChance = PlayerBlockChanceAgainst(player, m, stats, map, now, a.Spell, projectile, attackHit);
             return DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
                 a.Spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky,
                 a.Spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky);
