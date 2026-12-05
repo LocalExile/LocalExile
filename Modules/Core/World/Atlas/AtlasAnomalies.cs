@@ -178,8 +178,8 @@ public static partial class AtlasAnomalies
     // ---- Discovery / Unlocking on Map Completion -----------------------------------------------------------------------
 
     /// <summary>Local policy (<c>unknown-source</c>: the retail chance is unpublished): each Anomaly of the quadrant rolls
-    /// independently. With the quadrants' anomaly counts (6/5/2/3) that is about 30/25/10/15% for at least one per
-    /// qualifying map, by quadrant.</summary>
+    /// independently. With the quadrants' anomaly counts (6/5/2/3) the chance of at least one per qualifying map is
+    /// 1 - 0.95^n: about 26/23/10/14%, by quadrant.</summary>
     public const int ManifestChancePercent = 5;
     public const int MinMapTier = 16;
 
@@ -412,7 +412,7 @@ public static partial class AtlasAnomalies
         if (!PlayerActionCurrent(player, action) || state.Cleared) return true;
         if (state.ObjPath == VentorsStrongboxPath)
         {
-            await OpenVentorsBox(player, state, lockpick: false);
+            await OpenVentorsBox(player, state);
             return true;
         }
         state.Cleared = true;
@@ -555,7 +555,16 @@ public static partial class AtlasAnomalies
     {
         // Only the reward anomalies are still on the Atlas during their run; an old instance must not remove a newer copy.
         if (state.AnomalyLqf <= 0 || !RewardAreas.Contains(player.Layout.Id)) return;
-        await ConsumeAnomaly(player, state.AnomalyLqf);
+        // From the run's owner (whose Atlas it is), not from whoever took the reward; nothing when the owner is offline or
+        // the instance is not a device run.
+        if (RunOwner(player) is { } owner) await ConsumeAnomaly(owner, state.AnomalyLqf);
+    }
+
+    static Player? RunOwner(Player player)
+    {
+        if (MapDevice.ForInstance(player)?.Owner is not { Length: > 0 } name) return null;
+        return InGame.Keys.FirstOrDefault(c => !c.Closed && !c.LeavingArea
+            && string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase));
     }
 
     static async Task DropAnomalyReward(Player player, int x, int y, bool corrupted, bool mirrored, int count)

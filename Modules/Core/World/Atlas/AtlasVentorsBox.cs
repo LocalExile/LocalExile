@@ -7,11 +7,9 @@ namespace GameServer.Modules.Atlas;
 
 /// <summary>
 /// Ventor's Strongbox (Gambling District, 3.29.1; poewiki, R7.2): the first open costs 250 Gold, each next one more, at most
-/// five opens; every open drops one random reward. Lockpick: once, free, only a chance of a reward, then the box is done.
-/// The Anomaly stays until the fifth open or the lockpick; the open count and the next cost are saved on the account, so a
-/// revisit continues. Not in the wiki and so estimated: the cost step, the reward weights, the lockpick chance, the
-/// confirming click before a dear open, and the Lockpick, which is not offered yet: the client's choice window is not captured, so the box has only the paid opens until the native option is mapped.
-/// A Vaal Orb on the box is not implemented: the server has no currency-on-strongbox path.
+/// five opens, one random reward each; the open count and next cost are saved on the account. Lockpick is not implemented
+/// (the client's choice window is not captured), nor a Vaal Orb on the box (no currency-on-strongbox path); the cost step,
+/// the reward weights and the confirming click before a dear open are estimated.
 /// </summary>
 public static partial class AtlasAnomalies
 {
@@ -21,10 +19,7 @@ public static partial class AtlasAnomalies
     /// 5.1m: 250 * 6^4 = 324,000 and 250 * 12^4 = 5,184,000, so the cost is multiplied by 6 to 12 (ESTIMATED reading: the
     /// percentages alone would give 7 to 13).</summary>
     public const int BoxCostFactorMin = 6, BoxCostFactorMax = 12;
-    /// <summary>ESTIMATED: the wiki only says the Lockpick has "a chance" of a reward.</summary>
-    public const int LockpickChancePercent = 50;
     const string BoxKey = "atlas.ventorsBox";
-    const int BoxReach = 60;
 
     static readonly string[] MemoryThreadIds =
     [
@@ -34,7 +29,7 @@ public static partial class AtlasAnomalies
     static readonly string[] ExceptionalSupports = ["Empower Support", "Enlighten Support", "Enhance Support"];
 
     /// <summary>What a box has done so far: the opens taken and what the next one costs (0 = the first cost).</summary>
-    public sealed record BoxProgress(int Opens = 0, uint NextCost = 0, bool Lockpicked = false)
+    public sealed record BoxProgress(int Opens = 0, uint NextCost = 0)
     {
         public uint Cost => NextCost == 0 ? BoxFirstCost : NextCost;
     }
@@ -82,23 +77,14 @@ public static partial class AtlasAnomalies
         await global::Game.SendGroundItem(player, id, ground, "Ventor's Strongbox reward", justDropped: true);
     }
 
-    /// <summary>Opens the box for Gold (a click on it) or with the Lockpick (<see cref="Lockpick"/>, not reachable from the client yet).</summary>
-    static async Task OpenVentorsBox(Player player, EncounterState state, bool lockpick)
+    /// <summary>Opens the box for Gold (a click on it).</summary>
+    static async Task OpenVentorsBox(Player player, EncounterState state)
     {
         var stash = PersonalStashOf(player);
         var box = LoadBox(stash);
         var rng = Random.Shared;
-        if (state.Cleared || box.Opens >= BoxMaxOpens || box.Lockpicked) return;
+        if (state.Cleared || box.Opens >= BoxMaxOpens) return;
         var tell = PlayerOf(player);
-        if (lockpick)
-        {
-            Item? picked = rng.Next(100) < LockpickChancePercent ? RollBoxReward(player, rng) : null;
-            if (picked is not null) await DropBoxReward(player, state, picked);
-            await tell.Tell(picked is not null ? "The lockpick springs the box: it gives up a reward."
-                : "The lockpick slips: the box gives nothing and is jammed.");
-            await FinishVentorsBox(player, state);
-            return;
-        }
         uint cost = box.Cost;
         // A dear open is shown first and paid with the next click (ESTIMATED: the client's confirmation is not captured).
         if (cost > BoxFirstCost && state.ConfirmedCost != cost)
@@ -155,22 +141,5 @@ public static partial class AtlasAnomalies
         }
         PersonalStashOf(player).ChangeModuleData(BoxKey, _ => "");
         await ClearInstanceAnomaly(player, state);
-    }
-
-    internal static async Task Lockpick(Player player)
-    {
-        if (player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)
-            || state.ObjPath != VentorsStrongboxPath || state.Cleared)
-        {
-            await PlayerOf(player).Tell("There is no Ventor's Strongbox to lockpick here.");
-            return;
-        }
-        var (px, py) = player.Walk.Position(AreaTime(player));
-        if (Math.Abs(px - state.ObjX) > BoxReach || Math.Abs(py - state.ObjY) > BoxReach)
-        {
-            await PlayerOf(player).Tell("Stand next to Ventor's Strongbox to lockpick it.");
-            return;
-        }
-        await OpenVentorsBox(player, state, lockpick: true);
     }
 }
