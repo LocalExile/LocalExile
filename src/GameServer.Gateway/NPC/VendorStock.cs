@@ -36,11 +36,17 @@ public static class VendorStock
     static bool IsAccountKey(string key) => Providers.Keys.Any(k => key.EndsWith("." + k, StringComparison.Ordinal));
 
     /// <summary>Rolls an item's mods, sockets and links on a base, then prices it: the tail every generated offer shares.</summary>
-    public static Item? Finish(GenerateContext ctx, ItemCatalog.BaseType? type, ItemRarity rarity, int itemLevel)
+    public static Item? Finish(GenerateContext ctx, ItemCatalog.BaseType? type, ItemRarity rarity, int itemLevel) =>
+        Build(ctx, type, rarity, itemLevel) is { } built ? ctx.Price.Price(built) : null;
+
+    /// <summary>The rolled item of <see cref="Finish"/> before it is priced, for a provider that sets its own price.</summary>
+    public static Item? Build(GenerateContext ctx, ItemCatalog.BaseType? type, ItemRarity rarity, int itemLevel,
+        ItemInfluence influences = ItemInfluence.None)
     {
-        var (items, rolls, price, random) = (ctx.Items, ctx.Rolls, ctx.Price, ctx.Random);
+        var (items, rolls, random) = (ctx.Items, ctx.Rolls, ctx.Random);
         if (type is not { Supported: true }) return null;
         var item = ItemCatalog.Create(type, random: random) with { ItemLevel = (byte)itemLevel,
+            Influences = influences,
             Quality = type.Components.Contains("Quality") && random.Next(10) == 0 ? (byte)random.Next(1,21) : (byte)0 };
         item = rolls.Roll(item, rarity, random);
         int max = CurrencyEffects.MaximumSockets(item, type);
@@ -59,7 +65,7 @@ public static class VendorStock
         }
         // Rare stock was unidentified in the capture; keep its rolled affixes in the saved server item.
         if (rarity == ItemRarity.Rare) item = item with { Identified = false };
-        return price.Price(item);
+        return item;
     }
 
     public static bool Consume(string character, string key, Guid token, AccountStash? account = null) => Saves.Atomically(() =>

@@ -157,6 +157,19 @@ public class VendorItemLevelTests : IDisposable
         }
         Assert.All(kirac.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"),
             i=>Assert.Equal("Metadata/Items/Maps/MapKeyTier1",catalog.ByHash(i.Item.TypeHash)!.Id));
+        // Maps cost Gold by tier, plus a Wisdom (unidentified magic) or two Chance (rare); no fixed currency price.
+        uint goldHash=catalog.Find(ItemDrops.GoldId)!.Hash;
+        void AssertMapPrices(VendorStock.Window window)
+        {
+            foreach (var map in window.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"))
+            {
+                int mapTier=int.Parse(catalog.ByHash(map.Item.TypeHash)!.Id["Metadata/Items/Maps/MapKeyTier".Length..]);
+                Assert.Equal(KiracStock.GoldPrice[mapTier-1],Assert.Single(map.Item.Price,p=>p.TypeHash==goldHash).Amount);
+                int extras=map.Item.Price.Count(p=>p.TypeHash!=goldHash);
+                Assert.Equal(map.Item.Rarity==ItemRarity.Normal ? 0 : 1,extras);
+            }
+        }
+        AssertMapPrices(kirac);
         Assert.Equal(1000,KiracTiers.For(stash).ShopRerollCost);
         Assert.Equal(kirac.Finite.Values.Order(),Kirac("AnotherCharacter").Finite.Values.Order());
         Assert.True(KiracProgress.Complete(stash,"MapWorldsBeach",1));
@@ -169,6 +182,10 @@ public class VendorItemLevelTests : IDisposable
         Assert.Equal(2,KiracTiers.For(stash).Tier);
         Assert.True(KiracProgress.Complete(stash,"MapWorldsDunes",2));
         Assert.Equal(3,KiracTiers.For(stash).Tier);
+        var tierThree=Kirac(name);
+        AssertMapPrices(tierThree);
+        Assert.All(tierThree.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"),
+            i=>Assert.InRange(int.Parse(catalog.ByHash(i.Item.TypeHash)!.Id["Metadata/Items/Maps/MapKeyTier".Length..]),1,3));
         AccountStash.Forget(name); stash=AccountStash.For(name,catalog);
         Assert.Equal(3,KiracProgress.Completed(stash).Count);
         Assert.Equal("5",stash.ModuleData("vendors.highestTier"));
