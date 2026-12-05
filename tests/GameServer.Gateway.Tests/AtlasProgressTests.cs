@@ -41,6 +41,17 @@ public sealed class AtlasProgressTests
         Assert.False(AtlasProgress.MeetsBonusObjective(MapRun(0, ItemRarity.Rare, corrupted: true)));
         Assert.False(AtlasProgress.MeetsBonusObjective(MapRun(17, ItemRarity.Rare, corrupted: true)));
 
+        // A non-unique map below the node's natural tier earns no bonus; unique maps and maps at the tier do.
+        var strand = AtlasProgress.Find("MapWorldsStrand")!;
+        int natural = Game.MapDevices.Atlas!.ByHash16(strand.Hash16)!.Tier;
+        Assert.True(strand.IsNormalMap && natural > 1);
+        MapDevice.Run StrandRun(int tier, ItemRarity rarity) =>
+            new("Tester", new MapDevice.MapArea(strand.Hash16, strand.Id, strand.Name, tier),
+                new MapMods(new Dictionary<uint, int>()) { MapRarity = rarity, Corrupted = true });
+        Assert.False(AtlasProgress.MeetsBonusObjective(StrandRun(natural - 1, ItemRarity.Rare), strand));
+        Assert.True(AtlasProgress.MeetsBonusObjective(StrandRun(natural, ItemRarity.Rare), strand));
+        Assert.True(AtlasProgress.MeetsBonusObjective(StrandRun(natural - 1, ItemRarity.Unique), strand));
+
         Assert.True(AtlasProgress.Complete(data, [Chateau]));
         Assert.Contains(Chateau.Id, AtlasProgress.Completed(data));
         Assert.Empty(AtlasProgress.BonusCompleted(data));
