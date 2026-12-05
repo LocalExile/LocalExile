@@ -181,7 +181,7 @@ public static partial class Game
         return 1 + extra * (100d - Math.Min(reduction, 100)) / 10_000d;
     }
 
-    static bool MonsterAttackCannotCrit(Player player, SpawnedMonster source, MonsterAttack attack) =>
+    static bool MonsterAttackCannotCrit(Player player, SpawnedMonster source, MonsterAttack attack, double now = 0) =>
         VaalOversoul.CannotCrit(source, attack)
         || source.Effects[Stat.GlobalCannotCrit] != 0
         || attack.Effect is int effect

@@ -406,7 +406,7 @@ public static partial class Game
 
     static void ApplyMonsterDamagingAilmentsLocked(Player player, uint source, SpawnedMonster m,
         DamagePacket hit, bool blocked, double now, bool attack, IReadOnlyDictionary<uint, int>? prepared,
-        int skillPoisonChance, double skillPoisonSeconds, bool critical, bool skillAlwaysBleeds)
+        int skillPoisonChance, double skillPoisonSeconds, bool critical, bool skillAlwaysBleeds, bool spell = false)
     {
         if (blocked || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)) return;
         var effects = m.Mods.Effects;
