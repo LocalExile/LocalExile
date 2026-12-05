@@ -485,7 +485,8 @@ public static partial class Game
                         var target = PickMirageWarriorTargetLocked(player, here, w.TargetId, now);
                         if (target is not { } picked) continue;
                         w.TargetId = picked.Id;
-                        if (w.ActivatedAt is null)
+                        // Repeating doubles and reflections are capped by their own type when spawned.
+                        if (!w.Repeating && w.ActivatedAt is null)
                         {
                             w.ActivatedAt = now;
                             var older = state.Warriors.Where(other => other != w && !other.Replaced
