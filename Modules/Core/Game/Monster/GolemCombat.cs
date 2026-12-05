@@ -145,6 +145,11 @@ public static partial class Game
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
             return;
         }
+        if (g.Definition.Kind == TauntingContraptionFamily)
+        {
+            AdvanceContraptionTauntLocked(player, g, now);
+            return;
+        }
         UpdateGolemActionLocked(player, g, now, actionRate);
         GolemPulsesLocked(player, g, now);
         if (g.Pending is { } pending)

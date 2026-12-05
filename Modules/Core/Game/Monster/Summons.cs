@@ -1193,6 +1193,7 @@ public static partial class Game
         }
         ClearEffigyHexesLocked(fighter);
         if (fighter.Definition.Kind == ItemHarbingerFamily) ClearItemHarbingerLocked(player, fighter);
+        if (fighter.Definition.Kind == TauntingContraptionFamily) ClearContraptionTauntsLocked(player, fighter);
         SpectreChildParents.Remove(fighter);
         player.Summons.Fighters.Remove(fighter.Id); player.Summons.Until.Remove(fighter.Id);
         player.Summons.Definitions.Remove(fighter.Id); player.Summons.Weapons.Remove(fighter.Id);

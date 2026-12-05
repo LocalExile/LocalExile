@@ -18,6 +18,8 @@ public static partial class Game
     const string CompanionWolfEffect = "SummonSpectralWolfTriggered", CompanionTigerEffect = "SummonSpectralTiger";
     const string CleaveReaveWolf = "WeaponTreeSkillCleaveReave";
     const int SpiderCorpseRadius = 25;
+    const int CeaselessFleshCorpseRadius = 25;
+    const double CeaselessFleshInterval = 1;
     const string VoidSpawnFamily = "VoidSpawn";
     const double VoidSpawnInterval = 4;
 
@@ -41,8 +43,9 @@ public static partial class Game
         "Metadata/Monsters/SummonedSkull/SpectralSummonedSkull", Stat.BaseNumberOfEssenceSpiritsAllowed,
         Stat.NumberOfActiveEssenceSpirits, Targetable: false);
     static readonly SummonCatalog.Definition ItemSoulwrestPhantasm = PhantasmDefinition("TriggeredSummonGhostOnKill");
-    static readonly SummonCatalog.Definition ItemTauntingContraption = new("SummonTauntingContraption", "TauntingContraption",
-        "Metadata/Monsters/TauntingContraption/TauntingContraption", 0, 0) { LimitWithoutStat = 1 };
+    const string TauntingContraptionFamily = "TauntingContraption";
+    static readonly SummonCatalog.Definition ItemTauntingContraption = new("SummonTauntingContraption", TauntingContraptionFamily,
+        "Metadata/Monsters/TauntingContraption/TauntingContraption", 0, 0, Follows: false) { LimitWithoutStat = 1 };
     const string ArbalistFamily = "Arbalist";
     static readonly SummonCatalog.Definition ItemArbalist = new("SummonArbalists", ArbalistFamily,
         "Metadata/Monsters/LeagueExpedition/Arbalest/SummonedArbalest", Stat.BaseNumberOfArbalists, 0);
@@ -106,10 +109,14 @@ public static partial class Game
     }
 
     static (uint Id, SpawnedMonster Corpse)[] SpiderCorpses(Player player, (int X, int Y) from, double now, int count) =>
+        ItemMinionCorpses(player, from, now, SpiderCorpseRadius, count);
+
+    static (uint Id, SpawnedMonster Corpse)[] ItemMinionCorpses(
+        Player player, (int X, int Y) from, double now, int radius, int count) =>
         player.Area.SyncDeadMonsters()
             .Where(pair => IsCorpse(pair.Monster) && !pair.Monster.Ailments.Shattered)
             .Select(pair => (pair.Id, pair.Monster, Distance: Dist(pair.Monster.Walk.Position(now), from)))
-            .Where(pair => pair.Distance <= SpiderCorpseRadius)
+            .Where(pair => pair.Distance <= radius)
             .OrderBy(pair => pair.Distance).ThenBy(pair => pair.Id)
             .Take(count).Select(pair => (pair.Id, pair.Monster)).ToArray();
 
@@ -174,7 +181,6 @@ public static partial class Game
         if (!hasContraption) return 0;
 
         int triggered = 0;
-        var at = player.Walk.Position(now);
         foreach (var row in GemSkillEffects(player))
         {
             var gem = SupportedSkill(player, row.Id);
@@ -188,10 +194,53 @@ public static partial class Game
                 continue;
             WeaponMinionTriggers.GetOrCreateValue(player).Enqueue(new(row.Id, grant, ItemTauntingContraption,
                 NextToPlayer(player), player.ProjectileEpoch, CombatLifetime));
-            TauntLocked(player, at, 40, now, 3.0);
             triggered++;
         }
         return triggered;
+    }
+
+    sealed class ContraptionTauntClock { public double Next; }
+    static readonly RuleTable<GolemState.Golem, ContraptionTauntClock> ContraptionTauntClocks = new();
+
+    static void AdvanceContraptionTauntLocked(Player player, GolemState.Golem fighter, double now)
+    {
+        if (player.Summons.Until.GetValueOrDefault(fighter.Id) <= now || now < fighter.Monster.FlinchUntil) return;
+        var clock = ContraptionTauntClocks.GetOrCreateValue(fighter);
+        if (now < clock.Next) return;
+        // GrantedEffectsPerLevel[68978] gives the minion's own 500 ms pulse.
+        clock.Next = now + .5;
+        foreach (var old in fighter.Taunts.Where(entry => entry.Value <= now || !player.Area.Monsters.ContainsKey(entry.Key)).ToArray())
+            fighter.Taunts.Remove(old.Key);
+
+        var centre = fighter.Monster.Walk.Position(now);
+        const int radius = 40;
+        foreach (var (id, enemy) in player.Area.MonstersNear(centre, radius))
+        {
+            if (enemy is not { Hostile: true, Dead: false, Life: > 0, Asleep: false, WorldHidden: false, EntranceGrace: false }
+                || enemy.Effects[Stat.CannotBeTaunted] != 0 || enemy.TauntedUntil > now || DecoyTarget(enemy, now) is not null
+                || Dist(enemy.Walk.Position(now), centre) > radius
+                || ActiveMinionTaunter(player, id, enemy, now) is { } previous && !ReferenceEquals(previous, fighter)) continue;
+
+            double until = Math.Min(player.Summons.Until[fighter.Id], now + FlaskGrounds.TauntSeconds / enemy.RecipientDebuffRate);
+            fighter.Taunts[id] = until;
+            MinionTauntSources.AddOrUpdate(enemy, fighter);
+            enemy.Aggro = true;
+            player.Area.Buffs.Set(id, new(FlaskGrounds.TauntedBuffRow, fighter.Id, Values: TauntedBuffValues(fighter.Id),
+                U68: Buff.Seconds((until - now) * enemy.RecipientDebuffRate)));
+        }
+    }
+
+    static void ClearContraptionTauntsLocked(Player player, GolemState.Golem fighter)
+    {
+        ContraptionTauntClocks.Remove(fighter);
+        foreach (uint id in fighter.Taunts.Keys)
+        {
+            if (player.Area.Monsters.GetValueOrDefault(id) is { } enemy
+                && MinionTauntSources.TryGetValue(enemy, out var current) && ReferenceEquals(current, fighter))
+                MinionTauntSources.Remove(enemy);
+            player.Area.Buffs.Clear(id, FlaskGrounds.TauntedBuffRow, fighter.Id);
+        }
+        fighter.Taunts.Clear();
     }
 
     static void QueueSoulwrestPhantasmLocked(Player player, SpawnedMonster corpse, double now)
@@ -315,19 +364,19 @@ public static partial class Game
 
     static ItemMinionTrigger? AdvanceCeaselessFleshTimerLocked(Player player, double now)
     {
-        double interval = player.PlayerLife * 2 <= player.Pools.Life ? 2.0 : 4.0;
         foreach (var skill in GemSkillEffects(player))
         {
             var gem = SupportedSkill(player, skill.Id);
             if (!gem.RequirementsMet || gem.WornGrant is not { } grant || TriggeredItemMinion(grant) != ItemCeaselessFlesh) continue;
             if (!CeaselessFleshTimers.TryGetValue(player, out var timer) || timer.Grant != grant || timer.Epoch != player.ProjectileEpoch)
             {
-                CeaselessFleshTimers.AddOrUpdate(player, new(grant, player.ProjectileEpoch, now + interval));
+                CeaselessFleshTimers.AddOrUpdate(player, new(grant, player.ProjectileEpoch, now + CeaselessFleshInterval));
                 return null;
             }
             if (now < timer.Next) return null;
-            CeaselessFleshTimers.AddOrUpdate(player, timer with { Next = now + interval });
-            return new(skill.Id, grant, ItemCeaselessFlesh, NextToPlayer(player), player.ProjectileEpoch, CombatLifetime);
+            double elapsedTicks = 1 + Math.Floor((now - timer.Next) / CeaselessFleshInterval);
+            CeaselessFleshTimers.AddOrUpdate(player, timer with { Next = timer.Next + elapsedTicks * CeaselessFleshInterval });
+            return new(skill.Id, grant, ItemCeaselessFlesh, player.Walk.Position(now), player.ProjectileEpoch, CombatLifetime);
         }
         CeaselessFleshTimers.Remove(player);
         return null;
@@ -372,6 +421,8 @@ public static partial class Game
             int limit = SummonLimit(player, definition, gem);
             if (limit <= 0) return false;
             if (definition == ItemVolatileAnomaly && !UseItemMinionCooldown(player, trigger.Skill, gem, now)) return false;
+            if (definition == ItemCeaselessFlesh)
+                corpses = ItemMinionCorpses(player, trigger.From, now, CeaselessFleshCorpseRadius, 1);
             if (refreshes || definition == ItemVoidSpawn || definition == ItemSpider)
             {
                 var active = player.Summons.Fighters.Values.Where(f => f.Definition.Kind == definition.Family
@@ -396,6 +447,16 @@ public static partial class Game
                     if (corpses.Length == 0 || !UseItemMinionCooldown(player, trigger.Skill, gem, now)) return false;
                 }
             }
+        }
+
+        if (definition == ItemCeaselessFlesh)
+        {
+            if (corpses.Length == 0) return false;
+            var (id, corpse) = corpses[0];
+            bool CurrentCorpse() => Current() && IsCorpse(corpse) && !corpse.Ailments.Shattered
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), corpse);
+            return await SummonFighterCore(player, trigger.Skill, definition, corpse.Walk.Position(now),
+                current: CurrentCorpse, triggered: true, consumedCorpse: corpse) != 0;
         }
 
         if (definition != ItemSpider)

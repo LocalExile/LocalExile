@@ -109,6 +109,13 @@ public static partial class Game
             if (taunter is not null && TargetLive(taunter, player) && ReferenceEquals(taunter.Area, player.Area)
                 && !InGracePeriod(taunter)) forcedOwner = taunter;
         }
+        if (forcedOwner is null && ActiveMinionTaunter(player, id, m, now) is { } contraption
+            && contraption.Definition.Kind == TauntingContraptionFamily && contraption.Monster.OwnerId is uint ownerId)
+        {
+            var owner = ownerId == player.Id ? player : player.Instance.Player(ownerId);
+            if (owner is not null && TargetLive(owner, player) && ReferenceEquals(owner.Area, player.Area)
+                && !InGracePeriod(owner)) forcedOwner = owner;
+        }
         if (forcedOwner is not null)
         {
             if (!ReferenceEquals(player, forcedOwner)) return false;
