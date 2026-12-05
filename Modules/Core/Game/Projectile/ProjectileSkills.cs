@@ -28,6 +28,27 @@ public static partial class Game
         const string frostBlade = "Metadata/Projectiles/IceStrikeProjectileNew";
         definitions["FrostBlades"] = SkillProjectileDefinition("FrostBlades", frostBlade,
             SkillProjectileParameters("FrostBlades", frostBlade));
+        const string powerSiphon = "Metadata/Projectiles/PowerSiphonProjectile";
+        definitions[VaalPowerSiphonEffect] = SkillProjectileDefinition(VaalPowerSiphonEffect, powerSiphon,
+            SkillProjectileParameters(VaalPowerSiphonEffect, powerSiphon));
+        const string splitArrow = "Metadata/Projectiles/VaalSplitArrowDefault";
+        definitions[VaalSplitArrowEffect] = SkillProjectileDefinition(VaalSplitArrowEffect, splitArrow,
+            SkillProjectileParameters(VaalSplitArrowEffect, splitArrow));
+        const string lightningSlash = "Metadata/Projectiles/LightningSlash";
+        definitions[VaalLightningStrikeEffect] = SkillProjectileDefinition(VaalLightningStrikeEffect, lightningSlash,
+            SkillProjectileParameters(VaalLightningStrikeEffect, lightningSlash));
+        const string lightningArrow = "Metadata/Projectiles/VaalLightningArrow";
+        definitions[VaalLightningArrowEffect] = SkillProjectileDefinition(VaalLightningArrowEffect, lightningArrow,
+            SkillProjectileParameters(VaalLightningArrowEffect, lightningArrow));
+        const string iceArrow = "Metadata/Projectiles/IceArrow";
+        definitions[VaalIceShotEffect] = SkillProjectileDefinition(VaalIceShotEffect, iceArrow,
+            SkillProjectileParameters(VaalIceShotEffect, iceArrow));
+        const string burningArrow = "Metadata/Projectiles/VaalBurningArrow";
+        definitions[VaalBurningArrowEffect] = SkillProjectileDefinition(VaalBurningArrowEffect, burningArrow,
+            SkillProjectileParameters(VaalBurningArrowEffect, burningArrow));
+        const string causticArrow = "Metadata/Projectiles/VaalCausticArrow";
+        definitions[VaalCausticArrowEffect] = SkillProjectileDefinition(VaalCausticArrowEffect, causticArrow,
+            SkillProjectileParameters(VaalCausticArrowEffect, causticArrow));
         const string galvanicArrow = "Metadata/Projectiles/ShrapnelShot";
         foreach (string effect in new[] { "GalvanicArrow", "GalvanicArrowAltX", "GalvanicArrowAltY" })
             definitions[effect] = SkillProjectileDefinition(effect, galvanicArrow, SkillProjectileParameters(effect, galvanicArrow));
