@@ -324,6 +324,7 @@ public static class StatConditions
             if (at < 0) continue;
             return Trim(statId, at, at + suffix.Length);
         }
+        if (statId == "mana_regeneration_+%_for_4_seconds_on_movement_skill_use") return "mana_regeneration_rate_+%";
         // "…_recently": the whole condition sits at the end, so everything before it is the plain stat.
         var recent = RecentId.Match(statId);
         if (recent.Success) return Trim(statId, recent.Index, recent.Index + recent.Length);
@@ -769,6 +770,9 @@ public static class StatConditions
         if (statId is "life_regeneration_rate_per_minute_%_while_moving"
             or "life_regeneration_rate_per_minute_%_while_stationary"
             or "mana_regeneration_rate_+%_while_moving"
+            or "intimidate_enemies_for_4_seconds_on_block_while_holding_a_shield"
+            or "maximum_total_life_recovery_per_second_from_leech_+%_while_at_max_rage"
+            or "gain_onslaught_if_you_have_swapped_stance_recently"
             or "has_onslaught_if_totem_summoned_recently"
             or "wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%") return static _ => State.None;
         var property = EquipmentPropertyThresholdId.Match(statId);
@@ -1078,6 +1082,11 @@ public static class StatConditions
     public static bool TryRecentEvent(string statId, out string key, out bool negated)
     {
         key = ""; negated = false;
+        if (statId == "mana_regeneration_+%_for_4_seconds_on_movement_skill_use")
+        {
+            key = UsedMovementSkill;
+            return true;
+        }
         if (TryRecentCast(statId, out string spell, out int seconds))
         {
             key = CastEventKey(spell, seconds);
