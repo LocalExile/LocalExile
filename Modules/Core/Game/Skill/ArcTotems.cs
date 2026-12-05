@@ -258,8 +258,7 @@ public static partial class Game
             Land(first, 0, origin);
             foreach (uint target in splitTargets) Land(target, 0, at);
         }
-        else ArcChainTargets(player, first, origin, now, range, chains, effect == "ArcAltY", Land,
-            secondaryCanRevisitMain: totem && effect == "ArcAltY");
+        else ArcChainTargets(player, first, origin, now, range, chains, effect == "ArcAltY", Land);
     }
 
     static void WriteSpellProxyHit(ProjectileSession session, uint emitter, ushort sequence, uint id, SpawnedMonster monster,
@@ -290,14 +289,14 @@ public static partial class Game
             .Where(p => p.Distance <= range).OrderBy(p => p.Distance).ThenBy(p => p.Id).Take(splits).Select(p => p.Id);
 
     static void ArcChainTargets(Player player, uint first, (int X, int Y) origin, double now, int range, int chains,
-        bool canOscillate, Action<uint, int, (int X, int Y)> land, bool secondaryCanRevisitMain = false)
+        bool canOscillate, Action<uint, int, (int X, int Y)> land)
     {
-        var mainTargets = new HashSet<uint>();
+        var mainTargets = canOscillate ? null : new HashSet<uint>();
         uint current = first, previous = 0;
         for (int remaining = chains; ; remaining--)
         {
             var at = player.Area.Monsters[current].Walk.Position(now);
-            mainTargets.Add(current);
+            mainTargets?.Add(current);
             land(current, remaining, origin);
             if (remaining == 0) break;
             var nearby = player.Area.MonstersNear(at, range).Where(p => p.Key != current && (canOscillate || p.Key != previous)
@@ -306,7 +305,7 @@ public static partial class Game
                 .Where(p => p.Distance <= range).OrderBy(p => p.Distance).ThenBy(p => p.Id).ToList();
             if (nearby.Count == 0) break;
             uint next = nearby[0].Id;
-            if (nearby.Skip(1).FirstOrDefault(p => secondaryCanRevisitMain || !mainTargets.Contains(p.Id)) is { Id: > 0 } secondary)
+            if (nearby.Skip(1).FirstOrDefault(p => mainTargets?.Contains(p.Id) != true) is { Id: > 0 } secondary)
                 land(secondary.Id, remaining - 1, at);
             origin = at;
             previous = current;
