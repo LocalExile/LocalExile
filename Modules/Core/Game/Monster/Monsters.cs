@@ -3978,8 +3978,7 @@ public static partial class Game
             AlternateAilmentsOnPlayerLocked(player, m, takenForAilments,
                 blocked, now, stats, incomingAilments, critical: monsterCritical);
         }
-        bool allowDamagingAilments = true;
-        if (allowDamagingAilments)
+        if (!blocked)
             ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
                 skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
                 skillAlwaysBleeds: a.AlwaysBleedsOnHit,
@@ -4233,8 +4232,11 @@ public static partial class Game
         bool vulnerability = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctVulnerability], 100, random);
         bool hasCommonDebuff = crush || wither || vulnerability || temporalChains
             || fireExp < 0 || coldExp < 0 || lightExp < 0;
+        bool hasAreaDebuff = false;
 
-        if (!hasCommonDebuff)
+        bool hasExtraDebuff = false;
+
+        if (!hasCommonDebuff && !hasAreaDebuff && !hasExtraDebuff)
         {
             if (hitDebuffs.Count == 0) return baseDebuffs.Count > 0 ? baseDebuffs : null;
             if (baseDebuffs.Count == 0) return hitDebuffs;
