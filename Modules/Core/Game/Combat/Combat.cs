@@ -2277,7 +2277,23 @@ public static partial class Game
         if (vaalCast)
         {
             recoveryGeneration = vaalUse!.RecoveryGeneration;
-            if (Current()) RecordSpellWindup();
+            if (Current())
+            {
+                RecordSpellWindup();
+                if (SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect)
+                    lock (LevelUpdatesFor(player).Gate)
+                    {
+                        var source = SupportedSkill(player, skillId);
+                        channelGeneration = BeginPaidChannel(player, skillId, gem.Effect, action, sequence);
+                        BeginBladeFlurry(player, source, skillId, action, channelGeneration.Value, sequence, to, vaalUse);
+                        if (player.PaidChannel is { } paidChannel)
+                            CaptureChannelHitSupport(player, paidChannel, source, ItemsOf(player));
+                        if (SupportedChannelSeconds(player, skillId) is double duration)
+                            RecordActiveSkillImmunity(player, action, source.Stats, AreaTime(player), duration);
+                        player.LockstepChannelAimPending = false;
+                        player.LastLockstepChannelAim = null;
+                    }
+            }
             await PublishVaalUse(player, vaalUse);
         }
         if (!Current() || gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null)
@@ -2349,6 +2365,7 @@ public static partial class Game
             player.NextChannelHitAt = AreaTime(player) + firstInterval;
             _ = RunChannel(player, skillId, gem, action, to, initialCostPaid: true);
             if (IsDivineIre(player, gem.Effect) || IsStormbind(player, gem.Effect)
+                || SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect
                 || IsFlameblast(SkillsFor(player).EffectId(gem.Effect))
                 || IsDeathWish(SkillsFor(player).EffectId(gem.Effect))
                 || IsAimedPulseEffect(SkillsFor(player).EffectId(gem.Effect))) return CompleteSupportedUse(true);
@@ -2474,6 +2491,62 @@ public static partial class Game
         {
             ScheduleVaalArc(player, gem, to, targetId, sequence, arcCast, swingAt ?? AreaTime(player), vaalUse, Current);
             return CompleteSupportedUse(true);
+        }
+        if (vaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalCycloneEffect)
+            return CompleteSupportedUse(StartVaalCyclone(player, gem, action, sequence, vaalUse, Current));
+        if (vaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalFlickerStrikeEffect)
+            return CompleteSupportedUse(StartVaalFlickerStrike(player, gem, to, targetId, sequence,
+                swingAt ?? AreaTime(player), vaalUse, movedByCast, Current));
+        if (vaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalRainOfArrowsEffect)
+        {
+            double attack = SupportedAttackSeconds(player, skillId, sequence);
+            double release = (swingAt ?? AreaTime(player)) + AttackReleaseDelay(AttackContactDelay(player, attack, false));
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalRainOfArrows(gem, to, sequence, release,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalLightningStrikeEffect)
+        {
+            double attack = SupportedAttackSeconds(player, skillId, sequence);
+            double contact = GemAttackContactDelay(player, gem.Effect, attack, out _, out _);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalLightningStrike(gem, to, targetId, sequence,
+                (swingAt ?? AreaTime(player)) + contact,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && spellCastMs is int novaCast && SkillsFor(player).EffectId(gem.Effect) == VaalIceNovaEffect)
+        {
+            double releaseAt = (swingAt ?? AreaTime(player)) + novaCast / 1000d
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalIceNova(gem, sequence, releaseAt,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && spellCastMs is int flameblastCast && SkillsFor(player).EffectId(gem.Effect) == VaalFlameblastEffect)
+        {
+            double interval = flameblastCast / 1000d;
+            double releaseAt = (swingAt ?? AreaTime(player)) + interval
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalFlameblast(gem, to, sequence, releaseAt, interval,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && spellCastMs is int stormCallCast && SkillsFor(player).EffectId(gem.Effect) == VaalStormCallEffect)
+        {
+            double releaseAt = (swingAt ?? AreaTime(player)) + stormCallCast / 1000d
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalStormCall(gem, to, sequence, releaseAt,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && spellCastMs is int firestormCast && SkillsFor(player).EffectId(gem.Effect) == VaalFirestormEffect)
+        {
+            double releaseAt = (swingAt ?? AreaTime(player)) + firestormCast / 1000d
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalFirestorm(gem, from, to, sequence, releaseAt,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && spellCastMs is int blightCast && SkillsFor(player).EffectId(gem.Effect) == VaalBlightEffect)
+        {
+            double releaseAt = (swingAt ?? AreaTime(player)) + blightCast / 1000d
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalBlight(skillId, SupportedSkill(player, skillId), releaseAt,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse.PactDamageMore));
         }
         if (gem.Name is not null && vaalUse is not null && VaalImmortalCallSpell(player, gem.Effect))
         {
@@ -3633,6 +3706,8 @@ public static partial class Game
         bool blight = aimedPulse is not null && IsBlightChannel(SkillsFor(player).EffectId(gem.Effect));
         bool scorchingRay = aimedPulse is not null && IsScorchingRay(SkillsFor(player).EffectId(gem.Effect));
         int rayInterruption = player.ActionInterruptionGeneration;
+        bool vaalFlurry = SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect;
+        int flurryInterruption = player.ActionInterruptionGeneration;
         var incinerate = aimedPulse?.Incinerate;
         bool stormBurst = aimedPulse is not null && IsStormBurst(SkillsFor(player).EffectId(gem.Effect));
         bool firstStagePaid = snipe || initialCostPaid && (flameblast is not null || deathWish is not null || scorchingRay || incinerate is not null);
@@ -3734,6 +3809,7 @@ public static partial class Game
                 if (divine is not null && (blocked || divine.Interruption != player.ActionInterruptionGeneration)
                     || storm is not null && (blocked || !StormbindChannelCurrent(player, storm))
                     || flameblast is not null && (blocked || flameblast.Interruption != player.ActionInterruptionGeneration)
+                    || vaalFlurry && (blocked || flurryInterruption != player.ActionInterruptionGeneration)
                     || scorchingRay && (blocked || rayInterruption != player.ActionInterruptionGeneration)
                     || incinerate is not null && (blocked || incinerate.Interruption != player.ActionInterruptionGeneration)
                     || aimedPulse?.StormBurst is { } burst && (blocked || burst.Interruption != player.ActionInterruptionGeneration))
@@ -3751,6 +3827,15 @@ public static partial class Game
                 if (SupportedChannelSeconds(player, skillId) is not double interval)
                 { SetChannelSkill(player, 0, now); player.ChannelGeneration++; player.PaidChannel = null; return; }
                 player.NextChannelHitAt = Math.Max(player.NextChannelHitAt, now - 0.05) + interval;
+                if (vaalFlurry)
+                {
+                    if (TickVaalBladeFlurry(player, generation, now))
+                    {
+                        await EndPaidChannel(now);
+                        return;
+                    }
+                    continue;
+                }
                 if (flameblast is not null)
                 {
                     await TickFlameblast(player, flameblast, now, firstStagePaid, overheatPerThree, lycia);
@@ -4508,7 +4593,8 @@ public static partial class Game
         // still lands in front of the player, and a sweep around it (MeleeAreaCentre); a self-targeted spell goes off
         // around the caster.
         var centre = shieldWaves is { } shieldArea ? shieldArea.Origin
-            : katabasisStrike || flickerStrike || contactTargets is not null || infernalBlast is not null
+            : katabasisStrike || flickerStrike || effectId == VaalBladeFlurryEffect
+                || contactTargets is not null || infernalBlast is not null
                 || swordstorm && retainedAttack is not null || IsSmite(gem.Effect) && singleStrikeTarget is null ? to
             : wave || vaalSlam || bladestorm || vaalSweep ? from
             : spell ? SpellCentre(player, gem.Effect, from, to)
@@ -4652,6 +4738,15 @@ public static partial class Game
             using var collectStats = new PlayerStatScope(player);
             double now = ProjectileWorldTime(player);
             if (!Current() || sacrifice is { Current: false }) return;
+            if (effectId == VaalGlacialHammerEffect && paidVaal is { Executed: true } hammerPayment
+                && hammerPayment.Skill == skillId && hammerPayment.Effect == gem.Effect
+                && repeat == 0 && strikeIndex == 0 && triggeredCurrent is null)
+                ProjectilesFor(player).ReleaseVaalGlacialHammerRing(gem.Effect, player.Walk.Position(now),
+                    skillStats, CharacterPlayerStats(player));
+            if (effectId == VaalDoubleStrikeEffect && paidVaal is { Executed: true } doublePayment
+                && doublePayment.Skill == skillId && doublePayment.Effect == gem.Effect
+                && triggeredCurrent is null && repeat == 0 && strikeIndex < 2)
+                QueueVaalDouble(player, skillId, admittedGem, from);
             if (holyPath) CreateConsecratedPathGroundLocked(player, centre, skillStats, now);
             if (effectId == VaalReapEffect && repeat == 0)
                 ReleasePlayerVaalReapLocked(player, admittedGem, skillId, centre, radius, damageMore, now);

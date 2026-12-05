@@ -4,6 +4,9 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const string VaalGlacialHammerEffect = "VaalGlacialHammer";
+    // The gem data supplies duration, but does not expose the ring's collision radius.
+    const int VaalGlacialHammerRingRadius = 24;
     const string FrostWallType = "Metadata/Effects/Spells/frostwall/FrostWall";
     const int FrostWallBlocker = 3; // Positioned.object_size 4, minus one for the walker.
     const int FrostWallSectionWidth = 2 * FrostWallBlocker + 1;
@@ -18,10 +21,13 @@ public static partial class Game
         public readonly long End = end;
         public readonly List<((int X, int Y) At, ProjectileInteraction Surface)> Sections = [];
         public readonly HashSet<Player> Viewers = [];
+        public readonly List<uint> RingSections = [];
+        public (uint Id, (int X, int Y) At, int Radius)? Ring;
         public bool Ended;
         public void Attach(Player viewer)
         {
             if (!Viewers.Add(viewer)) return;
+            if (Ring is { } ring) viewer.SetRingBlocker(ring.Id, ring.At.X, ring.At.Y, ring.Radius);
             foreach (var (at, surface) in Sections)
                 viewer.SetObjectBlocker((uint)surface.Id, at.X, at.Y, FrostWallBlocker, actorOrChest: false);
         }
@@ -40,6 +46,44 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         readonly List<FrostWall> frostWalls = [];
+
+        internal void ReleaseVaalGlacialHammerRing(int effect, (int X, int Y) at,
+            IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster)
+        {
+            double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                caster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(Player, effect));
+            if (!Active || seconds <= 0) return;
+            int radius = VaalGlacialHammerRingRadius;
+            var area = Player.Area;
+            var wall = new FrostWall(area, Player.Id, Runtime.Now + ProjectileRuntime.Time(seconds))
+            {
+                Ring = (Player.TakeObjectId(), at, radius),
+            };
+            var areaWalls = FrostWallsByArea.GetOrCreateValue(area);
+            frostWalls.Add(wall);
+            lock (areaWalls)
+            {
+                areaWalls.Add(wall);
+                foreach (var viewer in Player.Frames.Players()) wall.Attach(viewer);
+                wall.Attach(Player);
+            }
+
+            int count = (int)Math.Ceiling(Math.Tau * radius / FrostWallSectionWidth);
+            for (int section = 0; section < count; section++)
+            {
+                double angle = Math.Tau * section / count;
+                int x = at.X + (int)Math.Round(radius * Math.Cos(angle));
+                int y = at.Y + (int)Math.Round(radius * Math.Sin(angle));
+                if (!Player.Layout.WalkableFor(x, y, 0)) continue;
+                uint id = Player.TakeObjectId();
+                wall.RingSections.Add(id);
+                Player.TrackProjectileObject(id);
+                Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
+                    InstanceEntities.ObjectTypeHash(FrostWallType), TemporaryWallBlob(x, y, (float)angle, blocking: false)),
+                    wake: true, log: "Vaal Glacial Hammer ice ring section");
+            }
+            Runtime.Schedule(wall.End, () => EndFrostWall(wall));
+        }
 
         internal void ReleaseFrostWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) aim,
@@ -163,6 +207,12 @@ public static partial class Game
                 sections = [.. wall.Sections.Select(s => (s.Surface, (uint)s.Surface.Id))];
                 viewers = [.. wall.Viewers];
                 wall.Viewers.Clear();
+            }
+            if (wall.Ring is { } ring)
+            {
+                foreach (var viewer in viewers) viewer.RemoveBlocker(ring.Id);
+                foreach (uint id in wall.RingSections) RemoveTemporaryWallObject(wall.Area, id);
+                return;
             }
             var surfaces = ProjectileSurfaces.GetOrCreateValue(wall.Area);
             lock (surfaces)

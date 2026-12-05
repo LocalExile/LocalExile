@@ -470,6 +470,7 @@ public static partial class Game
             ClearVenomGyre();
             ClearStormRain();
             ClearStormOrbs();
+            ClearVaalLightningStrikeOrbs();
             ClearThunderstorms();
             ClearStormbindRunes();
             ClearFusillades();

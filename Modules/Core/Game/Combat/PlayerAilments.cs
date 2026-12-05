@@ -191,7 +191,8 @@ public static partial class Game
         && ChannelCurrent(player, paid.Skill, paid.Action, paid.Generation);
 
     public static double PlayerAilmentDamageTakenFactor(Player player, double now, int increasedPct = 0) =>
-        player.ElementalAilments.DamageTakenFactor(now, increasedPct, PaidChannelSuppressesShock(player));
+        player.ElementalAilments.DamageTakenFactor(now, increasedPct, PaidChannelSuppressesShock(player))
+        * VaalBladeFlurryTakenFactor(player, now);
 
     public static int AdvancePlayerAilmentsLocked(Player player, double from, double until,
         IReadOnlyDictionary<uint, int> stats)
