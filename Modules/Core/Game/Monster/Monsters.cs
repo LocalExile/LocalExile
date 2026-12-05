@@ -478,6 +478,10 @@ public static partial class Game
             ownedEnergyShield, extraMods, scripted, ownedLooks, extraKit, ownedAdmission, ownedInitialDeath, placement,
             lifePercent, movement, attachTo, instanceOwned, bulk, nonBlocking, shape, ownedKit: ownedKit);
 
+    public static Task<uint> SpawnMonster(Player player, MonsterCatalog.Variety variety,
+        byte level, MonsterRarity rarity, int x, int y, int extraRareMods, MonsterModSet? extraMods = null, bool bulk = false) =>
+        SpawnPackMonster(0, player, variety, level, rarity, x, y, extraMods: extraMods, bulk: bulk, extraRareMods: extraRareMods);
+
     // Keep the signature used by mods built before ownedKit.
     public static Task<uint> SpawnMonster(Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name, bool friendly, bool log, uint? damagedLife,
