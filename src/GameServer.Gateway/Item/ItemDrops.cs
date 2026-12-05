@@ -1297,7 +1297,7 @@ public sealed class ItemDrops
                 if (rng.NextDouble() < chances.Unique
                     && UniqueFromCategory(state, eqType, level, itemLevel, inMap: false, rng, in ctx, acceptsBase: t => EquipmentClasses.Contains(t.Class)) is { } uniqueDrop)
                 {
-                    item = uniqueDrop.Item with { Identified = false, Quality = Math.Max(uniqueDrop.Item.Quality, quality) };
+                    item = uniqueDrop.Item with { Identified = false, Quality = UniqueQuality(uniqueDrop, quality) };
                     eqType = uniqueDrop.Type;
                 }
                 else
@@ -2523,6 +2523,10 @@ public sealed class ItemDrops
     static bool IsFlask(ItemCatalog.BaseType type) =>
         type.Class is "LifeFlask" or "ManaFlask" or "HybridFlask" or "UtilityFlask" or "UtilityFlaskCritical";
 
+    // Quality rolled for the rolled base only carries over to a unique whose own base can have quality (a unique ring, belt or quiver never gets it).
+    static byte UniqueQuality(Drop uniqueDrop, byte rolledQuality) =>
+        uniqueDrop.Type.Components.Contains("Quality") ? Math.Max(uniqueDrop.Item.Quality, rolledQuality) : uniqueDrop.Item.Quality;
+
     // Natural 1-20% quality roll weighted toward lower values (mean ~8-9%) on equipment, flasks and gems.
     static byte RollNaturalQuality(ItemCatalog.BaseType type, Random rng)
     {
@@ -2557,7 +2561,7 @@ public sealed class ItemDrops
             bool rolledUnique = rng.NextDouble() < chances.Unique;
             if (rolledUnique && RollUniqueOutcome(state, type, level, itemLevel, inMap, useCategoryUniquePool, acceptsUniqueBase, rng, in context) is { } uniqueDrop)
             {
-                item = uniqueDrop.Item with { Identified = false, Quality = Math.Max(uniqueDrop.Item.Quality, quality) };
+                item = uniqueDrop.Item with { Identified = false, Quality = UniqueQuality(uniqueDrop, quality) };
                 type = uniqueDrop.Type;
             }
             else if (rolledUnique || rng.NextDouble() < chances.Rare) item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
@@ -2569,7 +2573,7 @@ public sealed class ItemDrops
             bool rolledUnique = rng.NextDouble() < chances.Unique;
             if (rolledUnique && RollUniqueOutcome(state, type, level, itemLevel, inMap, useCategoryUniquePool, acceptsUniqueBase, rng, in context) is { } uniqueDrop)
             {
-                item = uniqueDrop.Item with { Identified = false, Quality = Math.Max(uniqueDrop.Item.Quality, quality) };
+                item = uniqueDrop.Item with { Identified = false, Quality = UniqueQuality(uniqueDrop, quality) };
                 type = uniqueDrop.Type;
             }
             else if (rolledUnique || rng.NextDouble() < chances.Magic)
@@ -2581,7 +2585,7 @@ public sealed class ItemDrops
             bool rolledUnique = rng.NextDouble() < chances.Unique;
             if (rolledUnique && RollUniqueOutcome(state, type, level, itemLevel, inMap, useCategoryUniquePool, acceptsUniqueBase, rng, in context) is { } uniqueDrop)
             {
-                item = uniqueDrop.Item with { Identified = false, Quality = Math.Max(uniqueDrop.Item.Quality, quality) };
+                item = uniqueDrop.Item with { Identified = false, Quality = UniqueQuality(uniqueDrop, quality) };
                 type = uniqueDrop.Type;
             }
             else
