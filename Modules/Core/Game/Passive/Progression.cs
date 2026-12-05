@@ -2221,9 +2221,9 @@ public static partial class Game
         conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
         int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
         int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
+        double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
         int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
             + Math.Max(0, localShieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
-        double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
         double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
         if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
             blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);

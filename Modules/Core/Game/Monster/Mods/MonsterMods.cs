@@ -404,7 +404,7 @@ public static partial class Game
     static (double Common, double Elemental, double Chaos, double Cold) HitTakenFactors(SpawnedMonster m, bool spell, double now,
         int additionalTakenPct, int additionalElementalTakenPct, bool hasChaos, bool hasCold)
     {
-        int mineAuraTaken = StormblastDamageTaken(m, now);
+        int mineAuraTaken = EnemyMineDamageTaken(m, now);
         double common = MonsterDamageTaken(m, spell, now, elemental: false, hit: true, chaos: false,
             increasedPct: additionalTakenPct, mineAuraTaken: mineAuraTaken);
         double elemental = m.TakenFromPlayer.Elemental == 0 && m.Effects[Stat.ElementalDamageTakenPlusPct] == 0
