@@ -899,6 +899,34 @@ public sealed class ExpeditionEncounter : IDisposable
             roll.OnAward(() =>
                 _ = ExpeditionLocker.AwardArtifactsAsync(roll.Player, amounts, (roll.Monster.X, roll.Monster.Y)));
 
+        if (reward.Runic)
+        {
+            var itemDrops = DropsFor(roll.Player);
+            var league = LeagueFor(roll.Player);
+            var context = DropContext.Container(areaId: roll.Player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
+            void ForChance(uint stat, Action drop)
+            {
+                for (int chance = mStat(stat); chance > 0; chance -= 100)
+                    if (chance >= 100 || rng.Next(100) < chance) drop();
+            }
+            void AddStack(ItemCatalog.BaseType? type, int count)
+            {
+                if (type is not null) roll.Stacks.Add((type.Id, Math.Max(1, ScaledCount(count, currencyScale, rng))));
+            }
+            ForChance(Stat.ExpeditionElitePctToDropCurrency, () =>
+            {
+                int count = Math.Max(1, ScaledCount(1, currencyScale, rng));
+                for (int i = 0; i < count; i++)
+                    if (itemDrops.CurrencyDrop(level, rng, weights: null, context: context) is { } currency) roll.Made.Add(currency.Item);
+            });
+            ForChance(Stat.ExpeditionElitePctToDropScarabs, () =>
+            {
+                if (itemDrops.Scarab(rng, level, mapMods, factors: null, context: context) is { } scarab) roll.Made.Add(scarab.Item);
+            });
+            ForChance(Stat.ExpeditionElitePctToDropStackeddecks, () => AddStack(pools.StackedDeck, rng.Next(1, 3)));
+            ForChance(Stat.ExpeditionElitePctToDropDeliriumsplinters, () => AddStack(pools.DeliriumSplinter, rng.Next(2, 6)));
+        }
+
         // 3. Monster vendor refresh currency drops and monster-only Logbook conversion.
         double rerollChance = (reward.Runic ? 0.10 : 0.015) * rerollScale;
         int rerollDrops = (int)Math.Floor(rerollChance) + (rng.NextDouble() < rerollChance - Math.Floor(rerollChance) ? 1 : 0);
