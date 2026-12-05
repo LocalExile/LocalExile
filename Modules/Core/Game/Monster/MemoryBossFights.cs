@@ -458,7 +458,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
                 {
                     introStep = 6;
                     await Reveal(player);
-                    foreach (var peer in Present()) await ShowBossLifeBar(id, boss, peer);
+                    await SendToAreaMembers(Present(), peer => ShowBossLifeBar(id, boss, peer));
                     NextAfterIntro(now);
                     return;
                 }
@@ -763,6 +763,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     /// which this module cannot see: the same names) share.</summary>
     static string RosePhase(int phase) => Quests.InstanceFlag($"IncarnationOfDread-Roses-{phase}");
     static string RosesReturned(int phase) => Quests.InstanceFlag($"IncarnationOfDread-RosesReturned-{phase}");
+    static string RosesEnded(int phase) => Quests.InstanceFlag($"IncarnationOfDread-RosesEnded-{phase}");
     const double VoiceGap = 7;
     /// <summary>The arena's environments (Environments.dat): its fight (music AtlasSecrets_Benevolence, BossArena 1) and
     /// after it (no music). The base area's (754) plays AtlasSecrets_Base.</summary>
@@ -866,9 +867,9 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     int hazardTurn, strayRoses;
 
     /// <summary>What a cast clip still owes at its events (SpectacularDemonBoss.ao), run by <see cref="Ticks"/>.</summary>
-    readonly List<(double At, Func<double, Task> Run)> scheduled = [];
+    readonly List<(double At, Func<Player, double, Task> Run)> scheduled = [];
 
-    void At(double at, Func<double, Task> run) => scheduled.Add((at, run));
+    void At(double at, Func<Player, double, Task> run) => scheduled.Add((at, run));
 
     /// <summary>A cast's events, timed from when the client's clip really starts and at the speed it plays. The order
     /// goes out at the send gate, its start is the lockstep frame it lands in (LockstepOrderStart), and a chilled or
@@ -876,12 +877,12 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     /// the teleport slam's blink and blast ran ahead of its jump (live 2026-12-05).</summary>
     sealed class ClipTimer(int action, double decided, double clipSeconds, int effect)
     {
-        public readonly List<(double At, Func<double, Task> Run)> Events = [];
+        public readonly List<(double At, Func<Player, double, Task> Run)> Events = [];
         public int Action => action;
         public double Decided => decided;
         public double ClipSeconds => clipSeconds;
         public int Effect => effect;
-        public void At(double at, Func<double, Task> run) => Events.Add((at, run));
+        public void At(double at, Func<Player, double, Task> run) => Events.Add((at, run));
     }
 
     readonly List<ClipTimer> clips = [];
@@ -995,7 +996,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         foreach (var due in scheduled.Where(s => s.At <= now).ToArray())
         {
             scheduled.Remove(due);
-            await due.Run(now);
+            await due.Run(player, now);
         }
         await SteerChaosOrbs(player, now);
         if (Uber && introStep >= 4 && !boss.Dead)
@@ -1244,7 +1245,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         if (boss.States?.TryGet("boss_life_bar", out int bar) == true && bar == 0 && !boss.Asleep)
         {
             boss.BossBarShown = true;
-            foreach (var peer in Present()) await ShowBossLifeBar(id, boss, peer);
+            await SendToAreaMembers(Present(), peer => ShowBossLifeBar(id, boss, peer));
         }
         if (Settling(now)) return;
 
@@ -1270,7 +1271,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             var blast = Attack(player, AtlasBosses.DreadEyebeamEffect);
             // First a nova of lightning projectiles round it (MPSBenevolenceBossLightningProjectile: projectiles_nova).
             var nova = Attack(player, AtlasBosses.DreadLightningProjEffect);
-            clip.At(0.5, t =>
+            clip.At(0.5, (player, t) =>
             {
                 if (nova.Projectile is not { } shot) return Task.CompletedTask;
                 var from = boss.Walk.Position(t);
@@ -1285,7 +1286,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             var lightning = Attack(player, AtlasBosses.DreadEyebeamCastEffect);
             var struck = new HashSet<Player>();
             foreach (double contact in new[] { 1.3, 1.5, 1.7, 1.9 })
-                clip.At(contact, async t =>
+                clip.At(contact, async (player, t) =>
                 {
                     if (NearestPlayerAt(t) is not { } beamAt) return;
                     var from = boss.Walk.Position(t);
@@ -1300,9 +1301,9 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                         }
                 });
             // GSBenevolenceBossEyebeamBlast (ice_nova.ao, GeometryAttack 1194) where the beam ended, at the clip's blast.
-            clip.At(1.9, t =>
+            clip.At(1.9, (player, t) =>
             {
-                if (NearestPlayerAt(t) is { } aim) At(t + 1.65, _ => Blast(player, aim, 12, blast));
+                if (NearestPlayerAt(t) is { } aim) At(t + 1.65, (player, _) => Blast(player, aim, 12, blast));
                 return Task.CompletedTask;
             });
             return;
@@ -1326,8 +1327,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             await Say(DoubleSlamLines, now);
             var beam = Attack(player, AtlasBosses.DreadEyebeamIceEffect);
             (int X, int Y) faced = playerAt;
-            clip.At(1.66, t => { if (NearestPlayerAt(t) is { } aim) faced = aim; return Task.CompletedTask; });
-            clip.At(4.46, t => LineBlast(player, boss.Walk.Position(t), faced, ColdBeamLength, ColdBeamWidth, beam));
+            clip.At(1.66, (player, t) => { if (NearestPlayerAt(t) is { } aim) faced = aim; return Task.CompletedTask; });
+            clip.At(4.46, (player, t) => LineBlast(player, boss.Walk.Position(t), faced, ColdBeamLength, ColdBeamWidth, beam));
             return;
         }
         // Centipede Barrage ("Hubris unyielding."/"Influence and power."; centipede_barage_01, 5.87 s): released at the
@@ -1344,7 +1345,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             var tendrils = Attack(player, AtlasBosses.DreadCentipedeTendrilEffect);
             var lashed = new HashSet<Player>();
             foreach (double small in new[] { 1.26, 1.47, 1.74, 1.84 })
-                clip.At(small, async t =>
+                clip.At(small, async (player, t) =>
                 {
                     var from = boss.Walk.Position(t);
                     foreach (var peer in Watchers())
@@ -1372,7 +1373,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             for (int i = 0; i < contacts.Length; i++)
             {
                 int slot = i;
-                clip.At(contacts[i], t => SpawnChaosOrb(player, slot, t));
+                clip.At(contacts[i], (player, t) => SpawnChaosOrb(player, slot, t));
             }
             return;
         }
@@ -1387,11 +1388,11 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             var cascade = Attack(player, AtlasBosses.DreadCascadeSlamEffect);
             // GABenevolenceBossCascadeSlam draws its own line (cascade_phys.ao, GeometryAttack 1176) toward the player;
             // its hits land along it.
-            clip.At(1.91, _ => Draw(cascade, playerAt));
+            clip.At(1.91, (player, _) => Draw(cascade, playerAt));
             for (int i = 0; i < 4; i++)
             {
                 var at = player.Layout.Near(Beyond(pos, playerAt, 6.5 + 6 * i));
-                clip.At(1.91 + 0.12 * i, _ => Blast(player, at, 6, cascade, draw: false));
+                clip.At(1.91 + 0.12 * i, (player, _) => Blast(player, at, 6, cascade, draw: false));
             }
             return;
         }
@@ -1465,7 +1466,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             CannotBeBlockedDodgedOrSuppressed = true,
         };
         var end = Beyond(pos, playerAt, 50);
-        clip.At(1.25, async t =>
+        clip.At(1.25, async (player, t) =>
         {
             foreach (var peer in Watchers())
                 if (LineDistance(peer.Walk.Position(t), pos, end) <= 8)
@@ -1475,8 +1476,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         // (aoe_midline.pet at 0) and erupts at 4.30 s (aoe_blast.pet; FireShrink_Impact 4.25, its big shake 4.35). Drawn
         // at the erupt event, as it was, the ring began closing as the hit landed and burst 4.3 s after it: drawn
         // ShrinkBlastAt before erupt, its burst is the hit. Everyone still outside the safe circle then burns (poewiki).
-        clip.At(HarnessErupt - ShrinkBlastAt, t => Draw(nova, boss.Walk.Position(t)));
-        clip.At(HarnessErupt, async t =>
+        clip.At(HarnessErupt - ShrinkBlastAt, (player, t) => Draw(nova, boss.Walk.Position(t)));
+        clip.At(HarnessErupt, async (player, t) =>
         {
             var centre = boss.Walk.Position(t);
             foreach (var peer in Watchers())
@@ -1510,10 +1511,10 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         var clip = Clip(player, AtlasBosses.DreadTeleSlamCastEffect, now);
         await Say(TeleportLines, now);
         var slam = Attack(player, AtlasBosses.DreadTeleSlamEffect);
-        clip.At(1.09, async _ => await Effect(player, to, CometMarkerArt, 1.75, 1));
-        clip.At(1.59, _ => SetMonsterStateAsync(player, id, boss, "tele_hide", 1));
-        clip.At(1.95, async t => { await FramedTeleport(player, to, t); resyncOwed = true; });
-        clip.At(2.79, async _ =>
+        clip.At(1.09, async (player, _) => await Effect(player, to, CometMarkerArt, 1.75, 1));
+        clip.At(1.59, (player, _) => SetMonsterStateAsync(player, id, boss, "tele_hide", 1));
+        clip.At(1.95, async (player, t) => { await FramedTeleport(player, to, t); resyncOwed = true; });
+        clip.At(2.79, async (player, _) =>
         {
             await SetMonsterStateAsync(player, id, boss, "tele_hide", 0);
             await Blast(player, to, 12, slam);
@@ -1528,9 +1529,9 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     async Task FramedTeleport(Player player, (int X, int Y) to, double now)
     {
         boss.Walk.Teleport(to.X, to.Y, now);
-        foreach (var peer in Watchers())
-            await SendWorldRecord(peer, id, InstanceProtocol.Teleport(id, to.X, to.Y),
-                $"0x01b7 {Name} 0x{id:x} teleports to ({to.X}, {to.Y})");
+        // One shared record for a framed party (SendToAreaMembers), each unframed viewer its own.
+        await SendToAreaMembers(Watchers(), peer => SendWorldRecord(peer, id, InstanceProtocol.Teleport(id, to.X, to.Y),
+            $"0x01b7 {Name} 0x{id:x} teleports to ({to.X}, {to.Y})"));
     }
 
     /// <summary>The fight's music (and the arena's fight lighting) on, for everyone in the instance.</summary>
@@ -1572,18 +1573,18 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         var clip = Clip(player, phase.StartEffect, now);
         await Say(phase.Lines, now, force: true);
         Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} portal phase {phase.Name}");
-        clip.At(PortalHideAt, async _ =>
+        clip.At(PortalHideAt, async (player, _) =>
         {
             if (generation != portalGeneration) return;
             await SetMonsterStateAsync(player, id, boss, "phased", 1);
             await EnterStance(player, phase.Stance);
         });
-        clip.At(PortalStartClip, async t =>
+        clip.At(PortalStartClip, async (player, t) =>
         {
             await OpenTriangle(player, phase, generation);
             await PortalWave(player, phase, 1, generation, t);
         });
-        At(now + ZanaCalloutFirst, t => ZanaCallout(player, generation, t));
+        At(now + ZanaCalloutFirst, (player, t) => ZanaCallout(player, generation, t));
         // It acts again when the phase ends (EndPortalPhase).
         busyUntil = Math.Max(busyUntil, now + PortalPhaseMax + KnockdownClip + PortalEndClip + 1);
     }
@@ -1592,7 +1593,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     {
         if (generation != portalGeneration || arena.FloatingZana == 0) return;
         await Speak(arena.FloatingZana, ZanaCallouts[Random.Shared.Next(ZanaCallouts.Length)], FloatingZanaSpeaker);
-        At(now + ZanaCalloutGap, t => ZanaCallout(player, generation, t));
+        At(now + ZanaCalloutGap, (player, t) => ZanaCallout(player, generation, t));
     }
 
     /// <summary>One marker set's portals open, pulse and close: a loop of the rose phase's channel (which opens the next
@@ -1601,7 +1602,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     {
         if (generation != portalGeneration) return;
         // Each loop of the channel opens the next marker set's portals, round the four, until the phase ends.
-        if (repeat) At(now + PortalLoop, t => PortalWave(player, phase, set % PortalWaves + 1, generation, t));
+        if (repeat) At(now + PortalLoop, (player, t) => PortalWave(player, phase, set % PortalWaves + 1, generation, t));
         var opened = new List<(uint Id, (int X, int Y) At)>();
         foreach (var marker in MemoryArena.Points(player, phase.LocationType + set))
             if (await MemoryArena.Spawn(player, marker with { Type = phase.PortalType, Model = "" }) is var portal and not 0)
@@ -1618,7 +1619,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         foreach (var (portal, _) in portals.Where(p => repeat && p.Type == phase.TriangleType).ToArray())
         {
             var at = turned[corner++ % turned.Length];
-            At(now + PulseAfter, async _ =>
+            At(now + PulseAfter, async (player, _) =>
             {
                 if (generation != portalGeneration) return;
                 await SendWorldRecord(player, portal, InstanceEntities.CallFunction(portal, "pulse"), null);
@@ -1633,7 +1634,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         // ground under itself (BenevolenceBossColdGroundEffectLocation: Ice art 9, 4 s, radius +15%, chill_effect +200%).
         MonsterAttack? blast = phase.BlastEffect != 0 ? Attack(player, phase.BlastEffect) : null;
         var ice = phase.Name == "cold" ? GroundKindOf("Ice", ColdGroundArt) : null;
-        At(now + PulseAfter, async t =>
+        At(now + PulseAfter, async (player, t) =>
         {
             if (generation != portalGeneration) return;
             foreach (var (portal, at) in opened)
@@ -1646,14 +1647,14 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                     await PlaceHostileGround(player, id, ground, stats, at, ground.ArtCells * 1.15, ColdGroundSeconds);
                 }
                 if (blast is { } chaos)
-                    At(t + ChaosBlastAfter, _ => generation == portalGeneration
+                    At(t + ChaosBlastAfter, (player, _) => generation == portalGeneration
                         ? Blast(player, at, ChaosBlastRadius, chaos) : Task.CompletedTask);
             }
             if (phase.Name == "fire") await EmberBeams(player, [.. opened.Select(o => o.At)], generation, t);
             if (phase.Name == "chaos") ChaosShots(player, [.. opened.Select(o => o.At)], generation, t);
         });
         // The portals close (activated 0 plays their close clip) as the next loop begins, and go.
-        At(now + PortalLoop - 0.2, async _ =>
+        At(now + PortalLoop - 0.2, async (player, _) =>
         {
             foreach (var (portal, _) in opened) await ClosePortal(player, portal);
         });
@@ -1677,7 +1678,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                 await PlaceHostileGround(player, id, fire, new Dictionary<uint, int>(), start, EmberWidth, EmberTrailSeconds,
                     trailEnd: end);
         var ember = Attack(player, AtlasBosses.DreadEmberTendrilEffect);
-        At(now + EmberDelay, async t =>
+        At(now + EmberDelay, async (player, t) =>
         {
             if (generation != portalGeneration) return;
             foreach (var peer in Watchers())
@@ -1712,7 +1713,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             ];
             for (int i = 0; i < ChaosShotsEachWay; i++)
                 foreach (var aim in aims)
-                    At(now + i * ChaosShotGap, _ =>
+                    At(now + i * ChaosShotGap, (player, _) =>
                     {
                         if (generation != portalGeneration || boss.Dead) return Task.CompletedTask;
                         foreach (var peer in Watchers())
@@ -1756,7 +1757,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         if (now) { await SendWorldRemoval(player, portal); return; }
         await MemoryArena.SetState(player, portal, type, "activated", 0);
         closing.Add(portal);
-        At(AreaTime(player) + 1.0, async _ =>
+        At(AreaTime(player) + 1.0, async (player, _) =>
         {
             if (closing.Remove(portal)) await SendWorldRemoval(player, portal, $"0x02bd Dread portal 0x{portal:x} closed");
         });
@@ -1771,7 +1772,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         if (stance == 0) return;
         await SetWorldHidden(player, id, boss, true);
         await SetWorldHidden(player, id, boss, false);
-        foreach (var peer in Present()) await ShowBossLifeBar(id, boss, peer);
+        await SendToAreaMembers(Present(), peer => ShowBossLifeBar(id, boss, peer));
     }
 
     /// <summary>The phase ends: the end clip (the stance's ChangeToStance1) unless it was cut short, the stance record
@@ -1782,6 +1783,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         phaseOpening = false;
         if (!inPortalPhase) return;
         inPortalPhase = false;
+        // Without both roses brought back (aborted, or out of time) the phase's roses go (MemoryTears, Atlas module).
+        if (!knockdown) player.Instance.SetState(RosesEnded(portalPhaseNumber));
         // The life gate opens again: it takes damage down to the next threshold.
         EndIntermission();
         portalGeneration++;
@@ -1796,14 +1799,14 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         if (knockdown && !boss.Dead)
         {
             double at = free;
-            At(at, async t =>
+            At(at, async (player, t) =>
             {
                 if (boss.Dead) return;
                 await PlayBasic(player, id, boss.Walk.Position(t), "ChangeToStance4");
                 await Say(KnockdownLines, t, force: true);
             });
-            At(at + KnockdownAt, _ => boss.Dead ? Task.CompletedTask : SetMonsterStateAsync(player, id, boss, "stunned", 1));
-            At(at + KnockdownClip, _ => boss.Dead ? Task.CompletedTask : SetMonsterStateAsync(player, id, boss, "stunned", 0));
+            At(at + KnockdownAt, (player, _) => boss.Dead ? Task.CompletedTask : SetMonsterStateAsync(player, id, boss, "stunned", 1));
+            At(at + KnockdownClip, (player, _) => boss.Dead ? Task.CompletedTask : SetMonsterStateAsync(player, id, boss, "stunned", 0));
             free += KnockdownClip;
         }
         busyUntil = free + 0.2;
@@ -1843,7 +1846,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                     await Reveal(player);
                     await SetMonsterStateAsync(player, id, boss, "boss_lights", 1);
                     await SetMonsterStateAsync(player, id, boss, "activated", 2);
-                    foreach (var peer in Present()) await ShowBossLifeBar(id, boss, peer);
+                    await SendToAreaMembers(Present(), peer => ShowBossLifeBar(id, boss, peer));
                     await MusicOn(player);
                     NextAfterIntro(now);
                     return;
@@ -1969,8 +1972,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} rose phase gate at {boss.Life}/{boss.MaxLife} life");
         var slam = await TeleSlam(player, Stage(player), now);
         busyUntil = now + TeleSlamClip + PortalStartClip + 1;
-        slam.At(TeleSlamClip, t => phaseOpening && !boss.Dead ? FramedTeleport(player, Stage(player), t) : Task.CompletedTask);
-        slam.At(TeleSlamClip + ResyncSettle, t => phaseOpening && !boss.Dead ? StartPortalPhase(player, t) : Task.CompletedTask);
+        slam.At(TeleSlamClip, (player, t) => phaseOpening && !boss.Dead ? FramedTeleport(player, Stage(player), t) : Task.CompletedTask);
+        slam.At(TeleSlamClip + ResyncSettle, (player, t) => phaseOpening && !boss.Dead ? StartPortalPhase(player, t) : Task.CompletedTask);
     }
 
     protected override Task OnIntermissionAborted(Player player)

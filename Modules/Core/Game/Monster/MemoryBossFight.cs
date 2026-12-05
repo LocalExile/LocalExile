@@ -57,7 +57,7 @@ abstract class MemoryBossFight(uint id, SpawnedMonster boss, Player player) : At
     {
         player.Area.Buffs.Clear(id, ImmunityRow, id);
         SetStats(player, id, [(Stat.HideMiniLifeBar, 0), (Stat.VirtualIsHiddenMonster, 0)]);
-        foreach (var peer in Present()) await ShowBossLifeBar(id, boss, peer);
+        await SendToAreaMembers(Present(), peer => ShowBossLifeBar(id, boss, peer));
     }
 
     /// <summary>One of an object's basic actions (its ACT entry, e.g. <c>Emerge</c>, <c>ChangeToStance1</c>), numbered
