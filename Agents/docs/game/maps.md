@@ -157,3 +157,16 @@ Map experience gain on kills in map areas multiplies with the player's own gain 
 A corrupted map's `local_explicit_mod_effect_+%` implicit scales that item's own explicit values first, rounded down,
 then the Atlas map mod effect applies on top (estimated order). Stats the client marks unscalable
 (`Stats.IsScalable = 0`, e.g. `map_beyond_rules`) never scale.
+
+## Nightmare map mechanics
+
+Client tables behind the Nightmare-only mods (column meanings estimated where noted):
+- `InfluenceAmbushVariations` rows 16 (sawblades), 17 (Drowning Orbs) and 20 (Marked Ground) give the interval, spawn
+  distance and count per player, found by the row's Stat column; the flight, zone and life values are estimated.
+- `SummonedSpecificMonstersOnDeath` row 21 (UberElderNova, daemon 6390, skill 9069) is the Elder nova; it is rolled
+  only for Unstable Tentacle Fiends (estimated), radius 11, one cast.
+- `MonsterPacks` 3146 (UberMapModLabyrinthTotems) lists totems 4781, 4782, 4786 and the shield twins 4793, 4794, 4798
+  (twins not spawned); mod 33251 sets the Final Gasp ghost window (5 s, buff 1053).
+- Hidden stats with no 3.29 text are left unapplied: `map_rare_monsters_have_nemesis_mod`, `map_magic_pack_mod_rules`,
+  `map_ignore_rogue_exile_rarity_bias`, `map_extra_content_weighting`.
+- Not implemented: Runes of the Searing Exarch (no table data), Shaper-Touched rares (Pantheon god-daemon AI missing).

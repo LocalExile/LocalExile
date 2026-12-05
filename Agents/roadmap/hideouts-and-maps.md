@@ -38,6 +38,7 @@ bench.
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
 - **Start:** live client verification of Act 11 Atlas endgame storylines;
   the map stash tab's layout (18 A5); unique map client acceptance; official drop pools.
+- **Open:** Nightmare Runes of the Searing Exarch, Shaper-Touched rares and Labyrinth Hazards' shield twins.
 - **Done when:** maps drop, are stored and run the 3.29 way, and the Atlas shows and saves progress live.
 
 ### Idols: what the side panel leaves out

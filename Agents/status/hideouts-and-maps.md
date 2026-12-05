@@ -180,11 +180,18 @@ Part of [Status](../Status.md); what to build next in this area is in
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
 - Nightmare maps apply their levelled hexes while the player is in the map.
+- Nightmare Multifarious adds three pack kinds to the map.
+- Nightmare-only mods applied: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
+  Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated
+  ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
+- Labyrinth Hazards: pop-up totems with Temporal Chains, +50% damage taken and movement-skill damage auras; they
+  revive after 6 s and give no rewards. The shield twins are not spawned.
+- Not done on Nightmare maps: Runes of the Searing Exarch, Shaper-Touched rares, Maven follower.
 - Nightmare maps take only Chaos, Vaal and Delirium Orbs, chisels and Wisdom scrolls; corrupted ones take none.
 - Unidentified non-unique maps: +30% item quantity, explicit mod lines hidden ([maps](../docs/game/maps.md)).
 - Map and Atlas modifiers govern scarab drops, monster combat and player recovery, skill area, defences, accuracy and aura effect.
   The Tier 17 block, suppression, monster Energy Shield and recipient curse modifiers are checked offline.
-- Stage 2 map modifiers: evadable and blockable Thorns, red-map monster buffs, maim and hinder on hit, Enfeeble,
+- Red-map modifiers: Thorns can be evaded and blocked; monster buffs, maim and hinder on hit, Enfeeble,
   no Exposure, map experience gain and the corrupted mod effect implicit ([maps](../docs/game/maps.md)); checked offline.
 - Channel and Waterways use walkable arrival and portal anchors on generated layouts.
 - Nightmare map flask uses schedule meteors in the map instance.
