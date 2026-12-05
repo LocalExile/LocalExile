@@ -846,9 +846,13 @@ public sealed class ExpeditionEncounter : IDisposable
         int factionIdx = state.Plan is { FactionId: { Length: > 0 } fid }
             ? Math.Max(0, Array.IndexOf(ExpeditionTables.FactionIds, fid)) : 0;
         int level = Math.Clamp(roll.Monster.Level, 1, 100);
+        double levelScale = ExpeditionTables.ArtifactLevelScale(level);
+        double iiqScale = Math.Max(0.25, (100.0 + mapStat(Stat.MapItemDropQuantityPlusPct) + mStat(Stat.BaseItemFoundQuantityPlusPct)) / 100.0);
         double currencyScale = Math.Max(0.0, 100.0 + mStat(Stat.ExpeditionMonstersCurrencyDropQuantityPlusPct)) / 100.0;
-        double artifactScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
-        double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0;
+        double monsterArtInc = Math.Max(0.0, 100.0 + mStat(Stat.ExpeditionMonstersCurrencyDropQuantityPlusPct)
+            + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
+        double artifactScale = monsterArtInc * iiqScale * levelScale;
+        double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0 * iiqScale;
 
         // 1. Runic logbook drop roll.
         if (reward.Runic)
@@ -859,11 +863,12 @@ public sealed class ExpeditionEncounter : IDisposable
                 roll.Made.Add(book);
         }
 
-        // 2. Monster artifact drops (MapExpeditionArtifactQuantityPlusPct scales monster drops).
+        // 2. Monster artifact drops (retail PoE: Runic monsters always drop faction artifacts, scaling with area level,
+        //    map/remnant IIQ, remnant monster artifact quantity, and Atlas MapExpeditionArtifactQuantityPlusPct).
         Dictionary<uint, int>? artifacts = null;
-        void AddArtifact(ItemCatalog.BaseType type, int baseCount)
+        void AddArtifact(ItemCatalog.BaseType type, int tierIdx, int baseCount)
         {
-            int count = ScaledCount(baseCount, artifactScale, rng);
+            int count = ScaledCount(baseCount, artifactScale * ArtifactTierScale(tierIdx), rng);
             if (count > 0)
             {
                 artifacts ??= [];
@@ -871,9 +876,9 @@ public sealed class ExpeditionEncounter : IDisposable
             }
         }
 
-        if (rng.NextDouble() < (reward.Runic ? 0.55 : 0.14) && PickArtifactType(pools, factionIdx, level,
-            reward.Runic ? ExpeditionTables.ChestTier.High : ExpeditionTables.ChestTier.Low, rng) is { } artType)
-            AddArtifact(artType, reward.Runic ? rng.Next(2, 6) : rng.Next(1, 3));
+        if ((reward.Runic || rng.NextDouble() < 0.20) && PickArtifactType(pools, factionIdx, level,
+            reward.Runic ? ExpeditionTables.ChestTier.High : ExpeditionTables.ChestTier.Low, forChest: false, rng) is { } artPick)
+            AddArtifact(artPick.Type, artPick.Tier, reward.Runic ? rng.Next(4, 9) : rng.Next(1, 4));
 
         if (reward.Runic)
         {
@@ -887,8 +892,8 @@ public sealed class ExpeditionEncounter : IDisposable
             for (int f = 0; f < eliteStats.Length; f++)
             {
                 int pct = mStat(eliteStats[f]);
-                if (pct > 0 && rng.Next(100) < pct && PickArtifactType(pools, f, level, ExpeditionTables.ChestTier.Mid, rng) is { } extraArt)
-                    AddArtifact(extraArt, rng.Next(2, 5));
+                if (pct > 0 && rng.Next(100) < pct && PickArtifactType(pools, f, level, ExpeditionTables.ChestTier.Mid, forChest: false, rng) is { } extraArt)
+                    AddArtifact(extraArt.Type, extraArt.Tier, rng.Next(4, 9));
             }
         }
 
@@ -899,13 +904,15 @@ public sealed class ExpeditionEncounter : IDisposable
             roll.OnAward(() =>
                 _ = ExpeditionLocker.AwardArtifactsAsync(roll.Player, amounts, (roll.Monster.X, roll.Monster.Y)));
 
-        // 3. Monster vendor refresh currency drops and monster-only Logbook conversion.
+        // 3. Monster vendor refresh currency drops and monster-only Logbook conversion (Patch 3.15.0f: Runic monsters
+        //    drop reroll stacks of 1-2 in white maps, 1-3 in yellow maps, 1-4 in red maps).
         double rerollChance = (reward.Runic ? 0.10 : 0.015) * rerollScale;
         int rerollDrops = (int)Math.Floor(rerollChance) + (rng.NextDouble() < rerollChance - Math.Floor(rerollChance) ? 1 : 0);
         if (rerollDrops > 0)
         {
             int convertPct = Math.Max(0, mapStat(Stat.MapExpeditionVendorCurrencyDropAsLogbook))
                 + Math.Max(0, mStat(Stat.ExpeditionMonsterVendorCurrencyDropAsLogbook));
+            int maxRerollStack = !reward.Runic ? 1 : level >= 78 ? 4 : level >= 73 ? 3 : level >= 68 ? 2 : 1;
             for (int r = 0; r < rerollDrops; r++)
             {
                 if (convertPct > 0 && (convertPct >= 100 || rng.Next(100) < convertPct))
@@ -915,7 +922,8 @@ public sealed class ExpeditionEncounter : IDisposable
                 }
                 else if (pools.Rerolls[factionIdx] is { } rerollType)
                 {
-                    roll.Made.Add(ItemCatalog.Create(rerollType) with { StackSize = 1, ItemLevel = (byte)level });
+                    int stack = maxRerollStack > 1 ? rng.Next(1, maxRerollStack + 1) : 1;
+                    roll.Made.Add(ItemCatalog.Create(rerollType) with { StackSize = (ushort)Math.Clamp(stack, 1, rerollType.MaxStack), ItemLevel = (byte)level });
                 }
             }
         }
@@ -1335,20 +1343,32 @@ public sealed class ExpeditionEncounter : IDisposable
         ItemInfluence.Crusader, ItemInfluence.Redeemer, ItemInfluence.Hunter, ItemInfluence.Warlord,
     ];
 
-    static ItemCatalog.BaseType? PickArtifactType(ExpeditionTables.RewardPools pools, int faction, int level,
-        ExpeditionTables.ChestTier artTier, Random rng)
+    // Retail PoE stack-size weighting by artifact tier (Lesser drops in largest stacks, Exceptional in smallest).
+    static double ArtifactTierScale(int tierIdx) => tierIdx switch
+    {
+        0 => 1.00,
+        1 => 0.75,
+        2 => 0.55,
+        _ => 0.35,
+    };
+
+    static (ItemCatalog.BaseType Type, int Tier)? PickArtifactType(ExpeditionTables.RewardPools pools, int faction, int level,
+        ExpeditionTables.ChestTier artTier, bool forChest, Random rng)
     {
         var tiers = pools.Artifacts[Math.Clamp(faction, 0, pools.Artifacts.Length - 1)];
-        int tierIdx = artTier switch
+        int r = rng.Next(100);
+        int tierIdx = (artTier, forChest) switch
         {
-            ExpeditionTables.ChestTier.High => rng.Next(100) switch { < 25 => 3, < 75 => 2, _ => 1 },
-            ExpeditionTables.ChestTier.Mid => rng.Next(100) switch { < 35 => 2, < 80 => 1, _ => 0 },
-            _ => rng.Next(100) switch { < 40 => 1, _ => 0 },
+            (ExpeditionTables.ChestTier.High, true) => r switch { < 20 => 3, < 60 => 2, < 90 => 1, _ => 0 },
+            (ExpeditionTables.ChestTier.High, false) => r switch { < 15 => 3, < 45 => 2, < 80 => 1, _ => 0 },
+            (ExpeditionTables.ChestTier.Mid, _) => r switch { < 8 => 3, < 35 => 2, < 75 => 1, _ => 0 },
+            (_, true) => r switch { < 10 => 2, < 45 => 1, _ => 0 },
+            _ => r switch { < 5 => 2, < 30 => 1, _ => 0 },
         };
         for (int j = tierIdx; j >= 0; j--)
-            if (tiers[j] is { } t && t.DropLevel <= level) return t;
+            if (tiers[j] is { } t && t.DropLevel <= level) return (t, j);
         for (int j = 0; j < tiers.Length; j++)
-            if (tiers[j] is { } t && t.DropLevel <= level) return t;
+            if (tiers[j] is { } t && t.DropLevel <= level) return (t, j);
         return null;
     }
 
@@ -1396,13 +1416,31 @@ public sealed class ExpeditionEncounter : IDisposable
             rolled.Add(new(ItemCatalog.Create(type) with { StackSize = (ushort)Math.Clamp(count, 1, type.MaxStack), ItemLevel = (byte)level }, type));
         }
 
-        // A chest rolls one artifact tier per rewarded faction, including remnant bonuses.
-        int mainArtifactCount = ScaledCount(tier switch
+        // Excavated chests scale with area level (ExpeditionBalancePerLevel) and remnant chest artifact quantity,
+        // NOT map/player IIQ (matching retail PoE). Mid and High chests roll two artifact buckets like retail chests.
+        double chestArtScale = currencyScale * ExpeditionTables.ArtifactLevelScale(level);
+        void AddChestArtifact(Dictionary<uint, int> dest, int faction, ExpeditionTables.ChestTier pickTier, int baseCount)
         {
-            ExpeditionTables.ChestTier.High => rng.Next(8, 17),
-            ExpeditionTables.ChestTier.Mid => rng.Next(5, 11),
-            _ => rng.Next(3, 7),
-        }, currencyScale, rng);
+            if (chestArtScale <= 0 || PickArtifactType(pools, faction, level, pickTier, forChest: true, rng) is not { } pick) return;
+            int count = ScaledCount(baseCount, chestArtScale * ArtifactTierScale(pick.Tier), rng);
+            if (count > 0)
+                dest[pick.Type.Hash] = checked(dest.GetValueOrDefault(pick.Type.Hash) + count);
+        }
+
+        switch (tier)
+        {
+            case ExpeditionTables.ChestTier.High:
+                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.High, rng.Next(12, 23));
+                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Mid, rng.Next(8, 15));
+                break;
+            case ExpeditionTables.ChestTier.Mid:
+                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Mid, rng.Next(7, 14));
+                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Low, rng.Next(5, 10));
+                break;
+            default:
+                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Low, rng.Next(6, 13));
+                break;
+        }
 
         ReadOnlySpan<(int Faction, uint Stat)> factionStats =
         [
@@ -1411,25 +1449,12 @@ public sealed class ExpeditionEncounter : IDisposable
             (2, Stat.ExpeditionChestPctToDropVendorcurrencyfaction3),
             (3, Stat.ExpeditionChestPctToDropVendorcurrencyfaction4),
         ];
-        Span<int> extraFactionCounts = stackalloc int[ExpeditionTables.FactionIds.Length];
-        extraFactionCounts.Clear();
         foreach (var (f, stat) in factionStats)
         {
             for (int rem = StatOf(mods, stat); rem > 0; rem -= 100)
-            {
                 if (rem >= 100 || rng.Next(100) < rem)
-                {
-                    int bonus = ScaledCount(rng.Next(2, 6), currencyScale, rng);
-                    if (f == factionIdx) mainArtifactCount += bonus;
-                    else extraFactionCounts[f] += bonus;
-                }
-            }
+                    AddChestArtifact(artifacts, f, tier, rng.Next(5, 11));
         }
-        if (mainArtifactCount > 0 && PickArtifactType(pools, factionIdx, level, tier, rng) is { } mainArt)
-            artifacts[mainArt.Hash] = mainArtifactCount;
-        for (int f = 0; f < extraFactionCounts.Length; f++)
-            if (extraFactionCounts[f] > 0 && PickArtifactType(pools, f, level, tier, rng) is { } extraArt)
-                artifacts[extraArt.Hash] = extraFactionCounts[f];
 
         // Chest vendor refresh currency drops directly (MapExpeditionVendorCurrencyDropAsLogbook applies to monsters only).
         double baseRerollChance = tier switch
