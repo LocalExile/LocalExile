@@ -137,6 +137,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Corruption Altar in The Vaal Ruins** (live 2026-12-05): once per character, an item corrupted by Vaal Orb rules
   through the altar's window; the altar turns off after. The Temple's double corruption and gem corruption have their
   rules (the Corrupt items work by right-click; not checked live); the Temple area with its altars does not exist yet.
+- **Djinn-Touched Vaal Orb** (not checked live; Leo's research bench is not implemented, so only `/item` gives one):
+  uniques, corrupted ones too, by poewiki's outcomes; the brick chance and the base implicit's are estimates.
+  Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 - **Eldritch Ichors.** Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers",
   [evidence](../docs/re/eldritch-ichor-coe.md).

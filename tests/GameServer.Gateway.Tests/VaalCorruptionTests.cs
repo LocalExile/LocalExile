@@ -202,9 +202,29 @@ public class VaalCorruptionTests
         Assert.Null(Game.CurrencyResult(player, body with { Mirrored = true }, vaalHash, new OutcomeRandom(0)));
         Assert.Null(Game.CurrencyResult(player, body with { Vestigial = true }, vaalHash, new OutcomeRandom(0)));
 
-        var djinnVaal = items.Find("Metadata/Items/Currency/CurrencyMoreCorrupt");
-        if (djinnVaal is not null)
-            Assert.Null(Game.CurrencyResult(player, gem, djinnVaal.Hash, new OutcomeRandom(0)));
+        // The Djinn-Touched Vaal Orb: uniques only, corrupted ones too; every outcome leaves it corrupted, a unique or a rare
+        // with its art, and with two implicits and two corrupted ones at most.
+        var djinn = items.Find(VaalCorruption.DjinnOrb)!.Hash;
+        Assert.Null(Game.CurrencyResult(player, gem, djinn, new OutcomeRandom(0)));
+        Assert.Null(Game.CurrencyResult(player, body, djinn, new OutcomeRandom(0)));
+        var thief = Game.UniquesFor(player).Create("Darkness Enthroned", new Random(1))! with { Identified = true, ItemLevel = 84 };
+        Assert.Null(Game.CurrencyResult(player, thief with { Mirrored = true }, djinn, new Random(0)));
+        var seen = new HashSet<ItemRarity>();
+        for (int seed = 0; seed < 64; seed++)
+        {
+            var once = Game.CurrencyResult(player, thief, djinn, new Random(seed))!;
+            // A bricked unique is a rare: the orb takes it no more.
+            var twice = Game.CurrencyResult(player, once, djinn, new Random(seed + 1000));
+            if (once.Rarity == ItemRarity.Rare) Assert.Null(twice);
+            foreach (var corrupted in new[] { once, twice }.OfType<Item>())
+            {
+                Assert.True(corrupted.Corrupted);
+                Assert.Equal(thief.VisualIdentity, corrupted.VisualIdentity);
+                Assert.InRange(corrupted.Mods.Count(m => m.Section == ModSection.Implicit), 0, 2);
+                seen.Add(corrupted.Rarity);
+            }
+        }
+        Assert.Equal(new[] { ItemRarity.Rare, ItemRarity.Unique }, seen.Order());
         // The Corruption Altar's Corrupt (the same Action corrupt_item) takes the Vaal Orb's rules, gems included.
         var altarCorrupt = items.Find(VaalCorruption.AltarCorrupt)!.Hash;
         foreach (var target in new[] { gem, body })

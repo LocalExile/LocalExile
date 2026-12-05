@@ -3,8 +3,8 @@ using GameServer.Core.Protocol.Instance;
 /// <summary>
 /// Retail Path of Exile 3.29 Vaal Orb (<c>Metadata/Items/Currency/CurrencyCorrupt</c>) corruption rules, also the Vaal
 /// Ruins Corruption Altar's Corrupt (<see cref="AltarCorrupt"/>, the same Action <c>corrupt_item</c> and description).
-/// Lives in the Core Game module so policy stays out of the Gateway framework (<c>ItemRolls</c>), while
-/// <c>CurrencyMoreCorrupt</c> keeps its separate path through <see cref="CurrencyEffects.TryAction"/>.
+/// Lives in the Core Game module so policy stays out of the Gateway framework (<c>ItemRolls</c>). The Temple's double
+/// corruption and the Djinn-Touched Vaal Orb are here too.
 /// </summary>
 public static class VaalCorruption
 {
@@ -16,6 +16,16 @@ public static class VaalCorruption
     /// <summary>The Temple's gem corruption (BaseItemTypes 46, Action <c>incursion_corrupt_gem</c>; IncursionGemWindow, S→C
     /// 0x7b kind 0x1b): <see cref="TempleCorruptGem"/>.</summary>
     public const string TempleGemCorrupt = "Metadata/Items/Currency/CurrencyIncursionCorruptGem";
+    /// <summary>The Djinn-Touched Vaal Orb (BaseItemTypes 5299, Action <c>special_corrupt_item</c>; Leo's research bench,
+    /// introduced in 3.26): <see cref="DjinnCorrupt"/>.</summary>
+    public const string DjinnOrb = "Metadata/Items/Currency/CurrencyMoreCorrupt";
+    // [ESTIMATE] The Djinn-Touched Vaal Orb's weights of no change, a socket, an implicit and a brick: poewiki says only
+    // that it has a "much lower" chance to brick than a Vaal Orb (whose four outcomes are equal), and no one published a
+    // number.
+    const int DjinnNoChangeWeight = 4, DjinnSocketWeight = 4, DjinnImplicitWeight = 4, DjinnBrickWeight = 1;
+    // [ESTIMATE] In percent, how often its corrupted implicit added to an item that has only its base's implicit keeps it
+    // (poewiki: "a chance to not replace the base type's regular implicit modifier", no number).
+    const int DjinnKeepBaseImplicitPct = 50;
     /// <summary>What a corruption returns when it destroys its target: the use removes the item (Items.CommitDestroy).</summary>
     public static readonly Item Destroyed = new(0, [], 0);
     const string SacrificialGarb = "Metadata/Items/Armours/BodyArmours/BodyStrDexInt1";
@@ -158,6 +168,72 @@ public static class VaalCorruption
         foreach (int outcome in new[] { first, second }.Order())
             result = GemOutcome(catalog, catalog.ByHash(result.TypeHash) ?? type, result, outcome, random);
         return result with { Corrupted = true };
+    }
+
+    /// <summary>The Djinn-Touched Vaal Orb (poewiki, 3.29 behaviour; its Twice Corrupted state is 3.30's): a unique
+    /// weapon, armour, jewellery, quiver or jewel, corrupted or not, is corrupted with one outcome (weights above): no
+    /// change; one random socket to a random non-white colour; a corrupted implicit, up to two implicits and two corrupted
+    /// ones (an item with two has one replaced at random; one with only its base's implicit may keep it); or bricked into a
+    /// rare of the base with six affixes, rerolled sockets and links, the unique's art, its implicits (two at most) and a
+    /// corrupted one when it had none. Null when refused.</summary>
+    public static Item? DjinnCorrupt(ItemCatalog catalog, ItemRolls rolls, Item item, Random random)
+    {
+        if (item.Rarity != ItemRarity.Unique || item.Mirrored || item.Vestigial || !item.Identified
+            || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
+            || !item.Components.Contains("Mods")
+            || catalog.ByHash(item.TypeHash) is not { Supported: true } type || !type.CanBeCorrupted || CurrencyEffects.IsMap(item, type)
+            || !(type.Class is "Jewel" or "AbyssJewel" or "FishingRod" || type.CanBeMirrored)) return null;
+        int roll = random.Next(DjinnNoChangeWeight + DjinnSocketWeight + DjinnImplicitWeight + DjinnBrickWeight);
+        if ((roll -= DjinnNoChangeWeight) < 0) return item with { Corrupted = true };
+        if ((roll -= DjinnSocketWeight) < 0)
+        {
+            var colourable = Enumerable.Range(0, item.Sockets.Count)
+                .Where(i => item.Sockets[i].Colour != SocketColour.Abyss && item.Sockets[i].Gem is null).ToList();
+            if (colourable.Count == 0) return item with { Corrupted = true };
+            var sockets = item.Sockets.ToArray();
+            int at = colourable[random.Next(colourable.Count)];
+            sockets[at] = sockets[at] with { Colour = SocketColours.Colour(catalog.Requirements(type), random) };
+            return item with { Sockets = sockets, Corrupted = true };
+        }
+        if ((roll -= DjinnImplicitWeight) < 0) return DjinnImplicit(catalog, rolls, type, item, random, keepBase: random.Next(100) < DjinnKeepBaseImplicitPct);
+        // The brick: the unique's hidden mods go, its art stays; its implicits but two at most.
+        var implicits = item.Mods.Where(m => m.Section == ModSection.Implicit).Take(2).ToList();
+        var baseItem = item with { Mods = [.. implicits, .. item.Mods.Where(m => m.Section is not (ModSection.Implicit or ModSection.Hidden))] };
+        if (type.Cluster is { } cluster && !baseItem.Mods.Any(m => m.Section == ModSection.Enchant))
+            baseItem = baseItem with { Mods = [.. cluster.Roll(random), .. baseItem.Mods] };
+        if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
+        var bricked = rolls.Roll(baseItem, ItemRarity.Rare, random, shape: (6, 3)) with { Identified = true };
+        if (!bricked.Mods.Any(m => m.Section == ModSection.Implicit && catalog.Mods.ByHash(m.Hash)?.GenerationType == 5))
+            bricked = DjinnImplicit(catalog, rolls, type, bricked, random, keepBase: true);
+        return RerollSockets(catalog, type, bricked, random, maxLinkChance: true) with { Corrupted = true, Identified = true };
+    }
+
+    // A Djinn-Touched corrupted implicit, of a family the kept implicits do not have: added when the item has none, or one
+    // corrupted, or only its base's and keepBase; else in place of one of its implicits (its base's, or one of two at
+    // random).
+    static Item DjinnImplicit(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random, bool keepBase)
+    {
+        var implicits = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Section == ModSection.Implicit).ToList();
+        bool corruptedOnly = implicits.Count == 1 && catalog.Mods.ByHash(item.Mods[implicits[0]].Hash)?.GenerationType == 5;
+        int? replace = implicits.Count >= 2 ? implicits[random.Next(implicits.Count)]
+            : implicits.Count == 1 && !corruptedOnly && !keepBase ? implicits[0] : null;
+        var staying = implicits.Where(i => i != replace).Select(i => catalog.Mods.ByHash(item.Mods[i].Hash)).OfType<ModCatalog.Mod>().ToList();
+        int? domain = type.Class switch { "AbyssJewel" => AbyssJewelDomain, "Jewel" => JewelDomain, _ => null };
+        var pool = rolls.CorruptedImplicitPool(type, item.ItemLevel, domain)
+            .Where(p => !staying.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any())).ToList();
+        if (pool.Count == 0) return item with { Corrupted = true };
+        long pick = random.NextInt64(pool.Sum(p => (long)p.Weight));
+        var chosen = pool[^1].Mod;
+        foreach (var (candidate, weight) in pool)
+        {
+            if (pick < weight) { chosen = candidate; break; }
+            pick -= weight;
+        }
+        var mods = item.Mods.ToList();
+        var rolled = chosen.Roll(ModSection.Implicit, random);
+        if (replace is int at) mods[at] = rolled;
+        else mods.Insert(implicits.Count > 0 ? implicits[^1] + 1 : mods.FindLastIndex(m => m.Section == ModSection.Enchant) + 1, rolled);
+        return WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true });
     }
 
     /// <summary>A double corruption (the Temple's Altar of Corruption; Craft of Exile's <c>locus</c>): an uncorrupted,

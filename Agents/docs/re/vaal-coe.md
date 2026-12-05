@@ -14,7 +14,7 @@ Vaal Temple, plus unique map rules), jewels (standard, Abyss, Cluster, Prismatic
 base-matched corruption-exclusive unique jewels), and flasks (-10% to +10% quality shift). Unidentified non-gem items,
 tinctures (`CanBeCorrupted = 0`), already-corrupted, mirrored, vestigial and unmodifiable bases are refused before
 spending. The Corruption Altar's `CurrencyIncursionCorrupt1` (Action `corrupt_item`, as the Vaal Orb) takes the same
-rules; `CurrencyMoreCorrupt` keeps its separate path via `CurrencyEffects.TryAction` (and `ItemRolls.Vaal`).
+rules; `CurrencyMoreCorrupt` (the Djinn-Touched Vaal Orb) has its own rules (`VaalCorruption.DjinnCorrupt`, 13-items.md).
 
 ## Pinned reference
 
