@@ -326,6 +326,7 @@ public static partial class Game
                         DrainInfernalCryDeaths();
                         TickChannelTriggers(Player, this, AreaTime(Player));
                         Runtime.AdvanceTo(Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))));
+                        TickVaalEarthquake(AreaTime(Player));
                         ReconcileBladestorms();
                         ReconcileTrarthus();
                     }
@@ -352,6 +353,7 @@ public static partial class Game
                     DrainInfernalBlowDeaths();
                     DrainInfernalCryDeaths();
                     Runtime.AdvanceTo(at);
+                    TickVaalEarthquake(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                     ReconcileBladestorms();
                     ReconcileTrarthus();
                 }
@@ -459,6 +461,7 @@ public static partial class Game
             ClearBrineTorrent();
             ClearJudgementVisuals();
             ClearEarthshatterSpikes();
+            ClearVaalEarthquake();
             ClearBonespires();
             ClearVoidstorms();
             ClearProjectileBladeSources();
@@ -1580,6 +1583,15 @@ public static partial class Game
         public void Publish(ProjectileEvent value)
         {
             var p = value.Projectile;
+            if (p.Use.Payload is VaalLightningTrapGround ground)
+            {
+                if (value.Kind == ProjectileEventKind.Spawn)
+                    PlacePlayerShockedGround(Player, this, VaalLightningTrapEffect,
+                        ((int)Math.Round(value.Position.X), (int)Math.Round(value.Position.Y)), ground.Radius,
+                        ground.Duration, ground.Shock, ground.Caster, value.At / (double)ProjectileRuntime.QuantaPerSecond,
+                        itemTriggered: false);
+                return;
+            }
             bool valid = p.Use.Payload is not ProjectileOffense owned || owned.Valid?.Invoke() != false;
             if (!valid && value.Kind != ProjectileEventKind.End) return;
             if (value.Kind == ProjectileEventKind.Spawn && p.ParentId == 0

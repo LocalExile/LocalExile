@@ -3309,7 +3309,7 @@ public static partial class Game
         int seals = UnleashSeals(player, skillId, supported, ProjectileWorldTime(player), spend: true);
         double reoccurrenceMore = Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportSpellRapidFireRepeatUseDamagePlusPctFinal) / 100d);
         if (UsesProjectileRuntime(gem.Effect) && !IsVolcanicFissure(gem.Effect)
-            && !CremationEffect(SkillsFor(player).EffectId(gem.Effect)))
+            && effectId != VaalVolcanicFissureEffect && !CremationEffect(effectId))
             return ScheduleGemProjectile(player, skillId, gem, to,
                 actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount, recoveryGeneration, cooldownUse, criticalRoll,
                 sequence, swingAt, cryExerted, seals, reoccurrenceMore, rallyingDamage);
@@ -4349,6 +4349,7 @@ public static partial class Game
         int extraKnockbackDistancePct = 0, bool removeStunAndKnockback = false, bool offHandWeapon = false,
         RetainedAreaAttack? retainedAttack = null, ShieldCrushUse? shieldUse = null,
         IReadOnlyList<uint>? additionalStrikeTargets = null,
+        VaalUseReservation? savedVaalPayment = null, VaalFlickerCuts? flickerCuts = null,
         double hitAndAilmentMore = 1, Action<uint>? onDirectHit = null, bool allowMeleeSplash = true,
         BoneshatterContact? boneshatter = null, InfernalBlowUse? infernalBlast = null,
         double? strikeSeconds = null, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
@@ -4358,7 +4359,8 @@ public static partial class Game
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
         MeleeRepeatTargets? repeatTargets = null, double decayMore = 1, bool projectileImpact = false)
     {
-        var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
+        var retainedVaal = retainedAttack?.VaalPayment;
+        var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : savedVaalPayment ?? retainedVaal ?? player.VaalUse;
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
         if (triggeredSpellSource?.CapturedSpellBase is { } capturedBase && hitPlan.Kind == SkillHitKind.Spell)
             hitPlan = hitPlan with { SpellBase = capturedBase };
@@ -4379,7 +4381,10 @@ public static partial class Game
             && (lacerate?.Current(player) ?? true)
             && (repeat == 0 || spell || player.ActionInterruptionGeneration == interruption)
             && (SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null
-                || paidVaal is not null && VaalAdmissionCurrent(player, paidVaal))
+                || paidVaal is not null && (retainedVaal is null
+                    ? VaalAdmissionCurrent(player, paidVaal)
+                    : retainedVaal.Executed && retainedVaal.Skill == skillId && retainedVaal.Effect == gem.Effect
+                        && retainedVaal.Epoch == player.ProjectileEpoch && triggeredCurrent is not null))
             && (channelGeneration is not int generation || ChannelCurrent(player, skillId, actionToken ?? player.ActionCount, generation));
         if (!Current()) return;
         if (repeat > 0 && repeatTargets is not null && swingAt is double began)
@@ -4888,12 +4893,29 @@ public static partial class Game
                 flurryBonus = BladeFlurryStageBonus(flurry.Source.Stats, flurry.Stages, flurry.Maximum);
                 hitAndAilmentMore *= flurryBonus.Damage;
             }
+            if (retainedAttack is null && strikeIndex == 0 && effectId == VaalVolcanicFissureEffect
+                && areaAction is { } vaalFissureAction && paidVaal is { Executed: true })
+            {
+                double more = damageMore * hitAndAilmentMore;
+                var fissureSession = ProjectilesFor(player);
+                var mortar = CaptureGemProjectile(player, fissureSession, skillId, gem, to, criticalRoll, weaponHand: hand,
+                    sequence: sequence, repeat: repeat, sacrifice: sacrifice, from: from, capturedSkill: admittedGem,
+                    hitAndAilmentMore: more, cryExerted: cryExerted == true,
+                    otherWarcryExertions: otherWarcries - (warcryTriggers?.Count ?? 0),
+                    rallyingDamage: rallyingDamage, seismicExerted: seismicExerted);
+                var source = CaptureExertedAreaAttack(player, skillId, admittedGem, hand, weapon, offCritical,
+                    more, more, "fissure", cryExerted == true, otherWarcries, rallyingDamage, criticalRoll)
+                    with { VaalPayment = paidVaal, FissureMortar = mortar };
+                ScheduleSnakingFissureLocked(player, skillId, gem, source, from, to, now, vaalFissureAction,
+                    sequence, repeat, radiusMore * chargeRadius, criticalRoll, ruthless, cryExerted == true, seismicExerted, rallyingDamage, areaStats);
+                return;
+            }
             if (retainedAttack is null && strikeIndex == 0 && effectId == "VolcanicFissureAltX" && areaAction is { } fissureAction)
             {
                 var source = CaptureExertedAreaAttack(player, skillId, admittedGem, hand, weapon, offCritical,
                     damageMore, damageMore, "fissure", cryExerted == true, otherWarcries, rallyingDamage, criticalRoll);
                 ScheduleSnakingFissureLocked(player, skillId, gem, source, from, to, now, fissureAction,
-                    sequence, repeat, radiusMore * chargeRadius, criticalRoll, ruthless, cryExerted == true, seismicExerted, rallyingDamage);
+                    sequence, repeat, radiusMore * chargeRadius, criticalRoll, ruthless, cryExerted == true, seismicExerted, rallyingDamage, areaStats);
                 return;
             }
             if (retainedAttack is null && strikeIndex == 0 && Stat(global::Stat.IsPlayerEarthquake) != 0)
