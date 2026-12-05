@@ -48,6 +48,19 @@ public static partial class Game
         if (RandomRolls.Chance(Get(Stat.EnergyShieldRechargesOnBlockPct), 100, player.IncomingHitRandom))
             player.EnergyShield.StartRecharge(now, Get);
         TryRestoreBrokenWard(player, now, Get(Stat.RestoreWardOnBlockPct), player.IncomingHitRandom);
+        int elusiveChance = Get(Stat.ChanceToGainElusiveWhenYouBlockWhileDualWieldingPct);
+        if (elusiveChance > 0 && WeaponProfileFor(player).DualWield && ElusiveReady(player, now) is { } elusive
+            && RandomRolls.Chance(elusiveChance, 100, player.IncomingHitRandom))
+            StartElusiveLocked(player, elusive, now, player.IncomingHitRandom, null, fromVaalUse: false);
         TrimLeechLocked(player);
+    }
+
+    static ElusiveState? ElusiveReady(Player player, double now)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return null;
+        var state = ElusiveOf(player);
+        if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch
+            || state.Effect(now) > 0) return null; // An existing Elusive cannot be refreshed.
+        return state;
     }
 }
