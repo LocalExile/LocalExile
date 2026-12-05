@@ -196,7 +196,7 @@ public static partial class Game
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
         out (DamagePacket? Taken, int Damage, double LifeLeech) report, DamagePacket? lifeAndShieldRecoup = null,
-        bool recoupSuppressed = false)
+        bool recoupSuppressed = false, bool blocked = false)
     {
         report = (reportHit ? DamagePacket.Empty : null, 0, 0);
         uint lifeBefore = player.PlayerLife;
@@ -293,7 +293,9 @@ public static partial class Game
         (physical, other, chaos) = InterceptSoulLinkHit(player, physical, other, chaos, at);
         CrabPhysicalHitLocked(player, physical, at, playerStats);
         bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;
-        bool protectsMana = !divineFlesh
+        int? blockBypass = Get(Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked) == 0
+            ? null : blocked ? 0 : 100;
+        bool protectsMana = !divineFlesh && blockBypass != 100
             && (Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0);
         int suppressedBypass = recoupSuppressed ? Math.Clamp(Get(Stat.SuppressedSpellDamageBypassEnergyShieldPct), 0, 100) : 0;
         int bypass = divineFlesh ? 100 : blockBypass
