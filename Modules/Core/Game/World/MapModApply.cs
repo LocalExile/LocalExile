@@ -79,13 +79,14 @@ public static partial class Game
     static readonly (uint Map, uint Monster)[] AtlasPairs =
         [.. AtlasMoreLife.Concat(AtlasMoreDamage).Select(m => (Stat.Of("map_" + Stats.Name(m)), m))];
 
-    /// <summary>GameEvents.Experience: map_experience_gain_+% ("Vaal", "of Experience") on a kill in a map. Deepwater charts
-    /// apply the same stat per cell in their own subscriber and their areas are not map areas, so they are not counted twice.</summary>
+    /// <summary>GameEvents.Experience: map_experience_gain_+% on a kill in a map. Its sources that reach MapModsOf are the
+    /// MapIncreasedExperienceGain* mods (legendary maps, Breachstones, Darkshrine), Crucible "Wise" mods and Atlas area
+    /// stats ("of Experience" is a Vaal side-area mod and never gets here). Deepwater charts apply the same stat per cell
+    /// in their own subscriber and their areas are not map areas, so they are not counted twice.</summary>
     public static void MapExperience(ExperienceGain gain)
     {
-        if (!MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
         int inc = MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0;
-        if (inc == 0) return;
+        if (inc == 0 || !MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
         gain.Experience = (uint)Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
     }
 
