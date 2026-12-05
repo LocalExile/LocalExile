@@ -70,6 +70,8 @@ public static class EldritchAltars
     static Dictionary<uint, string> _currencyDropStatToItem = [];
     // Stat wire id -> pre-cached matching Scarab BaseItemTypes Ids for scarab drop upsides.
     static Dictionary<uint, string[]> _scarabDropStatToItems = [];
+    // Same stats -> the Id filter, built once at load so a rewarded minion kill allocates no set or closure.
+    static Dictionary<uint, Func<ItemCatalog.BaseType, bool>> _scarabDropStatFilters = [];
     // Stat wire id -> divination card drop upside marker.
     static HashSet<uint> _divCardMinionDropStats = [];
     static HashSet<uint> _divCardBossDropStats = [];
@@ -402,6 +404,13 @@ public static class EldritchAltars
 
         _currencyDropStatToItem = currencyMap;
         _scarabDropStatToItems = scarabsByStat;
+        var filters = new Dictionary<uint, Func<ItemCatalog.BaseType, bool>>(scarabsByStat.Count);
+        foreach (var (stat, ids) in scarabsByStat)
+        {
+            var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+            filters[stat] = t => set.Contains(t.Id);
+        }
+        _scarabDropStatFilters = filters;
         _divCardMinionDropStats = divMinion;
         _divCardBossDropStats = divBoss;
     }
@@ -1035,10 +1044,10 @@ public static class EldritchAltars
         {
             var mapMods = global::Game.MapModsOf(roll.Player);
             if (global::Game.ScarabsDisabled(mapMods)) return;
-            var matchSet = new HashSet<string>(matching, StringComparer.OrdinalIgnoreCase);
+            var filter = _scarabDropStatFilters[statId];
             for (int i = 0; i < count; i++)
             {
-                if (drops.ScarabByFilter(rng, roll.Monster.Level, t => matchSet.Contains(t.Id), mapMods) is { } scarab)
+                if (drops.ScarabByFilter(rng, roll.Monster.Level, filter, mapMods) is { } scarab)
                     roll.Made.Add(scarab.Item);
             }
             return;

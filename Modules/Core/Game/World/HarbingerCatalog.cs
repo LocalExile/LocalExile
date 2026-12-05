@@ -50,7 +50,7 @@ public static class HarbingerCatalog
     public sealed record VarietyKit(string VarietyId, IReadOnlyList<ActorSkill> Skills, IReadOnlyList<ObeliskAura> ObeliskAuras);
 
     /// <summary>One currency shard entry in the Harbinger drop pool.</summary>
-    public sealed record ShardEntry(string Id, double Weight, int MinStack, int MaxStack);
+    public readonly record struct ShardEntry(string Id, double Weight, int MinStack, int MaxStack);
 
     // Disjoint skill-id base for Harbinger actors (player gems use 0x0102..0x0142, AtlasBosses use 0x4000..0x402c).
     public const ushort SkillIdBase = 0x4040;
