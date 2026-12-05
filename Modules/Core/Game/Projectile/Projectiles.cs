@@ -501,6 +501,7 @@ public static partial class Game
                 flaskFlushQueued = false;
             }
             Runtime.Clear();
+            vaalCausticTrailStarts?.Clear();
             foreach (var visual in visuals.Values) Player.UntrackProjectileObject(visual.Id);
             visuals.Clear(); flightRays.Clear(); later.Clear(); output.Writer.TryComplete();
         }
@@ -1594,6 +1595,8 @@ public static partial class Game
             }
             bool valid = p.Use.Payload is not ProjectileOffense owned || owned.Valid?.Invoke() != false;
             if (!valid && value.Kind != ProjectileEventKind.End) return;
+            if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } trail)
+                VaalCausticTrailEvent(value, trail, valid);
             if (value.Kind == ProjectileEventKind.Spawn && p.ParentId == 0
                 && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge)
                 ScheduleScourgePods(p, scourge);
