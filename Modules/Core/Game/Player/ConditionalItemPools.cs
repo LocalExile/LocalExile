@@ -26,18 +26,18 @@ public static partial class Game
         IEnumerable<Item>? activeItems, out LifeReservationConditionSnapshot reservationSnapshot, double wardNow)
     {
         // The active items are worked out once: every check below would otherwise ask each worn item again.
-        activeItems = activeItems?.ToArray() ?? EquipmentForStats(player)
+        var wornItems = activeItems?.ToArray() ?? EquipmentForStats(player)
             .Where(e => !IsInactive(player, e.Item.Id)).Select(e => e.Item.Item).ToArray();
         var ailments = player.ElementalAilments.Snapshot(now);
         var leech = LeechOf(player).Active(now);
         bool moving = player.Walk.Moving(now), alive = player.PlayerLife > 0;
-        var lifeReservation = LifeReservationForConditions(player, activeItems, out reservationSnapshot);
+        var lifeReservation = LifeReservationForConditions(player, wornItems, out reservationSnapshot);
         long manaRequired = (long)AuraCatalog.RequiredMana(player.Pools, player.Auras.Values)
             + PetrifiedBlood.RequiredMana(player.Pools, player.PetrifiedBlood)
             + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false)
             + CooldownTriggerReservation(player, life: false);
         int manaReserved = (int)Math.Min(player.Pools.Mana, Math.Min(int.MaxValue, manaRequired));
-        var lowLifeSources = SelfCurseConditionInputs(player, activeItems, conditionTime: now);
+        var lowLifeSources = SelfCurseConditionInputs(player, wornItems, conditionTime: now);
         bool lowLife = alive && CriticalOnLowLife(player, lowLifeSources);
         var physicalAegis = PhysicalAegisStatus(player, now);
         string stance = StanceCatalog.Selected(player.Auras.Values);
@@ -94,9 +94,7 @@ public static partial class Game
             ["_while_es_leeching"] = alive && leech.EnergyShield,
             ["_while_leeching"] = alive && (leech.Life || leech.Mana || leech.EnergyShield),
         };
-        var activeRings = activeItems?.ToArray() ?? EquipmentForStats(player)
-            .Where(e => !IsInactive(player, e.Item.Id)).Select(e => e.Item.Item).ToArray();
-        foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), activeRings).Flags) flags[key] = value;
+        foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), wornItems).Flags) flags[key] = value;
         flags["_while_you_have_fortify"] = flags["_while_fortified"];
         flags[StatConditions.UsingPride] = reservationSnapshot.Auras.Any(static aura => aura.EffectId == "Pride");
         // The uniques spell the life/mana states with "when"; the same state answers both keys.
@@ -138,8 +136,10 @@ public static partial class Game
         // only a cache hit per worn item. Otherwise the flag stays absent, which ItemModStats reads as
         // the mod counting as before — and no such mod is worn anyway. The flag rides the stat-sum cache
         // key, so a pinnacle boss entering or leaving presence recomputes the sources.
-        if (WornHasCelestialPresenceMod(player, activeItems))
+        if (WornHasCelestialPresenceMod(player, wornItems))
             flags[StatConditions.CelestialBossInPresence] = alive && CelestialBossInPresenceLocked(player, now);
+        if (WornHasPresenceMod(player, wornItems, Stat.LocalInfluenceModRequiresUniqueMonsterPresence))
+            flags[StatConditions.UniqueEnemyInPresence] = alive && UniqueInPresenceForStatSnapshot(player, now);
         flags["_while_onslaught_is_active"] = onslaught;
         flags["_while_have_onslaught"] = onslaught;
         flags["_during_onslaught"] = onslaught;
@@ -184,9 +184,9 @@ public static partial class Game
             SetChargeConditionFlags(flags, type, charges.Effective(type), charges.Limits(type).Maximum,
                 charges.Converted(type), alive, ChargeScaling.CountsAsMaximum(type, observed));
         }
-        var equipmentFlags = QualifiedEquipmentItemFlags(flags, EquipmentForStats(player), ItemsFor(player), activeRings);
+        var equipmentFlags = QualifiedEquipmentItemFlags(flags, EquipmentForStats(player), ItemsFor(player), wornItems);
         var avatarFlags = RequalifyAvatarOfFire(player, RequalifyElusive(player,
-            RequalifyHerEmbrace(player, equipmentFlags, activeItems, lowLifeSources), lowLifeSources, activeItems), lowLifeSources, activeItems);
+            RequalifyHerEmbrace(player, equipmentFlags, wornItems, lowLifeSources), lowLifeSources, wornItems), lowLifeSources, wornItems);
         var result = RequalifySourcePhasing(player, avatarFlags, lowLifeSources, player.RecentEvents.Snapshot(now),
             StatConditions.AuraSet(AffectingAuras(player).Select(a => a.EffectId)), now);
         // Sealed: whoever keeps it may pass it to a requalifying step again, which must copy it then.
