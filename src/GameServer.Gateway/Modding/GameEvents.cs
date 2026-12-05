@@ -999,6 +999,10 @@ public static class GameEvents
     /// encounter's own draws (the same instance gets the same exiles); the answers add.</summary>
     public static readonly GameEvent<Func<Player, Func<uint, int>, Random, int>> AdditionalRogueExiles = new();
     public static readonly GameEvent<Func<Player, IReadOnlyDictionary<uint, int>, SpawnedMonster, DamagePacket, DamagePacket>> OutgoingDamage = new();
+    /// <summary>Transforms a rolled hit and reports whether its target-specific increases were already included
+    /// in the damage range before rolling.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyDictionary<uint, int>, SpawnedMonster, DamagePacket, bool, DamagePacket>>
+        OutgoingDamageWithContact = new();
     /// <summary>A click on an object; true when it was this module's.</summary>
     public static readonly GameEvent<Func<Player, InstanceTransfer.UseSkillOnObject, double, Task<bool>>> ObjectUse = new();
     /// <summary>A click on an item on the ground; true when it was this module's.</summary>
@@ -1238,9 +1242,17 @@ public static class GameEvents
         return hit;
     }
 
-    public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
+    public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled) =>
+        WithOutgoingDamage(player, playerStats, monster, rolled, rolled.TargetIncreasesApplied);
+
+    public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster,
+        DamagePacket rolled, bool targetIncreasesApplied)
     {
-        foreach (var run in OutgoingDamage.For(player)) rolled = run(player, playerStats, monster, rolled);
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in OutgoingDamage.Snapshot)
+            if (subscriber.AppliesTo(league)) rolled = subscriber.Run(player, playerStats, monster, rolled);
+        foreach (var subscriber in OutgoingDamageWithContact.Snapshot)
+            if (subscriber.AppliesTo(league)) rolled = subscriber.Run(player, playerStats, monster, rolled, targetIncreasesApplied);
         return rolled;
     }
 
