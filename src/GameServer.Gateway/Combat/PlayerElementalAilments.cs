@@ -285,7 +285,8 @@ public sealed class PlayerElementalAilments
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal));
             double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
                 * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)
-                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)));
+                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)
+                * SourceFactor(Stat.ShockEffectPlusPct, settings.ShockEffectIncreasePct)));
             if (shock >= 5 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }
@@ -295,15 +296,15 @@ public sealed class PlayerElementalAilments
     // (chill and shock are non-damaging ailments, ReminderTextNonDamagingAilments), which the two add to.
     static int EffectOnSelfPct(Kind kind, Func<uint, int> get) =>
         get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
-        + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
+        + get(Stat.ShockedChilledEffectOnSelfPlusPct) + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
 
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
-        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null)
+        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null, int additionalDurationPct = 0)
     {
         if (now < protectedUntil[(int)kind]) return;
         if (canInflict is not null && !canInflict(kind)) return;
         if (AdmissionGate is { } gate && !gate(kind)) return;
-        int reducedPct = get(KindStats[(int)kind].SelfDuration);
+        int reducedPct = ActorScale.Saturate((long)get(KindStats[(int)kind].SelfDuration) - additionalDurationPct);
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
             reducedPct += Math.Max(0, get(Stat.Intelligence)) / 15 * 2;
