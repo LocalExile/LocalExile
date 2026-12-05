@@ -367,7 +367,12 @@ public static partial class Game
                 if (nativeChannel) StopTotemChannel(totem, bytes);
                 continue;
             }
-            var aim = formation?.At ?? (nova || target.Monster is null ? totem.At : target.Pos);
+            // A self-targeted Nova (Ice Nova [4], its Deep Freeze variant) goes off around the totem, or on its target with
+            // the owner's nova_spells_cast_at_target_location (Astral Projector), which TotemProxy also gives the client.
+            bool novaAtTarget = nova && !daggerDetonation && effect != TrarthanBargain && target.Monster is not null
+                && SkillsFor(player).IsSelfTargeted(gem.Effect) && SkillsFor(player).IsNova(gem.Effect)
+                && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0;
+            var aim = formation?.At ?? (novaAtTarget ? target.Pos : nova || target.Monster is null ? totem.At : target.Pos);
             if (daggerDetonation && target.Monster is not null)
                 aim = SpellCentre(player, gem.Effect, totem.At, target.Pos);
             if (!nova && summon is null && golem is null) aim = NonZeroTotemAim(totem.At, aim);
@@ -521,6 +526,8 @@ public static partial class Game
                         int radius = SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect);
                         if (daggerDetonation)
                             TotemNovaLocked(player, session, totem, aim, radius, sequence);
+                        else if (novaAtTarget)
+                            TotemNovaLocked(player, session, totem, aim, radius, sequence, ringArt: SkillArtVariation(player, gem.Gem));
                         else
                             ReleaseTotemNova(player, session, totem, radius, sequence, SkillArtVariation(player, gem.Gem));
                     }

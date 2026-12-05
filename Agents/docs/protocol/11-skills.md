@@ -2873,6 +2873,7 @@ Enemy targeting of totems, placement range and the aura buff's totem source rema
 Dedicated totem skills (ActiveSkillType `SummonsTotem`; `SkillTotemId` is on every row) carry the spell totems'
 proxy `0x4000` plus their radius and `skill_is_non_pathing`; with the gem's own `is_totem` the client plays no action. Shockwave Totem is a `Nova`: it casts while a hostile is
 within `base_totem_range` (80) and hits within its radius (24) of itself at the end of each cast, as the Arc totem's hit.
+With the owner's `nova_spells_cast_at_target_location` it hits around its target's position at the cast's start instead.
 Devouring Totem eats the nearest corpse in range once a cast while the player misses Life or Mana; the corpse is the
 totem's, not the player's. Decoy Totem (its taunt is the separate `totem_taunt_triggerable`), the ancestral melee
 totems (`ancestor_totem_parent_activiation_range`, owner buffs) and Searing Bond are still refused before cost.
