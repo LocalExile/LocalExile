@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
@@ -91,6 +92,21 @@ public sealed class AtlasModule : IModule
         && AtlasProgress.OfArea(player.Layout.Id) is { IsUniqueMap: true } node
             ? CompleteMapObjective(player, node, "Atziri's Vessel") : Task.CompletedTask;
 
+    static IEnumerable<AtlasProgress.Node> StandardCatchUpNodes(Player player, AtlasProgress.Node node)
+    {
+        yield return node;
+        // 221 and 222 only track the two Eldritch bosses; their shared Voidstone unlock is 708.
+        if (!string.Equals(player.Character.League, LeagueCatalog.Standard, StringComparison.OrdinalIgnoreCase)
+            || !PersonalStashOf(player).LeagueQuestFlags.Any(flag => flag is 219 or 220 or 708 or 709)
+            || global::Game.MapDevices?.Atlas is not { } atlas
+            || atlas.Layouts.FirstOrDefault(layout => layout.Id == node.Id) is not { Tier: > 0 } completedLayout) yield break;
+
+        foreach (var other in AtlasProgress.Maps)
+            if (other.Id != node.Id && AtlasProgress.OnAtlasRows.Contains(other.Row)
+                && atlas.Layouts.FirstOrDefault(entry => entry.Id == other.Id) is { Tier: > 0 } layout && layout.Tier <= completedLayout.Tier)
+                yield return other;
+    }
+
     static async Task CompleteMapObjective(Player player, AtlasProgress.Node node, string description, MonsterInfo? monster = null)
     {
         var peers = InstanceClients(player).ToList();
@@ -103,7 +119,7 @@ public sealed class AtlasModule : IModule
                 var modPeer = PlayerOf(peer);
                 var data = WorldOf(modPeer).AccountData;
                 var mapRun = global::Game.MapRunOf(peer);
-                bool completed = AtlasProgress.Complete(data, [node]);
+                bool completed = AtlasProgress.Complete(data, StandardCatchUpNodes(peer, node));
                 EldritchInfluence.SyncKiracProgress(peer, data, mapRun?.Area.Tier);
                 bool bonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node)
                     && AtlasProgress.CompleteBonus(data, [node]);
@@ -192,6 +208,8 @@ public sealed class AtlasModule : IModule
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
+        GameEvents.MapCompletionKill.Add(module.Manifest.Id, static (player, areaId, monster) =>
+            AtlasProgress.OfArea(areaId) is { IsNormalMap: true } node && AtlasProgress.CompletesMap(node, monster, player.Area));
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);
