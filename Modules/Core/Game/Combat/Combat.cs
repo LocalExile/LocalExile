@@ -1330,6 +1330,7 @@ public static partial class Game
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
         if (immediateAttack && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double immediateAttackSeconds, use.Sequence))
         {
+            ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name} on 0x{use.TargetId:x}: ignored, the previous attack is still running (attack time {immediateAttackSeconds:0.00} s) (t={AreaTime(player):0.000})");
             return;
         }
@@ -1457,6 +1458,7 @@ public static partial class Game
                 } : null);
         if (!admitted)
         {
+            if (gem.Name is not null) ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
             if (noFlickerTarget) await FlickerRefused(player, gem.Name!);
             else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
             else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
@@ -1507,6 +1509,7 @@ public static partial class Game
             PlaceFlameDashGround(player, stand, landing, use.SkillId, gem.Effect, castAt);
         }
         if (spellAcknowledged) await SendNativeCooldownRefresh(player);
+        else if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
         if (leap is { } jump)
             ResyncAfter(player,
                 Math.Max(0, jump.At + jump.Timing.End - AreaTime(player)), gem.Name!);

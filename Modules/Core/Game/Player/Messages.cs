@@ -296,6 +296,7 @@ public static partial class Game
                 bool leapSkill = attack && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
                 if (attack && !leapSkill && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double attackSeconds, use.Slot))
                 {
+                    ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: ignored, the previous attack is still running (attack time {attackSeconds:0.00} s) (t={AreaTime(player):0.000})");
                     continue;
                 }
@@ -430,6 +431,7 @@ public static partial class Game
                                 (use.X, use.Y)) is not null
                             : null))
                     {
+                        ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
                         if (noFlickerTarget) await FlickerRefused(player, gem.Name);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
                         else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
@@ -495,9 +497,13 @@ public static partial class Game
                             return cast ? [started, InstanceProtocol.ActionEnded(player.Id)] : [started];
                         }, echoLog, still: EchoStill);
                     if (acknowledged) await SendNativeCooldownRefresh(player);
-                    else if (ServerTrace.Latency)
-                        Console.WriteLine($"[gateway] {player.Connection.Remote} action echo refused 0x{use.SkillId:x4}:"
-                            + $" ActionCount={player.ActionCount} action={action} life={player.PlayerLife} closed={player.Closed}");
+                    else
+                    {
+                        if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
+                        if (ServerTrace.Latency)
+                            Console.WriteLine($"[gateway] {player.Connection.Remote} action echo refused 0x{use.SkillId:x4}:"
+                                + $" ActionCount={player.ActionCount} action={action} life={player.PlayerLife} closed={player.Closed}");
+                    }
                 };
                 // The action acknowledgement is sent here and not queued behind the projectile presentation: it is a
                 // state reply that the client needs within this use, and the queue's own records (creates, moves, bursts)

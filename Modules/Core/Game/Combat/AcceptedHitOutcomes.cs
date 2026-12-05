@@ -46,9 +46,11 @@ public static partial class Game
     }
 
     // A hint only: no buff ids or shown records change until a sender owns the real cipher gate.
-    static bool ChargePresentationPending(ChargeSession session) => Charges.Types.Any(type =>
+    static bool ChargePresentationPending(ChargeSession session, double? now = null) => Charges.Types.Any(type =>
     {
+        if (now is double at && session.PresentationHeld(type, at)) return false;
         int count = session.Effective(type); var old = session.State.Presented[(int)type];
+        if (session.NeedsForcedPresentation(type) && (count != 0 || old.Buff != 0)) return true;
         double expires = session.State.Held(type) > session.Limits(type).Minimum ? session.State.ExpiresAt(type) : double.PositiveInfinity;
         return (count != 0 || old.Buff != 0) && !(old.Count == count &&
             (count == 0 || old.ExpiresAt == expires && old.Converted == session.Converted(type)));
