@@ -48,6 +48,7 @@ public static class LootConstants
         lock (Gate)
         {
             if (!Logged.Add((provider, provider.Revision, "pool:" + poolId))) return null;
+            if (Logged.Count > 4096) { Logged.Clear(); Logged.Add((provider, provider.Revision, "pool:" + poolId)); }
         }
         Console.WriteLine($"[drops] drop_reward_pools: missing pool {poolId}, using code fallback");
         return null;
@@ -70,14 +71,15 @@ public sealed class LootConstant
 {
     readonly DropDataProvider _provider;
     readonly double _fallback;
-    long _revision = -1;
-    double _value;
+    /// <summary>The value read at one revision; swapped as a whole so a reader never pairs an old value with a new revision.</summary>
+    sealed record Cached(long Revision, double Value);
+
+    Cached _cached = new(-1, 0);
 
     public LootConstant(string key, double fallback, DropDataProvider? provider = null)
     {
         Key = key;
         _fallback = fallback;
-        _value = fallback;
         _provider = provider ?? DropDataProvider.Default;
     }
 
@@ -88,12 +90,12 @@ public sealed class LootConstant
         get
         {
             long rev = _provider.Revision;
-            if (rev == Volatile.Read(ref _revision)) return _value;
+            var cached = Volatile.Read(ref _cached);
+            if (cached.Revision == rev) return cached.Value;
             double v;
             if (_provider.Current.LootConstantsOrEmpty.TryGetValue(Key, out var row)) v = row.Value;
             else { v = _fallback; LootConstants.LogMissing(_provider, rev, Key, _fallback); }
-            _value = v;
-            Volatile.Write(ref _revision, rev);
+            Volatile.Write(ref _cached, new Cached(rev, v));
             return v;
         }
     }
