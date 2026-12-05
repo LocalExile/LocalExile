@@ -27,7 +27,7 @@ public static class VendorStock
         /// <summary>Sort key of a good in the window.</summary>
         int Order(Item item, ItemCatalog items);
     }
-    public sealed record GenerateContext(ItemCatalog Items, ItemRolls Rolls, VendorPrices Price, Random Random, bool HardMode = false);
+    public sealed record GenerateContext(ItemCatalog Items, ItemRolls Rolls, VendorPrices Price, Random Random);
     static ImmutableDictionary<string, IProvider> _providers = ImmutableDictionary<string, IProvider>.Empty.WithComparers(StringComparer.Ordinal);
     /// <summary>The providers by <see cref="VendorProfile"/> kind.</summary>
     public static IReadOnlyDictionary<string, IProvider> Providers => _providers;
@@ -129,7 +129,7 @@ public static class VendorStock
         var candidatesByRarity = new Dictionary<ItemRarity,ItemCatalog.BaseType[][]>();
         Item? Generate(int slot)
         {
-            if (provider is not null) return provider.Generate(slot, offeredTier, new(items, rolls, price, random, hardMode));
+            if (provider is not null) return provider.Generate(slot, offeredTier, new(items, rolls, price, random));
             int roll = random.Next(100);
             var rarity = roll < 2 ? ItemRarity.Rare : roll < 32 ? ItemRarity.Magic : ItemRarity.Normal;
             ItemCatalog.BaseType? type;

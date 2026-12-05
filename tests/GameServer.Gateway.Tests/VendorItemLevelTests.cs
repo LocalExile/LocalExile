@@ -159,24 +159,27 @@ public class VendorItemLevelTests : IDisposable
         }
         Assert.All(kirac.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"),
             i=>Assert.Equal("Metadata/Items/Maps/MapKeyTier1",catalog.ByHash(i.Item.TypeHash)!.Id));
-        // Maps cost Gold by tier, plus a Wisdom (unidentified magic) or two Chance (rare); no fixed currency price.
-        uint goldHash=catalog.Find(ItemDrops.GoldId)!.Hash;
+        // Maps cost the client's native Gold per tier (ItemCostPerLevel), plus one Chance (magic) or three (rare), and a Wisdom
+        // (unidentified magic) or a Chance (rare) more.
+        uint goldHash=catalog.Find(ItemDrops.GoldId)!.Hash, chanceHash=catalog.Find("Orb of Chance")!.Hash;
+        uint[] goldByTier=[1000,1250,1500,1750,2000,3000,3250,3500,3750,4000,6000,6500,7000,7500,8000,9000];
         void AssertMapPrices(VendorStock.Window window)
         {
             foreach (var map in window.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"))
             {
                 int mapTier=int.Parse(catalog.ByHash(map.Item.TypeHash)!.Id["Metadata/Items/Maps/MapKeyTier".Length..]);
-                Assert.Equal(KiracStock.GoldPrice[mapTier-1],Assert.Single(map.Item.Price,p=>p.TypeHash==goldHash).Amount);
-                int extras=map.Item.Price.Count(p=>p.TypeHash!=goldHash);
-                Assert.Equal(map.Item.Rarity==ItemRarity.Normal ? 0 : 1,extras);
+                Assert.Equal(goldByTier[mapTier-1],Assert.Single(map.Item.Price,p=>p.TypeHash==goldHash).Amount);
+                uint chance=(uint)map.Item.Price.Where(p=>p.TypeHash==chanceHash).Sum(p=>p.Amount);
+                Assert.Equal(map.Item.Rarity switch { ItemRarity.Magic=>1u, ItemRarity.Rare=>map.Item.Identified ? 3u : 4u, _=>0u },chance);
+                Assert.Equal(map.Item.Rarity==ItemRarity.Magic ? 1u : 0u,
+                    (uint)map.Item.Price.Where(p=>p.TypeHash==catalog.Find("Scroll of Wisdom")!.Hash).Sum(p=>p.Amount));
             }
         }
         AssertMapPrices(kirac);
-        // Ruthless keeps the native hard-mode map rows (ItemCostPerLevel.CostHardmode: the same Gold per tier, its own extras).
+        // Ruthless prices from the same native rows (CostHardmode is the same Gold).
         var ruthless=VendorStock.Open(name,"Ruthless","Metadata/NPC/Epilogue/KiracHideout",91,catalog,rolls,skills,[],items.NewItemId,
             LeagueRules.Standard,true,notes,random:new Random(2),account:stash);
-        Assert.All(ruthless.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"),
-            i=>Assert.Equal(KiracStock.GoldPrice[0],Assert.Single(i.Item.Price,p=>p.TypeHash==goldHash).Amount));
+        AssertMapPrices(ruthless);
         Assert.Equal(1000,KiracTiers.For(stash).ShopRerollCost);
         Assert.Equal(kirac.Finite.Values.Order(),Kirac("AnotherCharacter").Finite.Values.Order());
         Assert.True(KiracProgress.Complete(stash,"MapWorldsBeach",1));

@@ -8,10 +8,6 @@ public sealed class KiracStock : VendorStock.IProvider
     public const string Kind = "Kirac";
     const string Maps = "Metadata/Items/Maps/MapKeyTier", Scarab = "Metadata/Items/Scarabs/ScarabSettlers1";
 
-    /// <summary>Gold for a map of tier 1 to 16 (poewiki, 3.28-3.29).</summary>
-    internal static readonly uint[] GoldPrice =
-        [1000, 1250, 1500, 1750, 2000, 3000, 3250, 3500, 3750, 4000, 6000, 6500, 7000, 7500, 8000, 9000];
-
     public int Slots => 18;
 
     public int Stamp(AccountStash account) => KiracTiers.For(account).Tier;
@@ -28,29 +24,18 @@ public sealed class KiracStock : VendorStock.IProvider
         }
         int roll = random.Next(100);
         int offered = slot < tier ? slot + 1 : random.Next(1, tier + 1);
-        if (context.HardMode)
-        {
-            // Ruthless keeps the client's hard-mode map prices (MapPurchaseCosts.CostHardmode).
-            var hardRarity = roll < 2 ? ItemRarity.Rare : roll < 32 ? ItemRarity.Magic : ItemRarity.Normal;
-            return VendorStock.Finish(context, items.Find($"{Maps}{offered}"), hardRarity, 82);
-        }
-        // ESTIMATED (local guesses, not 3.28-3.29 data): the weights normal 68 / magic unidentified 26 / rare unidentified 4 /
-        // rare corrupted 2, corrupted rares only from map tier 11 (lower tiers roll an unidentified rare instead) and selling them
-        // identified. Shaper/Elder influenced maps are not offered: the map influence implicits are not modelled.
+        // Priced by the client's item costs (ItemCostPerLevel MapKeyTier1..16, the same in Ruthless): Gold by tier, plus one
+        // Orb of Chance for a magic and three for a rare map, and what VendorPrices adds for an unidentified one. The 3.30.0
+        // patch notes (poewiki) changed those extras to a Transmutation and an Alchemy, so they are the 3.29 ones.
+        // ESTIMATED (local guesses): the weights normal 68 / magic unidentified 26 / rare unidentified 4 / rare corrupted 2,
+        // corrupted rares only from map tier 11 (lower tiers roll an unidentified rare instead) and selling them identified.
+        // Shaper/Elder influenced maps are not offered: the map influence implicits are not modelled.
         bool corrupted = roll < 2 && offered >= 11;
         var rarity = roll < 6 ? ItemRarity.Rare : roll < 32 ? ItemRarity.Magic : ItemRarity.Normal;
-        var type = items.Find($"{Maps}{offered}");
-        if (VendorStock.Build(context, type, rarity, 82) is not { } map) return null;
+        if (VendorStock.Build(context, items.Find($"{Maps}{offered}"), rarity, 82) is not { } map) return null;
         if (rarity == ItemRarity.Magic) map = map with { Identified = false };
         if (corrupted) map = map with { Corrupted = true, Identified = true };
-        var gold = items.Find(ItemDrops.GoldId);
-        if (gold is null) return null;
-        var price = new List<(uint, uint)> { (gold.Hash, GoldPrice[offered - 1]) };
-        // Magic unidentified costs a Scroll of Wisdom more, rare unidentified and rare corrupted two Orbs of Chance.
-        string? extra = rarity == ItemRarity.Magic ? "Scroll of Wisdom" : rarity == ItemRarity.Rare ? "Orb of Chance" : null;
-        if (extra is not null && items.Find(extra) is { } currency)
-            price.Add((currency.Hash, rarity == ItemRarity.Magic ? 1u : 2u));
-        return map with { Price = price };
+        return context.Price.Price(map);
     }
 
     public IEnumerable<Item> Offers(ItemCatalog items, VendorPrices price, LeagueRules rules)
