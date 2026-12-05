@@ -23,6 +23,7 @@ public static class AuraCatalog
         public object? StanceOwner { get; init; }
         public bool SelfOnly { get; init; }
         public int MoreEffectPct { get; init; }
+        public int GrantedAllyDamagePct { get; init; }
         public bool FixedManaReservation { get; init; }
         public bool FixedLifeReservation { get; init; }
     }
@@ -428,6 +429,14 @@ public static class AuraCatalog
                 {
                     groupCommanderSpeed = Math.Max(groupCommanderSpeed, CommanderSpeed(aura, auraEffectPct));
                     commanderDamage = Math.Max(commanderDamage, aura.CommanderDamagePct);
+                }
+                if (aura.GrantedAllyDamagePct > 0)
+                {
+                    long effect = (aura.ExternalEffectPct ?? (long)auraEffectPct + aura.SupportEffectPct)
+                        + aura.PerAuraEffectPct + addedEffect;
+                    int value = (int)Math.Min(int.MaxValue, Math.Round(
+                        aura.GrantedAllyDamagePct * Math.Max(0L, 100L + effect) / 100d, MidpointRounding.AwayFromZero));
+                    family[Stat.DamagePlusPct] = Math.Max(family.GetValueOrDefault(Stat.DamagePlusPct), value);
                 }
                 switch (Family(aura.EffectId))
                 {

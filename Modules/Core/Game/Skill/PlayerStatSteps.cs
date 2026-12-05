@@ -321,7 +321,7 @@ public static partial class Game
             }
             // "Auras from your Skills grant #% increased Damage to you and Allies": once for each of the player's own Aura
             // skills affecting them, scaled by that aura's effect as its other stats are.
-            // shortcut: allies and minions do not get it yet.
+            // The recipient's own aura contribution is calculated here. Received aura snapshots carry the caster's grant.
             if (GetIn(stats, Stat.AurasGrantDamagePlusPctToYouAndYourAllies) is int perAura and not 0)
             {
                 var skills = SkillsFor(player);
