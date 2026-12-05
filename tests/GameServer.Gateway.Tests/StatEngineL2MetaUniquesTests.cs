@@ -416,20 +416,20 @@ public sealed class StatEngineL2MetaUniquesTests
         Assert.Equal(430u, player.EnergyShield.Current);
         Game.ClearCorruptedBlood(player);
 
-        // Physical Degen split out of groundDamage: Physical bypasses ES (50%), Other stays on ES (0% bypass).
+        // Physical ground damage partially bypasses ES (50%); elemental ground damage stays on ES.
         player.EnergyShield.SetMaximum(500, refill: true);
         player.NonChaosDotBypassCarry = 0;
         var physDegenSource = new object();
-        var otherDegenSource = new object();
+        var fireDegenSource = new object();
         player.Degens.Set(physDegenSource, 100, 0, 0);
-        player.Degens.Set(otherDegenSource, 0, 0, 100);
+        player.Degens.Set(fireDegenSource, DamageType.Fire, 100);
         double trapCarry = 0, physTrapCarry = 0;
         int degenLife = Game.ApplyGroundDegenOverTime(player, now, now + 1.0, 1.0, 1.0, default, false,
             fourthVow50.GetValueOrDefault, ref trapCarry, ref physTrapCarry, out _);
         Assert.Equal(50, degenLife);
         Assert.Equal(350u, player.EnergyShield.Current);
         player.Degens.Set(physDegenSource, 0, 0, 0);
-        player.Degens.Set(otherDegenSource, 0, 0, 0);
+        player.Degens.Set(fireDegenSource, DamageType.Fire, 0);
 
         // 2. Death Rush: gain_adrenaline_for_X_seconds_on_kill.
         var deathRushStats = new Dictionary<uint, int>
