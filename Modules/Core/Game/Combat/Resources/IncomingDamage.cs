@@ -295,8 +295,11 @@ public static partial class Game
         bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;
         bool protectsMana = !divineFlesh
             && (Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0);
-        int bypass = divineFlesh ? 100 : Get(IncomingResourceDefences.BypassStat);
-        int physicalBypass = divineFlesh ? 100 : ActorScale.Saturate((long)bypass + Get(Stat.PctPhysicalDamageBypassesEnergyShield));
+        int suppressedBypass = recoupSuppressed ? Math.Clamp(Get(Stat.SuppressedSpellDamageBypassEnergyShieldPct), 0, 100) : 0;
+        int bypass = divineFlesh ? 100 : blockBypass
+            ?? ActorScale.Saturate((long)Get(IncomingResourceDefences.BypassStat) + suppressedBypass);
+        int physicalBypass = divineFlesh ? 100 : blockBypass
+            ?? ActorScale.Saturate((long)bypass + Get(Stat.PctPhysicalDamageBypassesEnergyShield));
         uint shieldBefore = player.EnergyShield.Current;
         int physicalLife = protectsMana ? player.EnergyShield.Damage(physical, true, at)
             : IncomingResourceDefences.Damage(player.EnergyShield, physical, physicalBypass, at);
@@ -304,16 +307,34 @@ public static partial class Game
             : IncomingResourceDefences.Damage(player.EnergyShield, other, bypass, at);
         int nonChaosLife = (int)Math.Min(int.MaxValue, (long)physicalLife + otherLife);
         // Chaos bypasses Energy Shield by default; "Chaos Damage taken does not bypass Energy Shield", its conditional
-        // forms, and EnergyShield5 Mastery's partial non-bypass opt out of that when ES still protects Life.
-        int chaosBypass = divineFlesh || protectsMana ? 100 : ChaosEnergyShieldBypassPct(player, playerStats);
-        int chaosLife = chaosBypass >= 100
+        // forms, and EnergyShield5 Mastery's partial non-bypass can change that.
+        int chaosBypass = divineFlesh ? 100 : blockBypass
+            ?? Math.Min(100, ChaosEnergyShieldBypassPct(player, playerStats) + suppressedBypass);
+        int chaosLife = protectsMana || chaosBypass >= 100
             ? player.EnergyShield.Damage(chaos, true, at)
             : IncomingResourceDefences.Damage(player.EnergyShield, chaos, chaosBypass, at);
         var manaTypes = RemainingNonChaosDamageTypes(types, physicalLife, otherLife);
-        int manaPool = protectsMana ? (int)Math.Min(int.MaxValue, (long)player.PlayerMana + player.EnergyShield.Current) : (int)player.PlayerMana;
-        int fromMana = PlayerDamageTaken.FromMana(nonChaosLife, chaosLife, manaTypes, manaPool, Get);
-        int toMana = protectsMana ? player.EnergyShield.Damage(fromMana, false, at) : fromMana;
-        player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
+        int fromMana, toMana;
+        if (protectsMana && chaosBypass > 0 && chaosLife > 0)
+        {
+            // Divide the mana share according to which portion can reach the shield. Pay the bypassing portion first,
+            // since it only has one eligible pool.
+            int chaosShare = PlayerDamageTaken.FromMana(0, chaosLife, DamagePacket.Empty, int.MaxValue, Get);
+            int directMana = (int)Math.Min(player.PlayerMana, (long)chaosShare * chaosBypass / 100);
+            int bypassing = (int)((long)chaosShare * chaosBypass / 100);
+            int shieldable = PlayerDamageTaken.FromMana(nonChaosLife, chaosLife, manaTypes, int.MaxValue, Get) - bypassing;
+            int manaCapacity = (int)Math.Min(int.MaxValue, (long)player.PlayerMana - directMana + player.EnergyShield.Current);
+            int paid = Math.Min(shieldable, manaCapacity);
+            toMana = directMana + player.EnergyShield.Damage(paid, false, at);
+            fromMana = directMana + paid;
+        }
+        else
+        {
+            int manaPool = (int)Math.Min(int.MaxValue, (long)player.PlayerMana + (protectsMana ? player.EnergyShield.Current : 0));
+            fromMana = PlayerDamageTaken.FromMana(nonChaosLife, chaosLife, manaTypes, manaPool, Get);
+            toMana = protectsMana ? player.EnergyShield.Damage(fromMana, false, at) : fromMana;
+        }
+        player.PlayerMana -= (uint)toMana;
         if (ResourceEffectsCurrent(player, state))
         {
             int warcryRecoup = Get(Stat.WarcryDamageTakenGoesToManaPct);
