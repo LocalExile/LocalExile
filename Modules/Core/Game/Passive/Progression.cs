@@ -414,7 +414,7 @@ public static partial class Game
         var items = ItemsOf(player);
         var allocated = nodes.ToHashSet();
         // Jewels in the passive tree count like worn items (their global mods, requirements and inactive state): the
-        // PassiveJewels1 pane holds one per allocated ordinary jewel socket and one per open cluster jewel socket. The
+        // PassiveJewels1 pane holds one per allocated ordinary jewel socket and one per allocated cluster jewel socket. The
         // Adorned scales corrupted magic jewels in those sockets before their mods are summed.
         var tree = PassivesFor(player);
         var catalog = ItemsFor(player);
@@ -432,6 +432,7 @@ public static partial class Game
             }
             bool normal = IsNormalJewel(jewel.Item);
             if (!normal && (ClusterSize(jewel.Item) is null || !HasImplicitMods(jewel.Item))) continue;
+            if (Passives.ClusterNodeForSlot(jewel.X) is not null && !ClusterSlotAllocated(player, jewel.X)) continue;
             bool inTree = tree.JewelNodeForSlot(jewel.X) is { } node && allocated.Contains(node);
             if (!inTree && !ClusterSlotOpen(player, jewel.X)) continue;
             if (normal) treeJewels.Add(jewel);
@@ -860,7 +861,7 @@ public static partial class Game
         // Socketed cluster jewels' own passives: each node gives its theme, notables or nothing (ClusterJewelStats).
         var clusterJewels = items.Items(PlayerInventories.PassiveJewels)
             .Where(i => ClusterSize(i.Item) is not null
-                && (tree.JewelNodeForSlot(i.X) is { } ordinary && allocated.Contains(ordinary) || ClusterSlotOpen(player, i.X)))
+                && (tree.JewelNodeForSlot(i.X) is { } ordinary && allocated.Contains(ordinary) || ClusterSlotAllocated(player, i.X)))
             .OrderBy(i => i.X).ToList();
         var clusterAttributes = new Dictionary<uint, long>();
         var clusterStats = ClusterJewelStats.For(player, clusterJewels, catalog.Mods, Stats).ToArray();
@@ -1079,11 +1080,11 @@ public static partial class Game
         ItemModStats.Worn WithGems(ItemModStats.Worn item)
         {
             if (ignoreAttributes) item = item with { Strength = 0, Dexterity = 0, Intelligence = 0 };
-            bool ignoreGemAttributes = ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item.Item);
             foreach (var socket in item.Item.Sockets)
                 if (socket is { Colour: SocketColour.Abyss, Gem: { } jewel } && catalog.ByHash(jewel.TypeHash) is { Class: "AbyssJewel" } eye)
                     item = item with { Level = Math.Max(item.Level, SentLevelRequirement(jewel, eye.DropLevel, catalog.Mods)) };
-                else if (socket.Gem is { } gem && SocketedGemRequirements(player, gem, requirementsPct, ignoreGemAttributes) is var g)
+                else if (socket.Gem is { } gem && SocketedGemRequirements(player, gem, requirementsPct,
+                    ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item.Item, socket.Colour)) is var g)
                     item = item with { Level = Math.Max(item.Level, g.Level), Strength = Math.Max(item.Strength, g.Str),
                         Dexterity = Math.Max(item.Dexterity, g.Dex), Intelligence = Math.Max(item.Intelligence, g.Int) };
             return item;

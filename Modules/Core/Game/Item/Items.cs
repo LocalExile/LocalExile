@@ -134,15 +134,18 @@ public static partial class Game
             if (PlayerInventories.Row(s.InventoryId) is byte currentRow)
             {
                 row = currentRow;
+                (InventoryItem Host, SocketColour Colour)? targetSocket = null;
                 if (items.Items(row).FirstOrDefault(i => i.Id == s.ItemId) is { } host
                     && s.Socket < host.Item.Sockets.Count)
                 {
-                    displacedBefore = host.Item.Sockets[(int)s.Socket].Gem;
+                    var socket = host.Item.Sockets[(int)s.Socket];
+                    targetSocket = (host, socket.Colour);
+                    displacedBefore = socket.Gem;
                     if (displacedBefore is not null)
                         displacedSources = GemSourceRowsLocked(player, host.Id, (int)s.Socket, displacedBefore);
                 }
                 if (items.Items(PlayerInventories.Cursor) is [var held, ..]
-                    && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId) is { } unmet)
+                    && GemRequirementsUnmetAt(player, held.Item, null, targetSocket: targetSocket) is { } unmet)
                     missing = unmet;
                 else
                 {
@@ -193,7 +196,7 @@ public static partial class Game
         // save from before the stall): the "+" is still there, so say what is missing rather than that the gem is at its last
         // level. The next level is only computed while the gem is under its type's cap (ExperienceFor clamps).
         if (level < type.MaxLevel && GemRequirementsUnmetAt(player, gem with { GemExperience = type.ExperienceFor(level + 1) },
-            null, GemRequirementHost(player, gem, null, null)?.Id) is { } missing)
+            null, targetSocket: GemRequirementHost(player, gem, null)) is { } missing)
         {
             why = missing;
             return null;
@@ -691,7 +694,7 @@ public static partial class Game
         if (!expansion && Passives.JewelNodeForSlot(x) is not { } node) return "not a passive jewel socket";
         if (expansion)
         {
-            if (!ClusterSlotOpen(player, x)) return "that cluster jewel socket is not open";
+            if (!ClusterSlotAllocated(player, x)) return "that cluster jewel socket is not allocated";
         }
         else
         {
@@ -821,7 +824,14 @@ public static partial class Game
     /// cluster jewel one size larger (a large one opens its medium cells, a medium one its small cell) and the cell is
     /// one of the sockets that jewel has. The tree socket must be allocated for the jewel to be there at all, which the
     /// socketing path already checks.</summary>
-    public static bool ClusterSlotOpen(Player player, int cell)
+    public static bool ClusterSlotOpen(Player player, int cell) => ClusterSlotAvailable(player, cell, requireAllocation: false);
+
+    static bool ClusterJewelAllocated(Player player, int cell) => Passives.JewelNodeForSlot(cell) is ushort root
+        ? player.Character.Passives.Contains(root) : ClusterSlotAllocated(player, cell);
+
+    static bool ClusterSlotAllocated(Player player, int cell) => ClusterSlotAvailable(player, cell, requireAllocation: true);
+
+    static bool ClusterSlotAvailable(Player player, int cell, bool requireAllocation)
     {
         if (Passives.ClusterNodeForSlot(cell) is null) return false;
         if (Passives.ClusterParent(cell) is not int parent) return false;
@@ -829,9 +839,14 @@ public static partial class Game
         var holder = items.Items(PlayerInventories.PassiveJewels).FirstOrDefault(i => i.X == parent);
         if (holder is null || ClusterSize(holder.Item) is not int size || size <= 0) return false;
         if (ClusterSocketCount(holder.Item) <= 0 || !Passives.ClusterSlots(parent).Contains(cell)) return false;
-        if (ClusterJewelLayout.For(parent, holder.Item) is { } layout)
-            return layout.ChildSockets.ContainsKey(cell);
-        return size > Passives.ClusterCellSize(cell);
+        if (ClusterJewelLayout.For(parent, holder.Item) is not { } layout)
+            return !requireAllocation && size > Passives.ClusterCellSize(cell);
+        if (!layout.ChildSockets.TryGetValue(cell, out int offset)) return false;
+        if (!requireAllocation) return true;
+        if (!player.Character.ClusterPassives.Contains((ushort)(layout.Base + offset))) return false;
+        return Passives.JewelNodeForSlot(parent) is ushort root
+            ? player.Character.Passives.Contains(root)
+            : ClusterSlotAllocated(player, parent);
     }
 
     /// <summary>Whether a cluster jewel is socketed: in a tree socket (any size the socket takes, so a medium cluster
@@ -1348,7 +1363,6 @@ public static partial class Game
         int reqDex = ScaledRequirement(rawDex, reqPct);
         int reqInt = ScaledRequirement(rawInt, reqPct);
         bool ignoreAttributes = player.Pools.IgnoreAttributeRequirements;
-        bool ignoreGemAttributes = ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item);
         foreach (var socket in item.Sockets)
         {
             if (socket is { Colour: SocketColour.Abyss, Gem: { } jewel } && catalog.ByHash(jewel.TypeHash) is { Class: "AbyssJewel" } eye)
@@ -1357,6 +1371,7 @@ public static partial class Game
             {
                 if (catalog.ByHash(gem.TypeHash) is { } gemBase && !LeagueFor(player).Rules.AllowsGemBase(gemBase.Id))
                     return false;
+                bool ignoreGemAttributes = ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item, socket.Colour);
                 var g = SocketedGemRequirements(player, gem, reqPct, ignoreGemAttributes);
                 reqLevel = Math.Max(reqLevel, g.Level);
                 reqStr = Math.Max(reqStr, g.Str);

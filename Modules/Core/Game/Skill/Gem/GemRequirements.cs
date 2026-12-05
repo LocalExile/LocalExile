@@ -34,16 +34,17 @@ public static partial class Game
         };
     }
 
-    static bool SocketedGemAttributeRequirementsIgnored(ItemCatalog catalog, Item host) =>
-        ItemModStats.LocalValue(host, catalog.Mods, Stat.LocalGemsSocketedHaveNoAttributeRequirements) != 0;
+    static bool SocketedGemAttributeRequirementsIgnored(ItemCatalog catalog, Item host, SocketColour colour) =>
+        ItemModStats.LocalValue(host, catalog.Mods, Stat.LocalGemsSocketedHaveNoAttributeRequirements) != 0
+        || colour == SocketColour.Blue && ItemModStats.LocalValue(host, catalog.Mods, Stat.LocalGemsSocketedInBlueSocketsHaveNoAttributeRequirements) != 0;
 
     static InventoryItem? GemRequirementHost(Player player, Item gem, GemRequirementSnapshot? snapshot, uint? targetId)
     {
         var equipment = snapshot?.Equipment ?? ItemsOf(player).EquipmentSnapshot();
         foreach (var (_, host) in equipment)
-            if (targetId is uint id ? host.Id == id
-                : host.Item.Sockets.Any(socket => socket.Colour != SocketColour.Abyss && ReferenceEquals(socket.Gem, gem)))
-                return host;
+            foreach (var socket in host.Item.Sockets)
+                if (socket.Colour != SocketColour.Abyss && ReferenceEquals(socket.Gem, gem))
+                    return (host, socket.Colour);
         return null;
     }
 }
