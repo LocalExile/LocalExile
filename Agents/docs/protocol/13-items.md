@@ -1220,7 +1220,7 @@ is 0) are refused before spending. The Corruption Altar's `CurrencyIncursionCorr
 takes the same rules. The Djinn-Touched Vaal Orb (`CurrencyMoreCorrupt`, `special_corrupt_item`, Leo's bench since
 3.26) is `VaalCorruption.DjinnCorrupt`, after poewiki: uniques only, corrupted ones too; no change, one random socket to
 a random non-white colour, a corrupted implicit (two implicits and two corrupted ones at most, one of two replaced at
-random, a base's own sometimes kept) or a brick to a six-affix rare with the unique's art, its implicits and a corrupted
+random, a base's own sometimes kept) or a brick to a full rare (six affixes, a jewel's four) with the unique's art, its implicits and a corrupted
 one, rerolled sockets and links. The brick's "much lower" chance and the chance to keep the base's implicit have no
 published number: the weights 4/4/4/1 and 50% are estimates. Its 3.30 Twice Corrupted state is not 3.29's.
 

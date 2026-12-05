@@ -188,7 +188,7 @@ public static class VaalCorruption
         if ((roll -= DjinnSocketWeight) < 0)
         {
             var colourable = Enumerable.Range(0, item.Sockets.Count)
-                .Where(i => item.Sockets[i].Colour != SocketColour.Abyss && item.Sockets[i].Gem is null).ToList();
+                .Where(i => item.Sockets[i].Colour != SocketColour.Abyss).ToList();
             if (colourable.Count == 0) return item with { Corrupted = true };
             var sockets = item.Sockets.ToArray();
             int at = colourable[random.Next(colourable.Count)];
@@ -202,7 +202,12 @@ public static class VaalCorruption
         if (type.Cluster is { } cluster && !baseItem.Mods.Any(m => m.Section == ModSection.Enchant))
             baseItem = baseItem with { Mods = [.. cluster.Roll(random), .. baseItem.Mods] };
         if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
-        var bricked = rolls.Roll(baseItem, ItemRarity.Rare, random, shape: (6, 3)) with { Identified = true };
+        // Six affixes on equipment: the class's rare caps filled, as the Vaal Orb's brick fills them (four on a jewel).
+        var bricked = rolls.Roll(baseItem, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true };
+        var max = rolls.RareMaxAffixes(bricked);
+        while (bricked.Mods.Count(m => m.Section == ModSection.Explicit) < max.Prefix + max.Suffix
+            && rolls.AddAffix(bricked, max, random, respectMetamods: true) is { } added)
+            bricked = added;
         if (!bricked.Mods.Any(m => m.Section == ModSection.Implicit && catalog.Mods.ByHash(m.Hash)?.GenerationType == 5))
             bricked = DjinnImplicit(catalog, rolls, type, bricked, random, keepBase: true);
         return RerollSockets(catalog, type, bricked, random, maxLinkChance: true) with { Corrupted = true, Identified = true };
@@ -231,7 +236,20 @@ public static class VaalCorruption
         }
         var mods = item.Mods.ToList();
         var rolled = chosen.Roll(ModSection.Implicit, random);
-        if (replace is int at) mods[at] = rolled;
+        if (replace is int at)
+        {
+            mods[at] = rolled;
+            // Two implicits at most ("Items Corrupted this way can have up to 2 Implicit Modifiers"): more go at random.
+            var others = implicits.Where(i => i != at).ToList();
+            var dropped = new HashSet<int>();
+            while (others.Count > 1)
+            {
+                int gone = random.Next(others.Count);
+                dropped.Add(others[gone]);
+                others.RemoveAt(gone);
+            }
+            mods = [.. mods.Where((_, i) => !dropped.Contains(i))];
+        }
         else mods.Insert(implicits.Count > 0 ? implicits[^1] + 1 : mods.FindLastIndex(m => m.Section == ModSection.Enchant) + 1, rolled);
         return WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true });
     }
