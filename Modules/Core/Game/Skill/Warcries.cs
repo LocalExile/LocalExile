@@ -557,8 +557,8 @@ public static partial class Game
                     var added = PoachersAddedPhysical(m, now);
                     var raw = added.IsZero ? basis : basis.Add(DamageType.Physical, added);
                     var contact = added.IsZero ? hit : Resolve(raw);
-                    bool critical = RollCriticalStrike(player, CriticalChanceOn(player, targetId,
-                        Get(Stat.AdditionalBaseCriticalStrikeChance), null), attack: false, playerStats: stats);
+                    bool critical = RollSecondaryCriticalStrike(player, CriticalChanceOn(player, targetId,
+                        Get(Stat.AdditionalBaseCriticalStrikeChance), null), stats);
                     contact = rolls.Against(m, now).ForCriticalStrike(critical, stats, null).RollOutgoingHit(contact, rng);
                     var resisted = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, targetId, now, penetration),
                         cannotPenetrate, lowestElemental);

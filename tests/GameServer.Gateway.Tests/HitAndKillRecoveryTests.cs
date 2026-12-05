@@ -89,6 +89,13 @@ public sealed class HitAndKillRecoveryTests
         explosionStats[Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal] = 100;
         Assert.Equal(120d, Game.CorpseExplosionRolls(explosionStats).RollOutgoingHit(explosionHit, new Random(2)).MinTotal);
 
+        var bifurcated = new Dictionary<uint, int> { [Stat.SpellCriticalStrikesBifurcate] = 1 };
+        static Player CriticalSource() => new(new(1, "secondary crit", 300, 300, 100, 100, null, []), 1, 1)
+            { CriticalRandom = new Random(1) };
+        // At 20%, the first roll (2486) misses and the second (1107) succeeds. Only the spell gets both.
+        Assert.True(Game.RollCriticalStrike(CriticalSource(), 2000, attack: false, playerStats: bifurcated));
+        Assert.False(Game.RollSecondaryCriticalStrike(CriticalSource(), 2000, bifurcated));
+
         var explosionLeech = Game.SecondaryHitLeechSources(new Dictionary<uint, int>
         {
             [Stat.BaseManaLeechFromFireDamagePermyriad] = 200, [Stat.EnergyShieldLeechFromAnyDamagePermyriad] = 300,

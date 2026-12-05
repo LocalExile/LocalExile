@@ -132,7 +132,15 @@ public static partial class Game
 
     public static bool RollCriticalStrike(Player player, int chance, out bool twice,
         IReadOnlyDictionary<uint, int>? own = null, bool attack = true, SkillCriticalRoll? skillRoll = null,
-        IReadOnlyDictionary<uint, int>? playerStats = null, bool forced = false, Random? random = null)
+        IReadOnlyDictionary<uint, int>? playerStats = null, bool forced = false, Random? random = null) =>
+        RollCriticalStrikeCore(player, chance, out twice, own, attack, spell: !attack, skillRoll, playerStats, forced, random);
+
+    internal static bool RollSecondaryCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int> stats) =>
+        RollCriticalStrikeCore(player, chance, out _, own: null, attack: false, spell: false, skillRoll: null,
+            playerStats: stats, forced: false, random: null);
+
+    static bool RollCriticalStrikeCore(Player player, int chance, out bool twice, IReadOnlyDictionary<uint, int>? own,
+        bool attack, bool spell, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats, bool forced, Random? random)
     {
         twice = false;
         if (!forced && chance <= 0 && !(playerStats is null
@@ -147,7 +155,7 @@ public static partial class Game
         random ??= player.CriticalRandom;
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
         bool first = skillRoll?.Check(allowedChance, random) ?? CriticalStrikePolicy.Roll(allowedChance, random, luck);
-        if (attack || forced || !BifurcatesSpellCritical(playerStats, own)) return first;
+        if (!spell || forced || !BifurcatesSpellCritical(playerStats, own)) return first;
         bool second = skillRoll?.CheckSecond(allowedChance, random) ?? CriticalStrikePolicy.Roll(allowedChance, random, luck);
         twice = first && second;
         return first || second;
