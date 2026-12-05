@@ -40,6 +40,7 @@ public sealed partial class UniqueCatalog
         this.folder = folder;
         this.implicitRolls = implicitRolls ?? new ItemRolls(items, folder);
         (_names, _uniqueWords) = LoadNames(folder);
+        _jewelLimits = LoadJewelLimits();
     }
 
     /// <summary>Advances whenever shared runtime unique overlays change.</summary>
@@ -176,6 +177,7 @@ public sealed partial class UniqueCatalog
 
     readonly Dictionary<string, UniqueName> _names;
     readonly Dictionary<string, uint> _uniqueWords;
+    readonly Dictionary<uint, (string Name, int Limit)> _jewelLimits;
 
     UniqueSnapshot CurrentSnapshot()
     {
@@ -312,6 +314,28 @@ public sealed partial class UniqueCatalog
     /// survivors pool uses it to skip a unique the character already wears without rolling a whole item.</summary>
     public uint? NameWord(Definition definition) =>
         Identity(definition)?.Word;
+
+    public (string Name, int Limit)? JewelLimit(uint nameWord)
+    {
+        var definition = All.FirstOrDefault(d => d.JewelLimit > 0 && NameWord(d) == nameWord);
+        if (definition is not null) return (definition.Name, definition.JewelLimit);
+        return _jewelLimits.TryGetValue(nameWord, out var native) ? native : null;
+    }
+
+    static Dictionary<uint, (string Name, int Limit)> LoadJewelLimits()
+    {
+        var limits = new Dictionary<uint, (string Name, int Limit)>();
+        if (ClientTables.TableOrNull("Words") is not { } words
+            || ClientTables.TableOrNull("UniqueJewelLimits") is not { } native) return limits;
+        foreach (var row in native)
+        {
+            int? key = row.IntOrNull("JewelName");
+            if (key is not int word || word < 0 || word >= words.Count || row.Int("Limit") is not (> 0 and var limit)
+                || words[word].Text("Text") is not { Length: > 0 } name) continue;
+            limits.TryAdd(words[word].UInt("HASH32"), (name, limit));
+        }
+        return limits;
+    }
 
     /// <summary>The unique item for a name, or null when the name is not one or its base type is not writable.</summary>
     public Item? Create(string name, Random random) => Find(name) is { } definition ? Create(definition, random) : null;
