@@ -371,9 +371,9 @@ public sealed class StatRound2BigUniquesTests
         // Ground chaos degen check: ApplyGroundDegenOverTime suppresses chaos ground loss and exposes chaosGroundDamage for healing.
         Assert.True(PlayerDamageTaken.IsHealingChaosOverTime(player, 0.1, taintedStats));
         player.Degens.Set("test_chaos_ground", DamageType.Chaos, 120);
-        double trapCarry = 0, physTrapCarry = 0;
+        double trapCarry = 0, physTrapCarry = 0, legacyChaosCarry = 0;
         int groundLoss = Game.ApplyGroundDegenOverTime(player, 0.0, 0.1, 1.0, trapTakenFactor: 1.0,
-            default, healsElemental: false, taintedStats.GetValueOrDefault, ref trapCarry, ref physTrapCarry,
+            default, healsElemental: false, taintedStats.GetValueOrDefault, ref trapCarry, ref physTrapCarry, ref legacyChaosCarry,
             out _, out double chaosGroundDamage, taintedStats);
         Assert.Equal(0, groundLoss);
         Assert.Equal(120.0, chaosGroundDamage, 6);
@@ -553,9 +553,10 @@ public sealed class StatRound2BigUniquesTests
             rp.PlayerLife = 500;
             Assert.True(Game.AdvanceKeystoneRecovery(rp, 77.0, 80.0, needsLife: true, eternalYouthStats.GetValueOrDefault) > 0);
             rp.Degens.Set("test_ey_ground", DamageType.Physical, 100);
-            double eyTrapCarry = 0, eyPhysCarry = 0;
+            double eyTrapCarry = 0, eyPhysCarry = 0, eyChaosCarry = 0;
             int eyRawTrap = Game.ApplyGroundDegenOverTime(rp, 80.0, 81.0, 1.0, 1.0, default, false,
-                eternalYouthStats.GetValueOrDefault, ref eyTrapCarry, ref eyPhysCarry, out _, out _, eternalYouthStats);
+                eternalYouthStats.GetValueOrDefault, ref eyTrapCarry, ref eyPhysCarry, ref eyChaosCarry,
+                out _, out _, eternalYouthStats);
             Assert.Equal(100, eyRawTrap);
             uint eyLifeCap = 1000;
             var (eyDissActive, _, eyGroundLoss) = Game.ResolveRecoveryOverTimeLoss(
