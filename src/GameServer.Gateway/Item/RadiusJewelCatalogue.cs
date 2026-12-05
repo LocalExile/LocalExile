@@ -296,6 +296,15 @@ public static class RadiusJewelCatalogue
                     resistance = MakeResistance(Stat.BaseFireDamageResistancePct, Stat.AdditionalBlockPct, mod.Values[i]);
                     continue;
                 }
+                if (id == Stat.LocalUniqueJewelFireResistanceAlsoGrantsFireDamageToConvertToChaosPct)
+                {
+                    resistance = MakeResistance(Stat.BaseFireDamageResistancePct, Stat.BaseFireDamagePctToConvertToChaos, mod.Values[i]);
+                    // The Foulborn Red Nightmare stores its radius in the adjacent dummy stat.
+                    if (radius == 0 && i + 1 < row.Stats.Count && i + 1 < mod.Values.Count
+                        && row.Stats[i + 1].Id == Stat.DummyStatDisplayNothing)
+                        radius = mod.Values[i + 1];
+                    continue;
+                }
                 if (id == Stat.LocalUniqueJewelFireResistanceAlsoGrantsMaximumLifeScaledPct)
                 {
                     resistance = MakeResistance(Stat.BaseFireDamageResistancePct, Stat.MaximumLifePlusPct, mod.Values[i]);
