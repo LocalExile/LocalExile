@@ -173,7 +173,7 @@ public static class VaalCorruption
             || !item.Components.Contains("Mods")
             || catalog.ByHash(item.TypeHash) is not { Supported: true } type || !type.Components.Contains("Mods")
             || type.Unmodifiable || !type.CanBeCorrupted || CurrencyEffects.IsMap(item, type)
-            || !(type.Class is "Jewel" or "AbyssJewel" || type.CanBeMirrored)) return null;
+            || !(type.Class is "Jewel" or "AbyssJewel" or "FishingRod" || type.CanBeMirrored)) return null;
         switch (random.Next(4))
         {
             case 0:
@@ -181,7 +181,7 @@ public static class VaalCorruption
                     return garb with
                     {
                         ItemLevel = item.ItemLevel, Quality = item.Quality, Sockets = item.Sockets, Links = item.Links,
-                        Corrupted = true, Identified = true,
+                        Corrupted = true, Identified = true, SkinTransferSource = item.SkinTransferSource,
                     };
                 return TwoCorruptedImplicits(catalog, rolls, type, item, random);
             case 1:
@@ -193,7 +193,7 @@ public static class VaalCorruption
                     Corrupted = true,
                 };
             case 2:
-                return InfluencedRare(rolls, type, item, random);
+                return InfluencedRare(catalog, rolls, type, item, random);
             default:
                 return Destroyed;
         }
@@ -219,23 +219,42 @@ public static class VaalCorruption
             pool.RemoveAll(p => p.Mod.Hash == mod.Hash || p.Mod.Families.Intersect(mod.Families).Any());
         }
         if (chosen.Count == 0) return item with { Corrupted = true };
+        var implicits = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Section == ModSection.Implicit).ToList();
+        if (implicits.Count > chosen.Count)
+        {
+            // More implicits than come (synthesised, Eldritch): as many random ones are replaced in place
+            // (Craft of Exile's disableImplicits(2)), as the Vaal Orb replaces one.
+            var mods = item.Mods.ToList();
+            foreach (var mod in chosen)
+            {
+                int at = random.Next(implicits.Count);
+                mods[implicits[at]] = mod;
+                implicits.RemoveAt(at);
+            }
+            return WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true });
+        }
         var kept = item.Mods.Where(m => m.Section != ModSection.Implicit).ToList();
         kept.InsertRange(kept.FindLastIndex(m => m.Section == ModSection.Enchant) + 1, chosen);
         return WithoutLostImplicitSockets(catalog, type, item with { Mods = kept, Corrupted = true });
     }
 
     // A rare of the base with new mods (a Chaos Orb's reroll, Craft of Exile's corrupted_reroll_to_rare), with a random
-    // influence first when the item has none, is not fractured and has no Eldritch implicit, and its class has influence.
-    static Item InfluencedRare(ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
+    // influence first when the item has none, is not fractured and has no Eldritch implicit, and its class has influence
+    // (Craft of Exile draws all six; GGG's 2018 announcement, before the conquerors, said Elder or Shaper), and "random
+    // socket numbers, colours … and links" (the same announcement). A unique cluster jewel gets its base's enchants back.
+    static Item InfluencedRare(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
         var baseItem = PrepareForRareBrick(type, item);
+        if (type.Cluster is { } cluster && !baseItem.Mods.Any(m => m.Section == ModSection.Enchant))
+            baseItem = baseItem with { Mods = [.. cluster.Roll(random), .. baseItem.Mods] };
         if (baseItem.Influences == ItemInfluence.None && baseItem.FracturedCount == 0 && !rolls.HasEldritchImplicit(baseItem))
         {
             var open = Influences.Where(i => rolls.TagsWith(type, i).Count > type.Tags.Count).ToArray();
             if (open.Length > 0) baseItem = baseItem with { Influences = open[random.Next(open.Length)] };
         }
         if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
-        return rolls.Roll(baseItem, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true, Corrupted = true };
+        var rare = rolls.Roll(baseItem, ItemRarity.Rare, random, respectMetamods: true);
+        return RerollSockets(catalog, type, rare, random, maxLinkChance: false) with { Identified = true, Corrupted = true };
     }
 
     // Flasks (3.24+): corrupts the flask and shifts quality by -10% to +10% (clamped 0..40%, so 20% can reach 30%).
@@ -363,14 +382,22 @@ public static class VaalCorruption
             bricked = added;
         }
 
-        // Reroll or reconcile sockets & links when no gems/jewels are socketed (never delete player gems).
+        return RerollSockets(catalog, type, bricked, random, maxLinkChance: true) with { Corrupted = true, Identified = true };
+    }
+
+    // A rare outcome's sockets and links, when nothing is socketed (never delete player gems): a base of two or more
+    // sockets gets them rolled again as a drop's (the Vaal Orb's brick with a 1 in 36 chance of all sockets linked, when
+    // asked), the others keep only the sockets their remaining mods grant (a bricked Darkness Enthroned, Tombfist or
+    // Stygian Vise loses its unique's abyssal sockets).
+    static Item RerollSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item bricked, Random random, bool maxLinkChance)
+    {
         if (!bricked.Sockets.Any(s => s.Gem is not null))
         {
             int capacity = CurrencyEffects.SocketCapacity(bricked, type);
             if (capacity >= 2 && !type.HasOneSocket && type.Id != AbyssJewels.StygianVise)
             {
                 int maxSockets = Math.Min(CurrencyEffects.MaximumSockets(bricked, type), SocketLayout.MaximumSockets);
-                if (maxSockets >= 2 && random.Next(36) == 0)
+                if (maxLinkChance && maxSockets >= 2 && random.Next(36) == 0)
                 {
                     var requirements = catalog.Requirements(type);
                     var sockets = new ItemSocket[maxSockets];
@@ -413,8 +440,7 @@ public static class VaalCorruption
                 }
             }
         }
-
-        return bricked with { Corrupted = true, Identified = true };
+        return bricked;
     }
 
     // Maps & MapKeys (Normal/Magic/Rare/Unique):

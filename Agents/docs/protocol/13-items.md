@@ -1256,8 +1256,10 @@ named by the second u32 holds exactly one item and uses that item as currency, s
 sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off. The Temple's Altar of Corruption is the
 same window with 1 and one `CurrencyIncursionCorrupt2` (`incursion_corrupt`), its gem altar `IncursionGemWindow` (kind
 0x1b, the second u32 the inventory) with `CurrencyIncursionCorruptGem`; their rules are `VaalCorruption.DoubleCorrupt`
-(Craft of Exile's `locus`: two corrupted implicits, white sockets coloured, an influenced rare or destroyed, one
-in four each) and `TempleCorruptGem`. The Temple area that holds them is not implemented, so they are reached only by
+(Craft of Exile's `locus` and GGG's Corruption Chamber announcement, 2018: two corrupted implicits, an influenced rare
+with random sockets, colours and links, or destroyed, one in four each, uncorrupted items only; the fourth, all
+sockets white, became all white sockets coloured in 3.29.0) and `TempleCorruptGem`. What 3.30 changed (Twice
+Corrupted, the altars on corrupted items, the influenced outcome gone) is not 3.29's. The Temple area that holds them is not implemented, so they are reached only by
 the items themselves. A destroyed target leaves with the currency in one save (`ItemMoves.UseAndDestroy`); Hinekora's
 Lock refuses to foresee a destruction.
 
