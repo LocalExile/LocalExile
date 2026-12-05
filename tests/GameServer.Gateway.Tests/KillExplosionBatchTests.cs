@@ -27,6 +27,7 @@ public sealed class KillExplosionBatchTests
                 [Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillChancePct] = 100,
                 [Stat.ExplodeEnemiesFor10PctLifeAsFireOnKillChancePct] = 100,
                 [Stat.AttacksChanceToBlindOnHitPct] = 100,
+                [Stat.ChanceToPoisonPctVsCursedEnemies] = 100,
             };
             using (GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
             {
@@ -39,16 +40,22 @@ public sealed class KillExplosionBatchTests
                 // Random Element (100) * 2.5 = 250 + Fire (100) * 2.5 = 250 -> total 1500.
                 var corpse = new SpawnedMonster("corpse", new(110, 100, 0), 1, 0, 1000) { Hostile = true, Dead = true, Life = 0 };
                 var near = new SpawnedMonster("near", new(134, 100, 0), 1, 0, 10_000) { Hostile = true };
+                var cursed = new SpawnedMonster("cursed", new(134, 100, 0), 1, 0, 10_000) { Hostile = true };
+                double now = Game.AreaTime(player);
+                cursed.Curses.Put(new(player.Id, "Enfeeble", 1, 1, 1, now, now + 10, false, false, new Dictionary<uint, int>()), 1);
                 // Distance 26 from (110, 100): outside fixed KillExplosionRadius (25) even with +200% AoE.
                 var outside = new SpawnedMonster("outside", new(136, 100, 0), 1, 0, 10_000) { Hostile = true };
                 player.Area.Monsters[0xA001] = corpse;
                 player.Area.Monsters[0xA002] = near;
                 player.Area.Monsters[0xA003] = outside;
+                player.Area.Monsters[0xA004] = cursed;
 
                 Assert.True(await Game.ExplodeOnKill(player, 0xA001, corpse, (110, 100)));
                 Assert.Equal(10_000u - 1500u, near.Life);
                 Assert.Equal(10_000u, outside.Life);
                 Assert.False(Game.Blinded(player, 0xA002));
+                Assert.False(near.Poisons.Poisoned);
+                Assert.True(cursed.Poisons.Poisoned);
             }
 
             // 2) Inpulsa: shocked enemy explodes for 10% lightning without shocking neighbors.
@@ -58,6 +65,8 @@ public sealed class KillExplosionBatchTests
                 {
                     v[Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage] = 10;
                     v[Stat.GlobalChanceToBlindOnHitPct] = 100;
+                    v[Stat.AllDamageCanPoison] = 1;
+                    v[Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies] = 100;
                 }
                 return v;
             }))
@@ -65,12 +74,15 @@ public sealed class KillExplosionBatchTests
                 var shockedCorpse = new SpawnedMonster("shocked", new(110, 100, 0), 1, 0, 1000)
                     { Hostile = true, Dead = true, Life = 0, ShockedAtDeath = true };
                 var target = new SpawnedMonster("target", new(115, 100, 0), 1, 0, 10_000) { Hostile = true };
+                double now = Game.AreaTime(player);
+                target.Curses.Put(new(player.Id, "Enfeeble", 1, 1, 1, now, now + 10, false, false, new Dictionary<uint, int>()), 1);
                 player.Area.Monsters[0xC001] = shockedCorpse;
                 player.Area.Monsters[0xC002] = target;
                 Assert.True(await Game.ExplodeOnKill(player, 0xC001, shockedCorpse, (110, 100)));
                 Assert.Equal(9900u, target.Life);
                 Assert.False(target.Ailments.ShockedAtDeath(Game.AreaTime(player)));
                 Assert.True(Game.Blinded(player, 0xC002));
+                Assert.True(target.Poisons.Poisoned);
             }
 
             // 3) Hinekora: 500% fire damage on both direct kills and totem-only kills.

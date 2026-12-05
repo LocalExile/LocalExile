@@ -167,9 +167,12 @@ public static partial class Game
     sealed record SkillCorpseExplosionContact(int Effect, IReadOnlyDictionary<uint, int> Caster,
         IReadOnlyDictionary<uint, int> Skill, bool PlayerOwned);
 
+    static bool CanPoisonWithSecondaryExplosion(Func<uint, int> get) =>
+        get(Stat.BaseChanceToPoisonOnHitPct) > 0 || get(Stat.ChaosDamageChanceToPoisonPct) > 0
+        || get(Stat.ChanceToPoisonPctVsCursedEnemies) > 0 || get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) > 0;
+
     static MonsterPoisons.Settings SecondaryExplosionPoison(DamagePacket basis, DamageConversion conversion, Func<uint, int> get)
     {
-        if (get(Stat.BaseChanceToPoisonOnHitPct) <= 0 && get(Stat.ChaosDamageChanceToPoisonPct) <= 0) return default;
         var profile = AilmentPanelStats.Compute(new("secondary", Spell: false), basis, conversion, get);
         return PoisonSettingsFrom(profile, "secondary", get);
     }
@@ -424,19 +427,23 @@ public static partial class Game
         var cull = Cull.Of(playerStats, null, critical: false, spell: false, weaponHit: false);
         var leech = SecondaryHitLeechSources(playerStats);
         var blind = BlindHitInput.CaptureSecondary(playerStats);
+        bool canPoison = CanPoisonWithSecondaryExplosion(Get);
         var poisonBasis = DamagePacket.Empty;
+        MonsterPoisons.Settings? poison = null;
         void AddPoisonBase(DamageType type, long pct)
         {
             double amount = corpse.MaxLife * (double)pct / 100;
             if (amount > 0) poisonBasis = poisonBasis.Add(type, new(amount, amount));
         }
-        AddPoisonBase(DamageType.Physical, percent);
-        AddPoisonBase(DamageType.Chaos, chaosPercent);
-        AddPoisonBase(DamageType.Lightning, inpulsaPercent);
-        if (element is { } poisonElement) AddPoisonBase(poisonElement, 10);
-        if (annihilationElement is { } poisonAnnihilation) AddPoisonBase(poisonAnnihilation, 10);
-        AddPoisonBase(DamageType.Fire, totalFirePercent);
-        var poison = SecondaryExplosionPoison(poisonBasis, conversion, Get);
+        if (canPoison)
+        {
+            AddPoisonBase(DamageType.Physical, percent);
+            AddPoisonBase(DamageType.Chaos, chaosPercent);
+            AddPoisonBase(DamageType.Lightning, inpulsaPercent);
+            if (element is { } poisonElement) AddPoisonBase(poisonElement, 10);
+            if (annihilationElement is { } poisonAnnihilation) AddPoisonBase(poisonAnnihilation, 10);
+            AddPoisonBase(DamageType.Fire, totalFirePercent);
+        }
         var penetration = Penetration.Of(playerStats, Stats, attack: false);
         int cannotPenetrate = Get(Stat.CannotPenetrateOrIgnoreElementalResistances);
         bool lowestResist = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
@@ -488,9 +495,12 @@ public static partial class Game
                 GainConvergenceOnHitLocked(player, m, now, playerStats);
                 if (hit.Life > 0)
                 {
-                    var poisonOnTarget = added.IsZero ? poison
-                        : SecondaryExplosionPoison(poisonBasis.Add(DamageType.Physical, added), conversion, Get);
-                    ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
+                    if (canPoison)
+                    {
+                        var poisonOnTarget = added.IsZero ? poison ??= SecondaryExplosionPoison(poisonBasis, conversion, Get)
+                            : SecondaryExplosionPoison(poisonBasis.Add(DamageType.Physical, added), conversion, Get);
+                        ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
+                    }
                     InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);
                 }
             }
