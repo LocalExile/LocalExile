@@ -9,21 +9,18 @@ static partial class QuestobjectsRules
     // (DONOTUSE6, a 1×1 crafting slot the client registers and no window shows), and the item cannot be moved by hand;
     // its use sets VaalRuinsCorruptionDeviceUsed, the flag the altar's Targetable turns off by (corruptiondevice.ot).
     internal const byte CorruptionAltarRow = 71;
-    const string AltarCorrupt = "Metadata/Items/Currency/CurrencyIncursionCorrupt1";
+    const string AltarCorrupt = VaalCorruption.AltarCorrupt;
     const string CorruptionAltarUsed = "VaalRuinsCorruptionDeviceUsed";
 
-    // corruptiondevice.ot has no row in object_types (no room data names it): the components the server writes (the .ot's
-    // own, before the client-only Render and Targetable), with its Positioned and Animated values.
+    // The altar's object type is the client fix corruption_altar_object_type.sql (no room data names its room); here the
+    // altar's inventory is kept for the window alone.
     internal static void RegisterCorruptionAltar(string owner)
     {
-        ObjectTypes.RegisterOverlay(owner, new ObjectTypes.TypeOverlay(Act2Objects.CorruptionAltar,
-            ["Positioned", "BaseEvents", "Animated", "MinimapIcon", "InteractionAction"],
-            ObjectSize: 5, Blocking: false, Model: "Metadata/Terrain/Doodads/Act5/Theopolis/Reliquary/relic_stand_v01_04.ao",
-            Static: true));
         uint altar = PlayerInventories.InventoryId(CorruptionAltarRow);
         GameEvents.InventoryPick.Add(owner, (_, pick) => Task.FromResult(pick.InventoryId == altar));
         GameEvents.InventoryPlace.Add(owner, (_, place) => Task.FromResult(place.InventoryId == altar));
         GameEvents.InventoryItemAction.Add(owner, (_, action) => Task.FromResult(action.InventoryId == altar));
+        // The flag is a save after the use's own: a server failure between the two leaves the altar to give a Corrupt again.
         GameEvents.CurrencyUsed.Add(owner, async (player, currency, inventoryId, _, _) =>
         {
             if (inventoryId != altar || ItemsFor(player).ByHash(currency.TypeHash)?.Id != AltarCorrupt

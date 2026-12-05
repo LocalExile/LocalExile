@@ -1074,7 +1074,8 @@ public static class GameEvents
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
     /// <summary>A currency item was used on an item and both were saved (C→S 0x71 / 0x72): the currency as it was, the
-    /// inventory id it was used from, and the target before and after.</summary>
+    /// inventory id it was used from, and the target before and after. Not run for a Mirror of Kalandra (the target stays
+    /// as it was; the copy goes to the cursor) or for a currency that destroyed its target.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, Item, Item, Task>> CurrencyUsed = new();
     /// <summary>Optional <c>Mods</c>-component wire extension for an item (flag-only bits, bit-6 bytes before
     /// <c>RelicStyle</c>, and bit-7 bytes between <c>MagicProperties</c> and <c>MemoryStrands</c>). Filtered by the
