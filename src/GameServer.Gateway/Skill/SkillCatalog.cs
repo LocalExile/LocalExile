@@ -1172,6 +1172,7 @@ public sealed class SkillCatalog
         ["SparkAltX"] = "Metadata/Projectiles/Spark",
         ["SparkAltY"] = "Metadata/Projectiles/Spark",
         ["VaalFireball"] = "Metadata/Projectiles/Fireball",
+        ["VaalLightningTrap"] = "Metadata/Projectiles/LightningTrap",
         ["VaalSpark"] = "Metadata/Projectiles/Spark",
         ["Twister"] = "Metadata/Projectiles/SandTornadoSpark",
         ["ElementalHit"] = "Metadata/Projectiles/ElementalHitArrowCombined",
