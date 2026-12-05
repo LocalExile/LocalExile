@@ -332,21 +332,6 @@ public static partial class Game
         }
     }
 
-    /// <summary>Totem4 Mastery: "1% of Physical Attack Damage dealt by your Totems is Leeched to you as Life"
-    /// (<c>totem_physical_attack_damage_leeched_as_life_to_you_permyriad</c>).</summary>
-    internal static void LeechPhysicalAttackFromTotemHitLocked(Player player, SpawnedMonster target, bool attack,
-        DamagePacket mitigated, int directDamage, double now, IReadOnlyDictionary<uint, int> ownerStats)
-    {
-        if (!attack || directDamage <= 0 || !target.Hostile || target.Invulnerable || player.PlayerLife == 0
-            || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0)
-            return;
-        int rate = ownerStats.GetValueOrDefault(Stat.TotemPhysicalAttackDamageLeechedAsLifeToYouPermyriad);
-        if (rate <= 0) return;
-        double physShare = mitigated.MinTotal > 0 ? mitigated[DamageType.Physical].Min / mitigated.MinTotal : 0;
-        if (physShare <= 0) return;
-        LeechFromOwnedDamageLocked(player, target, directDamage * physShare * (rate / 10000d), now);
-    }
-
     static IReadOnlyList<GameServer.Core.World.ClientPathfinder.Blocker> TotemPlacementBlockers(Player player,
         uint objectId, bool ballista, int group, int bonusSlots, int limit, int? ordinaryLimit, double now,
         (int Effect, int Limit)? effectCap)
@@ -591,6 +576,7 @@ public static partial class Game
 
         await EnsureMonsterTypeSent(player, variety, level, Valid);
         uint? created = null;
+        bool threeTotems = false;
         // The objects are registered and created at the send gate, so the tick's presentation never sends a totem the client lacks.
         await SendWorldBatch(player, [], admission =>
         {
@@ -641,10 +627,12 @@ public static partial class Game
             {
                 DetonateSearingBondsLocked(player, playerStats, limit, SharedOrdinaryLimit(), bytes);
                 TotemRecords(player, bytes);
+                threeTotems = created is not null && player.Totems.Living(AreaTime(player)).Take(3).Count() == 3;
             }
             return bytes.Build();
         });
         if (onslaughtChanged) await SendKillOnslaught(player);
+        if (threeTotems) await AwardAchievementItem(player, "HaveThreeTotems");
         if (created is not uint pendingId || finishPlacement is null) return created;
         bool active = false;
         try
@@ -670,12 +658,14 @@ public static partial class Game
                     Activate(pendingId, bytes);
                     DetonateSearingBondsLocked(player, playerStats, limit, SharedOrdinaryLimit(), bytes);
                     TotemRecords(player, bytes);
+                    threeTotems = player.Totems.Living(AreaTime(player)).Take(3).Count() == 3;
                     active = true;
                     return bytes.Build();
                 });
                 if (!paused) break;
             }
             if (onslaughtChanged) await SendKillOnslaught(player);
+            if (threeTotems) await AwardAchievementItem(player, "HaveThreeTotems");
             return active ? pendingId : null;
         }
         finally
@@ -1118,9 +1108,11 @@ public static partial class Game
         ushort feedbackSequence = ConduitFeedbackSequence(effect, sequence);
         int conduitHitPct = shockConduit ? skill.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool splash = false;
-        bool specificAilments = hexblast || ailmentDamageMore.HasValue;
-        var ignite = specificAilments ? SupportedIgnite(player, totem.SkillId, spell: true, caster, capturedInputs: inputs) : default;
-        var poison = specificAilments ? SupportedPoison(player, totem.SkillId, spell: true, caster, capturedInputs: inputs) : default;
+        var ignite = SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs);
+        var poison = SupportedPoison(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs);
+        var bleed = attack
+            ? SupportedBleed(player, totem.SkillId, spell: false, caster, melee: inputs.Melee, capturedInputs: inputs)
+            : default;
         void Contact(uint id, SpawnedMonster m)
         {
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
@@ -1161,21 +1153,25 @@ public static partial class Game
             int chance = CriticalChanceOn(player, id,
                 SupportedCriticalChanceFor(player, totem.SkillId, release: false, extraIncrease: extraCriticalIncrease),
                 SupportedCriticalChanceVsBlinded(player, totem.SkillId, false), SupportedCriticalChanceVsGround(player, totem.SkillId, false));
-            bool crit = RollCriticalStrike(player, chance, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
+            bool crit = RollCriticalStrike(player, chance, out bool twiceCritical, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player));
             int sourceMultiplier = crit ? SupportedCriticalMultiplier(player, totem.SkillId) : 100;
-            if (crit) damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats));
+            int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats) : 100;
+            if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: !attack, now, damage, takenRules);
             int directDamage = damage;
+            bool canLeech = skill.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0;
+            double totemPhysicalLeech = canLeech && directDamage > 0
+                ? TotemPhysicalAttackLeechRate(m, mitigated, attack, now, takenRules, ownerStats) : 0;
             if (spellImpale)
             {
                 var settings = WithRingImpaleDuration(ImpaleStats.From(caster, Stats, attack: false, skill.Stats, critical: crit), caster);
                 damage = WithImpaleHitLocked(player, m, damage, rolled, crit,
-                    sourceMultiplier + LifeCriticalMultiplier(m, caster, skill.Stats), settings).Damage;
+                    BifurcatedCriticalMultiplier(sourceMultiplier + LifeCriticalMultiplier(m, caster, skill.Stats), twiceCritical), settings).Damage;
             }
             bool shockwave = SkillsFor(player).EffectId(skill.Effect) is "ShockwaveTotem" or "ShockwaveTotemAltX";
             bool cannotKill = skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0;
@@ -1189,31 +1185,30 @@ public static partial class Game
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             onHit?.Invoke(id);
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
-            if (skill.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
-            {
-                LeechFromTotemHitLocked(player, m, directDamage, now, ownerStats);
-                LeechPhysicalAttackFromTotemHitLocked(player, m, attack, mitigated, directDamage, now, ownerStats);
-            }
+            if (canLeech) LeechFromTotemHitLocked(player, m, directDamage, now, ownerStats, totemPhysicalLeech);
             if (accepted.StageStarts) { CommitProjectileBossStage(session, id, m, session.Runtime.Now); accepted = accepted with { StageStarts = false }; }
             if (hitSummon)
                 HitSummonsOnHitLocked(player, m, skill.Stats, totem.SkillId, now, AreaRng(player), playerConsumesCorpse: false);
-            double ailmentMore = ailmentDamageMore ?? (hex is null ? 1
-                : Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
+            double ailmentMore = ailmentDamageMore ?? (hex is null ? damageMore
+                : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
             if (!m.Dead && damage > 0)
             {
-                AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, 100, caster, ailmentSkillStats, now, AreaRng(player),
+                AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),
                     attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                     sourceEffect: skill.Effect, blind: blind, hitOrigin: cascade?.HitOrigin(targetAt, totem.At) ?? totem.At,
                     playerHit: false, attackerSize: totem.BodySize, attackerHasReversedStat: false,
-                    poison: specificAilments ? RepeatAilment(poison, ailmentMore) : default,
+                    poison: RepeatAilment(poison, ailmentMore),
                     extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,
                     decay: new(DecayActor.Totem, totem.Id));
-                var hitIgnite = specificAilments && !ReferenceEquals(hitInputs, inputs)
+                var hitIgnite = !ReferenceEquals(hitInputs, inputs)
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
                     : ignite;
-                if (specificAilments && (crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0)
+                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0)
                     foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite, ailmentMore),
                         crit, now, playerIgnite: false) ?? [])
+                        session.World(id, packet);
+                if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0)
+                    foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
                         session.World(id, packet);
             }
             if (hex is not null)

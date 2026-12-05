@@ -3,8 +3,10 @@
 /// <summary>One resource's timed leech instances. Call under the owner's combat lock with its game clock.
 /// An instance stores its base rate/duration at creation; current total-recovery and cap modifiers apply outside
 /// those instances. Settling before configuration changes prevents a new modifier from changing elapsed recovery.</summary>
-public sealed class LeechRecoveryState
+public sealed class LeechRecoveryState(UtilityFlasks.Effects? manaRestrictions)
 {
+    public LeechRecoveryState() : this(null) { }
+
     public readonly record struct Settings(double TotalMultiplier, double MaximumPerSecond, double RecoveryMultiplier);
     public readonly record struct DisplayState(int PerMinute, double Expiry);
     readonly record struct Instance(double Rate, bool Attack);
@@ -127,8 +129,12 @@ public sealed class LeechRecoveryState
 
     void Accrue(double end)
     {
-        pending += (end - at) * Math.Min(baseRate * settings.TotalMultiplier, settings.MaximumPerSecond)
-            * settings.RecoveryMultiplier;
+        if (baseRate > 0)
+        {
+            double seconds = manaRestrictions?.ManaRecoverySeconds(at, end) ?? end - at;
+            pending += seconds * Math.Min(baseRate * settings.TotalMultiplier, settings.MaximumPerSecond)
+                * settings.RecoveryMultiplier;
+        }
         at = end;
     }
 

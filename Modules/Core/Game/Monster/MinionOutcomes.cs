@@ -25,13 +25,9 @@ public static partial class Game
                 RecoverMinionLifeLocked(player, fighter, monster.Curses[Stat.LifeGrantedWhenKilled]);
                 monster.KilledWithItemRarityPct = ActorScale.Saturate((long)monster.KilledWithItemRarityPct
                     + fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
-                CurseCharges(player, monster, death: true, now, fighter);
-                MinionOnslaughtOnKillLocked(player, fighter, now);
-                MinionUnholyMightOnKillLocked(player, fighter, now);
-                MinionRecoversFromPoisonedKillLocked(player, fighter, monster, now);
-                RecoverMinionLifeLocked(player, fighter, fighter.Monster.Effects[Stat.BaseLifeGainedOnEnemyDeath]);
-                MinionGrantsNearbyChargesOnKillLocked(player, fighter, now);
-                QueueGuardianWeaponOnKillLocked(player, fighter, monster.Walk.Position(now), now);
+                if (fighter.Definition.Kind == "AnimatedGuardian")
+                    DirectGuardianKills.AddOrUpdate(monster, fighter);
+                ApplyMinionOnKillLocked(player, fighter, monster, monster.Walk.Position(now), now);
             }
         }
         if (!damageOverTime && monster.Hostile && source is not null)
@@ -50,6 +46,20 @@ public static partial class Game
             if (skill is not null)
                 MinionDevourKillingBlowLocked(player, fighter, id, monster, skill, now);
         }
+    }
+
+    static void ApplyMinionOnKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim,
+        (int X, int Y) at, double now)
+    {
+        CurseCharges(player, victim, death: true, now, fighter);
+        if (fighter.Definition.Kind == "AnimatedGuardian" && fighter.Monster.Effects[Stat.AddEnduranceChargeOnKill] != 0)
+            GrantMinionChargeLocked(player, fighter, ChargeType.Endurance, 1, now);
+        MinionOnslaughtOnKillLocked(player, fighter, now);
+        MinionUnholyMightOnKillLocked(player, fighter, now);
+        MinionRecoversFromPoisonedKillLocked(player, fighter, victim, now);
+        RecoverMinionLifeLocked(player, fighter, fighter.Monster.Effects[Stat.BaseLifeGainedOnEnemyDeath]);
+        MinionGrantsNearbyChargesOnKillLocked(player, fighter, now);
+        QueueGuardianWeaponOnKillLocked(player, fighter, at, now);
     }
 
     static void MinionRecoversFromPoisonedKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim, double now)
@@ -117,6 +127,7 @@ public static partial class Game
 
     public static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch = null)
     {
+        playerKill = CountsAsPlayerKill(player, monster, playerKill);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         SpreadPestilentStrike(player, victimId, monster, now);
         RememberCursedCorpse(player, victimId, monster);
@@ -130,9 +141,11 @@ public static partial class Game
         QueueVaalSoulPresentationLocked(player, "Vaal souls after minion kill");
         if (!state.Rewarded.Add(monster) || HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         var at = monster.Walk.Position(now);
-        if (!playerKill && GravebindCreditsKill(player, at, now)) playerKill = true;
+        bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, at, now);
+        if (playerKill) RecordVaalDeathFortification(player, monster);
+        playerKill |= creditedByGravebind;
         var partyShares = PartyExperienceShares(player, at);
-        ShareKill(player, victimId, monster, variety, at, partyShares);
+        ShareKill(player, victimId, monster, variety, at, partyShares, now);
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now);
@@ -180,7 +193,10 @@ public static partial class Game
             foreach (uint id in quest.Removed) state.OutputQueue.Add(new([], "quest room object removed", TargetId: id, Kind: PlayerMinions.OutputKind.QuestRoomRemove));
             state.StatRevision++;
         }
-        var kill = new KillContext(player, monster, variety.Id, at) { PlayerKill = playerKill, CommittedOutput = packets };
+        var kill = new KillContext(player, monster, variety.Id, at)
+        {
+            PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind, CommittedOutput = packets,
+        };
         foreach (var run in GameEvents.Kill.For(player)) run(kill);
         foreach (var (packet, log) in packets) state.OutputQueue.Add(new(packet, log));
         if (kill.Afterwards.Count > 0)

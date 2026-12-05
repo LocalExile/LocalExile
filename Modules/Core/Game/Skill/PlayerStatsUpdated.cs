@@ -11,6 +11,7 @@ public static partial class Game
         RecoveryRatesChanged(player);
         double now = AreaTime(player);
         FortificationOf(player).SetExpiryRate(now, RecipientEffectTime.Rate(1, Get));
+        player.SupportGems.SetArcaneSurgeExpiryRate(now, RecipientEffectTime.Rate(13, Get));
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, Get));
         player.EnergyShield.SetRechargeProtection(Get(Stat.KeystoneWickedWard) != 0 ? RecentlySeconds : 0);
         // A periodic charge gain's stat may have come (ChargeSession.Observe): the charges ticker runs while it has work.

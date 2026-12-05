@@ -198,7 +198,8 @@ static partial class Game
         int chainRadius = Math.Max(1, (int)Math.Round(radius * (100.0 + source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)) / 100.0));
         int count = Math.Max(1, source.Stats.GetValueOrDefault(Stat.StaticStrikeNumberOfBeamTargets)
             + source.Stats.GetValueOrDefault(Stat.StaticStrikeAdditionalNumberOfBeamTargets));
-        int chains = Math.Max(0, source.Stats.GetValueOrDefault(Stat.NumberOfChains));
+        int chains = FinalChainCount(source.Stats.GetValueOrDefault(Stat.NumberOfChains),
+            source.Stats.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal));
         var targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now);
         if (targets.Count == 0) return Task.CompletedTask;
         double more = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.StaticStrikeBeamDamagePlusPctFinal) / 100.0);
