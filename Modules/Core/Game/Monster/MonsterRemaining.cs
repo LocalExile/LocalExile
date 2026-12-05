@@ -9,7 +9,7 @@ public static partial class Game
 
     public static int LivingMonstersLocked(Player player) =>
         player.Area.Monsters.Values.Count(MonsterLiving) + player.Area.DormantMonsters.Values.Count(MonsterLiving)
-        + HeldBackLocked(player).Count;
+        + HeldBackLocked(player).Count(static s => !MapLabyrinthTotems.IsTotem(s.Variety));
 
     sealed class RemainingDelivery
     {
