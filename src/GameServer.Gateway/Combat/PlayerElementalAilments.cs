@@ -308,13 +308,29 @@ public sealed class PlayerElementalAilments
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
             reducedPct += Math.Max(0, get(Stat.Intelligence)) / 15 * 2;
+        if (kind == Kind.Ignite && now < latestIgniteStart + RecentEvents.WindowSeconds
+            && get(Stat.CannotBeIgnitedIfYouHaveBeenIgnitedRecently) != 0) return;
         seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
         addedCounts[(int)kind]++;
+        ProtectAfterApplicationLocked(kind, now, get);
         if (kind == Kind.Ignite) latestIgniteStart = now;
         Changed?.Invoke();
+    }
+
+    void ProtectAfterApplicationLocked(Kind kind, double now, Func<uint, int> get)
+    {
+        uint stat = kind switch
+        {
+            Kind.Chill => Stat.ChillPreventionMsWhenChilled,
+            Kind.Freeze => Stat.FreezePreventionMsWhenFrozen,
+            Kind.Ignite => Stat.IgnitePreventionMsWhenIgnited,
+            _ => Stat.ShockPreventionMsWhenShocked,
+        };
+        if (get(stat) is > 0 and var milliseconds)
+            protectedUntil[(int)kind] = Math.Max(protectedUntil[(int)kind], now + milliseconds / 1000d);
     }
 
     public static double SelfDurationFactor(bool ignite, int reduction, Func<uint, int> get)
@@ -352,9 +368,10 @@ public sealed class PlayerElementalAilments
     {
         lock (effects)
         {
-            double magnitude = until <= now || Immune(Kind.Chill, get) || IsProtected(Kind.Chill, now) ? 0
-                : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
             int index = effects.FindIndex(effect => effect.Kind == Kind.Chill && effect.Holder == holder);
+            bool alreadyHeld = index >= 0 && effects[index].Until > now;
+            double magnitude = until <= now || Immune(Kind.Chill, get) || !alreadyHeld && IsProtected(Kind.Chill, now) ? 0
+                : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
             bool renewing = index >= 0 && effects[index].Until > now;
             if (magnitude >= 5 && !renewing && (!allowNew || AdmissionGate is { } gate && !gate(Kind.Chill))) return;
             if (index >= 0)
@@ -364,7 +381,11 @@ public sealed class PlayerElementalAilments
                 effects.RemoveAt(index);
             }
             else if (magnitude < 5) return;
-            if (magnitude >= 5) effects.Add(new(Kind.Chill, now, until, magnitude) { Holder = holder });
+            if (magnitude >= 5)
+            {
+                effects.Add(new(Kind.Chill, now, until, magnitude) { Holder = holder });
+                if (!alreadyHeld) ProtectAfterApplicationLocked(Kind.Chill, now, get);
+            }
         }
         Changed?.Invoke();
     }
