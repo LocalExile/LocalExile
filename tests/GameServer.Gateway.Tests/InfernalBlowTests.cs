@@ -114,11 +114,12 @@ public sealed class InfernalBlowTests
     {
         public double At = 1;
         public double Now(Player player) => At;
-        public async Task Wait(int milliseconds, CancellationToken stopping)
+        public Task Wait(int milliseconds, CancellationToken stopping)
         {
-            await Task.Yield();
             stopping.ThrowIfCancellationRequested();
-            At += milliseconds / 1000d;
+            // The test advances projectile time explicitly. Concurrent repeats can wait for the
+            // same window, so their waits must not add their durations to the clock.
+            return Task.CompletedTask;
         }
     }
 }
