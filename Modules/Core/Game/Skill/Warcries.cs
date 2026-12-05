@@ -405,6 +405,25 @@ public static partial class Game
                     player.Frames.Area?.Life.Resend(player);
                 }
             }
+            int? releasePower = null;
+            int Power()
+            {
+                if (releasePower is int captured) return captured;
+                bool rallying = effectId == "RallyingCry";
+                int allies = rallying ? (player.Instance?.PlayersExcept(player.Id) ?? [])
+                    .Count(ally => !ally.LeavingArea && ally.PlayerLife > 0 && Dist(ally.Walk.Position(now), at) <= radius) : 0;
+                int totems = rallying ? NearbyRallyingTotems(player, at, radius) : 0;
+                int power = WarcryPowerAt(player, at, radius, now, effectId, stats, allies, totems, own);
+                releasePower = power;
+                return power;
+            }
+
+            int chargeChance = stats.GetValueOrDefault(Stat.WarcryChanceToGainFrenzyPowerEnduranceChargePctPerPower);
+            if (chargeChance > 0 && RandomRolls.Chance(ActorScale.Saturate((long)chargeChance * Power()), 100, AreaRng(player)))
+            {
+                var type = (ChargeType)AreaRng(player).Next(3);
+                ChargesOf(player).Enqueue(new ChargeEvent.Grant(type, 1, "Mob Mentality"));
+            }
             int ashMs = stats.GetValueOrDefault(Stat.WarcriesApplyCoverInAshForXMs);
             bool debilitate = stats.GetValueOrDefault(Stat.WarcriesDebilitateEnemiesFor1Second) != 0;
             if (ashMs > 0 || debilitate)
