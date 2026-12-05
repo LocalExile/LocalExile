@@ -7,6 +7,7 @@ public sealed class AilmentsDebuffsAuditTests
     sealed class ZeroRandom : Random
     {
         public override int Next(int maxValue) => 0;
+        public override int Next(int minValue, int maxValue) => minValue;
         public override double NextDouble() => 0;
     }
 
@@ -125,6 +126,21 @@ public sealed class AilmentsDebuffsAuditTests
         Assert.Null(Game.BleedOnHitLocked(player, 2, danceZeroPhys, danceNoBleed, critical: false, now: 1));
         Assert.Equal(Game.CrimsonDanceStacks, danceZeroPhys.Bleeds.Stacks);
         Assert.Equal(400, danceZeroPhys.Bleeds.Advance(5, factor: 1, aggravatedExtra: 0));
+
+        player.IgniteRandom = new ZeroRandom();
+        foreach (var (attackHit, curseChance, curseExpiry, expected) in new[]
+        {
+            (true, 10, 6d, 1300d), (false, 10, 6d, 500d), (true, 0, 6d, 500d), (true, 10, .5d, 500d),
+        })
+        {
+            var cursed = new SpawnedMonster("vulnerability-aggravate", new(105, 100, 0), 0, 0, 1000) { Hostile = true };
+            cursed.Bleeds.Add(0, 100, 5, aggravated: false);
+            cursed.Curses.Put(new(player.Id, "Vulnerability", 0, 79, 1, 0, curseExpiry, false, false,
+                new Dictionary<uint, int> { [Stat.EnemyAggravateBleedingOnAttackHitChancePctAgainstSelf] = curseChance }), 1);
+            Assert.Null(Game.BleedOnHitLocked(player, 3, cursed, MonsterIgnites.Settings.None, critical: false,
+                now: 1, reflect: false, physicalHit: true, attackHit: attackHit));
+            Assert.Equal(expected, cursed.Bleeds.Advance(5, factor: 1, aggravatedExtra: 2));
+        }
     }
 
     [Fact]

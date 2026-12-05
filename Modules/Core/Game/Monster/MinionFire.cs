@@ -80,7 +80,8 @@ public static partial class Game
             {
                 int basis = GolemStat(minion.Own, Stat.SupportMinionInstabilityMinionBaseFireAreaDamagePerMinute);
                 if (basis <= 0) continue;
-                double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true);
+                double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true)
+                    * DoedreSewers.MinionDamageFactor(player);
                 if (dps <= 0) continue;
                 var at = minion.Monster.Walk.Position(now);
                 double radius = MinionFireRadius(minion, 15 + GolemStat(minion.Own, Stat.InfernalLegionMinionsHaveBurningEffectRadiusPlus));
@@ -209,7 +210,8 @@ public static partial class Game
         }
         double radius = MinionFireRadius(minion, 22);
         double basis = monster.MaxLife * (percent / 100d);
-        double raw = MinionFireDamage(minion, basis, damageOverTime: false);
+        double raw = MinionFireDamage(minion, basis, damageOverTime: false)
+            * DoedreSewers.MinionDamageFactor(player);
         var damagePacket = DamagePacket.Of(DamageType.Fire, raw, raw);
         var ignite = raw > 0 ? MinionInstabilityIgnite(minion, basis) : MonsterIgnites.Settings.None;
         int cannotPenetrate = monster.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];

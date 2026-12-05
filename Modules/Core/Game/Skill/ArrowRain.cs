@@ -196,8 +196,8 @@ public static partial class Game
             VoidstormDriver = transform is null ? shot.VoidstormDriver : null,
             FromTrapOrMine = shot.FromTrapOrMine || from is not null && !mirage,
             FromMine = shot.FromMine || placedKind.Mine,
-            Penetration = placedKind.Mine && !shot.FromMine
-                ? WithMinePenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own) : shot.Penetration } };
+            Penetration = fromPlaced && !shot.FromTrapOrMine
+                ? WithPlacedPenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own, placedKind.Mine) : shot.Penetration } };
         if (id == ConflagrationEffect)
         {
             ReleaseConflagration(session, use, skill, gem.Effect, own, playerStats,
@@ -416,8 +416,8 @@ public static partial class Game
             + (totem ? get(Stat.TotemDamagePlusPct) : 0)
             + (trap || mine ? (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + get(Stat.TrapOrMineDamagePlusPct) + (recentMine ? get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0) : 0)
-            + (skillIncrease is uint key ? get(key) : 0);
-        double more = 1;
+            + get(Stat.DamageOverTimePlusPctWithBowSkills) + (skillIncrease is uint key ? get(key) : 0);
+        double more = Math.Max(0, 1 + own(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d);
         foreach (var stat in ChaosGroundMoreStats) more *= Math.Max(0, 1 + own(stat) / 100d);
         if (trap || mine)
         {

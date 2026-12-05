@@ -248,7 +248,7 @@ public static partial class Game
         }
         else if (!fromPlacement && IsBaneEffect(effect))
             BaneContactLocked(player, id, gem, aim, 1, ProjectileWorldTime(player));
-        else if (ContagionCast(player, id, gem.Effect, gem) is { } contagion)
+        else if (ContagionCast(player, id, gem.Effect, gem, fromPlacement) is { } contagion)
             ApplyContagionLocked(player, aim, contagion with
             {
                 DamagePerSecond = contagion.DamagePerSecond * damageMore,
