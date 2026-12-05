@@ -124,14 +124,19 @@ public static partial class Game
         if ((allDamage ? mitigated.MinTotal : phys + chaos) <= 0) return false;
 
         if (MonsterPoisons.Prohibited(Get)) return false;
+        int stackLimit = Get(Stat.CannotPoisonEnemiesWithXPoisons);
         if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
+        if (stackLimit > 0 && target.Poisons.Stacks(now) >= stackLimit) return false;
 
-        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + settings.PlacedChance
+        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + lightningSkillChance + settings.PlacedChance
             + (spell
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0
                 : Get(Stat.ChanceToPoisonOnHitWithAttacksPct) + settings.WeaponChance + settings.ProjectileChance);
         if (!spell && !settings.Secondary && critical) chance += settings.WeaponCriticalChance;
+
+        if (!spell && !settings.Secondary && settings.MeleeAttack)
+            chance += Get(Stat.ChanceToPoisonOnMeleeHitPct);
         if (chaos > 0) chance += Get(Stat.ChaosDamageChanceToPoisonPct);
         bool cursed = cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now));
         if (cursed)
@@ -168,27 +173,44 @@ public static partial class Game
                 if (appliedCount > 0 && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
                     player.RecentEvents.RecordAmount(PoisonsInflictedEvent, now, appliedCount);
             }
+            ApplyIcefangChillLocked(player, target, now, Get);
         }
         ReservationPoisonLocked(player, now);
         return true;
     }
 
-    static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,
-        int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
-        KillLootSupport loot = default, Player? owner = null) =>
-        ApplyHitPoisonsLocked(target, now, perSecond, seconds, additional, out appliedDps, out _, doubleChance, random, additionalAlways, poisonSkill, loot, owner);
+    static void ApplyIcefangChillLocked(Player player, SpawnedMonster target, double now, Func<uint, int> get)
+    {
+        const MonsterElementalAilments.Kind chill = MonsterElementalAilments.Kind.Chill;
+        if (get(Stat.NonChilledEnemiesYouPoisonAreChilled) == 0 || !target.Hostile || target.Invulnerable
+            || target.Ailments.Magnitude(chill, now) > 0 || MonsterElementalAilments.CannotInflict("chill", get)) return;
+        InflictedLocked(player, target, target.Ailments.WithoutDamage(chill, 2, now, get, n => target.Effects[n], stated: 10));
+    }
 
-    static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps, out int appliedCount,
+    static int ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,
         int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
-        KillLootSupport loot = default, Player? owner = null)
+        KillLootSupport loot = default, Player? owner = null, bool preventsLifeRegeneration = false)
     {
         // Decide whether Lethal Dose applies before inserting any poisons from this hit.
         int extra = additional > 0 && target.Stacks(now) == 0 ? additional : 0;
         extra = ActorScale.Saturate((long)extra + Math.Max(0, additionalAlways));
+        if (poisonSkill.StackLimit > 0)
+        {
+            int remaining = poisonSkill.StackLimit - target.Stacks(now);
+            if (remaining <= 0)
+            {
+                appliedDps = 0;
+                return 0;
+            }
+            extra = Math.Min(extra, remaining - 1);
+        }
         int totalDouble = Math.Clamp(doubleChance + poisonSkill.DoubleChance, 0, 100);
+        if (poisonSkill.AppliedByPlayer || poisonSkill.QuadrupleChance > 0)
+            return ApplyAttributedHitPoisonsLocked(target, now, perSecond, seconds, extra, totalDouble, random,
+                poisonSkill, loot, owner, preventsLifeRegeneration, out appliedDps);
         double totalDps = 0;
-        int count = 0;
-        bool AddPoison()
+        int applied = 0;
+        void AddPoison()
         {
             double dps = totalDouble > 0 && random is not null && RandomRolls.Chance(totalDouble, 100, random)
                 ? perSecond * 2 : perSecond;
