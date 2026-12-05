@@ -77,13 +77,17 @@ public static class DropDataValidation
         {
             string key = $"pool_id={r.PoolId}, entry_id={r.EntryId}";
             Weight("drop_reward_pools", key, "weight", r.Weight);
-            Level("drop_reward_pools", key, "min_level", r.MinLevel, 1);
+            Level("drop_reward_pools", key, "min_level", r.MinLevel, 0); // 0 = no minimum (the table CHECK allows it)
             Confidence("drop_reward_pools", key, r.Confidence);
             if (r.EntryKind is not ("item" or "unique" or "opaque"))
                 Fail("drop_reward_pools", key, "entry_kind", r.EntryKind, "must be item, unique or opaque");
         }
+        // The snapshot keys unique_drop_levels by name ignoring case, while the table key is case-sensitive.
+        var uniqueNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in store.LoadUniqueDropLevels())
         {
+            if (!uniqueNames.Add(r.Name))
+                Fail("unique_drop_levels", $"name={r.Name}", "name", r.Name, "duplicates another name when case is ignored");
             Level("unique_drop_levels", $"name={r.Name}", "min_drop_level", r.MinDropLevel, 1);
             Confidence("unique_drop_levels", $"name={r.Name}", r.Confidence);
         }
@@ -125,14 +129,23 @@ public static class DropDataValidation
 
     static void Constants(GameDataStore store)
     {
-        foreach (var r in store.LoadLootConstants())
+        var rows = store.LoadLootConstants();
+        var values = new Dictionary<string, double>(rows.Count, StringComparer.Ordinal);
+        foreach (var r in rows) values[r.Key] = r.Value;
+        foreach (var r in rows)
         {
             string key = $"key={r.Key}";
             if (!double.IsFinite(r.Value)) Fail("loot_constants", key, "value", r.Value, "must be a finite number");
             if (string.IsNullOrWhiteSpace(r.Source)) Fail("loot_constants", key, "source", r.Source, "must not be empty");
             Confidence("loot_constants", key, r.Confidence);
+            // A <prefix>.min / <prefix>.max (or _min / _max) pair feeds Random.Next(min, max): min above max throws there.
+            if (MaxKey(r.Key) is { } maxKey && values.TryGetValue(maxKey, out var max) && r.Value > max)
+                Fail("loot_constants", key, "value", r.Value, $"must not exceed {maxKey} = {FormatValue(max)}");
         }
     }
+
+    static string? MaxKey(string key) =>
+        key.EndsWith(".min", StringComparison.Ordinal) || key.EndsWith("_min", StringComparison.Ordinal) ? string.Concat(key.AsSpan(0, key.Length - 3), "max") : null;
 
     static void Weight(string table, string key, string column, double value)
     {
