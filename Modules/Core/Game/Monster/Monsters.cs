@@ -607,7 +607,7 @@ public static partial class Game
         // Its mods (MonsterMods.cs): the kept ones, else rolled for its rarity. They set its life, hit, speed and defences.
         bool freshMods = mods is null || revivedFrom is not null;
         if (mods is null || (revivedFrom is null && (!friendly || ownedSkills is null)))
-            mods = MonsterModsFor(player, variety, level, rarity, mods, alone);
+            mods = MonsterModsFor(player, variety, level, rarity, mods, alone, extraMagicMods: 0, extraRareMods: extraRareMods);
         // Passive species mods (ModsKeys + Special_ModsKeys + area-tier Part1/Part2/Endgame_ModsKeys) compose into
         // Effects once per monster (tracked by SpeciesApplied so SavedMonster re-entry never stacks them again).
         if (!friendly && MonsterSpeciesModsEnabled && !mods.SpeciesApplied)

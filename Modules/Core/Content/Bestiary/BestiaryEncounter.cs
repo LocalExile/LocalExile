@@ -206,27 +206,38 @@ public sealed partial class BestiaryEncounter
             [Stat.AttackSpeedPlusPct] = 10 * rageStacks,
             [Stat.DamagePlusPct] = 20 * rageStacks,
         }));
+        int extraRareMods = Math.Max(0, rageSources.GetValueOrDefault(Stat.MapBestiaryBeastsXAdditionalModifiers));
         async Task Spawn(ushort row, MonsterRarity rarity, (int X, int Y) at, bool red)
         {
             if (Monsters.All[row] is not { Supported: true } variety) return;
-            uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true, extraMods: rageMods);
-            if (id != 0 && player.Area.Monsters.TryGetValue(id, out var body))
+            uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true,
+                extraMods: rageMods, extraRareMods: extraRareMods);
+            if (id != 0 && (player.Area.Monsters.TryGetValue(id, out var body)
+                || player.Area.DormantMonsters.TryGetValue(id, out body)))
             {
                 run.Add(id, body, red);
                 if (rageStacks > 0) player.Area.Buffs.Set(id, new(2426, id, Stacks: (ushort)rageStacks));
             }
         }
+        async Task SpawnRed(BestiaryTables.RedKind red, (int X, int Y) at)
+        {
+            int before = run.Total;
+            await Spawn(red.Row, red.Unique ? MonsterRarity.Unique : MonsterRarity.Rare, at, red: true);
+            if (run.Total > before && run.Beasts[^1].Body is SpawnedMonster && red.Minions.Count > 0)
+                live.Waves.Add(new(red, run.Beasts[^1].Id, at, rng.Next()));
+        }
         foreach (var red in plan.Reds)
-            if (Spot() is { } at)
-            {
-                int before = run.Total;
-                await Spawn(red.Row, red.Unique ? MonsterRarity.Unique : MonsterRarity.Rare, at, red: true);
-                if (run.Total > before && run.Beasts[^1].Body is SpawnedMonster body && red.Minions.Count > 0)
-                    live.Waves.Add(new(red, run.Beasts[^1].Id, at, rng.Next()));
-            }
+            if (Spot() is { } at) await SpawnRed(red, at);
+
+        int replaceChance = stats.GetValueOrDefault(Stat.MapYellowBeastsReplacedByRedBeastsChancePct);
         for (int i = 0; i < plan.Yellow; i++)
             if (Spot() is { } at)
-                await Spawn(BestiaryTables.Draw(plan.YellowPool, rng), MonsterRarity.Rare, at, red: false);
+            {
+                if (BestiaryTables.RedKinds.Count > 0 && RandomRolls.Chance(replaceChance, 100, rng))
+                    await SpawnRed(BestiaryTables.DrawRed(BestiaryTables.RedKinds, rng, stats), at);
+                else
+                    await Spawn(BestiaryTables.Draw(plan.YellowPool, rng), MonsterRarity.Rare, at, red: false);
+            }
         if (run.Total == 0) return;
         if (stopped) return;
         lives.AddOrUpdate(instance, live);
@@ -331,7 +342,8 @@ public sealed partial class BestiaryEncounter
         }
         double? completedAt;
         lock (live.Gate) completedAt = live.CompletedAt;
-        if (completedAt is { } completed && live.Clock - completed >= LeaveFrames * FrameSeconds)
+        if (completedAt is { } completed && live.Clock - completed >= LeaveFrames * FrameSeconds
+            && (!run.Complete || MapModsOf(player)?.Get(Stat.MapEinharIgnoresMissionCompletion) is not > 0))
         {
             await Leave(player, live);
             return;
