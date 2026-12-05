@@ -170,6 +170,14 @@ public static partial class Game
         if (Get(Stat.CastSpeedIncreaseFromArcaneSurgeAlsoAppliesToMoveSpeed) > 0)
             Add(Stat.BaseMovementVelocityPlusPct, Buff(castSpeed));
         Add(Stat.ManaRegenerationRatePlusPct, Buff(manaRegen));
+        int needed = Get(Stat.AbyssalGazeCasterAbyssJewelsNeeded);
+        if (needed > 0 && Get(Stat.NumberOfCasterAbyssJewels) >= needed)
+        {
+            Add(Stat.DamageTakenGoesToManaPct,
+                Buff(Get(Stat.AbyssalGazeArcaneSurgeOnYouDamageTakenGoesToManaPctIfEnoughCasterAbyssJewels)));
+            Add(Stat.BaseManaCostEfficiencyPlusPct,
+                Buff(Get(Stat.AbyssalGazeArcaneSurgeOnYouManaCostEfficiencyPlusPctIfEnoughCasterAbyssJewels)));
+        }
         Add(ArcaneSurgeSpellMore, Buff(Get(Stat.ArcaneSurgeOnYouSpellDamagePlusPctFinalFromHierophant)));
         Add(SkillArea.BaseIncreased, Get(Stat.AreaOfEffectPlusPctWhileYouHaveArcaneSurge));
         Add(Stat.BaseLifeLeechFromSpellDamagePermyriad, Get(Stat.LifeLeechFromSpellDamagePermyriadWhileYouHaveArcaneSurge));

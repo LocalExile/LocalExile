@@ -1928,6 +1928,17 @@ public static partial class Game
                                 (chained ??= new()).Enqueue(other);
                             }
                     }
+                    bool grantSurge = false;
+                    if (placed.Mine && effect != SmokeMineEffect
+                        && PlayerStat(player, Stat.GainArcaneSurgeWhenMineDetonatedTargetingAnEnemy) > 0)
+                    {
+                        bool locusAim = GolemStat(placed.Own, Stat.SupportLocusMineMinesAlwaysTargetYourLocation) != 0;
+                        if (!locusAim || IsHexblastEffect(effect))
+                        {
+                            var origin = locusAim ? playerAt : placed.At;
+                            grantSurge = PlacedSpellTarget(player, origin, PlacedArcTargetRange, now).Value is not null;
+                        }
+                    }
                     var ownerStats = placed.Mine ? null : PlayerStatValues(player);
                     bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
                     if (triggeredByEnemy && ownerStats is not null
@@ -1938,6 +1949,9 @@ public static partial class Game
                         TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
                     else PlacedDamageLocked(player, placed, now, trigger, bytes);
+                    if (grantSurge || (triggeredByEnemy
+                        && ownerStats?.GetValueOrDefault(Stat.GainArcaneSurgeWhenTrapTriggeredByAnEnemy) > 0))
+                        GainArcaneSurgeLocked(player, now);
                     PlacedChargesLocked(player, placed, enemyForCharges);
                     // A repeated mine release keeps the original chain position and does not roll again.
                     if (chainDetonation && RandomRolls.Chance(
