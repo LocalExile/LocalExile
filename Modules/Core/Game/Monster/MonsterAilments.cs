@@ -181,7 +181,21 @@ public static partial class Game
         {
             player.RecentEvents.Record(StatConditions.ChilledEnemy, effect.From);
             RecordGlacialCageChill(player, m, effect.From, effect.Until);
+            if (countAsInflicted) RecoverLifeOnNewChillLocked(player, m, effect);
         }
+    }
+
+    static void RecoverLifeOnNewChillLocked(Player player, SpawnedMonster monster, MonsterElementalAilments.Effect effect)
+    {
+        if (!effect.StartsChill || !monster.Hostile || player.PlayerLife == 0) return;
+        var stats = StatSourceValues(player);
+        int percent = stats.GetValueOrDefault(Stat.RecoverPctLifeWhenYouChillANonChilledEnemy);
+        if (percent <= 0 || LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault)) return;
+        var leech = LeechOf(player);
+        uint before = player.PlayerLife;
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
+            player.PlayerMaxLife * (double)percent / 100, ref leech.LifeInstantCarry, minimum: 1);
+        leech.InstantLifeChanged |= player.PlayerLife != before;
     }
 
     sealed class GlacialCageChill(double from, int perSecond)
