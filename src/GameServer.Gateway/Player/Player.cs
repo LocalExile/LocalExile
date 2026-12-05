@@ -423,6 +423,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double ReceivedActionUntil;
     public bool ReceivedActionFloor;
     public double RecipientDebuffRate = 1;
+    /// <summary>Final tower multiplier for a minion spawned by a Blight tower.</summary>
+    public double? BlightTowerDamageMore { get; set; }
     /// <summary>Sent out of the wake zone (S→C 0x1aa): the client no longer ticks it.</summary>
     public bool Asleep;
     /// <summary>Kept in the instance but absent from client views during a scripted disappearance.</summary>
@@ -488,6 +490,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When a non-kit monster's cooldown-gated attack (e.g. BatScreech, MotherOfFlamesMagmaOrb) is ready again.</summary>
     public double CooldownReadyAt;
     public double RampageBlindUntil;
+    public double RampageBlindFrom = double.NegativeInfinity;
     public int StunSerial;
     /// <summary>Server-side stun immunity independent of the rolled mods (pinnacle bosses such as The King in the Mists).</summary>
     public bool CannotBeStunned { get; init; }
@@ -717,7 +720,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // hindered enemies have 30% reduced movement speed (Game.HinderSeconds and the walk factor).
     public double HinderedUntil = double.NegativeInfinity, HinderShownUntil;
     public double TotemHinderedUntil = double.NegativeInfinity;
-    public List<(double Until, int Pct)>? WitherHinders;
+    public List<(double Until, int Pct)>? VariableHinders;
     public ushort HinderBuff;
     // Knocked back by a hit (Game.KnockbackOnHitLocked): the cell the AI tick presents with a Teleport, null when none.
     public (int X, int Y)? KnockbackPending;
@@ -733,14 +736,15 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int KilledWithItemQuantityPct;
     // The same kill's increased rarity of dropped items from the skill of the last player hit (Item Rarity Support).
     public int KilledWithItemRarityPct;
+    public int KilledWithCriticalItemRarityPct;
     // His Exposure on it (Game.ExposureOnHitLocked): until when, by element and magnitude, the highest running one lowering
     // its resistance; per element (fire, cold, lightning) when the last of them ends and its shown buff.
     public readonly Dictionary<(DamageType Type, int Magnitude), double> Exposures = [];
     public readonly double[] ExposureUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     public readonly double[] ExposureShownUntil = new double[3];
     public readonly ushort[] ExposureBuff = new ushort[3];
-    // His Withered stacks on it (Game.WitherOnHitLocked): each one's end and chaos damage taken; the buff shown for them.
-    public readonly List<(double Until, double Pct, uint? Source)> Withered = [];
+    public readonly record struct WitherStack(double Until, double Pct, uint? Source, int Resistances);
+    public readonly List<WitherStack> Withered = [];
     public int WitherShownStacks;
     public double WitherShownUntil;
     public uint WitherShownTotal;
@@ -845,8 +849,32 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
     public uint? MaxLifeWithoutParty { get; init; }
+    int auraLifeReservation;
+
+    /// <summary>How much Life can be filled; encounter thresholds still use the full maximum.</summary>
+    public uint LifeCap => auraLifeReservation == 0 || MaxLife == 0 ? MaxLife
+        : (uint)Math.Max(1, MaxLife - ((long)MaxLife * auraLifeReservation + 99) / 100);
+
+    public void SetAuraLifeReservation(int percent)
+    {
+        int reserved = Math.Clamp(percent, 0, 100);
+        if (reserved == auraLifeReservation) return;
+        auraLifeReservation = reserved;
+        if (reserved > 0 && Life > LifeCap) Life = LifeCap;
+    }
+
     /// <summary>Its life; a change goes to every client at the frame's end (AreaLife).</summary>
-    public uint Life { get; set { if (field == value) return; field = value; LifeChanged?.Invoke(); } } = maxLife;
+    public uint Life
+    {
+        get;
+        set
+        {
+            if (auraLifeReservation > 0) value = Math.Min(value, LifeCap);
+            if (field == value) return;
+            field = value;
+            LifeChanged?.Invoke();
+        }
+    } = maxLife;
     internal Action? LifeChanged;
     public double? LastLifeEndedAt { get; internal set; }
     // Until when its last flinch plays (Clock seconds; HitReaction): no new action or flinch before.
@@ -857,6 +885,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool Aggro, Dead;
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when spawned standalone).</summary>
     public int PackId { get; init; }
+    public bool DropsAreaCard { get; init; }
     /// <summary>Original spawn cell for leash return when pulled past 2 × AggroRange.</summary>
     public (int X, int Y) SpawnAnchor { get; init; }
     /// <summary>True while walking back to <see cref="SpawnAnchor"/> after breaking pursuit.</summary>
@@ -878,8 +907,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int HitFireExplosionPercent;
     public bool CursedAtDeath;
     public bool? ShockedAtDeath, FrozenAtDeath;
+    public bool? BleedingAtDeath;
     public IReadOnlyList<uint>? BleedSourcesAtDeath;
     public IReadOnlySet<uint>? MarkCastersAtDeath;
+    public IReadOnlyDictionary<uint, int>? CurseStatsAtDeath;
     public bool TauntedAtDeath;
     public int WitherStacksAtDeath;
     public double NonAuraHexUntilAtDeath;
@@ -1719,6 +1750,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public bool LifeAheadOfWire;
     uint playerLife;
     public double? LastLifeEndedAt { get; private set; }
+    public int? ElusiveLowLifeThreshold;
+    public bool ElusiveLowLifeReached;
     public uint PlayerLife
     {
         get => playerLife;
@@ -1728,6 +1761,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             if (playerLife > 0 && value == 0)
             {
                 LastLifeEndedAt = Frames.Now(this);
+                ElusiveLowLifeThreshold = null;
+                ElusiveLowLifeReached = false;
                 TemporarySkillLifeReserved = 0;
                 DissolutionLifeReserved = 0;
                 // Vaal souls are kept on death (poewiki "Vaal skill"); only the use in flight and prevention end.
@@ -1735,6 +1770,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();
                 Rage.Clear(); Rampage.Clear(); RetireOwnedCombat(); RetireResourceEffects();
             }
+            if (value > 0 && value < playerLife && ElusiveLowLifeThreshold is int threshold && !LeavingArea && !Paused
+                && LowLife.Is(value, PlayerMaxLife, threshold) && !LowLife.Is(playerLife, PlayerMaxLife, threshold))
+                ElusiveLowLifeReached = true;
             bool changed = playerLife != value;
             playerLife = value;
             if (changed) { MarkStatsDirty(StatInput.Life); Frames.Area?.Life.ChangedLife(this); }

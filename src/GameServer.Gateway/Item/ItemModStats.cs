@@ -193,6 +193,27 @@ public static class ItemModStats
                 : row.GenerationType == ItemRolls.Suffix ? effect.Suffix : 0)
             + (effect.Unveiled != 0 && IsVeiledMod(row) ? effect.Unveiled : 0);
 
+    /// <summary>Reads values supplied by the item modifier granting this aura, separate from wearer stats.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> AuraModifierValues(Item item, ModCatalog mods, int template) =>
+        AuraModifierValues(item, mods, template, localParameter: null);
+
+    /// <summary>Reads the aura's explicitly requested local parameter when supplied.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> AuraModifierValues(Item item, ModCatalog mods, int template,
+        uint? localParameter)
+    {
+        List<(uint Key, int Value)>? values = null;
+        foreach (var mod in AllMods(item))
+        {
+            if (mods.ByHash(mod.Hash) is not { } row || row.BuffTemplate != template) continue;
+            long percent = EffectPercent(mod, row, Effect(item, mods));
+            var rule = Program.GameLogicOrNull?.ItemModifierValues(item, mods);
+            for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                if (localParameter is { } parameter ? row.Stats[i].Local && row.Stats[i].Id == parameter : !row.Stats[i].Local)
+                    (values ??= []).Add((row.Stats[i].Id, rule?.Invoke(mod, row, i, percent) ?? Scale(mod.Values[i], percent)));
+        }
+        return values ?? [];
+    }
+
     /// <summary>Whether a stat marks its mod as an aura for other creatures. The marker is a display stat: "nearby"
     /// (enemies or allies) or a debuff the wearer puts on them.</summary>
     static bool IsOthersAura(ModCatalog.ModStat stat) => stat.Name is var id && id.StartsWith("local_display_", StringComparison.Ordinal)

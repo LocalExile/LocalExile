@@ -91,7 +91,7 @@ internal sealed class ConditionsAndMasteriesPass3Tests
         Assert.Equal(StatConditions.State.Holds, StatConditions.Of("movement_speed_+%_if_have_not_taken_damage_recently",
             new StatConditions.Subject(Recent: new HashSet<string>())));
         Assert.Equal(StatConditions.State.Fails, StatConditions.Of("movement_speed_+%_if_have_not_taken_damage_recently",
-            new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.TakenDamage })));
+            new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.TakenAnyDamage })));
         Assert.Equal(StatConditions.State.Holds, StatConditions.Of("mana_regeneration_rate_per_minute_%_if_inflicted_exposure_recently",
             new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.InflictedExposure })));
         Assert.Equal(StatConditions.State.Holds, StatConditions.Of("life_regeneration_%_per_minute_if_stunned_an_enemy_recently",
@@ -138,9 +138,11 @@ internal sealed class ConditionsAndMasteriesPass3Tests
         Assert.False(Game.EnsureConditionalItemPools(runner));
         Assert.Equal(sumsBefore, ItemModStats.SumsOnThisThread);
 
-        // Taking damage drops Evasion3's +10% movement speed; suppressing a spell enables Suppression5 phasing + 8% suppression.
+        // Damage over time drops Evasion3's +10% movement speed; suppressing a spell enables Suppression5 phasing.
         double now = Game.AreaTime(runner);
-        runner.RecentEvents.Record(StatConditions.TakenDamage, now);
+        Assert.Equal(1, Game.DamagePlayerNonChaosOverTime(runner, DamageType.Physical, 1, now, _ => 0));
+        Assert.True(runner.RecentEvents.Happened(StatConditions.TakenAnyDamage, now));
+        Assert.False(runner.RecentEvents.Happened(StatConditions.TakenDamage, now));
         runner.RecentEvents.Record(StatConditions.SuppressedSpell, now);
         Assert.True(Game.EnsureConditionalItemPools(runner));
         Assert.Equal(0, runner.Pools.MovementVelocityPct);

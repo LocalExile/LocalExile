@@ -811,6 +811,8 @@ public sealed class ItemCatalog
         int EnergyShieldMin = 0, int EnergyShieldMax = 0, bool HasAdditionalVariableRange = false,
         int WardMin = 0, int WardMax = 0)
     {
+        public int MovementSpeedPct { get; init; }
+
         /// <summary>Sacred Orb eligibility includes Ward and the native table's fifth, currently unnamed range.
         /// Ward has its own pool calculation; the unnamed range only affects reroll eligibility.</summary>
         public bool HasVariableRange => ArmourMin != ArmourMax || EvasionMin != EvasionMax
@@ -848,7 +850,10 @@ public sealed class ItemCatalog
                 r.Has("EnergyShieldMax") ? r.Int("EnergyShieldMax") : 0,
                 Variable("WardMin", "WardMax") || Variable("__col10", "__col11"),
                 r.Has("WardMin") ? r.Int("WardMin") : 0,
-                r.Has("WardMax") ? r.Int("WardMax") : 0);
+                r.Has("WardMax") ? r.Int("WardMax") : 0)
+            {
+                MovementSpeedPct = r.Has("IncreasedMovementSpeed") ? r.Int("IncreasedMovementSpeed") : 0,
+            };
         }
         return result;
     }

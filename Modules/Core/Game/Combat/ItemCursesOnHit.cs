@@ -19,16 +19,53 @@ public static partial class Game
     // In the area's frame, with the other on-hit curses. Each hit reapplies a hex for its full duration, at most once a
     // second so a fast attacker does not re-send the buff on every hit.
     internal static void ItemCursesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> hitStats,
-        double now, bool mayTriggerMark = true, Random? random = null)
+        double now, bool mayTriggerMark = true, Random? random = null, bool? wasUncursed = null)
     {
-        if ((!target.HasCurses || !target.Curses.HasActive(now))
-            && hitStats.GetValueOrDefault(Stat.CurseWithEnfeebleOnHitPctAgainstUncursedEnemies) is > 0 and var enfeebleChance
-            && GameServer.Core.World.RandomRolls.Chance(enfeebleChance, 100, random ?? AreaRng(player)))
+        if (hitStats.GetValueOrDefault(Stat.CurseWithEnfeebleOnHitPctAgainstUncursedEnemies) is > 0 and var enfeebleChance
+            && (wasUncursed ?? (!target.HasCurses || !target.Curses.HasActive(now)))
+            && RandomRolls.Chance(enfeebleChance, 100, random ?? AreaRng(player)))
             ApplyItemCurseLocked(player, target, "Enfeeble", 1, now, hitStats);
         ItemHexesOnHitLocked(player, target, hitStats, now);
+        if (hitStats.GetValueOrDefault(Stat.CurseOnHitPctFlammability) is > 0 and var flammabilityChance
+            && RandomRolls.Chance(flammabilityChance, 100, random ?? AreaRng(player)))
+            ApplyItemCurseLocked(player, target, "Flammability", 1, now, hitStats);
+        if (hitStats.GetValueOrDefault(Stat.CurseOnHitLevel10VulnerabilityPct) is > 0 and var vulnerabilityChance
+            && RandomRolls.Chance(vulnerabilityChance, 100, random ?? AreaRng(player)))
+            ApplyItemCurseLocked(player, target, "Vulnerability", 10, now, hitStats);
         if (mayTriggerMark && !ItemEffectRules.Enabled)
             TryTriggeredAssassinsMarkLocked(player, target, hitStats.GetValueOrDefault(Stat.CurseOnHitLevelAssassinsMark),
                 now, hitStats, "AssassinsMarkTriggered");
+    }
+
+    static void ItemCursesOnBlockLocked(Player player, SpawnedMonster attacker, double now,
+        IReadOnlyDictionary<uint, int> stats, bool spell, bool projectile, bool melee)
+    {
+        if (player.PlayerLife == 0 || attacker is not { Hostile: true, Dead: false, Life: > 0 }) return;
+        ApplyItemCurseLocked(player, attacker, "Vulnerability", stats.GetValueOrDefault(Stat.CurseOnBlockLevel5Vulnerability),
+            now, stats);
+        (uint stat, string effect) = spell ? (Stat.CurseOnSpellBlockLevel15ElementalWeakness, "ElementalWeakness")
+            : projectile ? (Stat.CurseOnProjectileBlockLevel15TemporalChains, "TemporalChains")
+            : melee ? (Stat.CurseOnMeleeBlockLevel15Punishment, "Punishment") : (0u, "");
+        if (stat != 0 && stats.GetValueOrDefault(stat) > 0)
+            ApplyItemCurseLocked(player, attacker, effect, 15, now, stats, ignoresLimit: true);
+        if (stats.GetValueOrDefault(Stat.CurseOnBlockPctChanceFlammabilityWithPlus20PctEffect) is > 0 and var chance
+            && RandomRolls.Chance(chance, 100, AreaRng(player)))
+            ApplyItemCurseLocked(player, attacker, "Flammability", 1, now, stats, addedEffect: 20);
+    }
+
+    static readonly string[] RandomRetaliationHexes =
+        ["TemporalChains", "ElementalWeakness", "Flammability", "Frostbite", "Conductivity", "Enfeeble",
+            "Vulnerability", "Punishment", "Despair"];
+
+    static void RandomHexWhenHitLocked(Player player, SpawnedMonster attacker, double now,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        int chance = stats.GetValueOrDefault(Stat.RandomCurseWhenHitPctIgnoringCurseLimit);
+        if (chance <= 0 || player.PlayerLife == 0 || attacker is not { Hostile: true, Dead: false, Life: > 0 }) return;
+        var random = AreaRng(player);
+        if (RandomRolls.Chance(chance, 100, random))
+            ApplyItemCurseLocked(player, attacker, RandomRetaliationHexes[random.Next(RandomRetaliationHexes.Length)],
+                1, now, stats, ignoresLimit: true);
     }
 
     readonly record struct SocketedHitHex(ushort Skill, SupportedGem Gem, int Chance);
@@ -118,13 +155,13 @@ public static partial class Game
     }
 
     static void ApplyItemCurseLocked(Player player, SpawnedMonster target, string effect, int level, double now,
-        IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false)
+        IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false, int addedEffect = 0)
     {
         if (level <= 0) return;
-        if (target.HasCurses && target.Curses.All.TryGetValue((player.Id, effect), out var held)
-            && held.IgnoresLimit == ignoresLimit && now < held.Until && now - held.Applied < 1) return;
+        if (target.HasCurses && target.Curses.FindApplication(player.Id, effect, ignoresLimit) is { } held
+            && addedEffect == 0 && now < held.Until && now - held.Applied < 1) return;
         var curse = ItemCurseStats(SkillsFor(player), effect, level);
-        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, ignoresLimit: ignoresLimit);
+        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, addedEffect: addedEffect, ignoresLimit: ignoresLimit);
     }
 
     static IReadOnlyDictionary<uint, int> ItemCurseStats(SkillCatalog skills, string effect, int level) =>

@@ -75,19 +75,19 @@ public static partial class Game
 
     static void ScheduleTriggeredArc(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget)
+        (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget, SpawnedMonster? brandedTarget)
     {
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: true);
         var critical = CaptureSkillCriticalRoll(player, gem.Id);
         ScheduleArcContact(player, session, gem, aim, brandOrigin, current, triggerTarget, session.Runtime.Now,
-            0xffff, critical, sacrifice);
+            0xffff, critical, sacrifice, brandedTarget: brandedTarget);
     }
 
     static void ScheduleArcContact(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget, long due, ushort sequence,
         SkillCriticalRoll? critical, SacrificeUse sacrifice, double damageMore = 1, int beamChains = 0,
-        double hitAndAilmentMore = 1, int repeat = 0)
+        double hitAndAilmentMore = 1, int repeat = 0, SpawnedMonster? brandedTarget = null)
     {
         session.Runtime.Schedule(due, () =>
         {
@@ -128,7 +128,7 @@ public static partial class Game
                 var task = AreaSkillHitForUse(null, player, gem.Id, gem, from, at, immediate: true, sequence: sequence,
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
                     triggeredCurrent: Current, scheduledSession: session, targetFilter: (id, _) => id == victim,
-                    hitAndAilmentMore: hitAndAilmentMore * chainMore, decayMore: chainMore);
+                    hitAndAilmentMore: hitAndAilmentMore * chainMore, decayMore: chainMore, brandedTarget: brandedTarget);
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Arc hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
@@ -202,6 +202,7 @@ public static partial class Game
             bool crit = RollCriticalStrike(player, chance, out bool twiceCritical, skill.Stats, attack: false,
                 skillRoll: criticalRoll, playerStats: caster);
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
+            rolled = HitRollModifiers.RestrictCriticalDamage(rolled, crit, caster, skill.Stats);
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, false, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: !totem);

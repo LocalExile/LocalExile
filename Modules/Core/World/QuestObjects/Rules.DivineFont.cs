@@ -77,8 +77,11 @@ static partial class QuestobjectsRules
             if (all.Count == 0) all = [.. LoadDivineFontCatalog()];
             var rng = AreaRng(player);
             var picked = new List<DivineFontOption>();
-            // Always offer the signature transfigure-gem craft first when available, then tier-appropriate quality/XP crafts.
-            if (all.FirstOrDefault(o => o.Script == "change_gem_to_random_alternate_gem_of_same_colour" && o.Argument.Length == 0) is { } transSame)
+            // The league's gem conversions come first, then tier-appropriate quality and experience crafts.
+            if (hardMode)
+                picked.AddRange(all.Where(o => o.HardMode && o.Script == "change_gem_to_random_alternate_gem_of_same_colour"
+                    && o.Argument is "output_is_normal_gem" or "use_support_gems"));
+            else if (all.FirstOrDefault(o => o.Script == "change_gem_to_random_alternate_gem_of_same_colour" && o.Argument.Length == 0) is { } transSame)
                 picked.Add(transSame);
             if (tier >= 3 && all.FirstOrDefault(o => o.Script == "change_gem_to_alternate_gem") is { } transDirect)
                 picked.Add(transDirect);
@@ -240,8 +243,13 @@ static partial class QuestobjectsRules
                 }
                 else
                 {
-                    var candidates = BuildTransfiguredCandidates(catalog, slotItem.Item, baseType, gemType,
-                        sameGemOnly: option.Script == "change_gem_to_alternate_gem", AreaRng(player));
+                    int maxResults = option.Argument == "present_up_to_3" ? 3 : 1;
+                    var rng = AreaRng(player);
+                    bool ordinary = option.HardMode && option.Argument is "output_is_normal_gem" or "use_support_gems";
+                    var candidates = ordinary
+                        ? BuildRuthlessFontCandidate(catalog, slotItem.Item, gemType, support: option.Argument == "use_support_gems", rng)
+                        : BuildTransfiguredCandidates(catalog, slotItem.Item, baseType, gemType,
+                            sameGemOnly: option.Script == "change_gem_to_alternate_gem", maxResults, rng);
                     if (candidates.Count == 0) return;
                     session.PendingResults = candidates;
                     session.PendingSourceItemId = slotItem.Id;
@@ -280,8 +288,18 @@ static partial class QuestobjectsRules
         }
     }
 
+    static List<Item> BuildRuthlessFontCandidate(ItemCatalog catalog, Item source, ItemCatalog.GemType gem, bool support, Random rng)
+    {
+        if (gem.IsSupport != support || gem.Colour is < 1 or > 3) return [];
+        var pool = catalog.ShopGems(gem.Colour, support)
+            .Where(type => catalog.Gem(type) is { IsExceptional: false }
+                && (type.Hash != source.TypeHash || source.GemVariant != 0)).ToArray();
+        if (pool.Length == 0) return [];
+        return [ItemCatalog.Create(pool[rng.Next(pool.Length)]) with { Quality = source.Quality }];
+    }
+
     static List<Item> BuildTransfiguredCandidates(ItemCatalog catalog, Item source, ItemCatalog.BaseType baseType,
-        ItemCatalog.GemType gemType, bool sameGemOnly, Random rng)
+        ItemCatalog.GemType gemType, bool sameGemOnly, int maxResults, Random rng)
     {
         var pool = new List<(ItemCatalog.BaseType Type, ItemCatalog.GemVariant Variant)>();
         if (sameGemOnly)
@@ -297,8 +315,8 @@ static partial class QuestobjectsRules
                     && (t.Hash != source.TypeHash || v.Index != source.GemVariant))
                     pool.Add((t, v));
         }
-        var results = new List<Item>(3);
-        int take = Math.Min(3, pool.Count);
+        int take = Math.Min(maxResults, pool.Count);
+        var results = new List<Item>(take);
         for (int i = 0; i < take; i++)
         {
             int pick = rng.Next(pool.Count);

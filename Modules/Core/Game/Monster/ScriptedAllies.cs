@@ -30,9 +30,10 @@ public static partial class Game
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0
             : MonsterBaseCritChancePermyriad;
-        var rolled = MonsterModHit(source, FriendlyHitAgainst(source, attack, target, now).Roll(random), target.Life, target.MaxLife, random, out bool critical,
+        var damageRoll = FriendlyHitAgainst(source, attack, target, now).Roll(random, source.Effects[Stat.BaseExtraDamageRolls]);
+        var rolled = MonsterModHitWithBlind(source, damageRoll, target.Life, target.MaxLife, random, out bool critical,
             () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
-            now: now, cannotCrit: cannotCrit, baseCritPermyriad: crit);
+            now: now, cannotCrit: cannotCrit, baseCritPermyriad: crit, blindViewer: player);
         rolled = default(HitRollModifiers).Against(target, now).ApplyDamageMultiplier(rolled, random);
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
         hitCode = HitCode(mitigated);

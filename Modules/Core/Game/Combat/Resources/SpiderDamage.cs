@@ -58,7 +58,8 @@ public static partial class Game
 
     internal static PlacedSkills.DamageProfile SpiderDamageProfile(SpiderDamageSource source, int webs, bool blinded,
         bool ignited, bool bleeding, bool lowLife, bool maimed, bool close = false, TargetContact contact = default,
-        bool hitOnly = false, TargetStateEffects? evaluatedEffects = null, Random? random = null)
+        bool hitOnly = false, TargetStateEffects? evaluatedEffects = null, Random? random = null,
+        DamageType? ailmentSourceType = null)
     {
         int RawStat(uint key) => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
@@ -124,7 +125,11 @@ public static partial class Game
         var context = new AilmentPanelStats.Context(hand, Spell: !source.Attack && !source.Secondary, source.Melee)
         {
             WeaponStats = source.Local,
-            PoisonOnlyIncrease = contact.PoisonOnlyIncrease,
+            CapturePoisonAgainstVines = true,
+            PoisonTargetConditionsKnown = true,
+            PoisonOnlyIncrease = contact.PoisonOnlyIncrease + contact.FreshPoisonIncrease,
+            PoisonDotMultiplierPlus = contact.PoisonDotMultiplierPlus,
+            AilmentSourceType = ailmentSourceType,
             TargetIncreases = targetEffects.AilmentIncreases,
             BleedIncreased = targetEffects.BleedIncreased,
             BleedMorePct = targetEffects.BleedMorePct,
@@ -136,9 +141,8 @@ public static partial class Game
         var owner = source.Owner ?? Program.ActingPlayer.Value;
         var ignite = WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, conversion, Get, Get,
             ailmentIncreased, player: owner), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
-        var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile, player: owner);
-        poison = poison with { Min = poison.Min * source.PoisonFactor, Max = poison.Max * source.PoisonFactor,
-            CriticalMin = poison.CriticalMin * source.PoisonFactor, CriticalMax = poison.CriticalMax * source.PoisonFactor };
+        var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile, player: owner)
+            .ScaleDamage(source.PoisonFactor);
         var bleed = source.Attack ? BleedSettings(rows, hand, Get, source.Local, source.Melee, source.Bow,
             projectileAttack: source.Projectile, player: owner) : MonsterIgnites.Settings.None;
         double ailmentMore = target.AilmentMore * source.ReleaseAilmentMore * targetEffects.GeneralMoreFactor;

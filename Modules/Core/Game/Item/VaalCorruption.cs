@@ -258,7 +258,7 @@ public static class VaalCorruption
     // Maps & MapKeys (Normal/Magic/Rare/Unique):
     // Non-unique 4 equal outcomes:
     //   0: no change
-    //   1: unidentified (preserving existing mods; Normal maps stay identified)
+    //   1: add a corrupted implicit, preserving identification and existing mods
     //   2: 8-mod corrupted rare (4 prefixes + 4 suffixes)
     //   3: reroll rare (4-6 affixes) + tier upgrade (+1 tier for T1-15, T16 -> Vaal Temple Map)
     // Unique maps:
@@ -292,11 +292,9 @@ public static class VaalCorruption
                 return item with { Corrupted = true };
 
             case 1:
-                return item with
-                {
-                    Corrupted = true,
-                    Identified = item.Rarity == ItemRarity.Normal,
-                };
+                return rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is { } implicitMod
+                    ? item with { Corrupted = true, Mods = [implicitMod, .. item.Mods] }
+                    : item with { Corrupted = true };
 
             case 2:
             {

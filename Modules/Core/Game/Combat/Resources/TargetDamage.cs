@@ -72,7 +72,7 @@ public static partial class Game
         || get(Stat.GladiatorDamagePlusPctFinalAgainstEnemiesOnLowLifeWhileWieldingAxe) != 0;
 
     static bool HasConditionalHitDamage(SupportedHitInputs inputs) => HasLowLifeDamage(inputs.Get)
-        || inputs.Melee && inputs.Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
+        || inputs.Melee && HasMeleeCloseRangeIncrease(inputs.Get)
         || inputs.Attack && !inputs.Secondary && inputs.Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0
         || HasContactDamage(inputs.Get)
         || TargetStateModifiers.HasAnyHitModifier(inputs.Get, inputs.WeaponStats);
@@ -86,6 +86,9 @@ public static partial class Game
 
     static bool InCloseRange(Player player, SpawnedMonster target, double at) =>
         TargetAccuracy.InCloseRange(Dist(player.Walk.Position(at), target.Walk.Position(at)));
+
+    static bool HasMeleeCloseRangeIncrease(Func<uint, int> get) =>
+        get(Stat.MeleeDamagePlusPctAtCloseRange) != 0 || get(Stat.CloseCombatDamageToCloseRangePlusPct) != 0;
 
     static bool HasLocalTargetDamage(IReadOnlyDictionary<uint, int>? local) => local is not null
         && (local.GetValueOrDefault(Stat.LocalHitDamagePlusPctVsIgnitedEnemies) != 0
@@ -108,6 +111,8 @@ public static partial class Game
         || get(Stat.DamagePlusPctAgainstEnemiesMarkedByYou) != 0
         || get(Stat.LeechMasteryHitDamagePlusPctFinalVsLeechImmune) != 0
         || get(Stat.PassiveMasteryHitAilmentDamagePlusPctFinalVsEnemiesWith5PlusPoisons) != 0
+        || get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) != 0
+        || get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) != 0
         || get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) != 0
         || get(Stat.MaximumAddedPhysicalDamagePerImpaledOnEnemy) > 0;
 
@@ -120,6 +125,8 @@ public static partial class Game
         int LightningHitIncrease, int OpportunisticMore, int PoisonMore, int LeechImmuneMore)
     {
         internal long PoisonOnlyIncrease { get; init; }
+        internal int FreshPoisonIncrease { get; init; }
+        internal int PoisonDotMultiplierPlus { get; init; }
         internal int ChaosMore { get; init; }
         internal int ColdAsFire { get; init; }
         internal double ChaosFactor => DamageFactor(ChaosMore);
@@ -174,7 +181,7 @@ public static partial class Game
         int hindered = Get(Stat.DamagePlusPctVsHinderedEnemies);
         if (hindered != 0 && (target.HinderedUntil > at || target.TotemHinderedUntil > at
             || target.Effects[Stat.IsHindered] != 0 || SpiderHinder(target, at) > 0 || StormbindHinder(player.Area, target, at) > 0
-            || WitherHinder(target, at) > 0 || BlightHinder(target, at).Slow > 0
+            || VariableHinder(target, at) > 0 || BlightHinder(target, at).Slow > 0
             || VoidSphereHinder(player.Area, target, at) > 0 || TornadoHinder(player.Area, target, at) > 0))
             ailment += hindered;
         int bleeding = Get(Stat.HitAndAilmentDamagePlusPctVsBleedingEnemies);
@@ -200,7 +207,10 @@ public static partial class Game
             + (frozenGain != 0 && AilmentOn(target, AilmentType.Freeze, at) ? frozenGain : 0));
         return new(hit + ailment + viper, ailment, coldHit, lightningHit, opportunistic, poison, leechImmune)
         {
-            PoisonOnlyIncrease = viper, AilmentTargetFlatDamage = AilmentTargetFlatDamage(Get, target, at),
+            PoisonOnlyIncrease = viper,
+            FreshPoisonIncrease = target.Poisons.Stacks(at) == 0 ? Get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) : 0,
+            PoisonDotMultiplierPlus = target.Bleeds.IgnitedAt(at) ? Get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) : 0,
+            AilmentTargetFlatDamage = AilmentTargetFlatDamage(Get, target, at),
             ChaosMore = chaosMore, ColdAsFire = coldAsFire,
         };
     }
@@ -236,7 +246,7 @@ public static partial class Game
                 DamageType.Fire when AilmentOn(target, AilmentType.Ignite, now) => 1,
                 DamageType.Cold when AilmentOn(target, AilmentType.Chill, now) || AilmentOn(target, AilmentType.Freeze, now) => 1,
                 DamageType.Lightning when AilmentOn(target, AilmentType.Shock, now) => 1,
-                DamageType.Chaos when target.HasCurses => target.Curses.All.Values.Where(curse => curse.Until > now)
+                DamageType.Chaos when target.HasCurses => target.Curses.Applications.Where(curse => curse.Until > now)
                     .Select(curse => curse.Effect).Distinct(StringComparer.Ordinal).Count(),
                 _ => 0,
             };
@@ -277,6 +287,14 @@ public static partial class Game
         return true;
     }
 
+    static double FocalPointTakenFactor(Player player, SpawnedMonster attacker, double now, Func<uint, int> get)
+    {
+        int percent = get(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
+        if (percent == 0 || ActiveMarkTarget(player, now) is not { } marked || marked == attacker) return 1;
+        return Dist(attacker.Walk.Position(now), marked.Walk.Position(now)) <= Slayer.NearbyRadius
+            ? DamageFactor(percent) : 1;
+    }
+
     static double DamageFactor(int percent) => percent == 0 ? 1 : Math.Max(0, 1 + percent / 100d);
 
     readonly record struct TargetDamageModifiers(long HitIncrease, long AilmentIncrease, double HitMore, double AilmentMore);
@@ -284,7 +302,8 @@ public static partial class Game
     static TargetDamageModifiers TargetModifiers(Func<uint, int> get, bool lowLife, bool maimed = false,
         bool close = false, bool claw = false, TargetContact contact = default)
     {
-        long hitIncrease = contact.HitIncrease + (close ? (long)get(Stat.MeleeDamagePlusPctAtCloseRange) : 0)
+        long hitIncrease = contact.HitIncrease + (close
+            ? (long)get(Stat.MeleeDamagePlusPctAtCloseRange) + get(Stat.CloseCombatDamageToCloseRangePlusPct) : 0)
             + (maimed ? get(Stat.AttackDamagePlusPctVsMaimedEnemies) : 0);
         if (!lowLife) return new(hitIncrease, contact.AilmentIncrease, contact.HitMore, contact.AilmentMore);
         int clawIncrease = claw ? get(Stat.ClawDamageAgainstEnemiesOnLowLifePlusPct) : 0;

@@ -6,6 +6,36 @@ public static partial class Game
     // friendly monsters: an ally coming in or going out presents its auras again (a minion: its owner's stats).
     const ZoneKind SharedAuraZones = ZoneKind.SharedAuras;
 
+    static readonly SharedAura PerquilLuck = new(new(ushort.MaxValue - 2, -1,
+        AuraCatalog.PerquilAllyLuck, "Perquil's Toe", 0, 1175, 0, 0), 50, 0);
+
+    const int GarbCriticalTemplate = 285, GarbAllySpeedTemplate = 286;
+    const ushort GarbCriticalBuff = 1290;
+    static readonly SharedAura GarbAllySpeed = new(new(ushort.MaxValue - 3, -1,
+        AuraCatalog.GarbAllySpeed, "Garb of the Ephemeral", 0, 1291, 0, 0), 50, 0);
+
+    static bool HasActiveGarbAura(Player player, int template)
+    {
+        if (player is not { PlayerLife: > 0, Closed: false, LeavingArea: false } || InTown(player)
+            || ItemsOf(player).Items(PlayerInventories.BodyArmour) is not [var armour, ..]
+            || armour.Item.Rarity != ItemRarity.Unique || IsInactive(player, armour.Id)) return false;
+        var mods = ItemsFor(player).Mods;
+        foreach (var mod in ItemModStats.AllMods(armour.Item))
+            if (mods.ByHash(mod.Hash)?.BuffTemplate == template && mod.Values is [> 0, ..]) return true;
+        return false;
+    }
+
+    static bool HasPerquilAllyLuck(Player player)
+    {
+        if (player.PlayerLife == 0 || InTown(player)
+            || ItemsOf(player).Items(PlayerInventories.Amulet) is not [var amulet, ..]
+            || amulet.Item.Rarity != ItemRarity.Unique || IsInactive(player, amulet.Id)
+            || ItemsFor(player).Mods.ById("UniqueNearbyAlliesAreLuckyDisplay") is not { } source) return false;
+        foreach (var mod in ItemModStats.AllMods(amulet.Item))
+            if (mod.Hash == source.Hash && mod.Values is [> 0, ..]) return true;
+        return false;
+    }
+
     static bool NonCurseAurasOnlyReachLinks(Player player) =>
         StatSourceValues(player).GetValueOrDefault(Stat.NonCurseAurasOnlyApplyToYouAndLinkedTargets) != 0;
 
@@ -27,11 +57,12 @@ public static partial class Game
     // Several copies of one aura do not stack. External snapshots retain the caster's effect,
     // never the receiving player's aura-effect modifier; Generosity still reaches nearby allies.
     public static List<AuraCatalog.Aura> AffectingAuras(Player player) => player.Auras.Values.Where(a => a.AffectsSelf)
-        .Concat(player.ReceivedAuras.Values).ToList();
+        .Concat(player.Pools.ImmuneToAllyBuffAuras ? [] : player.ReceivedAuras.Values).ToList();
 
     static byte[][] ReconcileReceivedAuraRecordsLocked(Player player)
     {
-        var desired = player.PlayerLife == 0 || InTown(player) ? [] : player.Instance.PlayersExcept(player.Id)
+        var desired = player.PlayerLife == 0 || InTown(player) || player.Pools.ImmuneToAllyBuffAuras
+            ? [] : player.Instance.PlayersExcept(player.Id)
             .Where(p => p.PlayerLife > 0).SelectMany(p => p.SharedAuras.Where(a => SharedAuraReaches(player, p.Id, a.Aura.SkillId, player.Id))
                 .Select(a => (Key: (p.Id, a.Aura.SkillId), Aura: a.Aura with { SourceBuff = null,
                     AffectsSelf = true, ExternalEffectPct = a.Effect }))).ToDictionary(p => p.Key, p => p.Aura);
@@ -62,6 +93,7 @@ public static partial class Game
                          .Where(id => id is "AvianMightShared" or "AvianFlightShared" && !previousAvian.Contains(id)))
                 QueueTwisterGainLocked(player);
             player.AuraStatsDirty = true;
+            MarkPlayerStats(player, PlayerStatStep.Auras);
             MarkPlayerStats(player, PlayerStatStep.VaalAura);
             player.Pools = BuildPoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
@@ -81,19 +113,6 @@ public static partial class Game
             int value = (int)Math.Clamp(raw, int.MinValue, int.MaxValue);
             if (value != 0) values[name] = values.GetValueOrDefault(name) + value;
         }
-        if (minion.Monster is { } monster && MinionWarcryGrants.TryGetValue(monster, out var cries))
-        {
-            double now = AreaTime(player);
-            for (int i = cries.Count - 1; i >= 0; i--)
-            {
-                var cry = cries[i];
-                if (cry.Area == player.Area && cry.Until > now && !monster.Dead) continue;
-                if (cry.Area == player.Area) player.Area.Buffs.Clear(minion.Id, cry.Row, cry.Source);
-                cries.RemoveAt(i);
-            }
-            if (cries.Count == 0) MinionWarcryGrants.Remove(monster);
-            else AddWarcryStats(cries, player.Area, now, values);
-        }
         if (MinionIntimidatingCryMovement(player, minion.Monster) is > 0 and var cryMovement)
             values[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + cryMovement);
@@ -108,6 +127,20 @@ public static partial class Game
         return values;
     }
 
+    static void AddMinionWarcryStats(GameArea area, SpawnedMonster monster, uint id, double now, Dictionary<uint, int> values)
+    {
+        if (!MinionWarcryGrants.TryGetValue(monster, out var cries)) return;
+        for (int i = cries.Count - 1; i >= 0; i--)
+        {
+            var cry = cries[i];
+            if (cry.Area == area && cry.Until > now && !monster.Dead) continue;
+            if (cry.Area == area) area.Buffs.Clear(id, cry.Row, cry.Source);
+            cries.RemoveAt(i);
+        }
+        if (cries.Count == 0) MinionWarcryGrants.Remove(monster);
+        else AddWarcryStats(cries, area, now, values);
+    }
+
     /// <summary>The aura stats a Mercenary (an ally, not a minion) receives where it stands: every non-curse aura of its
     /// owner and of the other players whose radius reaches it, at the caster's own aura effect, as a minion gets them
     /// but without the minion-only aura effect and the minion-only sources.
@@ -118,10 +151,15 @@ public static partial class Game
         // read the Luminary link to it here when that keystone and link skills meet.
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
         icons = [];
-        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly)
+        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly && !player.Pools.BuffAurasDoNotReachAllies)
             foreach (var a in player.Auras.Values)
                 if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
                     icons.Add((a.BuffRow, player.Id));
+        if (player.PlayerLife > 0)
+            foreach (var aura in player.SharedAuras)
+                if ((aura == PerquilLuck || aura == GarbAllySpeed)
+                    && SharedAuraReaches(player, player.Id, aura.Aura.SkillId, id))
+                    icons.Add((aura.Aura.BuffRow, player.Id));
         foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
             foreach (var a in p.SharedAuras)
                 if (SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
@@ -136,18 +174,27 @@ public static partial class Game
     {
         bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
         var skills = SkillsFor(player);
-        var own = player.PlayerLife == 0 || InTown(player) ? [] : player.Auras.Values
+        var own = player.PlayerLife == 0 || InTown(player) || player.Pools.BuffAurasDoNotReachAllies ? [] : player.Auras.Values
             .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
             .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)player.Pools.AuraEffectPct
                 + a.SupportEffectPct + ownEffect) });
-        var directAvian = SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
+        var directAvian = player.Pools.BuffAurasDoNotReachAllies ? [] : SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
             .Select(a => a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownEffect) });
         var auras = own.Concat(directAvian).Concat(player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0)
                 .SelectMany(p => p.SharedAuras.Where(a => Reaches(p.Id, a.Aura.SkillId))
                     .Select(a => a.Aura with { AffectsSelf = true, ExternalEffectPct = a.Effect })))
             .ToList();
+        if (player.PlayerLife > 0)
+            foreach (var aura in player.SharedAuras)
+                if ((aura == PerquilLuck || aura == GarbAllySpeed) && Reaches(player.Id, aura.Aura.SkillId))
+                    auras.Add(aura.Aura);
         var shared = SelectMinionAuras(player, id, auras, 0);
         var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
+        if (body is not null)
+        {
+            body.ReceivedActionFloor = values.GetValueOrDefault(Stat.ActionSpeedCannotBeReducedBelowBase) != 0;
+            AddMinionWarcryStats(player.Area, body, id, AreaTime(player), values);
+        }
         WithTemporaryAuraStats(auras, 0, values);
         foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
             if (values.GetValueOrDefault(Stat.Of($"base_immune_to_{ailment}")) != 0) values[Stat.Of($"immune_to_{ailment}")] = 1;

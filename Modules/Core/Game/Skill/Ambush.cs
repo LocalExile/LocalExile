@@ -105,7 +105,8 @@ public static partial class Game
             * Math.Max(0, 1 + Get(Stat.BlindDurationPlusPct) / 100d);
         player.Walk.Teleport(to.X, to.Y, now);
         session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y), "Ambush landing");
-        InflictMonsterBlind(player, target.Id, target.Monster, now, (100, Get(Stat.BlindEffectPlusPct), blind));
+        InflictMonsterBlind(player, target.Id, target.Monster, now, (100, Get(Stat.BlindEffectPlusPct), blind),
+            random: null, ownerStats: stats);
         if (duration <= 0) return;
         int multiplier = ActorScale.Saturate((long)own.GetValueOrDefault(Stat.VanishingAmbushCriticalStrikeMultiplierPlus)
             + Get(Stat.AmbushBuffCriticalStrikeMultiplierPlus));

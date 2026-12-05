@@ -20,6 +20,8 @@ public static partial class MapStrongboxes
     public const string Reopen = "Ambush.HiddenCompartments", Discernment = "Ambush.Discernment", Containment = "Ambush.Containment",
         Potency = "Ambush.Potency";
     const string SaveKey = "Ambush/boxes";
+    const string VaalTempleVessel = "Metadata/Chests/StrongBoxes/VaalTempleChest";
+    const uint VaalTempleVesselCount = Stat.MapVaalTempleSpawnAdditionalVaalVessels;
 
     /// <param name="Phase">0 closed, 1 opened with its guards alive, 2 looted.</param>
     public sealed record Box(uint Id, int Index, int X, int Y, string Type, int Phase = 0, int Cycle = 0)
@@ -306,7 +308,8 @@ public static partial class MapStrongboxes
     public static async Task Enter(Player player)
     {
         if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null
-            || (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)) return;
+            || (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0
+                && AreaMods(player).Get(VaalTempleVesselCount) <= 0)) return;
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
@@ -340,18 +343,23 @@ public static partial class MapStrongboxes
         int firstRandom = boxes.Count;
         int level = AreaLevel(player);
         var (count, roll) = Count(player, level);
-        if (count <= 0)
+        count = Math.Max(0, count);
+        var mods = AreaMods(player);
+        int vesselCount = Math.Max(0, mods.Get(VaalTempleVesselCount));
+        var vesselType = vesselCount > 0 ? StrongboxCatalog.Find(VaalTempleVessel) : null;
+        if (vesselType is null) vesselCount = 0;
+        if (count == 0 && vesselCount == 0)
         {
             Console.WriteLine($"[map-content] strongboxes area={player.Layout.Id} level={level}: Ambush roll {roll} → 0");
             return boxes;
         }
-        var mods = AreaMods(player);
         var random = new Random(unchecked((int)(player.Seed ^ 0x53544258)));
         bool hardMode = LeagueFor(player).HardMode;
         bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
         var catalog = ItemsFor(player).Mods;
         double unique = UniqueChance * Math.Max(0, 100 + mods.Get(Stat.MapStrongboxesChanceToBeUniquePlusPct)) / 100.0;
-        foreach (var (x, y) in Positions(player.Layout, player.Seed, count))
+        var positions = Positions(player.Layout, player.Seed, count + vesselCount);
+        foreach (var (x, y) in positions.Skip(vesselCount))
         {
             // map_area_contains_unique_strongbox: the area's first box is unique.
             bool forced = boxes.Count == firstRandom && mods.Get(Stat.MapAreaContainsUniqueStrongbox) != 0;
@@ -374,8 +382,15 @@ public static partial class MapStrongboxes
                 });
             }
         }
+        if (vesselType is not null)
+            foreach (var (x, y) in positions.Take(vesselCount))
+                boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, x, y, vesselType.Id)
+                {
+                    Rarity = 2, Corrupted = true,
+                    Mods = Kept(StrongboxMods.Roll(catalog, vesselType, 2, level, mods, random)),
+                });
         Console.WriteLine($"[map-content] strongboxes area={player.Layout.Id} level={level}{(hardMode ? " (HardMode weights)" : "")}: " +
-            $"Ambush roll {roll} → {count}; placed {boxes.Count}" + string.Concat(boxes.Select(b => $"; {Label(player, b)} 0x{b.Id:x} at ({b.X}, {b.Y})")));
+            $"Ambush roll {roll} → {count}; requested {vesselCount} Vaal Vessels; placed {boxes.Count}" + string.Concat(boxes.Select(b => $"; {Label(player, b)} 0x{b.Id:x} at ({b.X}, {b.Y})")));
         return boxes;
     }
 

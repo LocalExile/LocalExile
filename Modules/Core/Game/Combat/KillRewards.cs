@@ -192,7 +192,7 @@ public static partial class Game
         var lootStats = PlayerStatValues(player);
         var league = LeagueFor(player);
         var balance = league.Rules;
-        var modded = GameEvents.RunDrops(player, ModMonster(m, at));
+        var modded = GameEvents.RunDrops(player, ModMonster(m, at), preview: !award, sourceMonster: m);
         int iir = IncreasedItemRarity(player, m);
         double iiq = ItemQuantityFactor(player, m);
         bool noMaps = m.Effects[Stat.MonsterNoMapDrops] > 0
@@ -250,10 +250,17 @@ public static partial class Game
                 mapTier, mapMods, dropAreaId, MapScarabQuantity(mapMods),
                 characterLevel: player.Pools.Level,
                 areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
-                equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))));
+                equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity)),
+                secondaryCardArea: map?.Area.SecondaryDivinationCardArea));
             drops.AddRange(PartyCurrency(player, drops, rng));
-            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
-                drops.Add(mapDrop);
+            if (!noMaps)
+            {
+                if (RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
+                    drops.Add(mapDrop);
+                if (RollVividMemoriesMap(player, m, map, mapMods, rng) is { } memory)
+                    drops.Add(memory);
+                AddGuardianMapDrops(player, m, at, map, mapMods, rng, award, drops);
+            }
             // GoldAmountCore already applies the monster rarity multiplier (e.g. 15x Unique), so pass player+area IIR/IIQ
             // rather than monster/boss IIR/IIQ to avoid double-multiplying Act Boss gold stacks.
             if (DropsFor(player).Gold(
@@ -268,7 +275,7 @@ public static partial class Game
                 drops.Add(new(ItemCatalog.Create(wisdom) with { StackSize = 1 }, wisdom));
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, mapCurrencyContext));
+            drops.AddRange(ExtraDropsFromMap(player, m, rng, modded?.Weights, mapCurrencyContext));
             drops.AddRange(sirusRewards);
         }
 
@@ -295,6 +302,73 @@ public static partial class Game
         var stacked = ItemDrops.Stacked(drops);
         if (award) modded?.Award();
         return stacked;
+    }
+
+    static void AddGuardianMapDrops(Player player, SpawnedMonster monster, (int X, int Y) at, MapDevice.Run? run,
+        MapMods? mods, Random rng, bool award, List<ItemDrops.Drop> drops)
+    {
+        if (run is not { Atlas: true, Area.Tier: >= 14 } || monster.Rarity != MonsterRarity.Unique
+            || mods is null || mods.Get(Stat.MapMonsterNoMapDrops) > 0 || player.Instance is not { } instance) return;
+
+        int shaper = mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad);
+        int elder = mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad);
+        const string rolled = "Atlas.GuardianMapsRolled";
+        if ((shaper <= 0 && elder <= 0) || instance.ContentState.ContainsKey(rolled)
+            || !GameEvents.IsMapCompletionKill(player, run.Area.Id, ModMonster(monster, at))
+            || (award && !instance.ContentState.TryAdd(rolled, "1"))) return;
+
+        var items = ItemsFor(player);
+        bool dropShaper = RandomRolls.Chance(shaper, 10_000, rng);
+        bool dropElder = RandomRolls.Chance(elder, 10_000, rng);
+        if (dropShaper && items.Find("Metadata/Items/Maps/MapKeyShaperGuardian") is { Supported: true } shaperKey)
+            Add(shaperKey);
+        if (dropElder && items.Find("Metadata/Items/Maps/MapKeyTier16") is { Supported: true } elderKey
+            && items.Mods.ById("MapElderContainsBossAny___") is { } guardian)
+            Add(elderKey, guardian.Roll(ModSection.Implicit, rng));
+
+        void Add(ItemCatalog.BaseType type, ItemMod? guardian = null)
+        {
+            var item = ItemCatalog.Create(type, random: rng);
+            if (guardian is not null) item = item with { Mods = [.. item.Mods, guardian] };
+            drops.Add(new(item with { ItemLevel = (byte)Math.Clamp(Math.Max(type.DropLevel, monster.Level), 1, 100) }, type));
+        }
+    }
+
+    static readonly string[] VividMemoriesMaps =
+        ["Cortex", "Altered Distant Memory", "Augmented Distant Memory", "Twisted Distant Memory", "Rewritten Distant Memory"];
+
+    static ItemDrops.Drop? RollVividMemoriesMap(Player player, SpawnedMonster monster, MapDevice.Run? run, MapMods? mods,
+        Random rng)
+    {
+        if (run is not { Atlas: true, Area.IsMapArea: true, Area.IsUniqueMapArea: false }
+            || monster.Rarity != MonsterRarity.Unique || monster.Variety is not { } boss || mods is null
+            || mods.Get(Stat.MapMonsterNoMapDrops) > 0) return null;
+        int chance = mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad);
+        if (chance <= 0 || !CompletionBosses(run.Area.Id).Contains(boss.Row) || !RandomRolls.Chance(chance, 10_000, rng))
+            return null;
+
+        var drops = DropsFor(player);
+        var uniques = UniquesFor(player);
+        var items = ItemsFor(player);
+        List<(ItemDrops.Drop Drop, double Weight)> candidates = [];
+        double total = 0;
+        foreach (string name in VividMemoriesMaps)
+        {
+            if (uniques.NamedMap(name) is not { } item || items.ByHash(item.TypeHash) is not { Supported: true } type)
+                continue;
+            double weight = drops.UniqueWeight(name);
+            if (weight <= 0) continue;
+            candidates.Add((new(item, type), weight));
+            total += weight;
+        }
+        if (candidates.Count == 0) return null;
+        double roll = rng.NextDouble() * total;
+        foreach (var candidate in candidates)
+        {
+            roll -= candidate.Weight;
+            if (roll < 0) return candidate.Drop;
+        }
+        return candidates[^1].Drop;
     }
 
     /// <summary>Scatters a dropped item 3 to 6 cells around <paramref name="at"/>, falling back to <paramref name="at"/>

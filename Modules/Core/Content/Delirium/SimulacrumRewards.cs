@@ -49,10 +49,11 @@ public sealed partial class DeliriumModule
         }
 
         /// <summary>One item of one AfflictionRewardTypes kind, or null when its pool has nothing at this level.</summary>
-        public Item? Kind(int kind, int orbChancePct = 0)
+        public Item? Kind(int kind, int orbChancePct = 0, bool allowDeliriumOrbs = true)
         {
             if (kind == 18)
                 kind = DeliriumMirrorEncounter.MirrorRewardPool[Random.Next(DeliriumMirrorEncounter.MirrorRewardPool.Length)];
+            if (kind == 19) kind = 4; // Pay previously earned Talisman tiles with current jewellery.
             Item? item;
             if (kind is 0 or 9 or 16) item = Currency();
             else if (kind == 14) item = Drops.Scarab(Random, Level)?.Item;
@@ -62,11 +63,11 @@ public sealed partial class DeliriumModule
             else if (kind == 25)
             {
                 const double BaseOrbChance = 0.55;
-                bool wantCluster = orbChancePct == 0
+                bool wantCluster = !allowDeliriumOrbs || (orbChancePct == 0
                     ? Random.Next(100) < 45
-                    : Random.NextDouble() >= Math.Clamp(BaseOrbChance * (1 + orbChancePct / 100d), 0, 1);
+                    : Random.NextDouble() >= Math.Clamp(BaseOrbChance * (1 + orbChancePct / 100d), 0, 1));
                 var preferred = All.Where(t => wantCluster ? t.Cluster is not null : Eligible(25, t, Gems) && t.Cluster is null).ToArray();
-                var pool = preferred.Length > 0 ? preferred : All.Where(t => Eligible(25, t, Gems)).ToArray();
+                var pool = preferred.Length > 0 || !allowDeliriumOrbs ? preferred : All.Where(t => Eligible(25, t, Gems)).ToArray();
                 var type = pool.Length == 0 ? null : pool[Random.Next(pool.Length)];
                 item = type is null ? null : ItemCatalog.Create(type);
                 if (item is not null && type is not null && (ItemDrops.EquipmentClasses.Contains(type.Class) || type.Class.Contains("Jewel", StringComparison.Ordinal)))
@@ -79,7 +80,6 @@ public sealed partial class DeliriumModule
                 item = type is null ? null : ItemCatalog.Create(type);
                 if (item is not null && type is not null && (ItemDrops.EquipmentClasses.Contains(type.Class) || type.Class.Contains("Jewel", StringComparison.Ordinal)))
                     item = Rolls.Roll(item with { ItemLevel = Level }, Random.Next(100) < 70 ? ItemRarity.Rare : ItemRarity.Magic, Random) with { Identified = false };
-                if (item is not null && kind == 19) item = item with { Corrupted = true };
             }
             return item is null ? null : item with { ItemLevel = Level };
         }
@@ -132,24 +132,24 @@ public sealed partial class DeliriumModule
     public static List<Item> RollMirrorRewards(Player player, byte level, IReadOnlyList<int> rewards, IReadOnlyList<int> counts, int splinters)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
+        var stats = player.Instance?.AreaStats(() => AreaLeagueStats(player)) ?? AreaLeagueStats(player);
         bool hasTileRewards = false;
         for (int i = 0; i < rewards.Count; i++)
         {
             if (i < counts.Count && counts[i] > 0) { hasTileRewards = true; break; }
         }
         var result = new List<Item>();
-        var leagueStats = player.Instance?.AreaStats(() => AreaLeagueStats(player)) ?? AreaLeagueStats(player);
-        bool unendingNightmare = leagueStats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
-            || leagueStats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0;
+        bool unendingNightmare = stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
+            || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0;
         if (hasTileRewards)
         {
             var rolls = new RewardRolls(player, level);
-            int orbChance = unendingNightmare ? -100 : leagueStats.GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
+            int orbChance = stats.GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
             for (int i = 0; i < rewards.Count; i++)
             {
                 int count = i < counts.Count ? counts[i] : 0;
                 for (int n = 0; n < count; n++)
-                    if (rolls.Kind(rewards[i], orbChance) is { } earned) result.Add(earned);
+                    if (rolls.Kind(rewards[i], orbChance, allowDeliriumOrbs: !unendingNightmare) is { } earned) result.Add(earned);
             }
         }
         if (splinters > 0 && !unendingNightmare && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
@@ -180,7 +180,6 @@ public sealed partial class DeliriumModule
             && !t.Name.StartsWith("[", StringComparison.Ordinal)
             && (fragmentRows is not { Count: > 0 } || fragmentRows.Contains(t.Row)),
         15 => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
-        19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
         22 => t.Class == "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
         23 => t.Class == "StackableCurrency" && (BasicOilRows.Contains(t.Row)
@@ -188,6 +187,8 @@ public sealed partial class DeliriumModule
         24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal)
             && t.Id != CurrencyEffects.TaintedCatalyst,
         25 => t.Cluster is not null || (t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
+            && t.Id is not ("Metadata/Items/Currency/CurrencyAfflictionOrbTalismans"
+                or "Metadata/Items/Currency/CurrencyAfflictionOrbIncubators")
             && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
             && !t.Id.Contains("Prophecies", StringComparison.Ordinal)
             && !t.Id.Contains("HardMode", StringComparison.Ordinal)),

@@ -578,9 +578,9 @@ public static class PanelStats
             if (get(Stat.LifeRecoveryFromRegenerationIsNotApplied) == 0)
                 result.Add((Stat.LifeRecoveryPerMinute, RecoveryValue(life)));
         }
-        int mana = RecoveryValue(ManaPerMinute(get, maxMana));
-        result.Add((Stat.TotalManaRecoveryPerMinuteFromRegeneration, mana));
-        result.Add((Stat.ManaRecoveryPerMinute, mana));
+        double mana = ManaPerMinute(get, maxMana);
+        result.Add((Stat.TotalManaRecoveryPerMinuteFromRegeneration, RecoveryValue(mana)));
+        result.Add((Stat.ManaRecoveryPerMinute, RecoveryValue(mana - ManaLossPerMinute(get, maxMana))));
         return result;
     }
 
@@ -633,9 +633,7 @@ public static class PanelStats
 
     /// <summary>Whether Pious Path's Consecrated Ground Life-regeneration-to-Energy-Shield mirror is active.</summary>
     public static bool PiousPathActive(Func<uint, int> get) =>
-        get(Stat.RecoverEsAsWellAsLifeFromLifeRegeneration) != 0
-        || get(Stat.ConsecratedGroundAlliesRecoverEsAsWellAsLifeFromLifeRegeneration) != 0
-            && get(Stat.OnConsecratedGround) != 0;
+        get(Stat.RecoverEsAsWellAsLifeFromLifeRegeneration) != 0;
 
     /// <summary>Life regeneration per minute, split into the part applied to Life and the part converted or mirrored to
     /// Energy Shield (Zealot's Oath, <c>x%_life_regeneration_applies_to_energy_shield</c>, and Inquisitor Pious Path).
@@ -648,11 +646,21 @@ public static class PanelStats
     public static (double Life, double EnergyShield) LifeRegeneration(Func<uint, int> get, uint maxLife,
         uint maxEnergyShield, double lifeRegenerationFactor = 1)
     {
-        if (LifeRegenerationBlocked(get)) return (0, 0);
         double flatLife = get(Stat.BaseLifeRegenerationRatePerMinute)
             + (double)get(Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance)
                 * Math.Max(0, get(Stat.UncappedFireDamageResistancePct));
-        int pctLife = get(Stat.LifeRegenerationRatePerMinutePct);
+        return SplitLifeRegeneration(get, flatLife, get(Stat.LifeRegenerationRatePerMinutePct), maxLife, maxEnergyShield,
+            lifeRegenerationFactor);
+    }
+
+    /// <summary>Routes regeneration earned during a resource step through the same modifiers as a flat regeneration rate.</summary>
+    public static (double Life, double EnergyShield) FlatLifeRegeneration(Func<uint, int> get, double earned,
+        double lifeRegenerationFactor) => SplitLifeRegeneration(get, earned, 0, 0, 0, lifeRegenerationFactor);
+
+    static (double Life, double EnergyShield) SplitLifeRegeneration(Func<uint, int> get, double flatLife, int pctLife,
+        uint maxLife, uint maxEnergyShield, double lifeRegenerationFactor)
+    {
+        if (LifeRegenerationBlocked(get)) return (0, 0);
         bool esAllowed = EnergyShield.ConversionAllowed(get);
         if (ZealotsOath(get))
         {
@@ -687,6 +695,9 @@ public static class PanelStats
     public static double ManaPerMinute(Func<uint, int> get, uint maxMana) =>
         get(Stat.MapPlayersNoRegenerationIncludingEs) != 0 || get(Stat.NoManaRegeneration) != 0
             || get(Stat.CannotLeechOrRegenerateMana) != 0 ? 0 : GrossManaRegenerationPerMinute(get, maxMana);
+
+    public static double ManaLossPerMinute(Func<uint, int> get, uint maxMana) =>
+        maxMana * (double)Math.Max(0, get(Stat.ManaDegenerationPerMinutePct)) / 100;
 
     public static double GrossManaRegenerationPerMinute(Func<uint, int> get, uint maxMana) =>
         (maxMana * (BaseManaRegenPctPerMinute + (double)get(Stat.ManaRegenerationRatePerMinutePct)) / 100.0

@@ -7,6 +7,7 @@
 public sealed class SkillCriticalRoll(int extraRolls)
 {
     int? value;
+    internal bool Forced { get; init; }
     int? bifurcatedValue;
     internal bool AmbushExerted { get; private set; }
     internal int AmbushBaseCrit { get; private set; }

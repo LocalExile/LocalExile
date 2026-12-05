@@ -6,13 +6,14 @@ using GameServer.Core.World;
 public static partial class Game
 {
     // Monsters are shared by the instance. Count the vines of every caster when updating movement.
-    sealed class ToxicPod(int slow, int cap, double until, double? withered, uint? source,
+    sealed class ToxicPod(int slow, int cap, double until, double? withered, uint? source, int witheredResistances,
         ProjectileVector centre, int radius, KillLootSupport? loot)
     {
         public readonly int Slow = slow, Cap = cap;
         public readonly double Until = until;
         public readonly double? Withered = withered;
         public readonly uint? Source = source;
+        public readonly int WitheredResistances = witheredResistances;
         public readonly KillLootSupport? Loot = loot;
         public bool Covers(SpawnedMonster monster, double at) =>
             (ProjectileSession.Vector(monster.Walk.Position(at)) - centre).Length <= radius;
@@ -74,14 +75,15 @@ public static partial class Game
         }
 
         internal void PlaceToxicPod(ProjectileUse use, ProjectileVector centre, int radius, double duration,
-            double dps, int slow, int cap, string? burst, double? withered = null)
+            double dps, int slow, int cap, string? burst, double? withered = null, int witheredResistances = 0)
         {
             long previous = Runtime.Now, end = previous + Math.Max(1, ProjectileRuntime.Time(duration));
             var offense = use.Payload as ProjectileOffense;
             uint? source = offense is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false }
                 ? use.Owner.Id : null;
             var pod = new ToxicPod(slow, cap, end / (double)ProjectileRuntime.QuantaPerSecond, withered, source,
-                centre, radius, dps > 0 ? KillLootSupport.Read(offense?.SkillStats) : null);
+                source is null ? 0 : witheredResistances, centre, radius,
+                dps > 0 ? KillLootSupport.Read(offense?.SkillStats) : null);
             var victims = podVictims[pod] = [];
             void Tick()
             {

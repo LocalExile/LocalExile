@@ -40,13 +40,14 @@ public static partial class Game
         return raw;
     }
 
-    static void ApplyMeleeThornsToMonsterLocked(Player player, uint id, SpawnedMonster m,
-        IReadOnlyDictionary<uint, int> stats, double now)
+    static void ReturnIncomingDamageLocked(Player player, uint id, SpawnedMonster m,
+        IReadOnlyDictionary<uint, int> stats, double now, bool melee, int fireOnBlock)
     {
         if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
             || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
             return;
-        var raw = BuildMeleeThornsPacket(stats, panelResolved: true, player, null);
+        var raw = melee ? BuildMeleeThornsPacket(stats, panelResolved: true, player, null) : DamagePacket.Empty;
+        if (fireOnBlock > 0) raw = raw.Add(DamageType.Fire, new(fireOnBlock, fireOnBlock));
         if (!ReferenceEquals(raw, DamagePacket.Empty)) ApplyMeleeThornsDamageLocked(player, id, m, raw, now);
     }
 
@@ -211,11 +212,14 @@ public static partial class Game
         return (int)Math.Clamp(reduction, 0L, 100L);
     }
 
+    static int WeaponReflectedPhysical(IReadOnlyDictionary<uint, int>? weapon) =>
+        weapon?.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack) ?? 0;
+
     static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now,
-        IReadOnlyDictionary<uint, int>? skillStats, bool critical)
+        IReadOnlyDictionary<uint, int>? skillStats, bool critical, long weaponReflection)
     {
         if (player.PlayerLife == 0) return;
-        int physical = playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack);
+        int physical = ActorScale.Saturate(weaponReflection + playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack));
         if (physical <= 0) return;
         int preventPct = PlayerReflectReductionPct(player, DamageType.Physical, playerStats, now, skillStats, critical);
         if (preventPct >= 100) return;

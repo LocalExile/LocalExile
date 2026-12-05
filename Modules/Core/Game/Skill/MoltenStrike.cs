@@ -459,7 +459,7 @@ public static partial class Game
                     ActorScale.Saturate((long)criticalMultiplierBase + criticalRoll.AmbushCritMultiplier), m, local);
                 int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
                 var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now);
-                rolled = resonance.Packet;
+                rolled = HitRollModifiers.RestrictCriticalDamage(resonance.Packet, critical, playerStats, skillStats);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var (damage, resistance, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now,
                     resonance.Mods, PenetrationAgainst(player, id, now, resonance.Penetration),
@@ -504,7 +504,7 @@ public static partial class Game
                     RecordResonanceHitLocked(player, m, skillStats, rolled, now);
                 if (weapon.ItemClass is not null)
                 {
-                    RecordWeaponContactLocked(player, now, weaponContactSource);
+                    RecordWeaponContactLocked(player, now, weaponContactSource, critical && m.Hostile);
                     if (m.Hostile)
                         RecordWeaponHitEventsLocked(player, now, hand, weapon.ItemClass, weapon.LocalSources, critical);
                 }
@@ -541,6 +541,7 @@ public static partial class Game
                     attackGains: attackAilmentGains,
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                    maceOrSceptreContact: MaceOrSceptreContact(attackSource.ItemClass, local),
                     weaponAllDamageChills: allDamageChills);
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, spell: false, attack: true, now, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);
@@ -567,9 +568,10 @@ public static partial class Game
                 // chance to Fortify" rolls for this skill too.
                 var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                 var fortifySkill = WithStrikeFortifySkillStat(playerStats, skillStats, strike: true);
-                bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
-                    fortificationDamage, melee: true, playerStats, fortifySkill));
+                bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnDamageLocked(player, m,
+                    fortificationDamage, melee: true, playerStats, fortifySkill, weaponClass: weapon.ItemClass));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
+                if (hit.Life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, skillStats);
                 stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                 if (!rageGranted)
                     rageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
@@ -592,7 +594,8 @@ public static partial class Game
                 if (goreShockwave is { } gore)
                     TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(now), now);
                 ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, now, playerStats, skillStats);
-                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical);
+                if (m.Hostile && !m.Invulnerable)
+                    ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical, WeaponReflectedPhysical(weapon.LocalSources));
                 results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
             }
 

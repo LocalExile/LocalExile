@@ -107,11 +107,13 @@ public class SpecialStashStackTests : IDisposable
         Assert.True(merged.Merged);
         Assert.Null(merged.Held);
         Assert.Equal(3, merged.InTab.Item.StackSize);
-        var fill = stash.FillSlots(tab, 10000, h => h == type.Hash ? ItemCatalog.Create(type) : null, ShapeOf, out _)!;
-        Assert.Equal(StashRules.SlotStack, fill.Changed.Single().Item.StackSize);
+        const int simulacrumSlotLimit = 10_000; // CurrencyItems.CurrencyTab_StackSize.
+        var fill = stash.FillSlots(tab, simulacrumSlotLimit + 1,
+            h => h == type.Hash ? ItemCatalog.Create(type) : null, ShapeOf, out _)!;
+        Assert.Equal(simulacrumSlotLimit, fill.Changed.Single().Item.StackSize);
         var split = ItemMoves.SplitFromStash(stash, items, tab, stack.Id, 100, ShapeOf)!.Value;
         Assert.Equal(1, split.Part.Item.StackSize);
-        Assert.Equal(StashRules.SlotStack - 1, split.Left!.Item.StackSize);
+        Assert.Equal(simulacrumSlotLimit - 1, split.Left!.Item.StackSize);
         Assert.NotNull(ItemMoves.HeldToStash(stash, items, tab, stack.X, stack.Y, false, ShapeOf, out _));
         var one = ItemMoves.StashToInventory(stash, items, tab, stack.Id, ShapeOf)!;
         Assert.Single(one.InventoryAdded);
@@ -120,7 +122,7 @@ public class SpecialStashStackTests : IDisposable
         Assert.True(bulk.InventoryAdded.Count > 1);
         Assert.All(items.Items(PlayerInventories.MainInventory), i => Assert.Equal(1, i.Item.StackSize));
         int total = items.Items(PlayerInventories.MainInventory).Sum(i => (int)i.Item.StackSize) + stash.Inventory(tab).Items.Sum(i => (int)i.Item.StackSize);
-        Assert.Equal(StashRules.SlotStack, total);
+        Assert.Equal(simulacrumSlotLimit, total);
         AccountStash.Forget(account);
         stash = AccountStash.For(account, catalog);
         Assert.Equal(total, items.Items(PlayerInventories.MainInventory).Sum(i => (int)i.Item.StackSize) + stash.Inventory(tab).Items.Sum(i => (int)i.Item.StackSize));

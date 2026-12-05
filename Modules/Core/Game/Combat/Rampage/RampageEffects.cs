@@ -226,7 +226,7 @@ public static partial class Game
     static int RampageOwnedDamage(SpawnedMonster target, DamagePacket rolled, bool critical, bool attack, double now, Random random) =>
         ResolveMonsterHit(target, default(HitRollModifiers).Against(target, now).ApplyDamageMultiplier(rolled, random),
             critical, attack, double.NaN, default,
-            additionalTakenPct: StormblastDamageTaken(target, now)).Damage;
+            additionalTakenPct: EnemyMineDamageTaken(target, now)).Damage;
 
     /// <summary>The chance a Rampage attack has to hit this target, the value its hit roll is taken against. The
     /// critical strike's confirmation roll is taken against the same chance (Path of Building's
@@ -264,6 +264,7 @@ public static partial class Game
         }
         if (own.Get(Stat.GlobalChanceToBlindOnHitPct) > 0 && target.Mods.Effects[Stat.CannotBeBlinded] == 0)
         {
+            if (target.RampageBlindUntil <= now) target.RampageBlindFrom = now;
             target.RampageBlindUntil = now + 4 * (1 + own.Get(Stat.BlindDurationPlusPct) / 100.0);
             ushort buff = player.RampageWorld.Blinds.TryGetValue(id, out var old) ? old.Buff : player.NextBuff++;
             player.RampageWorld.Blinds[id] = (target.RampageBlindUntil, buff);

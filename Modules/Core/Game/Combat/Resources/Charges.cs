@@ -197,12 +197,15 @@ public static partial class Game
 
     // A skill the player used, after its cost (CastGemSkill): the "when you use a Vaal Skill / Cast a Curse Spell /
     // Throw a Trap" gains.
-    public static void ChargesOnSkillUse(Player player, int effect, bool vaal)
+    public static void ChargesOnSkillUse(Player player, int effect, bool vaal) =>
+        ChargesOnSkillUse(player, effect, vaal, threwTrap: false);
+
+    static void ChargesOnSkillUse(Player player, int effect, bool vaal, bool threwTrap)
     {
         if (effect < 0) return;
         var skills = SkillsFor(player);
         bool curse = CurseCatalog.All.ContainsKey(skills.EffectId(effect) ?? "");
-        ChargesOf(player).Enqueue(new ChargeEvent.SkillUse(vaal, curse, skills.HasType(effect, "Trapped"),
+        ChargesOf(player).Enqueue(new ChargeEvent.SkillUse(vaal, curse, threwTrap,
             Spell: skills.IsSpell(effect) && !skills.IsAttack(effect)));
     }
 
@@ -405,7 +408,7 @@ public static partial class Game
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && !spell && ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
-            * WindDancerHitFactor(player, attack, now, stats) * hitMore);
+            * WindDancerHitFactor(player, attack, now, stats) * hitMore * PlayerDamageTaken.TypedFinalFactor(type, Get));
     }
 
     // Release the accepted warcry on the area clock: taunt, any buffs or charges, then on-warcry effects.
@@ -512,7 +515,7 @@ public static partial class Game
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
                 ? GeneralsCryReleased(player, skillId, here, radius, epoch)
                 : Task.CompletedTask;
-            await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId));
+            await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId, own));
         });
         return true;
     }

@@ -41,19 +41,22 @@ public static partial class Game
 
     const ushort HighImpactMineBuff = 1402;
     sealed record EnemyMineAura(GameArea Area, Player Owner, PlacedSkills.Placed Mine, Zone Zone,
-        int Exposure, int DamageTaken, int DoubleDamage);
+        int Exposure, int DamageTaken, int DoubleDamage, int MasteryTaken, int MasteryDealt);
     static readonly RuleTable<GameArea, Dictionary<uint, EnemyMineAura>> EnemyMineAuras = new();
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, EnemyMineAura>> EnemyMineAuraRecipients = new();
 
-    static void KeepEnemyMineAura(Player player, PlacedSkills.Placed mine, bool pyroclast)
+    static void KeepEnemyMineAura(Player player, PlacedSkills.Placed mine)
     {
         var area = player.Area;
         if (EnemyMineAuras.TryGetValue(area, out var current) && current.ContainsKey(mine.Id)) return;
+        bool pyroclast = IsPyroclastMine(SkillsFor(player).EffectId(mine.Effect));
         int exposure = pyroclast ? mine.Own.GetValueOrDefault(Stat.PyroclastMineAuraFireExposurePctToApply) : 0;
         int damageTaken = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.LightningExplosionMineAuraDamageTakenPlusPct);
         int doubleDamage = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.SupportRemoteMine2ChanceToDealDoubleDamagePctAgainstEnemiesNearMines);
-        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0) return;
         var stats = CharacterPlayerStats(player);
+        var caster = mine.Offense?.Caster ?? stats;
+        int masteryTaken = Math.Clamp(caster.GetValueOrDefault(Stat.SabotuerMinesApplyDamageTakenPlusPctToNearbyEnemiesUpTo10Pct), 0, 10);
+        int masteryDealt = Math.Clamp(caster.GetValueOrDefault(Stat.SabotuerMinesApplyDamagePlusPctToNearbyEnemiesUpToMinus10Pct), -10, 0);
         int Get(uint key) => GolemStat(stats, key) + GolemStat(mine.Own, key);
         double increased = (double)Get(Stat.AuraEffectPlusPct) + Get(Stat.NonCurseAuraEffectPlusPct)
             + Get(Stat.NonCurseAuraEffectPlusPctVsEnemies) + Get(Stat.MineAuraEffectPlusPct);
@@ -66,7 +69,8 @@ public static partial class Game
         else
             damageTaken = (int)Math.Clamp(Math.Truncate(damageTaken
                 * Math.Max(0, 1 + (increased + Get(Stat.LightningExplosionMineAuraEffectPlusPct)) / 100)), 0, int.MaxValue);
-        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0) return;
+        bool mastery = masteryTaken != 0 || masteryDealt != 0;
+        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0 && !mastery) return;
 
         var scaling = SkillAreaStats(player, mine.Own, mine.Effect, stats);
         int radius = SkillArea.Radius(35, key => scaling.GetValueOrDefault(key)
@@ -77,11 +81,11 @@ public static partial class Game
         {
             At = mine.At,
             // Changing the radius wakes zone membership when the mine arms beside a stationary enemy.
-            Radius = () => doubleDamage <= 0 || EnemyMineAuraActive(aura!, area.Time) ? radius : -1,
+            Radius = () => EnemyMineAuraActive(aura!, area.Time) ? radius : -1,
             Reach = id => area.Monsters.GetValueOrDefault(id.Value) is
-                { Dead: false, Life: > 0, OwnerId: null } monster
-                && (!pyroclast || monster.Hostile && monster.Mods.Effects[Stat.ImmuneToExposure] == 0)
-                && (doubleDamage <= 0 || monster.Hostile && EnemyMineAuraActive(aura!, area.Time)) ? 0 : null,
+                { Hostile: true, Dead: false, Life: > 0, OwnerId: null } monster
+                && (mastery || doubleDamage > 0 || damageTaken > 0 || monster.Mods.Effects[Stat.ImmuneToExposure] == 0)
+                ? 0 : null,
             Entered = id =>
             {
                 if (area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
@@ -92,7 +96,7 @@ public static partial class Game
             },
             Left = id => DropRecipient(area, mine.Id, id),
         };
-        aura = new(area, player, mine, zone, exposure, damageTaken, doubleDamage);
+        aura = new(area, player, mine, zone, exposure, damageTaken, doubleDamage, masteryTaken, masteryDealt);
         (current ?? EnemyMineAuras.GetOrCreateValue(area)).Add(mine.Id, aura);
         area.Zones.Add(zone, CombatLifetime);
     }
@@ -138,7 +142,7 @@ public static partial class Game
         else Clear(area);
     }
 
-    static bool EnemyMineAuraActive(EnemyMineAura aura, double now) => aura.Mine.Armed <= now && aura.Mine.Until > now
+    static bool EnemyMineAuraActive(EnemyMineAura aura, double now) => aura.Mine.Landed && aura.Mine.Armed <= now && aura.Mine.Until > now
         && aura.Owner is { PlayerLife: > 0, Closed: false, LeavingArea: false }
         && ReferenceEquals(aura.Owner.Area, aura.Area) && aura.Owner.Placed.All.GetValueOrDefault(aura.Mine.Id) == aura.Mine;
 
@@ -165,17 +169,32 @@ public static partial class Game
         return chance;
     }
 
-    static int StormblastDamageTaken(SpawnedMonster monster, double now)
+    static int EnemyMineDamageTaken(SpawnedMonster monster, double now)
     {
-        if (double.IsNaN(now) || !EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
+        if (!EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
             || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
-        int increase = 0;
+        int stormblast = 0, mastery = 0;
         foreach (var aura in auras.Values)
-            if (aura.DamageTaken > 0 && EnemyMineAuraActive(aura, now))
-            {
-                increase += Math.Min(150, aura.DamageTaken);
-                if (increase >= 150) return 150;
-            }
-        return increase;
+        {
+            if (!EnemyMineAuraActive(aura, now)) continue;
+            stormblast = Math.Min(150, stormblast + Math.Min(150, aura.DamageTaken));
+            mastery = Math.Min(10, mastery + aura.MasteryTaken);
+            if (stormblast == 150 && mastery == 10) break;
+        }
+        return stormblast + mastery;
+    }
+
+    static int EnemyMineDamageDealt(SpawnedMonster monster, double now)
+    {
+        if (!EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
+            || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
+        int mastery = 0;
+        foreach (var aura in auras.Values)
+        {
+            if (!EnemyMineAuraActive(aura, now)) continue;
+            mastery += aura.MasteryDealt;
+            if (mastery <= -10) return -10;
+        }
+        return mastery;
     }
 }

@@ -304,11 +304,11 @@ public sealed class StatEngineL1ReflectAilmentTests
             };
             player.Area.Monsters[961] = reflector;
             player.Area.Grid.Set(new(961), (125, 100));
-            overrides[Stat.MinimumPhysicalDamageToReflectToSelfOnAttack] = 80;
             var shot = new ProjectileOffense(DamagePacket.Of(DamageType.Physical, 100, 100),
                 Spell: false, Accuracy: 1000, CriticalChance: 0, CriticalMultiplier: 150, Label: "reflect")
             {
                 AlwaysHits = true, WeaponAttack = true,
+                WeaponLocal = new Dictionary<uint, int> { [Stat.MinimumPhysicalDamageToReflectToSelfOnAttack] = 80 },
             };
             var projectile = new ProjectileProfile("reflect") { Speed = 120, Range = 60, Radius = 2, Lifetime = ProjectileRuntime.Time(1) };
             async Task CheckProjectile(ProjectileOffense offense, uint expectedLoss)
@@ -327,6 +327,7 @@ public sealed class StatEngineL1ReflectAilmentTests
                 Assert.Equal(player.PlayerMaxLife - expectedLoss, player.PlayerLife);
             }
             await CheckProjectile(shot, 130); // A weapon attack returns 50 from the monster and 80 from the item.
+            await CheckProjectile(shot with { WeaponLocal = null }, 50);
             await CheckProjectile(shot with { Spell = true, WeaponAttack = false }, 50);
             await CheckProjectile(shot with { FromTotem = true }, 0);
             await CheckProjectile(shot with { FromTrapOrMine = true }, 0);

@@ -132,9 +132,24 @@ public static partial class Game
 
     public static bool RollCriticalStrike(Player player, int chance, out bool twice,
         IReadOnlyDictionary<uint, int>? own = null, bool attack = true, SkillCriticalRoll? skillRoll = null,
+        IReadOnlyDictionary<uint, int>? playerStats = null, bool forced = false, Random? random = null) =>
+        RollCriticalStrike(player, chance, out twice, finalRepeat: false, own, attack, skillRoll, playerStats, forced, random);
+
+    static bool RollCriticalStrike(Player player, int chance, out bool twice, bool finalRepeat,
+        IReadOnlyDictionary<uint, int>? own = null, bool attack = true, SkillCriticalRoll? skillRoll = null,
         IReadOnlyDictionary<uint, int>? playerStats = null, bool forced = false, Random? random = null)
     {
         twice = false;
+        if (!attack)
+        {
+            playerStats ??= CharacterPlayerStats(player);
+            bool Flag(uint stat) => playerStats.GetValueOrDefault(stat) != 0 || (own?.GetValueOrDefault(stat) ?? 0) != 0;
+            if (!finalRepeat && Flag(Stat.SpellSkillsNeverCritExceptOnFinalRepeat)) return false;
+            if (finalRepeat && Flag(Stat.SpellSkillsAlwaysCritOnFinalRepeat))
+                return !CriticalProhibitedBy(playerStats, attack: false, own);
+        }
+        if (skillRoll?.Forced == true)
+            return !CriticalProhibitedBy(playerStats ?? CharacterPlayerStats(player), attack, own);
         if (!forced && chance <= 0 && !(playerStats is null
             ? BoundFateRotations.TryGetValue(player, out _)
             : playerStats.GetValueOrDefault(Stat.AlwaysCrit) != 0) && !HoldingFishingRod(player)) return false;
@@ -159,13 +174,16 @@ public static partial class Game
     static int BifurcatedCriticalMultiplier(int multiplier, bool twice) => twice && multiplier > 100
         ? ActorScale.Saturate(100L + 2L * (multiplier - 100)) : multiplier;
 
-    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId)
+    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId) =>
+        CaptureSkillCriticalRoll(player, skillId, forced: false);
+
+    internal static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId, bool forced)
     {
         int effect = SkillEffectId(player, skillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var own = skillId == SkillCatalog.FirstSkillId
             ? SkillsFor(player).EffectStats(effect, 1).ToDictionary(kv => kv.Item1, kv => kv.Item2)
             : SupportedSkill(player, skillId).Stats;
-        return new(CriticalExtraRollsFor(player, CharacterPlayerStats(player), own));
+        return new(CriticalExtraRollsFor(player, CharacterPlayerStats(player), own)) { Forced = forced };
     }
 
     // Baited Breath (always_crit_while_holding_fishing_rod): while holding a Fishing Rod every hit is a critical strike
@@ -179,6 +197,14 @@ public static partial class Game
     // hits crit (wiki Baited Breath). Prohibited chances are already 0.
     static int DisplayedCriticalChance(Player player, int chance, Func<uint, int> get) =>
         chance > 0 && AlwaysCritical(player, get) ? 10_000 : chance;
+
+    static long MainHandAbyssCriticalIncrease(Func<uint, int> get) =>
+        Math.Clamp((long)get(Stat.MainHandCriticalStrikeChancePlusPctPerMeleeAbyssJewelUpToPlus200Pct)
+            * Math.Max(0, get(Stat.NumberOfMeleeAbyssJewels)), 0, 200);
+
+    static long OffHandAbyssCriticalMultiplier(IReadOnlyDictionary<uint, int> stats) =>
+        Math.Clamp((long)stats.GetValueOrDefault(Stat.OffHandCriticalStrikeMultiplierPlusPerMeleeAbyssJewelUpToPlus100)
+            * Math.Max(0, stats.GetValueOrDefault(Stat.NumberOfMeleeAbyssJewels)), 0, 100);
 
     public static int AttackCriticalMultiplier(Player player, IReadOnlyDictionary<uint, int> playerStats,
         int effect = -1, IReadOnlyDictionary<uint, int>? own = null) =>

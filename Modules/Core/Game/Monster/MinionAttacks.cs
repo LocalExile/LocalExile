@@ -147,7 +147,16 @@ public static partial class Game
                     + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d : 1;
             offense = offense.Scale(ailmentFactor * conditional * Math.Max(0, crit));
         }
-        var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(offense.Roll(random), random);
+        if ((supported is not null || player.Minions.Owns(id, m))
+            && GolemStat(player.Golems.OwnerStats, Stat.MinionDealNoNonColdDamage) != 0)
+            offense = DamagePacket.Empty.Add(DamageType.Cold, offense[DamageType.Cold]);
+        if (m.BlightTowerDamageMore is double towerMore)
+        {
+            if (t.Effects[Stat.IsBlightChaosMonster] > 0) towerMore *= 0.01;
+            if (towerMore != 1) offense = offense.Scale(towerMore);
+        }
+        var damageRoll = offense.Roll(random, effects[Stat.BaseExtraDamageRolls]);
+        var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(damageRoll, random);
         if (!a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
         var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,
@@ -174,7 +183,8 @@ public static partial class Game
         uint lifeBefore = t.Life;
         uint shieldBefore = feedingFrenzy ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
-            cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return null;
+            cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
+            playerSource: m.BlightTowerDamageMore is null) is not { } hit) return null;
         bool knockedBack = false;
         if (supported is not null && beast is not null)
         {

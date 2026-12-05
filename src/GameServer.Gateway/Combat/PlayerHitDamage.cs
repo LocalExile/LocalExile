@@ -82,11 +82,13 @@ public static class PlayerHitDamage
         int elemental = get(Stat.ElementalDamagePlusPct)
             + (attack ? get(Stat.ElementalDamageWithAttackSkillsPlusPct) : 0), meleePhysical = melee ? get(Stat.MeleePhysicalDamagePlusPct) : 0;
         int physicalAttack = attack ? get(Stat.PhysicalAttackDamagePlusPct) : 0;
+        int meleeFire = melee ? get(Stat.MeleeFireDamagePlusPct) : 0;
         int attackFire = attack ? get(Stat.FireDamageWithAttackSkillsPlusPct) : 0,
             attackCold = attack ? get(Stat.ColdDamageWithAttackSkillsPlusPct) : 0,
             attackLightning = attack ? get(Stat.LightningDamageWithAttackSkillsPlusPct) : 0;
         double charges = ChargeEffects.DamageMore(get, spell);
-        double elementalMore = DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
+        double elementalMore = DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal))
+            * DamageStats.ElementalMore(get(Stat.LocalDisplaySocketedGemsElementalDamagePlusPctFinal));
         var result = DamagePacket.Empty;
         foreach (var path in conversion.Trace(raw))
         {
@@ -102,6 +104,7 @@ public static class PlayerHitDamage
             if (attackCold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += attackCold;
             if (attackLightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += attackLightning;
             if ((path.History & DamageTypeHistory.Elemental) != 0) increased += elemental + additional.Elemental;
+            if ((path.History & DamageTypeHistory.Fire) != 0) increased += meleeFire;
             bool physicalHistory = (path.History & DamageTypeHistory.Physical) != 0;
             if (physicalHistory)
                 increased += (double)physicalAttack + meleePhysical + additional.Physical

@@ -138,6 +138,7 @@ public static partial class Game
         Gain(Stat.MapMonsterCurseEffectOnSelfPlusPct, Stat.CurseEffectOnSelfPlusPct);
         Gain(Stat.MapMonstersCurseEffectOnSelfPlusPctFinal, Stat.MapMonstersCurseEffectOnSelfPlusPctFinal);
         Gain(Stat.MapMonstersChanceToBlindOnHitPct, Stat.GlobalChanceToBlindOnHitPct);
+        Gain(Stat.MapMonstersPetrificationForXSecondsOnHit, Stat.MapMonstersPetrificationForXSecondsOnHit);
         Gain(Stat.MapMonstersCriticalStrikeChancePlusPct, Stat.CriticalStrikeChancePlusPct);
         Gain(Stat.MapMonstersCriticalStrikeMultiplierPlus, Stat.BaseCriticalStrikeMultiplierPlus);
         Gain(Stat.MapMonstersBaseSelfCriticalStrikeMultiplierMinusPct, Stat.BaseSelfCriticalStrikeMultiplierMinusPct);
@@ -214,23 +215,31 @@ public static partial class Game
     /// × (f − 1) per kill. A mod's factors per card, scarab and currency (<see cref="DropWeights.Item"/>) weigh the picks;
     /// a currency kind factor of 0 leaves the extra currency out.</summary>
     internal static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
-        DropWeights? weights = null, DropContext? context = null)
+        DropWeights? weights = null, DropContext? context = null) =>
+        ExtraDropsFromMap(player, monsterLevel, rarity, rng,
+            rarity == MonsterRarity.Magic && MapModsOf(player) is { PacksDropCards: > 0 }, weights, context);
+
+    static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, SpawnedMonster monster, Random rng,
+        DropWeights? weights = null, DropContext? context = null) =>
+        ExtraDropsFromMap(player, monster.Level, monster.Rarity, rng, monster.DropsAreaCard, weights, context);
+
+    static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
+        bool dropsAreaCard, DropWeights? weights, DropContext? context)
     {
         if (MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
         var league = LeagueFor(player);
         var map = MapRunOf(player);
-        int mapTier = map?.Area.Tier ?? 0;
         string cardAreaId = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mods, rng);
-        var ctx = context ?? DropContext.MapCurrency(rarity, areaId: cardAreaId, leagueId: league.Id, hardMode: league.HardMode);
+        var ctx = context ?? DropContext.MapCurrency(rarity, areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         var cardCtx = ctx with { AreaId = cardAreaId };
-        if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0
-            && drops.Card(rng, monsterLevel, cardAreaId, mapTier, weights, cardCtx) is { } packCard)
+        ItemDrops.Drop? RollCard() => drops.Card(rng, monsterLevel, cardAreaId, map?.Area.Tier ?? 0,
+            weights, cardCtx, map?.Area.SecondaryDivinationCardArea);
+        if (dropsAreaCard && RollCard() is { } packCard)
             yield return packCard;
         double card = MapDropFactor(mods, Stat.MapDivinationCardDropChancePlusPct, Stat.MapDivinationCardDropChancePlusPctFinalFromQuality,
             Stat.MapDivinationCardDropChancePlusPctFinalFromFaridunWish);
-        if (card > 1 && MapDropExtra("drop_card_chance_pct", card - 1, rng)
-            && drops.Card(rng, monsterLevel, cardAreaId, mapTier, weights, cardCtx) is { } extraCard)
+        if (card > 1 && MapDropExtra("drop_card_chance_pct", card - 1, rng) && RollCard() is { } extraCard)
             yield return extraCard;
         double scarab = MapDropFactor(mods, Stat.MapScarabDropChancePlusPctFinalFromUberMod,
             Stat.MapUnscaledScarabDropChancePlusPctFinalFromUberMod, Stat.MapScarabDropChancePlusPctFinalFromFaridunWish);

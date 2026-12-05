@@ -175,10 +175,10 @@ public sealed class AnarchyModule : IModule
         used.Add(exile.Id);
         giant = (giant || rng.Next(100) < S(Stat.MapRogueExileGigantifyChancePct)) && RogueExiles.Current.Giant(exile) is not null;
         if (giant) exile = RogueExiles.Current.Giant(exile)!;
-        bool special = rng.Next(100) < S(Stat.MapWildRogueExilesHaveSpecialRewardChancePct);
-        // Their more life: the level's (RogueExileLifeScalingPerLevel), times Rogue Trader's on the special ones.
+        int rewardRoll = rng.Next(100);
+        bool special = kind == "wild" && rewardRoll < S(Stat.MapWildRogueExilesHaveSpecialRewardChancePct);
         double more = (1 + RogueExiles.Current.LifeMore(level) / 100.0)
-            * (special ? 1 + S(Stat.RogueTraderMapRogueExileMaximumLifePlusPctFinal) / 100.0 : 1);
+            * Math.Max(0, 1 + S(Stat.RogueTraderMapRogueExileMaximumLifePlusPctFinal) / 100.0);
         Dictionary<uint, int> effects = [];
         void Add(uint name, int value) { if (value != 0) effects[name] = effects.GetValueOrDefault(name) + value; }
         Add(MonsterModCatalog.EncounterLifeStat, (int)Math.Round((more - 1) * 100));
@@ -243,14 +243,15 @@ public sealed class AnarchyModule : IModule
                 && !RogueExiles.Current.IsExile(boss.Id))
                 for (int i = S(Stat.MapBossDropsXAdditionalScarabsAnarchy); i > 0; i--) roll.Items.Add(AnarchyScarab(rng));
         }
-        if (player.Instance is null || !PlacedExiles.TryGetValue(player.Instance, out var placed)) return;
-        Exile? exile;
+        if (player.Instance is not { } instance || !PlacedExiles.TryGetValue(instance, out var placed)) return;
+        Exile exile;
         lock (placed)
         {
-            if (!placed.Exiles.TryGetValue(roll.Monster.ObjectId, out exile) || exile.VarietyId != roll.Monster.VarietyId) return;
-            placed.Exiles.Remove(exile.Id);
+            if (!placed.Exiles.TryGetValue(roll.Monster.ObjectId, out var found)
+                || found.VarietyId != roll.Monster.VarietyId) return;
+            exile = found;
+            if (!roll.IsPreview) placed.Exiles.Remove(exile.Id);
         }
-        if (exile is null) return;
         // An exile drops as a rare monster does, more richly: the wild exiles' increased rarity and the map's.
         roll.Rarity *= Math.Max(0, 1 + (S(Stat.MapWildRogueExileDroppedItemRarityPlusPct) + S(Stat.MapLeaguestoneRogueExilesDroppedItemRarityPlusPctFinal)) / 100.0);
         // Exile Currency Chance: each 100% one currency item, the rest a chance of one; the leaguestone's several.
@@ -258,13 +259,13 @@ public sealed class AnarchyModule : IModule
         int currencies = currency / 100 + (rng.Next(100) < currency % 100 ? 1 : 0) + S(Stat.MapRogueExilesDropAdditionalCurrencyItemsWithQuality);
         for (int i = 0; i < currencies; i++) roll.Items.Add(Currency(rng));
         if (S(Stat.MapRogueExileDropSkillGemWithQuality) > 0) roll.Items.Add("Metadata/Items/Currency/CurrencyGemQuality");
-        // Rogue Trader's special reward and the Exceptional exile's (what they are is not in the tables): richer drops.
-        if (exile.Special) roll.Rarity *= 2;
         if (exile.Exceptional) { roll.Quantity *= 2; roll.Rarity *= 2; }
         // The Anarchy scarabs' and leaguestones' rewards: additional jewels, rolled as the exile's own drops are.
         var jewels = JewelBases(player);
         for (int i = S(Stat.MapRogueExilesDropXAdditionalJewels); i > 0 && jewels.Count > 0; i--)
             roll.RolledItems.Add(jewels[rng.Next(jewels.Count)]);
+        // The client does not specify the extra reward pool. Use one ordinary currency item for now.
+        if (exile.Special) roll.Items.Add(Currency(rng));
         // What the exile's items drop as: fully linked, fractured, corrupted, then duplicated (a mirrored copy as well).
         if (S(Stat.MapRogueExilesDroppedItemsAreFullyLinked) > 0) roll.Changes.Add((d, _) => [FullyLinked(d)]);
         int fractured = S(Stat.MapRogueExilesDroppedItemsAreFracturedChancePct);

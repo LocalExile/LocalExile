@@ -2,6 +2,46 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    sealed record CoruscatingRegeneration(double From, double Until, int PerMinute);
+    sealed class CoruscatingRecovery(GameArea area)
+    {
+        public readonly GameArea Area = area;
+        public readonly List<CoruscatingRegeneration> Periods = [];
+    }
+    static readonly RuleTable<Player, CoruscatingRecovery> CoruscatingRegenerations = new();
+
+    static double CoruscatingShieldRate(Player player, double now, Func<uint, int> get)
+    {
+        if (player.PlayerLife == 0 || !CoruscatingRegenerations.TryGetValue(player, out var recovery)
+            || recovery.Area != player.Area || recovery.Periods.Count == 0
+            || recovery.Periods[^1] is not { } active || now < active.From || now >= active.Until) return 0;
+        StatsChangeIn(active.Until - now);
+        return EnergyShield.RegenPerMinute(player.Pools.EnergyShield, key => CoruscatingShieldStat(get, key, active.PerMinute))
+            - EnergyShield.RegenPerMinute(player.Pools.EnergyShield, get);
+    }
+
+    static int CoruscatingShieldStat(Func<uint, int> get, uint key, int rate) =>
+        key == Stat.BaseEnergyShieldRegenerationRatePerMinute ? ActorScale.Add(key, get(key), rate) : get(key);
+
+    static void AdvanceCoruscatingShield(Player player, double from, double until, Func<uint, int> get)
+    {
+        var shield = player.EnergyShield;
+        if (CoruscatingRegenerations.TryGetValue(player, out var recovery) && recovery.Area == player.Area)
+        {
+            foreach (var period in recovery.Periods)
+            {
+                double start = Math.Max(from, period.From), end = Math.Min(until, period.Until);
+                if (end <= start) continue;
+                if (from < start) shield.Advance(from, start, get, alive: true);
+                shield.Advance(start, end, key => CoruscatingShieldStat(get, key, period.PerMinute), alive: true);
+                from = end;
+            }
+            if (recovery.Periods.RemoveAll(period => period.Until <= until) != 0)
+                MarkPlayerStats(player, PlayerStatStep.Recovery);
+        }
+        if (until > from) shield.Advance(from, until, get, alive: true);
+    }
+
     static bool ApplyUtilityResourceEffectsLocked(Player player, IReadOnlyDictionary<uint, int> local,
         int spent, double now, double effectPower, Func<uint, int> character)
     {
@@ -23,6 +63,21 @@ public static partial class Game
                 player.PlayerLife = life;
                 Automation(player).Packets.Add(new([], $"player life {life} (flask)", FlaskOutputPool.Life));
             }
+        }
+        if (local.GetValueOrDefault(Stat.LocalUniqueRemoveLifeAndRegenEsFromRemovedLife) != 0
+            && local.GetValueOrDefault(Stat.LocalUniqueRegenEsFromRemovedLifeDurationMs) is > 0 and var duration
+            && player.PlayerLife > 1)
+        {
+            uint removed = player.PlayerLife - 1;
+            player.PlayerLife = 1;
+            if (!CoruscatingRegenerations.TryGetValue(player, out var recovery) || recovery.Area != player.Area)
+                CoruscatingRegenerations.AddOrUpdate(player, recovery = new(player.Area));
+            var periods = recovery.Periods;
+            if (periods.Count > 0 && periods[^1].Until > now)
+                periods[^1] = periods[^1] with { Until = now };
+            periods.Add(new(now, now + duration / 1000d, ActorScale.Saturate(removed * 60_000L / duration)));
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            Automation(player).Packets.Add(new([], "player life 1 (flask)", FlaskOutputPool.Life));
         }
         if (local.GetValueOrDefault(Stat.LocalFlaskGainChargesConsumedAsVaalSoulsOnUse) == 0
             || player.VaalSoulsRetired || player.VaalPreventionUntil > VaalResourceTime(player)
@@ -85,7 +140,8 @@ public static partial class Game
         int resistance = ActorScale.Saturate((long)Resistance(player, type) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct));
         double resisted = DamageModel.Mitigate(raw, resistance, MaxResistance(player, type));
         int damage = PlayerTakenOverTime(player, resisted, Get, ref progress.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
+            IncomingResourceDefences.LessTakenPct(player.Pools, Get),
+            typedIncreasedPct: IncomingResourceDefences.ChaosOverTimeIncreasedPct(Get, player.InCausticCloud),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         int life = DamagePlayerChaosOverTime(player, damage, now, stats);
         life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, stats);

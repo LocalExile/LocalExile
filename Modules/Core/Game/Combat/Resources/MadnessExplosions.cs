@@ -62,7 +62,7 @@ public static partial class Game
                 var hit = PlayerHitDamage.Resolve(woven.Add(DamageType.Physical, contact.AddedPhysical),
                     HitStat, conversion, spell: false, area: true,
                     secondary: true, additionalIncreased: increased + target.HitIncrease);
-                var rows = AilmentPanelStats.Compute(new("secondary", false), woven, conversion, TargetStat,
+                var rows = AilmentPanelStats.Compute(new("secondary", false) { CapturePoisonAgainstVines = true }, woven, conversion, TargetStat,
                     increased + target.AilmentIncrease);
                 var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
                 var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);

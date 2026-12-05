@@ -513,9 +513,8 @@ public sealed partial class UltimatumModule : IModule
             for (int i = 0; i < mod.Stats.Count && i < rolled.Values.Count; i++)
             {
                 uint stat = mod.Stats[i].Id;
+                if (stat == Stat.ResistAllPct) stat = Stat.BaseResistAllElementsPct;
                 stats[stat] = stats.GetValueOrDefault(stat) + rolled.Values[i];
-                if (stat == Stat.Of("resist_all_%"))
-                    stats[Stat.BaseResistAllElementsPct] = stats.GetValueOrDefault(Stat.BaseResistAllElementsPct) + rolled.Values[i];
             }
         }
         stats[Stat.MonsterSlainExperiencePlusPct] = S(p, "map_ultimatum_monster_experience_+%");

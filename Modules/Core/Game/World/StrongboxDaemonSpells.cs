@@ -51,6 +51,26 @@ public static partial class MapStrongboxes
         "degen_effect_+%", "self_elemental_status_duration_-%",
     };
 
+    internal static IEnumerable<MonsterDebuffSpec> RollEnemyHexes(Player player, int level, int count, Random random)
+    {
+        var pool = CurseSkills.Where(entry => entry.Key != "Silence").ToArray();
+        random.Shuffle(pool);
+        var catalog = SkillsFor(player);
+        foreach (var (effect, curse) in pool)
+        {
+            int row = catalog.EffectRow(effect);
+            if (row < 0 || !GolemData.TrySkill(catalog, row, (byte)Math.Clamp(level, 1, 100), out var skill)) continue;
+            int duration = skill.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+            if (duration <= 0) continue;
+            var stats = skill.Stats.Where(pair => CurseOnPlayerStats.Contains(Stats.Name(pair.Key) ?? ""))
+                .ToDictionary(pair => pair.Key, pair => pair.Value);
+            if (Stats.Key("you_are_cursed_with_" + curse.Curse) is uint flag) stats[flag] = 1;
+            if (stats.Count == 0) continue;
+            yield return new(curse.Buff, stats, duration / 1000d);
+            if (--count == 0) yield break;
+        }
+    }
+
     /// <summary>Strongbox curses now route through <see cref="Game.AddPlayerDebuff"/> so they deduplicate with all
     /// other player curses and respect area time and curse immunity.</summary>
     public static Dictionary<uint, int> CurseStats(Player player, Dictionary<uint, int> stats) => stats;

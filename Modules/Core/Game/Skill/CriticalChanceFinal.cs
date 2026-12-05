@@ -19,7 +19,8 @@ public static class CriticalChanceFinal
     public static int Project(long basis, long increased, Func<uint, int> player, Func<uint, int>? skill) =>
         Project(basis, increased, player, skill, spell: false);
 
-    internal static int Project(long basis, long increased, Func<uint, int> player, Func<uint, int>? skill, bool spell)
+    internal static int Project(long basis, long increased, Func<uint, int> player, Func<uint, int>? skill, bool spell,
+        int meleeMore = 0)
     {
         // Exact rational arithmetic keeps half-up permyriad rounding and signed source cancellation without an
         // intermediate 100% cap or overflow when several large developer values compose with LESS factors.
@@ -40,6 +41,11 @@ public static class CriticalChanceFinal
                 numerator *= BigInteger.Max(0, 100 + percent);
                 denominator *= 100;
             }
+        }
+        if (!spell && meleeMore != 0)
+        {
+            numerator *= BigInteger.Max(0, 100L + meleeMore);
+            denominator *= 100;
         }
         return (int)BigInteger.Min(10_000, (numerator + denominator / 2) / denominator);
     }

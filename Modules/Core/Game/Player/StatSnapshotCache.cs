@@ -35,6 +35,7 @@ public static partial class Game
         public bool IsPhasing;
         public int MapLightRadiusPct;
         public int BlindLess;
+        public int MeleeCriticalMore;
         public required int BloodChargesHeld;
         public int BloodChargeCapacityBonus;
         public required bool BloodChargesShown;
@@ -107,9 +108,12 @@ public static partial class Game
             PetrifiedBloodRecoveryCapped = player.PetrifiedBlood.Active && player.PlayerLife > 0
                 && (long)player.PlayerLife + recoveryMargin
                     >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100),
-            LifeRegenerationToEnergyShield = lifeRegenerationToEnergyShield, Moving = moving,
+            LifeRegenerationToEnergyShield = lifeRegenerationToEnergyShield
+                + CoruscatingShieldRate(player, AreaTime(player), stats.GetValueOrDefault),
+            Moving = moving,
             IsPhasing = player.IsPhasing, MapLightRadiusPct = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0,
             BlindLess = PlayerBlindPenalty(player, stats),
+            MeleeCriticalMore = SecondSightCriticalMore(player, stats, melee: true),
             BloodChargesHeld = bloodHeld, BloodChargesShown = bloodShown,
             BloodChargeCapacityBonus = player.BloodChargeCapacityBonus,
             Ailments = [], SuppressionChance = 0,
@@ -303,7 +307,8 @@ public static partial class Game
         // The Off Hand rows of a dual-wielded default attack; the flag clears when nothing is swung with the off hand.
         if (Stat.SkillUsesOffHand is var usesOffHand) stats[usesOffHand] = 0;
         foreach (var (name, value) in OffHandPanelStats(OffhandWeaponFor, AttackOffHand, () => pools, Profile, inputs.Items,
-            () => AttackMultiplier(stats), stats, mainLocal, offLocal, stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct), own: null, blindLess: inputs.BlindLess) ?? [])
+            () => AttackMultiplier(stats), stats, mainLocal, offLocal, stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct),
+            own: null, blindLess: inputs.BlindLess, meleeCriticalMore: inputs.MeleeCriticalMore) ?? [])
             if (name is var key) stats[key] = value;
         if (Stat.VirtualOnLowLife is var lowLife)
             stats[lowLife] = OnLowLife(stats) ? 1 : 0;
