@@ -69,6 +69,7 @@ public static partial class Game
             ["_on_full_energy_shield"] = alive && player.EnergyShield.Full,
             ["_while_no_energy_shield"] = player.EnergyShield.Current == 0,
             [HaveEnergyShieldCondition] = alive && player.EnergyShield.Current > 0,
+            [RecentEnergyShieldRechargeCondition] = alive && now - player.EnergyShield.LastRechargeStartedAt is >= 0 and < 2,
             ["_while_moving"] = moving, ["_while_stationary"] = !moving, ["_while_not_moving"] = !moving,
             ["_while_phasing"] = player.IsPhasing,
             ["_while_affected_by_elusive"] = player.IsElusive,
