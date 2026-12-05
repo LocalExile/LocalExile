@@ -149,9 +149,8 @@ public static class ItemModStats
                     // The projectile release reads this modifier from the weapon that fired the attack.
                     bool handProjectileCount = id == Stat.AttacksNumberOfAdditionalProjectilesWhenInOffHand;
                     if (row.Stats[s].Local == local
-                        || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
+                        || !local && sourceBound && !handProjectileCount && StatConditions.SourceLocalCondition(row.Stats[s].Name))
                     {
-                        uint id = row.Stats[s].Id;
                         string name = row.Stats[s].Name;
                         var state = StatConditions.Of(name, subject);
                         // Unknown source relationships retain the local view instead of leaking into a global one.
@@ -161,7 +160,7 @@ public static class ItemModStats
                         // name, which is what the pools read (issue #504).
                         int value = IsEffectStat(row.Stats[s].Id) ? mod.Values[s]
                             : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
-                        value = StatConditions.Counted(name, value, state, subject, statExists, out var targets);
+                        value = StatConditions.Counted(name, value, state, subject, handProjectileCount ? null : statExists, out var targets);
                         if (targets is null) yield return (id, value);
                         else foreach (string nameOfTarget in targets) yield return (Stat.Of(nameOfTarget), value);
                     }
