@@ -466,6 +466,12 @@ public static partial class Game
         }
         int extraBeidatProjectiles = CastingBeidatSpell(player, skillId)?.Projectiles ?? 0;
         int disgorgeProjectiles = allowDisgorge ? DisgorgeProjectiles(player, own) : 0;
+        // Resolve the swinging hand before computing projectile quantity or chains.
+        bool spell = !SkillsFor(player).IsAttack(gem.Effect);
+        var swingHand = spell || totem is not null ? AttackHand.Main : weaponHand ?? AttackHandFor(player, skillId, sequence);
+        var shield = spell ? null : ShieldWeapon(player, skillId);
+        var attackSource = spell || shield is not null ? null : HandWeapon(player, swingHand);
+        var local = attackSource?.LocalSources;
         var placed = from is not null ? PlacedKind(admittedGem) : default;
         int extraPlacedChains = placed.Trap || placed.Mine ? merged.GetValueOrDefault(Stat.TrapMineSkillNumOfAdditionalChains) : 0;
         int Get(uint k) => k switch
