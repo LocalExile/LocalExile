@@ -148,7 +148,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets
   the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items, and influenced drops get an
   influenced affix. Docs: [13](../docs/protocol/13-items.md) §2f.
-- **Awakener's Orb** (C→S 0x73 captured live 2026-12-05; the result not yet checked live): the donor is destroyed and
+- **Awakener's Orb** (live 2026-12-05: a Crusader ring into a Hunter ring kept both mods, rerolled, through a relog;
+  two-influence items refused): the donor is destroyed and
   the target of the same class comes back rare with both influences, one influenced mod of each that share no family,
   and new mods. Docs: [13](../docs/protocol/13-items.md) §2f, [evidence](../docs/re/awakener-coe.md).
 - **Enkindling Orb.** Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb",
