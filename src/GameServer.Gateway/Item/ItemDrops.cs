@@ -1839,9 +1839,13 @@ public sealed class ItemDrops
     {
         if (row.ItemKind == "unique")
         {
-            if (uniques is null || uniques.Create(row.ItemId, rng) is not { } item
+            // Rolled at the drop's item level (its level-dependent mods and implicits) with natural drop sockets, as
+            // the unique pools roll theirs.
+            if (uniques?.Find(row.ItemId) is not { } definition
+                || uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } item
                 || catalog.ByHash(item.TypeHash) is not { } type) return null;
-            return new Drop(item with { ItemLevel = itemLevel, Identified = false }, type);
+            item = UniqueCatalog.WithUniqueSockets(item, type, catalog, rng, naturalDropSockets: true);
+            return new Drop(item with { Identified = false }, type);
         }
         if (catalog.Find(row.ItemId) is not { Supported: true } baseType) return null;
         // Inscribed Ultimatums require module-constructed native UltimatumTrial payload data; skip raw drops here.
