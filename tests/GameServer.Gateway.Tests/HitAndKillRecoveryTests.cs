@@ -89,6 +89,31 @@ public sealed class HitAndKillRecoveryTests
         explosionStats[Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal] = 100;
         Assert.Equal(120d, Game.CorpseExplosionRolls(explosionStats).RollOutgoingHit(explosionHit, new Random(2)).MinTotal);
 
+        // Corpse life and a marked target's added physical range vary within the same cast. Both also
+        // contribute to pending chaos gain. Only the originating physical share should change.
+        var corpseStats = With(("global_minimum_added_physical_damage", 3), ("global_maximum_added_physical_damage", 5),
+            ("global_minimum_added_fire_damage", 7), ("global_maximum_added_fire_damage", 11),
+            ("physical_damage_+%", 35), ("fire_damage_+%", 43), ("area_damage_+%", 17),
+            ("%_chance_to_gain_100%_non_chaos_damage_to_add_as_chaos_damage", 55));
+        var conversion = new DamageConversion().Add(DamageType.Physical, DamageType.Cold, 60)
+            .Add(DamageType.Cold, DamageType.Fire, 50).AddGain(DamageType.Physical, DamageType.Chaos, 15);
+        var cast = new Game.WarcryCorpseDamage(corpseStats.GetValueOrDefault, conversion);
+        foreach (var physical in new DamageRange[] { new(50, 50), new(183.25, 190.5), new(0, 0) })
+        {
+            var raw = DamageStats.AddGlobalBaseDamage(DamagePacket.Of(DamageType.Physical, physical), corpseStats.GetValueOrDefault);
+            var expected = PlayerHitDamage.Resolve(raw, corpseStats.GetValueOrDefault, conversion, spell: false, area: true, secondary: true);
+            var actual = cast.Hit(physical);
+            foreach (var type in DamageTypes.ConversionOrder)
+            {
+                Assert.Equal(raw[type], cast.PoisonBase(physical)[type]);
+                Assert.Equal(expected[type].Min, actual[type].Min, 9);
+                Assert.Equal(expected[type].Max, actual[type].Max, 9);
+            }
+            Assert.True(expected.PendingChaosGain.Min > 0);
+            Assert.Equal(expected.PendingChaosGain.Min, actual.PendingChaosGain.Min, 9);
+            Assert.Equal(expected.PendingChaosGain.Max, actual.PendingChaosGain.Max, 9);
+        }
+
         var bifurcated = new Dictionary<uint, int> { [Stat.SpellCriticalStrikesBifurcate] = 1 };
         static Player CriticalSource() => new(new(1, "secondary crit", 300, 300, 100, 100, null, []), 1, 1)
             { CriticalRandom = new Random(1) };

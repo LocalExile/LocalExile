@@ -503,18 +503,35 @@ public static partial class Game
     static bool IsCorpse(SpawnedMonster m) =>
         m.Hostile && m.Dead && m.Life == 0 && !m.CorpseConsumed && CorpseTypeAllowsUse(m);
 
-    // The explosion's hit before the target's mitigation: the corpse's maximum Life x percent as physical damage, with the
-    // owner's global increases and more multipliers, then his global conversion and gain as extra (poewiki Explode: global,
-    // not attack or spell, stats apply). Increases apply before conversion, as for every hit on the server.
-    public static DamagePacket CorpseExplosionHit(uint corpseMaxLife, int percent, Func<uint, int> get, DamageConversion conversion) =>
-        PlayerHitDamage.Resolve(WarcryCorpseExplosionBase(corpseMaxLife, percent, get), get, conversion,
-            spell: false, area: true, secondary: true);
-
-    static DamagePacket WarcryCorpseExplosionBase(uint corpseMaxLife, int percent, Func<uint, int> get)
+    // Only the physical input varies between corpses and marked targets. Trace one point of it through the
+    // shared hit resolver, alongside the caster's fixed non-physical damage. The packet retains its physical
+    // share through conversion and pending chaos gains, and fractions survive until each target rolls the hit.
+    internal sealed class WarcryCorpseDamage
     {
-        double damage = corpseMaxLife * (double)percent / 100;
-        return DamageStats.AddGlobalBaseDamage(DamagePacket.Of(DamageType.Physical, damage, damage), get);
+        readonly DamagePacket added, hit;
+
+        internal WarcryCorpseDamage(Func<uint, int> get, DamageConversion conversion)
+        {
+            added = DamageStats.AddGlobalBaseDamage(DamagePacket.Empty, get);
+            var unit = added.Select((type, range) => type == DamageType.Physical ? new(1, 1) : range);
+            hit = PlayerHitDamage.Resolve(unit, get, conversion, spell: false, area: true, secondary: true,
+                trackPhysicalOrigin: true);
+        }
+
+        internal DamagePacket Hit(DamageRange physical) =>
+            hit.ScalePhysicalOrigin(added[DamageType.Physical].Add(physical));
+
+        internal DamagePacket PoisonBase(DamageRange physical) => added.Add(DamageType.Physical, physical);
     }
+
+    static DamageRange CorpsePhysicalDamage(uint life, int percent)
+    {
+        double damage = Math.Max(0, life * (double)percent / 100);
+        return new(damage, damage);
+    }
+
+    public static DamagePacket CorpseExplosionHit(uint corpseMaxLife, int percent, Func<uint, int> get, DamageConversion conversion) =>
+        new WarcryCorpseDamage(get, conversion).Hit(CorpsePhysicalDamage(corpseMaxLife, percent));
 
     // Deathrattle consumes nearby corpses and deals secondary area hits centred on each corpse.
     static async Task ExplodeCorpses(Player player,
@@ -526,8 +543,8 @@ public static partial class Game
         var rolls = CorpseExplosionRolls(stats);
         var leech = SecondaryHitLeechSources(stats);
         var blind = BlindHitInput.CaptureSecondary(stats);
-        DamagePacket Resolve(DamagePacket basis) =>
-            PlayerHitDamage.Resolve(basis, Get, conversion, spell: false, area: true, secondary: true);
+        WarcryCorpseDamage? source = null;
+        bool canPoison = CanPoisonWithSecondaryExplosion(Get);
         var penetration = Penetration.Of(stats, Stats, attack: false);
         int cannotPenetrate = Get(Stat.CannotPenetrateOrIgnoreElementalResistances);
         bool lowestElemental = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
@@ -545,9 +562,9 @@ public static partial class Game
                 NoteCorpseConsumedLocked(player, corpse);
                 player.RecentEvents.Record(StatConditions.ConsumedCorpse, now);
                 player.Area.Monsters.Remove(id);
-                var basis = WarcryCorpseExplosionBase(corpse.MaxLife, percent, Get);
-                var hit = Resolve(basis);
-                var poison = SecondaryExplosionPoison(basis, conversion, Get);
+                var physical = CorpsePhysicalDamage(corpse.MaxLife, percent);
+                DamagePacket? hit = null;
+                MonsterPoisons.Settings? poison = null;
                 var centre = corpse.Walk.Position(now);
                 consumed.Add((id, corpse.Label, centre, !corpse.CreatedAsCorpse));
                 foreach (var (targetId, m) in player.Area.MonstersNear(centre, blast).Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0
@@ -555,8 +572,9 @@ public static partial class Game
                 {
                     var rng = AreaRng(player);
                     var added = PoachersAddedPhysical(m, now);
-                    var raw = added.IsZero ? basis : basis.Add(DamageType.Physical, added);
-                    var contact = added.IsZero ? hit : Resolve(raw);
+                    source ??= new(Get, conversion);
+                    var physicalOnTarget = physical.Add(added.Normalized.NonNegative);
+                    var contact = added.IsZero ? hit ??= source.Hit(physical) : source.Hit(physicalOnTarget);
                     bool critical = RollSecondaryCriticalStrike(player, CriticalChanceOn(player, targetId,
                         Get(Stat.AdditionalBaseCriticalStrikeChance), null), stats);
                     contact = rolls.Against(m, now).ForCriticalStrike(critical, stats, null).RollOutgoingHit(contact, rng);
@@ -579,8 +597,13 @@ public static partial class Game
                         onAccepted: leech is null ? null : LeechFromExplosion) is not { } applied) continue;
                     if (applied.Life > 0 && damage > 0)
                     {
-                        var poisonOnTarget = added.IsZero ? poison : SecondaryExplosionPoison(raw, conversion, Get);
-                        ApplySecondaryExplosionPoison(player, targetId, m, resisted, critical, stats, poisonOnTarget, now, rng);
+                        if (canPoison)
+                        {
+                            var poisonOnTarget = added.IsZero
+                                ? poison ??= SecondaryExplosionPoison(source.PoisonBase(physical), conversion, Get)
+                                : SecondaryExplosionPoison(source.PoisonBase(physicalOnTarget), conversion, Get);
+                            ApplySecondaryExplosionPoison(player, targetId, m, resisted, critical, stats, poisonOnTarget, now, rng);
+                        }
                         InflictMonsterBlind(player, targetId, m, now, blind, spell: false, critical, rng);
                     }
                     if (applied.StageStarts)
