@@ -59,8 +59,21 @@ public static partial class Game
 
     internal static bool ScarabsDisabled(MapMods? mods) => (mods?.Get(Stat.MapDisableScarabDrops) ?? 0) > 0;
 
-    public static double MapScarabQuantity(MapMods? mods) =>
-        ScarabsDisabled(mods) ? 0 : Math.Max(0, 1 + (mods?.Get(Stat.MapPlusPctIncreasedScarabDrops) ?? 0) / 100d);
+    public static double MapScarabQuantity(MapMods? mods) => MapScarabQuantity(mods, null);
+
+    static double MapScarabQuantity(MapMods? mods, SpawnedMonster? monster)
+    {
+        if (mods is null) return 1;
+        if (ScarabsDisabled(mods)) return 0;
+        long increased = mods.Get(Stat.MapPlusPctIncreasedScarabDrops);
+        increased += monster?.Rarity switch
+        {
+            MonsterRarity.Unique => mods.Get(Stat.MapUniqueMonsterScarabDropsPlusPct),
+            MonsterRarity.Rare => (long)mods.Get(Stat.MapRareMonsterScarabDropsPlusPctPerModifier) * monster.Mods.Affixes.Count(),
+            _ => 0L,
+        };
+        return Math.Max(0, 1 + increased / 100d);
+    }
 
     public static ItemDrops.Drop? MapScarab(ItemDrops drops, Random random, int level, MapMods? mods) =>
         MapScarab(drops, random, level, mods, null);
