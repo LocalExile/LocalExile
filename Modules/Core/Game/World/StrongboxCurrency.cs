@@ -132,7 +132,7 @@ public static partial class MapStrongboxes
             // nameplate and selection stay put (a new object dropped the label). A unique roll and a change of the Chest
             // flag byte (the trap mods' warning bit, which has no 0x2bc reader) are create-only: words and model come
             // with the object. Both go out once for the area, not once per member.
-            bool recreate = changed.Unique != box.Unique || ChestFlags(player, type, box) != ChestFlags(player, type, changed);
+            bool recreate = changed.Unique != box.Unique || ChestFlags(box) != ChestFlags(changed);
             if (recreate)
                 foreach (var member in Members(player)) await Present(member, changed, true);
             else
