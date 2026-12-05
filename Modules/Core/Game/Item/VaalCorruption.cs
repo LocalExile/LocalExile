@@ -493,20 +493,26 @@ public static class VaalCorruption
     }
 
     /// <summary>A twice corrupted unique (an Atlas Anomaly's gift): two corruption implicit outcomes, never the brick to a
-    /// rare. The first replaces the implicits as a Vaal Orb does, the second adds another corruption implicit. ESTIMATED: no
-    /// source gives the double-corruption rules; the repo had no helper. Null for a base that cannot be corrupted
-    /// equipment (jewels, flasks, gems, maps) or that has no corruption implicit pool.</summary>
+    /// rare. The first is the Vaal Orb's own implicit outcome (<see cref="CorruptEquipmentImplicit"/>, with its Eldritch and
+    /// special-socket handling); the second adds another corruption implicit of a different mod family. ESTIMATED: no source
+    /// gives the double-corruption rules, and the repo had no helper. Null for what a Vaal Orb refuses (corrupted, mirrored,
+    /// vestigial or unmodifiable items) and for what is not corruptible equipment. Jewels (ItemClasses CanBeDoubleCorrupted)
+    /// are left out as local policy: their implicits come from another mod domain.</summary>
     public static Item? CorruptTwice(ItemCatalog catalog, ItemRolls rolls, Item item, Random random)
     {
-        if (item.Corrupted || catalog.ByHash(item.TypeHash) is not { Supported: true } type
-            || !type.CanBeCorrupted || !type.CanBeMirrored || type.Class is "Jewel" or "AbyssJewel"
+        if (item.Corrupted || item.Mirrored || item.Vestigial || catalog.ByHash(item.TypeHash) is not { Supported: true } type
+            || type.Unmodifiable || !type.CanBeCorrupted || !type.CanBeMirrored || type.Class is "Jewel" or "AbyssJewel"
             || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || !item.Components.Contains("Mods"))
             return null;
-        if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } first) return null;
-        var result = ReplaceImplicits(item, first) with { Corrupted = true };
+        var result = CorruptEquipmentImplicit(catalog, rolls, type, item, random);
+        var taken = result.Mods.Where(m => m.Section == ModSection.Implicit).ToList();
+        if (taken.Count == 0) return null;
+        var families = taken.SelectMany(m => catalog.Mods.ByHash(m.Hash)?.Families ?? []).ToHashSet();
         for (int attempt = 0; attempt < 8; attempt++)
         {
-            if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } second || second.Hash == first.Hash) continue;
+            if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } second
+                || taken.Any(m => m.Hash == second.Hash)
+                || (catalog.Mods.ByHash(second.Hash)?.Families ?? []).Any(families.Contains)) continue;
             var mods = result.Mods.ToList();
             mods.Insert(mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1, second);
             return result with { Mods = mods };

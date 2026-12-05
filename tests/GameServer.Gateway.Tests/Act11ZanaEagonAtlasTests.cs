@@ -228,7 +228,7 @@ public sealed class Act11ZanaEagonAtlasTests
         // corruption implicits, never bricked to a rare).
         var seerOffer = AtlasAnomalies.RollOffer(player, twiceCorrupted: false, new Random(3));
         Assert.Equal(AtlasAnomalies.OfferSize, seerOffer.Count);
-        Assert.All(seerOffer, i => Assert.Equal(ItemRarity.Unique, i.Rarity));
+        Assert.All(seerOffer, i => { Assert.Equal(ItemRarity.Unique, i.Rarity); Assert.Equal(83, i.ItemLevel); });
         var vaalOffer = AtlasAnomalies.RollOffer(player, twiceCorrupted: true, new Random(3));
         Assert.Equal(AtlasAnomalies.OfferSize, vaalOffer.Count);
         Assert.All(vaalOffer, i =>
@@ -249,6 +249,12 @@ public sealed class Act11ZanaEagonAtlasTests
             Assert.InRange(cost, 324_000u, 5_184_000u);
         }
         var rewardRandom = new Random(11);
-        for (int i = 0; i < 40; i++) Assert.NotNull(AtlasAnomalies.RollBoxReward(player, rewardRandom));
+        for (int i = 0; i < 40; i++)
+        {
+            var reward = Assert.IsType<List<Item>>(AtlasAnomalies.RollBoxReward(player, rewardRandom));
+            Assert.NotEmpty(reward);
+            // 20 Threads are stacks of the base's size, never one over-sized stack.
+            Assert.All(reward, r => Assert.True(r.StackSize <= 10));
+        }
     }
 }

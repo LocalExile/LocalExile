@@ -51,10 +51,23 @@ public static partial class AtlasAnomalies
 
     static string OfferKey(int lqf) => OfferKeyPrefix + lqf;
 
+    /// <summary>The Anomaly's owner when this encounter may still pay out: the Atlas, the saved selection and the box
+    /// progress are the run owner's (as <see cref="ClearInstanceAnomaly"/> consumes it from them), so the owner must be
+    /// online and still have the Anomaly. A player without it (a party member, an old instance whose gift was taken
+    /// elsewhere) gets a chat line and nothing.</summary>
+    static async Task<Player?> LiveAnomalyOwner(Player player, EncounterState state)
+    {
+        if (state.AnomalyLqf > 0 && RunOwner(player) is { } owner && owner.Character.LeagueQuestFlags.Contains(state.AnomalyLqf))
+            return owner;
+        await PlayerOf(player).Tell("This Anomaly is no longer open on its owner's Atlas.");
+        return null;
+    }
+
     /// <summary>Rolls <see cref="OfferSize"/> different uniques: drop-enabled at level <see cref="OfferLevel"/> (the drop
     /// roller's eligibility and weights, with the area's IIQ/IIR not applied: nothing here reads them), each twice
-    /// corrupted for Ipaatiki (<see cref="VaalCorruption.CorruptTwice"/>, estimated). Unique jewels, flasks and maps cannot
-    /// take the corruption and are not offered by Ipaatiki.</summary>
+    /// corrupted for Ipaatiki (<see cref="VaalCorruption.CorruptTwice"/>, estimated). Ipaatiki's pool is corruptible
+    /// equipment only: unique jewels (ItemClasses CanBeDoubleCorrupted is set for them) are left out as local policy, since
+    /// their corruption implicits are another domain; flasks, gems and maps do not take it.</summary>
     internal static List<Item> RollOffer(Player player, bool twiceCorrupted, Random rng, int count = OfferSize)
     {
         var catalog = ItemsFor(player);
@@ -63,15 +76,16 @@ public static partial class AtlasAnomalies
         var league = LeagueFor(player);
         var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         var pool = uniques.All.Where(d => drops.IsDropEligibleUnique(d, OfferLevel, context)
-            && catalog.Find(d.BaseTypeId) is { Supported: true } type
+            && catalog.Find(d.BaseTypeId) is { Supported: true } type && ItemDrops.Droppable(type)
             && (!twiceCorrupted || type.CanBeCorrupted && type.CanBeMirrored && type.Class is not ("Jewel" or "AbyssJewel")
                 && type.Components.Contains("Mods") && !type.Components.Contains("Flask"))).ToList();
         var result = new List<Item>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (int attempt = 0; attempt < 80 && result.Count < count && pool.Count > 0; attempt++)
+        for (int attempt = 0; attempt < 300 && result.Count < count && pool.Count > 0; attempt++)
         {
-            var def = drops.PickUnique(pool, rng, OfferLevel, context) ?? pool[rng.Next(pool.Count)];
-            if (names.Contains(def.Name) || uniques.Create(def, rng) is not { } item) continue;
+            // Only positive weights: a null pick (the weights add up to less than the roll) is rolled again.
+            if (drops.PickUnique(pool, rng, OfferLevel, context) is not { } def) continue;
+            if (names.Contains(def.Name) || uniques.Create(def with { ItemLevel = OfferLevel }, rng) is not { } item) continue;
             item = item with { Identified = true };
             if (twiceCorrupted)
             {
@@ -86,9 +100,9 @@ public static partial class AtlasAnomalies
 
     /// <summary>The Anomaly's saved selection, or a new one (saved). A selection the game data can no longer read is
     /// rolled again.</summary>
-    static List<Item> LoadOrRollOffer(Player player, int lqf, bool twiceCorrupted)
+    static List<Item> LoadOrRollOffer(Player player, Player owner, int lqf, bool twiceCorrupted)
     {
-        var stash = PersonalStashOf(player);
+        var stash = PersonalStashOf(owner);
         var catalog = ItemsFor(player);
         if (stash.ModuleData(OfferKey(lqf)) is { Length: > 0 } saved)
         {
@@ -110,7 +124,8 @@ public static partial class AtlasAnomalies
     /// <summary>Opens the NPC's selection as a vendor window (S→C 0x00c0 + 0x008c) while the dialogue is open.</summary>
     static async Task OpenOfferAsync(Player player, EncounterState state, bool twiceCorrupted)
     {
-        var offered = LoadOrRollOffer(player, state.AnomalyLqf, twiceCorrupted);
+        if (await LiveAnomalyOwner(player, state) is not { } owner) return;
+        var offered = LoadOrRollOffer(player, owner, state.AnomalyLqf, twiceCorrupted);
         if (offered.Count == 0 || player.Instance is not { } instance || player.TalkingTo == 0)
         {
             await PlayerOf(player).Tell("There is nothing on offer.");
@@ -158,6 +173,7 @@ public static partial class AtlasAnomalies
         try
         {
             if (!ReferenceEquals(box.Value, active) || state.Cleared || !active.Offers.TryGetValue(offerId, out var offer)) return;
+            if (await LiveAnomalyOwner(player, state) is not { } owner) return;
             var items = ItemsOf(player);
             var item = offer.Item with { Price = [] };
             var shape = ShapeOf(item) ?? new(1, 1, "");
@@ -171,7 +187,12 @@ public static partial class AtlasAnomalies
                     row = PlayerInventories.ExpandedInventory;
                     cell = items.FreeCell(row, shape.Width, shape.Height, ShapeOf);
                 }
-                if (cell is { } at) placed = items.Add(row, at.X, at.Y, item);
+                if (cell is not { } at || items.Add(row, at.X, at.Y, item) is not { } added) return;
+                // The item, the saved selection and the Anomaly go together: a crash must not leave a repeatable gift.
+                var ownerStash = PersonalStashOf(owner);
+                ownerStash.ChangeModuleData(OfferKey(state.AnomalyLqf), _ => "");
+                ownerStash.ChangeLeagueQuestFlags([state.AnomalyLqf], false);
+                placed = added;
             });
             if (placed is null)
             {
@@ -185,7 +206,6 @@ public static partial class AtlasAnomalies
                 $"0x00bf Anomaly offer item {placed.Id} into row {row} at ({placed.X}, {placed.Y})");
             await Send(player, InstanceItems.InventoryChange(OfferTabId, ++active.Revision, [.. active.Offers.Keys], [], NpcShops.Manager),
                 "0x00bf Anomaly offer: the other items removed");
-            PersonalStashOf(player).ChangeModuleData(OfferKey(state.AnomalyLqf), _ => "");
             await TransitionAnomalyDealerAsync(player, active.Corrupted ? VaalUniqueDealerPath : NamelessSeerPath);
             if (player.TalkingTo != 0)
             {

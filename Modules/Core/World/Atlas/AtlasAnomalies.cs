@@ -220,6 +220,10 @@ public static partial class AtlasAnomalies
         var toSet = new List<int> { anomaly.UnlockLqf };
         if (!player.Character.LeagueQuestFlags.Contains(LqfAnomalyEncountered))
             toSet.Add(LqfAnomalyEncountered);
+        // A new Anomaly never inherits the saved state of an earlier one.
+        var stash = PersonalStashOf(player);
+        stash.ChangeModuleData(OfferKey(anomaly.UnlockLqf), _ => "");
+        if (anomaly.AreaId == VentorsStrongboxArea) stash.ChangeModuleData(BoxKey, _ => "");
         var missing = toSet.Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
         if (missing.Count > 0) await SetLeagueQuestFlags(player, missing, on: true);
         await PlayerOf(player).Tell($"Atlas Anomaly discovered: {anomaly.AreaName} ({anomaly.Id}) is now open on your Atlas.");
