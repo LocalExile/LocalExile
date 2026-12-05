@@ -138,6 +138,13 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   GrantAtlasUpgrade quest flag, and socketed stones scale found map tier upgrades (`+25%`/stone), `<T16` gold
   conversion (`stones / 4`), and T16 Nightmare Map conversion (`0.4%`/stone) as above.
   League extra content is not spawned yet.
+- **Map device and Atlas tier rules:** the device refuses a generic map below the selected node's tier, and below
+  tier 16 in a quadrant with a socketed Voidstone, saying *"Map Item tier is too low ... at least tier N"*
+  ([PoEwiki Map Device](https://www.poewiki.net/wiki/Map_Device)); the check runs before Twist of Fate. A map below the
+  node's natural tier gives no bonus objective (3.26.0). Standard catch-up (3.28.0): on permanent leagues, once the
+  account has acquired a Voidstone (flag in its Standard stash), completing a node completes every normal node of the
+  same or lower tier, without bonus objectives. Astrolabes and Memory Threads are refused on Nightmare nodes (beyond
+  Voidstones) and unique/fragment nodes with the client's `ItemError` texts.
 - **The map stash tab** takes nothing yet: the client lists its maps by tier, and how it places them is not known
   ([18](../protocol/18-stash.md) §7).
 

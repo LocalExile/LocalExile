@@ -59,6 +59,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The selected layout is kept in the character save (an AtlasNode Id, `CharacterSaves.SelectedAtlasLayout`, chosen with
   `/atlas <layout>`), and a restarted Gateway reads it back instead of resetting to the starting node (#382). Generic
   maps use their tier as the area level (tier + 67). Layouts marked for a specific item require their designated map key or named map, and special map keys are refused on ordinary layouts.
+  The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes
+  and Memory Threads are refused on Nightmare and unique nodes. With a Voidstone acquired, Standard completions also
+  complete every normal node of the same or lower tier ([maps](../docs/game/maps.md#in-this-server-today)).
   Atlas progress (2026-11-29): killing the map's final WorldAreas boss completes its AtlasNode, shared per
   account and league (migrated from legacy saves); S→C 0x1a4 and one chat line mark it the first time only. Area entry
   sends one 0x1a3 carrying saved completed
@@ -180,7 +183,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
 - Nightmare maps apply their levelled hexes while the player is in the map.
-- Nightmare Multifarious adds three pack kinds to the map.
 - Nightmare-only mods applied: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
   Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated
   ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
@@ -193,6 +195,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Tier 17 block, suppression, monster Energy Shield and recipient curse modifiers are checked offline.
 - Red-map modifiers: Thorns can be evaded and blocked; monster buffs, maim and hinder on hit, Enfeeble,
   no Exposure, map experience gain and the corrupted mod effect implicit ([maps](../docs/game/maps.md)); checked offline.
+  Multifarious maps add three pack kinds to the area.
 - Channel and Waterways use walkable arrival and portal anchors on generated layouts.
 - Nightmare map flask uses schedule meteors in the map instance.
 
