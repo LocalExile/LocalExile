@@ -10,6 +10,21 @@ public static class VaalCorruption
 {
     /// <summary>The Corruption Altar's currency (BaseItemTypes 44, "Corrupt").</summary>
     public const string AltarCorrupt = "Metadata/Items/Currency/CurrencyIncursionCorrupt1";
+    /// <summary>The Temple of Atzoatl's Altar of Corruption currency (BaseItemTypes 45, Action <c>incursion_corrupt</c>):
+    /// a double corruption (<see cref="DoubleCorrupt"/>).</summary>
+    public const string TempleCorrupt = "Metadata/Items/Currency/CurrencyIncursionCorrupt2";
+    /// <summary>The Temple's gem corruption (BaseItemTypes 46, Action <c>incursion_corrupt_gem</c>; IncursionGemWindow, S→C
+    /// 0x7b kind 0x1b): <see cref="TempleCorruptGem"/>.</summary>
+    public const string TempleGemCorrupt = "Metadata/Items/Currency/CurrencyIncursionCorruptGem";
+    /// <summary>What a corruption returns when it destroys its target: the use removes the item (Items.CommitDestroy).</summary>
+    public static readonly Item Destroyed = new(0, [], 0);
+    const string SacrificialGarb = "Metadata/Items/Armours/BodyArmours/BodyStrDexInt1";
+
+    static readonly ItemInfluence[] Influences =
+    [
+        ItemInfluence.Shaper, ItemInfluence.Elder, ItemInfluence.Crusader,
+        ItemInfluence.Redeemer, ItemInfluence.Hunter, ItemInfluence.Warlord,
+    ];
 
     const string CrimsonJewel = "Metadata/Items/Jewels/JewelStr";
     const string ViridianJewel = "Metadata/Items/Jewels/JewelDex";
@@ -86,11 +101,18 @@ public static class VaalCorruption
     // or Vaal variant conversion preserving transfigured skill, level, quality and flags.
     static Item? CorruptGem(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, Random random)
     {
-        if (catalog.Gem(type) is not { MaxLevel: > 0, Variants.Count: > 0 } gem) return null;
+        if (catalog.Gem(type) is not { MaxLevel: > 0, Variants.Count: > 0 }) return null;
+        return GemOutcome(catalog, type, item, random.Next(4), random);
+    }
 
+    // One gem corruption outcome on the gem (corrupted): 1 level +/-1 (above the gem's cap is experience -1), 2 quality
+    // +/-(1..10) clamped 0..23, 3 the Vaal variant keeping the transfigured skill, level, quality and flags; else no change.
+    static Item GemOutcome(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, int outcome, Random random)
+    {
         var corrupted = item with { Corrupted = true };
+        if (catalog.Gem(type) is not { MaxLevel: > 0, Variants.Count: > 0 } gem) return corrupted;
         int level = gem.Level(item.GemExperience);
-        switch (random.Next(4))
+        switch (outcome)
         {
             case 1:
                 int next = Math.Max(1, level + (random.Next(2) == 0 ? -1 : 1));
@@ -117,6 +139,103 @@ public static class VaalCorruption
                 break;
         }
         return corrupted;
+    }
+
+    /// <summary>The Temple's gem corruption (Lapidary Lens): an uncorrupted skill or support gem (the client's 0x141f8b290)
+    /// gets two different outcomes of the Vaal Orb's four (no change, level, quality, Vaal gem), the first of four, the
+    /// second of the three left, the Vaal gem last; one level step at most, and the gem is never destroyed. Null when
+    /// refused.</summary>
+    public static Item? TempleCorruptGem(ItemCatalog catalog, Item item, Random random)
+    {
+        if (item.Corrupted || item.Mirrored || !item.Components.Contains("SkillGem")
+            || catalog.ByHash(item.TypeHash) is not { Supported: true } type
+            || catalog.Gem(type) is not { MaxLevel: > 0, Variants.Count: > 0 }) return null;
+        List<int> outcomes = [0, 1, 2, 3];
+        int first = outcomes[random.Next(4)];
+        outcomes.Remove(first);
+        int second = outcomes[random.Next(3)];
+        var result = item;
+        foreach (int outcome in new[] { first, second }.Order())
+            result = GemOutcome(catalog, catalog.ByHash(result.TypeHash) ?? type, result, outcome, random);
+        return result with { Corrupted = true };
+    }
+
+    /// <summary>A double corruption (the Temple's Altar of Corruption; Craft of Exile's <c>locus</c>): an uncorrupted,
+    /// identified weapon, armour, jewellery, quiver or jewel with nothing socketed (the client's 0x141f8b020 refuses the
+    /// rest: equipped, gems and usable items, unidentified, mirrored, gems in its sockets) gets one of four equal
+    /// outcomes, corrupted: two corrupted implicits instead of its implicits (a normal Sacrificial Garb becomes
+    /// Shadowstitch instead), every white socket coloured, a rare of the base with new mods and an influence when it had
+    /// none (not fractured, no Eldritch implicit, a class with influence), or <see cref="Destroyed"/>. Null when refused.</summary>
+    public static Item? DoubleCorrupt(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques, Item item, Random random)
+    {
+        if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified || item.Sockets.Any(s => s.Gem is not null)
+            || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
+            || !item.Components.Contains("Mods")
+            || catalog.ByHash(item.TypeHash) is not { Supported: true } type || !type.Components.Contains("Mods")
+            || type.Unmodifiable || !type.CanBeCorrupted || CurrencyEffects.IsMap(item, type)
+            || !(type.Class is "Jewel" or "AbyssJewel" || type.CanBeMirrored)) return null;
+        switch (random.Next(4))
+        {
+            case 0:
+                if (item.Rarity == ItemRarity.Normal && type.Id == SacrificialGarb && uniques.Create("Shadowstitch", random) is { } garb)
+                    return garb with
+                    {
+                        ItemLevel = item.ItemLevel, Quality = item.Quality, Sockets = item.Sockets, Links = item.Links,
+                        Corrupted = true, Identified = true,
+                    };
+                return TwoCorruptedImplicits(catalog, rolls, type, item, random);
+            case 1:
+                var requirements = catalog.Requirements(type);
+                return item with
+                {
+                    Sockets = [.. item.Sockets.Select(s => s.Colour == SocketColour.White
+                        ? s with { Colour = SocketColours.Colour(requirements, random) } : s)],
+                    Corrupted = true,
+                };
+            case 2:
+                return InfluencedRare(rolls, type, item, random);
+            default:
+                return Destroyed;
+        }
+    }
+
+    // Two corrupted implicits of different families in place of the item's implicits (Craft of Exile's
+    // corrupted_add_modifier with 2); a jewel's from its own corrupted domain.
+    static Item TwoCorruptedImplicits(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
+    {
+        int? domain = type.Class switch { "AbyssJewel" => AbyssJewelDomain, "Jewel" => JewelDomain, _ => null };
+        var pool = rolls.CorruptedImplicitPool(type, item.ItemLevel, domain).ToList();
+        var chosen = new List<ItemMod>();
+        while (chosen.Count < 2 && pool.Count > 0)
+        {
+            long pick = random.NextInt64(pool.Sum(p => (long)p.Weight));
+            var mod = pool[^1].Mod;
+            foreach (var (candidate, weight) in pool)
+            {
+                if (pick < weight) { mod = candidate; break; }
+                pick -= weight;
+            }
+            chosen.Add(mod.Roll(ModSection.Implicit, random));
+            pool.RemoveAll(p => p.Mod.Hash == mod.Hash || p.Mod.Families.Intersect(mod.Families).Any());
+        }
+        if (chosen.Count == 0) return item with { Corrupted = true };
+        var kept = item.Mods.Where(m => m.Section != ModSection.Implicit).ToList();
+        kept.InsertRange(kept.FindLastIndex(m => m.Section == ModSection.Enchant) + 1, chosen);
+        return WithoutLostImplicitSockets(catalog, type, item with { Mods = kept, Corrupted = true });
+    }
+
+    // A rare of the base with new mods (a Chaos Orb's reroll, Craft of Exile's corrupted_reroll_to_rare), with a random
+    // influence first when the item has none, is not fractured and has no Eldritch implicit, and its class has influence.
+    static Item InfluencedRare(ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
+    {
+        var baseItem = PrepareForRareBrick(type, item);
+        if (baseItem.Influences == ItemInfluence.None && baseItem.FracturedCount == 0 && !rolls.HasEldritchImplicit(baseItem))
+        {
+            var open = Influences.Where(i => rolls.TagsWith(type, i).Count > type.Tags.Count).ToArray();
+            if (open.Length > 0) baseItem = baseItem with { Influences = open[random.Next(open.Length)] };
+        }
+        if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
+        return rolls.Roll(baseItem, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true, Corrupted = true };
     }
 
     // Flasks (3.24+): corrupts the flask and shifts quality by -10% to +10% (clamped 0..40%, so 20% can reach 30%).

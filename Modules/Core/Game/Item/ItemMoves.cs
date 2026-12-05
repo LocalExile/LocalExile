@@ -762,6 +762,22 @@ public static class ItemMoves
             return (left, gone, changed);
         });
 
+    /// <summary>A currency item that destroys its target (a double corruption's fourth outcome): one leaves the currency's
+    /// stack and the target is gone, together. Returns the currency's stack as it is now (null when it is gone) and the
+    /// destroyed item, or null (nothing changes) when either item is gone or the target is offered in a trade.</summary>
+    public static (InventoryItem? Left, InventoryItem Destroyed)? UseAndDestroy(PlayerInventories items, AccountStash stash,
+        Spot used, Spot target) =>
+        Saves.Atomically<(InventoryItem?, InventoryItem)?>(() =>
+        {
+            if (used == target || !Present(items, stash, used) || !Present(items, stash, target)) return null;
+            if (target.Tab is null && items.IsOffered(target.Id)) return null;
+            if (!TakeOne(items, stash, used, out var left)) return null;
+            // Both were checked above; a failure now would leave the currency spent, so it undoes the whole save.
+            var gone = (target.Tab is int tab ? stash.Take(tab, target.Id) : items.Remove(target.Row, target.Id))
+                ?? throw new InvalidOperationException($"item {target.Id} could not be destroyed");
+            return (left, gone);
+        });
+
     static bool Present(PlayerInventories items, AccountStash stash, Spot spot) =>
         spot.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(i => i.Id == spot.Id)
             : items.Items(spot.Row).Any(i => i.Id == spot.Id);

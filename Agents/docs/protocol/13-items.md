@@ -1253,8 +1253,13 @@ The Corruption Altar in The Vaal Ruins (`CorruptionDevice`, room `corruption_alt
 kind 0x1a; first u32 0 picks its text, 1 the Temple's): it has no slot, only a button that shows while the inventory
 named by the second u32 holds exactly one item and uses that item as currency, so the server keeps one
 `CurrencyIncursionCorrupt1` (Action `corrupt_item`) in row 71 and the client sends an ordinary 0x71 from it. The use
-sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off. The Temple's double corruption is the
-same window with 1 and one `CurrencyIncursionCorrupt2` (`incursion_corrupt`), not implemented.
+sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off. The Temple's Altar of Corruption is the
+same window with 1 and one `CurrencyIncursionCorrupt2` (`incursion_corrupt`), its gem altar `IncursionGemWindow` (kind
+0x1b, the second u32 the inventory) with `CurrencyIncursionCorruptGem`; their rules are `VaalCorruption.DoubleCorrupt`
+(Craft of Exile's `locus`: two corrupted implicits, white sockets coloured, an influenced rare or destroyed, one
+in four each) and `TempleCorruptGem`. The Temple area that holds them is not implemented, so they are reached only by
+the items themselves. A destroyed target leaves with the currency in one save (`ItemMoves.UseAndDestroy`); Hinekora's
+Lock refuses to foresee a destruction.
 
 ### Eldritch Ichors and Embers (2026-10-30)
 

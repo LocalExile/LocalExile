@@ -1279,6 +1279,8 @@ public static partial class Game
         else
             raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
                 : CurrencyResult(player, target.Item, currency.Item.TypeHash, random);
+        // A destruction (a double corruption) has no item to preview.
+        if (ReferenceEquals(raw, VaalCorruption.Destroyed)) return null;
         if (raw is not null && currencyId != CurrencyEffects.HinekorasLock)
             raw = GameEvents.ResolveCurrencyCrafted(player, target.Item, raw, currency.Item.TypeHash, random, currency.Item, preview: true);
         return raw is null ? null : ItemRolls.ClearForesee(raw);

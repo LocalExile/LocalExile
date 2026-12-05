@@ -217,6 +217,34 @@ public class VaalCorruptionTests
         var commit = Apply(lockedRare, ItemRolls.ForeseeRandom(lockedRare, vaalHash));
         Assert.Equal(preview.Payload(), commit.Payload());
         Assert.True(commit.Corrupted);
+
+        // 5. The Temple's double corruption (Craft of Exile's locus), four equal outcomes on an uncorrupted rare: two
+        // corrupted implicits of different families, every white socket coloured, an influenced rare, destroyed. A
+        // corrupted item, one with a gem socketed and a gem are refused. Its gem corruption: two different outcomes of the
+        // Vaal Orb's four, never destroying the gem.
+        var temple = items.Find(VaalCorruption.TempleCorrupt)!.Hash;
+        var rare = rolls.Roll(body, ItemRarity.Rare, new Random(3)) with { Sockets = [new(SocketColour.White), new(SocketColour.Red)] };
+        var doubled = Game.CurrencyResult(player, rare, temple, new OutcomeRandom(0))!;
+        var implicits = doubled.Mods.Where(m => m.Section == ModSection.Implicit).Select(m => items.Mods.ByHash(m.Hash)!).ToList();
+        Assert.Equal(2, implicits.Count);
+        Assert.All(implicits, m => Assert.Equal(5, m.GenerationType));
+        Assert.Empty(implicits[0].Families.Intersect(implicits[1].Families));
+        Assert.True(doubled.Corrupted);
+        var recoloured = Game.CurrencyResult(player, rare, temple, new OutcomeRandom(1))!;
+        Assert.DoesNotContain(recoloured.Sockets, s => s.Colour == SocketColour.White);
+        Assert.Equal(SocketColour.Red, recoloured.Sockets[1].Colour);
+        var influenced = Game.CurrencyResult(player, rare, temple, new OutcomeRandom(2))!;
+        Assert.Equal((ItemRarity.Rare, true), (influenced.Rarity, influenced.Corrupted));
+        Assert.NotEqual(ItemInfluence.None, influenced.Influences);
+        Assert.Same(VaalCorruption.Destroyed, Game.CurrencyResult(player, rare, temple, new OutcomeRandom(3)));
+        Assert.Null(Game.CurrencyResult(player, rare with { Corrupted = true }, temple, new OutcomeRandom(0)));
+        Assert.Null(Game.CurrencyResult(player, rare with { Sockets = [new(SocketColour.Red, gem)] }, temple, new OutcomeRandom(0)));
+        Assert.Null(Game.CurrencyResult(player, gem, temple, new OutcomeRandom(0)));
+        var lens = items.Find(VaalCorruption.TempleGemCorrupt)!.Hash;
+        for (int seed = 0; seed < 16; seed++)
+            Assert.True(Game.CurrencyResult(player, gem, lens, new Random(seed)) is { Corrupted: true, TypeHash: not 0 });
+        Assert.Null(Game.CurrencyResult(player, gem with { Corrupted = true }, lens, new Random(0)));
+        Assert.Null(Game.CurrencyResult(player, rare, lens, new Random(0)));
     }
 
     [Fact]

@@ -2229,6 +2229,8 @@ public static partial class Game
             CurrencyEffects.FracturingOrb => CurrencyEffects.Fracture(target, RollsFor(player), random),
             CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt => VaalCorruption.Apply(ItemsFor(player), RollsFor(player), UniquesFor(player),
                 MapDevices, DropsFor(player).UniqueWeight, target, random),
+            VaalCorruption.TempleCorrupt => VaalCorruption.DoubleCorrupt(ItemsFor(player), RollsFor(player), UniquesFor(player), target, random),
+            VaalCorruption.TempleGemCorrupt => VaalCorruption.TempleCorruptGem(ItemsFor(player), target, random),
             CurrencyEffects.EldritchChaosOrb => CurrencyEffects.EldritchChaos(target, RollsFor(player), random),
             CurrencyEffects.EldritchExaltedOrb => CurrencyEffects.EldritchExalted(target, RollsFor(player), random),
             CurrencyEffects.EldritchAnnulmentOrb => CurrencyEffects.EldritchAnnulment(target, RollsFor(player), random),
@@ -2356,6 +2358,19 @@ public static partial class Game
                     ? crafted
                     : CurrencyResult(player, target.Item, used.Item.TypeHash, random));
         }
+        // A double corruption can destroy its target: the currency and the item leave together. Under Hinekora's Lock there
+        // is no preview of a destruction, so the foreseen use is refused (nothing is spent).
+        if (ReferenceEquals(result, VaalCorruption.Destroyed))
+        {
+            if (foreseeing)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} on item {target.Id}: refused, a foreseen destruction{where}");
+                return;
+            }
+            if (await CommitDestroy(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name))
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type.Name} ({used.Id}) on item {target.Id}: the item was destroyed{where}");
+            return;
+        }
         bool hasCachedForesight = foreseeing && type?.Id != CurrencyEffects.HinekorasLock
             && player.ForesightRequest is { } foresightReq && foresightReq.TargetId == target.Id
             && foresightReq.CurrencyId == used.Id && foresightReq.Seed == target.Item.ForeseeSeed;
@@ -2391,7 +2406,7 @@ public static partial class Game
         if (type.Id == CurrencyEffects.FacetorsLens)
             await CheckGemLevelAchievements(player, identified.Item, ItemsFor(player).GemLevel(identified.Item));
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} ({used.Id}) on item {target.Id}: " + (type.Id == CurrencyEffects.SacredOrb ? $"defence base roll {target.Item.DefenceBaseRoll} -> {identified.Item.DefenceBaseRoll}"
-            : isEssence || type.Id is Wisdom or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or CurrencyEffects.OrbOfAlchemy or CurrencyEffects.ChaosOrb or CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfTransmutation or CurrencyEffects.OrbOfAlteration or CurrencyEffects.OrbOfAugmentation or CurrencyEffects.RegalOrb or CurrencyEffects.ExaltedOrb or CurrencyEffects.OrbOfAnnulment or CurrencyEffects.AncientOrb or CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.OrbOfChance or CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or CurrencyEffects.GlassblowersBauble or CurrencyEffects.GemcuttersPrism or CurrencyEffects.FracturingOrb or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
+            : isEssence || type.Id is Wisdom or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or CurrencyEffects.OrbOfAlchemy or CurrencyEffects.ChaosOrb or CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfTransmutation or CurrencyEffects.OrbOfAlteration or CurrencyEffects.OrbOfAugmentation or CurrencyEffects.RegalOrb or CurrencyEffects.ExaltedOrb or CurrencyEffects.OrbOfAnnulment or CurrencyEffects.AncientOrb or CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.OrbOfChance or CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt or CurrencyEffects.GlassblowersBauble or CurrencyEffects.GemcuttersPrism or CurrencyEffects.FracturingOrb or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
                 || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
             ? string.Join("; ", identified.Item.Mods.Select(ItemsFor(player).Mods.Describe))
             : $"sockets {string.Join(" ", identified.Item.Sockets.Select(k => k.Colour))}; link groups {string.Join(",", identified.Item.Links ?? [])}"));
@@ -2430,6 +2445,7 @@ public static partial class Game
     // does not handle keeps its "not handled" log instead of a reason. Vestigial items have no known string and stay silent.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
+        || type.Id is VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt
         || GameEvents.ResolveItemCurrencyEffect(player, type) is not null;
 
     public static ushort? RefusedByState(Player player, Item currency, Item target)
@@ -2441,7 +2457,8 @@ public static partial class Game
         if (target.Mirrored) return type.Id == "Metadata/Items/Currency/CurrencyIdentification"
             ? null : InstanceItems.ItemErrorItemMirrored;
         if (!ItemModStats.IsLockedByCorruption(target, ItemsFor(player).Mods)
-            && type.Id is not (CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or CurrencyEffects.MirrorOfKalandra))
+            && type.Id is not (CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt
+                or VaalCorruption.TempleGemCorrupt or CurrencyEffects.MirrorOfKalandra))
             return null;
         return type.Id == "Metadata/Items/Currency/CurrencyIdentification" || CurrencyEffects.TaintedIds.Contains(type.Id)
             ? null : InstanceItems.ItemErrorTargetCorrupted;
@@ -2456,6 +2473,30 @@ public static partial class Game
             ? known : $"error 0x{error:x4}";
         string text = $"Failed to apply item: {reason}";
         await Send(player, InstanceChat.ChatLine(text), $"0x0017 \"{text}\"");
+    }
+
+    // A currency that destroys its target: one leaves its stack and the target is gone, saved together; the client gets
+    // both places' changes and the currency's use. False when either item is gone (nothing changes).
+    static async Task<bool> CommitDestroy(Player player, PlayerInventories items, AccountStash stash,
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name)
+    {
+        if (ItemMoves.UseAndDestroy(items, stash, used, target) is not var (left, _))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or offered in a trade)");
+            return false;
+        }
+        List<InventoryItem> usedNow = left is { } l ? [l] : [];
+        string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
+        if (used.Tab == target.Tab && (used.Tab is not null || used.Row == target.Row))
+            await SendItemPlace(player, items, stash, target, [used.Id, target.Id], usedNow, $"item {target.Id} destroyed, {spent}");
+        else
+        {
+            await SendItemPlace(player, items, stash, used, [used.Id], usedNow, spent);
+            await SendItemPlace(player, items, stash, target, [target.Id], [], $"item {target.Id} destroyed");
+            if (target.Tab is null && PlayerInventories.ShowsOnModel(target.Row)) await SendEquipment(player, items);
+        }
+        await SendCurrencyUsed(player, stash, used, target, null, currencyTypeHash, name);
+        return true;
     }
 
     // A currency use (C→S 0x71 / Shift 0x72) committed for any inventory and stash combination (ItemMoves.Use): one 0xbf per
