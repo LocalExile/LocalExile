@@ -240,11 +240,29 @@ public static class AstrolabesAndVaults
     public static bool IsAtlasNodeConsumable(string? itemId) =>
         itemId is not null && (_byAstrolabeId.ContainsKey(itemId) || _memoryThreadRows.ContainsKey(itemId));
 
+    /// <summary>The client's text for why an Astrolabe or Memory Thread cannot be applied to <paramref name="node"/>, or null:
+    /// ClientStrings ItemError{Astrolabe|Memory}VoidstoneMap for the nodes beyond the Voidstones (the data's Nightmare set,
+    /// AtlasNode __col36) and ItemError{Astrolabe|Memory}UniqueMap for a unique map's node.</summary>
+    public static string? RefusalFor(AtlasProgress.Node node, string itemId)
+    {
+        string kind = _byAstrolabeId.ContainsKey(itemId) ? "Astrolabe" : _memoryThreadRows.ContainsKey(itemId) ? "Memory" : "";
+        if (kind.Length == 0) return null;
+        string? id = node.IsNightmareMap ? $"ItemError{kind}VoidstoneMap" : node.IsUniqueMap ? $"ItemError{kind}UniqueMap" : null;
+        if (id is null) return null;
+        string? text = GameServer.Core.ClientTables.Table("ClientStrings").Where(r => r.Text("Id") == id).Select(r => r.Text("Text")).FirstOrDefault();
+        return string.IsNullOrEmpty(text) ? id : text;
+    }
+
     /// <summary>Applies an Astrolabe or Memory Thread to <paramref name="node"/> inside the atomic <c>0x0075</c>/<c>0x0076</c>
     /// consumption transaction. Returns true if accepted so the caller commits item consumption.</summary>
     public static bool TryApplyInTransaction(ISavedData data, AtlasProgress.Node node, ItemCatalog.BaseType type, out NodeApplyOutcome outcome)
     {
         outcome = default;
+        if (RefusalFor(node, type.Id) is { } refusal)
+        {
+            outcome = new NodeApplyOutcome(NodeApplyKind.None, Label: refusal);
+            return false;
+        }
         if (_byAstrolabeId.TryGetValue(type.Id, out var mission))
         {
             byte quadrant = (byte)(node.Region is >= 0 and < 4 ? node.Region : 0);
