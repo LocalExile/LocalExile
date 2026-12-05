@@ -558,7 +558,7 @@ public static partial class Game
                     player.Area.Buffs.Clear(old.Id, TrarthanRuin, old.Id);
                 }
                 PresentNearby(player);
-                TotemsDiedLocked(player, now, playerStats);
+                TotemsDiedLocked(player, now, playerStats, replaced.Count);
             }
             // A player totem blocks enemy monsters while players pass through it (Positioned +0x1e0 bit 15).
             if (bodySize >= 0 && !walkingCrab)
@@ -798,10 +798,14 @@ public static partial class Game
 
     // Totems died: with a living Unique enemy within the player's presence, Spirit of Kaom triggers (its node's
     // has_trigger_on_totem_death_in_presence_of_unique; the shared Spirit cooldown decides).
-    static void TotemsDiedLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    static void TotemsDiedLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats, int count = 1)
     {
-        if (player.PlayerLife == 0 || !UniqueInPresenceLocked(player, now)) return;
-        TriggerSpiritChieftainLocked(player, TotemDeathInPresenceOfUniqueTrigger, stats);
+        if (player.PlayerLife == 0) return;
+        int hexLevel = stats.GetValueOrDefault(Stat.RandomlyCursedWhenTotemsDieCurseLevel);
+        for (int i = 0; hexLevel > 0 && i < count; i++)
+            InflictRandomTotemDeathHexLocked(player, hexLevel, stats);
+        if (UniqueInPresenceLocked(player, now))
+            TriggerSpiritChieftainLocked(player, TotemDeathInPresenceOfUniqueTrigger, stats);
     }
 
     // The zones of the totems' auras (one per totem, at it) reaching the player; the strongest covering him applies.
@@ -846,7 +850,7 @@ public static partial class Game
         {
             foreach (var t in expired) player.RemoveBlocker(t.Id);
             PresentNearby(player);
-            TotemsDiedLocked(player, now, CharacterPlayerStats(player));
+            TotemsDiedLocked(player, now, CharacterPlayerStats(player), expired.Count);
         }
         TickTotemRegenLocked(player, now);
         foreach (var t in totems.All)
