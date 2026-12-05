@@ -8,9 +8,13 @@ internal static class DrownOrbs
     public const double ChaseStep = 4.5, ChaseInterval = 0.6, TouchRadius = 7, HitInterval = 0.6;
     public const float Scale = 1.1f;
 
-    /// <summary>The orb's next position: one chase step toward the target, kept on walkable ground.</summary>
-    public static (int X, int Y) Chase(Player player, (int X, int Y) at, (int X, int Y) target) =>
-        player.Layout.Near(ArenaHazards.Toward(at, target, ChaseStep));
+    /// <summary>The orb's next position: one chase step toward the target, or where it is when that cell is not walkable.
+    /// (Layout.Near is not used: it never returns the given cell, so each step would drift away from the target.)</summary>
+    public static (int X, int Y) Chase(Player player, (int X, int Y) at, (int X, int Y) target)
+    {
+        var to = ArenaHazards.Toward(at, target, ChaseStep);
+        return player.Layout.WalkableFor(to.X, to.Y, 0) ? to : at;
+    }
 
     public static bool Touches((int X, int Y) player, (int X, int Y) orb) => Math.Sqrt(Math.Pow(player.X - orb.X, 2) + Math.Pow(player.Y - orb.Y, 2)) <= TouchRadius;
 
@@ -30,7 +34,7 @@ internal static class DrownOrbs
         var state = AtlasBosses.EffectsOf(peer);
         if (!state.EaterDrowning) return;
         state.EaterDrowning = false;
-        peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterDrowningRow);
+        peer.Area.Buffs.ClearRow(peer.Id, AtlasBosses.EaterDrowningRow); // Touch set it with a source; Clear(id, row) only matches source 0.
         await Refresh(peer);
     }
 
