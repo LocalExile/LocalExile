@@ -901,6 +901,8 @@ public static partial class Game
         await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (passive jewels)");
         // A Forbidden pair coming or going changes which notable's self buffs show (their stats are already in).
         await Send(player, [], "0x01c1/0x01c2 passive buffs (passive jewels)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
+        // ... and which notable the tree draws allocated (0x33's second list).
+        if (ForbiddenPassives.DrawnStale(player)) await SendPassives(player);
     }
 
     /// <summary>Why these ordinary nodes cannot be refunded, or null: a jewel socket that still holds a jewel must be

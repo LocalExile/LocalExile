@@ -647,6 +647,11 @@ public class InstanceEntitiesTests
         Assert.Equal("0033" + "0000" + "0000" + "0000" + "05" + "03" + "00" + "00" + "0001" + "3412"
                 + "0000" + "0002" + "CA00" + "CE00" + "0000" + "0000",
             Convert.ToHexString(InstanceEntities.CharacterPassives(5, 3, [0x1234], clusterNodes: [202, 206])));
+        // The list before them holds the nodes drawn allocated without a path (a Forbidden pair's notable), sorted.
+        Assert.Equal("0033" + "0000" + "0000" + "0000" + "05" + "03" + "00" + "00" + "0001" + "3412"
+                + "0002" + "9A03" + "444E" + "0001" + "CA00" + "0000" + "0000",
+            Convert.ToHexString(InstanceEntities.CharacterPassives(5, 3, [0x1234], clusterNodes: [202],
+                grantedNodes: [0x4E44, 922])));
     }
 
     [Fact]
