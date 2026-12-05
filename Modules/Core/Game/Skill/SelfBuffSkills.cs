@@ -164,21 +164,25 @@ public static partial class Game
             stats[Stat.StormBladeEnergyShieldPlusPctFinal] = blade.ShieldMore;
             stats[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AttackSpeedPlusPct) + blade.AttackSpeed);
         }
+        long effect = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
         AddRunning(set.PhaseRun);
         AddRunning(set.PhaseRunDamage);
-        if (AddRunning(set.BloodRage))
-        {
-            stats[Stat.AttackSpeedPlusPct] += stats.GetValueOrDefault(Stat.BloodRageGrantsAdditionalAttackSpeedPlusPct);
-            stats[Stat.AddFrenzyChargeOnKillPctChance] += stats.GetValueOrDefault(Stat.BloodRageGrantsAdditionalPctChanceToGainFrenzyOnKill);
-        }
+        AddRunning(set.BloodRage, bloodRage: true);
         return stats;
 
-        bool AddRunning(SelfBuff? buff)
+        void AddRunning(SelfBuff? buff, bool bloodRage = false)
         {
-            if (buff is null || now >= buff.Until) return false;
+            if (buff is null || now >= buff.Until) return;
             foreach (var (key, value) in buff.Stats)
-                stats[key] = stats.GetValueOrDefault(key) + value;
-            return true;
+            {
+                long unscaled = value;
+                if (bloodRage && key == Stat.AttackSpeedPlusPct)
+                    unscaled += stats.GetValueOrDefault(Stat.BloodRageGrantsAdditionalAttackSpeedPlusPct);
+                else if (bloodRage && key == Stat.AddFrenzyChargeOnKillPctChance)
+                    unscaled += stats.GetValueOrDefault(Stat.BloodRageGrantsAdditionalPctChanceToGainFrenzyOnKill);
+                long scaled = (long)ActorScale.Saturate(unscaled) * effect / 100;
+                stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + scaled);
+            }
         }
     }
 
@@ -292,7 +296,7 @@ public static partial class Game
     // attack speed, its physical attack life leech and Frenzy Charge chance on kill, and physical degeneration of its
     // base_physical_damage_%_of_maximum_life/energy_shield_to_deal_per_minute (lethal, as the trial traps' is; energy
     // shield first). A kill while it lasts refreshes its duration (ActiveSkills blood_rage); a new cast restarts it.
-    // shortcut: increased buff effect and the degeneration's damage-over-time modifiers are not applied.
+    // The degeneration is integrated separately from the positive stats granted by the buff.
     static async Task StartBloodRage(Player player, ushort skillId)
     {
         var gem = SupportedSkill(player, skillId);
