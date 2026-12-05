@@ -403,6 +403,9 @@ public static partial class Game
                 GetIn(stats, Stat.IncreaseCritChanceByLowestOfStrOrInt));
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
+            if (GetIn(stats, Stat.AdditiveManaModifiersApplyToShockEffectAt30PctValue) != 0)
+                AddTo(stats, Stat.ShockEffectPlusPct,
+                    (long)player.Pools.AdditiveMaximumManaPct * MasteryMechanics.ManaModifiersToShockEffectPct / 100);
             DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
         });
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
