@@ -388,6 +388,8 @@ public static partial class Game
             var accuracy = SupportedAccuracy(player, skillId, hand, ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats));
             var leech = MasteryMechanics.WithClawHandGain(HitLeechSources(playerStats, true, skillStats, local, melee: true),
                 playerStats, attackSource, offHand);
+            if (offInputs is not null)
+                leech = MasteryMechanics.WithClawHandGain(leech, playerStats, OffhandWeaponFor(player), offHand: true);
             var impale = WeaponImpaleRules(playerStats, Stats, true, skillStats, attackSource, melee: true);
             var criticalImpale = WeaponImpaleRules(playerStats, Stats, true, skillStats, attackSource, critical: true, melee: true);
             var ignite = SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased);

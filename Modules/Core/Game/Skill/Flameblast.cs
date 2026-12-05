@@ -41,7 +41,7 @@ public static partial class Game
             && channel.Action == player.ActionCount && channel.Interruption == player.ActionInterruptionGeneration;
 
     static async Task TickFlameblast(Player player, FlameblastChannel channel, double now, bool prepaid,
-        int overheatPerThree, LyciaChannel? lycia)
+        LyciaChannel? lycia)
     {
         uint mana = 0, life = 0;
         bool stopped;
@@ -61,9 +61,6 @@ public static partial class Game
             }
             else
             {
-                if (!prepaid && overheatPerThree > 0)
-                    OverheatConsumeLocked(player, channel.Skill, key =>
-                        key == Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed ? overheatPerThree : 0, now);
                 channel.Stages = Math.Min(channel.Maximum, channel.Stages + 1 + channel.StartingStages);
                 channel.StartingStages = 0;
                 if (channel.AutoDetonates && channel.Stages == channel.Maximum)

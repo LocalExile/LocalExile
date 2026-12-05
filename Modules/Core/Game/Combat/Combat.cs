@@ -2229,6 +2229,9 @@ public static partial class Game
                     lock (LevelUpdatesFor(player).Gate)
                     {
                         channelGeneration = BeginPaidChannel(player, skillId, gem.Effect, action, sequence);
+                        // The first payment starts one skill use. Later stages keep its Overheat bonus.
+                        OverheatConsumeLocked(player, skillId, key => paymentGem.Stats.GetValueOrDefault(key),
+                            player.LastChannelUpdateAt);
                         DeferPaidChannelCooldown(player, paymentGem, cooldownUse);
                         if (player.PaidChannel is { } paidChannel)
                             CaptureChannelHitSupport(player, paidChannel, paymentGem, ItemsOf(player));
@@ -3229,12 +3232,12 @@ public static partial class Game
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
         if (gem.Name is null) return Task.CompletedTask;
-        // Overheat Support: "consume all Fortification on use" - once for the use, before its hit or any projectile it
-        // releases, so every ailment this use inflicts gets the more damage the consumed stacks paid for.
-        var overheatStats = SupportedSkill(player, skillId).Stats;
-        OverheatConsumeLocked(player, skillId,
-            name => name is var key ? overheatStats.GetValueOrDefault(key) : 0,
-            AreaTime(player));
+        // Channels already consumed at paid admission, before their first hit or any projectile.
+        if (channelGeneration is null)
+        {
+            var overheatStats = SupportedSkill(player, skillId).Stats;
+            OverheatConsumeLocked(player, skillId, key => overheatStats.GetValueOrDefault(key), AreaTime(player));
+        }
         var effectId = SkillsFor(player).EffectId(gem.Effect);
         if (ArrowRain(effectId))
         {
@@ -3862,7 +3865,7 @@ public static partial class Game
                 }
                 if (flameblast is not null)
                 {
-                    await TickFlameblast(player, flameblast, now, firstStagePaid, overheatPerThree, lycia);
+                    await TickFlameblast(player, flameblast, now, firstStagePaid, lycia);
                     firstStagePaid = false;
                     continue;
                 }
@@ -5670,10 +5673,14 @@ public static partial class Game
                                 : SupportedAccuracy(player, skillId, hand, exertedAcc);
                         }
                         bool meleeStrike = !spell && SkillsFor(player).IsMelee(gem.Effect);
-                        leech = MasteryMechanics.WithClawHandGain(
-                            HitLeechSources(playerStats, !spell, skillStats, local, meleeStrike,
-                                secondary: hitPlan.Kind == SkillHitKind.Secondary),
-                            playerStats, sourceWeapon, hand == AttackHand.Off);
+                        leech = HitLeechSources(playerStats, !spell, skillStats, local, meleeStrike,
+                            secondary: hitPlan.Kind == SkillHitKind.Secondary);
+                        if (weaponAttack)
+                        {
+                            leech = MasteryMechanics.WithClawHandGain(leech, playerStats, sourceWeapon, hand == AttackHand.Off);
+                            if (offInputs is not null && bothOff is not null)
+                                leech = MasteryMechanics.WithClawHandGain(leech, playerStats, bothOff, offHand: true);
+                        }
                         impale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, melee: meleeStrike);
                         criticalImpale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, critical: true, melee: meleeStrike);
                         if (removeStunAndKnockback)
@@ -5750,9 +5757,11 @@ public static partial class Game
                         sweepKillLoot = KillLootSupport.Read(skillStats);
                         sweepBlind = WithWeaponHandBlind(
                             BlindHitInput.Capture(playerStats, skillStats, weaponLocal).WithWeapon(offHandLocal),
-                            playerStats, skillStats, offHandWeapon);
+                            playerStats, skillStats, weaponAttack && (offHandWeapon || offInputs is not null && bothOff is not null));
                         sweepAttackGains = AttackAilmentGains.Capture(playerStats, ownerContact && isAttackSkill);
                         fortifySkill = WithStrikeFortifySkillStat(playerStats, skillStats, isStrikeSkill) ?? skillStats;
+                        if (cleaveAttack)
+                            fortifySkill = WithFortifySkillStat(fortifySkill, playerStats.GetValueOrDefault(global::Stat.CleaveFortifyOnHit) != 0) ?? fortifySkill;
                         hasProfaneGroundChance = FlaskGrounds.ProfaneChance(key => playerStats.GetValueOrDefault(key)) > 0;
                     }
                     // The target's condition is chosen before accuracy, crit RNG, on-hit hooks and the hit's own Blind.
