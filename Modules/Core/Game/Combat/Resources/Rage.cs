@@ -223,13 +223,14 @@ public static partial class Game
 
     // A Rage value alone cannot identify a skill list: gems, equipment, conditional stats, pools, art and client mode also matter.
     // Life is kept as the states a build reads (none, low, full), not the amount: the skill records read the current life
-    // only through those, and its threshold stats are in Stats. A degeneration, regeneration or leech tick that moves the
-    // amount within a state keeps the list (2026-12-05: a Blood Rage Slayer built all its skills again on every tick,
-    // 18 ms and 9.9 MB a build in PerfBench skills).
-    public readonly record struct LifeState(bool None, bool Low, bool PetrifiedLow, bool Full)
+    // only through those (low life: a life cost or crit modifier, Blood Price; none: Cast on Death), and their threshold
+    // stats are in Stats. Petrified Blood's own threshold is read when a use pays, not by the records. A degeneration,
+    // regeneration or leech tick that moves the amount within a state keeps the list (2026-12-05: a Blood Rage Slayer
+    // built all its skills again on every tick, 18 ms and 9.9 MB a build in PerfBench skills).
+    public readonly record struct LifeState(bool None, bool Low, bool Full)
     {
         public static LifeState Of(Player player, IReadOnlyDictionary<uint, int> stats) => new(player.PlayerLife == 0,
-            CriticalOnLowLife(player.PlayerLife, player.PlayerMaxLife, stats), PetrifiedBlood.OnLowLife(player),
+            CriticalOnLowLife(player.PlayerLife, player.PlayerMaxLife, stats),
             CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats));
     }
 

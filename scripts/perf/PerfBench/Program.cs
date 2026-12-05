@@ -880,8 +880,8 @@ static class PerfBench
 
     // One player's skill list (PlayerSkills: every gem's record, as the stats phase asks for it after a change) in two
     // stages of Game_PERF_SECONDS (default 10) each, after a warm-up: "rebuild" drops the list before every call (a full
-    // build: what a changed stat costs), "life" moves the current life by one Life point between calls below the
-    // maximum (what a degeneration, regeneration or leech tick does without crossing full or low life). Each reports the time and allocation per call and the share of calls
+    // build: what a changed stat costs), "life" moves the current life by one Life point between calls at three
+    // quarters of the maximum (what a degeneration, regeneration or leech tick does without crossing full or low life). Each reports the time and allocation per call and the share of calls
     // that built the list again (a kept list is the cache's hit). Game_PERF_CHARACTER's build is the point: a plain
     // character has few skills.
     public static void Player_skill_builds()
@@ -894,7 +894,8 @@ static class PerfBench
         double seconds = double.TryParse(Environment.GetEnvironmentVariable("Game_PERF_SECONDS"), out var s) ? s : 10;
         Out.WriteLine($"skills: {Game.PlayerSkills(player).Count} skills, looping, pid {Environment.ProcessId}");
         uint top = Math.Max(2, player.PlayerLife);
-        uint below = Math.Max(1, top * 9 / 10);
+        // Three quarters of the life: clear of low life (50%) and of a full-life threshold mastery (90%).
+        uint below = Math.Max(1, top / 2 + top / 4);
         foreach (string stage in new[] { "rebuild", "life" })
         {
             long a0 = Allocated();
