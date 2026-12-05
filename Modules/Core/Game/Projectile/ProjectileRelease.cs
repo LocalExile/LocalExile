@@ -93,6 +93,8 @@ public static partial class Game
     public static bool ClientDrawsPrimaryProjectile(bool predicted, string? effect) =>
         predicted || ActionDrawsPrimaryProjectile(effect, playerAction: true);
 
+    internal const string VaalSplitArrowEffect = "VaalSplitArrow";
+
     static bool ActionDrawsPrimaryProjectile(string? effect, bool playerAction) => effect switch
     {
         // Vigour's bow animation draws the arrow. An automatic release has no such animation.
@@ -162,6 +164,11 @@ public static partial class Game
         var session = ProjectilesFor(player);
         session.Advance();
         bool attack = SkillsFor(player).IsAttack(gem.Effect);
+        var effect = SkillsFor(player).EffectId(gem.Effect);
+        bool nativeBarrage = IsBarrageGem(effect);
+        // Vaal Lightning Arrow uses the native barrage stat for its own redirecting volley.
+        int barrageCount = attack && !nativeBarrage && effect != VaalLightningArrowEffect
+            ? BarrageSupportCount(player, skillId, gem.Effect) : 0;
         // On a lockstep client every action the server starts is one the client runs: a Move started before the release
         // (the early cancel it allows, LockstepPlayerFree) ended the client's attack there, so it ends this release too.
         bool cancelOnNewAction = !attack || player.Connection.LockstepClient || barrageCount > 1
@@ -294,6 +301,63 @@ public static partial class Game
                         return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
                     });
             }
+            return Task.CompletedTask;
+        }
+        if (effect == VaalSplitArrowEffect)
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            session.Schedule(ProjectileRuntime.Time(acceptedAt + delay), () => Valid() && VaalAdmissionCurrent(player, paid),
+                () => CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null,
+                    sequence: sequence, releaseDelay: delay, sacrifice: sacrifice, hitAndAilmentMore: paid.PactDamageMore,
+                    playerAction: true));
+            return Task.CompletedTask;
+        }
+        if (effect == VaalSpectralThrowEffect)
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            bool ReleasedCurrent() => session.Active && player.PlayerLife > 0 && player.ProjectileActive(epoch);
+            session.ScheduleContact(ProjectileRuntime.Time(acceptedAt + delay), () => Valid() && VaalAdmissionCurrent(player, paid), () =>
+            {
+                var source = SupportedSkill(player, skillId);
+                var use = ClientDrawnVolley(player, session, skillId, gem, CaptureGemProjectile(player, session, skillId,
+                    gem, aim, criticalRoll, weaponHand: null, sequence: sequence, releaseDelay: delay, sacrifice: sacrifice,
+                    capturedSkill: source, hitAndAilmentMore: paid.PactDamageMore, playerAction: true), sequence, 0);
+                ReleaseVaalSpectralThrow(session, use, source.Stats, ReleasedCurrent);
+            });
+            return Task.CompletedTask;
+        }
+        if (effect == VaalPowerSiphonEffect)
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            var attackCompleted = SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
+            session.ScheduleContact(ProjectileRuntime.Time(acceptedAt + delay), () => Valid() && VaalAdmissionCurrent(player, paid),
+                () =>
+                {
+                    var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null,
+                        sequence: sequence, releaseDelay: delay, sacrifice: sacrifice,
+                        hitAndAilmentMore: paid.PactDamageMore, playerAction: true);
+                    if (AimVaalPowerSiphon(player, use) is { } volley) session.ReleaseNow(volley);
+                    attackCompleted?.Invoke();
+                });
+            return Task.CompletedTask;
+        }
+        if (effect == VaalLightningArrowEffect)
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            session.Schedule(ProjectileRuntime.Time(acceptedAt + delay), () => Valid() && VaalAdmissionCurrent(player, paid),
+                () =>
+                {
+                    var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null,
+                        sequence: sequence, releaseDelay: delay, cryExerted: cryExerted, sacrifice: sacrifice,
+                        hitAndAilmentMore: paid.PactDamageMore, playerAction: true);
+                    return PrepareVaalLightningArrow(use, attackSeconds,
+                        SupportedSkill(player, skillId).Stats.GetValueOrDefault(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct))
+                        with { CanEmit = Valid };
+                }, SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim));
             return Task.CompletedTask;
         }
         if (effect == VaalVenomGyreEffect)

@@ -134,7 +134,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     {
         if (p.Count is < 0 or > 256 || p.Count == 0 && p.LaunchArea is null || !double.IsFinite(p.Speed) || p.Speed <= 0
             || !double.IsFinite(p.Range) || p.Range <= 0 || !double.IsFinite(p.Radius) || p.Radius < 0
+            || !double.IsFinite(p.ForkAfterDistance) || p.ForkAfterDistance < 0
             || p.Lifetime <= 0 || p.SequentialDelay < 0 || p.ReturnChancePercent is < 0 or > 100
+            || !double.IsFinite(p.Acceleration) || p.Acceleration < 0
             || p.SpeedVariationPercent is < 0 or > 99
             || p.ReturnRolls is { } rolls && rolls.Count < p.Count
             || !double.IsFinite(p.ReturnSpeedMultiplier) || p.ReturnSpeedMultiplier <= 0
@@ -180,7 +182,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         {
             // Fork and split start a new movement instance: the client caps each instance separately (150 units =
             // 15 m), so the child gets a fresh range budget while the total travelled distance keeps accumulating.
-            p.Remaining = p.Profile.Range; p.Distance = previous.Distance; p.ExpiresAt = previous.ExpiresAt;
+            p.Remaining = p.Profile.Range; p.Distance = p.DistanceAtSpawn = previous.Distance;
+            p.ExpiresAt = previous.ExpiresAt;
             p.Speed = previous.Speed; p.Form = previous.Form; p.DamageMultiplier = previous.DamageMultiplier;
             p.CompletedChains = previous.CompletedChains; p.EnemiesPierced = previous.EnemiesPierced;
             p.SuccessfulHits = previous.SuccessfulHits;
@@ -499,6 +502,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             }
             End(p, ProjectileEndReason.Enemy, victim: target.Key, hitTarget: result == ProjectileHitResult.Hit ? target.Key : null);
         }
+        else if (c.End == ProjectileEndReason.Fork)
+            ForkProjectiles(p);
         else if (c.End == ProjectileEndReason.Terrain && p.Legs is { } blockedLegs && p.Phase == 0
             && blockedLegs.NextTurn(p.Position + c.Normal * .001, blocked: true) is { } blockedTurn)
         {
@@ -652,13 +657,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         if (!profile.CannotFork && p.Fork > 0)
         {
-            p.Fork--;
-            // Greater Fork's "chance for an additional Projectile when Forking": a third child straight ahead.
-            if (profile.ForkExtraProjectileChancePercent > 0 && p.Random.Next(100) < profile.ForkExtraProjectileChancePercent)
-                ContinueChild(p, p.Direction);
-            ContinueChild(p, p.Direction.Rotate(profile.ForkAngleRadians));
-            ContinueChild(p, p.Direction.Rotate(-profile.ForkAngleRadians));
-            End(p, ProjectileEndReason.Fork, allowReturn: false);
+            ForkProjectiles(p);
             return true;
         }
         if (!profile.CannotChain && p.Chain > 0
@@ -702,6 +701,18 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             Area(p, area, victim);
         End(p, ProjectileEndReason.Split, allowReturn: false);
         return true;
+    }
+
+    void ForkProjectiles(ProjectileEntity p)
+    {
+        var profile = p.Profile;
+        p.Fork--;
+        // Greater Fork's "chance for an additional Projectile when Forking": a third child straight ahead.
+        if (profile.ForkExtraProjectileChancePercent > 0 && p.Random.Next(100) < profile.ForkExtraProjectileChancePercent)
+            ContinueChild(p, p.Direction);
+        ContinueChild(p, p.Direction.Rotate(profile.ForkAngleRadians));
+        ContinueChild(p, p.Direction.Rotate(-profile.ForkAngleRadians));
+        End(p, ProjectileEndReason.Fork, allowReturn: false);
     }
 
     void ContinueChild(ProjectileEntity p, ProjectileVector direction)

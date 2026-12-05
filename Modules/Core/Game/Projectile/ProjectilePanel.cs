@@ -42,7 +42,7 @@ public static partial class Game
         Put(Stat.VirtualNumberOfForksForProjectilesFinal, profile.CannotFork ? 0 : profile.Fork);
         Put(Stat.VirtualProjectilesCannotChain, profile.CannotChain ? 1 : 0);
         Put(Stat.VirtualProjectilesCannotFork, profile.CannotFork ? 1 : 0);
-        if (Get(Stat.KineticBoltForksApplyToZigZags) != 0 || profile.ZigZags > 0)
+        if (Skills.EffectId(effect) != VaalLightningArrowEffect && (Get(Stat.KineticBoltForksApplyToZigZags) != 0 || profile.ZigZags > 0))
         {
             Put(Stat.KineticBoltNumberOfZigZags, profile.ZigZags);
             if (Get(Stat.KineticBoltForksApplyToZigZags) != 0)

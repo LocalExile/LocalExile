@@ -296,6 +296,8 @@ public static class GatewayProjectileSkillProfiles
         if (nova && get(Stat.SupportParallelProjectileNumberOfPointsPerSide) == 0)
             p = p with { NativeVolley = new() { Nova = true } };
         p = GatewayProjectileModifiers.Resolve(p, get, attack, arrows, skillExtraProjectiles: extraProjectiles, skillPierce: pierce);
+        if (effect == Game.VaalSplitArrowEffect)
+            p = p with { ForkAfterDistance = Math.Max(0, get(Stat.ProjectilesForkAfterTravelingXUnitsDistance)) };
         if (Game.IsSpectralHelix(effect)) p = Game.SpectralHelixProfile(p, get);
         if (effect == "SoulrendAltY") p = SoulrendSpiral(p, get);
         if (Game.MovingBallLightning(effect)) p = Game.BallLightningPulses(effect, p, get);
