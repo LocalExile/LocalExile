@@ -18,6 +18,12 @@ public static partial class Game
     const string EssenceCrawlerEffect = "InsectSuicideExplosionLarge";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
     const int UberVolatileExplosion = 2709;
+    // "of Decaying" (map_monster_elder_nova_on_death_%_chance 20230): client.db SummonedSpecificMonstersOnDeath _row 21
+    // UberElderNova (variation 22) -> MonsterVarieties 6390 with GrantedEffectsKeys [9069] (ElderExpandingNovaUnstableDaemonSmall:
+    // physical, effectiveness 5.1/0.052, radius -50%, 1 s cast); SummonedSpecificMonstersOnDeathStats _row 12 maps MapStat 20229.
+    const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
+    const int ElderNovaVariation = 22;
+    const double ElderNovaLifetimeSeconds = 2.5; // 1 s cast plus margin (estimated; the client daemon casts once)
     // SuicideExplosion::execute (3.29.3d, 141a462cc): floor(15 * radius_percentage / 100).
     const int EssenceInsectBaseRadius = 15;
     public static bool IsEssenceExplosiveInsect(string? varietyId) =>
@@ -88,17 +94,24 @@ public static partial class Game
         foreach (var (stat, accept) in EssenceDeathSources)
             if (source.Effects[stat] is > 0 and var v && EssenceDeathDefinitionFor(v, accept) is { } d)
                 (definitions ??= []).Add(d);
-        var map = source.Rarity == MonsterRarity.Rare && !MonsterGivesNoRewards(source) ? MapModsOf(player) : null;
-        int volatileChance = map?.Get(Stat.MapRareMonsterVolatileOnDeathPct) ?? 0;
+        // One map read for a rewarding monster; the nova daemon and the other death spawns give no rewards, so they never chain.
+        var map = !MonsterGivesNoRewards(source) ? MapModsOf(player) : null;
+        bool rare = source.Rarity == MonsterRarity.Rare;
+        int volatileChance = rare ? map?.Get(Stat.MapRareMonsterVolatileOnDeathPct) ?? 0 : 0;
         if (volatileChance > 0 && EssenceDeathDefinitionFor(21, UberMapVolatileCore) is { } core
             && RandomRolls.Chance(volatileChance, 100, AreaRng(player)))
             (definitions ??= []).Add(core);
-        int fractureChance = source is { Variety.Supported: true } && source.Effects[Stat.MonsterDoNotFracture] == 0
+        int fractureChance = rare && source is { Variety.Supported: true } && source.Effects[Stat.MonsterDoNotFracture] == 0
             ? map?.Get(Stat.MapRareMonsterFractureOnDeathChancePct) ?? 0 : 0;
         // The map modifier gives the probability. The local implementation uses four ordinary copies.
         if (fractureChance > 0 && source.Variety is { } variety && RandomRolls.Chance(fractureChance, 100, AreaRng(player)))
             (definitions ??= []).Add(new(variety.Row, 4) { Fractured = true });
-        if (definitions is null && volatileChance <= 0 && fractureChance <= 0) return false;
+        // Elder nova: the stat name has no rarity word, so every rewarding monster rolls (estimated).
+        int novaChance = map?.Get(Stat.MapMonsterElderNovaOnDeathPctChance) ?? 0;
+        if (novaChance > 0 && EssenceDeathDefinitionFor(ElderNovaVariation, ElderNovaDaemon) is { } nova
+            && RandomRolls.Chance(novaChance, 100, AreaRng(player)))
+            (definitions ??= []).Add(nova);
+        if (definitions is null && volatileChance <= 0 && fractureChance <= 0 && novaChance <= 0) return false;
         EssenceDeathReceipts.Add(source, DeathSpawnRolled);
         if (definitions is null) return false;
         var at = source.Walk.Position(AreaTime(player));
@@ -166,12 +179,13 @@ public static partial class Game
                         {
                             child.SummonerId = spawn.Parent; // not linked to the already-dead parent's Life
                             child.Aggro = true;
-                            if (fractured || variety.Id == UberMapVolatileCore) child.NoRewards = true;
+                            if (fractured || variety.Id is UberMapVolatileCore or ElderNovaDaemon) child.NoRewards = true;
                             if (spawn.Definition.NextStat is { } next && spawn.Definition.NextVariation > 0)
                                 child.EncounterStats = new Dictionary<uint, int> { [next] = spawn.Definition.NextVariation };
                             CompleteEssenceDeathSpawnLocked(player, spawn, true);
                         });
                     if (created == 0) break;
+                    if (variety.Id == ElderNovaDaemon) _ = RetireElderNova(player, created);
                     Console.WriteLine($"[map-content] essence death source=0x{spawn.Parent:x} spawn=0x{created:x}: {variety.Id}");
                 }
             }
@@ -180,6 +194,13 @@ public static partial class Game
                 CompleteEssenceDeathSpawnLocked(player, spawn, false);
             }
         }
+    }
+
+    /// <summary>The nova daemon casts once and is gone (UseSkillOnceDaemon): retired after its cast.</summary>
+    static async Task RetireElderNova(Player player, uint id)
+    {
+        await AreaDelay(player, ElderNovaLifetimeSeconds);
+        if (!player.Closed && !player.LeavingArea) await CampaignBossHelpers.RetireMonsters(player, [id]);
     }
 
     static (int Effect, Dictionary<uint, int> Stats) EssenceInsectStats(Player player, byte level, string effectId = EssenceInsectEffect)

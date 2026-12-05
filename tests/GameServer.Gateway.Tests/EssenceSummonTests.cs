@@ -243,6 +243,9 @@ public sealed class EssenceSummonTests : IDisposable
         Assert.False(Game.QueueEssenceDeathSpawnLocked(peer, 42, source));
         Assert.Null(Game.EssenceDeathDefinitionFor(0));
         Assert.Null(Game.EssenceDeathDefinitionFor(999));
+        // Elder nova on death (SummonedSpecificMonstersOnDeath row 21 = variation 22): the unstable-nova daemon, once.
+        var nova = Game.EssenceDeathDefinitionFor(22, "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall")!;
+        Assert.Equal(6390, nova.Variety); Assert.Equal(1, nova.Count);
 
         var insect = new SpawnedMonster("insect", new(300, 300, 30), 105, 6, 100)
         { Variety = Game.Monsters.Find(Game.EssenceExplosiveInsect), Level = 70, ActionGeneration = 17 };
