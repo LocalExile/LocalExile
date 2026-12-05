@@ -54,16 +54,21 @@ public static class MapFinalGasp
     public static Func<Player, double, Task>? ForArea(Player player) =>
         MapModsOf(player)?.Get(Stat.MapRareMonstersHaveFinalGasp) > 0 ? Tick : null;
 
-    public static Task Leaving(Player player)
+    public static async Task Leaving(Player player)
     {
-        if (!Ghosts.TryGetValue(player.Area, out var list)) return Task.CompletedTask;
-        lock (list) if (list.Count == 0) return Task.CompletedTask;
+        if (!Ghosts.TryGetValue(player.Area, out var list)) return;
+        lock (list) if (list.Count == 0) return;
         if (player.Instance?.PlayersExcept(player.Id).Any(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, player.Area)) == true)
-            return Task.CompletedTask;
+            return;
         SpawnedMonster[] all;
         lock (list) all = [.. list];
-        foreach (var m in all) if (States.TryGetValue(m, out var s)) Release(m, s);
-        return Task.CompletedTask;
+        foreach (var m in all)
+        {
+            if (!States.TryGetValue(m, out var s)) continue;
+            // The leaving player is still in the area: they take the pending nova's daemon away.
+            if (s.Cast is { } pending) { s.Cast = null; await MapStrongboxes.FinishGhostNova(player, pending, hit: false); }
+            Release(m, s);
+        }
     }
 
     public static IDisposable CleanupOnUnload() => new Cleanup();
@@ -74,13 +79,22 @@ public static class MapFinalGasp
             foreach (var (m, s) in States.ToArray())
             {
                 m.OnFirstLethal = null;
-                if (s.Ghost) Release(m, s);
+                if (!s.Ghost) continue;
+                // Off the area's frame the release waits for it, as the sibling clean-ups do.
+                if (s.Area.Driven && !s.Area.Owned) s.Area.Defer(_ => Stop(m, s));
+                else Stop(m, s);
             }
         }
     }
 
     /// <summary>A minion's, totem's or trap's lethal hit (<c>OwnedKillLocked</c> with 1 life left) is the one that started the
     /// window: the real death is then not the player's own hit.</summary>
+    /// <summary>The owner whose damage (a DoT, an aura, a minion's fire) left a fresh ghost at 1 life: credited with its death.</summary>
+    internal static void NoteOwner(Player owner, SpawnedMonster m)
+    {
+        if (States.TryGetValue(m, out var s) && s.Fresh && ReferenceEquals(owner.Area, s.Area)) s.KillerId = owner.Id;
+    }
+
     internal static void MarkOwned(SpawnedMonster m)
     {
         if (States.TryGetValue(m, out var s) && s.Fresh) { s.ByMinion = true; s.Fresh = false; }
@@ -104,10 +118,21 @@ public static class MapFinalGasp
         m.LastTarget = null;
         m.BusyUntil = double.PositiveInfinity;
         m.ActionGeneration++;
-        area.Buffs.Set(s.Id, new Buff(GhostBuffRow, s.KillerId, U68: Buff.Seconds(WindowSeconds)));
+        area.Buffs.Set(s.Id, new Buff(GhostBuffRow, s.KillerId != 0 ? s.KillerId : s.Id, U68: Buff.Seconds(WindowSeconds)));
         var list = Ghosts.GetValue(area, _ => []);
         lock (list) list.Add(m);
         Console.WriteLine($"[map-content] final gasp: {m.Label} 0x{s.Id:x} becomes a ghost for {WindowSeconds:0.#} s");
+    }
+
+    // A ghost that ends with the module or the area: its pending nova's daemon goes, then the release.
+    static void Stop(SpawnedMonster m, State s)
+    {
+        if (s.Cast is { } c)
+        {
+            s.Cast = null;
+            if (ReferenceEquals(s.Area.Monsters.GetValueOrDefault(c.Shown), c.Daemon)) s.Area.Monsters.Remove(c.Shown);
+        }
+        Release(m, s);
     }
 
     // The ghost ends without its death: the next hit kills it like any monster. Sync, safe from any thread of the frame.
@@ -127,9 +152,9 @@ public static class MapFinalGasp
     {
         var area = player.Area;
         if (!Ghosts.TryGetValue(area, out var list)) return;
+        if (!IsMonsterRunner(player) || player.Paused || player.Closed || player.LeavingArea) return;
         SpawnedMonster[] ghosts;
         lock (list) { if (list.Count == 0) return; ghosts = [.. list]; }
-        if (!IsMonsterRunner(player) || player.Paused || player.Closed || player.LeavingArea) return;
         double now = area.Time;
         foreach (var m in ghosts)
         {
@@ -145,12 +170,16 @@ public static class MapFinalGasp
             {
                 s.Cast = null;
                 await MapStrongboxes.FinishGhostNova(player, cast, hit: true);
+                if (!s.Ghost) continue;
             }
             if (now >= s.Deadline) { await Die(player, m, s); continue; }
             if (s.Cast is null && now >= s.NextNova && now + NovaCast <= s.Deadline)
             {
                 s.NextNova = now + NovaCycle;
-                s.Cast = await MapStrongboxes.BeginGhostNova(player, m.Walk.Position(now), now);
+                var begun = await MapStrongboxes.BeginGhostNova(player, m.Walk.Position(now), now);
+                // Released while the daemon was being shown (a leaving player, the area's end): take it away at once.
+                if (!s.Ghost && begun is not null) await MapStrongboxes.FinishGhostNova(player, begun, hit: false);
+                else s.Cast = begun;
             }
         }
     }

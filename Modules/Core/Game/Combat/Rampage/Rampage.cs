@@ -40,6 +40,7 @@ public static partial class Game
             HarvestVaalSoulsAtLifeThresholdLocked(player, m, m.Life, result.Life);
         if (m.Life > 0 && result.Life == 0)
             CaptureLethalStateLocked(player, m, rampageSource, playerStats, poisonDeath);
+        else if (result.Life == 1) MapFinalGasp.NoteOwner(player, m);   // a Final Gasp ghost this damage started is this owner's
         return result;
     }
 
