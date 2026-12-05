@@ -171,6 +171,14 @@ public sealed class StatRound2KeystonesAscendancyTests
         Assert.Equal(0, movingVines.GetValueOrDefault(Stat.YourTravelSkillsAreDisabled));
         Assert.Equal(1000, IncomingResourceDefences.Taken(1000, movingVines.GetValueOrDefault));
         player.Walk.Teleport(100, 100, 17.0);
+        // Monster-hit vines (Nightmare map) share the buff: 3 vines, -8% movement each, broken by moving.
+        Game.AddHitGraspingVinesLocked(player, 3);
+        var hitVines = Game.WithKeystoneMechanicStats(player, new Dictionary<uint, int>(), 17.5);
+        Assert.Equal((3, -24, 1), (hitVines.GetValueOrDefault(Stat.GraspingVineCount),
+            hitVines.GetValueOrDefault(Stat.GraspingVinesMovementSpeedPlusPctFinal), hitVines.GetValueOrDefault(Stat.YourTravelSkillsAreDisabled)));
+        player.Walk.Order(150, 100, 17.6);
+        Assert.Equal(0, Game.WithKeystoneMechanicStats(player, new Dictionary<uint, int>(), 17.7).GetValueOrDefault(Stat.GraspingVineCount));
+        player.Walk.Teleport(100, 100, 18.0);
 
         // 4. Veteran's Awareness: non-Vaal Guard active -> +10% all ele res, +10% max ele res, +20% phys DR; expired within 4s -> 20% more dmg taken.
         var veteransStats = new Dictionary<uint, int> { [Stat.KeystoneVeteransAwareness] = 1 };

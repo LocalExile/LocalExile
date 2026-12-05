@@ -14,6 +14,8 @@ public static partial class Game
 
     public const ushort GraspingVinesBuffRow = 981;
     public const int NaturesPatienceMaxVines = 10;
+    /// <summary>Client ReminderText 177: up to 10 Vines can grasp you, shared by Nature's Patience and monster hits.</summary>
+    public const int GraspingVinesMaxOnPlayer = 10;
     public const int NaturesPatienceVinesPerSecond = 2;
     public const int NaturesPatienceDoubleDamagePctPerVine = 2;
     public const int NaturesPatienceLessDamageTakenPctPerVine = 1;
@@ -92,6 +94,8 @@ public static partial class Game
         public double StationaryBeganAt = double.NegativeInfinity;
         public double LastWalkArrivesAt = double.NaN;
         public int GraspingVineStacks;
+        /// <summary>Vines added by monster hits (Nightmare map "Grasping"); share the one buff row with Nature's Patience.</summary>
+        public int HitVineStacks;
         public int ShownGraspingVineStacks;
 
         public bool WasNonVaalGuardActive;
@@ -108,6 +112,7 @@ public static partial class Game
             || ShownKitavaPenalty
             || double.IsFinite(StationaryBeganAt)
             || GraspingVineStacks > 0
+            || HitVineStacks > 0
             || ShownGraspingVineStacks > 0
             || WasNonVaalGuardActive
             || double.IsFinite(LastNonVaalGuardEndedAt)
@@ -124,6 +129,7 @@ public static partial class Game
             StationaryBeganAt = double.NegativeInfinity;
             LastWalkArrivesAt = double.NaN;
             GraspingVineStacks = 0;
+            HitVineStacks = 0;
             ShownGraspingVineStacks = 0;
             WasNonVaalGuardActive = false;
             ActiveGuardUntil = 0;
@@ -388,6 +394,22 @@ public static partial class Game
         return guardActive || recentlyExpired;
     }
 
+    /// <summary>Adds <paramref name="count"/> Grasping Vines from a monster hit (cap 10 with Nature's Patience's).
+    /// Not added while the player is moving; the vines break all at once when the player next moves (estimated rate).</summary>
+    public static void AddHitGraspingVinesLocked(Player player, int count)
+    {
+        if (count <= 0 || player.PlayerLife == 0 || player.Walk.Moving(AreaTime(player))) return;
+        var state = KeystoneStates.GetOrCreateValue(player);
+        state.HitVineStacks = Math.Min(GraspingVinesMaxOnPlayer, state.HitVineStacks + count);
+    }
+
+    static int HitVinesAfterMovement(Player player, KeystoneState state, double now)
+    {
+        if (state.HitVineStacks > 0 && (player.PlayerLife == 0 || player.Walk.Moving(now)))
+            state.HitVineStacks = 0;
+        return state.HitVineStacks;
+    }
+
     static int UpdateNaturesPatienceStacks(Player player, KeystoneState state, double now)
     {
         bool moving = player.PlayerLife == 0 || player.Walk.Moving(now);
@@ -396,6 +418,7 @@ public static partial class Game
         if (moving || movedSinceLast)
         {
             state.GraspingVineStacks = 0;
+            state.HitVineStacks = 0;
             state.StationaryBeganAt = moving ? double.NegativeInfinity
                 : double.IsFinite(arrivesAt) && arrivesAt <= now ? arrivesAt : now;
             state.LastWalkArrivesAt = arrivesAt;
@@ -445,7 +468,8 @@ public static partial class Game
                 StatsChangeAt(kitavaExpiry + 1e-6, clock);
         }
 
-        int vineStacks = natures ? UpdateNaturesPatienceStacks(player, state, now) : 0;
+        int natureStacks = natures ? UpdateNaturesPatienceStacks(player, state, now) : 0;
+        int vineStacks = Math.Min(GraspingVinesMaxOnPlayer, natureStacks + HitVinesAfterMovement(player, state, now));
 
         bool guardActive = false, guardPenalty = false;
         double guardActiveUntil = 0, guardPenaltyUntil = double.PositiveInfinity;
@@ -477,8 +501,9 @@ public static partial class Game
             merged[Stat.GraspingVineCount] = vineStacks;
             merged[Stat.ChanceToDealDoubleDamagePct] = ActorScale.Saturate(
                 (long)merged.GetValueOrDefault(Stat.ChanceToDealDoubleDamagePct)
-                + (long)vineStacks * NaturesPatienceDoubleDamagePctPerVine);
-            merged[NaturesPatienceDamageTakenFinalStat] = -vineStacks * NaturesPatienceLessDamageTakenPctPerVine;
+                + (long)natureStacks * NaturesPatienceDoubleDamagePctPerVine);
+            if (natureStacks > 0)
+                merged[NaturesPatienceDamageTakenFinalStat] = -natureStacks * NaturesPatienceLessDamageTakenPctPerVine;
             merged[Stat.GraspingVinesMovementSpeedPlusPctFinal] = -vineStacks * NaturesPatienceLessMovementSpeedPctPerVine;
             merged[Stat.YourTravelSkillsAreDisabled] = 1;
         }
@@ -617,6 +642,7 @@ public static partial class Game
 
         // 2. Nature's Patience: gain 2 Grasping Vines per second while stationary (max 10); moving clears stacks.
         int vines = hasNatures ? UpdateNaturesPatienceStacks(player, state, now) : 0;
+        vines = Math.Min(GraspingVinesMaxOnPlayer, vines + HitVinesAfterMovement(player, state, now));
         if (!hasNatures)
         {
             state.GraspingVineStacks = 0;
