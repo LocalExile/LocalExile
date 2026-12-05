@@ -188,9 +188,27 @@ public static partial class Game
         {
             if (skills.EffectId(source.Effect) != UnseenStrikeEffect) continue;
             var gem = SupportedSkill(player, source.Id);
-            if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-            if (ExecuteItemAttackNovaLocked(player, source.Id, gem, UnseenStrikeEffect, originTargetId: 0, origin, now))
-                triggered++;
+            if (!gem.RequirementsMet || gem.WornGrant is not { } grant || !AllWornGrantedSkillsOf(player).Contains(grant)
+                || GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+
+            const int targetRange = 55;
+            var enemy = PlacedSpellTarget(player, origin, targetRange, now).Value;
+            (int X, int Y) aim = enemy?.Walk.Position(now) ?? origin;
+            if (aim == origin)
+            {
+                double angle = AreaRng(player).NextDouble() * Math.Tau;
+                aim = (origin.X + (int)Math.Round(targetRange * Math.Cos(angle)),
+                    origin.Y + (int)Math.Round(targetRange * Math.Sin(angle)));
+            }
+
+            ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;
+            var use = CaptureGemProjectile(player, session, source.Id, source, aim,
+                CaptureSkillCriticalRoll(player, source.Id), sequence, from: origin, capturedSkill: gem);
+            var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y, sequence: sequence,
+                flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+            session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce UnseenStrike triggered"));
+            session.ReleaseNow(use);
+            triggered++;
         }
         return triggered;
     }
