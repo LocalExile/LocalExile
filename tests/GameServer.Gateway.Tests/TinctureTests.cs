@@ -98,7 +98,14 @@ public class TinctureTests
                 Stat.TinctureModEffectPlusPctPerEmptyFlaskSlot => 10,
                 _ => 0,
             }, emptyFlaskSlots: 2);
-            Assert.Equal(2.2, mult, 6);
+            // 100% increased (30 local + 50 + 2 x 10 per empty slot), then 20% quality as more effect.
+            Assert.Equal(2.4, mult, 6);
+            // A 20% quality Horticultural Prismatic Tincture (22% increased effect) shows its 100% implicit as 146%:
+            // 1.22 x 1.20 = 1.464, rounded down to two decimals.
+            Assert.Equal(1.46, Tinctures.EffectMultiplier(qualityUp, new Dictionary<uint, int>
+            {
+                [Stat.LocalTinctureModEffectPlusPct] = 22,
+            }, _ => 0), 6);
             var scaled = Tinctures.ScaledMods(withCulling, items.Mods, mult);
             int rawCrit = ItemModStats.Values(withCulling, items.Mods, local: false)
                 .Where(s => s.Id == Stat.CriticalStrikeChancePlusPctWithTincturedWeapons).Sum(s => s.Value);
@@ -410,7 +417,8 @@ public class TinctureTests
             var stats4 = Game.CharacterPlayerStats(conn4);
             List<uint>? advDeactivated = null;
             Game.AdvanceTincturesLocked(conn4, now: t4 + 0.2, seconds: 0.2, stats4, out _, out _, ref advDeactivated);
-            Assert.Equal(multBefore + 0.5, conn4.TinctureEffects.Of(slot4.Id)!.EffectMultiplier, 6);
+            // 50% increased, multiplied by the quality's more multiplier like the rest of the increased effect.
+            Assert.Equal(multBefore * 1.5, conn4.TinctureEffects.Of(slot4.Id)!.EffectMultiplier, 6);
 
             // Spell isolation on DoT multiplier: main_hand ignite scales, spell ignite does not.
             int Stats4(uint key) => stats4.GetValueOrDefault(key);
