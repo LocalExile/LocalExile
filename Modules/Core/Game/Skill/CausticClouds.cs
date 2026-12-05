@@ -536,7 +536,8 @@ public static partial class Game
                             coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);
                         if (applied is { } effect)
                         {
-                            ground.Chilled.Add(monster);
+                            if (ground.Chilled.Add(monster))
+                                RecoverLifeOnNewChillLocked(ground.Source.Player, monster, effect);
                             ground.Source.Player.RecentEvents.Record(StatConditions.ChilledEnemy, at);
                             RecordGlacialCageAuraChill(monster, owner, ground.ChillSource, at, effect.Until,
                                 chill.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
