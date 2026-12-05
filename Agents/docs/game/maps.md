@@ -145,8 +145,27 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   account has acquired a Voidstone (flag in its Standard stash), completing a node completes every normal node of the
   same or lower tier, without bonus objectives. Astrolabes and Memory Threads are refused on Nightmare nodes (beyond
   Voidstones) and unique/fragment nodes with the client's `ItemError` texts.
+- **Vaal Temple Map:** the area places 10 additional Vaal Vessels, each with three normal guard packs (the Vaal
+  side-area boss is not summoned); their contents are corrupted. The corruption implicit *"additional Exquisite Vaal
+  Vessel"* places one more with rolled `ChestSupporterVaal` daemon mods, and *"Unique Monsters drop Corrupted Items"*
+  corrupts unique-monster drops (a client flag on the item).
 - **The map stash tab** takes nothing yet: the client lists its maps by tier, and how it places them is not known
   ([18](../protocol/18-stash.md) §7).
+
+## Atlas anomalies
+
+Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox); marked items are local policy.
+- Completing a T16+ map on a normal map node (also Nightmare, Guardian, Vaal Temple) in a quadrant elevated by a
+  socketed Voidstone can manifest only that quadrant's anomalies. Each rolls an independent 5% (local policy, the
+  source is unknown): about 26/23/10/14% for at least one per quadrant.
+- An anomaly opens with no item at area level 83 with the T16 tier block (`MapArea.TierStats`), without the Atlas
+  tree, fragments or scarabs. Content anomalies are combat only.
+- Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3), Forgotten
+  Shrine (Ipaatiki: one free twice-corrupted unique of 3) and Gambling District stay until their reward is taken.
+- Gambling District (Ventor's Strongbox): 250 Gold for the first open, x6 to x12 for each next, 5 opens; rewards are
+  Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem. The Lockpick is not implemented.
+- Rewards need the run owner online with the anomaly open. Manor Foyer, Court of Chaos and Lake Islet keep the old
+  simple reward.
 
 ## Monster hit modifiers
 
