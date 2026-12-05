@@ -220,9 +220,19 @@ public static partial class Game
             if (skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.UsedAttack, now);
             if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
         }
+        var useStats = StatSourceValues(player);
+        if (activated && useStats.GetValueOrDefault(Stat.SelfFireDamageOnSkillUse) is > 0 and var selfFireDamage)
+        {
+            ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Fire, selfFireDamage, selfFireDamage), now,
+                "death from fire damage on skill use");
+            if (player.PlayerLife == 0) return;
+        }
+        if (activated && RandomRolls.Chance(useStats.GetValueOrDefault(Stat.EnergyShieldRechargesOnSkillUseChancePct), 100, AreaRng(player)))
+            player.EnergyShield.StartRecharge(now, PlayerStatValues(player).GetValueOrDefault);
         var raw = StatSourceValues(player);
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
         ApplySiphoningSkillUseLocked(player, now, raw);
+        ApplyTravelAndGuardSkillUseLocked(player, now, activated, effect, raw);
         long loss = activated ? Math.Max(0, raw.GetValueOrDefault(Stat.LoseXManaWhenYouUseSkill)) : 0;
         if (activated && raw.GetValueOrDefault(Stat.LosePctOfManaWhenYouUseAnAttackSkill) is > 0 and var percent
             && (effect < 0 || SkillsFor(player).IsAttack(effect)))
