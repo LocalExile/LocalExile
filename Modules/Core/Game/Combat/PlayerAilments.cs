@@ -77,7 +77,7 @@ public static partial class Game
         // Ailment damage is a separate ordinary roll from the pre-hit range. Hit luck and the hit's critical
         // multiplier cannot alter its distribution; non-damaging ailments still use the actual mitigated hit.
         var ailmentBase = DamagePacket.Empty;
-        if (critical || settings.IgniteChance > 0)
+        if (!settings.NeverIgnite && (critical || settings.IgniteChance > 0))
         {
             if (settings.AllDamageCanIgnite) ailmentBase = baseHit.Roll(player.IncomingHitRandom);
             else
@@ -86,6 +86,8 @@ public static partial class Game
                 ailmentBase = DamagePacket.Of(DamageType.Fire, fire, fire);
             }
         }
+        uint ailmentThreshold = player.PlayerMaxLife;
+
         double durationFactor = LetheShadeAilmentDuration(Get);
         var defences = PlayerElementalDefencesAt(player, now, Get);
         int reflectChance = Get(Stat.ReflectNonDamagingAilmentsPctChance);
@@ -93,7 +95,7 @@ public static partial class Game
         long freezeBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Freeze) : 0;
         long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
-            ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
+            ailments.Apply(ailmentBase, taken, critical, ailmentThreshold, now, defences, player.IncomingHitRandom, settings, source,
                 durationFactor), stats);
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)

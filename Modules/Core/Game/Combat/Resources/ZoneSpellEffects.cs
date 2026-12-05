@@ -129,6 +129,7 @@ public static partial class Game
         {
             if (state.Sigils.Remove(player, out var old)) EndZoneSpell(old, now);
             var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats);
+
             state.Sigils.Add(player, sigil);
             ShowZoneSpell(sigil, "Metadata/Effects/Spells/circle_of_power/circle_of_power.ao", basis);
             UpdateZoneRecipients(sigil, now, changedStage: false);
