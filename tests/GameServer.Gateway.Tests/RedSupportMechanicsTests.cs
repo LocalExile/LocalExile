@@ -140,6 +140,18 @@ public sealed class RedSupportMechanicsTests
         Assert.All(new[] { immune, avoid, dead, lifeless, friendly },
             target => Assert.Equal(double.NegativeInfinity, target.MaimedUntil));
 
+        static int MinionMaim(uint key) => key == Stat.MinionMaimOnHitPct ? 100 : 0;
+        var ownerTarget = new SpawnedMonster("owner attack", new(105, 100, 100), 0, 0, 1000) { Hostile = true };
+        Game.HitDebuffsOnHitLocked(ownerTarget, MinionMaim, spell: false, critical: false, now: 10, new Random(4));
+        Assert.Equal(double.NegativeInfinity, ownerTarget.MaimedUntil);
+        foreach (var (spell, minionAttack, expected) in new[] { (false, true, true), (true, false, false), (false, false, false) })
+        {
+            var target = new SpawnedMonster("minion-maim", new(105, 100, 100), 0, 0, 1000) { Hostile = true };
+            Game.HitDebuffsOnHitLocked(target, MinionMaim, spell, critical: false, now: 10, new Random(4),
+                targetWasFullLife: false, minionAttack: minionAttack);
+            Assert.Equal(expected, target.MaimedUntil > 10);
+        }
+
         // The support benefit cannot outlive Maim when enemy-debuff cleanup ends movement first.
         monster.MaimedUntil = double.NegativeInfinity;
         Assert.Equal(0, Game.MaimedPhysicalTaken(monster, 13));

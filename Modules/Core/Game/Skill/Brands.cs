@@ -1543,9 +1543,11 @@ public static partial class Game
 
     // ---- 4. Wintertide Brand (Stacking Cold DoT + Wintertide's End) -----------------------------------------------------
 
-    static double WintertideDpsFor(SupportedGem gem, IReadOnlyDictionary<uint, int> player, int stages, PlacedAreaHit? placement = null)
+    static double WintertideDpsFor(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats,
+        int stages, double now, PlacedAreaHit? placement)
     {
-        var merged = MergeSkillStats(player, gem.Stats);
+        var caster = placement is null ? playerStats : placement.Device.Offense?.Caster ?? TotemCasterStats(playerStats);
+        var merged = MergeSkillStats(caster, gem.Stats);
         int Get(uint key) => merged.GetValueOrDefault(key);
         int Own(string name) => BrandStat(gem.Stats, name);
         double baseDps = Get(Stat.BaseColdDamageToDealPerMinute) / 60.0;
@@ -1558,6 +1560,9 @@ public static partial class Game
         double more = WintertideDotSupportMore.Aggregate(
             DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
             (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
+        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+            more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Cold);
+        more *= LifetapDamageOverTimeMore(player, now, gem.Stats.GetValueOrDefault);
         if (Get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             more *= Math.Max(0, 1 + berserkerMore / 100.0);
         if (Get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
@@ -1577,8 +1582,9 @@ public static partial class Game
         int perStage = Math.Max(0, GolemStat(gem.Stats, Stat.ImmolationBrandBurnDamagePlusPctFinalPerStage));
         more *= 1.0 + Math.Max(0, stages) * perStage / 100.0;
         double dotMult = Math.Max(0, 1.0 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus)) / 100.0);
-        return baseDps * Math.Max(0, 1 + increased / 100.0) * more * dotMult
+        double dps = baseDps * Math.Max(0, 1 + increased / 100.0) * more * dotMult
             * DamageStats.SkillDotMore(DamageType.Cold, Get);
+        return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, 1)).DamagePerSecond;
     }
 
     static void ActivateWintertideBrandLocked(Player player, BrandState state, ActiveBrand brand,
@@ -1590,7 +1596,7 @@ public static partial class Game
         brand.WintertideMaxStages = maxStages;
         if (brand.Stages < maxStages) brand.Stages++;
 
-        brand.WintertidePrimaryDps = WintertideDpsFor(brand.Gem, playerStats, brand.Stages, brand.Placement);
+        brand.WintertidePrimaryDps = WintertideDpsFor(player, brand.Gem, playerStats, brand.Stages, now, brand.Placement);
 
         // Inflict Chill on the attached enemy
         int chillEffect = BrandStat(playerStats, "winter_brand_chill_effect_+%") + BrandStat(brand.Gem.Stats, "winter_brand_chill_effect_+%");
@@ -1607,7 +1613,7 @@ public static partial class Game
         int radius = BrandEffectiveRadius(player, brand, playerStats);
         SpawnTempEffectLocked(player, state, at, WintertideNovaAo, now + 0.5, bytes, (float)Math.Clamp(radius / 22.0, 0.6, 3.0));
 
-        double dps = WintertideDpsFor(brand.Gem, playerStats, Math.Max(1, brand.Stages), brand.Placement);
+        double dps = WintertideDpsFor(player, brand.Gem, playerStats, Math.Max(1, brand.Stages), now, brand.Placement);
         if (!(dps > 0)) return;
         int baseEndMs = BrandStat(brand.Gem.Stats, "base_tertiary_skill_effect_duration");
         if (baseEndMs <= 0) baseEndMs = 2000;

@@ -41,6 +41,14 @@ static partial class Game
         Stat.SupportDivineCryDamagePlusPctFinal,
     ];
 
+    static double ChaosAreaSpellDotMore(Player player, Func<uint, int> caster, Func<uint, int> own, double now)
+    {
+        double more = ChaosAreaDotSupportMore.Aggregate(1d, (m, key) => m * Math.Max(0, 1 + own(key) / 100d));
+        if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+            more *= PlayerHitDamage.SpellDamageMore(caster, DamageTypeHistory.Chaos);
+        return more * LifetapDamageOverTimeMore(player, now, own);
+    }
+
     static bool IsContagionEffect(string? effect) => effect is "Contagion" or "ContagionAltX" or "ContagionAltY";
 
     /// <summary>Contagion (GrantedEffects <c>Contagion</c>) or Contagion of Subsiding (<c>ContagionAltX</c>): what one cast
@@ -48,30 +56,35 @@ static partial class Game
     /// gem level's resolved value) with the increases a spell's chaos damage over time takes (its implicit
     /// spell_damage_modifiers_apply_to_skill_dot and is_area_damage admit spell and area damage), the supports' more
     /// multipliers and the damage over time multipliers. Transference spreads on hit.</summary>
-    internal static MonsterContagion.Cast? ContagionCast(Player player, ushort skillId, int effect, SupportedGem? supported = null)
+    internal static MonsterContagion.Cast? ContagionCast(Player player, ushort skillId, int effect, SupportedGem? supported = null) =>
+        ContagionCast(player, skillId, effect, supported, fromPlacement: false);
+
+    static MonsterContagion.Cast? ContagionCast(Player player, ushort skillId, int effect, SupportedGem? supported, bool fromPlacement)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (!IsContagionEffect(id)) return null;
         var gem = supported ?? SupportedSkill(player, skillId);
         var own = gem.Stats;
-        var playerStats = CharacterPlayerStats(player);
+        var owner = CharacterPlayerStats(player);
+        var playerStats = fromPlacement ? TotemCasterStats(owner) : owner;
         var merged = MergeSkillStats(playerStats, own);
         int Get(uint k) => merged.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
         int Player(uint k) => playerStats.GetValueOrDefault(k);
 
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
-        if (!(perSecond > 0) || DamageStats.Prohibited(DamageType.Chaos, Get)) return null;
+        if (DamageStats.Prohibited(DamageType.Chaos, Get)) perSecond = 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct);
         var placed = PlacedKind(gem);
         if (placed.Trap || placed.Mine)
             increased += (double)Get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
-        double more = ChaosAreaDotSupportMore.Aggregate(1.0, (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
+        double more = ChaosAreaSpellDotMore(player, Player, Own, ProjectileWorldTime(player));
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
             * GhorrDotMore(player, skillId) * DamageStats.SkillDotMore(DamageType.Chaos, Get);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
+        dps = new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
         int radius = SkillRadius(player, own, spell: true, effect);
         return new(dps, seconds, radius, id == "ContagionAltX" ? 0.75 : 1, skillId, Caster: player)
         {
@@ -100,6 +113,7 @@ static partial class Game
 
     static void ApplyContagionLocked(Player player, (int X, int Y) centre, MonsterContagion.Cast cast)
     {
+        if (!(cast.DamagePerSecond > 0)) return;
         int affected = 0;
         int radius = cast.Radius;
         double now = ProjectileWorldTime(player);

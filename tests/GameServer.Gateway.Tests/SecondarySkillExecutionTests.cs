@@ -75,6 +75,27 @@ public sealed class SecondarySkillExecutionTests
         critical.Roll = 0;
         Assert.Equal(900u, Detonate("Fire Trap", false, "Charged Traps Support"));
 
+        // Arc's chain is a separate release path. Its primary hit still belongs to the trap or mine.
+        foreach (bool mine in new[] { false, true })
+        {
+            uint penetration = mine ? Stat.MineDamagePenetratesPctElementalResistance : Stat.TrapDamagePenetratesPctElementalResistance;
+            using var penetrates = OverrideStat(f.Player, penetration, 25);
+            using var outgoing = GameEvents.OutgoingDamage.Add("Game", (player, _, _, packet) =>
+                player == f.Player ? DamagePacket.Of(DamageType.Lightning, 100, 100) : packet);
+            ushort skill = Equip(f, "Arc", mine ? "Blastchain Mine Support" : "Trap Support", "Culling Strike Support");
+            var arc = Game.SupportedSkill(f.Player, skill);
+            var key = Game.CaptureGemSourceRowsLocked(f.Player).Single(s => s.Effect == arc.Effect).Identity;
+            var device = new PlacedSkills.Placed(778, skill, arc.Effect, (100, 100), mine, 0, 10,
+                DamagePacket.Empty, arc.Stats, 0, 0, false, 0) { Source = f.Player.GemSourceLifetimes.Capture(key) };
+            var victim = new SpawnedMonster("victim", new(102, 100, 0), 0, 0, 1000) { Hostile = true };
+            f.Player.Area.Monsters[900] = victim;
+            PlacedHit(f, device);
+            Assert.Equal(875u, victim.Life);
+            victim.Life = 220;
+            PlacedHit(f, device);
+            Assert.Equal(0u, victim.Life);
+        }
+
         uint Detonate(string name, bool mine, params string[] supports)
         {
             // Each comparison starts on fresh ground. Fire Trap adds damage against a burning target.
