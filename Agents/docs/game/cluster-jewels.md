@@ -18,8 +18,9 @@ Game data: `PassiveTreeExpansionJewels` (indices per size), `PassiveJewelSlots` 
 | Large | 8-12 | 2 | 3 | `Metadata/Items/Jewels/JewelPassiveTreeExpansionLarge` |
 
 A non-unique cluster jewel carries one enchantment for its passives, and a medium or large one a second for its
-sockets (one and two respectively since 3.11). Its affixes add notables, more to the small passives ("also grant") or
-their effect.
+sockets (one and two respectively since 3.11.1; a legacy large one says one). The server takes the socket count from
+that enchantment, and only a jewel made before it wrote the enchantment falls back to its size's count. Its affixes add
+notables, more to the small passives ("also grant") or their effect.
 
 ### The theme
 
@@ -42,7 +43,9 @@ the suffix's life, two sockets and the fire mastery, and read as the game's own 
 
 A new item of a cluster base gets these enchantments as it is made (`ItemCatalog.Create`): a theme of its size (not one
 whose tag says `old_do_not_use`), a count in the base's range and the size's sockets. The game's own weights for the
-theme and the count are not known; each is as likely as another.
+theme and the count are not published (no weight column in `PassiveTreeExpansionSkills`, none on the
+`JewelExpansionPassiveNodes` mod, none in Craft of Exile's or poedb's cluster data, 2026-12-04); each is as likely as
+another.
 
 The client builds the layout from the **cell's size** (`PassiveTreeExpansionJewels` keyed by the base type), not from the
 jewel's: a large cell has 8-12 nodes of which 2 are sockets, a medium 4-6 of which 1, a small 2-3 of which 1. The
@@ -68,20 +71,39 @@ Voices, the unique large cluster jewel, is the exception the server uses as its 
 - The client numbers the socket cells of a large jewel 51, 52 and 53 whatever its socket count (it offers 53 even for a
   two-socket large). Its two **real** sockets are attached to its first and third child slots (cells 51 and 53), not
   51 and 52; the server accepts any of a parent's expansion cells and lets the client's layout decide which one it opens.
+  A legacy one-socket large has its socket in the middle (template index 6, cell 52), as Path of Building's
+  `PassiveSpec:BuildSubgraph` places it; not measured live (`scripts/re/frida/trace-cluster-ids.js`).
 
 ## Other rules
 
-- **Points**: every cluster passive costs a point like a tree passive. Unsocketing the jewel refunds all the points
-  spent in its cluster; if a jewel socket or a keystone of that cluster was allocated, unsocketing costs one refund
-  point instead.
+- **Points**: every cluster passive costs a point like a tree passive.
+- **Refund Subtree** (client 3.29.3c/d, static RE 2026-12-04): right-clicking a socketed cluster jewel calls slot +0x4a8
+  of the socket's one-cell grid, `0x140305a80`. With none of the jewel's own nodes allocated, or a jewel in one of its
+  own sockets, it sends the ordinary C→S 0x28 pick-up at once (the server refuses the second case). Otherwise it counts
+  the cost with `0x141f034e0`: the sum of each allocated own node's PassiveSkills cost (+0xb2): **1 for a jewel socket
+  or a keystone, 0 for a small or a notable** (nested jewels' nodes are another graph and do not count), so 0 to 3
+  refund points (the wiki's "one point if a socket or keystone was allocated" undercounts two sockets). It shows Free,
+  "1 refund point" or "{0} refund points"; with too few points "Not enough refund points!" and nothing is sent. On Yes
+  it sends the same 0x28. The server then removes every own node of the jewel (each returns its passive point), spends
+  the points, and sends the tree (0x33) **before** the 0xbf pair: once the jewel leaves, the client drops its graph and
+  its 0x33 diff skips ids of a slot without one, so later it could not clear them
+  (`PassiveAllocation::IsAllocatedLeaf`). A swap (0x4a, 0x2a) has no dialog: refused while own nodes are allocated, free
+  otherwise. On the right-click pick-up a stale id in the jewel's block goes with it for free. A Ctrl+click of a
+  socketed jewel into the stash (0xe0/0xe1) is refused. Not handled: the controller UI's 0x2c (slot +0x4d0, same dialog)
+  and a Ctrl+click into a sell or trade offer (0xb2, which takes any inventory row); refunding one cluster socket or
+  keystone through 0x36 costs 1 refund point in the client (`0x141f01860`, gold variant `0x141f018f0`), which the server
+  does not charge yet.
 - **Notables**: one jewel never has the same notable twice; the same notable in two jewels stacks.
 - **Radius**: cluster passives are never in the radius of a jewel, and a radius jewel socketed into a cluster jewel
-  socket has no radius effect. Path of Building precomputes `socket.nodesInRadius` in `PassiveTree.lua` before
-  `PassiveSpec:BuildClusterJewelGraphs` adds the synthetic cluster nodes, so its radius functions do not see them
-  either; the client also draws cluster passives in the separate PassiveJewels pane.
+  socket has no radius effect, a Passage jewel's bypass included (poewiki "Cluster jewel"); it may still be socketed
+  there, and the client only warns (`PassiveNodeExpansionJewelRadiusWarning`: "Jewel Radius will not function in a
+  Socket added by a Cluster Jewel"). A timeless jewel stays refused there (not checked). Path of Building precomputes
+  `socket.nodesInRadius` in `PassiveTree.lua` before `PassiveSpec:BuildClusterJewelGraphs` adds the synthetic cluster
+  nodes, so its radius functions do not see them either; the client also draws cluster passives in the separate
+  PassiveJewels pane.
 - **Refunds**: a socket that still holds a jewel cannot be refunded until the jewel is taken out (the client has no
   automatic return).
-- **Taking a nested jewel out**: only the leaving jewel's own passives block its removal. A nested cluster jewel (in an
+- **Taking a nested jewel out**: only the leaving jewel's own nodes are refunded with it. A nested cluster jewel (in an
   expansion cell of another cluster) leaves even while the outer jewel keeps all of its passives allocated; the outer
   jewel can only leave once its cells are empty.
 
@@ -108,18 +130,18 @@ Rules, as a checklist:
 | Rule | Status |
 |---|---|
 | A cluster jewel goes into a large tree socket (pane cells 11, 12, 13, 15, 17, 20) | **works** |
-| A cluster jewel opens only the cluster sockets it has (Voices 3, large 2, medium 1, small 0; the small template's socket is a stat-less node) | **works** |
+| A cluster jewel opens only the cluster sockets it has (Voices 3, else its socket enchantment: large 2, legacy large 1, medium 1, small 0; the small template's socket is a stat-less node) | **works**; the legacy large's middle socket follows Path of Building, not a live trace |
 | Nesting by size: a cluster jewel fits only a socket of its own size (large tree socket → large, large jewel's sockets → medium, medium one's socket → small) | **works** |
 | A normal jewel (ordinary/magic/rare/unique) in any open cluster socket counts like a tree jewel | **works** |
-| Removing a cluster jewel needs its own sockets empty, its passives refunded, and costs one refund point | **works**: a jewel with allocated passives cannot leave, because the tree would keep listing nodes of a jewel the client no longer has (`PassiveAllocation::IsAllocatedLeaf`) |
+| Removing a cluster jewel needs its own sockets empty; with own nodes allocated it refunds them (Refund Subtree: 1 refund point per allocated socket or keystone) | **works** for the right-click pick-up (0x33 before the 0xbf pair); a swap is refused while own nodes are allocated; not traced live |
 | The cluster's passive points are refunded when a passive is refunded (C→S 0x36, expansion flag) | **works**: the client drops the node itself and the point returns |
 | `/cluster_jewel` and `/voices` make a real item the client draws (enchantments, notables) | **works** (dev source only) |
 | Allocating the cluster's passives costs points | **works**: a point each, counted in the tree message's unspent; the ids ride in its third list and are saved with the character (see below) |
-| Cluster notables, small passives and keystones give their stats | **partly**: a tree-socket cluster gives the theme on each small passive as it is taken, nothing on a socket, and its notables' rows once all of its passives are allocated. A measured 4-passive medium in an expansion cell gives the theme on each of its smalls and nothing on its socket; other expansion-cell shapes count once all passives are allocated. Keystones are not modelled |
+| Cluster notables, small passives and keystones give their stats | **partly**: a tree-socket cluster gives the theme on each small passive as it is taken, nothing on a socket, and its notables' rows once all of its passives are allocated. A measured 4-passive medium in an expansion cell gives the theme on each of its smalls and nothing on its socket; other expansion-cell shapes count once all passives are allocated. A single-keystone small grants its keystone, whose effect the server models (see the [list](cluster-jewel-list.md)) |
 | One copy of a notable per jewel, the same notable stacked across jewels | **no**: notables are not tracked |
-| Cluster passives are never in another jewel's radius; a radius jewel in a cluster socket has no radius | **by design**: Path of Building precomputes each socket's `nodesInRadius` before `BuildClusterJewelGraphs` adds the cluster nodes, and the client draws them in a separate pane; the server's radius query covers only the ordinary PSG |
+| Cluster passives are never in another jewel's radius; a radius jewel may go in a cluster socket and has no radius there | **works**: Path of Building precomputes each socket's `nodesInRadius` before `BuildClusterJewelGraphs` adds the cluster nodes, and the client draws them in a separate pane; the server's radius query covers only the ordinary PSG |
 | Abyss jewels in cluster sockets | **no**: abyss sockets live on items, out of scope |
-| Vendor recipe (5 of the same size and rarity for one new jewel) | **no** |
+| Vendor recipe (5 magic or 5 rare of one size for one new unidentified jewel of that size and rarity, lowest item level, new enchantments and affixes, corruption not kept) | **works**: the general five-matching-bases recipe (`Rules.VendorRecipes.cs`) makes the output as a new item, so it gets a new theme and count |
 
 Mods, kind by kind:
 
@@ -128,7 +150,7 @@ Mods, kind by kind:
 | **Notables** (301) | Every notable's `affliction_notable_*` row is added once all of the jewel's passives are allocated (the sum does not need their positions). All 301 have a row. The generated list marks 42 with every stat read, 118 partial (condition or unread stat) and 141 with no read stat; a partly allocated cluster has no notable stats yet. | The server applies the row generically, but conditional or minion/trap/totem stats may have no consumer. |
 | **Small passives** (the theme, and 211 "also grant" mods of 42 stats) | Each allocated small passive grants the theme's own stats (its `PassiveSkills` row) and the jewel's "also grant" mods (`ClusterJewelStats.ThemeStats` translates the granted stat: `..._grant_str` is `additional_strength`, `..._grant_fire_resistance_%` is `base_fire_damage_resistance_%`…; 20 of the 42 are translated). | Sockets are assumed to be taken last, so a partly allocated cluster may count one as a small passive; the other 22 "also grant" stats (per-skill-type speeds, minion and totem grants and the like) are not translated, and a theme's stat counts only where the server reads that stat. |
 | **Small-passive effect** (2) | **works** for the theme: `local_affliction_jewel_small_nodes_have_effect_+%` scales it on every small passive of a fully allocated cluster. | Not applied to the notables (they are not small passives). |
-| **Keystones** (7) | The item can carry them. | One node at template index zero grants its PassiveSkills stats on allocation. Most individual keystone effects remain partial. |
+| **Keystones** (7) | **works**: one node at template index zero grants its `keystone_*` stat on allocation, and all seven effects match the client's stat descriptions. | A cell whose layout is not known yet grants no keystone. |
 | **Structure** (11) | **works**: a new jewel has its theme, count and sockets; `/voices` writes its override and empty passives; the socket counts drive which cells open. | The theme and the count are picked evenly, not by the game's weights. |
 
 A single-keystone small cluster in tree cell 20 constructs node 199 (block 195, start 4, template index 0). In nested cell 51 it constructs node 208 (position 3, block 207). Only allocated host sockets grant cluster stats.
@@ -141,14 +163,15 @@ can still be partly inert even after the mapping.
 
 ## The client's cluster node ids
 
-The client sends the allocated cluster nodes as small ids (196, 198, 202, 206 for a Voices), not
-`PassiveSkillGraphId`s. The set mirrors the client's own (0x34 adds, 0x36 refunds) and is **saved with the character**, so
-a relog restores it: the block base is fixed per pane cell and the layout is deterministic for the same jewel, so the ids
-the client builds again are the same. On load the server only keeps as many as the socketed cluster jewels still have
-room for (`ClusterNodeBudget`: the `Adds N Passive Skills` count per jewel, or Voices' empty passives plus its sockets)
-and drops them all when no cluster jewel is socketed. A cluster jewel may not leave its socket while its passives are
-allocated: a tree that lists nodes of a jewel the client no longer has crashes it in
-`PassiveAllocation::IsAllocatedLeaf`, so the player refunds them first.
+The client sends the allocated cluster nodes as small ids (196, 198, 202, 206 for a Voices), not `PassiveSkillGraphId`s.
+The set mirrors the client's own (0x34 adds, 0x36 refunds) and is **saved with the character**, so a relog restores it:
+the block base is fixed per pane cell and the layout is deterministic for the same jewel, so the ids the client builds
+again are the same. On load the server only keeps as many as the socketed cluster jewels still have room for
+(`ClusterNodeBudget`: the `Adds N Passive Skills` count per jewel, or Voices' empty passives plus its sockets) and drops
+them all when no cluster jewel is socketed; a load whose trims return a jewel (a socket given up) also drops the ids no
+socketed jewel's layout has, and saves that. A cluster jewel leaves with allocated passives only through Refund Subtree
+(above), whose tree goes out before the jewel leaves: a tree that lists nodes of a jewel the client no longer has
+crashes it in `PassiveAllocation::IsAllocatedLeaf`.
 
 The ids come from the client's own node-id function (`FUN_141f15060`; the generator is `FUN_141f16a00` and the
 constructor `FUN_141f17de0`, all decompiled after the full analysis and traced live with

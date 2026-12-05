@@ -43,8 +43,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Read-only inventories emit `0x00c2` permissions; Heist NPC equipment handles `0x00fd` and controller `0x002d` moves.
 - Soul Ripper spends charges for Vaal souls when allowed, and Forbidden Taste applies its recovery and chaos damage.
 - Forbidden Flame/Flesh roll a class (or Uber Eldritch) ascendancy notable, and a matching pair in tree or open cluster
-  sockets grants its stats, attributes, buffs, auras and skills (checked offline). Harness the Void's chaos goes through
-  the hit's conversion; Fatal Flourish also repeats ranged attacks (not Barrage, rains, totems, traps or mines yet).
+  sockets grants its stats, attributes, buffs (with their icons), auras and skills (checked offline). Harness the Void's
+  chaos goes through the hit's conversion; Fatal Flourish also repeats ranged attacks (not Barrage, rains, totems, traps
+  or mines yet).
 - The Wise Oak, Taste of Hate and Soul Catcher apply their qualified damage modifiers during the flask effect.
 - Map flask penalties apply to utility and recovery flask effects and to awarded charges.
 - Alchemist's Genius: flask use rolls grant (10% effect, 20% charges, 4 s from ReminderText 189), rescaling flasks.
@@ -59,8 +60,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
   cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.
   Docs: [17](../docs/protocol/17-npcs.md).
-- Heist enchantment magnitudes and implicit-modifier magnitudes apply through Core Game.
+- Heist enchantment magnitudes and implicit-modifier magnitudes apply through Core Game, including the doubled and
+  tripled implicits of The Grey Spire and String of Servitude (live check pending).
   Current native tooltip comparison is pending ([13 §2c](../docs/protocol/13-items.md)).
+- Harvest quality enchantments grant their per-quality effect (attack speed, critical strike chance, range, elemental
+  damage, accuracy, Area of Effect, attributes, life, mana, resistances; live check pending).
 - Optional backpack mods can enable the native 20 slots; pickup stacks span both carried grids and quest rewards can enter the enabled backpack. Stored items remain removable after disabling the mod.
 
 - Character-build imports validate native items, trees, tattoo targets and limits, preserving secondary ascendancy and module-owned progress. Runtime golem sessions are cleared.
@@ -123,8 +127,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Orb of Chance** (local rule). Docs: [13](../docs/protocol/13-items.md), "Orb of Chance",
   [admission](../docs/re/chance-coe.md).
 - **Vaal Orb and corruption** (fresh client check pending): full 3.29 retail outcomes across gems, equipment (normal
-  through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, Eldritch single-implicit
-  replacement, 6-affix rare bricks with 1/36 max-link), maps/MapKeys (unidentified, 8-mod, +1 tier / T16 to Vaal
+  through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, one of several
+  implicits replaced, metamod-respecting 6-affix rare bricks with 1/36 max-link), maps/MapKeys
+  (unidentified, 8-mod, +1 tier / T16 to Vaal
   Temple, unique maps), jewels (standard, Abyss, Cluster, corrupted-only uniques) and flasks (-10% to +10% quality);
   unidentified items and tinctures are refused, and Hinekora's Lock previews match commits.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption", [notes](../docs/re/vaal-coe.md).
@@ -144,6 +149,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Orb of Dominance** (live 2026-11-29): on influenced armour one influenced mod leaves and another goes a tier up,
   the top tier to its Elevated mod, by the client's InfluenceModUpgrades table (`OrbOfDominance` in the Core Game
   module); refusing corrupted and mirrored items is the general currency rule.
+- **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets
+  the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items, and influenced drops get an
+  influenced affix. Docs: [13](../docs/protocol/13-items.md) §2f.
 - **Enkindling Orb.** Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb",
   [evidence](../docs/re/enkindling-coe.md).
 - **Instilling Orb.** Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb",
@@ -157,7 +165,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Catalysts and Tainted Catalyst** (not checked live): apply jewellery quality (+5/+2/+1 up to 20%, switching replaces
   type; Tainted rolls random type and 1–20% on corrupted jewellery), with Sinistral/Dextral prefix/suffix scaling.
   Docs: [13](../docs/protocol/13-items.md).
-- **Fracturing Orb** (verified live). Docs: [13](../docs/protocol/13-items.md), "Fracturing Orb",
+- **Fracturing Orb** (verified live). Fractured drops from monster mods and Expedition runic monsters (one random
+  explicit; not checked live). Docs: [13](../docs/protocol/13-items.md), "Fracturing Orb",
   [the game rules](../docs/re/fracturing-mirror-mechanics.md).
 - Mirror of Kalandra copies non-unique equipment, flasks and T1–16 maps, from non-public stash tabs and onto stash
   tabs too. Docs: [13](../docs/protocol/13-items.md).
@@ -174,6 +183,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Divine Vessels drop as the one-cell base used by the fragment stash. Both empty base types can capture
   Pantheon souls in matching Atlas maps and unlock upgrades at Sin (soul capture not checked live).
   Docs: [pantheon](../docs/game/campaign/pantheon.md).
+- Foulborn jewels (all 29), section-scoped unique roll groups (Ralakesh's Impatience and 3.29
+  Eyes of the Greatwolf), and `Can be modified while Corrupted` crafting work offline (live check pending).
+- Foulborn uniques (not checked live): each Foulborn mod replaces its own original (363 pairs), Ancient Orbs give an
+  ordinary unique, recipes skip them, and Grasping Coffers and the Hive Colony twins (a Breach unique) drop them.
+  Docs: [13](../docs/protocol/13-items.md) §2e.
 
 ## Not working yet
 

@@ -63,14 +63,28 @@ public sealed class BreachMetaProgressionTests
         Assert.EndsWith("53000000", Hex(fruit.Payload())); // u32 LE 83 = 0x53000000
 
         var uniques = new UniqueCatalog(items);
-        Assert.NotEmpty(MutatedUniqueCatalog.EligibleUniques(items.Mods));
-        string mutatedUniqueName = MutatedUniqueCatalog.EligibleUniques(items.Mods)
-            .First(n => uniques.Find(n) is not null);
-        var baseUnique = uniques.Create(mutatedUniqueName, new Random(7))!;
-        var foulborn = MutatedUniqueCatalog.Mutate(baseUnique, mutatedUniqueName, 1, items.Mods, new Random(7));
+        Assert.Contains("Xoph's Heart", MutatedUniqueCatalog.EligibleUniques(items.Mods));
+        // Each Foulborn mod replaces its own original (unique_item_foulborn_mods): Xoph's Heart's Ash mod by id, and its
+        // fire resistance through another row of the same mod (the definition names a different FireResist row).
+        string[] Explicits(Item item) =>
+            [.. item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => items.Mods.ByHash(m.Hash)!.Id)];
+        var baseUnique = uniques.Create("Xoph's Heart", new Random(7))!;
+        var foulborn = MutatedUniqueCatalog.Mutate(baseUnique, "Xoph's Heart", 2, items.Mods, new Random(7));
         Assert.NotNull(foulborn);
         Assert.True(foulborn!.Foulborn);
-        Assert.Null(uniques.Reforge(foulborn, _ => 1.0, new Random(1)));
+        var before = Explicits(baseUnique);
+        var after = Explicits(foulborn);
+        Assert.Contains("MutatedUniqueAmulet37NearbyEnemiesDebilitated", after);
+        Assert.Contains("MutatedUniqueAmulet37PhysicalDamageTakenAsFire", after);
+        Assert.DoesNotContain("NearbyEnemiesCoveredInAshUnique__1", after);
+        Assert.Equal(before.Length, after.Length);
+        Assert.Equal(before.Length - 2, before.Intersect(after).Count());
+        // A unique with no Foulborn version is not mutated.
+        Assert.Null(MutatedUniqueCatalog.Mutate(baseUnique, "Kalandra's Touch", 1, items.Mods, new Random(7)));
+        // An Ancient Orb reforges a Foulborn unique into an ordinary one.
+        var reforged = uniques.Reforge(foulborn, _ => 1.0, new Random(1));
+        Assert.NotNull(reforged);
+        Assert.False(reforged!.Foulborn);
 
         // Verify Foulborn currency orbs recognize and roll valid Magic/Rare items.
         var ringType = items.Find("Coral Ring")!;

@@ -37,6 +37,16 @@ public class ClusterJewelTests
         Assert.Equal([13, 8], jewel.Mods[0].Values);
         Assert.Same(fire, ClusterJewels.ThemeOf(large, jewel));
         Assert.Equal((8, 2), (Game.ClusterNodeBudget(jewel), Game.ClusterSocketCount(jewel)));
+        // The socket enchantment decides: a legacy one-socket large keeps one, a jewel without it its size's two.
+        var legacy = ClusterJewels.Create(large, fire, 8, 1)!;
+        Assert.Equal((8, 1), (Game.ClusterNodeBudget(legacy), Game.ClusterSocketCount(legacy)));
+        Assert.Equal(2, Game.ClusterSocketCount(jewel with { Mods = [jewel.Mods[0]] }));
+        // Its one socket is the middle one: the middle child cell, at template index 6 (offset 6 + start in cell 20).
+        var legacyLayout = ClusterJewelLayout.For(20, legacy)!;
+        var middle = Assert.Single(legacyLayout.ChildSockets);
+        Assert.Equal(1, Program.Passives.ClusterIndex(middle.Key));
+        Assert.Equal(ClusterJewelLayout.Kind.Socket, legacyLayout.ByOffset[middle.Value]);
+        Assert.Single(legacyLayout.ByOffset.Values, k => k == ClusterJewelLayout.Kind.Socket);
 
         // Its notables are behind the theme's tag: they roll on this jewel, and not on one without a theme.
         var pool = rolls.Pool(large, jewel).Select(p => p.Mod.Id).ToList();
@@ -70,6 +80,18 @@ public class ClusterJewelTests
         var given = ItemCrafter.Build(items, rolls, $$"""{"base":"{{large.Id}}","mods":[{"id":"JewelExpansionPassiveNodes","section":"enchant","values":[13,10]}]}""", 84, new Random(4), out _)!;
         Assert.Equal((fire, 10, 1), (ClusterJewels.ThemeOf(large, given), Game.ClusterNodeBudget(given), given.Mods.Count));
         Assert.DoesNotContain(new UniqueCatalog(items).Create("Megalomaniac", new Random(202))!.Mods, m => m.Section == ModSection.Enchant);
+
+        // Five of one size and rarity vendor into one new unidentified jewel of that size and rarity at the lowest item
+        // level, with a new theme, count and affixes; a corrupted input does not carry over (poewiki "Vendor recipe system").
+        var five = Enumerable.Range(0, 5).Select(i => new InventoryItem((uint)(100 + i), 0, 0,
+            ClusterJewels.Create(large, fire, 8, 2, notables, itemLevel: 70 + i)! with { Rarity = ItemRarity.Rare, Corrupted = i == 0 })).ToArray();
+        var quote = new VendorRecipes(items).Evaluate(five, new Random(3));
+        Assert.Contains("five matching bases", quote.Recipes);
+        var renewed = Assert.Single(quote.Rewards);
+        Assert.Equal((large.Hash, ItemRarity.Rare, false, false, (byte)70),
+            (renewed.TypeHash, renewed.Rarity, renewed.Identified, renewed.Corrupted, renewed.ItemLevel));
+        Assert.NotNull(ClusterJewels.ThemeOf(large, renewed));
+        Assert.InRange(Game.ClusterNodeBudget(renewed), 8, 12);
     }
 
     [Fact]
@@ -118,8 +140,27 @@ public class ClusterJewelTests
         player.Character.RefundPoints = 5;
         player.Character.SavedPassiveProgress = new(default, player.Character.Passives, player.Character.MasteryEffects, 5);
 
-        Game.SpendClusterRemoval(player);
+        // A large cluster jewel in tree cell 20 with one small and one of its sockets allocated. A swap has no dialog and is
+        // refused; right-clicking it out (the client's Refund Subtree, then 0x28) refunds both nodes for one refund point,
+        // the socket's (a small or a notable costs none).
+        var large = Program.Items.Find("Large Cluster Jewel")!;
+        var jewel = ClusterJewels.Create(large, ClusterJewels.FindTheme(large.Cluster!, "Fire Damage"), 8, 2)!;
+        var inventory = Game.ItemsOf(player);
+        var placed = new InventoryItem(7001, 20, 0, jewel);
+        inventory.Put(PlayerInventories.PassiveJewels, placed);
+        var layout = ClusterJewelLayout.For(20, jewel)!;
+        ushort small = (ushort)(layout.Base + layout.ByOffset.First(p => p.Value == ClusterJewelLayout.Kind.Small).Key);
+        ushort socket = (ushort)(layout.Base + layout.ByOffset.First(p => p.Value == ClusterJewelLayout.Kind.Socket).Key);
+        player.Character.ClusterPassives.UnionWith([small, socket]);
+        var subtree = Game.ClusterSubtree(player, placed)!.Value;
+        Assert.Equal(new[] { small, socket }.Order(), subtree.Ids);
+        Assert.Equal(1, subtree.RefundCost);
+        Assert.NotNull(Game.ClusterRemovalRefusal(player, placed));
+        await Game.PickUpItem(player, new(PlayerInventories.InventoryId(PlayerInventories.PassiveJewels), placed.Id, 3, 0, 0));
+        Assert.Contains(inventory.Items(PlayerInventories.Cursor), i => i.Id == placed.Id);
+        Assert.Empty(player.Character.ClusterPassives);
         Assert.Equal((ushort)4, player.Character.RefundPoints);
+        Assert.Empty(CharacterSaves.Load(name)!.ClusterPassives ?? []);
 
         byte baseClass = (byte)Program.Skills.ClassFor(player.Character.ClassRow).IntegerId;
         ushort node = Game.OrdinaryPassives.Frontier(baseClass, AscendancyFamily.Normal, [])[0];

@@ -136,7 +136,9 @@ public static class InstanceWaypoints
 
     /// <summary>The Ascendancy Chamber's font: kind 0x0a has no screen-table name; the client passes the player's class byte
     /// (+0x158) to its listeners (instance +0x1a78, <c>0x140dcb330</c>), which open the class selector
-    /// (AscendancyClassSelectorWindow, <c>0x140b6da40</c>) for an unascended character, else the passive tree.</summary>
+    /// (AscendancyClassSelectorWindow, <c>0x140b6da40</c>) for an unascended character or one whose tree (0x33) lists no
+    /// main ascendancy node (descendancy nodes do not count), else the passive tree. The selector marks the current
+    /// class and sends C→S 0x39 for a re-choice as for the first one.</summary>
     public const byte AscendancySelectUi = 0x0a;
 
     /// <summary>C→S 0x39 (3 bytes, writer 0x140e27920, sent by the selector's Ascend, <c>0x140b6f890</c>): u8 the chosen

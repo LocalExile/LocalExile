@@ -472,7 +472,14 @@ public sealed class BatchProtocolHudHarvestTests
             var sword = ItemCatalog.Create(catalog.Find("Rusted Sword")!) with { ItemLevel = 70 };
             var rangeRecipe = RecipeById(harvest, "WeaponRangeEnchant");
             Assert.Null(harvest.ApplyHarvest(rangeRecipe.Hash, bow, rng));
-            Assert.NotNull(harvest.ApplyHarvest(rangeRecipe.Hash, sword, rng)?.Item);
+            var rangedSword = harvest.ApplyHarvest(rangeRecipe.Hash, sword, rng)?.Item;
+            Assert.NotNull(rangedSword);
+            // The quality effect they grant instead, in whole steps: +1 maximum Life per 2% quality (character),
+            // +1 weapon range (0.1 metre) per 10% quality (the weapon's own); 21% quality counts as 20.
+            int BodyLife(Item body) => ItemModStats.Sum([body], catalog.Mods).GetValueOrDefault(Stat.BaseMaximumLife);
+            Assert.Equal(10, BodyLife(enchantedBody.Item with { Quality = 21 }) - BodyLife(enchantedBody.Item with { Quality = 0 }));
+            int Range(Item weapon) => ItemModStats.Local(weapon, catalog.Mods).GetValueOrDefault(Stat.LocalWeaponRangePlus);
+            Assert.Equal(2, Range(rangedSword! with { Quality = 21 }) - Range(rangedSword with { Quality = 0 }));
 
             // Essence exchange: stack-proportional cost, tier preservation, corrupted tier 8 supported, Remnant of Corruption refused.
             var essenceRecipe = RecipeById(harvest, "RerollEssences");

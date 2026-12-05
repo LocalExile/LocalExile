@@ -890,6 +890,11 @@ public sealed class ExpeditionEncounter : IDisposable
                 if (pct > 0 && rng.Next(100) < pct && PickArtifactType(pools, f, level, ExpeditionTables.ChestTier.Mid, rng) is { } extraArt)
                     AddArtifact(extraArt, rng.Next(2, 5));
             }
+            // The relic's "Runic Monsters have 35% chance to drop an additional Fractured Item" (poedb Expedition).
+            int fracturedPct = mStat(Stat.ExpeditionElitePctToDropFracturedItem);
+            if (fracturedPct > 0 && rng.Next(100) < fracturedPct
+                && FracturedEquipment(catalog, RollsFor(roll.Player), pools, level, rng) is { } fracturedDrop)
+                roll.Made.Add(fracturedDrop.Item);
         }
 
         if (artifacts is not null)
@@ -919,6 +924,21 @@ public sealed class ExpeditionEncounter : IDisposable
                 }
             }
         }
+    }
+
+    // An additional fractured item (excavated chests, runic monsters): a rare equipment base the area level drops, with
+    // one random explicit fractured (ItemRolls.FractureDropped), unidentified.
+    static ItemDrops.Drop? FracturedEquipment(ItemCatalog catalog, ItemRolls rolls, ExpeditionTables.RewardPools pools, int level,
+        Random rng)
+    {
+        var eligible = pools.Equipment.Where(t => t.CanBeFractured && !t.Unmodifiable && t.DropLevel <= level).ToArray();
+        if (eligible.Length == 0)
+            eligible = pools.Equipment.Where(t => t.CanBeFractured && !t.Unmodifiable).ToArray();
+        if (eligible.Length == 0) return null;
+        var type = eligible[rng.Next(eligible.Length)];
+        var (sockets, links) = catalog.DropSockets(type, level, rng);
+        var item = rolls.Roll(ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = (byte)level }, ItemRarity.Rare, rng);
+        return ItemRolls.FractureDropped(item, type, rng) is { } fractured ? new(fractured with { Identified = false }, type) : null;
     }
 
     /// <summary>GameEvents.Kill: a dug monster that died, by anyone's hand (a minion's too), is out of the count at once.</summary>
@@ -1556,29 +1576,12 @@ public sealed class ExpeditionEncounter : IDisposable
             var type = eligible[rng.Next(eligible.Length)];
             var (sockets, links) = catalog.DropSockets(type, level, rng);
             var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = (byte)level, Influences = influence };
-            item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
+            item = InfluencedItems.WithInfluencedAffix(rolls, type, rolls.Roll(item, ItemRarity.Rare, rng), rng) with { Identified = false };
             rolled.Add(new(item, type));
         });
         ForChance(Stat.ExpeditionChestPctToDropFracturedItem, () =>
         {
-            var eligible = pools.Equipment.Where(t => t.CanBeFractured && !t.Unmodifiable && t.DropLevel <= level).ToArray();
-            if (eligible.Length == 0)
-                eligible = pools.Equipment.Where(t => t.CanBeFractured && !t.Unmodifiable).ToArray();
-            if (eligible.Length == 0) return;
-            var type = eligible[rng.Next(eligible.Length)];
-            var (sockets, links) = catalog.DropSockets(type, level, rng);
-            var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = (byte)level };
-            item = rolls.Roll(item, ItemRarity.Rare, rng);
-            if (rolls.Fracture(item, rng) is { } fractured)
-                item = fractured;
-            else if (item.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit).ToList() is { Count: > 0 } explicits)
-            {
-                var (mod, idx) = explicits[rng.Next(explicits.Count)];
-                var modsList = item.Mods.Where((_, i) => i != idx).ToList();
-                modsList.Insert(explicits[0].i, mod);
-                item = item with { Mods = modsList, FracturedCount = 1 };
-            }
-            rolled.Add(new(item with { Identified = false }, type));
+            if (FracturedEquipment(catalog, rolls, pools, level, rng) is { } fractured) rolled.Add(fractured);
         });
 
         // Guaranteed tier-appropriate bonus currency/league drops so unearthed chests always yield meaningful loot.

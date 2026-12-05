@@ -1108,6 +1108,10 @@ public static partial class Game
             if (gem.Stats.GetValueOrDefault(Stat.AttackSpeedPlusPctIfChangedStanceRecently) is int stanceSpeed and not 0
                 && player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player)))
                 skillSpeed += stanceSpeed;
+            // Undeniable counts this skill's accuracy with this hand, not only the character's (the pools).
+            if (Get(Stat.AttackSpeedPlusPctPer200AccuracyRating) != 0)
+                skillSpeed = ActorScale.Saturate((long)skillSpeed
+                    + AccuracyAttackSpeedDelta(player, CharacterPlayerStats(player), offHand, gem.Stats, gem.Effect));
             if (Supports.Of(gem.Effect)?.Types.Contains(120) == true)
                 skillSpeed += Get(Stat.RetaliationSkillSpeedPlusPct);
             int skillSpeedAfterMore = (int)Math.Round(skillSpeed * factor);

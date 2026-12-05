@@ -4,15 +4,15 @@ using GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// Data-driven mapping from PoE 3.29 <c>MutatedUnique*</c> (Foulborn) modifiers in <c>Mods</c> (365 rows) to the base
-/// unique items they mutate, resolved from <c>ItemVisualIdentity.Id</c> + <c>UniqueStashLayout</c> + <c>Words</c>.
-/// Framework catalog only: game rules deciding when/how many mutations apply live in modules.
+/// unique items they mutate, resolved from <c>ItemVisualIdentity.Id</c> + <c>UniqueStashLayout</c> + <c>Words</c>, and
+/// the mutation itself, which follows world.db's unique_item_foulborn_mods pairs (the Foulborn mod and the original it
+/// replaces). Framework catalog only: game rules deciding when/how many mutations apply live in modules.
 /// </summary>
 public static partial class MutatedUniqueCatalog
 {
     static readonly Lock Sync = new();
     static long _loadedRevision = -1;
     static Dictionary<string, string[]> _modIdsByUnique = new(StringComparer.OrdinalIgnoreCase);
-    static string[] _eligibleUniques = [];
 
     // GGG mod-ID typos / irregular ItemVisualIdentity names across the 365 MutatedUnique* rows.
     static readonly Dictionary<string, string> TokenAliases = new(StringComparer.Ordinal)
@@ -84,7 +84,6 @@ public static partial class MutatedUniqueCatalog
             }
 
             _modIdsByUnique = grouped.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.OrdinalIgnoreCase);
-            _eligibleUniques = [.. _modIdsByUnique.Keys.Order(StringComparer.OrdinalIgnoreCase)];
             Volatile.Write(ref _loadedRevision, rev);
         }
     }
@@ -95,12 +94,9 @@ public static partial class MutatedUniqueCatalog
         if (!list.Contains(modId, StringComparer.Ordinal)) list.Add(modId);
     }
 
-    /// <summary>All base unique names that have at least one <c>MutatedUnique*</c> modifier.</summary>
-    public static IReadOnlyList<string> EligibleUniques(ModCatalog mods)
-    {
-        EnsureLoaded(mods);
-        return _eligibleUniques;
-    }
+    /// <summary>The uniques that have a Foulborn version: those world.db's unique_item_foulborn_mods names (keys of
+    /// <see cref="GameDataCatalog.FoulbornMods"/>, by <see cref="UniqueCatalog.NameKey"/>).</summary>
+    public static IReadOnlyList<string> EligibleUniques(ModCatalog mods) => [.. GameDataCatalog.FoulbornMods.Keys.Order(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The <c>MutatedUnique*</c> modifier rows for <paramref name="uniqueName"/>, or empty when none exist.</summary>
     public static IReadOnlyList<ModCatalog.Mod> MutatedModsFor(string uniqueName, ModCatalog mods)
@@ -113,25 +109,36 @@ public static partial class MutatedUniqueCatalog
         return result;
     }
 
-    /// <summary>Replaces up to <paramref name="count"/> random explicit modifiers on <paramref name="uniqueItem"/> with
-    /// distinct <c>MutatedUnique*</c> modifiers belonging to <paramref name="uniqueName"/>. Returns null if the unique
-    /// has no mutated modifiers or no explicit modifiers to replace.</summary>
+    /// <summary>Replaces up to <paramref name="count"/> of <paramref name="uniqueItem"/>'s explicit modifiers with their own
+    /// Foulborn counterparts: each Foulborn mod replaces the one original world.db's unique_item_foulborn_mods pairs it
+    /// with (poewiki: "directly corresponds"), and an original with several counterparts takes one of them. The
+    /// replaced slots are picked at random among those with a counterpart. Null when the unique has no Foulborn version
+    /// or none of its originals is on the item.</summary>
     public static Item? Mutate(Item uniqueItem, string uniqueName, int count, ModCatalog mods, Random random)
     {
-        if (count <= 0 || uniqueItem.Rarity != ItemRarity.Unique) return null;
-        var pool = MutatedModsFor(uniqueName, mods);
-        if (pool.Count == 0) return null;
-        var explicitIndexes = new List<int>();
+        if (count <= 0 || uniqueItem.Rarity != ItemRarity.Unique
+            || !GameDataCatalog.FoulbornMods.TryGetValue(UniqueCatalog.NameKey(uniqueName), out var pairs)) return null;
+        var explicits = new List<(int Index, ModCatalog.Mod Mod)>();
         for (int i = 0; i < uniqueItem.Mods.Count; i++)
-            if (uniqueItem.Mods[i].Section == ModSection.Explicit) explicitIndexes.Add(i);
-        if (explicitIndexes.Count == 0) return null;
-
-        int mutations = Math.Min(count, Math.Min(pool.Count, explicitIndexes.Count));
-        var chosenPool = pool.OrderBy(_ => random.Next()).Take(mutations).ToArray();
-        var chosenSlots = explicitIndexes.OrderBy(_ => random.Next()).Take(mutations).ToArray();
+            if (uniqueItem.Mods[i].Section == ModSection.Explicit && mods.ByHash(uniqueItem.Mods[i].Hash) is { } mod)
+                explicits.Add((i, mod));
+        // Each original goes to the explicit with its exact Id, else to one with the same stats in the same order (a
+        // definition can name a renamed or reissued row: FireResistUnique__9 and its copy, an …Updated row).
+        var bySlot = new Dictionary<int, List<ModCatalog.Mod>>();
+        foreach (var original in pairs.Select(p => p.Original).Distinct())
+        {
+            int slot = explicits.FindIndex(e => e.Mod.Id == original);
+            if (slot < 0 && mods.ById(original) is { Stats.Count: > 0 } row)
+                slot = explicits.FindIndex(e => e.Mod.Stats.Select(s => s.Id).SequenceEqual(row.Stats.Select(s => s.Id)));
+            if (slot < 0) continue;
+            var list = bySlot.TryGetValue(explicits[slot].Index, out var l) ? l : bySlot[explicits[slot].Index] = [];
+            list.AddRange(pairs.Where(p => p.Original == original).Select(p => mods.ById(p.Foulborn)).OfType<ModCatalog.Mod>());
+        }
+        var slots = bySlot.Where(s => s.Value.Count > 0).Select(s => (Index: s.Key, Options: s.Value.ToArray())).OrderBy(s => s.Index).ToList();
+        if (slots.Count == 0) return null;
         var nextMods = uniqueItem.Mods.ToList();
-        for (int i = 0; i < mutations; i++)
-            nextMods[chosenSlots[i]] = chosenPool[i].Roll(ModSection.Explicit, random);
+        foreach (var (index, options) in slots.OrderBy(_ => random.Next()).Take(count))
+            nextMods[index] = options[random.Next(options.Length)].Roll(ModSection.Explicit, random);
         return uniqueItem with { Mods = nextMods, Foulborn = true };
     }
 }

@@ -25,9 +25,12 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
         int overrideMs = Get(own, Stat.SkillCooldownTimeOverrideMs) is > 0 and var ownOverride
             ? ownOverride
             : Get(player, Stat.SkillCooldownTimeOverrideMs);
+        bool warcry = skills.IsWarcry(effect);
+        // "Warcry Skills' Cooldown Time is 4 seconds" (the Reliquarian's Al Dhih) is the warcry-only form of the 4 s rule.
         int baseMs = overrideMs > 0
             ? overrideMs
-            : (Get(own, Stat.SkillCooldownIs4Seconds) != 0 || Get(player, Stat.SkillCooldownIs4Seconds) != 0)
+            : (Get(own, Stat.SkillCooldownIs4Seconds) != 0 || Get(player, Stat.SkillCooldownIs4Seconds) != 0
+                || warcry && (Get(own, Stat.WarcrySkillsCooldownIs4Seconds) != 0 || Get(player, Stat.WarcrySkillsCooldownIs4Seconds) != 0))
                 ? 4000
                 : native;
         int ms = ActorScale.Saturate((long)baseMs + additionalMilliseconds
@@ -37,7 +40,6 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
         // The hidden "Trigger level X Summon Spirit of ..." skills (the Ancestral Spirit options and the Loyalty
         // tattoos) are neither spells, attacks nor warcries, but their shared cooldown is still a plain stored use.
         string? effectId = skills.EffectId(effect);
-        bool warcry = skills.IsWarcry(effect);
         bool castable = effectId == "Unhinge" || skills.IsSpell(effect) || skills.IsAttack(effect) || warcry
             || effectId?.StartsWith("TriggerSummonedAncestor", StringComparison.Ordinal) == true;
         if (ms <= 0 || uses <= 0 || !castable || skills.CooldownPausesWhileActive(effect) && !managesActivePause)

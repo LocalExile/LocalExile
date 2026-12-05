@@ -22,13 +22,26 @@ public static class VaalCorruption
     const int AbyssJewelDomain = 13;
     const int MaximumCorruptedFlaskQuality = 40;
 
-    // Boss/Simulacrum/recipe unique jewels that carry Corrupted=true in UniqueCatalog but cannot be created by a Vaal Orb.
+    // Unique jewels that carry Corrupted=true in UniqueCatalog but cannot be created by a Vaal Orb: boss/Simulacrum/recipe
+    // jewels, and the always-corrupted 2.0.0 jewels that 3.20.0 left out of the corruption pool ("Drop disabled" since;
+    // poewiki "List of drop-disabled items", checked against poedb's corrupted jewels per base).
     static readonly HashSet<string> ExcludedCorruptedUniqueJewels = new(StringComparer.OrdinalIgnoreCase)
     {
         "Forbidden Flame",
         "Forbidden Flesh",
         "Split Personality",
         "The Adorned",
+        "Ancient Waystones", "Blood Sacrifice", "Combustibles",
+        "Brittle Barrier", "Corrupted Energy", "Mutated Growth", "Vaal Sentencing",
+        "Hungry Abyss", "Sacrificial Harvest", "Weight of Sin",
+    };
+
+    // Uniques a Vaal Orb can turn into another unique (poedb Vaal Orb, maxroll corruption guide). The chance is not
+    // published: our rule makes it a fifth outcome as likely as the other four (poewiki's own "equal weighting" example).
+    static readonly Dictionary<string, string> UniqueTransforms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Tear of Purity"] = "Blood of Corruption",
+        ["Voll's Vision"] = "Malachai's Vision",
     };
 
     /// <summary>
@@ -61,7 +74,7 @@ public static class VaalCorruption
             return type.CanBeCorrupted ? CorruptJewel(rolls, uniques, uniqueWeight, type, item, random) : null;
 
         if ((type.CanBeMirrored || type.Class == "FishingRod") && type.CanBeCorrupted)
-            return CorruptEquipment(catalog, rolls, type, item, random);
+            return CorruptEquipment(catalog, rolls, uniques, type, item, random);
 
         return null;
     }
@@ -119,12 +132,17 @@ public static class VaalCorruption
     // 4 equal outcomes:
     //   0: no change
     //   1: 3.29 socket colour corruption (turn one random white socket non-white; fizzles to no-change when none)
-    //   2: GenerationType=5 corrupted implicit (replaces one implicit when Eldritch implicits are present, else replaces implicits)
-    //   3: brick to 6-affix corrupted rare (preserving fractured mods, restoring base art & stripping unique hidden mods,
-    //      and rerolling sockets/links with 1/36 max-socket full-link chance when no gems are socketed)
-    static Item CorruptEquipment(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
+    //   2: GenerationType=5 corrupted implicit (replaces one random implicit when the item has several, else its implicit)
+    //   3: brick to 6-affix corrupted rare (preserving fractured mods, metamod-locked affixes, enchantments, quality,
+    //      memory strands and the base defence roll, restoring base art & stripping unique hidden mods, and rerolling
+    //      sockets/links with 1/36 max-socket full-link chance when no gems are socketed)
+    //   4: (Tear of Purity, Voll's Vision only) transform into its corrupted counterpart unique (UniqueTransforms)
+    static Item CorruptEquipment(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques, ItemCatalog.BaseType type,
+        Item item, Random random)
     {
-        switch (random.Next(4))
+        string? transform = item.Rarity == ItemRarity.Unique && uniques.DefinitionOf(item) is { } definition
+            && UniqueTransforms.TryGetValue(definition.Name, out var target) ? target : null;
+        switch (random.Next(transform is null ? 4 : 5))
         {
             case 0:
                 return item with { Corrupted = true };
@@ -135,9 +153,25 @@ public static class VaalCorruption
             case 2:
                 return CorruptEquipmentImplicit(catalog, rolls, type, item, random);
 
-            default:
+            case 3:
                 return BrickEquipmentToRare(catalog, rolls, type, item, random);
+
+            default:
+                return TransformUnique(uniques, item, transform!, random);
         }
+    }
+
+    // The counterpart unique, corrupted, at the item's level and quality; on the same base it keeps its sockets, links
+    // and socketed gems.
+    static Item TransformUnique(UniqueCatalog uniques, Item item, string target, Random random)
+    {
+        if (uniques.Create(target, random) is not { } created) return item with { Corrupted = true };
+        created = created with
+        {
+            ItemLevel = item.ItemLevel, Quality = item.Quality, Corrupted = true, Identified = true,
+            SkinTransferSource = item.SkinTransferSource,
+        };
+        return created.TypeHash == item.TypeHash ? created with { Sockets = item.Sockets, Links = item.Links } : created;
     }
 
     static Item CorruptEquipmentSocketColour(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, Random random)
@@ -159,9 +193,10 @@ public static class VaalCorruption
     {
         if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } chosen)
             return item with { Corrupted = true };
-        if (rolls.HasEldritchImplicit(item))
+        if (rolls.HasEldritchImplicit(item) || item.Mods.Count(m => m.Section == ModSection.Implicit) > 1)
         {
-            // Retail: corrupting an Eldritch-implicit item replaces only one randomly chosen existing implicit.
+            // Retail: an item with several implicits (Eldritch, synthesised, Gilded Fossil) has one random implicit
+            // replaced (poewiki "Corrupted").
             var implicitIndices = new List<int>();
             for (int i = 0; i < item.Mods.Count; i++)
                 if (item.Mods[i].Section == ModSection.Implicit)
@@ -172,11 +207,14 @@ public static class VaalCorruption
                 mods[implicitIndices[random.Next(implicitIndices.Count)]] = chosen;
             else
                 mods.Insert(0, chosen);
-            return item with { Mods = mods, Corrupted = true };
+            return WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true });
         }
+        return WithoutLostImplicitSockets(catalog, type, ReplaceImplicits(item, chosen) with { Corrupted = true });
+    }
 
-        var replaced = ReplaceImplicits(item, chosen) with { Corrupted = true };
-        // Replacing a socket-granting base implicit (Stygian Vise / Unset Ring) removes empty implicit sockets.
+    // Replacing a socket-granting base implicit (Stygian Vise / Unset Ring) removes empty implicit sockets.
+    static Item WithoutLostImplicitSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item replaced)
+    {
         if (replaced.Sockets.Count > 0 && !replaced.Sockets.Any(s => s.Gem is not null)
             && (type.Id == AbyssJewels.StygianVise || type.HasOneSocket))
         {
@@ -192,11 +230,13 @@ public static class VaalCorruption
         var baseItem = PrepareForRareBrick(type, item);
         if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
 
-        var bricked = rolls.Roll(baseItem, ItemRarity.Rare, random, respectMetamods: false);
+        // The rare outcome respects metamods: "Prefixes/Suffixes Cannot Be Changed" keep their side (poewiki "Vaal Orb";
+        // Craft of Exile's corrupted_reroll_to_rare is a Chaos Orb, which keeps them).
+        var bricked = rolls.Roll(baseItem, ItemRarity.Rare, random, respectMetamods: true);
         var max = rolls.RareMaxAffixes(bricked);
         int targetAffixes = max.Prefix + max.Suffix;
         while (bricked.Mods.Count(m => m.Section == ModSection.Explicit) < targetAffixes
-            && rolls.AddAffix(bricked, max, random, respectMetamods: false) is { } added)
+            && rolls.AddAffix(bricked, max, random, respectMetamods: true) is { } added)
         {
             bricked = added;
         }
@@ -410,7 +450,7 @@ public static class VaalCorruption
                 if (type.Cluster is { } cluster && !baseItem.Mods.Any(m => m.Section == ModSection.Enchant))
                     baseItem = baseItem with { Mods = [.. cluster.Roll(random), .. baseItem.Mods] };
                 if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
-                return rolls.Roll(baseItem, ItemRarity.Rare, random, respectMetamods: false) with
+                return rolls.Roll(baseItem, ItemRarity.Rare, random, respectMetamods: true) with
                 {
                     Corrupted = true,
                     Identified = true,

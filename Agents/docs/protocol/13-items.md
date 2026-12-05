@@ -120,6 +120,11 @@ Evasion also counts `local_evasion_rating_and_energy_shield`.
 Typed local increases add to the applicable armour/evasion, armour/ES, evasion/ES and triple-defence increases once.
 Effective quality is the saved Quality byte plus `local_item_quality_+`.
 `local_quality_does_not_increase_defences` suppresses this multiplier; maximum-quality modifiers do not add quality.
+The Harvest quality enchantments that do so (and `local_quality_does_not_increase_physical_damage` on weapons) grant
+their `local_*_per_N%_quality` stat instead, in whole steps of effective quality, rounded down; quality above 20%
+counts (local rule: unpublished). The client's wording decides where each goes: the weapon "has" attack speed, critical
+strike chance and range (local to it); it "Grants" accuracy, elemental damage and Area of Effect, and body armour
+attributes, life, mana and resistances, to the character (`QualityReplacement`, through `IGameLogic.ItemDerivedValues`).
 Global item/passive/aura modifiers and Iron Reflexes continue through the shared character-pool calculation afterward.
 Equipment changes and quality currency on worn items refresh those pools and send the resulting panel stats.
 ES uses that same final half-up rounding instead of truncating between local increases and quality.
@@ -560,6 +565,22 @@ Dialla's Malefaction. Fixed "Has X Sockets" counts (Loreweave, Voidfletcher, The
 all-white Unset Ring socket are generated from the unique rows too; their link groups use the Jeweller's approximation.
 The five tinctures are the only definitions the server cannot create, as it cannot write the Tincture component.
 
+### Foulborn uniques
+
+A Foulborn unique has one or more of its explicit mods replaced by their own Foulborn (`MutatedUnique*`)
+counterparts: world.db's `unique_item_foulborn_mods` holds the 363 pairs of poewiki's "Foulborn unique item" table
+(its 3.29 revision) on 248 uniques, and an original with two counterparts (The Red Dream, Inspired Learning, Might of
+the Meek …) takes one of them (`MutatedUniqueCatalog.Mutate`). An original goes to the explicit with its exact Id,
+else to one with the same stats (a definition can name another row of the same mod). Five pairs whose original is
+not on our definition (Alpha's Howl, Asenath's Gentle Touch, Midnight Bargain, Rive, The Squire) never apply, and the 14
+client `MutatedUnique*` rows that the table does not list are never rolled.
+Sources: Ancient Wombgifts (about 20%, scaled by the Genesis Tree's mutation chance), Grasping Coffers (the same base
+chance, our rule, as theirs is not published) and the Hive Colony twins, who drop a guaranteed Foulborn Breach unique
+(It That Was Esh's; none of the Breachlord uniques has a Foulborn version, so it is one of the Breach uniques by drop
+weight).
+An Ancient Orb turns a Foulborn unique into an ordinary unique. The three-identical-uniques recipe skips Foulborn ones,
+and no named recipe takes one for its regular version.
+
 ## 2f. Item states
 
 What an item is besides its mods, and where each state travels.
@@ -656,9 +677,18 @@ Live 2026-10-30, on a rare Iron Ring with `/item_state`, read from the client's 
 
 Tooltips only show while the client has focus, and Alt pins one; a check by screenshot has to keep both in mind.
 
-Nothing in play creates these states yet: Conqueror's Orbs, Awakener's Orb, Beastcrafting and synthesis are follow-ups, and
-so are the mechanics that read influence (Spirit Charges, Elder/Shaper conditions, `PanelStats`), influenced vendor sets,
-foil, Foulborn and vestigial items.
+The influenced Exalted Orbs (`add_influence_mod_to_rare`: Shaper's, Elder's, Crusader's, Redeemer's, Hunter's,
+Warlord's) are used by right-click and in Vesper's Allflame crafting (`InfluencedItems.Exalt` in the Core Game module).
+The target is a rare item with no influence (the same influence is refused too), not synthesised or fractured,
+without an Eldritch implicit and with a free affix slot.
+The added mod is drawn by weight from the base's mods whose spawn weights name the influence's `InfluenceTags` tag,
+at the item's level and within its metamods, so an item below the pool's lowest level is refused (the client's
+"high-level"; Craft of Exile's `conqueror` handler adds the influence and then exalts the same way).
+Eldritch Ichors and Embers refuse influenced items.
+A dropped influenced magic or rare item gets an affix of each of its influences when its roll has none (Shaper and
+Elder map drops, apparition shrines, Expedition chests); later crafting keeps no such guarantee.
+Awakener's Orb, Beastcrafting and synthesis are follow-ups, and so are the mechanics that read influence (Spirit
+Charges, Elder/Shaper conditions, `PanelStats`), influenced vendor sets, foil and vestigial items.
 
 ## 3. Inventories with items (S→C 0xc0) and changes (S→C 0xbf)
 
@@ -1220,7 +1250,8 @@ See [the admission check and CoE notes](../re/vaal-coe.md).
 gloves or helmet gains one Eater of Worlds implicit of the ichor's tier (1-4), replacing every other implicit modifier
 except Searing Exarch ones; explicit affixes, quality, sockets, links, rarity and name stay.
 The tier selects the `...EldritchImplicitN` row, including the Unique/Pinnacle Presence variants where the base allows.
-Uniques, corrupted/mirrored items, non-armour classes and unsupported/unmodifiable bases are refused before spending.
+Uniques, corrupted/mirrored items, influenced items, non-armour classes and unsupported/unmodifiable bases are refused
+before spending.
 The item stores the implicit in its normal implicit list; a separate Eldritch dominance/influence state and the
 Orb of Conflict are not modelled.
 The four `CurrencyEldritchEmber1..4` are the Searing Exarch mirror: `CurrencyEffects.EldritchEmber` adds the tier's

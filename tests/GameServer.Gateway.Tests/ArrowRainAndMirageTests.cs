@@ -2196,8 +2196,13 @@ public class ArrowRainAndMirageTests
         c.Pools = Game.PoolsFor(c, 100);
         Assert.Equal(342, Game.PlayerAccuracy(c));
         Assert.Equal(2, c.Pools.AttackSpeedPct);
+        int kineticWithUndeniable = Game.SupportedMainHandAttackSpeedPct(c,
+            Game.GemSkillEffects(c).Single(g => g.Name == "Kinetic Blast").Id);
         b.StatOverrides.Remove(Stat.AttackSpeedPlusPctPer200AccuracyRating);
         c.Pools = Game.PoolsFor(c, 100);
+        // Undeniable counts the skill's own accuracy: the pools' 342 gave 2%, and Kinetic Blast's 492 (below) a third 150.
+        Assert.Equal(3, kineticWithUndeniable - Game.SupportedMainHandAttackSpeedPct(c,
+            Game.GemSkillEffects(c).Single(g => g.Name == "Kinetic Blast").Id));
         var gem = Game.GemSkillEffects(c).Single(g => g.Name == "Kinetic Blast");
         var spell = Game.GemSkillEffects(c).Single(g => g.Name == "Fireball");
         Assert.Equal(2, gem.Level);
