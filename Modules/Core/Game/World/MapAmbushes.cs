@@ -257,13 +257,17 @@ public static class MapAmbushes
     }
 
     /// <summary>Marked Ground (row 20, daemon 3017 UberMapModMarkCurseDaemon_): a hidden daemon whose shared state
-    /// <c>mark</c> (0..3) makes the client draw a Mark zone (0 and 1 Assassin's, 2 Poacher's, 3 Warlord's). The daemon drifts
-    /// for its life, and a player inside its zone is marked with the matching monster skill's Mark (buff row, duration and
-    /// stats from the granted effect: GE 1209 / 4047 / 1181), kept up while inside by re-applying it before it runs out, so
-    /// it ends its own duration after the player leaves. Estimated, not in the client data: the state to Mark pairing, the
-    /// zone base radius (the usual 22 curse radius, plus the skill's +24%), the daemon's life (DiesAfterTime has no value),
-    /// and its drift speed. Not modelled: the marks' on-death charge grants and the life/mana a killed marked target gives,
-    /// the Assassin's +critical multiplier (no player-side reader), and the daemon's own cast (GE 8375, an empty action).</summary>
+    /// <c>mark</c> (0..3) makes the client draw a Mark zone (R3.7's .otc reading: 0 and 1 Assassin's, 2 Poacher's,
+    /// 3 Warlord's; only the 2:1:1 weighting is a consequence). The daemon drifts for its life, and a player inside its
+    /// zone is marked with the matching monster skill's Mark (buff row, duration and stats from GE 1209 / 4047 / 1181),
+    /// re-applied at half its duration while inside, so it runs out its own duration after the player leaves. The daemon
+    /// is left out of the remaining-monsters count. Estimated, not in the client data: the zone base radius (the usual
+    /// 22 curse radius, plus the skill's +24%), the daemon's life (DiesAfterTime has no value) and its drift speed.
+    /// What a Mark does to a player today: Assassin's crit chance against self works (Monsters.cs), its +44 crit
+    /// multiplier is not read. Poacher's life/mana-when-hit is only read for monster targets (Leech.cs) and its -20%
+    /// physical reduction only lowers a positive extra reduction (ChargeEffects.cs floors at 0). Warlord's has no
+    /// player-side effect (double stun duration is only read for monsters, HitReaction.cs; leech-when-hit has no reader):
+    /// icon only. The charges the marks grant on death and the daemon's own cast (GE 8375, empty action) are not modelled.</summary>
     sealed class MarkedGround : IAmbush
     {
         const double Life = 20, BaseRadius = 22, Speed = 3, MoveEvery = 1;
@@ -316,8 +320,9 @@ public static class MapAmbushes
             int state = rng.Next(4);
             if (Marks(runner)[KindOf(state)] is null) return;
             uint id = await SpawnMonster(runner, variety, Level(runner), MonsterRarity.Normal, at.X, at.Y,
-                instanceOwned: true, scripted: true, nonBlocking: true, shape: o => o with { StateMachine = machine.Set("mark", state) },
-                owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; });
+                instanceOwned: true, scripted: true, nonBlocking: true, shape: o => o with { StateMachine = (o.StateMachine ?? machine).Set("mark", state) },
+                owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; body.ExcludedFromRemaining = true; },
+                ownedCurrent: () => field.Current);
             if (id == 0 || !field.Current || !runner.Area.Monsters.TryGetValue(id, out var spawned)) return;
             zones.Add(new Zone(id, spawned, state, at, now + Life, rng.NextDouble() * Math.Tau) { NextMove = now + MoveEvery });
         }
@@ -365,8 +370,10 @@ public static class MapAmbushes
                     var zone = zones[i];
                     if (Marks(runner)[KindOf(zone.State)] is not { } mark || Dist(at, zone.At) > mark.Radius) continue;
                     if (reapply.TryGetValue((peer, zone.Id), out var due) && now < due) continue;
+                    // The arrival grace refuses debuffs: leave the timer unset so the player is marked right after it.
+                    if (InGracePeriod(peer)) continue;
                     reapply[(peer, zone.Id)] = now + mark.Seconds / 2;
-                    await AddPlayerDebuff(peer, mark.Buff, zone.Id, mark.Stats, mark.Seconds);
+                    await AddPlayerDebuff(peer, mark.Buff, zone.Id, mark.Stats, mark.Seconds, endsOnDeath: true);
                 }
             }
         }
