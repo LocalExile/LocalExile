@@ -6854,6 +6854,14 @@ public static partial class Game
             if (left * 100 <= (long)m.MaxLife * threshold.LifePct) { m.ThresholdReached = true; m.PresentationChanged?.Invoke(); }
             return ((uint)left, false);
         }
+        // A one-shot lethal hook (Final Gasp): the first lethal hit leaves 1 life and hands the death to its owner.
+        if (m.OnFirstLethal is { } firstLethal && m.Life > 0 && damage >= m.Life)
+        {
+            m.OnFirstLethal = null;
+            m.Life = 1;
+            firstLethal(m);
+            return (1, false);
+        }
         // Encounter-owned non-lethal life floor: damage lowers life normally, stops at 1 instead of killing, and notifies
         // the controller once in the area's frame.
         if (m.OnNonLethalZero is { } onNonLethalZero)

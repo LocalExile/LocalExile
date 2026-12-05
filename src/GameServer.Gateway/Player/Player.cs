@@ -508,6 +508,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Optional non-lethal life floor owned by an encounter controller: when damage would reduce life to 0,
     /// life stops at 1 and this callback runs synchronously in the area's frame instead of killing the monster.</summary>
     public Action<SpawnedMonster>? OnNonLethalZero;
+    /// <summary>One-shot lethal-hit hook: the first hit that would kill this monster leaves it at 1 life, clears this field and
+    /// runs the callback synchronously in the area's frame (the owner decides when the real death comes). Unlike
+    /// <see cref="OnNonLethalZero"/> it is not an encounter marker: other systems still treat the monster as ordinary until it fires.</summary>
+    public Action<SpawnedMonster>? OnFirstLethal;
     // No damage, ailments, impale or hit reaction while a scripted grace runs.
     public bool DamageImmune;
     public bool Invulnerable => DamageImmune || KingGrace || RitualGrace || FetishGrace || EntranceGrace || LifePhases?.Active == true;

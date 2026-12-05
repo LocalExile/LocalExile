@@ -180,5 +180,7 @@ public class AtlasBossSkillTests
         Assert.Equal((20, 12d, 10, 10, 1), (marks!.Row, marks.IntervalSeconds, marks.MinDistance, marks.MaxDistance, marks.Count));
         Assert.Equal([3017], marks.Monsters);
         Assert.True(monsters.Find("Metadata/Monsters/Daemon/UberMapModMarkCurseDaemon_")!.StateMachine!.IndexOf("mark") >= 0);
+        // Final Gasp's ghost nova daemon (variety 6705) carries GrantedEffects 2797 and is a supported actor.
+        Assert.True(monsters.Find("Metadata/Monsters/Daemon/GodmodeGhostNovaDaemon") is { Supported: true });
     }
 }
