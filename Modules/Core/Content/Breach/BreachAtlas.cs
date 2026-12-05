@@ -41,7 +41,7 @@ public sealed record BreachAtlas
     public int ArtVariation { get; init; }
 
     // Monster density, rarity, toughness & experience
-    public int MonsterQuantityPct { get; init; }
+    public int MonsterPackSizePct { get; init; }
     public int NumberOfMagicPacksPct { get; init; }
     public int NumberOfRarePacksPct { get; init; }
     public int AdditionalRareMonsters { get; init; }
@@ -135,7 +135,7 @@ public sealed record BreachAtlas
             MonsterCountAndSpeedPctPerBreachOpened = Math.Max(0, S(Stat.MapBreachMonsterCountAndSpeedPlusPctPerBreachOpened)),
             ArtVariation = S(Stat.MapBreachArtVariation),
 
-            MonsterQuantityPct = S(Stat.MapBreachMonsterQuantityPlusPct),
+            MonsterPackSizePct = S(Stat.MapBreachMonsterQuantityPlusPct),
             NumberOfMagicPacksPct = S(Stat.MapBreachNumberOfMagicPacksPlusPct),
             NumberOfRarePacksPct = S(Stat.MapBreachNumberOfRarePacksPlusPct),
             AdditionalRareMonsters = Math.Max(0, S(Stat.MapBreachXAdditionalRareMonsters)),
