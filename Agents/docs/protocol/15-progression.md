@@ -165,8 +165,8 @@ yet confirmed on screen).
   point from 0x33's first u16, removes the node's mastery effect, saves the tree and the points, and answers with the
   stats and the tree. An unallocated node or too few points is refused (the old tree is sent back). Refund points are
   saved per character. Using an Orb of Regret (right-click, C→S 0x58) takes one item and adds one point; the stack's
-  0xbf and the tree's 0x33 are sent back. `/add_refund_points <n>` remains a dev shortcut. Expansion nodes are still
-  refused.
+  0xbf and the tree's 0x33 are sent back. `/add_refund_points <n>` remains a dev shortcut. Expansion (cluster jewel)
+  nodes go through `ChangeClusterPassive`, priced per node ([cluster jewels](../game/cluster-jewels.md)).
 - `/passives` lists the ordinary passive and refund points; `/reset_passives` refunds ordinary nodes (free).
 - **Keystone indication (3.29.3c client tables).** Most keystones have no `BuffDefinitions` row (Resolute Technique,
   Precise Technique, Pain Attunement, Magebane, Unwavering Stance, Arrow Dancing, Vaal Pact, Lethe Shade, Perfect

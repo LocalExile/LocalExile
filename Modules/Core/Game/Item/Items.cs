@@ -510,6 +510,18 @@ public static partial class Game
         return 0;
     }
 
+    /// <summary>Whether this cluster node is a jewel socket that holds a jewel: like an ordinary socket
+    /// (<see cref="PassiveJewelRemovalRefusal"/>) it cannot be refunded until that jewel is taken out.</summary>
+    public static bool ClusterSocketHoldsJewel(Player player, ushort node)
+    {
+        var jewels = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+        foreach (var jewel in jewels)
+            if (ClusterSize(jewel.Item) is not null && ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout)
+                foreach (var (cell, offset) in layout.ChildSockets)
+                    if (layout.Base + offset == node && jewels.Any(i => i.X == cell)) return true;
+        return false;
+    }
+
     /// <summary>Refunds a leaving cluster jewel's subtree: its allocated nodes go (each returns its passive point) and
     /// the refund points the dialog named are spent. Saved before it applies; the caller holds the transaction.</summary>
     static void RefundClusterSubtree(Player player, ushort[] ids, int cost)

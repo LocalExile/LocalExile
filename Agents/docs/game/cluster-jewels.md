@@ -91,8 +91,12 @@ Voices, the unique large cluster jewel, is the exception the server uses as its 
   otherwise. On the right-click pick-up a stale id in the jewel's block goes with it for free. A Ctrl+click of a
   socketed jewel into the stash (0xe0/0xe1) or into a sell or trade offer (0xb2–0xb5) is refused. Refunding one cluster
   socket or keystone through 0x36 costs what the client charges (`0x141f01860`, gold variant `0x141f018f0`): 1 refund
-  point, or with the gold flag one passive's gold; a small or a notable is free. Not handled: the controller UI's 0x2c
-  (slot +0x4d0, same dialog).
+  point, or with the gold flag one passive's gold; a small or a notable is free; a socket that holds a jewel is refused.
+  Not handled: the controller UI's quick unequip, C→S 0x2c after the same dialog (slot +0x4d0; 13 bytes: u32 inventory,
+  u32 item, u8 1 = out of a non-main inventory, u8 0, u8 0). Only the controller input mode sends 0x2c (four senders,
+  all gated on it; the PC Ctrl+click mover `0x14030e970` never does), the client awaits nothing, and the jewel most
+  likely goes to the main inventory rather than the cursor (static RE 2026-12-05, not checked live); the server
+  handles 0x2c for no inventory yet.
 - **Notables**: one jewel never has the same notable twice; the same notable in two jewels stacks.
 - **Radius**: cluster passives are never in the radius of a jewel, and a radius jewel socketed into a cluster jewel
   socket has no radius effect, a Passage jewel's bypass included (poewiki "Cluster jewel"); it may still be socketed
@@ -134,7 +138,7 @@ Rules, as a checklist:
 | Nesting by size: a cluster jewel fits only a socket of its own size (large tree socket → large, large jewel's sockets → medium, medium one's socket → small) | **works** |
 | A normal jewel (ordinary/magic/rare/unique) in any open cluster socket counts like a tree jewel | **works** |
 | Removing a cluster jewel needs its own sockets empty; with own nodes allocated it refunds them (Refund Subtree: 1 refund point per allocated socket or keystone) | **works** for the right-click pick-up (0x33 before the 0xbf pair); a swap is refused while own nodes are allocated; not traced live |
-| The cluster's passive points are refunded when a passive is refunded (C→S 0x36, expansion flag) | **works**: the client drops the node itself and the point returns |
+| The cluster's passive points are refunded when a passive is refunded (C→S 0x36, expansion flag) | **works**: the client drops the node itself and the point returns; a socket or keystone costs a refund point or its gold, a socket holding a jewel is refused (cost not traced live) |
 | `/cluster_jewel` and `/voices` make a real item the client draws (enchantments, notables) | **works** (dev source only) |
 | Allocating the cluster's passives costs points | **works**: a point each, counted in the tree message's unspent; the ids ride in its third list and are saved with the character (see below) |
 | Cluster notables, small passives and keystones give their stats | **partly**: a tree-socket cluster gives the theme on each small passive as it is taken, nothing on a socket, and its notables' rows once all of its passives are allocated. A measured 4-passive medium in an expansion cell gives the theme on each of its smalls and nothing on its socket; other expansion-cell shapes count once all passives are allocated. A single-keystone small grants its keystone, whose effect the server models (see the [list](cluster-jewel-list.md)) |

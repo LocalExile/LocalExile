@@ -34,7 +34,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   notables roll for it; the seven single-keystone smalls' keystones, nesting (including smaller clusters in larger
   sockets), unidentified/empty-jewel refusal, block bases, refund-point sync, Refund Subtree on removal (a refund
   point per allocated socket or keystone), the client's layout, the five-jewel vendor recipe and the radius rules
-  (radius jewels allowed but inert in cluster sockets).
+  (radius jewels allowed but inert in cluster sockets). A single cluster socket or keystone refund costs a refund point
+  or its gold, and a socket holding a jewel is refused (not checked live).
   Small-passive stats and notable IDs with punctuation are recognized.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
 - Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 15 of 18 conqueror keystones

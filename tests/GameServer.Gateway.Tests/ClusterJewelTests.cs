@@ -160,10 +160,22 @@ public class ClusterJewelTests
         await Game.ChangeClusterPassive(player, small, allocate: false);
         Assert.DoesNotContain(small, player.Character.ClusterPassives);
         Assert.Equal((ushort)5, player.Character.RefundPoints);
+        // A socket that holds a jewel is refused, as an ordinary one: the nested jewel would keep its stats.
+        var medium = Program.Items.Find("Medium Cluster Jewel")!;
+        int childCell = layout.ChildSockets.First(kv => layout.Base + kv.Value == socket).Key;
+        var nested = new InventoryItem(7002, (byte)childCell, 0,
+            ClusterJewels.Create(medium, ClusterJewels.FindTheme(medium.Cluster!, "Fire Damage"), 4, 1)!);
+        inventory.Put(PlayerInventories.PassiveJewels, nested);
+        Assert.True(Game.ClusterSocketHoldsJewel(player, socket));
+        await Game.ChangeClusterPassive(player, socket, allocate: false);
+        Assert.Contains(socket, player.Character.ClusterPassives);
+        Assert.Equal((ushort)5, player.Character.RefundPoints);
+        inventory.Remove(PlayerInventories.PassiveJewels, nested.Id);
         await Game.ChangeClusterPassive(player, socket, allocate: false);
         Assert.DoesNotContain(socket, player.Character.ClusterPassives);
         Assert.Equal((ushort)4, player.Character.RefundPoints);
         Assert.Equal((ushort)4, CharacterSaves.Load(name)!.RefundPoints);
+        Assert.True(player.Character.SavedPassiveProgress!.Matches(CharacterSaves.Load(name)!));
         player.Character.ClusterPassives.Add(socket);
         long gold = Game.PassivesFor(player).GoldRespecCostPerPassive(player.Pools.Level);
         Game.PersonalStashOf(player).AddGold(gold - Game.PersonalStashOf(player).Gold);
