@@ -109,6 +109,7 @@ static class LegionArmy
         var published = DropDataProvider.Default.Current.RewardPoolsOrEmpty.TryGetValue("legion_reward_icons", out var rows)
             ? rows : null;
         Dictionary<int, double>? byRow = null;
+        HashSet<int>? filtered = null;
         if (published is not { Count: > 0 } && !_loggedIconFallback)
         {
             _loggedIconFallback = true;
@@ -117,15 +118,22 @@ static class LegionArmy
         if (published is { Count: > 0 })
         {
             byRow = new Dictionary<int, double>(published.Count);
+            filtered = [];
             foreach (var r in published)
-                if (r.Enabled && r.Weight > 0 && r.MinLevel <= level && int.TryParse(r.EntryId, out int idx))
-                    byRow[idx] = r.Weight;
+            {
+                if (!int.TryParse(r.EntryId, out int idx)) continue;
+                if (r.Enabled && r.Weight > 0 && r.MinLevel <= level) { byRow[idx] = r.Weight; filtered.Remove(idx); }
+                else if (!byRow.ContainsKey(idx)) filtered.Add(idx);
+            }
         }
         var pool = new List<(int Row, double Weight)>();
         foreach (var rt in data.RewardTypes)
         {
             if (ExcludedRewardRows.Contains(rt.Row) || level < RewardMinLevel(rt.Row)) continue;
-            double w = byRow is not null && byRow.TryGetValue(rt.Row, out double pw) ? pw : DefaultRewardWeight(rt.Row);
+            double w;
+            if (byRow is not null && byRow.TryGetValue(rt.Row, out double pw)) w = pw;
+            else if (filtered is not null && filtered.Contains(rt.Row)) continue;
+            else w = DefaultRewardWeight(rt.Row);
             if (w > 0) pool.Add((rt.Row, w));
         }
         return [.. pool];
