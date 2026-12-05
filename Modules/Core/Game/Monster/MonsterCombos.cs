@@ -246,7 +246,7 @@ public static class MonsterCombos
     public static VarietyCombos For(SkillCatalog catalog, MonsterCatalog.Variety? variety)
     {
         if (variety is null || variety.GrantedEffects is not { Count: > 0 }) return VarietyCombos.Empty;
-        if (IsBossControllerVariety(variety)) return VarietyCombos.Empty;
+        if (MonsterControllers.For(variety) is not null) return VarietyCombos.Empty;
         var map = Cache.GetValue(catalog, static _ => new ConcurrentDictionary<(int, int), VarietyCombos>());
         return map.GetOrAdd((variety.Row, MonsterKitHooks.ComboProviderVersion), _ => ResolveVariety(catalog, variety));
     }

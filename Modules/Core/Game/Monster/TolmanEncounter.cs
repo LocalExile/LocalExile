@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -21,7 +20,7 @@ using static Program;
 /// detonations). Grants <c>a8q6-KilledBoss</c> to all active players when Tolman dies.</item>
 /// </list>
 /// </summary>
-public static class TolmanEncounter
+internal sealed class TolmanEncounter : IEncounter
 {
     public const string Area = "2_8_8";
     public const string Boss = "Metadata/Monsters/Zombies/ZombieBossTolman_";                            // MV 1226
@@ -43,45 +42,67 @@ public static class TolmanEncounter
     const string ChaosBlastArt = "Metadata/Effects/Spells/detonate_dead_v2/chaos/blast_scalable.ao";
     const string FlameDashArt = "Metadata/Effects/Spells/flame_dash/flame_dash.ao";
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
-    static readonly RuleTable<Player, ArenaHazards.Exposure> GroundExposures = new();
+    // Per-instance fight and per-player hazard state: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    readonly Dictionary<Player, ArenaHazards.Exposure> groundExposures = [];
+    Fight? fight;
 
-    public static async Task Tick(Player player)
+    public TolmanEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    BossCombat Combat => context.Combat;
+    EncounterRng Rng => context.Rng;
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        var fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        if (!Current(runner)) return;
+        // The resurrection event starts from the quest flag, so the fight exists before a hostile boss does.
+        fight ??= new Fight(this, runner);
+        await fight.Step(runner, now);
     }
 
-    public static Task Leaving(Player player)
+    public Task Leaving(Player player)
     {
-        if (GroundExposures.TryGetValue(player, out var exp)) exp.Last = double.NaN;
+        if (groundExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
         return Task.CompletedTask;
     }
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
+    public void Stop()
     {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-            foreach (var pair in GroundExposures) pair.Value.Last = double.NaN;
-        }
+        fight?.StopAndClear();
+        fight = null;
+        foreach (var exposure in groundExposures.Values) exposure.Last = double.NaN;
+        groundExposures.Clear();
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    ArenaHazards.Exposure ExposureFor(Player player) =>
+        groundExposures.TryGetValue(player, out var exposure) ? exposure : groundExposures[player] = new();
+
+    bool TryExposure(Player player, out ArenaHazards.Exposure exposure) =>
+        groundExposures.TryGetValue(player, out exposure!);
+
+    void ResetExposures()
+    {
+        foreach (var exposure in groundExposures.Values) exposure.Last = double.NaN;
     }
 
     sealed record HazardZone((int X, int Y) At, double Ends, double Radius, DamageType Element);
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
+        readonly TolmanEncounter encounter;
         readonly GameArea area;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
         readonly (int X, int Y)? clarissaSpot;
         readonly (int X, int Y)? bossSpawnerSpot;
         readonly List<(int X, int Y)> waveSpawners;
@@ -97,8 +118,9 @@ public static class TolmanEncounter
         bool tolmanSpawned, cleaned, stopped;
         double nextChaseAt, nextBlastAt, nextDesecrateAt, nextCreepingFireAt, waveSafetyAt;
 
-        public Fight(Player owner)
+        public Fight(TolmanEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             clarissaSpot = placed.Of("Metadata/NPC/Act8/ClarissaQuay").FirstOrDefault() is { } c ? (c.X, c.Y) : null;
@@ -125,7 +147,7 @@ public static class TolmanEncounter
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             zones.RemoveAll(z => now >= z.Ends);
@@ -140,13 +162,13 @@ public static class TolmanEncounter
                 if (tolman.Effects[Stat.BaseCannotBeDamaged] == 0)
                     SetInvulnerable(runner, tolmanId, tolman, true, CannotBeDamagedBuff);
                 if (!tolman.WorldHidden)
-                    await SetWorldHidden(runner, tolmanId, tolman, true);
+                    await Combat.SetWorldHidden(runner, tolmanId, tolman, true);
                 tolman.EntranceGrace = true;
             }
 
             if (stage == 5)
             {
-                ResetExposures(runner);
+                encounter.ResetExposures();
                 return;
             }
 
@@ -154,13 +176,13 @@ public static class TolmanEncounter
             if (site == (0, 0)) return;
 
             var players = ActivePlayers(runner);
-            byte areaLevel = (byte)Math.Clamp(Packs.For(Area)?.AreaLevel ?? 57, 1, 100);
+            byte areaLevel = (byte)Math.Clamp(Game.Packs.For(Area)?.AreaLevel ?? 57, 1, 100);
 
             if (stage == 0)
             {
                 // Start when any player near Clarissa/site has a8q6-DeliveredItem and not yet a8q6-KilledBoss
-                bool ready = players.Any(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)
-                    && ClientHasQuestFlag(p, DeliveredFlag) && !ClientHasQuestFlag(p, KilledFlag)
+                bool ready = players.Any(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)
+                    && Game.ClientHasQuestFlag(p, DeliveredFlag) && !Game.ClientHasQuestFlag(p, KilledFlag)
                     && Distance(p.Walk.Position(now), site) <= 95);
                 if (!ready) return;
 
@@ -213,14 +235,14 @@ public static class TolmanEncounter
             if (tolman.Effects[Stat.BaseCannotBeDamaged] != 0)
                 SetInvulnerable(runner, tolmanId, tolman, false, CannotBeDamagedBuff);
             if (tolman.WorldHidden)
-                await SetWorldHidden(runner, tolmanId, tolman, false);
+                await Combat.SetWorldHidden(runner, tolmanId, tolman, false);
             tolman.EntranceGrace = false;
 
             var pos = tolman.Walk.Position(now);
             var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: tolmanId);
             if (target is null)
             {
-                ResetExposures(runner);
+                encounter.ResetExposures();
                 return;
             }
             tolman.Target = target;
@@ -232,7 +254,7 @@ public static class TolmanEncounter
             if (now >= nextBlastAt)
             {
                 nextBlastAt = now + 5.5;
-                var rng = AreaRng(runner);
+                var rng = Rng;
                 var atk = HybridAttack(tolman, DamageType.Fire, 0.45, 0.95, 11, spell: true);
                 for (int i = 0; i < 3; i++)
                 {
@@ -246,8 +268,8 @@ public static class TolmanEncounter
             if (now >= nextDesecrateAt)
             {
                 nextDesecrateAt = now + 7.5;
-                var spot = desecrateSpawners.Count > 0 && AreaRng(runner).Next(2) == 0
-                    ? desecrateSpawners[AreaRng(runner).Next(desecrateSpawners.Count)]
+                var spot = desecrateSpawners.Count > 0 && Rng.Next(2) == 0
+                    ? desecrateSpawners[Rng.Next(desecrateSpawners.Count)]
                     : WalkableNear(runner, aim);
                 await SpawnTimedEffect(runner, effects, spot, DesecrateArt, now + 8.5, scale: 1.25f);
                 zones.Add(new(spot, now + 8.5, 11.0, DamageType.Chaos));
@@ -277,7 +299,7 @@ public static class TolmanEncounter
         async Task SpawnWave(Player runner, int wave, byte level, (int X, int Y) center, double now)
         {
             waveSafetyAt = now + 40.0;
-            var rng = AreaRng(runner);
+            var rng = Rng;
             string[] types = wave switch
             {
                 1 => [SleepyDead, SleepyDeadFast],
@@ -304,13 +326,13 @@ public static class TolmanEncounter
                 existing.EntranceGrace = false;
                 existing.Aggro = true;
                 SetInvulnerable(runner, tolmanId, existing, false, CannotBeDamagedBuff);
-                await SetWorldHidden(runner, tolmanId, existing, false);
+                await Combat.SetWorldHidden(runner, tolmanId, existing, false);
                 await SpawnTimedEffect(runner, effects, existing.Walk.Position(now), ChaosBlastArt, now + 1.5, scale: 1.3f);
             }
-            else if (Monsters.Find(Boss) is { Supported: true, Id: Boss } bossVar)
+            else if (Game.Monsters.Find(Boss) is { Supported: true, Id: Boss } bossVar)
             {
                 var spot = WalkableNear(runner, site);
-                tolmanId = await SpawnMonster(runner, bossVar, level, MonsterRarity.Unique, spot.X, spot.Y,
+                tolmanId = await Game.SpawnMonster(runner, bossVar, level, MonsterRarity.Unique, spot.X, spot.Y,
                     instanceOwned: true, owned: (_, m) => { m.Aggro = true; m.EntranceGrace = false; },
                     ownedCurrent: () => !stopped && !cleaned);
                 await SpawnTimedEffect(runner, effects, spot, ChaosBlastArt, now + 1.5, scale: 1.3f);
@@ -325,14 +347,14 @@ public static class TolmanEncounter
         {
             if (zones.Count == 0)
             {
-                ResetExposures(runner);
+                encounter.ResetExposures();
                 return;
             }
-            var (min, max) = Monsters.BaseDamage(tolman.Variety!, tolman.Level) ?? (28, 38);
+            var (min, max) = Game.Monsters.BaseDamage(tolman.Variety!, tolman.Level) ?? (28, 38);
             double dps = (min + max) * 0.42;
-            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
+            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)))
             {
-                var exp = GroundExposures.GetValue(p, _ => new());
+                var exp = encounter.ExposureFor(p);
                 await ArenaHazards.Ground(p, exp, now, (at, isMinion) =>
                 {
                     var pkt = DamagePacket.Empty;
@@ -352,13 +374,6 @@ public static class TolmanEncounter
                 }, () => !stopped && Alive(tolman));
             }
         }
-
-        static void ResetExposures(Player runner)
-        {
-            foreach (var p in ActivePlayers(runner))
-                if (GroundExposures.TryGetValue(p, out var exp)) exp.Last = double.NaN;
-        }
-
         async Task CompleteEncounter(Player runner)
         {
             if (cleaned) return;
@@ -367,7 +382,7 @@ public static class TolmanEncounter
             MarkPhaseCompleted(runner.Instance, PhaseKey, 4);
             hits.Clear();
             zones.Clear();
-            ResetExposures(runner);
+            encounter.ResetExposures();
             await RetireMonsters(runner, waveAdds);
             waveAdds.Clear();
             await ClearAllEffects(runner, effects);
@@ -375,10 +390,10 @@ public static class TolmanEncounter
             // Grant a8q6-KilledBoss to every active player in the instance
             foreach (var p in ActivePlayers(runner))
             {
-                if (!ClientHasQuestFlag(p, KilledFlag))
+                if (!Game.ClientHasQuestFlag(p, KilledFlag))
                 {
-                    await SetQuestFlags(p, [KilledFlag]);
-                    await UpdateQuestObjectStates(p, [KilledFlag]);
+                    await Game.SetQuestFlags(p, [KilledFlag]);
+                    await Game.UpdateQuestObjectStates(p, [KilledFlag]);
                 }
             }
             Console.WriteLine("[gateway] Tolman defeated; a8q6-KilledBoss granted to active players");

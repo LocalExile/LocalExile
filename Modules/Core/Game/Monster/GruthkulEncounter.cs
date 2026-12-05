@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -15,7 +14,7 @@ using static Program;
 /// <item>Sub-50% HP enrage (<c>despair_bear_buff</c> 868) accelerating attack speed, movement speed, and wave cadence.</item>
 /// </list>
 /// </summary>
-public static class GruthkulEncounter
+internal sealed class GruthkulEncounter : IEncounter
 {
     public const string Area = "2_7_9";
     public const string Boss = "Metadata/Monsters/DespairBear/DespairBear"; // MV 6047
@@ -48,46 +47,86 @@ public static class GruthkulEncounter
     const string RoomPulseArt = "Metadata/Effects/Spells/monsters_effects/act7/gruthkul/room_pulse/roompulse.ao";
     const string RoarArt = "Metadata/Effects/Spells/monsters_effects/act7/gruthkul/roar/roar.ao";
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
-    static readonly RuleTable<Player, ArenaHazards.Exposure> FissureExposures = new();
-    static readonly RuleTable<Player, object> FissureSlows = new();
+    /// <summary>The fight's phase order as a fresh, per-fight controller: every fight starts in phase 0 and the
+    /// life gate opens phase 1 at the threshold.</summary>
+    internal static class GruthkulPhases
+    {
+        public static PhaseController New() => new(
+        [
+            new PhaseDefinition(0, "gruthkul", new(TriggerKind.LifePercent, 100)),
+            new PhaseDefinition(1, "enraged", new(TriggerKind.LifePercent, PhaseThresholds[0])),
+        ]);
+    }
+
+    /// <summary>The authored markers for debug. No event executes in this stage: the fight keeps its repeating
+    /// cadence in <see cref="Fight.Step"/>, and the timeline only describes the fight's start.</summary>
+    internal static class GruthkulTimeline
+    {
+        public static EncounterTimeline New() => new(
+        [
+            new TimelineEvent(0, null, TargetSelectorKind.Self, EncounterAction.SetState("gruthkul.started", 1)),
+        ]);
+    }
+
+    // Per-instance fight and per-player hazard state: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    readonly Dictionary<Player, ArenaHazards.Exposure> fissureExposures = [];
+    readonly Dictionary<Player, object> fissureSlows = [];
+    Fight? fight;
     const ushort FissureBuffRow = 883;
 
-    public static async Task Tick(Player player)
+    public GruthkulEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    EncounterRng Rng => context.Rng;
+    BossCombat Combat => context.Combat;
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Boss))
-                return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        }
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
     }
 
-    public static Task Leaving(Player player)
+    public async Task Leaving(Player player)
     {
-        if (player.Layout.Id != Area) return Task.CompletedTask;
-        if (FissureExposures.TryGetValue(player, out var exp)) exp.Last = double.NaN;
+        if (player.Layout.Id != Area) return;
+        if (fissureExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
         if (!player.Closed) player.Area.Buffs.Clear(player.Id, SlowDebuffRow, player.Id);
-        return FissureSlows.TryGetValue(player, out var holder) ? ReleasePlayerDebuff(player, holder) : Task.CompletedTask;
+        if (fissureSlows.TryGetValue(player, out var holder)) await Combat.ReleasePlayerDebuff(player, holder);
     }
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
+    public void Stop()
     {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-            foreach (var pair in FissureExposures) pair.Value.Last = double.NaN;
-        }
+        fight?.StopAndClear();
+        fight = null;
+        foreach (var exposure in fissureExposures.Values) exposure.Last = double.NaN;
+        fissureExposures.Clear();
+        fissureSlows.Clear();
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Boss);
+
+    ArenaHazards.Exposure FissureExposureFor(Player player) =>
+        fissureExposures.TryGetValue(player, out var exposure) ? exposure : fissureExposures[player] = new();
+
+    object FissureSlowFor(Player player) =>
+        fissureSlows.TryGetValue(player, out var holder) ? holder : fissureSlows[player] = new();
+
+    bool TryFissureSlow(Player player, out object holder) => fissureSlows.TryGetValue(player, out holder!);
+
+    async Task ResetExposures(Player runner)
+    {
+        foreach (var player in ActivePlayers(runner)) await Leaving(player);
     }
 
     sealed record DarkFissure((int X, int Y) At, double Ends, double Radius,
@@ -106,11 +145,17 @@ public static class GruthkulEncounter
         }
     }
 
-    sealed class Fight
+    // Dispatch only through HostStep (AreaEncounterHost): the inherited Bind/Tick/SkillsFor are the
+    // BossEncounter seam, not this fight's call path, and this type must not enter MonsterControllers.
+    sealed class Fight : BossEncounter
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
+        readonly GruthkulEncounter encounter;
         readonly GameArea area;
         readonly List<(int X, int Y)> crackSpots;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        EncounterRng Rng => encounter.Rng;
+        BossCombat Combat => encounter.Combat;
 
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
@@ -120,17 +165,22 @@ public static class GruthkulEncounter
 
         uint bossId;
         bool initialized, enraged, cleaned, stopped;
-        double nextChaseAt, nextWaveAt, nextUpheavalAt, nextQuakeAt;
+        double startedAt, nextChaseAt, nextWaveAt, nextUpheavalAt, nextQuakeAt;
         int waveCursor;
 
-        public Fight(Player owner)
+        public Fight(GruthkulEncounter encounter, Player owner) : base(GruthkulPhases.New(), GruthkulTimeline.New())
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             crackSpots = [.. placed.Of("Metadata/Monsters/DespairBear/BearCrack")
                 .Concat(placed.Of("Metadata/Monsters/DespairBear/BearCrackInert"))
                 .Select(p => (p.X, p.Y))];
         }
+
+        public override string Name => "gruthkul";
+
+        public override bool Matches(MonsterCatalog.Variety variety) => variety.Id == Boss;
 
         public void StopAndClear()
         {
@@ -145,7 +195,7 @@ public static class GruthkulEncounter
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             fissures.RemoveAll(f => now >= f.Ends);
@@ -177,7 +227,7 @@ public static class GruthkulEncounter
             var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
             if (target is null)
             {
-                await ResetExposures(runner);
+                await encounter.ResetExposures(runner);
                 return;
             }
 
@@ -185,10 +235,20 @@ public static class GruthkulEncounter
             {
                 initialized = true;
                 boss.Aggro = true;
+                // Both the fight's start and the timeline's start read the same area clock in the same
+                // synchronous block, so the debug snapshot and the model cannot drift a frame apart.
+                startedAt = now;
                 MarkStarted(runner.Instance, PhaseKey);
+                // The base registers this fight's timeline and phase controller for the debug snapshot; the
+                // fight itself is not a registry controller. A second bind would reset the timeline's start.
+                await Bind(runner, bossId, boss);
                 await BindEffects(runner, bossId, boss, BossEffects);
                 await EnsureBossBar(runner, bossId, boss);
-                if (boss.LifePhases!.Completed > 0) ApplyEnrage(runner, boss);
+                if (boss.LifePhases!.Completed > 0)
+                {
+                    Phases.Seek(1);
+                    ApplyEnrage(runner, boss);
+                }
                 nextWaveAt = now + 4.5;
                 nextUpheavalAt = now + 3.5;
                 nextQuakeAt = now + 7.5;
@@ -202,8 +262,12 @@ public static class GruthkulEncounter
 
             // Sub-50% HP enrage
             var phases = boss.LifePhases!;
-            if (!enraged && phases.Completed < 1 && phases.Begin(boss.Life, boss.MaxLife))
+            var phaseContext = new TriggerContext(now - startedAt,
+                boss.MaxLife == 0 ? 0 : boss.Life * 100.0 / boss.MaxLife);
+            if (!enraged && phases.Completed < 1 && Phases.CanAdvance(phaseContext)
+                && phases.Begin(boss.Life, boss.MaxLife))
             {
+                Phases.TryAdvance(phaseContext, out _);
                 ApplyEnrage(runner, boss);
                 MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
                 phases.Finish();
@@ -258,7 +322,7 @@ public static class GruthkulEncounter
                 {
                     double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
                     var atk = HybridAttack(boss, DamageType.Chaos, 0.85, 0.65, 11);
-                    var native = GolemData.Skill(SkillsFor(runner), 6763, boss.Level).Stats;
+                    var native = Game.GolemData.Skill(Game.SkillsFor(runner), 6763, boss.Level).Stats;
                     int movePct = native.GetValueOrDefault(Stat.DepairBearUpheavalMovementSpeedPlusPct);
                     double duration = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
                     for (int s = 1; s <= 4; s++)
@@ -291,7 +355,7 @@ public static class GruthkulEncounter
             // 4 cardinal/diagonal curtain directions matching TriggerSpawnersDespairBearProjectiles1..4
             double dirAngle = pattern * (Math.PI / 2.0) + (enraged ? Math.PI / 4.0 : 0.0);
             double perpAngle = dirAngle + Math.PI / 2.0;
-            var native = GolemData.Skill(SkillsFor(runner), effect, boss.Level).Stats;
+            var native = Game.GolemData.Skill(Game.SkillsFor(runner), effect, boss.Level).Stats;
             int count = Math.Clamp(native.GetValueOrDefault(Stat.TriggerSpawnersMaxCount), 1, 32);
             int minDelay = Math.Max(1, native.GetValueOrDefault(Stat.TriggerSpawnersTimeBetweenMinMs));
             int maxDelay = Math.Max(minDelay, native.GetValueOrDefault(Stat.TriggerSpawnersTimeBetweenMaxMs));
@@ -311,13 +375,13 @@ public static class GruthkulEncounter
                     (int)Math.Round(from.Y + Math.Sin(dirAngle) * travelDist));
                 pendingOrbs.Add(new(launch, from, to, duration));
                 launch += (maxDelay == minDelay ? minDelay
-                    : AreaRng(runner).Next(minDelay, maxDelay + 1)) / 1000d;
+                    : Rng.Next(minDelay, maxDelay + 1)) / 1000d;
             }
 
             // Also ignite a cached BearCrack spot if present
             if (crackSpots.Count > 0)
             {
-                var crack = crackSpots[AreaRng(runner).Next(crackSpots.Count)];
+                var crack = crackSpots[Rng.Next(crackSpots.Count)];
                 await SpawnTimedEffect(runner, effects, crack, CrackArt, now + 7.5, scale: 1.15f);
                 fissures.Add(new(crack, now + 7.5, 10.0));
             }
@@ -332,13 +396,13 @@ public static class GruthkulEncounter
                 foreach (var release in due)
                 {
                     uint fx = await SpawnTimedEffect(runner, effects, release.From, OrbProjArt, now + release.TravelSeconds, scale: 1.05f);
-                    await SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, release.To.X, release.To.Y,
+                    await Output.SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, release.To.X, release.To.Y,
                         (float)release.TravelSeconds, InstanceProtocol.FollowTerrain), null);
                     orbs.Add(new(fx, release.From, release.To, now, now + release.TravelSeconds));
                 }
             }
             if (orbs.Count == 0) return;
-            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)).ToArray();
             var orbAtk = HybridAttack(boss, DamageType.Chaos, 0.45, 0.85, 8, spell: true);
             for (int i = orbs.Count - 1; i >= 0; i--)
             {
@@ -352,7 +416,7 @@ public static class GruthkulEncounter
                     {
                         orb.Hit.Add(p);
                         hitAny = true;
-                        await AddPlayerDebuff(p, SlowDebuffRow, bossId, DespairSlowStats, 2.5);
+                        await Combat.AddPlayerDebuff(p, SlowDebuffRow, bossId, DespairSlowStats, 2.5);
                         await ArenaHazards.Hit(p, bossId, boss, orbAtk, at => Distance(at, cur) <= 9, () => !stopped && Alive(boss));
                     }
                 }
@@ -368,39 +432,33 @@ public static class GruthkulEncounter
         {
             if (fissures.Count == 0)
             {
-                await ResetExposures(runner);
+                await encounter.ResetExposures(runner);
                 return;
             }
-            var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
+            var (min, max) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
             double dps = (min + max) * 0.42;
             foreach (var p in ActivePlayers(runner))
             {
-                if (p.PlayerLife == 0 || p.Paused || InGracePeriod(p))
+                if (p.PlayerLife == 0 || p.Paused || Formulas.InGracePeriod(p))
                 {
-                    await Leaving(p);
+                    await encounter.Leaving(p);
                     continue;
                 }
                 var position = p.Walk.Position(now);
                 int slow = fissures.Where(f => now >= f.Starts && Distance(position, f.At) <= f.Radius)
                     .Select(f => f.MovementPct).DefaultIfEmpty(0).Min();
                 if (slow < 0)
-                    await HoldPlayerDebuff(p, FissureSlows.GetValue(p, _ => new()), FissureBuffRow, bossId,
+                    await Combat.HoldPlayerDebuff(p, encounter.FissureSlowFor(p), FissureBuffRow, bossId,
                         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = slow });
-                else if (FissureSlows.TryGetValue(p, out var holder))
-                    await ReleasePlayerDebuff(p, holder);
-                var exp = FissureExposures.GetValue(p, _ => new());
+                else if (encounter.TryFissureSlow(p, out var holder))
+                    await Combat.ReleasePlayerDebuff(p, holder);
+                var exp = encounter.FissureExposureFor(p);
                 await ArenaHazards.Ground(p, exp, now, (at, _) =>
                     fissures.Any(f => now >= f.Starts && Distance(at, f.At) <= f.Radius)
                         ? DamagePacket.Of(DamageType.Chaos, dps * 0.6, dps * 0.6).Add(DamageType.Physical, new(dps * 0.4, dps * 0.4))
                         : DamagePacket.Empty,
                     () => !stopped && Alive(boss));
             }
-        }
-
-        static async Task ResetExposures(Player runner)
-        {
-            foreach (var p in ActivePlayers(runner))
-                await Leaving(p);
         }
 
         async Task Cleanup(Player runner, SpawnedMonster boss)
@@ -413,7 +471,7 @@ public static class GruthkulEncounter
             orbs.Clear();
             pendingOrbs.Clear();
             fissures.Clear();
-            await ResetExposures(runner);
+            await encounter.ResetExposures(runner);
             await ClearAllEffects(runner, effects);
             Console.WriteLine("[gateway] Gruthkul defeated; shadow orbs and fissures cleared");
         }

@@ -9,11 +9,11 @@ using GameServer.Modding;
 
 
 // The Gateway's repeatable in-process measurements (Agents/docs/dev/performance.md), run from the repository root:
-//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|planner|single|idle|sweep|statflips>
+//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips>
 // The first-player catalogue loads, an area instance's creation (server level generation, layout, monster population),
-// a busy instance's monster AI with its swings and projectiles, the AI planner alone, one player's memory through the
-// town, a combat area and a boss area, and one idle player's per-connection loops, and one player's stat builds
-// while poison and movement flip. One scenario per process
+// a busy instance's monster AI with its swings and projectiles, a pinnacle boss's area host pass and controller, the AI
+// planner alone, one player's memory through the town, a combat area and a boss area, and one idle player's per-connection
+// loops, and one player's stat builds while poison and movement flip. One scenario per process
 // (catalogues load once per process). Results go to stdout and as JSON lines to artifacts/perf/bench.jsonl
 // (Game_PERF_LABEL names the run). The level generation needs the client in Client/ (either layout) and Node (Tools/ooz), as the
 // Gateway's own. Not a test: it waits on real time and measures this machine.
@@ -43,6 +43,7 @@ static class PerfBenchMain
                 case "catalogue": PerfBench.Catalogue_loads(); break;
                 case "area": await PerfBench.Area_instance_creation(); break;
                 case "busy": await PerfBench.Busy_instance_ticks(); break;
+                case "boss": await PerfBench.Pinnacle_boss_ticks(); break;
                 case "planner": await PerfBench.Monster_planner(); break;
                 case "kits": await PerfBench.Multi_skill_kits(); break;
                 case "single": await PerfBench.Single_player_memory(); break;
@@ -53,7 +54,7 @@ static class PerfBenchMain
                 case "pause": await PerfBench.Pause_and_resume(); break;
                 case "rf": await PerfBench.Righteous_fire_toggles(); break;
                 case "charges": ChargeRollsBench.Run(PerfBench.Record); break;
-                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|planner|kits|single|idle|sweep|stats|statflips|pause|rf|charges"); return 2;
+                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|pause|rf|charges"); return 2;
             }
         }
         // The run's save database (EnsureSaves), deleted here: a ProcessExit handler ran too late to let go of it.
@@ -490,7 +491,13 @@ static class PerfBench
         _ = ConsoleLog.Value;
         var wire = new Wire();
         const string id = "1_1_2";
-        const int Crowd = 60, Idle = 140;
+        const int Crowd = 60;
+        // Game_PERF_IDLE / Game_PERF_IDLE_MIN / Game_PERF_IDLE_SPREAD: the LOD measurement's idle crowd (defaults keep
+        // the historical 140 idle, at least 150 cells away and up to 400). A smaller minimum with a tighter spread
+        // makes them awake but idle, which is what simulation LOD targets.
+        int Idle = int.TryParse(Environment.GetEnvironmentVariable("Game_PERF_IDLE"), out int idle) ? idle : 140;
+        int idleMin = int.TryParse(Environment.GetEnvironmentVariable("Game_PERF_IDLE_MIN"), out int min) ? min : 150;
+        int idleSpread = int.TryParse(Environment.GetEnvironmentVariable("Game_PERF_IDLE_SPREAD"), out int spreadMax) ? spreadMax : 400;
         ushort hash = AreaTransitionCatalog.HashOf(id)!.Value;
         var layout = AreaLayouts.For(hash, 1);
         var player = Player(layout, 1, wire);
@@ -506,9 +513,9 @@ static class PerfBench
         int placed = 0;
         for (int attempt = 0; placed < Crowd + Idle && attempt < (Crowd + Idle) * 50; attempt++)
         {
-            int spread = placed < Crowd ? 40 : 400;
+            int spread = placed < Crowd ? 40 : idleSpread;
             int x = px + random.Next(-spread, spread + 1), y = py + random.Next(-spread, spread + 1);
-            if (placed >= Crowd && Math.Max(Math.Abs(x - px), Math.Abs(y - py)) < 150) continue;
+            if (placed >= Crowd && Math.Max(Math.Abs(x - px), Math.Abs(y - py)) < idleMin) continue;
             if (!layout.WalkableFor(x, y, 2)) continue;
             await Game.SpawnMonster(player, kinds[placed % kinds.Count], 5,
                 MonsterRarity.Normal, x, y, log: false);
@@ -555,6 +562,7 @@ static class PerfBench
         long workBefore = ThreadPool.CompletedWorkItemCount;
         long sentBefore = Interlocked.Read(ref wire.Received);
         long linesBefore = LogLines();
+        long thinksBefore = Game.SchedulerFor(player.Area).Planned;
         var clock = Stopwatch.StartNew();
         await Task.Delay(TimeSpan.FromSeconds(Seconds));
         double elapsed = clock.Elapsed.TotalSeconds;
@@ -574,7 +582,180 @@ static class PerfBench
         Record("busy", "thread-pool work items per game second", (ThreadPool.CompletedWorkItemCount - workBefore) / elapsed, "/s");
         Record("busy", "bytes sent per game second", (Interlocked.Read(ref wire.Received) - sentBefore) / elapsed, "B/s");
         Record("busy", "aggro monsters", player.Area.Monsters.Values.Count(m => m.Aggro), "");
+        Record("busy", "AI thinks per game second", (Game.SchedulerFor(player.Area).Planned - thinksBefore) / elapsed, "/s");
         Record("busy", "log lines per game second", (LogLines() - linesBefore) / elapsed, "/s");
+    }
+
+    // A deterministic pinnacle-boss scene: one pinnacle boss in its own generated arena with a fixed ring of adds. The
+    // first life threshold warms the authored intermission up; the measured window opens the second threshold, so the
+    // phase transition is in the window without a fresh process's JIT in it. The area host pass, the boss controller step
+    // and the executor all run. The measure is the process CPU per game second plus the host pass's own average/peak
+    // against the 4 ms per-area-frame budget. Everything the scene creates is fixed (area, seed, spawn, add ring, boss and
+    // thresholds); only the window waits on real time, as the busy scene's does.
+    public static async Task Pinnacle_boss_ticks()
+    {
+        _ = ConsoleLog.Value;
+        // The Gateway's GameModule.Load registers the Atlas area encounter; this process loads only the systems its
+        // scenarios ask for, so register the one row this scene steps. Registering twice is a replace at the same index.
+        Game.RegisterEncounter(new(EncounterRegistration.AllAreas, nameof(AtlasEncounters),
+            ctx => new AtlasEncounters(ctx)));
+
+        const string id = "MapWorldsShapersRealm";   // The Shaper's arena
+        if (AreaTransitionCatalog.HashOf(id) is not ushort hash) throw new InvalidOperationException($"no area {id}");
+        var layout = AreaLayouts.For(hash, 1);
+        using var wire = new Wire();
+        var player = Player(layout, 1, wire);
+        // The live recipe's `/god immune`: the player watches the fight instead of dying to the arena (the game recomputes
+        // a level-1 character's pools when its updates start, so the 100M test pool alone does not keep it up).
+        player.God = true;
+        player.Immune = true;
+
+        const byte Level = 84;
+        var bossVariety = Game.Monsters.Find(AtlasBosses.Shaper)
+            ?? throw new InvalidOperationException("The Shaper is not in the monster catalogue");
+        if (!bossVariety.Supported) throw new InvalidOperationException("The Shaper is not a supported variety");
+        var (px, py) = (layout.SpawnX, layout.SpawnY);
+        // 30 cells from the arrival: the first rotation chases or blinks instead of starting in melee.
+        var bossAt = layout.Near((px + 30, py));
+        uint bossId = await Game.SpawnMonster(player, bossVariety, Level, MonsterRarity.Unique, bossAt.X, bossAt.Y,
+            unrisen: false, log: false);
+        if (bossId == 0) throw new InvalidOperationException("The Shaper did not spawn");
+
+        // The arena's own pack kinds where it has any, else an ordinary kind: the fixed ring of adds. Buried kinds rise on a
+        // wall-clock watch, so they are left out (the busy scene's rule).
+        var fodder = (Game.Packs.For(id)?.Scattered.SelectMany(p => p.Pack.Entries)
+                .Select(e => Game.Monsters.Find(e.Variety.ToString())).OfType<MonsterCatalog.Variety>()
+                .Where(v => v.Supported && Game.Emerges.Kind(v, MonsterRarity.Normal) == EmergeKind.None)
+                .DistinctBy(v => v.Row) ?? [])
+            .FirstOrDefault()
+            ?? (Game.Monsters.Find("Metadata/Monsters/Zombies/ZombieBite") is { Supported: true } zombie ? zombie : null);
+        const int Adds = 12;
+        int placed = 0;
+        if (fodder is not null)
+        {
+            var random = new Random(7);
+            for (int attempt = 0; placed < Adds && attempt < Adds * 50; attempt++)
+            {
+                const int spread = 18;
+                int x = px + random.Next(-spread, spread + 1), y = py + random.Next(-spread, spread + 1);
+                // Keep the player's own cell and the boss's approach clear.
+                if (Math.Max(Math.Abs(x - px), Math.Abs(y - py)) < 10) continue;
+                if (!layout.WalkableFor(x, y, 2)) continue;
+                if (await Game.SpawnMonster(player, fodder, Level, MonsterRarity.Normal, x, y, unrisen: false, log: false) == 0)
+                    continue;
+                placed++;
+            }
+        }
+        Record("boss", "monsters", player.Area.Monsters.Count, "");
+        Record("boss", "adds", placed, "");
+
+        var area = StartArea(player);
+        // The pass, the controller step and the executor run from the first frame.
+        await Task.Delay(300);
+        if (!player.Area.Monsters.TryGetValue(bossId, out var boss) || boss.LifePhases is null)
+            throw new InvalidOperationException("the boss left the area or has no life phases");
+        // Engaged from the start, as a fight's first step marks it: the bar and the controller do not require it, but the
+        // scene's state then reads like a live boss.
+        boss.Aggro = true;
+        // Warm up on the first named threshold (75%): its intermission, effects and the transition paths are a one-time
+        // JIT/allocation cost of a fresh process, not a running fight's frame. The measured window then opens the second
+        // threshold (50%), whose transition is the same authored code, warm.
+        boss.Life = Math.Max(1u, (uint)((ulong)boss.MaxLife * 70 / 100));
+        await Task.Delay(TimeSpan.FromSeconds(double.TryParse(Environment.GetEnvironmentVariable("Game_PERF_WARMUP"), out var warmup) ? warmup : 8));
+
+        var host = Game.EncounterPassFor(player.Area);
+        host.ResetTimings();
+        long passesBefore = host.Passes, skippedBefore = host.Skipped;
+        var executor = Game.ExecutorFor(player.Area);
+        long startedBefore = executor.Started, completedBefore = executor.Completed,
+            rejectedBefore = executor.Rejected, cancelledBefore = executor.Cancelled;
+
+        using var self = Process.GetCurrentProcess();
+        self.Refresh();
+        var cpuBefore = self.TotalProcessorTime;
+        long allocatedBefore = Allocated();
+        int gen0 = GC.CollectionCount(0), gen2 = GC.CollectionCount(2);
+        var pauseBefore = GC.GetTotalPauseDuration();
+        long sentBefore = Interlocked.Read(ref wire.Received);
+        long linesBefore = LogLines();
+        long thinksBefore = Game.SchedulerFor(player.Area).Planned;
+        long framesBefore = player.Frames.Frame;
+        // The slowest area systems: AreaSystems keeps only each system's last run, so sample while the window runs.
+        var slowest = new Dictionary<string, double>(StringComparer.Ordinal);
+        using var probeStop = new CancellationTokenSource();
+        var probe = Task.Run(async () =>
+        {
+            while (!probeStop.IsCancellationRequested)
+            {
+                foreach (var system in player.Area.Systems.All)
+                    if (system.LastMs > slowest.GetValueOrDefault(system.Name)) slowest[system.Name] = system.LastMs;
+                await Task.Delay(2);
+            }
+        });
+        double seconds = double.TryParse(Environment.GetEnvironmentVariable("Game_PERF_SECONDS"), out var s) ? s : 10;
+        // The second threshold (50%): the next host pass enters the authored intermission (the shield, the blink and the
+        // bullet-hell waves). Set here rather than rolled, so the phase transition always lands in the measured window.
+        boss.Life = Math.Max(1u, (uint)((ulong)boss.MaxLife * 45 / 100));
+        var clock = Stopwatch.StartNew();
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        double elapsed = clock.Elapsed.TotalSeconds;
+        self.Refresh();
+        double cpuMs = (self.TotalProcessorTime - cpuBefore).TotalMilliseconds;
+        // These are read before the close: the driver still runs, but each pass's timing is written once at its end.
+        double hostPasses = host.Passes - passesBefore;
+        double hostPeak = host.PeakMs;
+        double hostTotal = host.TotalMs;
+        // The executor's counters are process-long: the window's activity is their delta, the ownership invariant is
+        // checked on the long values (a completion can land for an action that started before the window).
+        long execStartedInWindow = executor.Started - startedBefore, execCompletedInWindow = executor.Completed - completedBefore,
+            execRejectedInWindow = executor.Rejected - rejectedBefore, execCancelledInWindow = executor.Cancelled - cancelledBefore;
+        long execStarted = executor.Started, execCompleted = executor.Completed, execRejected = executor.Rejected,
+            execCancelled = executor.Cancelled;
+        int execActive = executor.ActiveCount;
+        var budget = player.Frames.Budget();
+        probeStop.Cancel();
+        await probe;
+
+        Record("boss", "process CPU ms per game second", cpuMs / elapsed, "ms/s");
+        Record("boss", "allocated MB per game second", (Allocated() - allocatedBefore) / 1048576.0 / elapsed, "MB/s");
+        Record("boss", "gen0 GCs per game second", (GC.CollectionCount(0) - gen0) / elapsed, "/s");
+        Record("boss", "gen2 GCs", GC.CollectionCount(2) - gen2, "");
+        Record("boss", "GC pause ms per game second", (GC.GetTotalPauseDuration() - pauseBefore).TotalMilliseconds / elapsed, "ms/s");
+        Record("boss", "bytes sent per game second", (Interlocked.Read(ref wire.Received) - sentBefore) / elapsed, "B/s");
+        Record("boss", "aggro monsters", player.Area.Monsters.Values.Count(m => m.Aggro), "");
+        Record("boss", "monsters still alive", player.Area.Monsters.Values.Count(m => !m.Dead && m.Life > 0), "");
+        Record("boss", "boss phases completed", boss.LifePhases?.Completed ?? 0, "");
+        Record("boss", "boss life percent", boss.MaxLife == 0 ? 0 : boss.Life * 100.0 / boss.MaxLife, "%");
+        Record("boss", "boss aggro", boss.Aggro ? 1 : 0, "");
+        Record("boss", "AI thinks per game second", (Game.SchedulerFor(player.Area).Planned - thinksBefore) / elapsed, "/s");
+        Record("boss", "log lines per game second", (LogLines() - linesBefore) / elapsed, "/s");
+        Record("boss", "area frames per game second", (player.Frames.Frame - framesBefore) / elapsed, "/s");
+        if (budget.Length > 0)
+        {
+            Record("boss", "area frame step ms average", budget.Average(b => b.StepMs), "ms");
+            Record("boss", "area frame step ms peak", budget.Max(b => b.StepMs), "ms");
+            Record("boss", "area frame total ms average", budget.Average(b => b.TotalMs), "ms");
+            Record("boss", "area frame total ms peak", budget.Max(b => b.TotalMs), "ms");
+        }
+        Record("boss", "host passes", hostPasses, "");
+        Record("boss", "host skipped passes", host.Skipped - skippedBefore, "");
+        Record("boss", "host pass ms average", hostTotal / Math.Max(1, hostPasses), "ms");
+        Record("boss", "host pass ms peak", hostPeak, "ms");
+        Record("boss", "executor started in window", execStartedInWindow, "");
+        Record("boss", "executor completed in window", execCompletedInWindow, "");
+        Record("boss", "executor cancelled in window", execCancelledInWindow, "");
+        Record("boss", "executor rejected in window", execRejectedInWindow, "");
+        Record("boss", "executor started", execStarted, "");
+        Record("boss", "executor completed", execCompleted, "");
+        Record("boss", "executor cancelled", execCancelled, "");
+        Record("boss", "executor rejected", execRejected, "");
+        Record("boss", "executor active", execActive, "");
+        Record("boss", "executor invariant", execStarted == execCompleted + execCancelled + execActive ? 1 : 0, "");
+        foreach (var (name, ms) in slowest.OrderByDescending(p => p.Value).Take(8))
+            Record("boss slow", name, ms, "ms");
+
+        player.Closed = true;
+        await area;
     }
 
     // The busy instance paused (the Escape menu, Game.SetPaused) for 10 s and resumed: the area's frames a second before
@@ -784,7 +965,7 @@ static class PerfBench
         var kinds = new List<MonsterCatalog.Variety>();
         foreach (var v in Game.Monsters.All)
         {
-            if (!v.Supported || v.BossHealthBar || BossKits.IsCampaignBoss(v) || Game.IsBossControllerVariety(v)) continue;
+            if (!v.Supported || v.BossHealthBar || BossKits.IsCampaignBoss(v) || MonsterControllers.For(v) is not null) continue;
             if (v.GrantedEffects is not { Count: > 5 }) continue;
             if (Game.Emerges.Kind(v, MonsterRarity.Normal) != EmergeKind.None) continue;
             var tpl = MonsterKits.TemplateFor(player, v, 70);

@@ -141,6 +141,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   Evidence: `artifacts/wand-ai-validation/ai-native-response-*.json`, `ai-native-turns.json`,
   `ai-native-attack-pacing.json` and `ai-native-menu-{paused,resumed}.json`.
   Docs: [11](../docs/protocol/11-skills.md) §6.
+- Monster AI: area-owned scheduler, one executor action per body, idle LOD
+  ([refactor](../docs/refactor/monster-ai.md)).
+- Scripted encounters (Gruthkul, Atlas, Act 6-10) are per-instance `IEncounter` objects on one area
+  encounter host: one step per area frame, every viewer bound, no per-player `AreaTick`, no per-fight
+  `Gate`, no static fight store. King keeps its stored `FightHost`; Sirus keeps its static home fight
+  and `SirusFight` for the Atlas variants. Authored casts, phases and bars are unchanged; the boss
+  scene's host pass is 0.028 ms average / 1.269 ms peak.
+  Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
+  Docs: [actor-runtime](../docs/refactor/actor-runtime.md),
+  [performance](../docs/dev/performance.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;

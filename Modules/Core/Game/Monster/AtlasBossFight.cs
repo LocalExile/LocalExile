@@ -16,10 +16,10 @@ using static Game;
 /// </summary>
 abstract class AtlasBossFight
 {
-    // One step at a time: Tick runs per connection, and the arena's runner and a joining player both reach the fight.
-    internal readonly SemaphoreSlim Gate = new(1, 1);
+    // The area host is the only caller of Step, so one step at a time is the pass guard's job, not a per-fight gate.
     protected readonly uint id;
     protected readonly SpawnedMonster boss;
+    readonly GameArea area;
     protected readonly List<Player> players = [];
     readonly HashSet<Player> bound = [];
     protected readonly List<(uint Id, double Ends)> effects = [];
@@ -32,8 +32,10 @@ abstract class AtlasBossFight
     {
         this.id = id;
         this.boss = boss;
+        area = player.Area;
         players.Add(player);
-        bound.Add(player);
+        // The creator is bound (and given the bar) by the host's first Bind pass, like any other viewer. Do not
+        // pre-add it to `bound`: that made Bind return early and the creator never received the bar.
     }
 
     protected LifePhaseGate? Phases => boss.LifePhases;
@@ -62,7 +64,9 @@ abstract class AtlasBossFight
     internal async Task Bind(Player player)
     {
         if (!bound.Add(player)) return;
-        lock (players) players.Add(player);
+        // The constructor added the creator, so the first Bind must not append it again: every subclass loops
+        // players/Watchers to land damage and send effects.
+        lock (players) if (!players.Contains(player)) players.Add(player);
         if (boss.Variety is not null)
         {
             // ShowBossLifeBar sends only a bar that is meant to show. Sirus's throne/arena fight shows and hides his own (Sirus.cs).
@@ -128,13 +132,24 @@ abstract class AtlasBossFight
     /// built from); <paramref name="effect"/> still names the clip.</summary>
     protected void SwingWith(Player player, MonsterAttack attack, int effect, bool area = false, double radius = 0)
     {
-        int action;
         double now = AreaTime(player);
         var at = boss.Walk.Position(now);
         boss.Walk.Order(at.X, at.Y, now);
-        action = ++boss.ActionGeneration;
-        busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
-        _ = Run(player, action, attack, area, radius, effect);
+        int action = boss.ActionGeneration + 1;
+        var executor = ExecutorFor(player.Area);
+        // Supersede the previous clip the way the generation bump did: its contact is dropped once the new start
+        // succeeds, and the newest swing owns the body. A plain Start would reject every blast of a multi-cast
+        // step (SirusFight.Ticks). A rejected start leaves the old clip able to contact, so it is logged as a bug.
+        executor.CancelOwned(boss);
+        if (!executor.Start(boss, action, () =>
+            {
+                boss.ActionGeneration = action;
+                busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
+                return Run(player, action, attack, area, radius, effect);
+            }))
+        {
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} skill {effect} rejected: another action owns the body");
+        }
     }
 
     async Task Run(Player player,
@@ -323,7 +338,16 @@ abstract class AtlasBossFight
         stopped = true;
         if (Phases is { } gate) gate.DamageTakenPercent = 100;
         OnStop();
-        if (players.FirstOrDefault() is { } player)
+        Player? actor;
+        lock (players)
+        {
+            actor = players.FirstOrDefault();
+            players.Clear();
+        }
+        bound.Clear();
+        // The creation area owns the executor slot, even if the player has changed area since the fight began.
+        ExecutorFor(area).CancelOwned(boss);
+        if (actor is { } player)
             boss.Walk.SetSpeed(boss.Variety?.MovementSpeed ?? 30, AreaTime(player));
     }
 

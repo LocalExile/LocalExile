@@ -28,6 +28,10 @@ public sealed class MonsterAiCadence
     double nextStep = double.NegativeInfinity;
     bool running;
 
+    /// <summary>The frame's AI path admission (Stage 8 LOD). Untouched by the legacy per-player path, where it stays
+    /// open because <see cref="PathRequestQueue.Begin"/> is never called.</summary>
+    public readonly PathRequestQueue Paths = new();
+
     // Avoid losing an entire decision step to the binary rounding of a deadline such as 0.1 + 0.2.
     public static bool Due(double now, double deadline) => now + 1e-9 >= deadline;
 
@@ -52,6 +56,7 @@ public sealed class MonsterAiCadence
     {
         var schedule = monsters.GetValue(monster, _ => new());
         if (!Due(now, schedule.NextChase)) return false;
+        if (!Paths.TryTake()) return false;
         if (monster.LastTarget is { } previous
             && Math.Abs(previous.X - target.X) + Math.Abs(previous.Y - target.Y) < TargetChangeCells)
         {
@@ -72,6 +77,7 @@ public sealed class MonsterAiCadence
     {
         var schedule = monsters.GetValue(monster, _ => new());
         if (!Due(now, schedule.NextChase)) return false;
+        if (!Paths.TryTake()) return false;
         // On a large pack's first chase, spread each monster's subsequent 200 ms repath across the frames of the
         // window so hundreds of monsters do not all pathfind on the same 7th frame while the other 6 sit idle.
         double offset = double.IsNegativeInfinity(schedule.NextChase) && staggerSeconds > 0 ? staggerSeconds : 0;

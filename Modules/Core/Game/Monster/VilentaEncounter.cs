@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act9To10Encounters;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -20,7 +19,7 @@ using static Program;
 /// arena door gating.</item>
 /// </list>
 /// </summary>
-public static class VilentaEncounter
+internal sealed class VilentaEncounter : IEncounter
 {
     public const string Area = "2_10_7";
     public const string Vilenta = "Metadata/Monsters/Vilenta/Vilenta";                                          // [6686]
@@ -77,47 +76,56 @@ public static class VilentaEncounter
         [Stat.BaseMovementVelocityPlusPct] = 25,
     };
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
+    // Per-instance fight: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    Fight? fight;
 
-    public static async Task Tick(Player player)
+    public VilentaEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    BossCombat Combat => context.Combat;
+    EncounterRng Rng => context.Rng;
+
+    /// <summary>Per-viewer arena doors, synced before the one host step.</summary>
+    public Task Bind(Player player)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            bool present = player.Area.Monsters.Values.Any(m => m.Variety?.Id == Vilenta);
-            if (!present) return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        }
-        await fight.Gate.WaitAsync();
-        try
-        {
+        if (player.Layout.Id == Area && fight is not null)
             SyncGatesForPlayer(player, fight.Gates);
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        return Task.CompletedTask;
     }
 
-    public static async Task Leaving(Player player)
+    public async Task Step(Player runner, double now)
+    {
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
+    }
+
+    public async Task Leaving(Player player)
     {
         if (player.Layout.Id != Area) return;
-        if (Fights.TryGetValue(player.Instance, out var fight))
+        if (fight is not null)
         {
             ReleaseGatesForPlayer(player, fight.Gates);
             await fight.ReleasePlayerDebuffs(player);
         }
     }
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
+    public void Stop()
     {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-            ReleaseAllGatesOnUnload();
-        }
+        fight?.StopAndClear();
+        fight = null;
+        ReleaseAllGatesOnUnload();
     }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Variety?.Id == Vilenta);
 
     sealed record GasPool((int X, int Y) At, double Radius, double Until);
     sealed record DelayedAttack(double At, uint SourceId, SpawnedMonster Source, MonsterAttack Attack,
@@ -127,7 +135,11 @@ public static class VilentaEncounter
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
+        readonly VilentaEncounter encounter;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
         public readonly List<ArenaGate> Gates = [];
 
         readonly GameArea area;
@@ -150,8 +162,9 @@ public static class VilentaEncounter
         double airborneEndsAt, nextCarpetLaneAt, nextSpecial, nextGasTick;
         int carpetLaneIndex, rotation;
 
-        public Fight(Player owner)
+        public Fight(VilentaEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             zombieSpawners = [.. placed.Of("Metadata/Monsters/Vilenta/VilentaZombieSpawner").Select(p => (p.X, p.Y))];
@@ -180,19 +193,19 @@ public static class VilentaEncounter
                 b.WorldHidden = false;
             }
             foreach (var p in gasExposures.Keys.ToArray())
-                _ = ReleasePlayerDebuff(p, gasHolder);
+                _ = Combat.ReleasePlayerDebuff(p, gasHolder);
             gasExposures.Clear();
         }
 
         public async Task ReleasePlayerDebuffs(Player p)
         {
             gasExposures.Remove(p);
-            await ReleasePlayerDebuff(p, gasHolder);
+            await Combat.ReleasePlayerDebuff(p, gasHolder);
         }
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             gasPools.RemoveAll(g => now >= g.Until);
             await StepDelayedAttacks(runner, now);
@@ -239,7 +252,7 @@ public static class VilentaEncounter
                 if (airborne)
                 {
                     SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
-                    await SetWorldHidden(runner, bossId, boss, true);
+                    await Combat.SetWorldHidden(runner, bossId, boss, true);
                 }
                 Console.WriteLine($"[gateway] Vilenta controller synced for 0x{bossId:x} (intermissions done={phases.Completed}/2)");
             }
@@ -280,7 +293,7 @@ public static class VilentaEncounter
             if (boss.Effects[Stat.BaseCannotBeDamaged] != 0)
                 SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
             if (boss.WorldHidden)
-                await SetWorldHidden(runner, bossId, boss, false);
+                await Combat.SetWorldHidden(runner, bossId, boss, false);
 
             // Trigger [66, 33] aerial carpet-bomb intermission.
             if (phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
@@ -304,7 +317,7 @@ public static class VilentaEncounter
                 return;
             }
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
@@ -411,16 +424,16 @@ public static class VilentaEncounter
             {
                 try
                 {
-                    await AreaDelay(runner, 0.45);
-                    if (!stopped && airborne && CurrentGameWork && !runner.Closed && !runner.LeavingArea
+                    await Output.AreaDelay(runner, 0.45);
+                    if (!stopped && airborne && Game.CurrentGameWork && !runner.Closed && !runner.LeavingArea
                         && ReferenceEquals(runner.Area, targetArea) && runner.Area.Monsters.TryGetValue(hideId, out var m))
-                        await SetWorldHidden(runner, hideId, m, true);
+                        await Combat.SetWorldHidden(runner, hideId, m, true);
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
 
             // Spawn Test Subject & Kiln Crawler add wave (NoRewards = true).
-            var rng = AreaRng(runner);
+            var rng = Rng;
             for (int i = 0; i < 4; i++)
             {
                 var spot = zombieSpawners.Count > 0
@@ -469,9 +482,9 @@ public static class VilentaEncounter
             airborne = false;
             previousWaveAdds.UnionWith(waveAdds);
             waveAdds.Clear();
-            var landAt = RingSpot(runner, target.Walk.Position(now), AreaRng(runner).NextDouble() * Math.Tau, 12);
+            var landAt = RingSpot(runner, target.Walk.Position(now), Rng.NextDouble() * Math.Tau, 12);
             await TeleportBoss(runner, ownerId, boss, landAt, now);
-            await SetWorldHidden(runner, ownerId, boss, false);
+            await Combat.SetWorldHidden(runner, ownerId, boss, false);
             SetInvulnerable(runner, ownerId, boss, false, CannotBeDamagedBuff);
             await SpawnTimedEffect(runner, effects, landAt, GroundSlamArt, now + 1.6, scale: 1.3f);
             MarkPhaseCompleted(runner.Instance, PhaseKey, boss.LifePhases!.Completed);
@@ -515,17 +528,17 @@ public static class VilentaEncounter
         {
             if (now < nextGasTick) return;
             nextGasTick = now + 0.25;
-            var (minDmg, maxDmg) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (32, 48);
+            var (minDmg, maxDmg) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (32, 48);
             double gasDps = (minDmg + maxDmg) * 0.5;
 
             foreach (var p in ActivePlayers(runner))
             {
                 var at = p.Walk.Position(now);
-                bool inGas = p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && gasPools.Any(g => Distance(at, g.At) <= g.Radius);
+                bool inGas = p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p) && gasPools.Any(g => Distance(at, g.At) <= g.Radius);
                 if (inGas)
-                    await HoldPlayerDebuff(p, gasHolder, CausticCloudBuff, ownerId, EmptyStats);
+                    await Combat.HoldPlayerDebuff(p, gasHolder, CausticCloudBuff, ownerId, EmptyStats);
                 else
-                    await ReleasePlayerDebuff(p, gasHolder);
+                    await Combat.ReleasePlayerDebuff(p, gasHolder);
 
                 if (!gasExposures.TryGetValue(p, out var exp))
                     gasExposures[p] = exp = new();
@@ -550,7 +563,7 @@ public static class VilentaEncounter
                 SetInvulnerable(runner, bossId, b, false, CannotBeDamagedBuff);
                 b.RemoveTemporaryStats("vilenta_enrage");
                 runner.Area.Buffs.Clear(bossId, EnrageBuff, bossId);
-                if (b.WorldHidden) await SetWorldHidden(runner, bossId, b, false);
+                if (b.WorldHidden) await Combat.SetWorldHidden(runner, bossId, b, false);
             }
             await RetireMonsters(runner, previousWaveAdds.Concat(waveAdds));
             previousWaveAdds.Clear();

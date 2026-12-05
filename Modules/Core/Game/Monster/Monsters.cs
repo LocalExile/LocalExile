@@ -48,7 +48,7 @@ public static partial class Game
     /// <summary>Ranged spell engagement reach in cells: scales a 60-cell base by native
     /// <c>spell_maximum_action_distance_+%</c> and caps unmodified spells to on-screen range (40 cells for projectiles
     /// like bow monsters, 28 cells for non-projectile area spells like BatScreech), instead of firing across the full
-    /// 105–135 cell MaxAgroRange. The Maven and Nucleus keep their arena-wide aggro reach.</summary>
+    /// 105вЂ“135 cell MaxAgroRange. The Maven and Nucleus keep their arena-wide aggro reach.</summary>
     public static double MonsterSpellReach(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, int actionDistancePct)
     {
         double maxReach = Math.Max(variety.AttackRange, variety.AggroRange);
@@ -90,7 +90,7 @@ public static partial class Game
         MavenNucleus.AttackIsRanged(skills, effect) || variety.RangedWeapon && skills.IsAttack(effect);
 
     // A projectile skill's own stats go to the client with the attack's numbers: the client derives none itself
-    // (11-skills.md §4), and without them a Sand Spitter's action faces its target like a melee swing instead of turning
+    // (11-skills.md В§4), and without them a Sand Spitter's action faces its target like a melee swing instead of turning
     // its back to spit (`action_should_face_away_from_target`, with `projectile_uses_contact_position`, the spread and
     // minimum range from the stat set). The attack's numbers win on a shared key; the effect's cast-time and mana-cost
     // entries, which an attack action does not use, stay out.
@@ -175,8 +175,8 @@ public static partial class Game
     // a melee swing can still turn out not to have begun on the client, and how far inside its reach a monster must be to
     // swing at a walking player (37 cells a second over the order's way to the client). Neither is sourced yet.
     const double SwingOrderSeconds = .15, MovingReachMargin = 2;
-    // A melee walk-up farther than this past the reach goes in legs of this many cells (07 §5): the client paths every
-    // order out of one budget per frame, which a search toward a player a long way off spends, finding nothing 27–57 %
+    // A melee walk-up farther than this past the reach goes in legs of this many cells (07 В§5): the client paths every
+    // order out of one budget per frame, which a search toward a player a long way off spends, finding nothing 27вЂ“57 %
     // of the time, and one of a dozen cells leaves whole, finding its path 94 % (live 2026-11-03).
     const int LegCells = 12;
 
@@ -323,7 +323,7 @@ public static partial class Game
                 shape: o => o with { StateMachine = saved.States ?? o.StateMachine, CurrentAction = saved.CurrentAction, MercenaryBuild = saved.ActorBuild },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
 
-    // An area's monsters are all placed at its first entry (14-monster-packs.md §2). One placed far from the player is
+    // An area's monsters are all placed at its first entry (14-monster-packs.md В§2). One placed far from the player is
     // held back (InstanceWorld.HeldBackMonsters): it is the instance's, counted and saved with it, but it is not
     // created yet, so it is on no client and nothing acts on it or sends about it. RevealHeldBack creates it when a
     // player comes near: up to PopulationRevealPerPass nearest per pass within PopulationRevealCells (a screen is about
@@ -539,7 +539,7 @@ public static partial class Game
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
-            mods: affixes, extraMods: extraMods, owned: (_, monster) => monster.Aggro = true, revivedFrom: original);
+            mods: affixes, extraMods: extraMods, owned: (_, monster) => MonsterBrains.SetAggro(monster, true), revivedFrom: original);
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
@@ -640,7 +640,7 @@ public static partial class Game
             mods = mods with { Effects = mods.Effects.Combine(mapStats) };
         // Full life: the client derives the base from the level (MonsterCatalog.BaseLife); the mods' maximum goes on its Stats.
         // A unique map boss also has the map's and the map-boss table's life and damage increases (MonsterMapBossDifficulty
-        // and MonsterMapDifficulty): level 83 is 20.73× life, 1.15× damage.
+        // and MonsterMapDifficulty): level 83 is 20.73Г— life, 1.15Г— damage.
         bool mapBoss = rarity == MonsterRarity.Unique && (variety.BossHealthBar || MapScarabBosses.IsBoss(variety) || MapBeyond.IsBoss(variety))
             && MapDevices.IsMapArea(player.Layout.Hash);
         if (mapBoss && MapModsOf(player) is { } bossMap)
@@ -664,7 +664,7 @@ public static partial class Game
         string? ao = Environment.GetEnvironmentVariable("Game_MONSTER_AO") == "1" ? variety.AnimatedObject : null;
         ushort team = friendly ? (ushort)0 : (ushort)1;
         // Its attack: the variety's first granted effect (Hungry Corpse: Melee) at its level, with the variety's attack time,
-        // reach and the level's damage as the skill's final stats (11-skills.md §7).
+        // reach and the level's damage as the skill's final stats (11-skills.md В§7).
         // The mods' damage and speed: the rarity's more damage per hit and faster attacks with that much less damage, the
         // affixes' increased damage, attack speed and extra elemental / chaos damage (MonsterModEffects.Hit).
         var (baseMin, baseMax) = Monsters.BaseDamage(variety, level) ?? (1, 1);
@@ -731,7 +731,7 @@ public static partial class Game
             ? NativeMonsterSkillStats(catalog, effect, level) : null;
         // A ranged attack reaches its variety's MaximumAttackDistance (a Sand Spitter's 30): the monster walks up to that
         // before it shoots, as GGG's do. A ranged spell uses MonsterSpellReach (capped to on-screen range and scaled by
-        // spell_maximum_action_distance_+% instead of the 105–135 cell MaxAgroRange); summoners and Maven/Nucleus keep
+        // spell_maximum_action_distance_+% instead of the 105вЂ“135 cell MaxAgroRange); summoners and Maven/Nucleus keep
         // their aggro reach. An encounter that knows better gives its own share of the attack distance (MonsterMovement.Reach).
         double RangedAttackReach()
         {
@@ -843,20 +843,19 @@ public static partial class Game
         // The King in the Mists needs its whole granted-effect list on the actor, not only the default attack: each 0x1ab
         // names one of these ids (KingInMists.cs). The three Mystic Fetishes likewise need their hazard list, because the
         // official server sends those actions to the fetish actor.
-        var kingSkills = Sirus.SkillsFor(player, variety, level) ?? KitavaActFive.SkillsFor(player, variety, level) ?? KitavaActTen.SkillsFor(player, variety, level) ?? DepravedTrinity.SkillsFor(player, variety, level) ?? VaalOversoul.SkillsFor(player, variety, level) ?? DoedreSewers.SkillsFor(player, variety, level) ?? BrineKing.SkillsFor(player, variety, level, attack) ?? Arakaali.SkillsFor(player, variety, level) ?? IzaroSkills.SkillsFor(player, variety, level, attack, skill) ?? IzaroIdols.SkillsFor(player, variety, level, attack, skill) ?? GoddessOfJustice.SkillsFor(player, variety, level, attack, skill) ?? KingInMists.SkillsFor(player, variety, level, attack)
-            ?? AtlasBosses.SkillsFor(player, variety, level, attack)
-            ?? (KingInMists.IsFetish(variety) ? KingInMists.FetishSkillsFor(player, variety, level, attack) : null);
+        var scriptedSkills = MonsterControllers.SkillsFor(
+            new(player, variety, level, attack, skill));
         // A monster the campaign places as a boss, one with a bar of its own, or a hostile unique (a Rogue Exile), and that
         // has no encounter controller: it plays the rest of its granted effects through the ordinary AI (BossKits). Ordinary
         // Normal/Magic/Rare multi-skill monsters use the cached MonsterKits template so casters, summoners, chargers, leapers,
         // flicker-strikers and charge-ralliers play their retail kits instead of falling back to MeleeAtAnimationSpeed.
-        bool ownKit = ownedKit is { Count: > 0 } && !scripted && kingSkills is null;
+        bool ownKit = ownedKit is { Count: > 0 } && !scripted && scriptedSkills is null;
         var kit = ownKit ? ownedKit!
-            : scripted || kingSkills is not null ? (IReadOnlyList<MonsterKitSkill>)[]
+            : scripted || scriptedSkills is not null ? (IReadOnlyList<MonsterKitSkill>)[]
             : BossKits.Kit(player, variety, level, effect, attack, unique: !friendly && rarity == MonsterRarity.Unique,
                 modifiers: mods.Effects, mapDamage: mapBossScaling.Damage);
         bool fromOrdinaryKit = false;
-        if (kit.Count == 0 && !friendly && !scripted && !uberMapCore && kingSkills is null && extraKit is not { Count: > 0 })
+        if (kit.Count == 0 && !friendly && !scripted && !uberMapCore && scriptedSkills is null && extraKit is not { Count: > 0 })
         {
             var (ordinaryKit, ordinaryAuraStats, ordinaryAuraRows) = MonsterKits.ForOrdinary(player, variety, level, effect,
                 mods.Effects, mapBoss ? mapBossScaling.Damage : 1.0, applyAuraStats: freshMods && auras.Stats is null);
@@ -868,7 +867,7 @@ public static partial class Game
         }
         // An extra-only kit (the essence spells on a monster with no kit of its own) starts with the monster's own attack:
         // BossKits.Choose replaces the attack with a kit entry on every pass, so without that entry the essence rare lost
-        // its melee and only ever cast the kit's cooldown spells — or, given an instant summon, swung that at nothing.
+        // its melee and only ever cast the kit's cooldown spells вЂ” or, given an instant summon, swung that at nothing.
         if (kit.Count == 0 && !scripted && extraKit is { Count: > 0 } && skill is not null)
             kit = [new MonsterKitSkill(effect, attack with { SkillId = (ushort)0x4000 }, 0)];
         // A caller's extra specials (a summon's own usable kit, BossKits.SummonKit) append to the built kit.
@@ -880,7 +879,7 @@ public static partial class Game
         IReadOnlyList<GrantedSkill>? kitSkills = kit.Count > 0
             ? (fromOrdinaryKit ? MonsterKits.SkillsForOrdinary(player, variety, level, kit) : BossKits.SkillsOf(player, variety, level, kit))
             : null;
-        var skills = kingSkills is { Count: > 0 } ? kingSkills
+        var skills = scriptedSkills is { Count: > 0 } ? scriptedSkills
             : kitSkills is not null ? (stageSkill is null ? kitSkills : [.. kitSkills, stageSkill])
             : skill is null ? null : stageSkill is null ? [skill] : [skill, stageSkill];
         if (ownedSkills is not null) skills = ownedSkills;
@@ -889,7 +888,7 @@ public static partial class Game
         if (skills is not null) skills = SolarisLunaris.AddSkills(player, variety, level, skills);
         // The effect behind each actor skill id, so a mod's command can play one of the monster's own skills by the
         // GrantedEffects Id the client shows (AtlasBosses.ActorAction). Derived from the actor's actual skills list so
-        // scripted bosses (kingSkills), kit skills, stage skills, ownedSkills and added boss skills all match what the
+        // scripted bosses (scriptedSkills), kit skills, stage skills, ownedSkills and added boss skills all match what the
         // client received on the actor.
         IReadOnlyList<(int Effect, ushort Id)> skillIds = skills is null ? []
             : [.. skills.Select(s => catalog.EffectsPerLevel((int)s.EffectsPerLevelRow) is { } ge
@@ -914,7 +913,7 @@ public static partial class Game
             ?? (player.Layout.Id == "2_6_15" ? BrineKing.StartStates(variety) : brine ? variety.StateMachine?.Set("rock_mode", 1) : null)
             ?? MavenNucleus.StartStates(variety) ?? MapBeyond.StartStates(variety) ?? BossKits.StartStates(variety);
         var states = bespokeStates
-            ?? (!scripted && shape is null && !IsBossControllerVariety(variety)
+            ?? (!scripted && shape is null && MonsterControllers.For(variety) is null
                 ? MonsterStates.DefaultVisibleStates(variety, variety.StateMachine)
                 : variety.StateMachine);
         if (MonsterKitHooks.HasStateProviders)
@@ -994,7 +993,7 @@ public static partial class Game
             // client put its far copy to sleep on its own while the server still had it awake, and a 0x2bc update for
             // it crashed the client at 0x1401297ca (an Actor lookup on an object without components, live 2026-11-05).
             // Bulk (an area's population): the create carries its wake and its rarity glow, so the client reads them in the
-            // same admission and the producer waits for neither — each waited for a birth otherwise, a frame per object on
+            // same admission and the producer waits for neither вЂ” each waited for a birth otherwise, a frame per object on
             // a lockstep client (746 monsters, 3.2 s). A far boss still wakes when the player comes near.
             ushort glow = MonsterRarityBuffs.Row(rarity) ?? 0;
             if (!await SendWorldCreate(player, id, () => create, createLog,
@@ -1062,6 +1061,8 @@ public static partial class Game
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
                 }
+                if (added.Hostile)
+                    RegisterForScheduler(player.Area, id, added, AreaTime(player));
                 if (owned is not null) owned(id, added);
                 register?.Invoke(id);
             }
@@ -1075,7 +1076,9 @@ public static partial class Game
         // A kept monster that was hit: its life as a hit sets it (0x1b1).
         if (owned is null && damagedLife < life)
             await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, damagedLife.Value), !log ? null : $"0x01b1 monster 0x{id:x} life {damagedLife}/{life}");
-        if (!friendly && KingInMists.IsBoss(variety)) KingInMists.Begin(player, id);
+        if (!friendly && MonsterControllers.For(variety) is { } controller
+            && player.Area.Monsters.TryGetValue(id, out var boundMonster))
+            await controller.Bind(player, id, boundMonster);
         // A monster the area did not have until now (a summon, a quest's, a kept instance's): the overlay's count changes.
         await SendRemainingMonsters(player);
         return id;
@@ -1203,14 +1206,14 @@ public static partial class Game
                 await SpawnMavenRing(player, MavenNucleus.Phase1Orbs,
                     (maven.X, maven.Y), MavenNucleus.Phase1Radius, level);
         }
-        // The league encounters of a new instance (Rogue Exiles, …): their modules place them now, and the instance keeps
+        // The league encounters of a new instance (Rogue Exiles, вЂ¦): their modules place them now, and the instance keeps
         // them with the packs.
         await GameEvents.RunAreaPopulated(new AreaPopulated(player, level, AreaPopulation.PopulationSeed(layout.Hash, player.Seed),
             [.. spawns.Select(s => (s.X, s.Y))]));
         Console.WriteLine($"[gateway] {player.Connection.Remote} area {layout.Id} monsters: created {spawns.Count + extra} at level {level}, {planned}, " +
             $"placed in {watch.ElapsedMilliseconds} ms: " +
-            string.Join(", ", spawns.GroupBy(s => s.Pack).Select(g => $"{g.Key} × {g.Count()}")) +
-            (extra > 0 ? $", invitation × {extra}" : "") +
+            string.Join(", ", spawns.GroupBy(s => s.Pack).Select(g => $"{g.Key} Г— {g.Count()}")) +
+            (extra > 0 ? $", invitation Г— {extra}" : "") +
             $"; waiting to rise: {MonsterEmerge.Unrisen(player).Count} ({MonsterEmerge.Buried(player).Count} buried)" +
             $"; unique: {string.Join(", ", spawns.Where(s => s.Rarity == MonsterRarity.Unique).Select(s => $"{Monsters.Find(s.Variety.ToString())!.Name} at ({s.X}, {s.Y})").DefaultIfEmpty("none"))}");
     }
@@ -1231,8 +1234,8 @@ public static partial class Game
 
     public sealed class MonsterAiPlan
     {
-        // Chases ended this pass: each gets S→C 0x1ac before its give-up Move, as GGG's server sends it (925 of 1166
-        // live give-ups). Only a predictive client reads it; a lockstep one ignores 0x1ac (07 §11).
+        // Chases ended this pass: each gets Sв†’C 0x1ac before its give-up Move, as GGG's server sends it (925 of 1166
+        // live give-ups). Only a predictive client reads it; a lockstep one ignores 0x1ac (07 В§11).
         public readonly List<uint> EndedActions = [];
         public readonly List<(uint Id, SpawnedMonster Monster, int Action, (int X, int Y) From, (int X, int Y) To, string Why)> Moves = [];
         public readonly List<(uint Id, SpawnedMonster Monster, int Action, (int X, int Y) From, (int X, int Y) To)> Chases = [];
@@ -1274,16 +1277,6 @@ public static partial class Game
             });
     }
 
-    // Kept separate from socket dispatch so all decisions in a pass use the same game time and player pose.
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<MonsterCatalog.Variety, bool> BossControllerVarieties = new();
-
-    internal static bool IsBossControllerVariety(MonsterCatalog.Variety? variety) =>
-        variety is not null && BossControllerVarieties.GetOrAdd(variety, static v =>
-            Sirus.IsActor(v) || KitavaActFive.IsActor(v) || KitavaActTen.IsActor(v) || DepravedTrinity.IsBoss(v)
-            || VaalOversoul.IsBoss(v) || DoedreSewers.IsBoss(v) || BrineKing.IsBoss(v) || Arakaali.IsBoss(v)
-            || KingInMists.IsBoss(v) || KingInMists.IsFetish(v) || KingInMists.IsGuidingLight(v) || AtlasBosses.IsBoss(v)
-            || Act6To8Encounters.IsBossControllerVariety(v.Id) || Act9To10Encounters.IsBossControllerVariety(v.Id));
-
     /// <summary>Pack-wide aggro propagation: when one pack member aggros or takes a hit, nearby living hostile
     /// packmates sharing <see cref="SpawnedMonster.PackId"/> alert immediately and unrisen buried/lurking packmates
     /// schedule a staggered emerge wave. In the area's frame.</summary>
@@ -1304,11 +1297,12 @@ public static partial class Game
             var at = mate.Walk.Position(now);
             double dx = at.X - origin.X, dy = at.Y - origin.Y;
             if (dx * dx + dy * dy > r2) continue;
-            mate.Aggro = true;
-            mate.ReturningHome = false;
+            MonsterBrains.SetAggro(mate, true);
+            MonsterBrains.SetReturningHome(mate, false, now);
+            MonsterBrains.Wake(mate, now);
             mate.LastTarget = null;
             if (mate.Target is null && player.PlayerLife > 0 && !InGracePeriod(player))
-                mate.Target = player;
+                MonsterBrains.SetTarget(mate, player);
         }
         if (MonsterEmerge.SchedulePackEmergeLocked(player, packId, origin, now, excludeId: source.ObjectId))
             WatchBuried(player);
@@ -1361,565 +1355,8 @@ public static partial class Game
         return null;
     }
 
-    public static MonsterAiPlan PlanMonsterAi(Player player, MonsterAiCadence cadence, double now)
-    {
-        var plan = new MonsterAiPlan();
-        {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null) return plan;
-            // The instance's ailments and walks are stepped once, by the connection that runs them (SharedMonsters.cs);
-            // each monster's AI runs on its target player's connection (MonsterTargetsLocked below).
-            bool runner = IsMonsterRunner(player);
-            // In an instance the area presents them, to every player (MonsterAilmentSystem.cs).
-            if (!player.Paused && runner && !AreaRunsGame(player))
-            {
-                var ailments = AreaAilmentChangesReadOnlyLocked(player, now);
-                if (ailments.Count > 0) plan.Ailments.AddRange(ailments);
-            }
-            if (!cadence.TryBeginStep(now, player.AiEnabled && !player.Paused && player.PlayerLife > 0)) return plan;
-            // Before any order replaces a walk: its steps since the last pass would go unchecked.
-            if (runner) StepWalkers(player, now);
-            using var blockers = player.BeginMonsterBlockerFrame(now);
-            if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } sending) plan.FrameStart = Math.Min(now, sending.Start);
-            var (px, py) = player.Walk.Position(now);
-            // Entry protection: hostile monsters neither chase nor swing while the player stands protected on the arrival cell.
-            bool protectedEntry = InGracePeriod(player);
-            double? noticeFactor = null;
-            double NoticeFactor() => noticeFactor ??= PlayerNoticeRangeFactor(player, now);
-            bool hasRampageWeapons = CurrentRampageWork && player.StandingRampageWorld is { Actors.Count: > 0 };
-            List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? askers = null;
-            var living = player.Area.SyncLivingMonsters();
-            bool crowdedPack = player.Area.Driven && living.Count > 16;
-            bool playerMoving = player.Walk.Moving(now);
-            List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? decoyChasers = null;
-            var bandit = BanditChoices.In(player);
-            bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
-            // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
-            // gets no order (below), and one that targets another player acts on that player's pass. The query is a
-            // Euclid radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
-            foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
-            {
-                if (bandit is not null && m.Variety?.Id == bandit.Variety && m.Hostile)
-                {
-                    m.EntranceGrace = banditHeld && !m.Aggro
-                        && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
-                    if (m.EntranceGrace) continue;
-                }
-                // Out of the wake zone the client's copy stands frozen (07 §3); the server's stands too (KeepWakeZone
-                // ended its walk) and gets no order until it is back, or the return's 0x128 would put the copy wherever
-                // the estimate walked meanwhile (live 2026-11-03: 162 cells, in one jump).
-                // A lockstep client's monster takes no order before the frame after the one its hit recovery ends in
-                // (TakeHitPacket): one sent earlier waits and starts after the player's steps of that frame, or a frame
-                // or more after the estimate's walk.
-                if (m.Dead || m.Life == 0 || (m.OwnerId is uint ownerId && (ownerId != player.Id || !player.Minions.Owns(id, m)))
-                    || m.StageRunning || m.LifePhases?.Active == true || m.WorldHidden || SolarisLunaris.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
-                    || !MonsterAiCadence.Due(double.IsNaN(plan.FrameStart) ? now : plan.FrameStart, m.FlinchUntil)) continue;
-                // Asleep for this client (its own wake zone, KeepWakeZone): no order and no boss bar about an object the
-                // client has put to sleep; the boss life bar for one crashed the client (live 2026-11-05).
-                if (MonsterAsleep(player, id)) continue;
-                // The King in the Mists has its own phase controller (KingInMists.cs): one action at a time, all its
-                // damage through MonsterSwing/MonsterAreaContact. Its Mystic Fetishes are stationary shrines the
-                // controller activates; the ordinary chase would slowly drag them toward the player.
-                if (IsBossControllerVariety(m.Variety)) continue;
-                if (m.Hostile && protectedEntry) continue;
-                var (mx, my) = m.Walk.Position(now);
-                if ((m.Target is null ? runner : ReferenceEquals(m.Target, player))
-                    && MonsterSkills.SampleArcticTrail(m, (mx, my), now) is > 0 and var trailSeconds)
-                    (plan.ArcticTrails ??= []).Add((id, (mx, my), trailSeconds));
-                double d = Math.Sqrt((double)(mx - px) * (mx - px) + (double)(my - py) * (my - py));
-                // Leash return walk back to SpawnAnchor: stepped on the runner even after dropping its player target.
-                if (m.ReturningHome && !m.Aggro)
-                {
-                    if (!runner || !CanLeashReturn(player, id, m) || m.Walk.MovementBlocked(now))
-                    {
-                        if (runner) m.ReturningHome = false;
-                        continue;
-                    }
-                    double homeDist = Dist((mx, my), m.SpawnAnchor);
-                    double reaggroAnchorCap = 1.5 * Math.Max(40, m.AggroRange);
-                    Player? reaggroTarget = null;
-                    if (homeDist <= reaggroAnchorCap)
-                    {
-                        double noticeRange = MonsterNoticeRange(m);
-                        double bestDist = noticeRange;
-                        foreach (var peer in player.Frames.Players())
-                        {
-                            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
-                            double pd = Dist((mx, my), peer.Walk.Position(now));
-                            if (pd > bestDist) continue;
-                            double factor = !m.Hostile ? 1 : ReferenceEquals(peer, player)
-                                ? NoticeFactor() : PlayerNoticeRangeFactor(peer, now);
-                            if (pd <= noticeRange * factor) { bestDist = pd; reaggroTarget = peer; }
-                        }
-                    }
-                    if (reaggroTarget is not null)
-                    {
-                        m.ReturningHome = false;
-                        m.Target = reaggroTarget;
-                        if (!ReferenceEquals(reaggroTarget, player))
-                        {
-                            m.Aggro = true;
-                            m.LastTarget = null;
-                            AlertPackLocked(reaggroTarget, m, (mx, my), now);
-                            continue;
-                        }
-                        // Fall through to normal aggro/combat on this player!
-                    }
-                    else if (homeDist <= 6 || (m.Walk.Reached && !m.Walk.ReachedGoal && m.LastTarget == m.SpawnAnchor))
-                    {
-                        m.ReturningHome = false;
-                        m.LastTarget = null;
-                        continue;
-                    }
-                    else
-                    {
-                        if (now < m.BusyUntil || cadence.SwingPending(m)) continue;
-                        bool onLeg = m.Leg is not null;
-                        if (LockstepReorderDue(player, plan, m, cadence, now)
-                            && cadence.TryChase(m, m.SpawnAnchor, now, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg))
-                        {
-                            m.LastTarget = m.SpawnAnchor;
-                            m.SwingGeneration = null;
-                            var beforeHome = m.Walk.Save();
-                            var fromHome = PlaceMove(plan, m, m.SpawnAnchor, now);
-                            plan.MoveLegs.Add((id, m, NextPlannedAction(m), fromHome, double.IsNaN(plan.FrameStart) ? CutToLeg(m, m.SpawnAnchor, now, beforeHome) : m.SpawnAnchor));
-                        }
-                        continue;
-                    }
-                }
-                // One player at a time: the instance's monster acts for whoever it targets, on that one's connection.
-                double playerNoticeFactor = m.Hostile && !m.Aggro && d <= MonsterNoticeRange(m) ? NoticeFactor() : 1;
-                if (m.Hostile && !MonsterTargetsLocked(player, id, m, (mx, my), d, now, playerNoticeFactor)) continue;
-                if (m.TemporarilyAllied && !TemporaryAllyDriverLocked(player, id, m, (mx, my), now)) continue;
-                if (!MonsterSummonMayAct(player, m, now)) continue;
-                var decoy = DecoyTarget(m, now);
-                if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
-                    && GolemEnemyOrderLocked(player, id, m, now, d)) continue;
-                if (!m.Aggro && d <= MonsterNoticeRange(m) * playerNoticeFactor)
-                {
-                    m.Aggro = true;
-                    m.ReturningHome = false;
-                    m.LastTarget = null;
-                    AlertPackLocked(player, m, (mx, my), now);
-                }
-                if (m.ClientSwingAt is not null
-                    && (!player.Connection.LockstepClient || m.ClientSwingAction != m.ActionGeneration || m.SwingGeneration is not null || !m.Aggro))
-                    m.ClientSwingAt = null;
-                // A boss's or multi-skill monster's kit (BossKits): only evaluated once aggroed (idle monsters skip
-                // skill selection completely), and never while a swing or arrived lockstep walk-up swing still runs:
-                // the attack an order names must stay the one its hit is applied with, and switching skills must close
-                // any open melee walk-up so StepWalkUp never tests a melee chase against a newly chosen ranged reach.
-                if (m.Aggro && m.Kit.Count > 0 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
-                {
-                    var chosen = BossKits.Choose(player, id, m, now, d, cachedAreaLists: true);
-                    if (chosen?.SkillId != m.Attack?.SkillId) m.ClientChase = null;
-                    m.Attack = chosen;
-                }
-                // No boss bar during an encounter's entrance: its script shows the bar as the fight starts.
-                if (m.Aggro && !m.BossBarShown && !m.EntranceGrace && m.Variety is { BossHealthBar: true } && m.States?.IndexOf("boss_life_bar") >= 0)
-                {
-                    m.BossBarShown = true;
-                    plan.BossBars.Add((id, m));
-                }
-                // A flee walk is not cut short. A minion or temporary ally keeps its own target policy.
-                // Retail leash: break pursuit when the player pulls beyond MonsterLeashRange OR when an ordinary monster
-                // is dragged beyond 2 × AggroRange from its SpawnAnchor, then walk back to SpawnAnchor.
-                else if (decoy is null && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
-                    && (d > MonsterLeashRange(m) || (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange))))
-                {
-                    m.Aggro = false;
-                    m.Target = null;
-                    m.SwingGeneration = null;
-                    m.LastTarget = null;
-                    m.ClientChase = null;
-                    m.ClientChaseAttack = null;
-                    m.ClientSwingAt = null;
-                    cadence.ClearPendingSwing(m);
-                    if (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 6 && !m.Walk.MovementBlocked(now))
-                    {
-                        m.ReturningHome = true;
-                        var beforeLeash = m.Walk.Save();
-                        var fromLeash = PlaceMove(plan, m, m.SpawnAnchor, now);
-                        m.LastTarget = m.SpawnAnchor;
-                        plan.MoveLegs.Add((id, m, NextPlannedAction(m), fromLeash, double.IsNaN(plan.FrameStart) ? CutToLeg(m, m.SpawnAnchor, now, beforeLeash) : m.SpawnAnchor));
-                        continue;
-                    }
-                    // On a lockstep client it gets no order, as GGG's gets none when a pursuit ends: any order still at the
-                    // gate is dropped and the estimate goes on with its last order, as the client's monster does (a
-                    // chase's walk-up after the player, NextPlannedAction), so the wake zone's return (LockstepPlace)
-                    // finds the client's monster where the estimate is (M0 bench: 69 of 74 still walking 0.5 s after a
-                    // dropped one-cell give-up Move). GGG's idle orders after it are a difference
-                    // (Lockstep.Differences.cs).
-                    if (player.Connection.LockstepClient)
-                    {
-                        NextPlannedAction(m);
-                        Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) gives up at ({mx}, {my}): not sent, its walk goes on to {m.Walk.Destination}");
-                        continue;
-                    }
-                    // GGG ends a predictive chase with S→C 0x1ac before the give-up Move (925 of 1166 live give-ups).
-                    plan.EndedActions.Add(id);
-                    // A Move to its own cell does not replace the attack a predictive client is still chasing with, so it
-                    // goes to the next cell.
-                    var stay = NextCell(player, m, mx, my);
-                    plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, stay, now), stay, "gives up"));
-                    continue;
-                }
-                // Frozen: it does nothing until the freeze ends. On a predictive client it stands where it is: a chase order
-                // stays open on the client even when the estimate has stopped (the action goes on after the player until
-                // something replaces it), so a Move onto its own cell stops it.
-                // Pinned by a trap's spikes (Pins.cs): held as a frozen monster is.
-                double action = Pinned(m, now) ? 0 : MonsterActionFactor(m, now);
-                if (action == 0)
-                {
-                    if (now < m.Walk.ArrivesAt || m.LastTarget is not null)
-                    {
-                        // A lockstep client takes no Move onto the walker's own cell (07 §6), so nothing stops it: no
-                        // stop is sent, any order still at the gate is dropped, and the estimate keeps its walk as the
-                        // client's monster does, a chase's walk-up with its goal test (no is_frozen stop for the player,
-                        // 07 §5; a monster's freeze is not traced).
-                        if (player.Connection.LockstepClient) NextPlannedAction(m);
-                        else plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is frozen"));
-                    }
-                    m.ClientSwingAt = null;
-                    m.LastTarget = null;
-                    continue;
-                }
-                // Held by a Bear Trap: its walk or chase stops, once; it may still attack where it stands. A predictive client
-                // stops on a Move onto its own cell, as a freeze's; a lockstep client takes none, so it gets a knockback's
-                // teleport onto that cell (live 2026-11-19: without one it walked its whole leg at the slowed speed).
-                if (BearTrapHoldStarts(m, now))
-                {
-                    bool walking = now < m.Walk.ArrivesAt || m.LastTarget is not null;
-                    Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) held by a Bear Trap at ({mx}, {my})"
-                        + (walking ? $", its walk to {m.Walk.Destination} stopped" : ""));
-                    if (walking)
-                    {
-                        if (!player.Connection.LockstepClient)
-                            plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is held by a Bear Trap"));
-                        else
-                        {
-                            NextPlannedAction(m);
-                            m.Walk.Teleport(mx, my, now);
-                            m.KnockbackPending = (mx, my);
-                        }
-                    }
-                    m.ClientSwingAt = null;
-                    m.LastTarget = null;
-                    continue;
-                }
-                // Fleeing (MonsterFlee): once a started swing ends, it walks to its flee point and does nothing
-                // else until that walk ends, there or short of it; then it chases again.
-                if (m.Fleeing)
-                {
-                    if (now < m.BusyUntil || cadence.SwingPending(m)) continue;
-                    if (m.FleeTo is { } flee)
-                    {
-                        m.FleeTo = m.LastTarget = null;
-                        m.SwingGeneration = null;
-                        m.ClientSwingAt = null;
-                        plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, flee, now), flee, "flees"));
-                        continue;
-                    }
-                    if (now < m.Walk.ArrivesAt) continue;
-                    m.Fleeing = false;
-                }
-                // A swing that has only just been ordered: the client's monster has not begun it while the player is out of
-                // reach, it walks after the player until it can (07 §5), so the chase goes on and the swing is off.
-                // A lockstep client needs no 0x1ac to begin, so it can't be called off: it would stand through the swing.
-                // Nor is a swing at a Decoy Totem: the player's distance says nothing about it.
-                if (decoy is null && !player.Connection.LockstepClient && m.Attack is { InPlace: false } ordered && m.SwingGeneration == m.ActionGeneration
-                    && now - m.SwingOrderedAt < SwingOrderSeconds && d > ordered.Range)
-                {
-                    m.BusyUntil = now;
-                    m.SwingGeneration = null;
-                    m.ActionGeneration++;
-                }
-                if (player.Minions.Attacks.TryGetValue(id, out var pendingMinion))
-                {
-                    if (ReferenceEquals(pendingMinion.Monster, m) && (player.Minions.Fights(id) || m.FightsForPlayers)
-                        && TemporaryAllyAttackCurrent(pendingMinion, now))
-                    { plan.MinionSwings.Add(pendingMinion); continue; }
-                    player.Minions.Attacks.Remove(id);
-                }
-                if (!m.Aggro || !MonsterAiCadence.Due(now, m.BusyUntil) || cadence.SwingPending(m)) continue;
-                // Totems, statues, vines and the like (MovementSpeed 0) never walk: the estimate's minimum speed must not
-                // move them, so they get no chase. Neither does a type the client never walks (Pathfinding immobile),
-                // whatever its speed column says: the client would only hop it to each order's from cell.
-                bool still = MonsterImmobile(m) || m.Walk.MovementBlocked(now);
-                // The player's fighting minions attack his enemies near them; with none they follow him.
-                if ((player.Minions.Fights(id) || m.FightsForPlayers) && m.Attack is { } ma
-                    && MinionTargetLocked(player, id, m, (mx, my), (px, py), now) is { } target)
-                {
-                    // A lockstep client takes no Move within 2 cells (07 §6), so a minion that near its approach cell gets
-                    // its attack aimed at the target instead. A melee (pathing) attack walks up on the client
-                    // (0x141e9afc0), as a melee leg that short does (PlaceLockstepLeg), and swings in the frame it gets
-                    // there (07 §6): the estimate walks the same walk-up and times the swing from its end. An in-place
-                    // one (skill_is_non_pathing) plays where the minion stands, once its walk has ended.
-                    bool walkUp = !still && !target.InReach && !double.IsNaN(plan.FrameStart) && !LockstepTakesMove((mx, my), target.Approach);
-                    // Stand, then act, as a hostile monster does (below): an in-place action waits for the walk's end.
-                    if ((target.InReach || walkUp) && StandsToAct(ma) && m.Walk.Moving(now)) continue;
-                    if (target.InReach || walkUp)
-                    {
-                        double begins = now;
-                        if (!ma.InPlace)
-                        {
-                            (int X, int Y) stop = walkUp ? target.Approach : (mx, my);
-                            m.Walk.Order(stop.X, stop.Y, now);
-                            if (walkUp) begins = Math.Max(now, m.Walk.ArrivesAt);
-                        }
-                        var repeats = BeastMeleeSequence(player, id, m, ma, begins);
-                        double seconds = repeats?.Seconds ?? ma.Seconds;
-                        m.BusyUntil = begins + seconds;
-                        m.LastTarget = null;
-                        var attack = new PlayerMinions.Attack(id, m, (mx, my), target.Id, target.Monster, target.At,
-                            begins + seconds * (ma.Release?.Fraction ?? .5))
-                        {
-                            TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null,
-                            Repeats = repeats,
-                        };
-                        player.Minions.Attacks[id] = attack;
-                        plan.MinionSwings.Add(attack);
-                    }
-                    // A new path when the target moved, else again after arriving short, at most twice a second.
-                    else if (!still && (m.LastTarget is not { } last || Math.Abs(last.X - target.Approach.X) + Math.Abs(last.Y - target.Approach.Y) >= 3
-                        || now >= m.Walk.ArrivesAt && now >= m.NextChaseRetryAt))
-                    {
-                        m.NextChaseRetryAt = now + 0.5;
-                        m.LastTarget = target.Approach;
-                        m.SwingGeneration = null;
-                        plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, target.Approach, now),
-                            target.Approach, $"minion chases monster 0x{target.Id:x}"));
-                    }
-                    continue;
-                }
-                if (m.TemporarilyAllied) continue;
-                if (m.Hostile && decoy is { } targetDecoy)
-                {
-                    PlanDecoyTarget(player, cadence, plan, id, m, targetDecoy.Source, now, (mx, my), decoyChasers ??= []);
-                    continue;
-                }
-                if (hasRampageWeapons && PlanRampageWeaponTarget(player, cadence, plan, id, m, now, (mx, my), d)) continue;
-                // Attack cadence remains the attack's own duration; faster AI only reduces the delay after expiry.
-                // A pending echo/contact keeps its original generation instead of reserving repeated swings at the gate.
-                // A chill slows the swing by its action speed, as the native clip does.
-                // A lockstep client's chase walk-up swings by itself, waiting for no 0x1ac (0x141e9afc0), in the frame its
-                // goal test finds the player in reach: where the monster stands when the order applies
-                // (PlaceLockstepChase), or on the way, every frame and at each waypoint, against the player's cell then
-                // (StepFrames). The server takes that swing as its own, from that frame's start, with no order: a second
-                // one would only wait behind the swing (0x141e937b0), and GGG's next 0x1ab after its 0x1ac comes 0.96 s
-                // later at the median. The hit still asks the reach at the contact.
-                if (player.Connection.LockstepClient && m.ClientSwingAt is { } begun)
-                {
-                    m.ClientSwingAt = null;
-                    if (m.ClientSwingAction == m.ActionGeneration && m.SwingGeneration is null)
-                    {
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) swings from its walk-up at {m.Walk.Position(begun)}: "
-                            + $"player ({px}, {py}) {d:0.0} away now, begun {now - begun:0.000} s ago (t={now:0.000})");
-                        // The swing is the chase order's skill, whatever the kit chose while the monster walked: it hits as
-                        // that attack, and that is what the kit records as used.
-                        if (m.ClientChaseAttack is { } chased) m.Attack = chased;
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) walk-up swing is skill 0x{m.Attack?.SkillId ?? 0:x4}");
-                        m.BusyUntil = begun + MonsterSwingSeconds(player, m, begun) / action + player.LockstepActionTail;
-                        m.LastTarget = null;
-                        m.SwingGeneration = m.ActionGeneration;
-                        m.SwingOrderedAt = begun;
-                        cadence.BeginSwing(m, m.ActionGeneration);
-                        if (m.Attack is { } arrived) BossKits.Consume(m, arrived, begun);
-                        plan.ArrivedSwings.Add((id, m, m.ActionGeneration, begun));
-                        continue;
-                    }
-                }
-                // A swing order: a monster's in-place skill, a summoner's (its actor's clip, not a walk-up), a melee attack
-                // of a monster that never walks (the chase's own 0x1ab, whose goal test passes as it applies: 0x141e81c20),
-                // and any attack on a predictive client, where a walking player has already gone farther: no swing right
-                // at the edge of the reach. A lockstep client's walking melee monster swings only by its chase's goal test
-                // (above): standing in reach, it gets the chase, which starts the swing in the order's own frame.
-                // A summon is no shot: a summoner whose attack row also flies a projectile still summons, as before.
-                // Ranged MinimumAttackDistance backoff: ranged archers/casters kite back when the player steps inside
-                // Variety.MinimumAttackDistance (cooldown-gated and walkability-checked to prevent jitter or wall-clipping).
-                if (!still && m.Hostile && m.Aggro && !m.Fleeing && !m.ReturningHome
-                    && m.Variety is { MinimumAttackDistance: > 0 } mv
-                    && m.Attack is { Ranged: true, Summon: null, Use: null } rangedBackoff
-                    && rangedBackoff.Range >= mv.MinimumAttackDistance + 6
-                    && d < mv.MinimumAttackDistance && now >= m.NextBackoffAt)
-                {
-                    m.NextBackoffAt = now + 3.0;
-                    if (FindBackoffCell(player, m, (mx, my), (px, py), mv.MinimumAttackDistance, rangedBackoff.Range) is { } back)
-                    {
-                        m.LastTarget = back;
-                        m.SwingGeneration = null;
-                        var beforeBack = m.Walk.Save();
-                        var fromBack = PlaceMove(plan, m, back, now);
-                        plan.MoveLegs.Add((id, m, NextPlannedAction(m), fromBack, double.IsNaN(plan.FrameStart) ? CutToLeg(m, back, now, beforeBack) : back));
-                        continue;
-                    }
-                }
-                // Any non-lobbed ranged attack or spell (with or without a projectile object) requires line of sight.
-                bool blockedShot = m.Hostile && m.Attack is { Ranged: true, Summon: null } shot && shot.Projectile?.Lobbed != true && d <= shot.Range
-                    && player.Layout.Sight is { } sight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), sight, 1);
-                if (blockedShot && m.Kit.Count > 1 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
-                {
-                    var unblocked = BossKits.Choose(player, id, m, now, d, cachedAreaLists: true, rangedBlocked: true);
-                    if (unblocked is not null && unblocked.SkillId != m.Attack?.SkillId)
-                    {
-                        m.ClientChase = null;
-                        m.Attack = unblocked;
-                        blockedShot = m.Attack is { Ranged: true, Summon: null } altShot && altShot.Projectile?.Lobbed != true && d <= altShot.Range
-                            && player.Layout.Sight is { } altSight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), altSight, 1);
-                    }
-                }
-                // Stand, then act: an action played where the monster stands (an in-place skill, a summon) is ordered only
-                // once its walk has ended. The client's in-place action leaves a Move's pathing running (07 §6, "A walk
-                // under an in-place action"), so a shot ordered mid-walk flew while the monster walked on, and the next
-                // order's from cell put it back. A lockstep client takes no Move near its own cell, so nothing can cut
-                // the walk short: a monster in reach of such an action gets no new walk and acts when this one ends.
-                bool inReach = !blockedShot && m.Hostile && m.Attack is { } r
-                    && d <= (r.InPlace || player.Connection.LockstepClient || !player.Walk.Moving(now) ? r.Range : r.Range - MovingReachMargin);
-                if (inReach && m.Attack is { } standing && StandsToAct(standing) && m.Walk.Moving(now)) continue;
-                if (inReach && m.Attack is { } a && (a.InPlace || a.Summon is not null || still || !player.Connection.LockstepClient)
-                    && BossKits.Ready(m, a, now)
-                    && SummonReadyLocked(player, id, m, a, now)
-                    && (m.Kit.Count > 0 || MonsterAiCadence.Due(now, m.CooldownReadyAt)))
-                {
-                    m.BusyUntil = now + MonsterSwingSeconds(player, m, now) / action + player.LockstepActionTail;
-                    // A melee swing starts at the end of its walk-up: the estimate's walk ends where the monster stands.
-                    // An in-place action comes only once the walk has ended (above).
-                    if (!a.InPlace && m.LastTarget is not null) m.Walk.Order(mx, my, now);
-                    m.LastTarget = null;
-                    m.SwingGeneration = ++m.ActionGeneration;
-                    cadence.BeginSwing(m, m.ActionGeneration);
-                    // The order names this attack's skill: what it used now goes on cooldown.
-                    BossKits.Consume(m, a, now);
-                    plan.Swings.Add((id, m, m.ActionGeneration));
-                    continue;
-                }
-                if (still) continue;
-                // A melee monster chases as GGG's do: its attack aimed at the player, repeated, so the client walks it to
-                // where it really has the player. The estimate walks the same walk-up: until the distance is within the
-                // attack's reach (max range reach - 1, the player's size as the tolerance: 0x141e95400, 0x141e81950).
-                if (m.Hostile && m.Attack is { InPlace: false } melee)
-                {
-                    // Standing in reach of a melee skill that is still on cooldown must wait (or let BossKits switch)
-                    // rather than queueing a lockstep walk-up chase that would swing on arrival regardless of cooldown.
-                    if (inReach && (!BossKits.Ready(m, melee, now) || !SummonReadyLocked(player, id, m, melee, now)
-                        || (m.Kit.Count == 0 && !MonsterAiCadence.Due(now, m.CooldownReadyAt))))
-                        continue;
-                    // A steady walker (MonsterMovement.ReorderSeconds): while it is on its way it is ordered again at most this
-                    // often, as an order restarts its walk clip (live, Izaro: every 200 ms he walked in steps).
-                    bool steady = m.Movement.ReorderSeconds is not null;
-                    if (m.Movement.ReorderSeconds is double every && now < m.Walk.ArrivesAt && !cadence.ChaseOverdue(m, now, every - MonsterAiCadence.AttackChaseSeconds))
-                    {
-                        // Between orders the client's walk-up follows the player by itself: so does the estimate, or an
-                        // order's from cell would put it back (live; a lockstep client's estimate has StepWalkUp).
-                        if (!player.Connection.LockstepClient && m.LastTarget is { } aimed && Math.Abs(aimed.X - px) + Math.Abs(aimed.Y - py) >= MonsterAiCadence.TargetChangeCells)
-                        {
-                            var followed = m.Walk.Approach(px, py, melee.Range - 1, now, LivingCollision.PlayerSize);
-                            m.LastTarget = (px, py);
-                            if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) follows from {followed.Here} to {followed.Stop}, arrives in {followed.At - now:0.000} s, speed {m.Walk.Speed:0.#}, player ({px}, {py}) (t={now:0.000})");
-                        }
-                        continue;
-                    }
-                    if (crowdedPack && !playerMoving && m.LastTarget is null && m.Walk.Reached && !m.Walk.ReachedGoal
-                        && !MonsterAiCadence.Due(now, m.NextChaseRetryAt)) continue;
-                    double chaseStagger = crowdedPack ? (id % 6) * MonsterAiCadence.StepSeconds : 0;
-                    if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryAttackChase(m, now, chaseStagger)) continue;
-                    // Far off, a Move to the cell LegCells along the walk-up instead of the attack aimed at the player,
-                    // ordered again on the same cadence; the attack's own walk-up from within a leg of the reach. An
-                    // estimate that finds no way at all keeps the attack order: the client's own search may.
-                    if (!steady && d > melee.Range - 1 + LegCells)
-                    {
-                        (int X, int Y) leg = (px, py), start = m.Walk.Position(now);
-                        bool placed = !double.IsNaN(plan.FrameStart);
-                        if (!placed)
-                        {
-                            m.Walk.Approach(px, py, melee.Range - 1, now, LivingCollision.PlayerSize);
-                            leg = m.Walk.Ahead(now, LegCells / m.Walk.Speed);
-                            placed = leg != start;
-                            if (placed) start = m.Walk.Order(leg.X, leg.Y, now);
-                        }
-                        if (placed)
-                        {
-                            if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) chase leg from {start} to {leg}: player ({px}, {py}) {d:0.0} away (t={now:0.000})");
-                            m.LastTarget = null;
-                            m.SwingGeneration = null;
-                            plan.Legs.Add((id, m, NextPlannedAction(m), start, leg));
-                            continue;
-                        }
-                    }
-                    (int X, int Y) here;
-                    if (double.IsNaN(plan.FrameStart))
-                    {
-                        var walk = m.Walk.Approach(px, py, melee.Range - 1, now, LivingCollision.PlayerSize);
-                        here = walk.Here;
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) chase walk from {walk.Here} to {walk.Stop}, arrives in {walk.At - now:0.000} s, speed {m.Walk.Speed:0.#}, "
-                            + $"reached goal {m.Walk.ReachedGoal}, player ({px}, {py}) {d:0.0} away (t={now:0.000})");
-                    }
-                    else
-                    {
-                        // A lockstep client's walk is placed when the order goes out (LockstepOrderFrom).
-                        here = m.Walk.Position(now);
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) chase from {here}, placed at the gate: player ({px}, {py}) {d:0.0} away (t={now:0.000})");
-                    }
-                    m.LastTarget = (px, py);
-                    m.SwingGeneration = null;
-                    plan.Chases.Add((id, m, NextPlannedAction(m), here, (px, py)));
-                    continue;
-                }
-                // Bodies take distinct surround slots. A negative footprint does not collide with living actors,
-                // but still chases: retain its direct approach without reserving space in the surround.
-                if (LivingCollision.Size(m) < 0)
-                {
-                    if (d <= m.StopRange && !blockedShot) continue;
-                    double f = blockedShot ? 0 : (m.StopRange - 1) / d;
-                    (int X, int Y) to = ((int)Math.Round(px + (mx - px) * f), (int)Math.Round(py + (my - py) * f));
-                    if (!player.Layout.WalkableFor(to.X, to.Y, 0) || player.Barrier.Contains(to)) to = (px, py);
-                    if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, walking: now < m.Walk.ArrivesAt || m.Leg is not null)) continue;
-                    m.LastTarget = to;
-                    m.SwingGeneration = null;
-                    var before = m.Walk.Save();
-                    var from = PlaceMove(plan, m, to, now);
-                    plan.MoveLegs.Add((id, m, NextPlannedAction(m), from, double.IsNaN(plan.FrameStart) ? CutToLeg(m, to, now, before) : to));
-                }
-                else if (LivingCollision.StepsWithBodies(m))
-                    (askers ??= []).Add((new(id, mx, my, LivingCollision.Size(m), m.LastTarget,
-                        m.Attack?.Range ?? double.PositiveInfinity, !blockedShot && m.Attack?.Ranged == true), m, d));
-            }
-            if (askers is not { Count: > 0 } && decoyChasers is not { Count: > 0 }) return plan;
-            var fixedBlockers = blockers.FixedBlockers;
-            bool Standable(int x, int y, int size) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y))
-                && !GameServer.Core.World.ClientPathfinder.ObjectBlocks(fixedBlockers, x, y, size + 1, size + 4);
-            if (decoyChasers is { Count: > 0 })
-                PlanDecoyChasesLocked(player, cadence, plan, now, decoyChasers, blockers.Bodies, (px, py), Standable);
-            if (askers is not { Count: > 0 }) return plan;
-            // Every other living body near the player keeps its place: the chasers' cells go around it.
-            var asking = askers.Select(a => a.Asker.Id).ToHashSet();
-            var occupied = blockers.Bodies.Where(b => !asking.Contains(b.Id)
-                && Math.Max(Math.Abs(b.X - px), Math.Abs(b.Y - py)) < 64).Select(b => (b.X, b.Y, b.Size));
-            long surroundAt = System.Diagnostics.Stopwatch.GetTimestamp();
-            long allocationAt = GC.GetAllocatedBytesForCurrentThread();
-            var slots = MonsterSurround.Assign(askers.Select(a => a.Asker), (px, py), occupied, Standable);
-            player.Connection.Performance.Elapsed(LatencyPhase.Surround, surroundAt);
-            player.Connection.Performance.SurroundAllocation(GC.GetAllocatedBytesForCurrentThread() - allocationAt);
-            foreach (var (asker, m, d) in askers)
-            {
-                // A full surround (every ring taken): aim at the player and queue behind the others, as before.
-                (int X, int Y) to = slots.TryGetValue(asker.Id, out var slot) ? slot : (px, py);
-                // Standing in its cell already: it waits there for the swing (no order, no new path).
-                if ((asker.X, asker.Y) == to) { m.LastTarget = to; continue; }
-                // The repath budget and the three-cell change rule apply; the native budget can end a path short of its
-                // cell, so the same cell is retried after arrival on the bounded retry cadence, and a walk still under
-                // way is ordered again on the chase cadence (MonsterAiCadence.TryChase).
-                // A walk at its leg's end is still on its way: ordered on, not retried as an arrival.
-                bool onLeg = m.Leg is not null;
-                if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg)) continue;
-                m.LastTarget = to;
-                m.SwingGeneration = null;
-                var before = m.Walk.Save();
-                var from = PlaceMove(plan, m, to, now);
-                plan.MoveLegs.Add((asker.Id, m, NextPlannedAction(m), from, double.IsNaN(plan.FrameStart) ? CutToLeg(m, to, now, before) : to));
-            }
-        }
-        return plan;
-    }
+    public static MonsterAiPlan PlanMonsterAi(Player player, MonsterAiCadence cadence, double now) =>
+        MonsterAiPass.Run(player, cadence, now);
 
     // On a lockstep client an order whose from cell is not the client's cell puts the client's monster onto it and zeroes
     // its walk's accumulator (0x141e34b40), while the estimate keeps its fraction of the step in progress: the client's
@@ -1957,7 +1394,7 @@ public static partial class Game
         double.IsNaN(plan.FrameStart) ? m.Walk.Order(to.X, to.Y, now) : m.Walk.Position(now);
 
     // A Move chase's walk, just placed at `at` over the walk saved as `before`, cut to its first LegCells cells when it is
-    // longer (07 §5): the walker goes to the leg's cell and is ordered on from there on the chase cadence. Returns the cell
+    // longer (07 В§5): the walker goes to the leg's cell and is ordered on from there on the chase cadence. Returns the cell
     // to order: the leg's, or the Move's own when the walk is no longer than a leg (or found no way). The leg goes over
     // `before`, as the client gets only the leg: the walk to `to` never ran, and over it a stand's kept time would be spent
     // and the leg start a step late.
@@ -2003,57 +1440,8 @@ public static partial class Game
 
     /// <summary>The orders of an AI pass (its moves, chases and legs), each as the record it writes when its turn comes:
     /// on a lockstep client the walk is placed then, at the start of the frame being sent (LockstepOrderFrom).</summary>
-    public static List<(uint Id, SpawnedMonster M, int Action, Func<byte[]?> Packet, string? Log)> MonsterAiOrders(Player player, MonsterAiPlan plan)
-    {
-        var orders = new List<(uint Id, SpawnedMonster M, int Action, Func<byte[]?> Packet, string? Log)>();
-        const ushort Move = 0x2909;
-        // A chase is re-ordered every few ticks: its lines only with Game_TRACE=ai (the packet history keeps them).
-        foreach (var (id, m, action, from, to, why) in plan.Moves)
-            orders.Add((id, m, action, () => PlanMoveAtGate(player, plan, id, m, action, from, to, why),
-                ServerTrace.Ai || why == "gives up" ? $"0x01ab monster 0x{id:x} {why}: move from {from} to {to}" : null));
-        foreach (var (id, m, action, from, to) in plan.Chases)
-            orders.Add((id, m, action, () => ChaseAtGate(player, plan, id, m, action, from, to),
-                ServerTrace.Ai ? $"0x01ab monster 0x{id:x} chases the player from {from} to {to}" : null));
-        foreach (var (id, m, action, from, to) in plan.Legs)
-            orders.Add((id, m, action, () =>
-                {
-                    var aim = to;
-                    bool noWay = false;
-                    if (LockstepOrderFrom(player, plan, id, m, action, from, at =>
-                    {
-                        var (here, leg, attack) = PlaceLockstepLeg(player, m, action, at);
-                        (aim, noWay) = (leg, attack);
-                        return here;
-                    }) is not { } start) return null;
-                    if (noWay)
-                    {
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) leg finds no way from {start}: attack order at the player {aim}");
-                        return InstanceProtocol.ActionStarted(id, start.X, start.Y, aim.X, aim.Y, m.Attack!.SkillId, m.NextSequence(), 0, targetObjectId: player.Id);
-                    }
-                    return InstanceProtocol.ActionStarted(id, start.X, start.Y, aim.X, aim.Y, Move, NextMonsterMoveSequence(player, m), player.MonsterOrderFlags);
-                },
-                ServerTrace.Ai ? $"0x01ab monster 0x{id:x} chases a leg from {from} to {to}" : null));
-        foreach (var (id, m, action, from, to) in plan.MoveLegs)
-            orders.Add((id, m, action, () =>
-                {
-                    var aim = to;
-                    bool taken = true;
-                    if (LockstepOrderFrom(player, plan, id, m, action, from, at =>
-                    {
-                        var (here, leg, take) = PlaceLockstepMoveLeg(m, to, at);
-                        (aim, taken) = (leg, take);
-                        return here;
-                    }) is not { } start) return null;
-                    if (!taken)
-                    {
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) Move to {aim} within 2 cells of {start}: not sent, its walk goes on");
-                        return null;
-                    }
-                    return InstanceProtocol.ActionStarted(id, start.X, start.Y, aim.X, aim.Y, Move, NextMonsterMoveSequence(player, m), player.MonsterOrderFlags);
-                },
-                ServerTrace.Ai ? $"0x01ab monster 0x{id:x} chases from {from} to {to}" : null));
-        return orders;
-    }
+    public static List<(uint Id, SpawnedMonster M, int Action, Func<byte[]?> Packet, string? Log)> MonsterAiOrders(Player player, MonsterAiPlan plan) =>
+        MonsterOrderPresenter.Orders(player, plan, MonsterIntents.FromPlan(plan));
 
     public static async Task RunPlannedMonsterSwing(Player player, MonsterAiCadence cadence, uint id, SpawnedMonster m, int action, double? begunAt = null)
     {
@@ -2231,9 +1619,9 @@ public static partial class Game
     }
 
     // A chase order whose walk-up was just placed at `at` from `here`, as the client takes it. Its MoveTo tests the goal
-    // where the monster stands first (0x141e81c20 → 0x141e81950): met, the swing starts in the order's own frame
-    // (0x141e82310 → 0x141e9afc0, no 0x1ac in lockstep), for the AI to take (PlanMonsterAi). A search that finds no path
-    // ends the action (0x141e82010 → 0x141e82310). Otherwise the walk-up is open, and the step pass tests its goal every
+    // where the monster stands first (0x141e81c20 в†’ 0x141e81950): met, the swing starts in the order's own frame
+    // (0x141e82310 в†’ 0x141e9afc0, no 0x1ac in lockstep), for the AI to take (PlanMonsterAi). A search that finds no path
+    // ends the action (0x141e82010 в†’ 0x141e82310). Otherwise the walk-up is open, and the step pass tests its goal every
     // frame (StepFrames), with the search timer the setup's search zeroed (0x141e82010) counting from this frame.
     static void TakeLockstepChase(SpawnedMonster m, int action, (int X, int Y) here, (int X, int Y) player, double at)
     {
@@ -2271,7 +1659,7 @@ public static partial class Game
     }
 
     // A plan Move (a flight, a minion's or a Rampage chase; a give-up or a freeze's stop on a predictive client) at the
-    // send gate: its 0x1ab, or null when a lockstep client would not take it (LockstepTakesMove, 07 §6). On a lockstep
+    // send gate: its 0x1ab, or null when a lockstep client would not take it (LockstepTakesMove, 07 В§6). On a lockstep
     // client the walk is placed at the start of the frame being sent (LockstepOrderFrom); a Move it would not take is not
     // sent and the estimate keeps its walk, as the client's action goes on (any walk-up too); one it takes ends that
     // action.
@@ -2311,7 +1699,7 @@ public static partial class Game
     // it is Chebyshev 3 or more.
     // Live 2026-11-04, monster Moves applied under trace-lockstep-tick.js with the path search hooked: 317 of 317 within
     // 2 cells untouched, 8 244 of 8 244 farther ones searched, set when the from cell differed. The player's Moves
-    // follow the same rule (07 §6).
+    // follow the same rule (07 В§6).
     public static bool LockstepTakesMove((int X, int Y) here, (int X, int Y) aim)
     {
         unchecked
@@ -2340,7 +1728,7 @@ public static partial class Game
     }
 
     // When an order written now in its send gate (under conn.Monsters) starts on the client. A lockstep client starts it at
-    // the start of the frame its 0x1ab goes out in, before any object ticks (07 §6), so an in-place attack is dated there
+    // the start of the frame its 0x1ab goes out in, before any object ticks (07 В§6), so an in-place attack is dated there
     // (its contact and BusyUntil follow) and placed there, after the steps of the frames before it, as a walk is
     // (LockstepOrderFrom). Those steps are usually replayed already (the plan's pass and the frame pass after each 0x2b7
     // step the walkers to the frame's start); a gate that runs between a 0x2b7 and that frame pass still has the frame
@@ -3259,7 +2647,7 @@ public static partial class Game
     }
 
     /// <summary>Piety, the Abomination's rotating 360-degree beam (<c>PietyCorruptedLightningBeam</c>): aims at the
-    /// player's cell on cast, then sweeps −900° (2.5 clockwise turns) across the active window of its 11.2 s cast at
+    /// player's cell on cast, then sweeps в€’900В° (2.5 clockwise turns) across the active window of its 11.2 s cast at
     /// 120-cell reach and 0.33 s per-target hit cooldown (3.29.3c client RE: 0x141b491a0, 0x141b49320, 0x141b4960d,
     /// 0x141b4974d).</summary>
     public static async Task RunPietyBeam(Player player,
@@ -3591,7 +2979,7 @@ public static partial class Game
     }
 
     /// <summary>The monster hit packet's flags: generic particles (0x4000), main hand (0x0200) and blood (0x0001) always,
-    /// 0x0040 for a blocked hit and 0x0020 for a critical strike (action-hit-packet-3.29.3b.md §2).</summary>
+    /// 0x0040 for a blocked hit and 0x0020 for a critical strike (action-hit-packet-3.29.3b.md В§2).</summary>
     public static ushort MonsterHitFlags(bool blocked, bool critical) =>
         (ushort)(0x4201 | (blocked ? 0x0040 : 0) | (critical ? 0x0020 : 0));
 
@@ -4064,7 +3452,7 @@ public static partial class Game
                 m.Effects[Stat.BlindEffectPlusPct], stats);
         // The hit packet carries this outcome's presentation and is processed at once (kind 3): 0x4000 particles,
         // 0x0200 main hand, 0x0001 blood, 0x0040 blocked, 0x0020 critical, code = the largest damage component.
-        // The 3.29.3b decode (action-hit-packet-3.29.3b.md §§1–4) shows kind 2 only queues the package until an
+        // The 3.29.3b decode (action-hit-packet-3.29.3b.md В§В§1вЂ“4) shows kind 2 only queues the package until an
         // action with that sequence consumes it, which 0xffff never guarantees, and that 0x0400 asks the client for
         // its own stun roll; the player's recovery is the authoritative 0x1d1 (SendPlayerHitRecovery).
         var packet = InstanceProtocol.ActionHit(id, sequence, player.Id, flags: MonsterHitFlags(blocked, monsterCritical), kind: 0x03,
@@ -4337,7 +3725,7 @@ public static partial class Game
         return attack with { Damage = attack.Damage.Scale((baseline + charges * attack.FrenzyPhysicalDamagePerCharge) / baseline) };
     }
 
-    // The attack stats on a monster's Stats component (it carries them from its creation, 11-skills.md §6) again when
+    // The attack stats on a monster's Stats component (it carries them from its creation, 11-skills.md В§6) again when
     // its attack time changes or goes back, so the client's swing can follow the server's. After a hit, and as a stat
     // presentation (the player's slow changes with the stats; a slowed monster's "recently" ends on PresentIn).
     public static Task SendAttackerSlows(Player player) => SendAttackerSlows(player, null);
