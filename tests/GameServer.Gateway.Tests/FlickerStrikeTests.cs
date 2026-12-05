@@ -22,15 +22,14 @@ public sealed class FlickerStrikeTests
         Assert.Equal(2u, FlickerStrike.Pick(monsters, (100, 100), (119, 100), 40, clicked: 5)?.Id);
         Assert.Null(FlickerStrike.Pick([monsters[4]], (100, 100), (119, 100), 40));
 
-        // It lands beside the target on the side the player came from, the two sizes away, never in a wall: a blocked
-        // point moves along that ring, and with the whole ring blocked to the nearest walkable cell further out.
+        // It lands beside the target on the side the player came from, just clear of its body in Chebyshev distance (the
+        // client's blocking test), diagonally too; a cell that does not fit moves to the nearest one of that square ring,
+        // and with the whole ring unfit to the nearest on the next; with none at all the player stays.
         Assert.Equal((128, 100), Game.FlickerLanding((_, _) => true, (100, 100), (130, 100), 2));
         Assert.Equal((131, 100), Game.FlickerLanding((_, _) => true, (130, 100), (130, 100), 1));
-        var landing = Game.FlickerLanding((x, y) => x != 128, (100, 100), (130, 100), 2);
-        Assert.NotEqual(128, landing.X);
-        Assert.Equal(2, (int)Math.Round(Math.Sqrt(Math.Pow(landing.X - 130, 2) + Math.Pow(landing.Y - 100, 2))));
-        var outward = Game.FlickerLanding((x, y) => Math.Abs(x - 130) + Math.Abs(y - 100) > 4, (100, 100), (130, 100), 2);
-        Assert.True(Math.Abs(outward.X - 130) + Math.Abs(outward.Y - 100) > 4);
+        Assert.Equal((117, 117), Game.FlickerLanding((_, _) => true, (100, 100), (120, 120), 3));
+        Assert.Equal((129, 98), Game.FlickerLanding((x, y) => x != 128, (100, 100), (130, 100), 2));
+        Assert.Equal((127, 98), Game.FlickerLanding((x, y) => Math.Abs(x - 130) + Math.Abs(y - 100) > 4, (100, 100), (130, 100), 2));
         Assert.Equal((100, 100), Game.FlickerLanding((_, _) => false, (100, 100), (130, 100), 2));
     }
 }

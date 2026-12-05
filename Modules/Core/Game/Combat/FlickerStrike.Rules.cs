@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using ClientPathfinder = GameServer.Core.World.ClientPathfinder;
 
 public static partial class Game
 {
@@ -51,40 +52,67 @@ public static partial class Game
             monsters.Add((id, m.Walk.Position(now), Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127), m.Hostile));
         }
         if (FlickerStrike.Pick(monsters, playerAt, aim, range, clicked) is not { } pick) return null;
-        int size = monsters.First(m => m.Item1 == pick.Id).Item3;
-        var floor = player.Layout.Walkable;
+        var wall = player.SightBarrier;
+        // A closed door or quest wall on the way stops the trip as it stops other movement skills (11-skills.md §9a).
+        foreach (var cell in ClientPathfinder.Line(playerAt, pick.At))
+            if (wall.Contains(cell)) return (pick.Id, pick.At, MovementLanding(player, effect, playerAt, pick.At));
+        int size = player.Area.Monsters.TryGetValue(pick.Id, out var target) ? Math.Max(0, LivingCollision.Size(target)) : 0;
+        var layout = player.Layout;
+        var floor = layout.Walkable;
+        var sight = layout.Sight;
         var barrier = player.Barrier;
-        return (pick.Id, pick.At, FlickerLanding(floor is null ? (_, _) => true : (x, y) => floor(x, y) && !barrier.Contains((x, y)),
-            playerAt, pick.At, Math.Max(0, size) + LivingCollision.PlayerSize));
+        var blockers = player.PlayerStationaryBlockers;
+        const int threshold = LivingCollision.PlayerSize + 1;
+        // A landing the player can stand on, clear of objects, with an open line to the target for the strike.
+        bool fits(int x, int y)
+        {
+            if (floor is not null && (!floor(x, y) || barrier.Contains((x, y)))) return false;
+            if (ClientPathfinder.ObjectBlocks(blockers, x, y, threshold, threshold + 3)) return false;
+            if (sight is not null && ClientPathfinder.LineBelow((x, y), pick.At, sight, 1)) return false;
+            foreach (var cell in ClientPathfinder.Line((x, y), pick.At))
+                if (wall.Contains(cell)) return false;
+            return true;
+        }
+        return (pick.Id, pick.At, FlickerLanding(fits, playerAt, pick.At, size + threshold));
     }
 
     /// <summary>Where Flicker Strike lands the player beside its target (11-skills.md §9a: not on the client, a local
-    /// rule; no line of sight needed since 3.15.0): on the line from the target back to where the player stood,
-    /// <paramref name="contact"/> cells (the two sizes) from the target; when that cell is not walkable, the walkable cell
-    /// of that ring nearest to it, else the walkable cell nearest the target. Never inside a wall: with no walkable cell
-    /// within reach the player stays where it stood.</summary>
-    public static (int X, int Y) FlickerLanding(Func<int, int, bool> walkable, (int X, int Y) from, (int X, int Y) target,
+    /// rule): on the line from the target back to where the player stood, <paramref name="contact"/> cells from the
+    /// target in Chebyshev distance (the client keeps a mover out of a body when the distance less the body's size is
+    /// below the mover's size + 1, ClientPathfinder.ObjectBlocks); when that cell does not fit, the fitting cell of that
+    /// square ring nearest to the line, then of the rings further out, up to 30 more. With none the player stays.</summary>
+    public static (int X, int Y) FlickerLanding(Func<int, int, bool> fits, (int X, int Y) from, (int X, int Y) target,
         int contact)
     {
-        double dx = from.X - target.X, dy = from.Y - target.Y, length = Math.Sqrt(dx * dx + dy * dy);
-        if (length < 0.5) (dx, dy, length) = (1, 0, 1);
-        (int X, int Y) ideal = ((int)Math.Round(target.X + dx / length * contact), (int)Math.Round(target.Y + dy / length * contact));
-        if (walkable(ideal.X, ideal.Y)) return ideal;
-        static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
-        // The ring of that radius first, then outward rings around the target: the first ring with a walkable cell
-        // gives the one nearest the ideal point.
+        contact = Math.Max(1, contact);
+        int dx = from.X - target.X, dy = from.Y - target.Y, longest = Math.Max(Math.Abs(dx), Math.Abs(dy));
+        if (longest == 0) (dx, longest) = (1, 1);
+        // The point of a ring on the line: its longer axis exactly at the ring.
+        (int X, int Y) OnLine(int ring) => (target.X + (int)Math.Round((double)dx * ring / longest),
+            target.Y + (int)Math.Round((double)dy * ring / longest));
+        var ideal = OnLine(contact);
+        if (fits(ideal.X, ideal.Y)) return ideal;
         const int reach = 30;
-        for (int radius = contact; radius <= contact + reach; radius++)
+        for (int ring = contact; ring <= contact + reach; ring++)
         {
+            var near = OnLine(ring);
             (int X, int Y)? best = null;
-            double bestDistance = double.MaxValue;
-            for (int x = target.X - radius; x <= target.X + radius; x++)
-                for (int y = target.Y - radius; y <= target.Y + radius; y++)
-                {
-                    if ((int)Math.Round(Distance((x, y), target)) != radius || !walkable(x, y)) continue;
-                    double d = Distance((x, y), ideal);
-                    if (d < bestDistance) (best, bestDistance) = ((x, y), d);
-                }
+            long bestDistance = long.MaxValue;
+            void Consider(int x, int y)
+            {
+                long d = (long)(x - near.X) * (x - near.X) + (long)(y - near.Y) * (y - near.Y);
+                if (d < bestDistance && fits(x, y)) (best, bestDistance) = ((x, y), d);
+            }
+            for (int x = target.X - ring; x <= target.X + ring; x++)
+            {
+                Consider(x, target.Y - ring);
+                Consider(x, target.Y + ring);
+            }
+            for (int y = target.Y - ring + 1; y < target.Y + ring; y++)
+            {
+                Consider(target.X - ring, y);
+                Consider(target.X + ring, y);
+            }
             if (best is { } cell) return cell;
         }
         return from;
