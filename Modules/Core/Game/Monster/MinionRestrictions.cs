@@ -43,13 +43,19 @@ public static partial class Game
     // An equipment restriction retires an owned actor without counting as that minion dying in combat.
     static void RetireDisallowedMinions(Player player, double now)
     {
-        if (player.Minions.All.Count == 0 || player.Closed || player.LeavingArea || player.Paused) return;
+        if (player.Closed || player.LeavingArea || player.Paused) return;
+        if (player.Minions.All.Count == 0 && player.SpiritChieftains.Pending is null) return;
         var allowed = AllowedMinionFamilies(StatSourceValues(player));
         if (allowed == OwnedMinionFamily.All) return;
         bool saveGolems = false, saveSummons = false, aurasChanged = false;
         using (ProjectileMutation(player))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+            if ((allowed & OwnedMinionFamily.Other) == 0)
+            {
+                player.SpiritChieftains.Pending = null;
+                player.SpiritChieftains.End(now);
+            }
             var links = new List<byte>();
             bool endedLinks = false, retired = false;
             foreach (var minion in player.Minions.All.ToArray())

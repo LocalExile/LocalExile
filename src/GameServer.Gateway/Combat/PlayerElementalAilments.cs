@@ -18,6 +18,7 @@ public sealed class PlayerElementalAilments
         public bool AllDamageCanFreeze { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
         public bool AllDamageCanShock { get; init; }
+        public int IgniteDamageIncreasedPct { get; init; }
         /// <summary>The source skill's own stats, for the rules that read more of them than the fields above.</summary>
         public Func<uint, int>? SourceStats { get; init; }
     }
@@ -265,7 +266,8 @@ public sealed class PlayerElementalAilments
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
                 Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
-                    * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * SourceFactor(Stat.BurnDamagePlusPct),
+                    * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
+                        + (long)settings.IgniteDamageIncreasedPct) / 100d),
                     4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal));
             }
             if (maxLife == 0) return;

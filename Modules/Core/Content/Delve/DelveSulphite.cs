@@ -360,6 +360,9 @@ public sealed partial class DelveModule
                     int gain = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods,
                         account.Any(member => CharacterName(member).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase)),
                         accounts.Length);
+                    if (gain > 0 && encounter.Mods.Get(Stat.MapDoubleSulphiteMinedChancePct) is int doublePct and > 0
+                        && AreaRng(recipient).Next(100) < doublePct)
+                        gain *= 2;
                     if (interceptSulphite)
                     {
                         intercepted.Add((account.ToArray(), gain));
@@ -409,9 +412,14 @@ public sealed partial class DelveModule
         }
         finally { state.Gate.Release(); }
         bool allMined = encounter.Deposits.All(d => player.Instance.HasState(MinedKey(d.Index)));
+        bool hasPackedWithEnergy = encounter.Mods.Get(Stat.MapAdditionalMaximumAllElementalResistancesPctPerSulphiteVeinMined) != 0
+            || encounter.Mods.Get(Stat.MapDamagePlusPctPerSulphiteVeinMined) != 0
+            || encounter.Mods.Get(Stat.MapMovementVelocityPlusPctPerSulphiteVeinMined) != 0;
         foreach (var (recipient, before, after) in awards)
         {
+            AtlasKeystoneMechanics.RecordSulphiteVeinMined(recipient);
             var p = PlayerOf(recipient);
+            if (hasPackedWithEnergy) await WorldOf(p).RefreshStats();
             await p.Send(InstanceDelve.SulphiteChanged(before, after), $"Sulphite mined: {before} -> {after} (deposit {deposit.Index + 1})");
             bool firstMine = !recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
             var unlockFlags = new List<int>();
@@ -432,7 +440,9 @@ public sealed partial class DelveModule
         }
         foreach (var recipient in oreIntercepted)
         {
+            AtlasKeystoneMechanics.RecordSulphiteVeinMined(recipient);
             var p = PlayerOf(recipient);
+            if (hasPackedWithEnergy) await WorldOf(p).RefreshStats();
             bool firstMine = !recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
             var unlockFlags = new List<int>();
             if (firstMine)

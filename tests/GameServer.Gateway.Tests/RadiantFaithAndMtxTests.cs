@@ -166,6 +166,37 @@ public sealed class RadiantFaithAndMtxTests
             await Game.SummonsTick(guardian, clock.Time);
             Assert.Empty(guardian.Summons.Fighters);
             Assert.Equal(0, Game.ActiveRadiantFaithMinionCount(guardian));
+
+            // A later pool hook observes the original flat grant, then raises maximum Mana. The completed
+            // pools and the following ticks must use the larger reservation.
+            int preliminaryArmour = 0;
+            using var lateMana = GameEvents.PoolSources.Add("Game", (owner, values, _) =>
+            {
+                if (!ReferenceEquals(owner, guardian)) return;
+                preliminaryArmour = values.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating);
+                values[Stat.BaseMaximumMana] = 2000;
+                values[Stat.MaximumManaPlusPct] = 100;
+            });
+            guardian.Auras.Clear();
+            ushort wrathSkill = Assert.Single(f.Equip(("Wrath", 20)),
+                s => Game.SkillsFor(guardian).EffectId(Game.SupportedSkill(guardian, s).Effect) == "Wrath");
+            var wrathGem = Game.SupportedSkill(guardian, wrathSkill);
+            guardian.Auras[wrathSkill] = new AuraCatalog.Aura(wrathSkill, wrathGem.Effect, "Wrath", "Wrath", 1,
+                AuraCatalog.BuffRow("Wrath"), 0, 5000, Level: wrathGem.Level, Quality: wrathGem.Quality,
+                SkillStats: [.. wrathGem.Stats.Select(kv => (kv.Key, kv.Value))]);
+            guardian.Pools = Game.PoolsFor(guardian, 100);
+            int pctReserved = Game.ReservedMana(guardian);
+            Assert.True(pctReserved > 2000, $"Expected scaled percentage mana reservation, got {pctReserved}");
+            Assert.InRange(preliminaryArmour, 1, guardian.Pools.Armour - 1);
+            Assert.Equal(baseArmourBeforeAura + pctReserved * 25 / 100, guardian.Pools.Armour);
+            guardian.AuraStatsDirty = false;
+            int tickSends = 0;
+            guardian.Connection.Outbox = (_, _) => { tickSends++; return Task.CompletedTask; };
+            for (int i = 0; i < 5; i++)
+                Game.RadiantFaithTick(guardian, clock.Time + i * 0.033);
+            Assert.False(guardian.AuraStatsDirty);
+            Assert.False(Game.RadiantFaithReservationChanged(guardian));
+            Assert.Equal(0, tickSends);
         }
         finally
         {

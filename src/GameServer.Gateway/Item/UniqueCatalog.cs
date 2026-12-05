@@ -308,8 +308,9 @@ public sealed partial class UniqueCatalog
             if (All.FirstOrDefault(d => NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)) is { Variants: not null } definition)
                 return definition.Variants.FirstOrDefault(v => v.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { } selected
                     ? definition with { CreationVariant = selected.Name } : null;
-            // "Forbidden Flame (Witch)": the class whose ascendancy notable the jewel rolls.
-            if (ForbiddenJewels.Is(parent) && ForbiddenJewels.IsClass(wanted)
+            // "Forbidden Flame (Witch)" / "Forbidden Flame (Uber)" / "Forbidden Flame (Uber Shadow)": the class or
+            // Uber Eldritch pool whose ascendancy notable the jewel rolls.
+            if (ForbiddenJewels.Is(parent) && (ForbiddenJewels.IsClass(wanted) || ForbiddenJewels.IsUberVariant(wanted, out _))
                 && All.FirstOrDefault(d => d.Name == parent) is { } forbidden)
                 return forbidden with { CreationVariant = wanted };
         }

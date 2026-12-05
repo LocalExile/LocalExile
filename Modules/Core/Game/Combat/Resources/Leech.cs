@@ -7,7 +7,8 @@ using GameServer.Core.World;
 public static partial class Game
 {
     public static readonly Store<Player, LeechSession> LeechSessions = new();
-    public static LeechSession LeechOf(Player player) => LeechSessions.GetValue(player, _ => new());
+    public static LeechSession LeechOf(Player player) =>
+        LeechSessions.GetValue(player, owner => new(owner.UtilityFlaskEffects));
 
     // Invisible BuffDefinitions rows for the leech overlay on the life, mana and energy-shield orbs.
     const ushort LifeLeechBuffRow = 39, ManaLeechBuffRow = 38, EnergyShieldLeechBuffRow = 40;
@@ -108,6 +109,25 @@ public static partial class Game
         return LeechSources.From(Get, attack, name => local?.GetValueOrDefault(name) ?? 0, secondary: secondary) with { Melee = melee };
     }
 
+    internal static LeechSources? SecondaryHitLeechSources(IReadOnlyDictionary<uint, int> player,
+        IReadOnlyDictionary<uint, int>? own = null)
+    {
+        int Get(uint key) => ActorScale.Saturate((long)player.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0));
+        var life = LeechSources.Coefficients("life", Get, attack: null, local: null);
+        var mana = LeechSources.Coefficients("mana", Get, attack: null, local: null);
+        var shield = LeechSources.Coefficients("energy_shield", Get, attack: null, local: null);
+        int overkill = Math.Max(0, Get(Stat.LifeLeechOnOverkillDamagePct));
+        int vsShocked = Math.Max(0, Get(Stat.BaseLifeLeechPermyriadVsShockedEnemies));
+        int vsCursed = Math.Max(0, Get(Stat.LifeLeechPermyriadVsCursedEnemies));
+        int vsFrozen = Math.Max(0, Get(Stat.EnergyShieldLeechPermyriadVsFrozenEnemies));
+        return life.IsZero && mana.IsZero && shield.IsZero && overkill == 0 && vsShocked == 0 && vsCursed == 0 && vsFrozen == 0
+            ? null : new(life, mana, shield)
+            {
+                OverkillLifePct = overkill, LifeLeechVsShocked = vsShocked,
+                LifeLeechVsCursed = vsCursed, EnergyShieldLeechVsFrozen = vsFrozen,
+            };
+    }
+
     // Invoke only inside an accepted direct-hit transaction, after evasion/block and before impale reflection.
     public static void LeechOnHitLocked(Player player, SpawnedMonster target, DamagePacket taken,
         int directDamage, LeechSources sources) => LeechOnHitTargetLocked(player, target, taken, directDamage, sources, targetId: 0);
@@ -201,8 +221,9 @@ public static partial class Game
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, life,
             instant.Life + (session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life + percentageLife : 0),
             ref session.LifeInstantCarry, minimum: 1);
-        player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), instant.Mana + gain.Mana,
-            ref session.ManaInstantCarry);
+        if (!ManaRecoveryBlocked(player, now))
+            player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), instant.Mana + gain.Mana,
+                ref session.ManaInstantCarry);
         player.EnergyShield.Gain(instant.EnergyShield + (session.RecoversEnergyShield ? gain.EnergyShield : 0));
         session.InstantLifeChanged |= life != player.PlayerLife;
         session.InstantManaChanged |= mana != player.PlayerMana;
@@ -230,10 +251,21 @@ public static partial class Game
         LeechFromOwnedDamageLocked(player, target, damage * (rate / 100d), now);
     }
 
-    static void LeechFromTotemHitLocked(Player player, SpawnedMonster target, int damage, double now,
-        IReadOnlyDictionary<uint, int> ownerStats)
+    // Capture the damage-type split before applying the hit, which may change the monster's phase or debuffs.
+    static double TotemPhysicalAttackLeechRate(SpawnedMonster target, DamagePacket mitigated, bool attack,
+        double now, HitTakenRules rules, IReadOnlyDictionary<uint, int> ownerStats)
     {
-        int rate = ownerStats.GetValueOrDefault(Stat.TotemDamageLeechedAsLifeToYouPermyriad);
+        if (!attack || mitigated[DamageType.Physical].Min <= 0
+            || ownerStats.GetValueOrDefault(Stat.TotemPhysicalAttackDamageLeechedAsLifeToYouPermyriad) is not (> 0 and var rate))
+            return 0;
+        var taken = MonsterTakenComponents(target, mitigated, spell: false, now, rules);
+        return taken.MinTotal > 0 ? rate * Math.Clamp(taken[DamageType.Physical].Min / taken.MinTotal, 0, 1) : 0;
+    }
+
+    static void LeechFromTotemHitLocked(Player player, SpawnedMonster target, int damage, double now,
+        IReadOnlyDictionary<uint, int> ownerStats, double physicalAttackLeechRate = 0)
+    {
+        double rate = ownerStats.GetValueOrDefault(Stat.TotemDamageLeechedAsLifeToYouPermyriad) + physicalAttackLeechRate;
         if (rate <= 0 || damage <= 0 || !target.Hostile || target.Invulnerable || player.PlayerLife == 0
             || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0)
             return;
@@ -262,7 +294,7 @@ public static partial class Game
             player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, instant.Life, ref session.LifeInstantCarry, minimum: 1);
             session.InstantLifeChanged |= player.PlayerLife != before;
         }
-        if (instant.Mana > 0)
+        if (instant.Mana > 0 && !ManaRecoveryBlocked(player, now))
         {
             uint before = player.PlayerMana;
             player.PlayerMana = RecoveryPool.Advance(before, manaCap, instant.Mana, ref session.ManaInstantCarry);

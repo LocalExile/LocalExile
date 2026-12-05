@@ -26,6 +26,8 @@ public sealed class KillExplosionBatchTests
                 [Stat.BaseSkillAreaOfEffectPlusPct] = 200,
                 [Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillChancePct] = 100,
                 [Stat.ExplodeEnemiesFor10PctLifeAsFireOnKillChancePct] = 100,
+                [Stat.AttacksChanceToBlindOnHitPct] = 100,
+                [Stat.ChanceToPoisonPctVsCursedEnemies] = 100,
             };
             using (GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
             {
@@ -38,32 +40,49 @@ public sealed class KillExplosionBatchTests
                 // Random Element (100) * 2.5 = 250 + Fire (100) * 2.5 = 250 -> total 1500.
                 var corpse = new SpawnedMonster("corpse", new(110, 100, 0), 1, 0, 1000) { Hostile = true, Dead = true, Life = 0 };
                 var near = new SpawnedMonster("near", new(134, 100, 0), 1, 0, 10_000) { Hostile = true };
+                var cursed = new SpawnedMonster("cursed", new(134, 100, 0), 1, 0, 10_000) { Hostile = true };
+                double now = Game.AreaTime(player);
+                cursed.Curses.Put(new(player.Id, "Enfeeble", 1, 1, 1, now, now + 10, false, false, new Dictionary<uint, int>()), 1);
                 // Distance 26 from (110, 100): outside fixed KillExplosionRadius (25) even with +200% AoE.
                 var outside = new SpawnedMonster("outside", new(136, 100, 0), 1, 0, 10_000) { Hostile = true };
                 player.Area.Monsters[0xA001] = corpse;
                 player.Area.Monsters[0xA002] = near;
                 player.Area.Monsters[0xA003] = outside;
+                player.Area.Monsters[0xA004] = cursed;
 
                 Assert.True(await Game.ExplodeOnKill(player, 0xA001, corpse, (110, 100)));
                 Assert.Equal(10_000u - 1500u, near.Life);
                 Assert.Equal(10_000u, outside.Life);
+                Assert.False(Game.Blinded(player, 0xA002));
+                Assert.False(near.Poisons.Poisoned);
+                Assert.True(cursed.Poisons.Poisoned);
             }
 
             // 2) Inpulsa: shocked enemy explodes for 10% lightning without shocking neighbors.
             using (GameEvents.PlayerStatSources.Add("Game", (owner, v) =>
             {
-                if (ReferenceEquals(owner, player)) v[Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage] = 10;
+                if (ReferenceEquals(owner, player))
+                {
+                    v[Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage] = 10;
+                    v[Stat.GlobalChanceToBlindOnHitPct] = 100;
+                    v[Stat.AllDamageCanPoison] = 1;
+                    v[Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies] = 100;
+                }
                 return v;
             }))
             {
                 var shockedCorpse = new SpawnedMonster("shocked", new(110, 100, 0), 1, 0, 1000)
                     { Hostile = true, Dead = true, Life = 0, ShockedAtDeath = true };
                 var target = new SpawnedMonster("target", new(115, 100, 0), 1, 0, 10_000) { Hostile = true };
+                double now = Game.AreaTime(player);
+                target.Curses.Put(new(player.Id, "Enfeeble", 1, 1, 1, now, now + 10, false, false, new Dictionary<uint, int>()), 1);
                 player.Area.Monsters[0xC001] = shockedCorpse;
                 player.Area.Monsters[0xC002] = target;
                 Assert.True(await Game.ExplodeOnKill(player, 0xC001, shockedCorpse, (110, 100)));
                 Assert.Equal(9900u, target.Life);
                 Assert.False(target.Ailments.ShockedAtDeath(Game.AreaTime(player)));
+                Assert.True(Game.Blinded(player, 0xC002));
+                Assert.True(target.Poisons.Poisoned);
             }
 
             // 3) Hinekora: 500% fire damage on both direct kills and totem-only kills.
@@ -115,7 +134,12 @@ public sealed class KillExplosionBatchTests
             // 5) Annihilation Support: triggers ONLY from killing skillStats, NOT global playerStats.
             using (GameEvents.PlayerStatSources.Add("Game", (owner, v) =>
             {
-                if (ReferenceEquals(owner, player)) v[Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct] = 100;
+                if (ReferenceEquals(owner, player))
+                {
+                    v[Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct] = 100;
+                    v[Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal] = 100;
+                    v[Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage] = 100;
+                }
                 return v;
             }))
             {
@@ -128,7 +152,7 @@ public sealed class KillExplosionBatchTests
 
                 var skillStats = new Dictionary<uint, int> { [Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct] = 100 };
                 Assert.True(await Game.ExplodeOnKill(player, 0xC007, c1, (110, 100), skillStats: skillStats));
-                Assert.Equal(9900u, t1.Life);
+                Assert.Equal(9700u, t1.Life); // (100 elemental + 100 Harness chaos) × 1.5 from Bomb Specialist.
             }
 
             // 6) Gravebind: local-stat-only read, cached equipment check, 60-cell radius, credits owned kills.
@@ -227,11 +251,15 @@ public sealed class KillExplosionBatchTests
             var player = f.Player;
             var madnessVariety = new MonsterCatalog().Find("Metadata/Monsters/Zombies/Zombie");
             var madCorpse = new SpawnedMonster("mad", new(100, 100, 0), 1, 0, 1000) { Hostile = true, Dead = true, Life = 0, Variety = madnessVariety };
-            madCorpse.MadnessExplosion = new(Game.CombatLifetime!, player, new Dictionary<uint, int>(),
+            var bombStats = new Dictionary<uint, int> { [Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal] = 100 };
+            madCorpse.MadnessExplosion = new(Game.CombatLifetime!, player, bombStats,
                 DamagePacket.Of(DamageType.Chaos, 250, 250), Game.MadnessExplosionBaseRadius, (100, 100));
             player.Area.Monsters[0xD001] = madCorpse;
+            var blastTarget = new SpawnedMonster("blast target", new(105, 100, 0), 1, 0, 1000) { Hostile = true };
+            player.Area.Monsters[0xD004] = blastTarget;
             Game.QueueMadnessExplosionLocked(player, 0xD001, madCorpse);
             Game.MadnessExplosionsLocked(player, 1);
+            Assert.Equal(625u, blastTarget.Life); // Guaranteed Bomb Specialist: 250 × 1.5.
             Assert.Contains(player.Minions.OutputQueue, o => o.CreatesObject && (o.Log?.Contains("Madness", StringComparison.Ordinal) ?? false));
             player.Minions.OutputQueue.Clear();
 
@@ -277,6 +305,7 @@ public sealed class KillExplosionBatchTests
         // 1) Sporeguard Fungal Ground: 5s duration, explosion on Fungal Ground, visual purge on area exit.
         using (var fixture = new TriggeredSummonTests.Fixture())
         {
+            using var areaClock = new FixedAreaClock(fixture.Lifetime);
             var player = fixture.Player;
             player.Walk.Teleport(100, 100, 1);
             var items = Game.ItemsOf(player);
