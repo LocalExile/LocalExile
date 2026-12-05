@@ -133,6 +133,7 @@ public static partial class Game
                 expected: CharacterSaves.PassiveProgressSnapshot.From(save));
         player.Pools = PoolsFor(player, level);
         RestoreRememberedAuras(player, save?.ActiveAuras ?? []);
+        RestoreRememberedEnergyBlade(player);
         player.ApplyMovementSpeed();
         return level;
     }

@@ -38,13 +38,16 @@ public static class AuraCatalog
             "TemporalRift" => [42u, 100u, aura.HideVisual ? 1u : (uint)Math.Max(0, aura.ArtVariation)],
             _ => null,
         };
+        var activeSkill = action is ushort hash ? (aura.SkillId, hash) : ((ushort Id, ushort Action)?)null;
+        bool hex = CurseCatalog.Hex(aura.EffectId);
         if (aura.SourceBuff is not null)
-            yield return new(aura.BuffRow, player, aura.SkillId, AuraSource: true, DisplayState: 0, Visual: aura.SourceVisual, List: behaviourData, Tag: tag);
+            yield return new(aura.BuffRow, player, aura.SkillId, ActiveSkill: hex ? activeSkill : null,
+                AuraSource: true, DisplayState: 0, Visual: aura.SourceVisual, List: behaviourData, Tag: tag);
         // An enemy hex aura has a source on its caster, never a received self curse.
-        if (!CurseCatalog.Hex(aura.EffectId))
+        if (!hex)
             // TempestShieldBuff's native behaviour reads the art variation and hide-user-buff flag
             // from the first two list entries without checking its length (0x1417a9410).
-            yield return new(aura.BuffRow, player, aura.SkillId, ActiveSkill: action is ushort hash ? (aura.SkillId, hash) : null,
+            yield return new(aura.BuffRow, player, aura.SkillId, ActiveSkill: activeSkill,
                 DisplayState: receivedDisplayState, Visual: aura.BuffVisual, List: behaviourData, Tag: tag);
     }
 
