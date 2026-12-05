@@ -120,8 +120,8 @@ public static class Tinctures
 
     /// <summary>Tincture effect multiplier: (1 + (local effect + character effect) / 100) * (1 + quality / 100), rounded
     /// down to two decimals. Quality is a separate "more" multiplier: a 20% quality Horticultural (22% increased effect)
-    /// Prismatic Tincture shows its 100% implicit as 146%, which the old sum (142%) could not reach. Path of Building
-    /// computes it the same way (CalcPerform calcTinctureMods).</summary>
+    /// Prismatic Tincture shows its 100% implicit as 146%. Path of Building computes it the same way (CalcPerform
+    /// calcTinctureMods).</summary>
     public static double EffectMultiplier(Item item, IReadOnlyDictionary<uint, int> local, Func<uint, int> character,
         int emptyFlaskSlots = 0, bool highToxicity = false, bool usedLifeFlaskRecently = false, bool usingFlask = false)
     {
