@@ -7,9 +7,9 @@ public static partial class Game
     static double MirageDamageFactor(IReadOnlyDictionary<uint, int> stats) =>
         Stat.SupportMirageArcherDamagePlusPctFinal is var k ? Math.Max(0, 1 + stats.GetValueOrDefault(k) / 100d) : 1;
 
-    static ProjectileOffense MirageOffense(Player player, ProjectileOffense shot)
+    static ProjectileOffense MirageOffense(Player player, ProjectileOffense shot, double? damageFactor = null)
     {
-        double factor = MirageDamageFactor(shot.SkillStats);
+        double factor = damageFactor ?? MirageDamageFactor(shot.SkillStats);
         var caster = new Dictionary<uint, int>(CharacterPlayerStats(player));
         // These restrictions belong to the player using the skill himself, not to the mirage.
         foreach (uint name in new[] { Stat.KeystoneAncestralBond, Stat.DealNoDamageYourself })
