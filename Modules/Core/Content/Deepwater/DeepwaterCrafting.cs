@@ -623,6 +623,8 @@ public static class DeepwaterCrafting
                 return CurrencyEffects.Sacred(target, catalog.Defences(targetType), random);
             case CurrencyEffects.AncientOrb:
                 return uniques.Reforge(target, drops.UniqueWeight, random);
+            case CurrencyEffects.OrbOfDominance:
+                return OrbOfDominance.Apply(catalog, target, random);
         }
 
         Item effective = treatUniqueAsRare ? target with { Rarity = ItemRarity.Rare } : target;
