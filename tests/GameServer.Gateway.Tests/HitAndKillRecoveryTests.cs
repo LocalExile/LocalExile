@@ -80,6 +80,15 @@ public sealed class HitAndKillRecoveryTests
             Assert.Equal(0, protectedTarget.Overkill);
         }
 
+        var explosionLeech = Game.SecondaryHitLeechSources(new Dictionary<uint, int>
+        {
+            [Stat.BaseManaLeechFromFireDamagePermyriad] = 200, [Stat.EnergyShieldLeechFromAnyDamagePermyriad] = 300,
+            [Stat.BaseEnergyShieldLeechFromSpellDamagePermyriad] = 1000, [Stat.BaseLifeLeechFromAttackDamagePermyriad] = 1000,
+        });
+        Assert.NotNull(explosionLeech);
+        Assert.Equal((0d, 2d, 3d), explosionLeech.Amounts(DamagePacket.Of(DamageType.Fire, 100, 100), 100));
+        Assert.Equal(100, Game.SecondaryHitLeechSources(With(("life_leech_permyriad_vs_cursed_enemies", 100)))?.LifeLeechVsCursed);
+
         // Gain per enemy hit comes from attacks and their weapon.
         Assert.Equal((59, 14, 2), LeechSources.From(GainRaw.GetValueOrDefault, attack: true, GainWeapon.GetValueOrDefault).GainOnHit);
         Assert.Equal((44, 3, 2), LeechSources.From(GainRaw.GetValueOrDefault, attack: true).GainOnHit);

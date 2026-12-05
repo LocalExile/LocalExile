@@ -109,16 +109,23 @@ public static partial class Game
         return LeechSources.From(Get, attack, name => local?.GetValueOrDefault(name) ?? 0, secondary: secondary) with { Melee = melee };
     }
 
-    static LeechSources? SecondaryHitLeechSources(IReadOnlyDictionary<uint, int> player,
-        IReadOnlyDictionary<uint, int> own)
+    internal static LeechSources? SecondaryHitLeechSources(IReadOnlyDictionary<uint, int> player,
+        IReadOnlyDictionary<uint, int>? own = null)
     {
-        int Get(uint key) => ActorScale.Saturate((long)player.GetValueOrDefault(key) + own.GetValueOrDefault(key));
+        int Get(uint key) => ActorScale.Saturate((long)player.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0));
         var life = LeechSources.Coefficients("life", Get, attack: null, local: null);
         var mana = LeechSources.Coefficients("mana", Get, attack: null, local: null);
         var shield = LeechSources.Coefficients("energy_shield", Get, attack: null, local: null);
         int overkill = Math.Max(0, Get(Stat.LifeLeechOnOverkillDamagePct));
-        return life.IsZero && mana.IsZero && shield.IsZero && overkill == 0 ? null
-            : new(life, mana, shield) { OverkillLifePct = overkill };
+        int vsShocked = Math.Max(0, Get(Stat.BaseLifeLeechPermyriadVsShockedEnemies));
+        int vsCursed = Math.Max(0, Get(Stat.LifeLeechPermyriadVsCursedEnemies));
+        int vsFrozen = Math.Max(0, Get(Stat.EnergyShieldLeechPermyriadVsFrozenEnemies));
+        return life.IsZero && mana.IsZero && shield.IsZero && overkill == 0 && vsShocked == 0 && vsCursed == 0 && vsFrozen == 0
+            ? null : new(life, mana, shield)
+            {
+                OverkillLifePct = overkill, LifeLeechVsShocked = vsShocked,
+                LifeLeechVsCursed = vsCursed, EnergyShieldLeechVsFrozen = vsFrozen,
+            };
     }
 
     // Invoke only inside an accepted direct-hit transaction, after evasion/block and before impale reflection.
@@ -346,11 +353,5 @@ public static partial class Game
                 || (!player.Connection.PlayerObjectCreated && !player.Connection.PlayerSent)) return null;
             return LeechBuffPresentation(player);
         });
-    }
-
-    static LeechSources? SecondaryHitLeechSources(IReadOnlyDictionary<uint, int> stats)
-    {
-        var life = LeechSources.Coefficients("life", stats.GetValueOrDefault, attack: null, local: null);
-        return life.IsZero ? null : new(life, DamagePacket.Empty, DamagePacket.Empty);
     }
 }
