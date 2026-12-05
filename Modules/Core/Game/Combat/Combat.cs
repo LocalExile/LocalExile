@@ -3576,12 +3576,14 @@ public static partial class Game
         if (SkillsFor(player).EffectId(gem.Effect) == VaalReaveEffect)
             StartVaalReave(player, supported.Stats);
         double sealGap = seals == 0 ? 0 : (CastMs(player, gem.Effect, skillId) ?? 0) / 10000d;
+        int perReoccurrence = UnleashDamagePerReoccurrence(player, seals);
         for (int release = 0; release <= Math.Max(spellRepeats, meleeRepeats) + seals; release++)
         {
             int repeat = Math.Max(0, release - seals);
-            bool reoccurrence = release > 0 && release <= seals;
             double sealDelay = Math.Min(release, seals) * sealGap;
-            double more = useDamageMore * (reoccurrence ? reoccurrenceMore : 1);
+            bool reoccurrence = release > 0 && release <= seals;
+            double more = useDamageMore * UnleashReoccurrenceMultiplier(release, seals, reoccurrenceMore, perReoccurrence);
+            double reoccurrenceExtra = reoccurrence ? Math.Max(0, 1 + (long)perReoccurrence * release / 100d) : 1;
             if (arc && CastMs(player, gem.Effect, skillId) is int arcMs)
             {
                 double windup = sealDelay + arcMs / 1000d

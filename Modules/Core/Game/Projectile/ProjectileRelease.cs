@@ -398,16 +398,16 @@ public static partial class Game
         } : completed;
         if (attack)
             firstCompleted += SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
+        int perReoccurrence = UnleashDamagePerReoccurrence(player, seals);
         for (int release = 0; release <= repeats + seals; release++)
         {
             int ordinal = Math.Max(0, release - seals);
             int left = repeats - ordinal;
-            double more = (release > 0 && release <= seals ? reoccurrenceMore : 1) * (paidIceShot?.PactDamageMore ?? 1);
-            double releaseMore = (beidat?.More ?? 1) * (attack ? RangedRepeatDamageMore(player, ordinal, repeats) : 1);
+            double more = UnleashReoccurrenceMultiplier(release, seals, reoccurrenceMore, perReoccurrence)
+                * (paidIceShot?.PactDamageMore ?? 1);
+            double releaseMore = (beidat?.More ?? 1) * (attack && attackRepeats > 0 ? RangedRepeatDamageMore(player, ordinal, repeats) : 1);
             double castOffset = ordinal + Math.Min(release, seals) * .1;
-            // A new action ends an attack's remaining repeats, as it ends the client's (the melee repeats' rule), though
-            // the paid first release survives a Move.
-            Func<bool> current = attack && ordinal > 0 ? () => PlayerActionCurrent(player, action) && Valid() : Valid;
+            Func<bool> current = () => RepeatCurrent(ordinal);
             bool first = release == 0;
             if (first && paidIceShot is { } paidUse)
             {
