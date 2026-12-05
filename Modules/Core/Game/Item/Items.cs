@@ -1789,6 +1789,7 @@ public static partial class Game
                 taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used" + (taken.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
         return true;
@@ -2072,6 +2073,42 @@ public static partial class Game
         return true;
     }
 
+    // MiscAnimated.dat row for SkillBookUseEffect (Metadata/Effects/misc/quest_hand_in/gold.ao, 3.29.3c row 984).
+    const ushort FallbackSkillBookUseEffectRow = 984;
+    static ushort? _skillBookUseEffectRow;
+
+    static ushort SkillBookUseEffectRow()
+    {
+        if (_skillBookUseEffectRow is { } cached) return cached;
+        ushort row = FallbackSkillBookUseEffectRow;
+        if (GameServer.Core.ClientTables.Has("MiscAnimated"))
+        {
+            foreach (var r in GameServer.Core.ClientTables.Table("MiscAnimated"))
+                if (string.Equals(r.Text("Id"), "SkillBookUseEffect", StringComparison.Ordinal))
+                {
+                    row = (ushort)r.Index;
+                    break;
+                }
+        }
+        _skillBookUseEffectRow = row;
+        return row;
+    }
+
+    /// <summary>Plays the golden <c>SkillBookUseEffect</c> (<c>MiscAnimated</c> <c>quest_hand_in/gold.ao</c>)
+    /// on <paramref name="player"/> for the player and all other viewers in the same area via S→C 0x01ca.</summary>
+    public static async Task SendSkillBookUseEffect(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        byte[] packet = InstanceEntities.MiscObjectSpawn(SkillBookUseEffectRow(), miscAnimated: true, entityId: player.Id);
+        await Send(player, packet, $"0x01ca SkillBookUseEffect on player 0x{player.Id:x}");
+        if (player.Instance is { } instance)
+        {
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                if (peer.Connection.PlayerSent && !peer.LeavingArea && !peer.Closed && ReferenceEquals(peer.Instance, instance))
+                    await Send(peer, (byte[])packet.Clone(), null);
+        }
+    }
+
     // A Book of Skill used (C→S 0x58, right-click; any of the quest books named so, Metadata/Items/QuestItems/SkillBooks/…):
     // the book is used up and the character gets one more passive skill point, as /add_passive_points 1 (S→C 0x33).
     public static async Task<bool> UseSkillBook(Player player, PlayerInventories items,
@@ -2091,6 +2128,7 @@ public static partial class Game
         await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        await SendSkillBookUseEffect(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +1 passive point, {extra} extra in all");
         return true;
