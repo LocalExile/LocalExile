@@ -300,6 +300,116 @@ public static class VillageSharedInventories
         return true;
     }
 
+    /// <summary>
+    /// Handles the Ctrl + click quick-moves C→S <c>0x0109</c> (row 87) and <c>0x010a</c> (row 88): an item from the main
+    /// or expanded inventory into the first free cell (row 88: the first free unlocked slot of map device
+    /// <paramref name="device"/>), or a shared item back into the main and expanded inventories, stacking first.
+    /// </summary>
+    public static async Task<bool> HandleQuickMoveAsync(
+        Player player,
+        byte row,
+        uint itemId,
+        bool fromExpanded,
+        bool into,
+        byte device,
+        IOperationsHost host,
+        VillageMappingService mapping,
+        VillageDisenchantingService disenchanting)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        EnsureMigrated(player, host);
+
+        var (account, league) = VillageStore.ScopeOf(player);
+        var inv = ItemsOf(player);
+        var catalog = ItemsFor(player);
+        bool expanded = ExpandedInventoryGranted(player);
+
+        if (into)
+        {
+            byte from = fromExpanded && expanded ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
+            var source = inv.Items(from).FirstOrDefault(i => i.Id == itemId);
+            if (source is null || inv.IsOffered(source.Id)) return true;
+            string? refusal = row == DisenchantRow
+                ? disenchanting.ValidatePlacement(player, source.Item)
+                : mapping.ValidatePlacement(player, source.Item);
+            if (refusal is not null) return true;
+
+            var (iw, ih) = SizeOf(source.Item, catalog);
+            var (wMax, hMax) = GridOf(row);
+            if (row == MappingRow && device + ih > hMax) return true;
+            InventoryItem? placed = null;
+
+            host.WithTownTransaction(account, league, () =>
+            {
+                placed = host.MutateSharedInventory<InventoryItem?>(account, league, row, catalog, (items, nextId) =>
+                {
+                    (byte X, byte Y)? cell = row == MappingRow
+                        ? FreeMapSlot(player, mapping, items, device, iw, ih, wMax, hMax, catalog)
+                        : FindFreeCell(items, iw, ih, wMax, hMax, catalog);
+                    if (cell is not { } at || inv.Remove(from, itemId) is not { } removed) return (false, null);
+                    var added = new InventoryItem(nextId(), at.X, at.Y, removed.Item);
+                    items.Add(added);
+                    return (true, added);
+                }, persistNow: true);
+
+                if (placed is not null && Saves.IsOpen)
+                    Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+            });
+
+            if (placed is null) return true;
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(from), inv.NextRevision(from), [itemId], []),
+                $"0x00bf row {from}: remove item {itemId} (quick-moved into shared village row {row})");
+            await BroadcastRowChangeAsync(player, account, league, row, [], [placed],
+                $"0x00bf shared village row {row}: add item {placed.Id} at ({placed.X}, {placed.Y}) (quick-move)");
+        }
+        else
+        {
+            byte[] targets = expanded
+                ? [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory]
+                : [PlayerInventories.MainInventory];
+            IReadOnlyDictionary<byte, PlayerInventories.Stacking>? stacked = null;
+
+            host.WithTownTransaction(account, league, () =>
+            {
+                stacked = host.MutateSharedInventory<IReadOnlyDictionary<byte, PlayerInventories.Stacking>?>(account, league, row, catalog, (items, _) =>
+                {
+                    int idx = items.FindIndex(i => i.Id == itemId);
+                    if (idx < 0) return (false, null);
+                    var target = items[idx];
+                    if (row == MappingRow && mapping.IsSlotLocked(player, target.Y, target.X)) return (false, null);
+                    if (inv.StackAcross(targets, target.Item, ShapeOf, preview: true).Values.Min(s => s.Left) > 0) return (false, null);
+                    items.RemoveAt(idx);
+                    return (true, inv.StackAcross(targets, target.Item, ShapeOf));
+                }, persistNow: true);
+
+                if (stacked is not null && Saves.IsOpen)
+                    Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+            });
+
+            if (stacked is null) return true;
+            await BroadcastRowChangeAsync(player, account, league, row, [itemId], [],
+                $"0x00bf shared village row {row}: remove item {itemId} (quick-move)");
+            foreach (var (to, st) in stacked)
+                if (st.Any)
+                    await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(to), inv.NextRevision(to), st.RemovedIds, st.AddedItems),
+                        $"0x00bf row {to}: quick-moved item {itemId} from shared village row {row}");
+        }
+
+        if (row == DisenchantRow) await disenchanting.OnInventoryChangedAsync(player);
+        else await mapping.OnInventoryChangedAsync(player);
+        return true;
+    }
+
+    /// <summary>The first free slot of map device <paramref name="device"/> (its grid row) that no active or completed map locks.</summary>
+    static (byte X, byte Y)? FreeMapSlot(Player player, VillageMappingService mapping, IReadOnlyList<InventoryItem> items,
+        byte device, byte w, byte h, byte maxW, byte maxH, ItemCatalog catalog)
+    {
+        for (int x = 0; x + w <= maxW; x++)
+            if (!mapping.IsSlotLocked(player, device, x) && FitsWithoutOverlap(items, x, device, w, h, maxW, maxH, catalog))
+                return ((byte)x, device);
+        return null;
+    }
+
     static async Task PlaceCursorIntoSharedRowAsync(
         Player player,
         byte row,
