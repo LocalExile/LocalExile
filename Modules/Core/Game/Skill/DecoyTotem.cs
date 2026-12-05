@@ -220,7 +220,9 @@ public static partial class Game
         double sigil = decoy ? SigilEnemyDamageFactor(player, attacker, now) : 1;
         var rolled = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
             totem.Life, totem.MaxLife, random,
-            out bool critical, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack)).Scale(multiplier * SappedDamageFactor(attacker, now));
+            out bool critical, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack));
+        double incoming = multiplier * SappedDamageFactor(attacker, now);
+        if (incoming != 1) rolled = rolled.Scale(incoming);
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
         // are from MonsterTypes.
         var variety = Monsters.Find(totem.VarietyId);
