@@ -27,8 +27,9 @@ the `*HardMode` rows, used when world +0xd7 is set: 0x1d's HardMode flag, which 
 
 The chance is then `chance × (100 + stat 0x3fd5) / 100 + stat 0x3fe5` (two area stats, 0 without map mods). One roll at
 the chance, then rolls at the repeat chance while they succeed, up to CoreLeagues +0x8a (most per area, `__col11`).
-+0x8e (`__col12`) needs a chance; +0xa0 (`__col15`) is never rolled here. Each roll is `0x14205b2a0`: at least 1, and 100
-or `Next(100)` below it.
++0x8e (`__col12`) needs a chance; +0xa0 (`__col15`) is never rolled here: rows 4, 21, 24 and 28 compute their chance in
+their modules (Beyond's row reads stats only: `map_league_content_additional_chance_%` + `map_beyond_rules_chance_%`).
+Each roll is `0x14205b2a0`: at least 1, and 100 or `Next(100)` below it.
 
 The level generator rolls only the mechanics that change the terrain (shrines, Legion, Blight, Breach, Harvest, Settlers:
 [re/011](../re/011-level-generation.md) §3b). The others are the official server's, which is taken to use the same
