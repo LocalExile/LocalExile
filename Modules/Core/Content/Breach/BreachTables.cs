@@ -574,7 +574,7 @@ public static class BreachTables
         // Standard container items (respecting Ruthless scarcity; do not leak monster-only BrequelMonsterRarityPct into chests).
         var rules = LeagueFor(player).Rules;
         int rawWant = isFortress ? rng.Next(4, 7) : isLarge ? rng.Next(4, 7) : rng.Next(2, 4);
-        int want = Math.Max(1, (int)Math.Round(rawWant * Math.Max(0.2, rules.ItemDropMultiplier)));
+        int want = Math.Max(1, (int)Math.Round(rawWant * Math.Max(LootConstants.Get("breach.chest.item_drop_multiplier_floor", 0.2), rules.ItemDropMultiplier)));
         var items = DropsFor(player).Container(level, want, 0, rng, null, null, rules.EquipmentRarityMultiplier);
         int idx = 0;
         foreach (var drop in items)

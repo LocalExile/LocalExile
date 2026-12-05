@@ -591,7 +591,8 @@ static class LegionRewards
                 if (mapTier > 0)
                 {
                     for (int i = 0; i < count; i++)
-                        if (drops.Map(level, MonsterRarity.Rare, mapTier, rng, voidstones: voidstones, chanceFactor: 1000) is { } map)
+                        if (drops.Map(level, MonsterRarity.Rare, mapTier, rng, voidstones: voidstones, chanceFactor: MapChanceFactor, tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
+                            elevatedRegion: global::Game.MapModsOf(player)?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true, equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null) is { } map)
                             made.Add(map.Item);
                 }
                 if (made.Count == before) made.AddRange(Items(drops.Container(level, count, 0, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier)));

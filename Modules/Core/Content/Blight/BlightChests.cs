@@ -555,7 +555,8 @@ public static class BlightChests
                 if (tier > 0)
                 {
                     for (int i = 0; i < count; i++)
-                        if (drops.Map(level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: LootConstants.Get("blight.chest.map_chance_factor", 1000)) is { } map)
+                        if (drops.Map(level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: LootConstants.Get("blight.chest.map_chance_factor", 1000), tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
+                            elevatedRegion: global::Game.MapModsOf(player)?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true, equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null) is { } map)
                             items.Add(map.Item);
                 }
                 if (items.Count == 0) items.AddRange(drops.Container(level, count, 100, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier).Select(d => d.Item));

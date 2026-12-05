@@ -239,9 +239,12 @@ public static partial class MapBeyond
         double taintedFactor = Math.Max(0, 100 + taintedInc) / 100.0;
         var items = ItemsFor(player);
         var beyondDrops = DropsFor(player);
-        string? PickBeyondTainted() =>
-            beyondDrops.RewardPoolDrop("beyond_tainted_currency", level, rng)?.Type.Id
-            ?? BeyondCatalog.PickTainted(items, level, rng);
+        string? PickBeyondTainted()
+        {
+            if (beyondDrops.RewardPoolDrop("beyond_tainted_currency", level, rng) is { } pooled) return pooled.Type.Id;
+            LootConstants.RewardPool("beyond_tainted_currency"); // logs [drops] once when the pool is missing, then the code fallback
+            return BeyondCatalog.PickTainted(items, level, rng);
+        }
         if (isBoss)
         {
             // shortcut: server estimate — poewiki confirms Beyond bosses guarantee multiple Tainted currency drops,

@@ -1014,7 +1014,7 @@ public sealed class MapOreEncounter
 
         // 2-4 currency drops scaled to area level and league drop rules (Ruthless scarcity).
         var rules = LeagueFor(player).Rules;
-        double rawCurr = rng.Next((int)LootConstants.Get("settlers.map_ore.shipment.currency_min", 2), (int)LootConstants.Get("settlers.map_ore.shipment.currency_max", 4) + 1) * Math.Max(0.2, rules.ItemDropMultiplier);
+        double rawCurr = rng.Next((int)LootConstants.Get("settlers.map_ore.shipment.currency_min", 2), (int)LootConstants.Get("settlers.map_ore.shipment.currency_max", 4) + 1) * Math.Max(LootConstants.Get("settlers.map_ore.shipment.item_drop_multiplier_floor", 0.2), rules.ItemDropMultiplier);
         int currCount = Math.Max(1, (int)Math.Floor(rawCurr) + (rng.NextDouble() < rawCurr - Math.Floor(rawCurr) ? 1 : 0));
         for (int c = 0; c < currCount; c++)
             if (drops.CurrencyDrop(state.AreaLevel, rng) is { } curr)

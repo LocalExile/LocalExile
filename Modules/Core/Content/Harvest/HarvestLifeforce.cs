@@ -86,7 +86,7 @@ public static class HarvestLifeforce
     {
         if (!DropDataProvider.Default.Current.BossItems.TryGetValue((drop.Monster.VarietyId, BlossomId), out var row)
             || row.Chance is not { } chance
-            || AreaRng(drop.Player).NextDouble() >= chance * Math.Max(0, 1 + stats.Quantity / 100.0)) return;
+            || AreaRng(drop.Player).NextDouble() >= chance * Math.Max(0, 1 + stats.Quantity / BlossomQuantityDivisor.Value)) return;
         drop.Items.Add(BlossomId);
         Console.WriteLine($"[harvest] {drop.Monster.VarietyId} dropped a Sacred Blossom");
     }

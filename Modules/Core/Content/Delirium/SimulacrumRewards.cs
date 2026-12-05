@@ -49,7 +49,9 @@ public sealed partial class DeliriumModule
             if (kind is 0 or 9 or 16) item = Currency();
             else if (kind == 14) item = global::Game.ScarabsDisabled(MapMods) ? null : Drops.Scarab(Random, Level, MapMods)?.Item;
             else if (kind == 17) item = Drops.Card(Random, Level)?.Item;
-            else if (kind == 3) item = Drops.Map(Level, MonsterRarity.Rare, Math.Clamp(Level - 67, 1, 16), Random, voidstones: Voidstones, chanceFactor: 100, tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: CorruptEightModMaps)?.Item;
+            else if (kind == 3) item = Drops.Map(Level, MonsterRarity.Rare, Math.Clamp(Level - 67, 1, 16), Random, voidstones: Voidstones, chanceFactor: 100, tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: CorruptEightModMaps, nightmareChancePermyriad: 0,
+                elevatedRegion: MapMods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true,
+                equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null)?.Item;
             else if (kind == 1) item = Drops.UniqueDrop(Level, Random, itemLevel: Level, inMap: true)?.Item;
             else if (kind == 25)
             {

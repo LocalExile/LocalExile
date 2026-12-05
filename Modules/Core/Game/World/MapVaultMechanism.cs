@@ -20,6 +20,8 @@ using static Game;
 /// </summary>
 public static class MapVaultMechanism
 {
+    static readonly LootConstant PileMapMinLevel = new("vault.pile.map_min_level", 58), PileGoldMultiplier = new("vault.pile.gold_multiplier", 1.2);
+
     public const string MapWorldsVault = "MapWorldsVault";
     public const string MapAtlasVault = "MapAtlasVault";
 
@@ -819,9 +821,9 @@ public static class MapVaultMechanism
             rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea, scarabQuantity: MapScarabQuantity(mapMods),
             characterLevel: charLevel, areaLevel: level, weights: null, context: context, equipmentLevelBonus: 0,
             categoryMultipliers: scale.Categories));
-        if (level >= 58 && RollMapDropForKill(player, level, MonsterRarity.Rare, mapTier, rng, chanceFactor: 1.0) is { } mapDrop)
+        if (level >= PileMapMinLevel.Value && RollMapDropForKill(player, level, MonsterRarity.Rare, mapTier, rng, chanceFactor: 1.0) is { } mapDrop)
             rolled.Add(mapDrop);
-        if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: 1.2 * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier,
+        if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: PileGoldMultiplier.Value * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier,
             increasedRarity: areaIir, quantityFactor: scale.GoldQuantity) is { } gold)
             rolled.Add(gold);
         if (rolled.Count == 0) return;
