@@ -1,3 +1,4 @@
+using static Game.GroundCoverage;
 using GameServer.Core.World;
 using GameServer.Core.Protocol.Instance;
 
@@ -151,7 +152,7 @@ public static partial class Game
         if (source is null) return new(-1, 1, 0, [], new Dictionary<uint, int>());
         if (source.PassiveGrant is { } passive) return GrantedSupportedSkill(player, passive, source.Id, equipment, inactive);
         if (source.WornGrant is { } itemGrant)
-            return WornSupportedSkill(player, itemGrant, equipment, requirements);
+            return WornSupportedSkill(player, itemGrant, equipment, requirements, skillId: source.Id);
         var places = GemRequirementSnapshot.PlacesIn(equipment);
         var selected = (Place: places.Single(p => p.ItemId == source.Identity.Host && p.Socket == source.Identity.Socket),
             Effect: source.Effect);
@@ -318,7 +319,7 @@ public static partial class Game
 
     static SupportedGem WornSupportedSkill(Player player, WornGrantedSkills.Grant grant,
         IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
-        GemRequirementSnapshot? requirements, int? supportTarget = null)
+        GemRequirementSnapshot? requirements, int? supportTarget = null, ushort? skillId = null)
     {
         // The accepted-use path cannot trust the last panel publication: requirements and support eligibility must
         // come from the current equipment/attribute snapshot even when no stat update announced the change.
@@ -336,7 +337,8 @@ public static partial class Game
         var candidates = new List<GemSupports.Candidate>();
         AddBodyArmourAscendancySupports(player, host, candidates);
         // Supports socketed in the granting host apply without link groups; an item-granted active is not a gem link.
-        foreach (var place in GemRequirementSnapshot.PlacesIn(equipment).Where(p => p.ItemId == grant.Host
+        var places = GemRequirementSnapshot.PlacesIn(equipment);
+        foreach (var place in places.Where(p => p.ItemId == grant.Host
             && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
             if (ItemsFor(player).ByHash(place.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { IsSupport: true } gem)
             {
@@ -345,6 +347,7 @@ public static partial class Game
                     candidates.Add(new(effect, EffectiveGemLevel(player, place.Gem, LocalBonus(place.Socket, place.Gem).Level),
                         Quality(place.Socket, place.Gem), place.Socket));
             }
+        candidates.AddRange(OffhandSupportsForMainHand(player, skillId, grant.Host, equipment, places, requirements));
         var itemSupports = Supports.ItemCandidates(host, ItemsFor(player).Mods);
         var skills = SkillsFor(player);
         if (IsSocketedFlameDashGrant(grant))
@@ -464,7 +467,7 @@ public static partial class Game
     public const int OffhandSocketBase = 100;
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, ushort), string> OffhandSupportLog = new();
 
-    static List<GemSupports.Candidate> OffhandSupportsForMainHand(Player player, ushort skillId, uint selectedItem,
+    static List<GemSupports.Candidate> OffhandSupportsForMainHand(Player player, ushort? skillId, uint selectedItem,
         IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> places,
         GemRequirementSnapshot? requirements)
     {
@@ -486,9 +489,9 @@ public static partial class Game
                     result.Add(new(effect, EffectiveGemLevel(player, p.Gem, bonus.Level), quality, OffhandSocketBase + p.Socket));
             }
         string summary = string.Join(", ", result.Select(c => $"{Supports.Of(c.Effect)?.Id} L{c.Level} Q{c.Quality}"));
-        if (OffhandSupportLog.TryGetValue((CharacterName(player), skillId), out var last) is false || last != summary)
+        if (skillId is ushort id && (OffhandSupportLog.TryGetValue((CharacterName(player), id), out var last) is false || last != summary))
         {
-            OffhandSupportLog[(CharacterName(player), skillId)] = summary;
+            OffhandSupportLog[(CharacterName(player), id)] = summary;
             Console.WriteLine($"[gateway] {CharacterName(player)}: off-hand {offhand.Id} supports main-hand skill {skillId}: {(summary.Length > 0 ? summary : "none")}");
         }
         return result;
@@ -652,7 +655,11 @@ public static partial class Game
     }
 
     [Flags]
-    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256 }
+    enum SkillCostScope
+    {
+        None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64,
+        Mine = 128, Attack = 256, TotemAura = 512, Retaliation = 1024,
+    }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill)
     {
@@ -661,6 +668,7 @@ public static partial class Game
             | (skills.IsAttack(skill.Effect) ? SkillCostScope.Attack : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "AppliesCurse") ? SkillCostScope.Curse : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Mark") ? SkillCostScope.Mark : SkillCostScope.None)
+            | (skills.IsWarcry(skill.Effect) ? WarcryCostScope : SkillCostScope.None)
             | (skills.EffectId(skill.Effect) is "RaiseSpectre" or "RaiseSpectreAltX" ? SkillCostScope.Spectre : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Minion") ? SkillCostScope.Minion : SkillCostScope.None)
             | (placed.Trap ? SkillCostScope.Trap : SkillCostScope.None)
@@ -928,6 +936,29 @@ public static partial class Game
         double seconds = durationMs > 0 ? durationMs / 1000.0 : 6.0;
         long magnitude = (skill?.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) ?? 0)
             + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
+        SetHallowingFlameLocked(player, m, now, seconds, magnitude, playerStats);
+    }
+
+    static void ReplicaHallowOnHitLocked(Player player, SpawnedMonster m, double now, IReadOnlyDictionary<uint, int>? stats)
+    {
+        if (player.PlayerLife == 0 || m is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0 }) return;
+        if (stats is null && StatsPublishedByFrame(player)) stats = PlayerStatValues(player);
+        const uint inflict = Stat.InflictHallowingFlameOnHitWhileOnConsecratedGround;
+        if (stats is not null && stats.GetValueOrDefault(inflict) <= 0) return;
+        if (!CoveringConsecratedGrounds(player, now, player.Walk.Position(now)).Any()) return;
+
+        // An off-frame caller without a hit snapshot only builds stats once ground coverage can trigger the effect.
+        if (stats is null)
+        {
+            stats = PlayerStatValues(player);
+            if (stats.GetValueOrDefault(inflict) <= 0) return;
+        }
+        SetHallowingFlameLocked(player, m, now, 6, stats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct), stats);
+    }
+
+    static void SetHallowingFlameLocked(Player player, SpawnedMonster m, double now, double seconds, long magnitude,
+        IReadOnlyDictionary<uint, int> playerStats)
+    {
         double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         double until = now + seconds;
         int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.NumberOfAdditionalHallowingFlameAllowed));
@@ -1991,4 +2022,5 @@ public static partial class Game
         return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)
             : player.Pools.SpellCriticalStrikeMultiplier) + extra, playerStats, gem.Stats);
     }
+    const SkillCostScope WarcryCostScope = (SkillCostScope)2048;
 }
