@@ -30,6 +30,11 @@ public readonly record struct BlindHitInput(long GlobalChance, long AttackChance
         int local = weaponLocal?.GetValueOrDefault(Stat.LocalChanceToBlindOnHitPct) ?? 0;
         return local == 0 ? this : this with { AttackChance = AttackChance + local };
     }
+
+    public static BlindHitInput CaptureSecondary(IReadOnlyDictionary<uint, int> player,
+        IReadOnlyDictionary<uint, int>? skill = null) =>
+        Capture(player, skill) with { AttackChance = 0, AttackVsBleedingChance = 0 };
+
     public static BlindHitInput Capture(Func<uint, int> get) => new(
         get(Stat.GlobalChanceToBlindOnHitPct), get(Stat.AttacksChanceToBlindOnHitPct),
         get(Stat.PctChanceToBlindOnCriticalStrike), get(Stat.BlindEffectPlusPct), Game.BlindSeconds(get))

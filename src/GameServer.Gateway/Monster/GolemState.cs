@@ -55,6 +55,7 @@ public sealed class GolemState
         public Charges.State? CombatCharges;
         public bool ChargesFollowOwner;
         public SoulEaterState? DevouredSouls;
+        public double LastDevouredCorpseAt = double.NegativeInfinity;
         public IReadOnlyList<GrantedSkill> Skills = [];
         public IReadOnlyList<Ability> Abilities = [];
         public Action? Pending;
