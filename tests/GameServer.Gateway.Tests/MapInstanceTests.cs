@@ -72,6 +72,9 @@ public sealed class MapInstanceTests
             Assert.Equal(40, Game.ComposeMapAreaStats(unique, 3, atlas, new HashSet<string>(), 0)[life]);
             var rare = new MapMods(explicitStats) { ExplicitMods = [explicitStats] };
             Assert.Equal(60, Game.ComposeMapAreaStats(rare, 3, atlas, new HashSet<string>(), 0)[life]);
+            var corrupted = new MapMods(explicitStats) { ExplicitMods = [explicitStats],
+                Implicit = new Dictionary<uint, int> { [Stat.LocalExplicitModEffectPlusPct] = 20 } };
+            Assert.Equal(68, Game.ComposeMapAreaStats(corrupted, 3, atlas, new HashSet<string>(), 0)[life]);
             Assert.Equal(40, Game.ComposeMapAreaStats(first, 3, atlas, new HashSet<string>(), 0)[life]);
         }
         finally { MapDevice.Close(owner); }

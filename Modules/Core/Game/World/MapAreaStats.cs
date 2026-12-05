@@ -246,6 +246,12 @@ public static partial class Game
         return (atlas, families, preset, nodes);
     }
 
+    // The map item's own local_explicit_mod_effect_+% implicit (the corruption's "increased Explicit Modifier magnitudes") joins
+    // the Atlas increase in one additive pool (estimated: the pools' order is not in the client data).
+    static int MapExplicitModEffect(MapMods mods, IReadOnlyDictionary<uint, int> atlas) =>
+        global::AtlasStats.ModEffect(atlas, mods.MapRarity == ItemRarity.Unique, mods.ExplicitMods.Count, mods.FragmentCount)
+        + mods.Implicit.GetValueOrDefault(Stat.LocalExplicitModEffectPlusPct);
+
     static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add)
     {
         foreach (var mod in mods.ExplicitMods)
@@ -298,7 +304,7 @@ public static partial class Game
         var stats = new Dictionary<uint, int>();
         if (mods is null) return stats;
         void Add(uint key, int value) => stats[key] = stats.GetValueOrDefault(key) + value;
-        int effect = global::AtlasStats.ModEffect(atlas, mods.MapRarity == ItemRarity.Unique, mods.ExplicitMods.Count, mods.FragmentCount);
+        int effect = MapExplicitModEffect(mods, atlas);
         AddMapModStats(mods, effect, Add);
         // Include Atlas passive IIQ/IIR/PackSize (plus implicit/unscaled contributions) so world + 0x140 always
         // reflects effective area IIQ/IIR/PackSize on White/Normal/Unique maps without leaking raw Atlas-only stats.
@@ -329,7 +335,7 @@ public static partial class Game
         if (mods is null) return stats;
         foreach (var (key, value) in atlas) stats[key] = stats.GetValueOrDefault(key) + value;
         if (preset >= 0) Add(Stat.MapActiveAtlasPassiveTreeIndex, preset + 1);
-        int effect = global::AtlasStats.ModEffect(atlas, mods.MapRarity == ItemRarity.Unique, mods.ExplicitMods.Count, mods.FragmentCount);
+        int effect = MapExplicitModEffect(mods, atlas);
         // Each explicit mod's values scaled by the mod effect and truncated on their own; implicits and fragments unscaled.
         AddMapModStats(mods, effect, Add);
         // The scarab's legacy stat is not a CoreLeagues forced-count input. Publish its count in the input both
