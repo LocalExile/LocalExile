@@ -76,7 +76,13 @@ public static partial class Game
         public bool Building;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
+        /// <summary>The build's own-aura restriction (OwnAuraRestrictionValue): every gem's record publishes the same
+        /// value, and each read summed the item-stat sources again (2026-12-05: 7% of a fighting Gateway's CPU).</summary>
+        public int? OwnAuraRestriction;
     }
+
+    static int BuildOwnAuraRestriction(Player player) => BuildScopeOf(player) is { Building: true } build
+        ? build.OwnAuraRestriction ??= OwnAuraRestrictionValue(player) : OwnAuraRestrictionValue(player);
 
     public static readonly AsyncLocal<SkillBuildScope?> StatsScope = new();
 
@@ -869,7 +875,7 @@ public static partial class Game
             if (Stat.SkillShowAverageDamageInsteadOfDps is var showAverage)
                 stats[showAverage] = Get(Stat.BaseSkillShowAverageDamageInsteadOfDps) != 0 ? 1 : 0;
             stats[OwnAuraRestriction.BaseAura] = own.GetValueOrDefault(OwnAuraRestriction.BaseAura);
-            OwnAuraRestriction.PublishSkill(stats, OwnAuraRestrictionValue(player));
+            OwnAuraRestriction.PublishSkill(stats, BuildOwnAuraRestriction(player));
             if (OwnAuraRestriction.IsAura(stats) && SublimeDisables(player, effect, playerStats))
                 stats[OwnAuraRestriction.SkillDisabled] = 1;
             // Published like the own-aura reason (never zero over another); the client also derives it (FUN_1428d6330).
