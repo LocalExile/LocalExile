@@ -130,7 +130,8 @@ public sealed class AtlasModule : IModule
                 await GameEvents.RunMapCompleted(peer);
                 if (AtlasFeature.IsKiracMissionRun(mapRun))
                     await AtlasFeature.OnKiracMissionCompleted(peer);
-                if (node.IsNormalMap && !node.RequiresSpecificItem)
+                // Any Atlas map that is not a unique map (Nightmare, Guardian and Vaal Temple maps are T16 maps in a quadrant too).
+                if (!node.IsUniqueMap && !ValdoMaps.InValdoMap(peer))
                     await AtlasAnomalies.TryDiscoverOnMapCompletion(peer, node.Region, mapRun?.Area.Tier ?? 0);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }

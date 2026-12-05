@@ -211,7 +211,7 @@ public sealed class RitualEncounter
     /// <see cref="MapRunCatalog.Of"/>), and forwards captured monsters to the map run.</summary>
     public void OnMapOpening(MapOpening request)
     {
-        if (request.Opening is not { } opening || request.Campaign) return;
+        if (request.Opening is not { Area.UsesAtlas: true } opening || request.Campaign) return;
         var vessels = new List<RitualEncounterData>();
         bool hasRitualScarab = false;
         foreach (var slot in request.Slots)

@@ -8,7 +8,7 @@ namespace GameServer.Modules.Atlas;
 /// <summary>
 /// 3.28/3.29 Atlas Anomalies (<c>AtlasNode 166–181</c> ↔ <c>MapDeviceRecipes 74–89</c>): discovery/unlocking on map
 /// completion (per-Anomaly LQFs <c>1836–1839, 1842–1853</c> + <c>LQF 1884</c> unlocking Kirac <c>NPCTalk 2325</c>),
-/// selecting &amp; opening unlocked Anomaly nodes from the Map Device, consuming the Anomaly LQF on clear, and spawning
+/// selecting &amp; opening unlocked Anomaly nodes from the Map Device, removing an Anomaly from the Atlas when its run is entered (or, for those with a reward, when it is taken), and spawning
 /// the encounter NPCs and objects (Cadiro, Ipaatiki Vaal Priestess, Nameless Seer, Ventor's Strongbox, Reflecting Mist,
 /// Vaal Unique Sacrifice, Untainted Paradise, Overgrown Grove).
 /// </summary>
@@ -55,6 +55,7 @@ public static partial class AtlasAnomalies
     sealed class EncounterState
     {
         public bool Spawned;
+        public bool EntryConsumed;
         public bool Cleared;
         public int AnomalyLqf;
         public string AnomalyId = "";
@@ -159,7 +160,6 @@ public static partial class AtlasAnomalies
         GameEvents.PlayerEntered.Add(owner, OnPlayerEntered);
         GameEvents.ObjectUse.Add(owner, OnObjectUse);
         GameEvents.NpcOption.Add(owner, OnNpcOption);
-        GameEvents.Command(owner, "lockpick", "/lockpick (next to Ventor's Strongbox: one free attempt, a chance of a reward, then the box is done)", LockpickCommand);
         GameEvents.NpcDialogueClosing.Add(owner, ClearOfferWindow);
         GameEvents.Packet(InstanceNpcs.BuyId).Add(owner, HandleOfferBuy);
         GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(owner, HandleOfferCtrlBuy);
@@ -178,7 +178,8 @@ public static partial class AtlasAnomalies
     // ---- Discovery / Unlocking on Map Completion -----------------------------------------------------------------------
 
     /// <summary>Local policy (<c>unknown-source</c>: the retail chance is unpublished): each Anomaly of the quadrant rolls
-    /// independently, so the expected count stays near the old flat 15% per map.</summary>
+    /// independently. With the quadrants' anomaly counts (6/5/2/3) that is about 30/25/10/15% for at least one per
+    /// qualifying map, by quadrant.</summary>
     public const int ManifestChancePercent = 5;
     public const int MinMapTier = 16;
 
@@ -224,7 +225,7 @@ public static partial class AtlasAnomalies
         await PlayerOf(player).Tell($"Atlas Anomaly discovered: {anomaly.AreaName} ({anomaly.Id}) is now open on your Atlas.");
     }
 
-    /// <summary>Clears/consumes an unlocked Anomaly's LQF when its encounter is cleared.</summary>
+    /// <summary>Removes an unlocked Anomaly's LQF from the Atlas.</summary>
     public static async Task<bool> ConsumeAnomaly(Player player, int anomalyLqf)
     {
         if (anomalyLqf <= 0 || !player.Character.LeagueQuestFlags.Contains(anomalyLqf)) return false;
@@ -276,6 +277,7 @@ public static partial class AtlasAnomalies
             Level = anomaly.AreaLevel,
             // No Atlas passive tree; the recipe mods are the only ones (the device's fragments are not applied).
             UsesAtlas = false,
+            TierStats = true,
         };
         request.Opening = new MapDevice.Opening(area, mods)
         {
@@ -303,11 +305,15 @@ public static partial class AtlasAnomalies
 
     // ---- Anomaly Encounter Spawns & Interactions -----------------------------------------------------------------------
 
-    static int ResolveInstanceAnomalyLqf(Player player)
+    static int ResolveInstanceAnomalyLqf(Player player) => RunAnomalyLqf(player) is int lqf ? lqf : FallbackAnomalyLqf(player);
+
+    /// <summary>The Anomaly the device opened for this instance (null when the instance is not an Anomaly run).</summary>
+    static int? RunAnomalyLqf(Player player) =>
+        MapDevice.ForInstance(player)?.ContentData is { } cd && cd.TryGetValue("atlas.anomalyLqf", out string? raw)
+            && int.TryParse(raw, out int lqf) ? lqf : null;
+
+    static int FallbackAnomalyLqf(Player player)
     {
-        var run = MapDevice.ForInstance(player);
-        if (run?.ContentData is { } cd && cd.TryGetValue("atlas.anomalyLqf", out string? raw) && int.TryParse(raw, out int lqf))
-            return lqf;
         if (_byAreaId.TryGetValue(player.Layout.Id, out var candidates))
         {
             var active = candidates.FirstOrDefault(a => player.Character.LeagueQuestFlags.Contains(a.UnlockLqf));
@@ -320,13 +326,20 @@ public static partial class AtlasAnomalies
     {
         if (!_byAreaId.ContainsKey(player.Layout.Id) || player.Instance is not { } instance) return;
         var state = Instances.GetOrCreateValue(instance);
+        // Entering removes the Anomaly the device opened, for its owner (a guest or another way in never removes one), except
+        // those with a reward still to take (consumed when it is taken).
+        if (!state.EntryConsumed && MapDevice.ForInstance(player) is { } run && RunAnomalyLqf(player) is int runLqf)
+        {
+            if (string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            {
+                state.EntryConsumed = true;
+                if (!RewardAreas.Contains(player.Layout.Id)) await ConsumeAnomaly(player, runLqf);
+            }
+        }
         if (state.Spawned) return;
         state.Spawned = true;
         state.AnomalyLqf = ResolveInstanceAnomalyLqf(player);
         state.AnomalyId = _byLqf.GetValueOrDefault(state.AnomalyLqf)?.Id ?? "";
-        // Entering removes the Anomaly, except those with a reward still to take (consumed when it is taken).
-        if (state.AnomalyLqf > 0 && !RewardAreas.Contains(player.Layout.Id))
-            await ConsumeAnomaly(player, state.AnomalyLqf);
 
         var (ex, ey) = player.Layout.Near((player.Layout.SpawnX + 18, player.Layout.SpawnY));
         switch (player.Layout.Id)
@@ -527,7 +540,7 @@ public static partial class AtlasAnomalies
         if (player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state) || state.Cleared)
             return;
         // Combat-cleared anomalies (Untainted Paradise, Overgrown Grove, Betrayal Safehouses, Blueprint Wing, Logbook):
-        // consume the Anomaly LQF once no hostile monsters remain alive in the area.
+        // mark the encounter cleared once no hostile monsters remain alive in the area (the Anomaly itself went when it was entered).
         if (player.Layout.Id is PerandusArea or VaalTraderArea or NamelessSeerArea
             or VentorsStrongboxArea or ReflectingMistArea or VaalSacrificeArea)
             return;
@@ -540,7 +553,8 @@ public static partial class AtlasAnomalies
 
     static async Task ClearInstanceAnomaly(Player player, EncounterState state)
     {
-        if (state.AnomalyLqf <= 0) return;
+        // Only the reward anomalies are still on the Atlas during their run; an old instance must not remove a newer copy.
+        if (state.AnomalyLqf <= 0 || !RewardAreas.Contains(player.Layout.Id)) return;
         await ConsumeAnomaly(player, state.AnomalyLqf);
     }
 

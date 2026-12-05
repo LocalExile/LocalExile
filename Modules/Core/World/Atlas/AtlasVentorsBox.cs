@@ -10,7 +10,7 @@ namespace GameServer.Modules.Atlas;
 /// five opens; every open drops one random reward. Lockpick: once, free, only a chance of a reward, then the box is done.
 /// The Anomaly stays until the fifth open or the lockpick; the open count and the next cost are saved on the account, so a
 /// revisit continues. Not in the wiki and so estimated: the cost step, the reward weights, the lockpick chance, the
-/// confirming click before a dear open, and the Lockpick being a command (the client's choice window is not captured).
+/// confirming click before a dear open, and the Lockpick, which is not offered yet: the client's choice window is not captured, so the box has only the paid opens until the native option is mapped.
 /// A Vaal Orb on the box is not implemented: the server has no currency-on-strongbox path.
 /// </summary>
 public static partial class AtlasAnomalies
@@ -82,7 +82,7 @@ public static partial class AtlasAnomalies
         await global::Game.SendGroundItem(player, id, ground, "Ventor's Strongbox reward", justDropped: true);
     }
 
-    /// <summary>Opens the box for Gold (a click on it) or with the Lockpick (<c>/lockpick</c>).</summary>
+    /// <summary>Opens the box for Gold (a click on it) or with the Lockpick (<see cref="Lockpick"/>, not reachable from the client yet).</summary>
     static async Task OpenVentorsBox(Player player, EncounterState state, bool lockpick)
     {
         var stash = PersonalStashOf(player);
@@ -104,12 +104,12 @@ public static partial class AtlasAnomalies
         if (cost > BoxFirstCost && state.ConfirmedCost != cost)
         {
             state.ConfirmedCost = cost;
-            await tell.Tell($"Opening the box again costs {cost:N0} Gold (open {box.Opens + 1} of {BoxMaxOpens}). Click it again to pay, or /lockpick.");
+            await tell.Tell($"Opening the box again costs {cost:N0} Gold (open {box.Opens + 1} of {BoxMaxOpens}). Click it again to pay.");
             return;
         }
         if (stash.Gold < cost)
         {
-            await tell.Tell($"Opening the box costs {cost:N0} Gold. You can also /lockpick it once for free.");
+            await tell.Tell($"Opening the box costs {cost:N0} Gold.");
             return;
         }
         if (RollBoxReward(player, rng) is not { } reward)
@@ -127,7 +127,7 @@ public static partial class AtlasAnomalies
         });
         if (!paid)
         {
-            await tell.Tell($"Opening the box costs {cost:N0} Gold. You can also /lockpick it once for free.");
+            await tell.Tell($"Opening the box costs {cost:N0} Gold.");
             return;
         }
         state.ConfirmedCost = 0;
@@ -139,7 +139,7 @@ public static partial class AtlasAnomalies
             await FinishVentorsBox(player, state);
             return;
         }
-        await tell.Tell($"The box gives up a reward ({box.Opens + 1} of {BoxMaxOpens} opens). The next open costs {next:N0} Gold; /lockpick is free, once.");
+        await tell.Tell($"The box gives up a reward ({box.Opens + 1} of {BoxMaxOpens} opens). The next open costs {next:N0} Gold.");
     }
 
     /// <summary>The box is done: its state machine opens, the saved progress goes and the Anomaly is consumed.</summary>
@@ -157,7 +157,7 @@ public static partial class AtlasAnomalies
         await ClearInstanceAnomaly(player, state);
     }
 
-    static async Task LockpickCommand(Player player, string[] _)
+    internal static async Task Lockpick(Player player)
     {
         if (player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)
             || state.ObjPath != VentorsStrongboxPath || state.Cleared)

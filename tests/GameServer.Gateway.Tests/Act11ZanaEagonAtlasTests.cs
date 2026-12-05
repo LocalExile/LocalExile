@@ -208,6 +208,7 @@ public sealed class Act11ZanaEagonAtlasTests
             Assert.NotNull(openReq.Opening);
             Assert.Equal(discovered.AreaId, openReq.Opening.Area.Id);
             Assert.False(openReq.Opening.Area.UsesAtlas);
+            Assert.True(openReq.Opening.Area.TierStats); // keeps the T16 monster stats without the Atlas tree
             Assert.Equal(83, openReq.Opening.Area.Level);
             Assert.NotNull(openReq.ConsumeSlots);
             Assert.Empty(openReq.ConsumeSlots);

@@ -130,6 +130,10 @@ public sealed class MapDevice
 
         /// <summary>Whether a map device run for this area uses the owner's Atlas stats.</summary>
         public bool UsesAtlas { get; init; } = true;
+
+        /// <summary>For a run without the Atlas (<see cref="UsesAtlas"/> false): its tier still sets the map tier stat and
+        /// the tier's hidden monster stats, but no Atlas passive tree, envoy or device item applies.</summary>
+        public bool TierStats { get; init; }
         public string? DivinationCardArea { get; init; }
 
         /// <summary>Whether the WorldAreas row has <c>IsMapArea</c> set.</summary>
