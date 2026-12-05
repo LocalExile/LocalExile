@@ -240,9 +240,16 @@ public static partial class Game
     static int BleedingKillFlaskChargesPct(Player player, bool inflictedBleed) => inflictedBleed
         ? PlayerStatValues(player).GetValueOrDefault(Stat.EnemiesYouBleedGrantFlaskChargesPlusPct) : 0;
 
-    static int MarkedKillFlaskGain(Player player, SpawnedMonster monster) =>
-        monster.MarkCastersAtDeath?.Contains(player.Id) == true
-            ? PlayerStatValues(player).GetValueOrDefault(Stat.FlaskChargesGainedFromMarkedEnemyPlusPct) : 0;
+    static int KillFlaskChargeIncrease(Player player, SpawnedMonster monster)
+    {
+        bool marked = monster.MarkCastersAtDeath?.Contains(player.Id) == true;
+        if (!marked && !monster.HadElementalAilmentAtDeath) return 0;
+        var stats = PlayerStatValues(player);
+        long increase = marked ? stats.GetValueOrDefault(Stat.FlaskChargesGainedFromMarkedEnemyPlusPct) : 0;
+        if (monster.HadElementalAilmentAtDeath)
+            increase += stats.GetValueOrDefault(Stat.FlaskChargesPlusPctFromEnemiesWithStatusAilments);
+        return ActorScale.Saturate(increase);
+    }
 
     static Task GainKillCharges(Player player, MonsterRarity rarity, string why, int grantedPct, int killIncrease = 0)
     {

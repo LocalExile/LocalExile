@@ -918,7 +918,8 @@ public static partial class Game
                     playerStats, ownPenetration);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
-                NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, contactAt);
+                IReadOnlyDictionary<uint, int>? hitSources = playerStats;
+                NonUniqueFlaskChargeOnHitLocked(player, m, ref hitSources, contactAt);
                 PenanceMarkOnHitLocked(player, m, contactAt);
                 TryRestoreWardOnHitLocked(player, contactAt, playerStats);
                 if (m.Life == 0)
@@ -942,13 +943,15 @@ public static partial class Game
                 life = m.Life;
                 if (weapon.Melee)
                 {
+                    if (life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, ownPenetration);
                     GainValourFromMeleeLocked(player, m, life == 0, at, playerStats);
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                     HallowOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
                 }
                 m.PlayerHitAt = AreaTime(player);
-                RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
+                if (weapon.Melee) ExcommunicateOnMeleeHit(player, m, null, at, playerStats);
+                RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt, hitSources);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
                 if (m.Hostile)
@@ -6762,12 +6765,13 @@ public static partial class Game
         uint before = m.Life;
         if (allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, playerStats);
         (m.Life, bool starts) = TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
+        var hitSources = playerStats ?? cullPlayer;
         if (hitContact && damage >= 0)
         {
             if (ownHit ?? (allyAt is null))
             {
                 AlchemistChargeOnHitLocked(player, m, hitNow);
-                NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, hitNow);
+                NonUniqueFlaskChargeOnHitLocked(player, m, ref hitSources, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, playerStats);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
@@ -6784,7 +6788,7 @@ public static partial class Game
         if (allyAt is null)
         {
             m.PlayerHitAt = hitNow;
-            RecordOwnerEnemyHitLocked(player, m, hitNow);
+            RecordOwnerEnemyHitLocked(player, m, hitNow, hitSources);
             player.RecentEvents.Record(StatConditions.HitEnemy, m.PlayerHitAt);
             GainConvergenceOnHitLocked(player, m, m.PlayerHitAt, playerStats);
         }
@@ -7494,7 +7498,7 @@ public static partial class Game
         }
         if (MonsterGrantsKillFlaskCharges(m))
             await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
-                flaskChargesPct, MarkedKillFlaskGain(player, m));
+                flaskChargesPct, KillFlaskChargeIncrease(player, m));
         await DropLoot(player, m, at, firstBossKill);
     }
 

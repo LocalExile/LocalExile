@@ -62,11 +62,16 @@ public static partial class Game
     }
 
     static void NonUniqueFlaskChargeOnHitLocked(Player player, SpawnedMonster target,
-        IReadOnlyDictionary<uint, int>? playerStats, double now)
+        IReadOnlyDictionary<uint, int>? hitSources, double now) =>
+        NonUniqueFlaskChargeOnHitLocked(player, target, ref hitSources, now);
+
+    static void NonUniqueFlaskChargeOnHitLocked(Player player, SpawnedMonster target,
+        ref IReadOnlyDictionary<uint, int>? hitSources, double now)
     {
         if (player.PlayerLife == 0 || target is not { Hostile: true, Invulnerable: false }
             || target.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Unique) return;
-        int charges = (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.FlasksGainXChargesOnHitOncePerSecondVsNonUnique);
+        hitSources ??= StatSourceValues(player);
+        int charges = hitSources.GetValueOrDefault(Stat.FlasksGainXChargesOnHitOncePerSecondVsNonUnique);
         if (charges <= 0) return;
         var state = NonUniqueFlaskChargeTimers.GetOrCreateValue(player);
         if (!ReferenceEquals(state.Area, player.Area))

@@ -39,6 +39,7 @@ public static partial class Game
     // Crush (Awakened Brutality: "10% chance to Crush Enemies for 4 seconds on Hit"): its own buff, and 15% off the
     // monster's physical damage reduction for those 4 seconds.
     public const ushort CrushedBuffRow = 1600;
+    const ushort ExtinguishedBuffRow = 2055;
     public const double CrushSeconds = 4;
     public const int CrushReductionPct = 15;
     // Maim (Maim Support: "30% chance to Maim on Hit"; Maimed enemies have 30% reduced Movement Speed): its own

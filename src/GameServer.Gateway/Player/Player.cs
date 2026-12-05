@@ -695,6 +695,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // damage reduction (Game.CrushReduction).
     public double CrushedUntil = double.NegativeInfinity, CrushShownUntil;
     public ushort CrushBuff;
+    public double ExtinguishedUntil = double.NegativeInfinity, ExtinguishShownUntil;
+    public ushort ExtinguishBuff;
     // Covered in Ash by his hits (Wildfire Phloem, etc.) until when: 20% less movement speed and 20% increased fire
     // damage taken, shown with BuffDefinitions 807 (cover_in_ash).
     public double CoveredInAshUntil = double.NegativeInfinity, CoveredInAshShownUntil;

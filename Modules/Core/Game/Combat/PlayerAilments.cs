@@ -70,7 +70,7 @@ public static partial class Game
         // physical damage taken as an element (PlayerDamageTaken.Shift).
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
             || (source is uint monsterId && player.Area.Monsters.TryGetValue(monsterId, out var attacker)
-                && BlockedByCursedEnemyAilmentImmunity(attacker, stats, now))
+                && (attacker.ExtinguishedUntil > now || BlockedByCursedEnemyAilmentImmunity(attacker, stats, now)))
             || !baseHit.Components.Concat(taken.Components).Any(c => DamageTypes.IsElemental(c.Type))
                 && !settings.AllDamageCanIgnite && !settings.AllDamageCanFreeze && !settings.AllDamageCanShock
                 && !settings.PhysicalDamageCanChill && Get(Stat.AllDamageTakenCanChill) == 0) return;

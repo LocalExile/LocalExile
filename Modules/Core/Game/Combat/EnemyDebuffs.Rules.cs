@@ -828,6 +828,8 @@ public static partial class Game
         PresentTimedIntimidateLocked(player.Area, id, m, now, counts);
         Timed(ref m.UnnervedUntil, ref m.UnnerveShownUntil, ref m.UnnerveBuff, UnnervedBuffRow, null);
         Timed(ref m.CrushedUntil, ref m.CrushShownUntil, ref m.CrushBuff, CrushedBuffRow, null);
+        Timed(ref m.ExtinguishedUntil, ref m.ExtinguishShownUntil, ref m.ExtinguishBuff,
+            ExtinguishedBuffRow, null, m.RecipientDebuffRate);
         Timed(ref m.MaimedUntil, ref m.MaimShownUntil, ref m.MaimBuff, MaimedBuffRow, null);
         double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil), BlightHinder(m, now).Until);
         if (m.WitherHinders is { } witherHinders)
