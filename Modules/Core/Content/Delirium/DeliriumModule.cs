@@ -127,6 +127,8 @@ public sealed partial class DeliriumModule : IModule
                 : null;
         });
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, mirror.QuestFlags);
+        GameEvents.CorpsePresentationHold.Add(module.Manifest.Id, player =>
+            SimulacrumRules.IsArena(player.Layout.Id) ? 0 : null);
         InstanceEvents.TerrainPluginStates.Add(module.Manifest.Id, DeliriumMirrorEncounter.PlanTerrain);
         GameEvents.AreaRuleset.Add(module.Manifest.Id, player =>
             !DeliriumMirrorEncounter.IsEligibleMap(player) ? null

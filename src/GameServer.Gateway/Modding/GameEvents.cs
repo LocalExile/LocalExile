@@ -818,6 +818,21 @@ public static class GameEvents
     public static readonly GameEvent<Action<Player, bool>> PauseChanged = new();
     public static readonly GameEvent<Func<Player, string?, ushort, (int X, int Y), Func<bool>, bool?>> SkillCastAt = new();
     public static readonly GameEvent<Action<KillContext>> Kill = new();
+    /// <summary>Seconds a client keeps drawing a corpse written to it; the smallest non-negative answer wins, 0 removing
+    /// it in the death's own frame. No subscriber leaves the game's ordinary hold in place.</summary>
+    public static readonly GameEvent<Func<Player, double?>> CorpsePresentationHold = new();
+    /// <summary>The hold for this viewer, after the league's answers have shortened the game's default.</summary>
+    public static double ResolveCorpsePresentationHold(Player player, double fallback)
+    {
+        if (!CorpsePresentationHold.Any) return fallback;
+        double hold = fallback;
+        foreach (var (owner, run) in CorpsePresentationHold.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(CorpsePresentationHold), () =>
+            {
+                if (run(player) is { } seconds && double.IsFinite(seconds) && seconds >= 0) hold = Math.Min(hold, seconds);
+            });
+        return hold;
+    }
     /// <summary>Optional league systems' skills and transient skill-bar bindings.</summary>
     public static readonly GameEvent<Func<Player, IReadOnlyList<GrantedSkill>>> GrantedSkills = new();
     public static readonly GameEvent<Action<Player, ushort[]>> SkillBarBuilding = new();
