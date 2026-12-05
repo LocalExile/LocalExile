@@ -83,6 +83,12 @@ public sealed class HitAndKillRecoveryTests
             Assert.Equal(0, protectedTarget.Overkill);
         }
 
+        var explosionStats = new Dictionary<uint, int> { [Stat.EnfeebleDamagePlusPctFinal] = -20 };
+        var explosionHit = Game.CorpseExplosionHit(1000, 10, explosionStats.GetValueOrDefault, new());
+        Assert.Equal(80d, Game.CorpseExplosionRolls(explosionStats).RollOutgoingHit(explosionHit, new Random(2)).MinTotal);
+        explosionStats[Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal] = 100;
+        Assert.Equal(120d, Game.CorpseExplosionRolls(explosionStats).RollOutgoingHit(explosionHit, new Random(2)).MinTotal);
+
         var explosionLeech = Game.SecondaryHitLeechSources(new Dictionary<uint, int>
         {
             [Stat.BaseManaLeechFromFireDamagePermyriad] = 200, [Stat.EnergyShieldLeechFromAnyDamagePermyriad] = 300,

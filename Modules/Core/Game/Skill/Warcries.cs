@@ -523,7 +523,7 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         int blast = SkillArea.Radius(CorpseExplosionRadius, Get, spell: false);
         var conversion = DamageStats.Conversion(stats, Stats, attack: null);
-        var rolls = HitRollsFor(stats);
+        var rolls = CorpseExplosionRolls(stats);
         var leech = SecondaryHitLeechSources(stats);
         var blind = BlindHitInput.Capture(stats);
         DamagePacket Resolve(DamagePacket basis) =>

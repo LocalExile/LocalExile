@@ -160,6 +160,10 @@ public static partial class Game
             conversion ?? DamageStats.Conversion(player, Stats, attack: null), spell: false, area: true, secondary: true);
     }
 
+    // PlayerHitDamage.Resolve already applied Enfeeble to the packet before the area hit is rolled.
+    internal static HitRollModifiers CorpseExplosionRolls(IReadOnlyDictionary<uint, int> stats) =>
+        HitRollsFor(stats) with { AreaHit = true, EnfeebleDamageMorePct = 0 };
+
     sealed record SkillCorpseExplosionContact(int Effect, IReadOnlyDictionary<uint, int> Caster,
         IReadOnlyDictionary<uint, int> Skill, bool PlayerOwned);
 
@@ -415,7 +419,8 @@ public static partial class Game
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, annElement, 10, playerStats, conversion));
         if (totalFirePercent > 0)
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Fire, totalFirePercent, playerStats, conversion));
-        var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
+        var hitRolls = CorpseExplosionRolls(playerStats);
+        double damageFactor = hitRolls.DamageFactor;
         var cull = Cull.Of(playerStats, null, critical: false, spell: false, weaponHit: false);
         var leech = SecondaryHitLeechSources(playerStats);
         var blind = BlindHitInput.Capture(playerStats);
@@ -466,7 +471,8 @@ public static partial class Game
                     ? totalPacket.Add(addedPacket.Roll(rng))
                     : hitRolls.RollWithExtraRolls(totalPacket.Add(addedPacket), rng, 0);
             }
-            contact = hitRolls.ApplyDamageMultiplier(contact, rng);
+            if (damageFactor != 1) contact = contact.Scale(damageFactor);
+            contact = hitRolls.Against(m, now).ApplyDamageMultiplier(contact, rng);
             var mitigated = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, id, now, penetration),
                 cannotPenetrate, lowestResist);
             int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
