@@ -33,10 +33,10 @@ public static partial class Game
 
     static readonly RuleTable<Player, RetaliationState> RetaliationStates = new();
 
-    static void RetaliationOnHitLocked(Player player, bool enemy, bool blocked, double now, Func<uint, int> get)
+    static void RetaliationOnHitLocked(Player player, bool enemy, bool blocked, double now, bool arsenal)
     {
         if (player.PlayerLife == 0) return;
-        if (get(Stat.KeystoneRetaliationHits) == 0)
+        if (!arsenal)
         {
             if (RetaliationStates.TryGetValue(player, out var previous)) previous.EnemyHits = 0;
             if (blocked) OpenRetaliationWindows(player, blocked: true, now);
