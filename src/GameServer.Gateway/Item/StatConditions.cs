@@ -782,6 +782,8 @@ public static class StatConditions
             or "gain_onslaught_if_you_have_swapped_stance_recently"
             or "has_onslaught_if_totem_summoned_recently"
             or "wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%") return static _ => State.None;
+        // The accepted block tests the active weapons. Keep the source available for an existing Elusive buff.
+        if (statId == "chance_to_gain_elusive_when_you_block_while_dual_wielding_%") return static _ => State.None;
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
         {
