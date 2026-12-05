@@ -4684,6 +4684,7 @@ public static partial class Game
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, admittedGem, centre, sequence, hand, weapon,
                     offCritical, criticalRoll, now, radiusMore, damageMore, ruthless, cryExerted == true, seismicExerted,
                     rallyingDamage, areaStats: null,
+
                     mirage: null);
             if (!spell && strikeIndex == 0 && scheduledSession is null && triggeredCurrent is null)
             {
