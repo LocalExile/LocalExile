@@ -686,13 +686,15 @@ public static partial class Game
         {
             if (!allocated.Contains(socket)) continue;
             var affected = tree.NodesInRadius(socket, conversion.Radius).ToList();
-            if (conversion.EffectPct != 0 || conversion.SuppressNotables || conversion.SuppressAllocatedSmalls)
+            if (conversion.EffectPct != 0 || conversion.SuppressNotables || conversion.SuppressAllocatedSmalls
+                || conversion.SuppressAllocatedNotables)
                 foreach (ushort node in affected)
                 {
                     if (conquered.Contains(node) || tree.Find(node) is not { } passive
                         || passive.IsAscendancy || passive.IsStart || passive.IsJewelSocket || passive.IsMastery
                         || passive.IsProxy || passive.IsExpansion) continue;
-                    if (conversion.SuppressNotables && passive.IsNotable) suppressedNotables.Add(node);
+                    if (passive.IsNotable && (conversion.SuppressNotables
+                        || conversion.SuppressAllocatedNotables && allocated.Contains(node))) suppressedNotables.Add(node);
                     if (conversion.SuppressAllocatedSmalls && !passive.IsNotable && !passive.IsKeystone)
                         suppressedSmalls.Add(node);
                     if (conversion.EffectPct != 0 && !passive.IsKeystone)
@@ -762,19 +764,22 @@ public static partial class Game
             }
 
         // The second pass is the per-node scaling (Anatomical Knowledge, the Tempered/Transcendent jewels, ...) and
-        // Unnatural Instinct's copy of the unallocated small passives in its radius.
+        // Unnatural Instinct copies the unallocated passives specified by its modifiers.
         var scalingStats = new Dictionary<uint, int>();
-        var copiedSmallStats = new Dictionary<uint, int>();
+        var copiedPassiveStats = new Dictionary<uint, int>();
         foreach (var (socket, conversion) in radiusJewels)
         {
-            if (conversion.CopyUnallocatedSmalls)
+            if (conversion.CopyUnallocatedSmalls || conversion.CopyUnallocatedNotables && allocated.Contains(socket))
                 foreach (ushort node in tree.NodesInRadius(socket, conversion.Radius))
                 {
                     if (allocated.Contains(node) || conquered.Contains(node) || tree.Find(node) is not { } passive
-                        || passive.IsNotable || passive.IsKeystone || passive.IsAscendancy || passive.IsStart
-                        || passive.IsJewelSocket || passive.IsMastery || passive.IsProxy || passive.IsExpansion)
+                        || passive.IsKeystone || passive.IsAscendancy || passive.IsStart
+                        || passive.IsJewelSocket || passive.IsMastery || passive.IsProxy || passive.IsExpansion
+                        || (passive.IsNotable
+                            ? !conversion.CopyUnallocatedNotables || !allocated.Contains(socket)
+                            : !conversion.CopyUnallocatedSmalls))
                         continue;
-                    AddCounts(copiedSmallStats, UnallocatedStats(node, passive));
+                    AddCounts(copiedPassiveStats, UnallocatedStats(node, passive));
                     if (independentAdditions.TryGetValue(node, out var additions))
                     {
                         int pct = effectPct.GetValueOrDefault(node);
@@ -809,7 +814,7 @@ public static partial class Game
         IReadOnlyList<(uint Key, int Value)> UnallocatedStats(ushort node, PassiveTree.Node passive)
         {
             if (suppressedNotables.Contains(node)) return [];
-            // Unnatural Instinct grants a tattoo on an unallocated small passive, not the original passive.
+            // Unnatural Instinct copies the tattoo's stats when one is present.
             var stats = tattoos.TryGetValue(node, out string? tattooName) && TattooStats.For(tattooName) is { } tattoo
                 ? tattoo : passive.Stats;
             int pct = effectPct.GetValueOrDefault(node) + tattooEffect.GetValueOrDefault(node);
@@ -850,7 +855,7 @@ public static partial class Game
             passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
         foreach (var (key, value) in scalingStats)
             passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
-        foreach (var (key, value) in copiedSmallStats)
+        foreach (var (key, value) in copiedPassiveStats)
             passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
         // Socketed cluster jewels' own passives: each node gives its theme, notables or nothing (ClusterJewelStats).
         var clusterJewels = items.Items(PlayerInventories.PassiveJewels)
@@ -940,7 +945,7 @@ public static partial class Game
             foreach (var (key, value) in forbiddenStats)
                 if (AttributeModifiers.IsInput(key))
                     passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
-        foreach (var (key, value) in scalingStats.Concat(copiedSmallStats))
+        foreach (var (key, value) in scalingStats.Concat(copiedPassiveStats))
             if (AttributeModifiers.IsInput(key))
                 passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
         foreach (var (key, value) in MasteryCounts.Apply(passives, nodes, tree))
