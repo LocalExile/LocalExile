@@ -42,7 +42,7 @@ public static partial class Game
             player.Area.Monsters.Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
                 .Select(e => new StrikeTargets.Candidate(e.Key, e.Value.Walk.Position(now), LivingCollision.Size(e.Value))),
             playerAt, StrikeTargets.Range(Get(Stat.ExtraTargetTargetingDistancePlusPct)), count, sequence, player.Id,
-            mainTarget == 0 ? new HashSet<uint>() : [mainTarget]);
+            mainTarget == 0 ? new HashSet<uint>() : [mainTarget], at => MeleeArcSight(player, playerAt, at));
         if (!recordLocation || !StrikesPreviousLocation(stats, ownStats.GetValueOrDefault(Stat.MeleeStrikeSkillStrikePreviousLocation)))
             return (spirit, null, null);
         var echo = player.StrikeLocations.UseWithOrigin(skillId, playerAt, centre);
