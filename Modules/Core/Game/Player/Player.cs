@@ -581,7 +581,7 @@ public static partial class Game
 
     static bool SkillCostLocked(Player player, int effect, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> playerStats, out uint cost, out int life, out uint es, out uint fromEs,
-        out int rage, int costPercent = 100, int focusedPercent = 100, bool allowDead = false)
+        out int rage, int costPercent = 100, int focusedPercent = 100, bool allowDead = false, bool quoteOnly = false)
     {
         cost = 0;
         life = 0;
@@ -673,6 +673,7 @@ public static partial class Game
             es = (uint)((long)es * costPercent / 100);
             rage = (int)((long)rage * costPercent / 100);
         }
+        if (quoteOnly) return true;
         if (es > player.EnergyShield.Current
             || rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Read)).Current < rage)
             return false;
@@ -680,6 +681,9 @@ public static partial class Game
         if (Own(Stat.SpendEnergyShieldForCostsBeforeMana) != 0
             || Has(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) || Has(Stat.KeystoneEldritchBattery))
             fromEs = Math.Min(cost, player.EnergyShield.Current - es);
+        if (player.PlayerMana < cost - fromEs && Read(Stat.BowAttacksUsableWithoutManaCost) != 0
+            && skills.IsAttack(effect) && WeaponProfileFor(player, activeSet: true).Bow)
+            cost = fromEs;
         return player.PlayerMana >= cost - fromEs && !(life > 0 && player.PlayerLife <= (uint)life);
     }
 

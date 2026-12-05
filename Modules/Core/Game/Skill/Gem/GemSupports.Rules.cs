@@ -1489,6 +1489,21 @@ public static partial class Game
             ? SupportedAttackDamage.Raw(attackWeapon, Get, new(attackAccuracy),
                 coefficients.Base, coefficients.Added, melee: types.Contains(19) && !SkillsFor(player).RequiresShield(gem.Effect))
             : DamageStats.RawAdded(spellBase, Get, spell: true, addedDamageEffectiveness);
+        int chaosPerManaCost = Get(Stat.AddedChaosDamagePctManaCostIfPayable);
+        if (chaosPerManaCost > 0 && !secondary
+            && SkillCostLocked(player, gem.Effect, gem.Stats, SupportedStats(player, skillId), out uint quotedManaCost,
+                out _, out uint shieldCost, out _, out _, quoteOnly: true))
+        {
+            ulong capacity = (uint)UnreservedMana(player);
+            if (Get(Stat.SpendEnergyShieldForCostsBeforeMana) != 0
+                || Get(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0)
+                capacity += (uint)Math.Max(0L, (long)player.EnergyShield.Maximum - shieldCost);
+            if (quotedManaCost > 0 && quotedManaCost <= capacity)
+            {
+                double chaos = (long)quotedManaCost * chaosPerManaCost / 100d * addedDamageEffectiveness;
+                raw = raw.Add(DamageType.Chaos, new(chaos, chaos));
+            }
+        }
         if (attackWeapon is not null && !secondary
             && gem.Stats.GetValueOrDefault(Stat.BloodPriceGainPctMaximumLifeAsAddedPhysicalDamageWithWeaponsWhileOnLowLife)
                 is > 0 and var bloodthirst
