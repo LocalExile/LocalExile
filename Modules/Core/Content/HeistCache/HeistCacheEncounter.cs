@@ -239,11 +239,13 @@ public sealed class HeistCacheEncounter
     public async Task<bool> Open(Player player, Box box, State? state = null)
     {
         state ??= For(player);
+        int opened;
         await state.Gate.WaitAsync();
         try
         {
             if (box.Stage != "closed") return false;
             box.Stage = "open";
+            opened = state.Boxes.Count(b => b.Stage == "open");
             Save(player, state);
             await SendWorldRemoval(player, box.Id);
             await Present(player, box);
@@ -251,7 +253,7 @@ public sealed class HeistCacheEncounter
         finally { state.Gate.Release(); }
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
             await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
-        await DropLoot(player, box);
+        await DropLoot(player, box, opened);
         await ChestAnimations.PlayOpen(player, box.Id, 0);
         return true;
     }
@@ -267,7 +269,7 @@ public sealed class HeistCacheEncounter
         BlueprintChanceNoContracts = new("heist.cache.blueprint_chance_pct.no_contracts", 35),
         RareChance = new("heist.cache.item_rare_chance_pct", 10), MagicChance = new("heist.cache.item_magic_chance_pct", 25);
 
-    static async Task DropLoot(Player player, Box box)
+    static async Task DropLoot(Player player, Box box, int opened)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
         var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
@@ -292,8 +294,14 @@ public sealed class HeistCacheEncounter
                 count = Math.Max(count, (int)MarkersFirstCache.Value);
             int doublePct = stats.GetValueOrDefault(Stat.HeistCoinsFromWorldChestsDoublePct);
             if (doublePct > 0 && rng.Next(100) < doublePct) count *= 2;
-            ushort stack = (ushort)Math.Clamp(count, 1, Math.Max(1, (int)coinType.MaxStack));
-            drops.Add(new(ItemCatalog.Create(coinType) with { StackSize = stack }, coinType));
+            int perCache = isCampaign ? 0 : stats.GetValueOrDefault(Stat.MapHeistSmugglersCacheRogueMarkersForEachOpenedSmugglersCachePlusPctFinalFromAtlasPassive);
+            int remaining = (int)Math.Clamp(count * Math.Max(0L, 100L + (long)perCache * opened) / 100, 0, int.MaxValue);
+            while (remaining > 0)
+            {
+                ushort stack = (ushort)Math.Min(remaining, Math.Max(1, (int)coinType.MaxStack));
+                drops.Add(new(ItemCatalog.Create(coinType) with { StackSize = stack }, coinType));
+                remaining -= stack;
+            }
         }
 
         // 2. Contracts (DropLevel <= areaLevel, L48-60+; scaled by Atlas map_heist_contract_item_drop_chance_+% and league rules).
@@ -321,10 +329,12 @@ public sealed class HeistCacheEncounter
         if (level >= 50)
         {
             int bpChance = (int)(contracts.Length > 0 ? BlueprintChanceWithContracts.Value : BlueprintChanceNoContracts.Value);
-            int increasedChance = isCampaign ? 0 : stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct);
+            long increasedChance = isCampaign ? 0
+                : (long)stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct)
+                    + stats.GetValueOrDefault(Stat.MapSmugglersCacheBlueprintDropChancePlusPct)
+                    + (long)stats.GetValueOrDefault(Stat.MapHeistSmugglersCacheBlueprintChanceForEachOpenedSmugglersCachePlusPct) * opened;
             int chancePermyriad = (int)Math.Clamp(Math.Round(bpChance * (100.0 + increasedChance) * leagueScale), 0, 10_000);
-            bool dropsBlueprint = increasedChance == 0 && Math.Abs(leagueScale - 1.0) < 1e-9
-                ? rng.Next(100) < bpChance
+            bool dropsBlueprint = increasedChance == 0 && Math.Abs(leagueScale - 1.0) < 1e-9 ? rng.Next(100) < bpChance
                 : RandomRolls.Chance(chancePermyriad, 10_000, rng);
             if (dropsBlueprint)
             {
@@ -334,7 +344,9 @@ public sealed class HeistCacheEncounter
                 if (blueprints.Length > 0)
                 {
                     var bpType = blueprints[rng.Next(blueprints.Length)];
-                    if (BuildBlueprint(bpType, level, hardMode, rng) is { } bpItem)
+                    bool fullyRevealed = !isCampaign
+                        && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapBlueprintDropRevealedChancePct), 100, rng);
+                    if (BuildBlueprint(bpType, level, hardMode, rng, fullyRevealed) is { } bpItem)
                     {
                         bpItem = RollHeistItemRarity(bpItem, rolls, rng);
                         if (!isCampaign && RandomRolls.Chance(stats.GetValueOrDefault(
@@ -381,7 +393,7 @@ public sealed class HeistCacheEncounter
         return pool.Length == 0 ? item : item with { Mods = [.. item.Mods, pool[rng.Next(pool.Length)].Roll(ModSection.Implicit, rng)] };
     }
 
-    static Item? BuildBlueprint(ItemCatalog.BaseType type, int areaLevel, bool hardMode, Random rng)
+    static Item? BuildBlueprint(ItemCatalog.BaseType type, int areaLevel, bool hardMode, Random rng, bool fullyRevealed)
     {
         if (!ClientTables.Has("HeistAreas") || !ClientTables.Has("HeistChestRewardTypes")) return null;
         var areas = ClientTables.Table("HeistAreas").Where(r => r.IntOrNull("Blueprint_BaseItemTypesKey") == type.Row).ToArray();
@@ -409,7 +421,7 @@ public sealed class HeistCacheEncounter
         var wings = new List<HeistWing>(wingCount);
         for (int w = 0; w < wingCount; w++)
         {
-            bool revealed = w == 0;
+            bool revealed = fullyRevealed || w == 0;
             int jobCount = Math.Min(jobs.Length, rng.Next(2, 4));
             var pickedJobs = jobs.OrderBy(_ => rng.Next()).Take(jobCount).ToArray();
             var allowed = rooms.Where(r => r.Min <= bpLevel && r.Max >= bpLevel && r.Jobs.Overlaps(pickedJobs)).ToArray();
@@ -425,10 +437,10 @@ public sealed class HeistCacheEncounter
                 var selected = allowed[^1];
                 foreach (var candidate in allowed)
                     if ((draw -= candidate.Weight) < 0) { selected = candidate; break; }
-                wingRooms.Add(new((byte)selected.Row, revealed && r < 2));
+                wingRooms.Add(new((byte)selected.Row, fullyRevealed || revealed && r < 2));
             }
             wingRooms.Add(new((byte)escape, revealed));
-            wingRooms.Add(new((byte)escape, false));
+            wingRooms.Add(new((byte)escape, fullyRevealed));
 
             wings.Add(new(
                 revealed,
