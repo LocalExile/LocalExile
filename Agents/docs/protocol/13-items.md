@@ -1200,8 +1200,8 @@ is 0) are refused before spending. `CurrencyMoreCorrupt` and `CurrencyIncursionC
   tags); an 8-mod corrupted rare (4 prefixes, 4 suffixes; awards `CorruptMap8Mods`); or a rerolled 4–6 mod corrupted
   rare where `MapKeyTier1..15` gains a tier 50% of the time and `MapKeyTier16` becomes a rare `MapKeyVaalTemple`
   ~2.25% (estimate of the wiki's 2–2.5%). Special keys keep their base. The old unidentify outcome is gone (removed in
-  3.24). Implicits with no effect yet: Vaal side area, empowered Vaal chests, unique monsters dropping corrupted items,
-  Atlas passive effect, extra scarab effects, `local_explicit_mod_effect_+%`. Unique
+  3.24). Implicits with no effect yet: empowered Vaal chests, unique monsters dropping corrupted items,
+  Atlas passive effect, extra scarab effects. Unique
   maps roll no change (50%), unidentified preserving unique mods (25%), or brick to a 4–6 mod rare on the same base
   (25%).
 - **Jewels** (standard Crimson/Viridian/Cobalt, Prismatic, Timeless, Abyss, Cluster and unique): four equal outcomes —

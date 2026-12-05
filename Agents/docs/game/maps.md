@@ -149,3 +149,11 @@ The server estimates that radius at 40 cells.
 
 Simulacrum projects the native early, middle and late flask-drain affixes into each wave's monsters.
 A successful roll on a hit removes one charge from an equipped flask that has a charge.
+
+Map Thorns can be evaded, blocked, and mitigated by armour and resistances (poewiki Thorns).
+The server estimates the accuracy as the monster's and the block as attack block.
+A blocked packet keeps the player's "damage taken from blocked hits" share.
+Map experience gain on kills in map areas multiplies with the player's own gain (estimated).
+A corrupted map's `local_explicit_mod_effect_+%` implicit scales that item's own explicit values first, rounded down,
+then the Atlas map mod effect applies on top (estimated order). Stats the client marks unscalable
+(`Stats.IsScalable = 0`, e.g. `map_beyond_rules`) never scale.

@@ -184,6 +184,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Unidentified non-unique maps: +30% item quantity, explicit mod lines hidden ([maps](../docs/game/maps.md)).
 - Map and Atlas modifiers govern scarab drops, monster combat and player recovery, skill area, defences, accuracy and aura effect.
   The Tier 17 block, suppression, monster Energy Shield and recipient curse modifiers are checked offline.
+- Stage 2 map modifiers: evadable and blockable Thorns, red-map monster buffs, maim and hinder on hit, Enfeeble,
+  no Exposure, map experience gain and the corrupted mod effect implicit ([maps](../docs/game/maps.md)); checked offline.
 - Channel and Waterways use walkable arrival and portal anchors on generated layouts.
 - Nightmare map flask uses schedule meteors in the map instance.
 
