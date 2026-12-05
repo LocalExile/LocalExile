@@ -53,10 +53,18 @@ public static partial class Game
         var (delay, release) = OrdinaryRangedContact(player, attackSeconds, projectileId, sequence, clientClock: lockstep);
         var pen = projectileId == OrdinaryRangedAttack.Wand
             ? SchedulePoetsPen(player, session, SkillCatalog.FirstSkillId, sequence, action, acceptedAt + attackSeconds, aim) : null;
-        session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(acceptedAt, delay) : acceptedAt + AttackReleaseDelay(delay)),
-            () => OrdinaryRangedReleaseCurrent(player, action, epoch)
-                && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId,
-            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, distiller), pen);
+        int repeats = SelfProjectileAttackRepeats(player, SkillCatalog.FirstSkillId, ordinary: true);
+        for (int repeat = 0; repeat <= repeats; repeat++)
+        {
+            int ordinal = repeat;
+            double started = acceptedAt + ordinal * attackSeconds;
+            session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(started, delay) : started + AttackReleaseDelay(delay)),
+                () => OrdinaryRangedReleaseCurrent(player, action, epoch)
+                    && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId
+                    && (ordinal == 0 || SelfProjectileAttackRepeats(player, SkillCatalog.FirstSkillId, ordinary: true) >= ordinal),
+                () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, distiller),
+                ordinal == 0 ? pen : null);
+        }
         return Task.CompletedTask;
     }
 

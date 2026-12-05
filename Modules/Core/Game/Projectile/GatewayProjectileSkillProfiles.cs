@@ -270,13 +270,14 @@ public static class GatewayProjectileSkillProfiles
             _ => 0
         };
         int pierce = IsIceShot(effect) ? get(Stat.IceShotPiercePlus) : 0;
-        bool nova = effect switch
+        // Item supports such as Sire of Shards grant the shared circular release stat to the socketed skill.
+        bool nova = get(Stat.ProjectilesNova) != 0 || (effect switch
         {
             "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark" => get(Stat.SparkProjectilesNova) != 0,
             "EtherealKnives" or "EtherealKnivesAltX" or "EtherealKnivesAltY" or "EtherealKnivesRoyale"
                 => get(Stat.EtherealKnivesProjectilesNova) != 0,
             _ => false
-        };
+        });
         if (nova && get(Stat.SupportParallelProjectileNumberOfPointsPerSide) == 0)
             p = p with { NativeVolley = new() { Nova = true } };
         p = GatewayProjectileModifiers.Resolve(p, get, attack, arrows, skillExtraProjectiles: extraProjectiles, skillPierce: pierce);

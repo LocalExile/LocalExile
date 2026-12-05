@@ -50,7 +50,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         int returnRoll = new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x3172c85d)).Next(100);
         var unresolved = use.Profile;
         use = use with { Profile = ResolveReturn(use.Profile, returnRoll) };
-        if (use.Profile.LaunchArea is { } area && use.CanEmit?.Invoke() != false)
+        bool independentSeries = use.Profile.SequentialDelay > 0 && !use.Profile.ShareSequentialHits && use.Profile.Count > 1;
+        var launchArea = use.Profile.LaunchArea;
+        if (!independentSeries && launchArea is { } area && use.CanEmit?.Invoke() != false)
         {
             var direction = (use.Aim - use.Origin).Unit;
             Area(new ProjectileEntity(++sequence, useId, ++sequence, 0, use, use.Origin, direction, Now), area);
@@ -76,7 +78,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 : random is not null ? spread * (random.NextDouble() - .5) : groupCount <= 1 ? 0 : spread *
                 (slot / (double)((use.Profile.CircularSpread ?? spread >= Math.Tau) ? groupCount : groupCount - 1) - .5);
             var direction = forward.Rotate(angle);
-            long group = use.Profile.SequentialDelay > 0 && !use.Profile.ShareSequentialHits && i > 0 ? ++sequence : emission;
+            long group = independentSeries && i > 0 ? ++sequence : emission;
             var projectileUse = use.ProjectilePayloads is { } snapshots
                 ? use with { Payload = snapshots[i], ProjectilePayloads = null } : use;
             var origin = use.Origin;
@@ -114,9 +116,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 if (sharedSeries && index == count - 1 && pendingEmissions.Remove(emission)) removals++;
                 if (use.CanEmit?.Invoke() == false || point != 0 && world.TraceTerrain(use.Origin, origin) is not null) return;
                 if (use.InitialAim?.Invoke(origin) is { } aim && double.IsFinite(aim.X) && double.IsFinite(aim.Y) && aim != origin)
-                    Spawn(projectileUse with { Aim = aim, InitialAim = null }, useId, group, 0, origin, (aim - origin).Unit, index: index);
-                else
-                    Spawn(projectileUse, useId, group, 0, origin, direction, index: index);
+                {
+                    projectileUse = projectileUse with { Aim = aim, InitialAim = null };
+                    direction = (aim - origin).Unit;
+                }
+                if (independentSeries && launchArea is { } cone)
+                    Area(new ProjectileEntity(++sequence, useId, ++sequence, 0, projectileUse, origin, direction, Now), cone);
+                Spawn(projectileUse, useId, group, 0, origin, direction, index: index);
             }
             if (use.Profile.SequentialDelay > 0 && i > 0) Schedule(Now + i * use.Profile.SequentialDelay, Emit);
             else Emit();
