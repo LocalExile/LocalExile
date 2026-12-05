@@ -321,6 +321,7 @@ public static class TargetStateModifiers
         bool Has(uint key) => playerStats.GetValueOrDefault(key) != 0
             || (skillStats is not null && skillStats.GetValueOrDefault(key) != 0);
         return Has(Stat.GlobalCriticalStrikeChancePlusPctVsChilledEnemies)
+            || Has(Stat.CriticalStrikeChancePlusPctVsShockedEnemies)
             || Has(Stat.CriticalStrikeChancePlusPctVsEnemiesWithLightningExposure)
             || Has(Stat.CriticalStrikeChancePlusPctVsTauntedEnemies)
             || Has(Stat.CriticalStrikeChanceAgainstCursedEnemiesPlusPct)
@@ -448,6 +449,7 @@ public static class TargetStateModifiers
         int critMultiplier = 0;
 
         if (state.Chilled) critIncreased += Sum(Stat.GlobalCriticalStrikeChancePlusPctVsChilledEnemies); // Cospri's Malice
+        if (state.Shocked) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsShockedEnemies);
         if (state.HasLightningExposure) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsEnemiesWithLightningExposure);
         if (state.Taunted) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsTauntedEnemies);
         if (state.Cursed) critIncreased += Sum(Stat.CriticalStrikeChanceAgainstCursedEnemiesPlusPct);

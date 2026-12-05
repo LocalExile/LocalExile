@@ -143,15 +143,27 @@ public static partial class Game
         bool attack, bool spell, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats, bool forced, Random? random)
     {
         twice = false;
+        if (spell)
+        {
+            playerStats ??= CharacterPlayerStats(player);
+            bool Flag(uint stat) => playerStats.GetValueOrDefault(stat) != 0 || (own?.GetValueOrDefault(stat) ?? 0) != 0;
+            if (!finalRepeat && Flag(Stat.SpellSkillsNeverCritExceptOnFinalRepeat)) return false;
+            if (finalRepeat && Flag(Stat.SpellSkillsAlwaysCritOnFinalRepeat))
+                return !CriticalProhibitedBy(playerStats, attack: false, own);
+        }
+        if (skillRoll?.Forced == true)
+            return !CriticalProhibitedBy(playerStats ?? CharacterPlayerStats(player), attack, own);
         if (!forced && chance <= 0 && !(playerStats is null
             ? BoundFateRotations.TryGetValue(player, out _)
             : playerStats.GetValueOrDefault(Stat.AlwaysCrit) != 0) && !HoldingFishingRod(player)) return false;
         playerStats ??= CharacterPlayerStats(player);
-        if (AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0))
-            return !CriticalProhibitedBy(playerStats, attack, own);
-        if (chance <= 0) return false;
-        int allowedChance = CriticalProhibitedBy(playerStats, attack, own) ? 0 : chance;
-        if (allowedChance == 0) return false;
+        bool capped = playerStats.GetValueOrDefault(Stat.MaximumCriticalStrikeChanceIs50Pct) != 0
+            || (own?.GetValueOrDefault(Stat.MaximumCriticalStrikeChanceIs50Pct) ?? 0) != 0;
+        bool always = AlwaysCritical(player, playerStats.GetValueOrDefault);
+        if (CriticalProhibitedBy(playerStats, attack, own)) return false;
+        if (always || forced) return true;
+        int allowedChance = capped ? Math.Min(chance, 5_000) : chance;
+        if (allowedChance <= 0) return false;
         random ??= player.CriticalRandom;
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
         bool first = skillRoll?.Check(allowedChance, random) ?? CriticalStrikePolicy.Roll(allowedChance, random, luck);
@@ -186,7 +198,8 @@ public static partial class Game
     // The chance the panel shows under it: 100% where the hit could crit at all; a 0% base still shows 0 although its
     // hits crit (wiki Baited Breath). Prohibited chances are already 0.
     static int DisplayedCriticalChance(Player player, int chance, Func<uint, int> get) =>
-        chance > 0 && AlwaysCritical(player, get) ? 10_000 : chance;
+        Math.Min(chance > 0 && AlwaysCritical(player, get) ? 10_000 : chance,
+            get(Stat.MaximumCriticalStrikeChanceIs50Pct) != 0 ? 5_000 : 10_000);
 
     public static int AttackCriticalMultiplier(Player player, IReadOnlyDictionary<uint, int> playerStats,
         int effect = -1, IReadOnlyDictionary<uint, int>? own = null) =>
