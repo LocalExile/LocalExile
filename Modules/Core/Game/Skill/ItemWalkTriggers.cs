@@ -176,10 +176,17 @@ public static partial class Game
             || player.Paused || player.PlayerLife == 0 || InTown(player))
             return 0;
 
-        var playerStats = CharacterPlayerStats(player);
-        if (playerStats.GetValueOrDefault(Stat.PhaseThroughObjects) == 0
-            && playerStats.GetValueOrDefault(Stat.VirtualPhaseThroughObjects) == 0)
-            return 0;
+        if (!player.IsPhasing)
+        {
+            var playerStats = CharacterPlayerStats(player);
+            if (playerStats.GetValueOrDefault(Stat.PhaseThroughObjects) == 0
+                && playerStats.GetValueOrDefault(Stat.VirtualPhaseThroughObjects) == 0)
+                return 0;
+        }
+
+        using var mutation = ProjectileMutation(player, advance: false);
+        var session = ProjectilesFor(player);
+        if (!session.Active) return 0;
 
         var skills = SkillsFor(player);
         var origin = player.Walk.Position(now);
