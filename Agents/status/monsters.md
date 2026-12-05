@@ -322,6 +322,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (not all verified live).
 - Act 5 Kitava: body/heart sequence and rescue; AI tuning provisional ([Act 5](../docs/game/campaign/act5.md)).
 - Doedre: cauldron and effluent modes; AI tuning provisional ([Act 8](../docs/game/campaign/act8.md)).
+- Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones
+  around the arena middle and curses players inside; the zones' layout follows a live-game screenshot.
 
 - Vaal Oversoul: campaign encounter; AI timing uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
 - Act bosses' own row mods (not yet played against the real client): `ImmuneToKnockback` stops knockback;
