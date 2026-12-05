@@ -1399,6 +1399,9 @@ public static partial class Game
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at));
             if (hit is null) return ProjectileHitResult.Miss;
+            if (ownHit && !immune && target.Hostile && hit.Value.Life > 0 && SkillsFor(Player).IsRetaliation(shot.Effect)
+                && player.GetValueOrDefault(Stat.RetaliationSkillsDebilitateOnHitMs) is > 0 and var debilitateMs)
+                ApplyDebilitateLocked(Player, contact.Target.Id, target, at, debilitateMs / 1000d);
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune) LeechFromTotemHitLocked(Player, target, directDamage, at, player, totemPhysicalLeech);
             if (!immune) steel?.Targets.Add(contact.Target);

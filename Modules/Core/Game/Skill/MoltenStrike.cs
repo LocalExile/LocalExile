@@ -409,7 +409,8 @@ public static partial class Game
             {
                 if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m))
                     continue;
-                var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
+                var effectiveAccuracy = AccuracyAgainst(player, id, now,
+                    WithSwordMeleeAccuracy(player, accuracy, playerStats, melee: true));
                 int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats);
                 if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom))
                 {
@@ -571,13 +572,14 @@ public static partial class Game
                 bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
                     fortificationDamage, melee: true, playerStats, fortifySkill));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
+                if (hit.Life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, skillStats);
                 stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                 if (!rageGranted)
                     rageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
                         weapon.ItemClass, skillStats, playerStats: playerStats, target: m);
                 CombatRushOnHit(player, skillStats, now);
                 HallowOnMeleeHit(player, m, skillStats, now, playerStats);
-                ExcommunicateOnMeleeHit(player, m, skillStats, now);
+                ExcommunicateOnMeleeHit(player, m, skillStats, now, playerStats);
                 if (isStrikeTarget)
                 {
                     BeheadOnStrikeLocked(player, m, skillStats, hit.Life == 0, weapon.ItemClass is not null && weapon.Melee);

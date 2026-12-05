@@ -78,6 +78,12 @@ public static partial class Game
     }
 
     // Both accuracy checks use the same target context. Only the first check consumes the defender's entropy.
+    static AttackAccuracyProfile WithSwordMeleeAccuracy(Player player, AttackAccuracyProfile profile,
+        IReadOnlyDictionary<uint, int> stats, bool melee) =>
+        melee && !profile.CannotBeEvaded && stats.GetValueOrDefault(global::Stat.MeleeHitsCannotBeEvadedWhileWieldingSword) != 0
+            && WeaponProfileFor(player, activeSet: true).Sword
+            ? profile with { CannotBeEvaded = true } : profile;
+
     public static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
         AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats = null) =>
         AttackHitChanceAt(player, id, target, at, profile, playerStats, ownerAttack: true);
@@ -805,7 +811,8 @@ public static partial class Game
                     || MapEssences.ProximityShieldBlocksLocked(player, m, null)
                     || MonsterProximityShieldBlocksLocked(player, m, null))
                     return true;
-                var effectiveAccuracy = AccuracyAgainst(player, targetId, contactAt, accuracy);
+                var effectiveAccuracy = AccuracyAgainst(player, targetId, contactAt,
+                    WithSwordMeleeAccuracy(player, accuracy, playerStats, weapon.Melee));
                 int hitChance = AttackHitChanceAt(player, targetId, m, contactAt, effectiveAccuracy, playerStats);
                 if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, contactAt, player.AttackAccuracyRandom))
                 {
@@ -5869,7 +5876,8 @@ public static partial class Game
                     if (isMeleeSkill)
                         contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, contactHit, hitAt);
                     // The wave rolls accuracy to create a shockwave. The shockwave itself hits the surrounding enemies.
-                    var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player), accuracy);
+                    var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player),
+                        WithSwordMeleeAccuracy(player, accuracy, playerStats, !spell && isMeleeDamage && ownerContact));
                     int hitChance = spell || sunderShockwave ? 100 : AttackHitChanceAt(player, id, m,
                         ProjectileWorldTime(player), effectiveAccuracy, playerStats, ownerContact);
                     if (!spell && !sunderShockwave && !effectiveAccuracy.CannotBeEvaded && hammer?.CannotBeEvaded != true
@@ -5881,6 +5889,7 @@ public static partial class Game
                         if (ownerContact) QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
                         continue;
                     }
+                    if (targetIncreasesApplied) contactHit = contactHit.WithTargetIncreasesApplied();
                     var damageRoll = sweepDamageRoll.Against(m, hitAt);
                     if (SkillsFor(player).EffectId(gem.Effect) == "HeavyStrike")
                         damageRoll = damageRoll with { DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance
@@ -6092,6 +6101,9 @@ public static partial class Game
                         onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, at));
                     if (applied is not null)
                     {
+                        if (ownerContact && retaliationAction && m.Hostile && m.Life > 0
+                            && playerStats.GetValueOrDefault(global::Stat.RetaliationSkillsDebilitateOnHitMs) is > 0 and var debilitateMs)
+                            ApplyDebilitateLocked(player, id, m, at, debilitateMs / 1000d);
                         if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, at);
                         if (elementalHitStruck is not null && victim < elementalHitContacts)
                         {
@@ -6260,8 +6272,8 @@ public static partial class Game
                         if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                         stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                         if (!rageGranted) rageGranted = RageOnHitWithWeaponLocked(player, attack: !spell,
-                            melee: isMeleeSkill, critical, sweepWeaponClass,
-                            skillStats, playerStats: playerStats, secondWeaponClass: secondSweepWeaponClass, target: m);
+                            melee: isMeleeSkill, critical, sweepWeaponClass, skillStats, playerStats: playerStats,
+                            secondWeaponClass: secondSweepWeaponClass, target: m, retaliationRage: retaliationRageOnHit);
                         if (isMeleeSkill)
                         {
                             if ((criticalRoll.CorruptingCryExerts is not null || warcryTriggers is not null) && !isSplashVictim)
@@ -6276,10 +6288,11 @@ public static partial class Game
                                 TriggerPyreLocked(player, skillId, admittedGem, hand, weapon, offCritical, m.Walk.Position(at), at);
                             if (goreShockwave is { } gore)
                                 TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
+                            if (applied.Value.Life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, skillStats);
                             GainValourFromMeleeLocked(player, m, applied.Value.Life == 0, at, playerStats);
                             CombatRushOnHit(player, skillStats, at);
                             HallowOnMeleeHit(player, m, skillStats, at, playerStats);
-                            ExcommunicateOnMeleeHit(player, m, skillStats, at);
+                            ExcommunicateOnMeleeHit(player, m, skillStats, at, playerStats);
                         }
                         ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats);
                         if (isAttackSkill && m.Hostile && !m.Invulnerable)
