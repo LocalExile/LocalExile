@@ -17,6 +17,7 @@ public sealed class DamageAura
     public required Func<int> Radius { get; init; }
     /// <summary>The buff each monster inside wears: its row, the granting skill and the visual (null: the row's own).</summary>
     public required ushort BuffRow { get; init; }
+    internal bool ShowBuff { get; init; } = true;
     public required ushort Skill { get; init; }
     public ushort? Visual { get; init; }
     public bool AppliesBurning { get; init; }
@@ -140,7 +141,7 @@ public static partial class Game
                         m.Dead = true;
                         CleanupDeadMonsterLocked(player.Area, id.Value, m);
                         CollectVaalSoulAtDeathLocked(player, m);
-                        if (aura.Marks.Remove(id.Value, out ushort b)) aura.Left.Add((id.Value, b));
+                        if (aura.Marks.Remove(id.Value, out ushort b) && aura.ShowBuff) aura.Left.Add((id.Value, b));
                         ShockOnKillLocked(player, m, stats, now);
                         TriggerElementalRelicLocked(player, m, hit: false, killed: true);   // damage over time is no hit
                     }
