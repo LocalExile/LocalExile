@@ -121,17 +121,11 @@ public static class MercenaryTables
     /// <summary>The MinimapIcons row of MercenaryEncounter (the encounter Mercenary's map icon), or -1.</summary>
     public static int EncounterIconRow { get; private set; } = -1;
 
-    internal static ushort FollowerMinimapIcon { get; private set; }
-
     /// <summary>Builds this module's game data at startup (before the Gateway listens), not on first use.</summary>
     public static void LoadGameData()
     {
-        var icons = ClientTables.TableOrEmpty("MinimapIcons");
-        EncounterIconRow = icons.FirstOrDefault(r => r.TextOrNull("Id") == "MercenaryEncounter")
+        EncounterIconRow = ClientTables.TableOrEmpty("MinimapIcons").FirstOrDefault(r => r.TextOrNull("Id") == "MercenaryEncounter")
             is { Table: not null } icon ? icon.Index : -1;
-        // The untargetable hired state does not set PartyMember itself. The wire field is row + 1.
-        FollowerMinimapIcon = icons.FirstOrDefault(r => r.TextOrNull("Id") == "PartyMember")
-            is { Table: not null } party ? (ushort)(party.Index + 1) : (ushort)0;
         var tagNames = LoadTagNames();
         ClassesData = LoadClasses(tagNames);
         BuildsData = LoadBuilds();

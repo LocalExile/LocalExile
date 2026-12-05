@@ -47,9 +47,6 @@ public static class MercenaryWire
         // encounter_state 3, "Duel failed": the client plays the Mercenary's beat-player line and hides its minimap icon.
         FailedStates = [3, 0, 0, 1];
 
-    // Mercenary.ot disables world targeting in hired_state 4. The portrait is driven by the owner's minion list.
-    internal static readonly int[] CombatFollowerStates = [0, 4, 0, 1];
-
     /// <summary>The actor skill id of a duel body's EASMercenaryPortalOut: above every kit (0x4000+) and combo child (0x4400+) id,
     /// since the client binary-searches the actor's skills by id.</summary>
     public const ushort PortalOutSkillId = 0x4ff0;

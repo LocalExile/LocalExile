@@ -147,7 +147,7 @@ public sealed partial class MercenaryModule
         if (!roster.Slots.TryGetValue(key, out var merc) || merc.Dead) return;
         if (MercenaryTables.ClassOf(merc.ClassRow) is not { } kind || MercenaryTables.BuildOf(merc.BuildRow) is not { } build) return;
         if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied) return;
-        if (States(allied, MercenaryWire.CombatFollowerStates) is not { } hired) return;
+        if (States(allied, MercenaryWire.HiredStates) is not { } hired) return;
 
         await DespawnCompanion(player);
 
@@ -175,7 +175,6 @@ public sealed partial class MercenaryModule
                 StateMachine = hired,
                 MercenaryBuild = build.Hash16,
                 NpcFlags = 0,
-                MinimapIcon = MercenaryTables.FollowerMinimapIcon,
             });
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var monster)) return;
 
