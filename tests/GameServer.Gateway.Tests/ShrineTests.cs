@@ -436,11 +436,11 @@ public sealed partial class ShrineTests
         }
     }
 
-    [Fact]
-    public Task Massive_shrine_round_trip_restores_a_maximum_life_that_truncates() => MassiveRoundTrip(1_021_973, 1_635_156);
-
-    [Fact]
-    public Task Massive_shrine_round_trip_restores_a_maximum_life_that_does_not_truncate() => MassiveRoundTrip(41_620, 66_592);
+    [Theory]
+    [InlineData(1_021_973u, 1_635_156u)]
+    [InlineData(41_620u, 66_592u)]
+    public Task Massive_shrine_round_trip_restores_the_maximum_life(uint original, uint inside)
+        => MassiveRoundTrip(original, inside);
 
     static async Task MassiveRoundTrip(uint original, uint inside)
     {
