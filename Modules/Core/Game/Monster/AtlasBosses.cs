@@ -76,6 +76,7 @@ static class AtlasBosses
     internal const int BulletHellEffect = 6111;
     internal const int ElderMeleeEffect = 406;
     internal const int SiphonEffect = 9058;
+    internal const int SuperSiphonEffect = 9061;
     internal const int SlammingTentaclesEffect = 9062;
     internal const int ExpandingNovaEffect = 9066;
     internal const int DoomProjectileEffect = 9351;
@@ -442,7 +443,7 @@ static class AtlasBosses
     // Disjoint 0x4000+ skill ID ranges per boss family.
     internal static readonly int[] ShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
         FlickerSlamEffect, RetreatEffect, BulletHellEffect];
-    internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SlammingTentaclesEffect,
+    internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SuperSiphonEffect, SlammingTentaclesEffect,
         ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect];
     internal static readonly int[] SirusEffects = [SirusBeamBlastEffect, SirusCorridorBlastEffect, SirusCircleMazeEffect,
         SirusCircleMaze2Effect, SirusCircleMaze3Effect, SirusCircleMaze4Effect, SirusCircleMaze5Effect, SirusMultiBeamEffect,
@@ -602,7 +603,7 @@ static class AtlasBosses
         bool melee = effect == BasicEffect(variety) && MeleeLike(variety);
         var damage = catalog.HitDamage(effect, level);
         if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
-        else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or FearGigaBeamEffect))
+        else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
             damage = DamagePacket.Of(DamageType.Physical, min, max);
         double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
         double reach = melee ? variety.AttackRange : 45;
