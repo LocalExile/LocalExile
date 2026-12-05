@@ -92,6 +92,23 @@ public sealed class AtlasProgressTests
     }
 
     [Fact]
+    public void CompletingACornerApproachRevealsThatCornerWithoutGrantingBonusCredit()
+    {
+        // Primordial Pool can be completed without its bonus (for example, on an uncorrupted red map).
+        var approach = AtlasProgress.Find("MapWorldsPrimordialPool")!;
+        byte[] packet = AtlasProgress.FullMessage(new HashSet<string> { approach.Id }, new HashSet<string>());
+        bool Revealed(int row) => (packet[7 + row / 8] & (1 << (row % 8))) != 0;
+
+        Assert.True(Revealed(137)); // Tangled Watchstone slot, the entrance to Eater and Exarch.
+        Assert.False(Revealed(136));
+        Assert.False(Revealed(138));
+        Assert.False(Revealed(139));
+        Assert.False(Revealed(151)); // The bosses have not been defeated.
+        Assert.False(Revealed(152));
+        Assert.All(packet[(7 + 22)..], b => Assert.Equal(0, b));
+    }
+
+    [Fact]
     public void Multi_boss_maps_require_all_final_bosses_and_lookup_by_area()
     {
         AtlasProgress.LoadAtlasProgressData();
