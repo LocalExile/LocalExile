@@ -1217,12 +1217,13 @@ bench recipes (at an added Vaal Orb cost); nothing removes corruption.
 with Shift, and Hinekora's Lock `0x29d`/`0x2a0` foresight via `CurrencyResult`). Already-corrupted, mirrored, vestigial,
 unmodifiable, unidentified (non-gem) and non-corruptible bases (including Tinctures, whose `ItemClasses.CanBeCorrupted`
 is 0) are refused before spending. The Corruption Altar's `CurrencyIncursionCorrupt1` (the same Action `corrupt_item`)
-takes the same rules. The Djinn-Touched Vaal Orb (`CurrencyMoreCorrupt`, `special_corrupt_item`, Leo's bench since
-3.26) is `VaalCorruption.DjinnCorrupt`, after poewiki: uniques only, corrupted ones too; no change, one random socket to
-a random non-white colour, a corrupted implicit (two implicits and two corrupted ones at most, one of two replaced at
-random, a base's own sometimes kept) or a brick to a full rare (six affixes, a jewel's four) with the unique's art, its implicits and a corrupted
-one, rerolled sockets and links. The brick's "much lower" chance and the chance to keep the base's implicit have no
-published number: the weights 4/4/4/1 and 50% are estimates. Its 3.30 Twice Corrupted state is not 3.29's.
+takes the same rules. The Djinn-Touched Vaal Orb (`CurrencyMoreCorrupt`, `special_corrupt_item`, Leo's bench since 3.26)
+is `VaalCorruption.DjinnCorrupt`, after poewiki: uniques only, corrupted ones too; no change, one random socket to a
+random non-white colour, a corrupted implicit (two implicits and two corrupted ones at most, one of two replaced at
+random, a base's own sometimes kept) or a brick to a full rare (six affixes, a jewel's four) with the unique's art, its
+implicits and a corrupted one, rerolled sockets and links. The brick's "much lower" chance and the chance to keep the
+base's implicit have no published number: the weights 4/4/4/1 and 50% are estimates. Its 3.30 Twice Corrupted state is
+not 3.29's.
 
 - **Gems** (active and support): four equal outcomes — no change, one level up or down (`-1` experience represents one
   level over the cap), 1–10 quality up or down (clamped 0–23), or conversion to the matching Vaal variant via
