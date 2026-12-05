@@ -275,7 +275,7 @@ public static partial class Game
     static void ApplyBannerPlacementRecovery(Player player, Func<uint, int> get, double valour, double now)
     {
         int cleanseAt = get(Stat.BannerRemoveRandomAilmentWhenPlacedWithXResources);
-        if (cleanseAt > 0 && valour >= cleanseAt) CleanseBannerAilment(player, now);
+        if (cleanseAt > 0 && valour >= cleanseAt) CleanseRandomAilment(player, now);
 
         int recoveryPerFive = get(Stat.BannerRecoverXPctLifeWhenPlacedPer5Resources);
         if (recoveryPerFive <= 0 || valour < 5 || player.PlayerLife == 0 || LifeRecovery.NonLeechBlocked(get)) return;
@@ -286,12 +286,12 @@ public static partial class Game
         leech.InstantLifeChanged |= before != player.PlayerLife;
     }
 
-    static void CleanseBannerAilment(Player player, double now)
+    static void CleanseRandomAilment(Player player, double now, bool? elemental = null)
     {
         List<Action> candidates = [];
         foreach (var kind in Enum.GetValues<PlayerElementalAilments.Kind>())
-            if (kind == PlayerElementalAilments.Kind.Freeze ? player.ElementalAilments.FreezeStatusUntil(now) > now
-                : player.ElementalAilments.Magnitude(kind, now) > 0)
+            if (elemental != false && (kind == PlayerElementalAilments.Kind.Freeze ? player.ElementalAilments.FreezeStatusUntil(now) > now
+                : player.ElementalAilments.Magnitude(kind, now) > 0))
                 candidates.Add(() =>
                 {
                     if (player.ElementalAilments.Remove(now, kind) && kind == PlayerElementalAilments.Kind.Freeze)
@@ -300,12 +300,12 @@ public static partial class Game
                         player.ApplyMovementSpeedAt(now);
                     }
                 });
-        if (player.IncomingAilments.Bleeding(now))
+        if (elemental != true && player.IncomingAilments.Bleeding(now))
             candidates.Add(() => player.IncomingAilments.RemoveOrProtectBleeding(now, 0));
-        if (player.IncomingAilments.PoisonStacks(now) > 0)
+        if (elemental != true && player.IncomingAilments.PoisonStacks(now) > 0)
             candidates.Add(() => player.IncomingAilments.RemoveOrProtectPoison(now, 0));
         foreach (var ailment in AlternateAilments)
-            if (player.RuleAilments.Magnitude((int)ailment.Kind, now) > 0)
+            if (elemental != false && player.RuleAilments.Magnitude((int)ailment.Kind, now) > 0)
                 candidates.Add(() =>
                 {
                     player.RuleAilments.Remove((int)ailment.Kind);

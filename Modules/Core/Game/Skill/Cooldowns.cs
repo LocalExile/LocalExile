@@ -103,7 +103,12 @@ public static partial class Game
         }
         long Bonus(uint key) => (long)playerStats.GetValueOrDefault(key) + own.GetValueOrDefault(key);
         bool retaliation = skills.IsRetaliation(effect);
-        long scoped = 0;
+        long scoped = skills.EffectId(effect) switch
+        {
+            "EnduringCry" => Bonus(Stat.EnduringCryCooldownSpeedPlusPct),
+            "IntimidatingCry" => Bonus(Stat.IntimidatingCryCooldownSpeedPlusPct),
+            _ => 0,
+        };
         bool frozenLegion = IsFrozenLegionEffect(skills.EffectId(effect));
         if (frozenLegion) scoped += Bonus(Stat.FrozenLegionCooldownSpeedPlusPct);
         long trapRecovery = Bonus(Stat.PlacingTrapsCooldownRecoveryPlusPct);
