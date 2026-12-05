@@ -352,6 +352,9 @@ public static partial class Game
             AddMonsterGraspingVineLocked(m, now);
     }
 
+    static void ApplyPlayerIntimidateLocked(Player player, SpawnedMonster monster, double now, double until, int stunDurationPct) =>
+        ApplyIntimidateLocked(monster, now, until, stunDurationPct);
+
     static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct)
     {
         monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, until);
