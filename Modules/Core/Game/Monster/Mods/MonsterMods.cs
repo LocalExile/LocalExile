@@ -38,7 +38,11 @@ public static partial class Game
     /// <summary>Overload allowing an area/cell to grant additional modifiers to magic monsters
     /// (<c>map_magic_monster_num_additional_modifiers</c>).</summary>
     public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
-        MonsterModSet? kept, bool alone, int extraMagicMods)
+        MonsterModSet? kept, bool alone, int extraMagicMods) =>
+        MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods: 0);
+
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods)
     {
         if (kept is { Mods.Count: > 0 } or { ShrineBuffRows: not null }
             || kept is not null && rarity == MonsterRarity.Normal) return kept;
