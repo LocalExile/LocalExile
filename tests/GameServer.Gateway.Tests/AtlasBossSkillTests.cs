@@ -173,5 +173,12 @@ public class AtlasBossSkillTests
         Assert.Equal((17, 10d, 20, 20, 1), (orbs!.Row, orbs.IntervalSeconds, orbs.MinDistance, orbs.MaxDistance, orbs.Count));
         Assert.Equal([9597], orbs.Monsters);
         Assert.True(DrownOrbs.Touches((0, 0), (4, 4)) && !DrownOrbs.Touches((0, 0), (6, 6)));
+        // Marked Ground is the second kind on the runner: stat 22555 finds row 20 (12 s, 10 units, one daemon 3017), and
+        // that daemon carries the shared state "mark" the client draws the zone from.
+        var marks = MapAmbushes.VariationOf(Stat.MapPlayerPeriodicallyAffectedByRandomMarks);
+        Assert.NotNull(marks);
+        Assert.Equal((20, 12d, 10, 10, 1), (marks!.Row, marks.IntervalSeconds, marks.MinDistance, marks.MaxDistance, marks.Count));
+        Assert.Equal([3017], marks.Monsters);
+        Assert.True(monsters.Find("Metadata/Monsters/Daemon/UberMapModMarkCurseDaemon_")!.StateMachine!.IndexOf("mark") >= 0);
     }
 }

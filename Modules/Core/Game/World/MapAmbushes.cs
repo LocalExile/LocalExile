@@ -7,8 +7,8 @@ using static Game;
 /// switches it on, the seconds between ambushes (<c>__col2</c>), the min/max spawn distance from the player
 /// (<c>__col4</c>/<c>__col5</c>) and the monsters per ambush (<c>__col6</c>); these meanings are estimated from all 22
 /// rows, not confirmed in the client. Each live player in the map gets its own timer and the ambush spawns near that
-/// player. Only the kinds registered in <see cref="Kinds"/> run; adding Sawblades (row 16) or Marked Ground (row 20) is
-/// one line there plus its behaviour. Nothing runs outside a map (towns and hideouts have no map mods).</summary>
+/// player. Only the kinds registered in <see cref="Kinds"/> run (Drowning Orbs, row 17; Marked Ground, row 20); adding
+/// Sawblades (row 16) is one line there plus its behaviour. Nothing runs outside a map (towns and hideouts have no map mods).</summary>
 public static class MapAmbushes
 {
     public const string Content = "MapAmbushes";
@@ -18,6 +18,7 @@ public static class MapAmbushes
     static readonly (uint MapStat, Func<IAmbush> Create)[] Kinds =
     [
         (Stat.MapUberDrowningOrbAmbush, () => new DrowningOrbs()),
+        (Stat.MapPlayerPeriodicallyAffectedByRandomMarks, () => new MarkedGround()),
     ];
 
     /// <summary>One decoded table row.</summary>
@@ -71,6 +72,8 @@ public static class MapAmbushes
         /// <summary>Called every step while the ambush is active; <paramref name="present"/> is every player in the instance.</summary>
         Task Step(Field field, Player runner, IReadOnlyList<Player> present, double now);
         void Retire(Field field, GameArea world);
+        /// <summary>A player left the instance; drop what is kept for them.</summary>
+        void Leave(Player player) { }
     }
 
     sealed class Field(Player first)
@@ -152,6 +155,7 @@ public static class MapAmbushes
             players.Remove(player);
             foreach (var key in due.Keys.Where(k => k.Player == player).ToArray()) due.Remove(key);
             foreach (var id in Shown) Scenes(player).Remove(id);
+            foreach (var (_, _, ambush) in active) ambush.Leave(player);
             await DrownOrbs.Release(player);
         }
 
@@ -249,6 +253,138 @@ public static class MapAmbushes
         {
             foreach (var orb in orbs) world.Delta.RemoveSharedObject(orb.Id, InstanceProtocol.RemoveObject(orb.Id), "Ambush module unloaded");
             orbs.Clear(); drowned.Clear();
+        }
+    }
+
+    /// <summary>Marked Ground (row 20, daemon 3017 UberMapModMarkCurseDaemon_): a hidden daemon whose shared state
+    /// <c>mark</c> (0..3) makes the client draw a Mark zone (0 and 1 Assassin's, 2 Poacher's, 3 Warlord's). The daemon drifts
+    /// for its life, and a player inside its zone is marked with the matching monster skill's Mark (buff row, duration and
+    /// stats from the granted effect: GE 1209 / 4047 / 1181), kept up while inside by re-applying it before it runs out, so
+    /// it ends its own duration after the player leaves. Estimated, not in the client data: the state to Mark pairing, the
+    /// zone base radius (the usual 22 curse radius, plus the skill's +24%), the daemon's life (DiesAfterTime has no value),
+    /// and its drift speed. Not modelled: the marks' on-death charge grants and the life/mana a killed marked target gives,
+    /// the Assassin's +critical multiplier (no player-side reader), and the daemon's own cast (GE 8375, an empty action).</summary>
+    sealed class MarkedGround : IAmbush
+    {
+        const double Life = 20, BaseRadius = 22, Speed = 3, MoveEvery = 1;
+        const int AssassinEffect = 1209, PoacherEffect = 4047, WarlordEffect = 1181;
+        static readonly uint[] AssassinStats = [Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf];
+        static readonly uint[] PoacherStats = [Stat.BaseAdditionalPhysicalDamageReductionPct, Stat.LifeGrantedWhenHitByAttacks, Stat.ManaGrantedWhenHitByAttacks];
+        static readonly uint[] WarlordStats = [Stat.EnemyChanceToDoubleStunDurationPctVsSelf, Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad, Stat.ManaLeechOnAnyDamageWhenHitByAttackPermyriad];
+
+        sealed record Mark(ushort Buff, double Seconds, double Radius, Dictionary<uint, int> Stats);
+        sealed class Zone(uint id, SpawnedMonster body, int mark, (int X, int Y) at, double ends, double heading)
+        {
+            public readonly uint Id = id; public readonly SpawnedMonster Body = body; public readonly int State = mark;
+            public (int X, int Y) At = at; public readonly double Ends = ends; public double Heading = heading, NextMove;
+        }
+
+        readonly List<Zone> zones = [];
+        // When a player's Mark from a zone is next re-applied (half its duration after the last one).
+        readonly Dictionary<(Player Player, uint Zone), double> reapply = [];
+        Mark?[]? marks;
+        Random? rng;
+
+        static double Dist((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+        static byte Level(Player player) =>
+            (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+
+        // The client's state 0 and 1 are both Assassin's Mark zones, 2 Poacher's, 3 Warlord's.
+        static int KindOf(int state) => state <= 1 ? 0 : state - 1;
+
+        Mark?[] Marks(Player runner)
+        {
+            if (marks is not null) return marks;
+            var catalog = SkillsFor(runner);
+            Mark? Build(ushort buff, int effect, uint[] keep)
+            {
+                var native = GolemData.Skill(catalog, effect, Level(runner)).Stats;
+                var stats = new Dictionary<uint, int>();
+                foreach (var key in keep) if (native.GetValueOrDefault(key) is var value and not 0) stats[key] = value;
+                double seconds = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                if (seconds <= 0 || stats.Count == 0) return null;
+                double radius = BaseRadius * Math.Max(0, 1 + native.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
+                return new Mark(buff, seconds, radius, stats);
+            }
+            return marks = [Build(77, AssassinEffect, AssassinStats), Build(80, PoacherEffect, PoacherStats), Build(74, WarlordEffect, WarlordStats)];
+        }
+
+        public async Task Spawn(Field field, Variation variation, Player runner, (int X, int Y) at, double now)
+        {
+            if (Monsters.All[variation.Monsters[0]] is not { Supported: true, StateMachine: { } machine } variety) return;
+            rng ??= new(unchecked((int)runner.Seed ^ 0x4d41524b));
+            int state = rng.Next(4);
+            if (Marks(runner)[KindOf(state)] is null) return;
+            uint id = await SpawnMonster(runner, variety, Level(runner), MonsterRarity.Normal, at.X, at.Y,
+                instanceOwned: true, scripted: true, nonBlocking: true, shape: o => o with { StateMachine = machine.Set("mark", state) },
+                owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; });
+            if (id == 0 || !field.Current || !runner.Area.Monsters.TryGetValue(id, out var spawned)) return;
+            zones.Add(new Zone(id, spawned, state, at, now + Life, rng.NextDouble() * Math.Tau) { NextMove = now + MoveEvery });
+        }
+
+        async Task Remove(Player runner, Zone zone)
+        {
+            zones.Remove(zone);
+            var body = zone.Body;
+            body.Dead = true; body.Life = 0; body.ActionGeneration++;
+            runner.Area.Monsters.Remove(zone.Id); runner.Instance.World.MonsterOrigins.TryRemove(zone.Id, out _);
+            runner.Area.MonstersVersion++;
+            await SendWorldRemoval(runner, zone.Id, "Marked Ground expired");
+        }
+
+        public async Task Step(Field field, Player runner, IReadOnlyList<Player> present, double now)
+        {
+            for (int i = zones.Count - 1; i >= 0 && field.Current; i--)
+            {
+                if (i >= zones.Count) continue; // A deferred unload cleared the list during an await.
+                var zone = zones[i];
+                if (zone.Ends <= now)
+                {
+                    foreach (var key in reapply.Keys.Where(k => k.Zone == zone.Id).ToArray()) reapply.Remove(key);
+                    await Remove(runner, zone);
+                    continue;
+                }
+                if (now < zone.NextMove) continue;
+                zone.NextMove = now + MoveEvery;
+                zone.Heading += (rng!.NextDouble() - .5) * 1.0;
+                var to = (X: zone.At.X + (int)Math.Round(Math.Cos(zone.Heading) * Speed * MoveEvery),
+                          Y: zone.At.Y + (int)Math.Round(Math.Sin(zone.Heading) * Speed * MoveEvery));
+                if (to == zone.At) continue;
+                if (!runner.Layout.WalkableFor(to.X, to.Y, 0)) { zone.Heading = rng.NextDouble() * Math.Tau; continue; }
+                zone.At = to;
+                zone.Body.Walk.Teleport(to.X, to.Y, now);
+                await SendWorldRecord(runner, zone.Id, InstanceProtocol.MoveTo(zone.Id, to.X, to.Y, (float)MoveEvery, InstanceProtocol.FollowTerrain), null);
+            }
+            if (zones.Count == 0) { reapply.Clear(); return; }
+            foreach (var peer in present)
+            {
+                if (peer.PlayerLife == 0 || !peer.Connection.PlayerSent) continue;
+                var at = peer.Walk.Position(now);
+                for (int i = 0; i < zones.Count && field.Current; i++)
+                {
+                    var zone = zones[i];
+                    if (Marks(runner)[KindOf(zone.State)] is not { } mark || Dist(at, zone.At) > mark.Radius) continue;
+                    if (reapply.TryGetValue((peer, zone.Id), out var due) && now < due) continue;
+                    reapply[(peer, zone.Id)] = now + mark.Seconds / 2;
+                    await AddPlayerDebuff(peer, mark.Buff, zone.Id, mark.Stats, mark.Seconds);
+                }
+            }
+        }
+
+        public void Leave(Player player)
+        {
+            foreach (var key in reapply.Keys.Where(k => k.Player == player).ToArray()) reapply.Remove(key);
+        }
+
+        public void Retire(Field field, GameArea world)
+        {
+            foreach (var zone in zones)
+            {
+                zone.Body.Dead = true; zone.Body.Life = 0; zone.Body.ActionGeneration++;
+                world.Monsters.Remove(zone.Id); field.Instance.World.MonsterOrigins.TryRemove(zone.Id, out _);
+                world.Delta.RemoveSharedObject(zone.Id, InstanceProtocol.RemoveObject(zone.Id), "Ambush module unloaded");
+            }
+            zones.Clear(); reapply.Clear();
         }
     }
 }
