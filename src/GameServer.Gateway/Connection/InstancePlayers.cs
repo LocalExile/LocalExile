@@ -111,7 +111,7 @@ public static class InstanceEvents
     /// part of the level and the server could not.</summary>
     public static IReadOnlyList<(ushort Plugin, byte[] State)> ComposeTerrainPluginStates(LeagueRuntime league, AreaStatsRequest request)
     {
-        var states = new Dictionary<ushort, byte[]>();
+        var states = new List<(ushort Plugin, byte[] State)>();
         foreach (var compose in TerrainPluginStates.For(league))
         {
             IReadOnlyList<(ushort Plugin, byte[] State)>? part;
@@ -121,22 +121,26 @@ public static class InstanceEvents
                 Console.WriteLine($"[gateway] terrain plugin states of 0x{request.Area:x4} for {request.Character}: {ex.GetType().Name}: {ex.Message}");
                 continue;
             }
-            foreach (var (plugin, state) in part ?? [])
-            {
-                if (states.ContainsKey(plugin)) Console.WriteLine($"[gateway] terrain plugin {plugin} state of 0x{request.Area:x4} replaced by a later answer");
-                states[plugin] = state;
-            }
+            if (part is not { Count: > 0 }) continue;
+            // A later subscriber's entries for a plugin replace any earlier subscriber's entries for that same plugin,
+            // while preserving multiple entries returned by one subscriber (e.g. IncursionPastPlugin's per-spot rooms).
+            var replacing = new HashSet<ushort>();
+            foreach (var (plugin, _) in part) replacing.Add(plugin);
+            if (states.RemoveAll(s => replacing.Contains(s.Plugin)) > 0)
+                Console.WriteLine($"[gateway] terrain plugin state of 0x{request.Area:x4} replaced by a later answer");
+            states.AddRange(part);
         }
         var own = AreaTerrainPlugins.Of(request.Area);
-        foreach (var plugin in states.Keys.ToList())
+        for (int i = states.Count - 1; i >= 0; i--)
         {
-            if (GameServer.Data.Terrain.Generation.LevelGenerator.SupportsPluginState(plugin, states[plugin], own?.Id, own?.Name)) continue;
+            var (plugin, state) = states[i];
+            if (GameServer.Data.Terrain.Generation.LevelGenerator.SupportsPluginState(plugin, state, own?.Id, own?.Name)) continue;
             if ((own is not { } o || o.Id != plugin)
-                && GameServer.Data.Terrain.Generation.LevelGenerator.PortsLeaguePlugin(AreaTerrainPlugins.NameOf(plugin), states[plugin])) continue;
+                && GameServer.Data.Terrain.Generation.LevelGenerator.PortsLeaguePlugin(AreaTerrainPlugins.NameOf(plugin), state)) continue;
             Console.WriteLine($"[gateway] unsupported terrain plugin {plugin} state of 0x{request.Area:x4} dropped");
-            states.Remove(plugin);
+            states.RemoveAt(i);
         }
-        return [.. states.Select(p => (p.Key, p.Value))];
+        return states;
     }
 
     /// <summary>An area instance expired or was removed from <see cref="InstanceStore"/>. Invoked outside the store lock
