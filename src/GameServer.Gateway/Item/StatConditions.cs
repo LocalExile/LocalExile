@@ -265,6 +265,8 @@ public static class StatConditions
     {
         if (statId == StaffCastSpeed) return "cast_speed_+%";
         if (PrideStat(statId) is { } pride) return pride;
+        // The native stat is described as increased Attack Damage while Dual Wielding.
+        if (statId == "damage_while_dual_wielding_+%") return "attack_damage_+%";
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
         {
