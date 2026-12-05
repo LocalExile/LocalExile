@@ -386,29 +386,49 @@ public sealed class SpellTotemExecutionTests
             Assert.Equal(edBase * 0.5, edCrab, 6);
 
             // Flame Wall ground burn and Vortex chilling ground DoT each scale by Crab Totem's -50% penalty.
-            long MeasureGround(Action<Game.SupportedGem, IReadOnlyDictionary<uint, int>> place, string gemId, bool crab)
+            long MeasureGround(Action<ushort, Game.SupportedGem, IReadOnlyDictionary<uint, int>> place, string gemId, bool crab)
             {
                 player.Area.Monsters.Clear();
                 var target = new SpawnedMonster("dot-target", new(110, 100, 0), 0, 0, 1_000_000) { Hostile = true };
                 player.Area.Monsters[910] = target;
-                ushort skill = EquipWith(gemId, crab);
+                ushort skill = EquipWith(gemId, crab, gemId == "SkillGemFrostBoltNova" && !crab ? "SupportGemSpellTotem" : null);
                 var supported = Game.SupportedSkill(player, skill);
                 var caster = Game.TotemCasterStats(Game.CharacterPlayerStats(player));
                 long start = session.Runtime.Now;
-                place(supported, caster);
+                clock.At = start / (double)ProjectileRuntime.QuantaPerSecond;
+                place(skill, supported, caster);
                 session.AdvanceTo(start + ProjectileRuntime.QuantaPerSecond);
                 long dealt = 1_000_000L - target.Life;
                 session.AdvanceTo(start + 30 * ProjectileRuntime.QuantaPerSecond);
                 return dealt;
             }
 
-            long fwBase = MeasureGround((s, c) => session.ReleaseFlameWall(700, s.Effect, s.Stats, c, (100, 100), (110, 100), 1), "SkillGemFlameWall", crab: false);
-            long fwCrab = MeasureGround((s, c) => session.ReleaseFlameWall(700, s.Effect, s.Stats, c, (100, 100), (110, 100), 1), "SkillGemFlameWall", crab: true);
+            long fwBase = MeasureGround((_, s, c) => session.ReleaseFlameWall(700, s.Effect, s.Stats, c, (100, 100), (110, 100), 1), "SkillGemFlameWall", crab: false);
+            long fwCrab = MeasureGround((_, s, c) => session.ReleaseFlameWall(700, s.Effect, s.Stats, c, (100, 100), (110, 100), 1), "SkillGemFlameWall", crab: true);
             Assert.True(fwBase > 0);
             Assert.InRange(fwCrab, fwBase / 2 - 2, fwBase / 2 + 2);
 
-            long vxBase = MeasureGround((s, c) => session.PlaceVortexTotemGround(s.Effect, s.Stats, c, (110, 100), 1), "SkillGemFrostBoltNova", crab: false);
-            long vxCrab = MeasureGround((s, c) => session.PlaceVortexTotemGround(s.Effect, s.Stats, c, (110, 100), 1), "SkillGemFrostBoltNova", crab: true);
+            void PlaceVortex(ushort skill, Game.SupportedGem source, IReadOnlyDictionary<uint, int> caster)
+            {
+                var gem = Game.GemSkillEffects(player).Single(g => g.Id == skill);
+                var totem = new TotemState.Totem(782, skill, (110, 100), 100, clock.At + 10, null)
+                {
+                    Effect = source.Effect, SourceGem = gem.Gem, SourceHost = source.Host, SourceItem = source.SourceGem,
+                };
+                player.Totems.Place(totem, 1, clock.At);
+                Assert.True(Game.SpellTotemCurrent(player, totem));
+                IReadOnlyDictionary<uint, int> stats = source.Stats;
+                if (stats.GetValueOrDefault(Stat.SupportCrabTotemDamagePlusPctFinal) == 0)
+                {
+                    var control = new Dictionary<uint, int>(stats);
+                    control.Remove(Stat.SupportTotemDamagePlusPctFinal);
+                    stats = control;
+                }
+                session.PlaceVortexTotemGround(totem, source.Effect, stats, caster, totem.At, 1);
+            }
+
+            long vxBase = MeasureGround(PlaceVortex, "SkillGemFrostBoltNova", crab: false);
+            long vxCrab = MeasureGround(PlaceVortex, "SkillGemFrostBoltNova", crab: true);
             Assert.True(vxBase > 0);
             Assert.InRange(vxCrab, vxBase / 2 - 2, vxBase / 2 + 2);
 

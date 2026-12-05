@@ -217,7 +217,8 @@ public sealed class AtlasPassivesGapsTests
             [Stat.MapXMagicPacksDropCardsFromArea] = 1,
             [Stat.MapDivinationCardDropChancePlusPct] = 10_000,
         });
-        var extraDrops = Game.ExtraDropsFromMap(scarabCardPlayer, 83, MonsterRarity.Magic, new FixedRollRandom(unit: 0.0, intRoll: 0)).ToList();
+        var extraDrops = Game.ExtraDropsFromMap(scarabCardPlayer, 83, MonsterRarity.Magic,
+            new FixedRollRandom(unit: 0.0, intRoll: 0), dropsAreaCard: true).ToList();
         Assert.Contains(extraDrops, d => d.Type.Class == "DivinationCard");
     }
 

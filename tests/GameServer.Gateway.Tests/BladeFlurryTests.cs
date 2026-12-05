@@ -112,6 +112,94 @@ public sealed class BladeFlurryTests
         finally { Game.AreaUpdateContext.Value = updates; }
     }
 
+    [Fact]
+    public async Task Linked_Vaal_Blade_Flurry_spends_thirty_souls_to_widen_blind_and_hit_once_on_release()
+    {
+        var clock = new ChargedDashTests.HeldClock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.Use(new(1, "vaal-flurry-test", 350, 350, 100, 100, (_, _) => true, []) { Sight = (_, _) => 2 });
+        player.Walk.Teleport(100, 100, clock.At);
+        var items = Game.ItemsOf(player);
+        items.Change(PlayerInventories.Weapon1, Assert.Single(items.Items(PlayerInventories.Weapon1)).Id,
+            _ => ItemCatalog.Create(Program.Items.Find("Rusted Sword")!, random: new(19)));
+        fixture.Equip(("Vaal Blade Flurry", 1), ("Vaal Temptation Support", 1));
+        var gem = Assert.Single(Game.GemSkillEffects(player), skill => Program.Skills.EffectId(skill.Effect) == "VaalBladeFlurry");
+        var supported = Game.SupportedSkill(player, gem.Id);
+        Assert.True(supported.RequirementsMet);
+        Assert.Single(supported.Supports);
+        var budget = Assert.NotNull(Program.Skills.VaalBudget(gem.Effect, gem.Level));
+        Assert.Equal(30, budget.BaseCost);
+        player.ProjectileRuntimeState = fixture.Session;
+        fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+        using var stats = GameEvents.PlayerStatSources.Add("Game", (owner, source) => !ReferenceEquals(owner, player) ? source
+            : new Dictionary<uint, int>(source)
+            {
+                [Stat.GlobalAlwaysHit] = 1, [Stat.GlobalCannotCrit] = 1,
+                [Stat.AttackMinimumAddedPhysicalDamage] = 200, [Stat.AttackMaximumAddedPhysicalDamage] = 200,
+            });
+        var near = Target(241, 108);
+        var middle = Target(242, 132);
+        var outside = Target(243, 220);
+        var updates = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            Game.RefreshVaalSouls(player);
+            for (int i = 0; i < 29; i++) Assert.True(player.VaalSouls.Gain());
+            Assert.False(Admit(out _));
+            Assert.Equal(29u, Souls());
+            Assert.Equal(0, player.ChannelSkill);
+            Assert.True(player.VaalSouls.Gain());
+            Assert.True(Admit(out var ticket));
+            Assert.True(await Game.CastGemSkill(player, gem.Id, (100, 100), (144, 100), sequence: 0x8001, cooldownUse: ticket));
+            Assert.True(player.VaalUse is { Executed: true });
+            Assert.Equal(0u, Souls());
+            Assert.Equal(gem.Id, player.ChannelSkill);
+
+            for (int i = 0; i < 200 && !Blind(near); i++) clock.Advance(.025);
+            Assert.True(Blind(near));
+            Assert.False(Blind(middle));
+            for (int i = 0; i < 200 && !Blind(middle); i++) clock.Advance(.025);
+            Assert.True(Blind(middle));
+            Assert.False(Blind(outside));
+            Assert.Equal(near.MaxLife, near.Life);
+            Assert.Equal(middle.MaxLife, middle.Life);
+            Assert.Equal(0u, Souls());
+
+            Game.ChannelReleased(player, clock.At);
+            Assert.Equal(0, player.ChannelSkill);
+            Assert.False(Blind(near));
+            Assert.False(Blind(middle));
+            clock.Advance(.3);
+            Assert.True(near.Life < near.MaxLife);
+            Assert.True(middle.Life < middle.MaxLife);
+            Assert.Equal(outside.MaxLife, outside.Life);
+            uint releasedLife = middle.Life;
+            Game.ChannelReleased(player, clock.At);
+            clock.Advance(.3);
+            Assert.Equal(releasedLife, middle.Life);
+            Assert.Equal(0u, Souls());
+        }
+        finally { Game.AreaUpdateContext.Value = updates; }
+
+        bool Admit(out CooldownUseTicket? ticket) => Game.TryBeginSkillCooldownUse(player, gem.Id, gem.Effect,
+            Game.CooldownForSkill(player, gem.Id), false, () => { }, out ticket);
+
+        uint Souls() => Assert.Single(player.VaalSouls.Read(), row => row.ActiveSkillsRow == budget.ActiveSkillsRow).Current;
+
+        bool Blind(SpawnedMonster target) => Game.Blinded(player, target.ObjectId, clock.At);
+
+        SpawnedMonster Target(uint id, int x)
+        {
+            var monster = new SpawnedMonster("vaal flurry witness", new(x, 100, 0), 0, 0, 100_000)
+                { ObjectId = id, Hostile = true, NoRewards = true };
+            player.Area.Monsters.Add(id, monster);
+            player.Area.Grid.Set(new(id), (x, 100));
+            return monster;
+        }
+    }
+
     sealed class AreaClock : IPlayerUpdateSchedule
     {
         internal double At = 3;
