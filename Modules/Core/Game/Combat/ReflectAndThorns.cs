@@ -40,14 +40,29 @@ public static partial class Game
         return raw;
     }
 
-    static void ApplyMeleeThornsToMonsterLocked(Player player, uint id, SpawnedMonster m,
-        IReadOnlyDictionary<uint, int> stats, double now)
+    static void ReturnIncomingDamageLocked(Player player, uint id, SpawnedMonster m,
+        IReadOnlyDictionary<uint, int> stats, double now, bool melee, int fireOnBlock)
     {
         if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
             || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
             return;
-        var raw = BuildMeleeThornsPacket(stats, panelResolved: true, player, null);
+        var raw = melee ? BuildMeleeThornsPacket(stats, panelResolved: true, player, null) : DamagePacket.Empty;
+        if (fireOnBlock > 0) raw = raw.Add(DamageType.Fire, new(fireOnBlock, fireOnBlock));
         if (!ReferenceEquals(raw, DamagePacket.Empty)) ApplyMeleeThornsDamageLocked(player, id, m, raw, now);
+    }
+
+    static void ApplyPhysicalBlockReflectionLocked(Player player, SpawnedMonster attacker,
+        IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int min = Math.Max(0, stats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReturnOnBlock));
+        int max = Math.Max(min, stats.GetValueOrDefault(Stat.MaximumPhysicalDamageToReturnOnBlock));
+        if (max == 0 || !attacker.Hostile || attacker.Dead || attacker.Life == 0 || attacker.Invulnerable
+            || attacker.EntranceGrace || attacker.Effects[Stat.BaseCannotBeDamaged] > 0
+            || attacker.Effects[Stat.ImmuneToReflectedDamage] != 0) return;
+        int physical = min == max ? min : (int)AreaRng(player).NextInt64(min, (long)max + 1);
+        if (physical > 0)
+            ApplyMeleeThornsDamageLocked(player, attacker.ObjectId, attacker,
+                DamagePacket.Of(DamageType.Physical, physical, physical), now);
     }
 
     static void ApplyMeleeThornsDamageLocked(Player player, uint id, SpawnedMonster m, DamagePacket raw, double now)
@@ -237,10 +252,10 @@ public static partial class Game
         if (effects.Ids.Count == 0 && mapMods is null) return;
         int physThorns = monster.Rarity == MonsterRarity.Rare ? effects[Stat.PhysicalThornsBaseDamage] : 0;
         int elemThorns = monster.Rarity == MonsterRarity.Rare ? effects[Stat.ElementalThornsBaseDamage] : 0;
-        int physPct = Math.Max(0, (mapMods?.Get(Stat.MapMonstersReflectPctPhysicalDamage) ?? 0)
-            + effects[Stat.MapMonstersReflectPctPhysicalDamage]);
-        int elemPct = Math.Max(0, (mapMods?.Get(Stat.MapMonstersReflectPctElementalDamage) ?? 0)
-            + effects[Stat.MapMonstersReflectPctElementalDamage]);
+        long physPct = Math.Max(0L, (long)(mapMods?.Get(Stat.MapMonstersReflectPctPhysicalDamage) ?? 0)
+            + effects[Stat.MapMonstersReflectPctPhysicalDamage] + effects[Stat.PhysicalDamageTakenPctToDealToAttacker]);
+        long elemPct = Math.Max(0L, (long)(mapMods?.Get(Stat.MapMonstersReflectPctElementalDamage) ?? 0)
+            + effects[Stat.MapMonstersReflectPctElementalDamage] + effects[Stat.ElementalDamageTakenPctToDealToAttacker]);
         if (physThorns <= 0 && elemThorns <= 0 && physPct <= 0 && elemPct <= 0) return;
         if (playerStats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0) return;
         if (takenRules is { } rules) hit = MonsterTakenComponents(monster, hit, spell, now, rules);
