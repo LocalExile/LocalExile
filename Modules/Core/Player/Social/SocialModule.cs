@@ -427,6 +427,9 @@ static class SocialFeature
         byte? row = PlayerInventories.Row(inventory);
         var it = row is byte r ? items.Items(r).FirstOrDefault(i => i.Id == itemId) : null;
         if (it is null || ShapeOf(it.Item) is not { } shape) { Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer: item {itemId} not in inventory {inventory}"); return; }
+        // A socketed passive jewel leaves only through the pick-up or a swap (Items.cs: PickUpItem, HeldOntoItem,
+        // PlaceItem), which check the tree it holds up.
+        if (row == PlayerInventories.PassiveJewels) { Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer refused: item {itemId} is socketed in the passive tree"); return; }
         (byte X, byte Y)? cell = x is byte cx && y is byte cy && cx != 0xff ? (cx, cy) : null;
         if (cell is null)
         {
