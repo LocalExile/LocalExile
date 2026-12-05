@@ -6,6 +6,12 @@ using Kind = MonsterElementalAilments.Kind;
 // inflicted by every outgoing hit, shock as increased damage taken, chill and freeze in the monster AI, and their buffs.
 public static partial class Game
 {
+    // Raw monster effects omit the combined chance already included in player and minion panel totals.
+    static int MonsterHitAilmentStat(MonsterModEffects effects, uint stat) =>
+        stat is Stat.ChanceToFreezePct or Stat.ChanceToShockPct
+            ? ActorScale.Saturate((long)effects[stat] + effects[Stat.ChanceToFreezeShockIgnitePct])
+            : effects[stat];
+
     static int UnappliedAilmentDurationPct(Player? player, string recentEvent, Func<uint, int> get)
     {
         int bonus = get(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently);

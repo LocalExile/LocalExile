@@ -206,7 +206,7 @@ public static partial class Game
             }
         }
         else if (m.TemporarilyAllied && !t.Dead && damage > 0)
-            t.Ailments.Inflict(mitigated, false, t.MaxLife, now, stat => effects[stat], stat => t.Effects[stat], random);
+            t.Ailments.Inflict(mitigated, false, t.MaxLife, now, stat => MonsterHitAilmentStat(effects, stat), stat => t.Effects[stat], random);
         return new(hit, damage, HitCode(mitigated), critical, knockedBack);
     }
 
