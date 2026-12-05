@@ -432,8 +432,6 @@ public static class KaruiShoresIntro
         var state = VillageTownService.GetState(player);
         lock (state.Gate)
         {
-            if (state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstRecruitHired))
-                desired.Add(LqfRecruitHired);
             if (state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstGoldDeposited))
             {
                 desired.Add(LqfGoldDeposited);

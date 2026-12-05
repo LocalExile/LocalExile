@@ -587,6 +587,46 @@ public sealed class SettlersFollowUpTests
             Assert.False(await Game.OfferNpcReward(player, 129));
             Assert.Null(QuestRewardCatalog.ClaimGold(charName, null, null, stash, 2000u, 733, stash));
             Assert.Equal(goldBefore + 2000u, stash.Gold);
+
+            // Non-row InventoryId (0) via C->S 0x0088 and Ctrl-buy (C->S 0x008a) must also credit Gold quest rewards cleanly.
+            foreach (bool useCtrlBuy in new[] { false, true })
+            {
+                string altSuffix = Guid.NewGuid().ToString("N")[..8];
+                string altAccount = "GoldAlt" + altSuffix;
+                string altChar = "GoldAltChar" + altSuffix;
+                var altPlayer = MakePlayer(altAccount, altChar, league);
+                altPlayer.LeagueModule = player.LeagueModule;
+                try
+                {
+                    Program.DriveByServer(altPlayer, altChar);
+                    await KaruiShoresIntro.OnPlayerEnteredAsync(altPlayer);
+                    var altInv = PlayerInventories.For(altChar, catalog);
+                    var altStash = Game.PersonalStashOf(altPlayer);
+                    lock (altPlayer.Npcs) altPlayer.Npcs[raulfEntityId] = new SpawnedNpc(raulf!, 100, 100);
+                    altPlayer.TalkingTo = raulfEntityId;
+
+                    Assert.True(await Game.OfferNpcReward(altPlayer, 129));
+                    var altOffer = Assert.Single(altPlayer.NpcRewardItems);
+                    uint altGoldBefore = altStash.Gold;
+                    if (useCtrlBuy)
+                        await VendorsFeature.CtrlBuyFromShop(altPlayer, new InstanceNpcs.CtrlBuy(altOffer.Key, 0, 0, 0, 0));
+                    else
+                        await VendorsFeature.BuyFromShop(altPlayer, new InstanceNpcs.Buy(altOffer.Key, 0u, 0, 0, 0, 0, 0));
+
+                    Assert.Equal(altGoldBefore + 2000u, altStash.Gold);
+                    Assert.Contains(733, altPlayer.Character.LeagueQuestFlags);
+                    Assert.Null(altPlayer.NpcRewardOffer);
+                    Assert.Equal(0u, altPlayer.TalkingTo);
+                    Assert.DoesNotContain(altInv.Items(PlayerInventories.MainInventory),
+                        i => catalog.ByHash(i.Item.TypeHash)?.Class == ItemDrops.GoldClass);
+                }
+                finally
+                {
+                    VillageTownService.UntrackPlayer(altPlayer);
+                    PlayerInventories.Forget(altChar);
+                    AccountStash.Forget(AccountStash.Key(altAccount, league));
+                }
+            }
         }
         finally
         {

@@ -21,6 +21,12 @@ static partial class VendorsRules
         return Npcs.HasAvailableReward(npc, offer, flags, leagueFlags);
     }
 
+    internal static bool IsGoldNpcReward(Player player, uint itemId) =>
+        player.NpcRewardOffer is not null
+        && player.NpcRewardItems.TryGetValue(itemId, out var reward)
+        && ItemsFor(player).ByHash(reward.TypeHash) is { } rewardType
+        && (rewardType.Class == ItemDrops.GoldClass || rewardType.Id == ItemDrops.GoldId);
+
     internal static async Task ClaimNpcReward(Player player, uint itemId,
         byte row = PlayerInventories.MainInventory, byte? x = null, byte? y = null)
     {
