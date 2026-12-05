@@ -78,9 +78,13 @@ public sealed class MapInstanceTests
             var catalog = MapRunCatalog.Load("data");
             MapDevice.Slot mapSlot = new(type.Hash, type.Class, type.Name, type.Row,
                 [Program.Items.Mods.ById("MapMonsterLife")!.With(GameServer.Core.Protocol.Instance.ModSection.Explicit, [30, 30], Random.Shared),
+                 Program.Items.Mods.ById("MapBeyondLeagueRolled")!.With(GameServer.Core.Protocol.Instance.ModSection.Explicit, [10, 13, 1], Random.Shared),
                  Program.Items.Mods.ById("MapCorruptionModEffect")!.With(GameServer.Core.Protocol.Instance.ModSection.Implicit, [20], Random.Shared)], 0)
                 { Rarity = GameServer.Core.Protocol.Instance.ItemRarity.Rare, Corrupted = true, Components = ["Map"] };
-            var real = Game.ComposeMapAreaStats(catalog.Of([mapSlot], Program.Items.Mods), 3, atlas, new HashSet<string>(), 0);
+            var realMods = catalog.Of([mapSlot], Program.Items.Mods);
+            // A stat the client marks unscalable (map_beyond_rules, a rule id) keeps its value under the local effect.
+            Assert.Equal(13, realMods.ExplicitMods.Select(m => m.GetValueOrDefault(Stat.MapBeyondRules)).Max());
+            var real = Game.ComposeMapAreaStats(realMods, 3, atlas, new HashSet<string>(), 0);
             Assert.Equal(54, real[life]);
             Assert.False(real.ContainsKey(Stat.LocalExplicitModEffectPlusPct));
             Assert.Equal(40, Game.ComposeMapAreaStats(first, 3, atlas, new HashSet<string>(), 0)[life]);

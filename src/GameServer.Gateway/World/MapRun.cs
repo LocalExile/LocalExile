@@ -265,8 +265,11 @@ public sealed class MapRunCatalog
                 {
                     var own = new Dictionary<uint, int>();
                     AddItemMods(own, [mod], mods);
-                    if (ownEffect != 0)
-                        foreach (var (id, value) in own.ToArray()) own[id] = ItemModStats.Scale(value, ownEffect);
+                    // Only stats the client marks scalable (Stats.IsScalable): rule ids, flags and counts keep their value.
+                    if (ownEffect != 0 && mods.ByHash(mod.Hash) is { } row)
+                        foreach (var stat in row.Stats)
+                            if (stat.Scalable && own.TryGetValue(stat.Id, out int value))
+                                own[stat.Id] = ItemModStats.Scale(value, ownEffect);
                     explicitMods.Add(own);
                 }
                 AddItemMods(implicitStats, [.. slot.Mods.Where(m => m.Section != ModSection.Explicit)], mods);
