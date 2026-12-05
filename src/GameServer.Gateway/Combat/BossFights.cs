@@ -13,6 +13,9 @@ public static class BossFights
     /// Transitionable goes to <paramref name="TransitionTo"/> and life fills; recovery ends independently.</summary>
     public sealed record Stage(int AtLifePct, int SkillEffect, double CastSeconds, byte TransitionTo)
     {
+        public bool HoldLifeAtThreshold { get; init; }
+        public string Animation { get; init; } = "Throw";
+
         public double EffectSeconds(SkillCatalog.MonsterClipContact? clip) =>
             CastSeconds * (clip?.ContactFraction ?? 1);
     }
@@ -21,6 +24,11 @@ public static class BossFights
     {
         // GrantedEffects 2612 ZombieBossExtract (ActiveSkills zombie_boss_extract, action ZombieBossExtract): CastTime 3000.
         ["Metadata/Monsters/ZombieBoss/ZombieBossHillockNormal"] = new(50, 2612, 3.0, 2),
+        ["Metadata/Monsters/Doedre/DoedreUniqueMap"] = new(70, 5099, 1.67, 2)
+        {
+            HoldLifeAtThreshold = true,
+            Animation = "CurseConsume",
+        },
     };
 
     /// <summary>The variety's next stage, or null.</summary>
@@ -31,7 +39,11 @@ public static class BossFights
     public static (uint Life, bool StageStarts) Damage(uint life, uint maxLife, int damage, Stage? pending)
     {
         long after = Math.Max(0, (long)life - damage);
-        if (pending is not null && after * 100 <= (long)maxLife * pending.AtLifePct) return ((uint)Math.Max(1, after), true);
+        if (pending is not null && after <= Math.Max(1, (long)maxLife * pending.AtLifePct / 100))
+        {
+            long minimum = pending.HoldLifeAtThreshold ? Math.Min(life, Math.Max(1, (long)maxLife * pending.AtLifePct / 100)) : 1;
+            return ((uint)Math.Max(minimum, after), true);
+        }
         return ((uint)after, false);
     }
 }

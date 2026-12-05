@@ -7087,6 +7087,8 @@ public static partial class Game
         if (m.Life > 0 && damage >= m.Life && area is not null && UndyingTotemProtectsLocked(area, m))
             damage = (int)(m.Life - 1);
         if (m.LifePhases is { } phases) return (phases.Damage(m.Life, m.MaxLife, damage), false);
+        if (m.StageRunning && m.Stage?.HoldLifeAtThreshold == true)
+            return (m.Life, false);
         if (m.StageRunning || m.KingPhaseLocked)
             return ((uint)Math.Max(m.KingPhaseLocked ? (long)m.MaxLife * 50 / 100 : 1,
                 (long)m.Life - damage), false);
@@ -7136,7 +7138,7 @@ public static partial class Game
                 m.LastTarget = null;
                 m.BusyUntil = now + stage.CastSeconds;
                 m.StageEffectAt = now + stage.EffectSeconds(m.Variety is { } variety
-                    ? SkillsFor(player).MonsterContact(variety.Id, "Throw", 0xffff) : null);
+                    ? SkillsFor(player).MonsterContact(variety.Id, stage.Animation, 0xffff) : null);
                 m.StageActionStarted = true;
                 Console.WriteLine($"[gateway] {player.Connection.Remote} => monster 0x{id:x} ({m.Label}) starts its stage at " +
                     $"{m.Life}/{m.MaxLife} life, game time {now:0.000}; effect at {m.StageEffectAt:0.000}, recovery at {m.BusyUntil:0.000}");

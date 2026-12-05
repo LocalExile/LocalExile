@@ -2148,13 +2148,20 @@ public static partial class Game
         // A stage started by an older loaded module retains its recovery deadline.
         if (double.IsNaN(m.StageEffectAt))
             m.StageEffectAt = m.BusyUntil - stage.CastSeconds + stage.EffectSeconds(m.Variety is { } variety
-                ? SkillsFor(player).MonsterContact(variety.Id, "Throw", 0xffff) : null);
+                ? SkillsFor(player).MonsterContact(variety.Id, stage.Animation, 0xffff) : null);
         var bytes = new List<byte[]>();
         if (!m.StageEffectApplied && now >= m.StageEffectAt)
         {
             if (m.Variety?.ComponentsOrBase.ToList().IndexOf("Transitionable") is int t and >= 0)
+            {
                 bytes.Add(InstanceEntities.TransitionableUpdate(id, (byte)t, stage.TransitionTo));
-            m.Life = m.MaxLife;
+                if (stage.HoldLifeAtThreshold && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
+                    player.Instance.World.MonsterOrigins[id] = origin with
+                    {
+                        Object = origin.Object with { TransitionState = stage.TransitionTo },
+                    };
+            }
+            if (!stage.HoldLifeAtThreshold) m.Life = m.MaxLife;
             m.StageEffectApplied = true;
         }
         if (now >= m.BusyUntil)
