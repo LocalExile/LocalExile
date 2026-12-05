@@ -548,6 +548,9 @@ public static partial class Game
         SpawnPackMonster(0, player, variety, level, rarity, x, y, alone: false, unrisen: false,
             extraMods: extraMods, ownedCurrent: current, bulk: true, register: register);
 
+    static readonly uint[] RandomImmunities = [Stat.BaseCannotBeIgnited, Stat.BaseCannotBeChilled, Stat.BaseCannotBeFrozen,
+        Stat.BaseCannotBeShocked, Stat.CannotBePoisoned, Stat.BaseCannotBeStunned];
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -638,6 +641,9 @@ public static partial class Game
         if (extraMods is not null) mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
         if (!friendly && MapModsOf(player) is { } mapMods && MapMonsterEffects(mapMods) is { Count: > 0 } mapStats)
             mods = mods with { Effects = mods.Effects.Combine(mapStats) };
+        // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
+        if (!friendly && MapModsOf(player)?.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
+            mods = mods with { Effects = mods.Effects.Combine(new Dictionary<uint, int> { [RandomImmunities[Random.Shared.Next(RandomImmunities.Length)]] = 1 }) };
         // Full life: the client derives the base from the level (MonsterCatalog.BaseLife); the mods' maximum goes on its Stats.
         // A unique map boss also has the map's and the map-boss table's life and damage increases (MonsterMapBossDifficulty
         // and MonsterMapDifficulty): level 83 is 20.73× life, 1.15× damage.

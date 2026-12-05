@@ -89,6 +89,9 @@ public static partial class Game
             : variety.ExperienceMultiplier;
         var experience = KillExperience(PlayerOf(player), modMonster, baseXp, xpMultiplier, m.Rarity,
             player.Pools.Level, m.Level, partyShare);
+        // The map's own experience bonuses for this kill (Synthesised monsters, "Unique Boss gives X% increased Experience").
+        if (MapKillExperienceBonus(player, m) is > 0 and var mapBonus)
+            experience = ((uint)Math.Min(uint.MaxValue, experience.Character * (1 + mapBonus / 100d)), experience.Gems);
         return NativeAreaRule(player.Layout.Hash, Stat.MapNoExperienceGain) > 0
             || MapModsOf(player)?.Get(Stat.MapNoExperienceGain) > 0
             ? (0u, experience.Gems) : experience;
@@ -195,6 +198,10 @@ public static partial class Game
         var modded = GameEvents.RunDrops(player, ModMonster(m, at));
         int iir = IncreasedItemRarity(player, m);
         double iiq = ItemQuantityFactor(player, m);
+        // Synthesised monsters' quantity and rarity from the map's Synthesis mods (MapModExtras.cs).
+        var synthesised = SynthesisedDropBonus(player, m);
+        iir += synthesised.Rarity;
+        iiq *= synthesised.Quantity;
         bool noMaps = m.Effects[Stat.MonsterNoMapDrops] > 0
             || m.Rarity != MonsterRarity.Rare && m.Effects[Stat.MonsterNoMapDropsIfNotRare] > 0;
         int areaLevel = ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : m.Level;
@@ -246,13 +253,15 @@ public static partial class Game
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,
                 balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * iiq,
-                balance.EquipmentRarityMultiplier * (modded?.Rarity ?? 1),
+                balance.EquipmentRarityMultiplier * (modded?.Rarity ?? 1) * synthesised.Unique,
                 mapTier, mapMods, dropAreaId, MapScarabQuantity(mapMods),
                 characterLevel: player.Pools.Level,
                 areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
-                equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))));
+                equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))
+                    // "Final Boss drops higher Level Items" (Olmec's Sanctum: +4 item level).
+                    + (mapMods?.Get(Stat.DisplayMapFinalBossDropsHigherLevelGear) is > 0 and var higher && IsMapBoss(player, m) ? higher : 0)));
             drops.AddRange(PartyCurrency(player, drops, rng));
-            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
+            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, (modded?.MapRelated ?? 1) * synthesised.Maps) is { } mapDrop)
                 drops.Add(mapDrop);
             // GoldAmountCore already applies the monster rarity multiplier (e.g. 15x Unique), so pass player+area IIR/IIQ
             // rather than monster/boss IIR/IIQ to avoid double-multiplying Act Boss gold stacks.
@@ -269,6 +278,12 @@ public static partial class Game
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
             drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, mapCurrencyContext));
+            // A map's own boss and Synthesised drops: only in a map, so other kills build no iterator for them.
+            if (mapMods is not null)
+            {
+                drops.AddRange(UniqueMapBossDrops(player, m, rng, modded?.Weights, mapCurrencyContext));
+                drops.AddRange(SynthesisedExtraDrops(player, m, rng, modded?.Weights, mapCurrencyContext));
+            }
             drops.AddRange(sirusRewards);
         }
 
@@ -286,6 +301,10 @@ public static partial class Game
                 MonsterRarity.Unique => mapMods.Get(Stat.MapUniqueMonsterItemsDropCorruptedPct),
                 _ => 0,
             };
+            // "Found Items have X% chance to drop Corrupted in Area" (unique maps: Vaults of Atziri, Machinarium).
+            corruptionChance = Math.Min(100, corruptionChance + mapMods.Get(Stat.MapItemsDropCorruptedPct)
+                + synthesised.Corrupted);
+            SynthesisedFracture(player, m, drops, synthesised.Fractured, rng);
             if (corruptionChance > 0) CorruptDrops(drops, corruptionChance, rng);
         }
         if (lootStats.GetValueOrDefault(Stat.MagicItemsDropIdentified) != 0)

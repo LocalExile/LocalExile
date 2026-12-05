@@ -153,6 +153,7 @@ public static partial class Game
             GameHooks.RunMapAtlas(request.League, map, nodes, atlas);
             int spawnEnvoy = ResolveMapEnvoyStat(request.League, map);
             stats = ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy);
+            AddSynthesisExtraMods(stats, map.Area.Level, request.Seed);
         }
         else
             stats = ComposeMapAreaStats(request.Map?.Mods, 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
@@ -175,7 +176,9 @@ public static partial class Game
             atlas = loaded.Atlas;
         }
         else atlas = new Dictionary<uint, int>();
-        return ComposeMapDisplayStats(map.Mods, atlas);
+        var display = ComposeMapDisplayStats(map.Mods, atlas);
+        AddSynthesisExtraMods(display, map.Area.Level, request.Seed);
+        return display;
     }
 
     static (Dictionary<uint, int> Atlas, HashSet<string> Families, int Preset, IReadOnlyList<AtlasPassives.Node> Nodes) LoadMapAtlas(string? league, string owner,

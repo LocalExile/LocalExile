@@ -603,6 +603,8 @@ public static class CampaignChests
         var mapMods = MapModsOf(player);
         int areaIir = mapMods?.Rarity ?? 0;
         double areaIiq = mapMods?.QuantityFactor ?? 1;
+        // "Chests have X% increased Item Rarity" (Vaults of Atziri: 2500-3500%).
+        int chestIir = mapMods?.Get(Stat.MapChestItemRarityPlusPct) ?? 0;
         var rng = AreaRng(player);
         var drops = DropsFor(player);
         var league = LeagueFor(player);
@@ -612,10 +614,10 @@ public static class CampaignChests
         {
             case ChestTier.Rich:
                 // 2–4 Rare-rarity rolls + gold (matching Large/Silver/Golden Chests), plus Tier 1 map chance at L58+.
-                rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: 0, quantityMultiplier: 1,
+                rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: chestIir, quantityMultiplier: 1,
                     rarityMultiplier: 1, mapTier: 0, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: chestContext));
                 if (SpecialStaticChests.Contains(def.Id))
-                    rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: 0, quantityMultiplier: 1,
+                    rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: chestIir, quantityMultiplier: 1,
                         rarityMultiplier: 1, mapTier: 0, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: chestContext));
                 if (level >= 58 && drops.Map(level, MonsterRarity.Rare, mapTier: 0, rng, chanceFactor: areaIiq) is { } richMap)
                     rolled.Add(richMap);
@@ -623,7 +625,7 @@ public static class CampaignChests
                 break;
             case ChestTier.Standard:
                 // 1–2 Magic-rarity rolls + moderate gold (Copper/Tribal/Sarcophagus/Boulder), plus Tier 1 map chance at L58+.
-                rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: 0, quantityMultiplier: 1,
+                rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: chestIir, quantityMultiplier: 1,
                     rarityMultiplier: 1, mapTier: 0, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: chestContext));
                 if (level >= 58 && drops.Map(level, MonsterRarity.Magic, mapTier: 0, rng, chanceFactor: areaIiq) is { } stdMap)
                     rolled.Add(stdMap);
@@ -631,13 +633,15 @@ public static class CampaignChests
                 break;
             default:
                 // Breakables (Barrels/Pots/Urns/Baskets/Crates/Cairns/Vases): Normal-rarity roll (~35% for 1 item) + small gold.
-                rolled.AddRange(drops.Roll(level, MonsterRarity.Normal, rng, increasedRarity: 0, quantityMultiplier: 1,
+                rolled.AddRange(drops.Roll(level, MonsterRarity.Normal, rng, increasedRarity: chestIir, quantityMultiplier: 1,
                     rarityMultiplier: 1, mapTier: 0, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: chestContext));
                 if (rng.Next(100) < 25 && drops.Gold(level, MonsterRarity.Normal, rng, multiplier: 0.4, increasedRarity: areaIir, quantityFactor: areaIiq) is { } smallGold) rolled.Add(smallGold);
                 break;
         }
         GameEvents.RunChestDrops(player, "chest", def.Id, rolled);
         if (rolled.Count == 0) return;
+        // "Found Items have X% chance to drop Corrupted in Area" counts chest finds too.
+        if (mapMods?.Get(Stat.MapItemsDropCorruptedPct) is > 0 and var corrupted) CorruptDrops(rolled, Math.Min(100, corrupted), rng);
         var stacked = ItemDrops.Stacked(rolled);
         foreach (var drop in stacked)
         {

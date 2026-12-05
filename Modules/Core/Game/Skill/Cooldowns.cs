@@ -124,6 +124,10 @@ public static partial class Game
         if (skills.EffectId(effect) == AmbushEffect)
             scoped += Bonus(Stat.AmbushCooldownSpeedPlusPct);
         if (focus) scoped += Bonus(Stat.FocusCooldownSpeedPlusPct);
+        // The map's movement-skill recovery (Pillars of Arun: "Players' Movement Skills have 200% increased Cooldown Recovery
+        // Rate"); the player's own movement_skills_cooldown_speed_+% is SingleUseCooldown's.
+        if (skills.IsMovement(effect))
+            scoped += MapModsOf(player)?.Get(Stat.MapPlayersMovementSkillsCooldownSpeedPlusPct) ?? 0;
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
             scoped += pact;
         scoped += WardCooldownRecoveryPct(player, playerStats, own);

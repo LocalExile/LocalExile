@@ -48,7 +48,7 @@ public static partial class Game
     // Marks every corruptible item in a monster's drop list as corrupted (DropRoll.Corrupted): equipment, jewels, gems and maps.
     public static void CorruptDrops(List<ItemDrops.Drop> drops) => CorruptDrops(drops, 100);
 
-    static void CorruptDrops(List<ItemDrops.Drop> drops, int chance, Random? rng = null)
+    internal static void CorruptDrops(List<ItemDrops.Drop> drops, int chance, Random? rng = null)
     {
         for (int i = 0; i < drops.Count; i++)
         {

@@ -81,6 +81,10 @@ public sealed class PackCatalog
         public IReadOnlySet<int> AllWorldBosses { get; init; } = new HashSet<int>();
     }
 
+    /// <summary>Hall of Grandmasters holds only its Grandmasters (the Grandmasters table's recorded characters, not yet
+    /// spawned), never its base map's War Heroes (poewiki).</summary>
+    const string HallOfGrandmasters = "MapWorldsPromenadeUnique";
+
     /// <summary>The weight of a map's own packs (Maps.dat MonsterPacksKeys), which have none for the area.</summary>
     public const int MapPackWeight = 100;
 
@@ -274,6 +278,23 @@ public sealed class PackCatalog
                     if (!mapPacks.TryGetValue(area, out var list)) mapPacks[area] = list = [];
                     list.AddRange([.. m.Ints("MonsterPacksKeys").Where(k => !list.Contains(k)).Distinct()]);
                 }
+        // A unique map area with no ordinary packs of its own (The Vinktar Square, Hallowed Ground, Maelström of Chaos,
+        // Hall of Grandmasters, Acton's Nightmare beside its boss guards) plays with the packs of the Maps row that names it
+        // as Unique_WorldAreasKey, and the shared pool, as that ordinary map does. Areas with their own packs
+        // (Poorjoy's Asylum's asylum2-*) keep only those.
+        if (ClientTables.Has("Maps"))
+            foreach (var m in ClientTables.Table("Maps"))
+            {
+                if (m.IntOrNull("Unique_WorldAreasKey") is not int area || area < 0 || area >= areaRows.Count || !areaRows[area].Item6
+                    || areaRows[area].Item1 == HallOfGrandmasters)
+                    continue;
+                bool ownPacks = result.Any(p => p.Entries.Count > 0 && p.AreaWeights.GetValueOrDefault(area) > 0
+                    && !p.Id.Contains("bosspack", StringComparison.Ordinal));
+                if (ownPacks) continue;
+                if (!mapPacks.TryGetValue(area, out var list)) mapPacks[area] = list = [];
+                list.AddRange([.. m.Ints("MonsterPacksKeys").Where(k => !list.Contains(k)).Distinct()]);
+                areaRows[area] = areaRows[area] with { Item6 = false };
+            }
         // The shared map pool's area: the WorldAreas row the maps' own signature packs name most often in their
         // WorldAreasKeys (row 168 in this copy: 873 of the 1316 signature references, and the 338 packs with a weight
         // for it are every chaos-* pack there is). Derived rather than written down so a table that moves rows keeps
@@ -549,6 +570,10 @@ public static class AreaPopulation
     {
         public Func<PackCatalog.Pack, double>? AdditionalSize { get; init; }
 
+        /// <summary>The area's gaps have no bridges (Pillars of Arun): packs stand on all of its floor, not only where the
+        /// arrival can walk.</summary>
+        public bool UnbridgedGaps { get; init; }
+
         public double SizeOf(PackCatalog.Pack pack, double basis) =>
             Math.Max(.01, (basis > 0 ? basis : 1) + (AdditionalSize?.Invoke(pack) ?? 0));
     }
@@ -805,7 +830,10 @@ public static class AreaPopulation
         // A pack in a pocket the arrival cannot walk to is a monster the area's count keeps and nobody can kill: the
         // map reads "more than 50 monsters remaining" long after it was cleared. The walk map of a generated map has
         // such pockets (cells walled off from the entrance), so the packs stand only where the player can reach them.
-        var reach = Reachable(w, h, cells, arrival, localTransitions);
+        // An area whose gaps have no bridges (Pillars of Arun) is crossed with movement skills: its floor is islands
+        // the walk map never joins (about 96 on a generated Pillars, 5% of it walkable from the arrival), so packs
+        // stand on every island.
+        var reach = scale.UnbridgedGaps ? null : Reachable(w, h, cells, arrival, localTransitions);
         var candidates = new List<(int X, int Y)>();
         int pocket = 0;
         for (int y = 0; y < h; y += 3)

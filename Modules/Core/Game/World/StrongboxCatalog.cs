@@ -195,7 +195,8 @@ public static class StrongboxCatalog
         foreach (var row in ClientTables.Table("UniqueChests"))
         {
             var id = row.Text("Id") ?? "";
-            if (row.IntOrNull("SpawnWeight") is not int weight || weight <= 0 && id != AtziriVessel
+            // Weight 0: never rolled; kept only for the boxes a map places itself (Atziri's Vessel, Oba's three).
+            if (row.IntOrNull("SpawnWeight") is not int weight || weight <= 0 && id != AtziriVessel && !id.StartsWith("ObaChest", StringComparison.Ordinal)
                 || row.IntOrNull("ChestsKey") is not int chest
                 || All.All(t => t.Row != chest) || row.IntOrNull("WordsKey") is not int word || (uint)word >= words.Length) continue;
             result.Add(new(row.Index, id, words[word].Text("Text") ?? "", words[word].UInt("HASH32"),

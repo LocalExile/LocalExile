@@ -98,7 +98,11 @@ public sealed class MapMods
     public double PackSizeFactor => Math.Max(0, 100 + PackSize) / 100.0;
 
     public AreaPopulation.PackScale Packs =>
-        new(PackSizeFactor, ExtraNormalPacks, ExtraMagicPacks, ExtraRarePacks, RarePackIncrease, MagicPackIncrease);
+        new(PackSizeFactor, ExtraNormalPacks, ExtraMagicPacks, ExtraRarePacks, RarePackIncrease, MagicPackIncrease)
+        {
+            // "Area contains unbridged gaps to cross" (Pillars of Arun): players cross them with movement skills.
+            UnbridgedGaps = Get(Stat.MapDisplayAreaContainsUnbridgedGapsToCross) > 0,
+        };
 
     /// <summary>Folded into a spawned monster's life and hit (maximum_life_+% / damage_+%).</summary>
     public Dictionary<uint, int> MonsterEffectStats()

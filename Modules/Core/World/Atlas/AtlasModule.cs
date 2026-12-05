@@ -103,6 +103,7 @@ public sealed class AtlasModule : IModule
                 var modPeer = PlayerOf(peer);
                 var data = WorldOf(modPeer).AccountData;
                 var mapRun = global::Game.MapRunOf(peer);
+                bool again = AtlasProgress.Completed(data).Contains(node.Id);
                 bool completed = AtlasProgress.Complete(data, [node]);
                 EldritchInfluence.SyncKiracProgress(peer, data, mapRun?.Area.Tier);
                 bool bonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node)
@@ -120,6 +121,13 @@ public sealed class AtlasModule : IModule
                     await AtlasFeature.Refresh(peer);
                     if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
                 }
+                // A map completed before: the client announces any 0x1a4 after the area entry as "{0} (Complete)"
+                // (ClientStrings AtlasMapCompleteNotification, Agents/docs/re/013-atlas-progress.md section 3), so the
+                // corner shows every run's completion; the node is already in both sets.
+                else if (again)
+                    await Send(peer, AtlasProgress.NodeMessage(node, bonus: alreadyBonus, witnessed: false,
+                        tangleCount: tangle, cleansingCount: cleansing),
+                        $"0x01a4 Atlas map completed again: {node.Name} ({node.Id}) by {description}");
                 else if (bonus)
                     await AtlasFeature.Refresh(peer);
                 if (bonus) await PublishBonusPoints(peer, modPeer, earned, "Atlas bonus objective completed");
@@ -246,6 +254,9 @@ public sealed class AtlasModule : IModule
             await MavenWitnessing.OnMonsterKilled(kill.Player, kill.Monster);
         });
         GameEvents.ContainerOpened.Add(module.Manifest.Id, CompleteMapOnContainerOpened);
+        GameEvents.MapObjectiveCompleted.Add(module.Manifest.Id, (player, objective) =>
+            AtlasProgress.OfArea(player.Layout.Id) is { } node && global::Game.MapRunOf(player) is not null
+                ? CompleteMapObjective(player, node, objective) : Task.CompletedTask);
         // Minion, party, and non-playerKill deaths emit GameEvents.Kill without MonsterKilled.
         GameEvents.Kill.Add(module.Manifest.Id, kill =>
         {
