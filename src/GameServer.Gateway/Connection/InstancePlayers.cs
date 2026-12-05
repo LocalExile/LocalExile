@@ -201,7 +201,7 @@ public partial class Program
         player.PartySize = size;
         int more = size - 1;
         string text = more == 0 ? "Party bonus: none"
-            : $"Party bonus ({size} players): monster life +{50 * more}% normal, +{60 * more}% magic, +{80 * more}% rare, +{100 * more}% unique; currency items +{23 * more}%";
+            : $"Party bonus ({size} players): monster life +{50 * more}% normal, +{60 * more}% magic, +{80 * more}% rare, +{100 * more}% unique; currency and gold +{100 * more}%, armour, jewellery and gems +{23 * more}% (+{53 * more}% in Ruthless), unique items +{50 * more}%";
         if (player.Connection.Outbox is { } outbox)
         {
             await outbox(GameServer.Core.Protocol.Instance.InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
@@ -258,10 +258,9 @@ public sealed partial class Player
     /// <summary>The id of the party counted in <see cref="PartySize"/> (0: none, or a size set without a party roster), so
     /// the party bonus can tell which peers in an area are party members.</summary>
     public volatile uint PartyId;
-    /// <summary>The party's item allocation mode (0 free for all, 1 short, 2 permanent) and level scaling (0 on, 1 off), as the
+    /// <summary>The party's item allocation mode (0 free for all, 1 short, 2 permanent) and level scaling, as the
     /// roster last published them to this member (C→S 0x99 sets them); read by the loot rules that allocate drops.</summary>
     public volatile byte PartyAllocationMode;
-    public volatile byte PartyLevelScaling;
     public readonly Dictionary<(uint Peer, ushort Skill), AuraCatalog.Aura> ReceivedAuras = [];
     /// <summary>The open player trade (Program.Social), and the player this one asked to trade with (its PeerId).</summary>
     public PlayerTrade? Trade;

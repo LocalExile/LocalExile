@@ -28,8 +28,10 @@ public static partial class Game
     // - Uniques: the poewiki Partying table (27%/17% quantity/rarity equivalent for 2 players up to 112%/65% for 6)
     //   multiplies out to about +50% uniques per additional player.
     // - A mercenary is not a party member (3.29.0 patch notes): it adds no monster life, quantity or rarity.
-    // - Only living party members in the same instance (and within 220 cells of a kill) count; party members AFK in
+    // - Loot: only living party members in the same instance (and within 220 cells of a kill) count; party members AFK in
     //   another instance or a hideout add nothing.
+    // - Monster life: the declared party counts (human members, no mercenary), with no alive / in-instance / proximity
+    //   filter, because monsters spawn before the other members arrive.
     // The quantity bonus applies to monster drops and to strongboxes other than Cartographer's and Diviner's; never to
     // map drops or fixed league reward chests.
     const double PartyLootProximityCells = 220.0;
@@ -108,7 +110,7 @@ public static partial class Game
 
     public static int PartyMonsterLife(Player player, MonsterRarity rarity)
     {
-        int extra = EffectiveExtraPartyPlayers(player);
+        int extra = player.PartySize - 1;
         if (extra <= 0) return 0;
         int perPlayer = rarity switch
         {

@@ -79,7 +79,10 @@ public static class PartyRoster
     {
         if (Options.TryGetValue(party, out var set)) return set;
         var leader = Humans.GetValueOrDefault(party)?.FirstOrDefault();
-        return leader is not null && Preferences.TryGetValue(leader, out var asked) ? (asked[0], asked[1]) : ((byte)0, (byte)0);
+        var derived = leader is not null && Preferences.TryGetValue(leader, out var asked) ? (asked[0], asked[1]) : ((byte)0, (byte)0);
+        // Pinned on first use, so a later Promote cannot change the party's mode without a 0x99 from its leader.
+        if (leader is not null) Options[party] = derived;
+        return derived;
     }
 
     /// <summary>C→S 0x0099: the player's loot allocation mode and level scaling. As the party's leader (bit 7) it changes the
@@ -91,9 +94,13 @@ public static class PartyRoster
         if (scaling > 1) scaling = 1;
         if (LeagueFor(player).HardMode && mode != 0)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0099 allocation mode {mode} refused: Ruthless is free for all");
-            await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
-                InstanceProtocol.BackendErrorId.LootAllocationOptionDisabledInHardMode));
+            // The client sends its stored mode on every area entry; only a leader's change in a party is refused out loud.
+            if (leader && PartyOf(player) != 0)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0099 allocation mode {mode} refused: Ruthless is free for all");
+                await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                    InstanceProtocol.BackendErrorId.LootAllocationOptionDisabledInHardMode));
+            }
             mode = 0;
         }
         Preferences.AddOrUpdate(player, [mode, scaling]);
@@ -307,7 +314,7 @@ public static class PartyRoster
                 description = PublicDescriptions.GetValueOrDefault(party);
             }
             foreach (var c in removed)
-                await Deliver(c, async () => { await Send(c, InstanceSocial.PartyRemove(party)); if (c.PartyId == party) { await SetPartySize(c, 1); c.PartyId = 0; c.PartyAllocationMode = 0; c.PartyLevelScaling = 0; } });
+                await Deliver(c, async () => { await Send(c, InstanceSocial.PartyRemove(party)); if (c.PartyId == party) { await SetPartySize(c, 1); c.PartyId = 0; c.PartyAllocationMode = 0; } });
             if (humans.Length == 0) return;
             var leader = humans[0];
             string title = description ?? CharacterName(leader);
@@ -323,7 +330,6 @@ public static class PartyRoster
                     foreach (var guest in guests) await Send(to, [.. guest.Known]);
                     to.PartyId = party;
                     to.PartyAllocationMode = options.Mode;
-                    to.PartyLevelScaling = options.Scaling;
                     await SetPartySize(to, entries.Length);
                     await Send(to, InstanceSocial.PartyInfo(party, title, leader.Character.Account ?? CharacterName(leader),
                         ownIndex, options.Mode, options.Scaling, 0, entries));

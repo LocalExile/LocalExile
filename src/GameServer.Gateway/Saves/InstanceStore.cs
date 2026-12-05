@@ -483,7 +483,7 @@ public sealed partial class InstanceState
             if (_startWeapons.TryGetValue(key, out var placed) && Ground.Get(placed.Id) is not null) return null;
             // The initial recipient gets its create from the tutorial transaction. Shared-ground sync must not
             // create the same awake object again (the native object table reports that replacement at 0x141ec6010).
-            uint id = Ground.Add(item, recipient);
+            uint id = Ground.Add(item, recipient, shared: false); // private: party allocation never holds it for another member
             _startWeapons[key] = (id, item.Item);
             return id;
         }
