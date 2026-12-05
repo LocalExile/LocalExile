@@ -84,9 +84,10 @@ public static class WeaponTypeDamage
     public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get) =>
         Ailment(weaponType, get, offHand: false);
 
-    public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get, bool offHand)
+    public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get, bool offHand,
+        IReadOnlyDictionary<uint, int>? localWeaponStats = null)
     {
-        var families = FamiliesOf(weaponType);
+        var families = WeaponIdentity.AllOneHandMelee(localWeaponStats) ? AllOneHandMeleeFamilies : FamiliesOf(weaponType);
         bool twoHanded = TwoHanded(weaponType);
         long any = Any(families, twoHanded, get, ailment: true);
         if (!offHand && weaponType is not (WeaponTypeStats.EmptyHand or WeaponTypeStats.Shield)
@@ -120,8 +121,7 @@ public static class WeaponTypeDamage
     static readonly Family[] AllOneHandMeleeFamilies = [.. new[] { "sword", "mace", "axe", "claw", "dagger" }.Select(name => Single[name][0])];
 
     /// <summary>The families this hand counts as: its own class's family, or every one-hand melee family for a weapon
-    /// that counts as all of them (Varunastra, <see cref="WeaponIdentity"/>). The native weapon-type enum a damaging
-    /// ailment carries does not hold that identity, so the ailment path reads the one family it spells.</summary>
+    /// that counts as all of them (Varunastra, <see cref="WeaponIdentity"/>).</summary>
     static Family[] FamiliesOf(SkillCatalog.Unarmed weapon) =>
         WeaponIdentity.AllOneHandMelee(weapon.LocalSources) ? AllOneHandMeleeFamilies : Families(FamilyOf(weapon.ItemClass));
 

@@ -190,7 +190,7 @@ public static class AilmentPanelStats
         // hit-and-ailment rows, the family's own ailment row, and the two families' shared ailment rows.
         bool offHand = context.Hand == "off_hand";
         (int weaponAny, HitIncreases weaponExtra) = context.Attack && !context.Spell
-            ? WeaponTypeDamage.Ailment(get(offHand ? Stat.OffHandWeaponType : Stat.MainHandWeaponType), get, offHand)
+            ? WeaponTypeDamage.Ailment(get(offHand ? Stat.OffHandWeaponType : Stat.MainHandWeaponType), get, offHand, context.WeaponStats)
             : (0, default);
         if (attack && context.WeaponStats?.GetValueOrDefault(Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct) is not (null or 0) and int localElemental)
             weaponExtra = weaponExtra with { Elemental = ActorScale.Saturate((long)weaponExtra.Elemental + localElemental) };
