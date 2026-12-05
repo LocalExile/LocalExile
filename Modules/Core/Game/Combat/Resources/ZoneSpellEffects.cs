@@ -357,6 +357,47 @@ public static partial class Game
         if (value != 0) stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + value);
     }
 
+    static void AddSigilCritical(ZoneSpellArea area, (int X, int Y) here, double now, Dictionary<uint, int> stats,
+        Player? recipient)
+    {
+        var sigil = BestCriticalSigilAt(area, here, now, recipient);
+        if (sigil is null || sigil.CritPerStage == 0) return;
+        int effect = recipient is null ? 0 : stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
+        int raw = SigilCriticalIncrease(sigil);
+        AddZoneStat(stats, Stat.CriticalStrikeChancePlusPct,
+            (long)Math.Round(raw * Math.Max(0L, 100L + effect) / 100d, MidpointRounding.AwayFromZero));
+        StatsChangeIn(sigil.Until - now);
+    }
+
+    static SigilZone? BestCriticalSigilAt(ZoneSpellArea area, (int X, int Y) here, double now, Player? recipient)
+    {
+        SigilZone? best = null;
+        foreach (var sigil in area.Sigils.Values)
+        {
+            if (!sigil.Active(now) || !sigil.Contains(here)) continue;
+            if (!ReferenceEquals(sigil.Owner, recipient)
+                && sigil.Owner.StatSourcesCache?.Sources.GetValueOrDefault(Stat.BuffAurasDontAffectAllies) > 0)
+                continue;
+            long lightning = (long)sigil.LightningMax * sigil.Stages;
+            if (best is null || lightning > (long)best.LightningMax * best.Stages
+                || lightning == (long)best.LightningMax * best.Stages
+                    && SigilCriticalIncrease(sigil) > SigilCriticalIncrease(best))
+                best = sigil;
+        }
+        return best;
+    }
+
+    static int SigilCriticalIncrease(Player player, double now) =>
+        TryZoneSpellArea(player, out var area)
+            && BestCriticalSigilAt(area, player.Walk.Position(now), now, player) is { } best ? SigilCriticalIncrease(best) : 0;
+
+    static int SigilCriticalIncrease(SigilZone sigil) => ActorScale.Saturate((long)sigil.CritPerStage * sigil.Stages);
+
+    static void AddMinionSigilCritical(Player player, (int X, int Y) here, double now, Dictionary<uint, int> stats)
+    {
+        if (TryZoneSpellArea(player, out var area)) AddSigilCritical(area, here, now, stats, recipient: null);
+    }
+
     static void SigilManaSpent(Player player, uint amount, double now)
     {
         if (!TryZoneSpellArea(player, out var area) || !area.Sigils.TryGetValue(player, out var sigil)
