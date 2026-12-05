@@ -87,33 +87,6 @@ public class OrbOfDominanceTests
             Assert.Equal(0, spent);
             Assert.Equal(Rows(refused), rows);
         }
-
-        // A currency that destroys its target (Tainted Mythic Orb) commits through the same use: one orb is spent and the
-        // item is gone, or it is the base's corrupted unique. Both happen over a few uses on fresh items.
-        var mythics = items.Add(PlayerInventories.MainInventory, 0, 2,
-            ItemCatalog.Create(Program.Items.Find(TaintedCurrency.MythicOrb)!) with { StackSize = 40 });
-        int Mythics() => items.Items(PlayerInventories.MainInventory).Single(i => i.Id == mythics.Id).Item.StackSize;
-        var bodyUnique = Game.UniquesFor(player).All.First(d => !d.EncounterOnly && !d.Corrupted
-            && !d.Name.StartsWith("Replica ", StringComparison.Ordinal) && Game.DropsFor(player).UniqueWeight(d.Name) >= 1
-            && Program.Items.Find(d.BaseTypeId) is { Class: "Body Armour" });
-        var corruptedVest = ItemCatalog.Create(Program.Items.Find(bodyUnique.BaseTypeId)!) with
-        {
-            ItemLevel = 80, Identified = true, Corrupted = true,
-        };
-        bool destroyed = false, upgraded = false;
-        for (int i = 0; i < 30 && !(destroyed && upgraded); i++)
-        {
-            var placed = items.Add(PlayerInventories.MainInventory, 4, 0, corruptedVest);
-            int before = Mythics();
-            await Game.UseItemOn(player, new(inventory, mythics.Id, inventory, placed.Id), "");
-            Assert.Equal(before - 1, Mythics());
-            var now = items.Items(PlayerInventories.MainInventory).SingleOrDefault(it => it.Id == placed.Id);
-            if (now is null) { destroyed = true; continue; }
-            Assert.Equal((ItemRarity.Unique, true), (now.Item.Rarity, now.Item.Corrupted));
-            upgraded = true;
-            items.Remove(PlayerInventories.MainInventory, placed.Id);
-        }
-        Assert.True(destroyed && upgraded);
     }
 
     [Fact]

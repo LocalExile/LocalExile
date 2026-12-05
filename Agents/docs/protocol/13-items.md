@@ -1222,12 +1222,9 @@ is 0) are refused before spending. `CurrencyMoreCorrupt` and `CurrencyIncursionC
   unique): four equal outcomes — no change; 3.29 socket colour corruption (one random white socket turns coloured;
   fizzles to no-change when none exist, giving socketless gear an effective 50% no-change rate); a weighted
   `GenerationType = 5` (`Domain = 1`, `Level <= ilvl <= MaxLevel`) corrupted implicit (replacing one random existing
-  implicit when the item has several, Eldritch, synthesised or Gilded Fossil ones, otherwise replacing its implicit); or
-  bricking into a 6-affix corrupted rare (respecting base affix caps and metamods, preserving fractured mods,
-  enchantments, quality, memory strands and the base defence roll, restoring base artwork and clearing unique hidden
-  mods, with freshly rolled sockets/links and a 1/36 chance for maximum sockets fully linked when no gems are socketed).
-  Tear of Purity and Voll's Vision have a fifth outcome, as likely as the others (our rule: the chance is not
-  published): they turn into Blood of Corruption and Malachai's Vision, corrupted, at the item's level and quality.
+  implicit when Eldritch implicits are present, otherwise replacing implicits); or bricking into a 6-affix corrupted
+  rare (respecting base affix caps, preserving fractured mods, restoring base artwork and clearing unique hidden mods,
+  with freshly rolled sockets/links and a 1/36 chance for maximum sockets fully linked when no gems are socketed).
 - **Maps and MapKeys** (normal, magic, rare and unique): non-unique maps roll four equal outcomes — no change;
   unidentified preserving existing mods (normal maps stay identified); an 8-mod corrupted rare (4 prefixes, 4 suffixes;
   awards `CorruptMap8Mods`); or a rerolled 4–6 mod corrupted rare upgraded by +1 tier (`MapKeyTier1..15` -> `+1`,
@@ -1239,8 +1236,7 @@ is 0) are refused before spending. `CurrencyMoreCorrupt` and `CurrencyIncursionC
   `Domain = 13` for `AbyssJewel`, preserving Cluster enchantments); brick to a 3–4 affix corrupted rare (preserving
   fractured mods and Cluster enchantments, rolling base Cluster enchantments if bricked from a unique Cluster Jewel);
   or transformation into a weighted corruption-exclusive unique jewel of the same base (Crimson/Viridian/Cobalt only,
-  excluding pinnacle boss, Simulacrum, Heist and recipe uniques and the ten always-corrupted 2.0.0 jewels 3.20.0 left
-  out of the pool, such as Combustibles and Weight of Sin, awarding `CorruptToCorruptUniqueJewel`; Abyss,
+  excluding pinnacle boss, Simulacrum, Heist and recipe uniques, awarding `CorruptToCorruptUniqueJewel`; Abyss,
   Cluster, Prismatic and Timeless jewels fall back to no-change).
 - **Flasks** (life, mana, hybrid, utility — normal, magic and unique): corrupts the flask and shifts quality by -10% to
   +10% (clamped 0–40%, allowing 20% flasks to reach up to 30%).
@@ -1340,21 +1336,7 @@ item overrides remain open. No extracted-data changes are required.
   one mod, Jeweller's adds a white socket or removes one, Fusing adds or removes one link of the largest group, the
   Scrap and Whetstone set a random 0-20% quality. Each either-or is 50/50 (the wiki's tested odds for Jeweller's and
   Fusing; none published for Chaos and Exalted). Anything else is refused before spending (`CurrencyEffects.Tainted`).
-- **Tainted Mythic Orb** (`TaintedCurrency.Mythic`): on a corrupted non-unique equipment item (not a map, vestigial or
-  synthesised) whose base has a drop-anywhere unique, half the uses destroy the item; otherwise a unique of the base is
-  drawn by weight against a total padded to at least 2000 with destruction (poewiki's 3.22 community model; our unique
-  weights scaled so a common unique weighs 2000). The unique keeps the item's level, quality, sockets and links (then
-  its own fixed socket rules, such as Tabula Rasa's or abyssal sockets) and stays corrupted; the use is refused when
-  the unique cannot be made on this base or would drop a socketed gem. A destruction spends the orb and removes the
-  item in one save (`ItemMoves.UseAndDestroy`); under Hinekora's Lock it has no preview and the use is refused. Worn
-  items and the other weapon set are refused. The base's uniques are not limited by the item's level (their drop
-  levels are not in our data).
-- **Tainted Divine Teardrop** (`TaintedCurrency.Teardrop`): on a corrupted rare, each explicit that is not crafted or
-  fractured goes one tier up, down or stays (a third each, our rule), within the tiers of its ModType and kind the base
-  rolls at its level; metamods are ignored.
-- Tainted Catalyst and Tainted Oil are implemented elsewhere (catalysts, Blight anointing). Tainted Blessing left the
-  game in 3.23.0 (patch notes: "can no longer be obtained, and existing items will be deleted"); the client keeps its
-  `CurrencyLabyrinthEnchantCorrupt` row with an empty action, so nothing uses it.
+  Tainted Mythic, Tainted Divine Teardrop, Tainted Catalyst, Tainted Oil and Tainted Blessing are not implemented.
 
 ## 6. Equipment on the character: visuals, attributes, gem skills
 
