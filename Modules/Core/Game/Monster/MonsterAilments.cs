@@ -567,7 +567,8 @@ public static partial class Game
         int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
         bool meleeStrike = false, bool fleeFromHitOrigin = false, bool defaultWeaponAttack = false,
-        bool weaponAllDamageChills = false)
+        bool maceOrSceptreContact = false, DamagePacket? maceChillDamage = null, DamagePacket? weaponGuaranteedDamage = null,
+        bool weaponAllDamageChills = false, bool targetLowLifeBeforeHit = false)
     {
         bool owned = ownHit ?? playerHit;
         if (owned && !spell && m.Hostile && skill is not null
@@ -692,10 +693,12 @@ public static partial class Game
             && (!limitCascadeKnockback || !CascadeKnockbacks.TryGetValue(m, out var last) || now >= last.ReadyAt)
             && KnockbackOnHitLocked(player, m, playerStats, skill, now, random, hitOrigin,
                 attackerSize: attackerSize, attackerHasReversedStat: attackerHasReversedStat,
-                guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
-                area: areaHit, spell: spell)
-            && limitCascadeKnockback)
-            CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
+                guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback
+                    || closeRangeBowKnockback || barbedTipsKnockback,
+                area: areaHit, spell: spell))
+        {
+            if (limitCascadeKnockback) CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
+        }
         // "You gain Onslaught for 4 seconds on Hit" and "Gain Arcane Surge on Hit with Spells" (Honoured Berserker
         // and Flood tattoos): every player hit, the spells-only one gated by the hit's own spell flag.
         if (playerHit)
@@ -989,7 +992,11 @@ public static partial class Game
                 };
         }
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
-                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed))
+                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned,
+                cursedBeforeHit: preCursed,
+                meleeAttack: false,
+
+                lightningSkillChance: 0))
         {
             player.Area.ActivePoisonMonsters.Add(targetId);
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);

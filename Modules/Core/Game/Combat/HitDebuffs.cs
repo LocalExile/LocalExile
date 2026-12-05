@@ -288,6 +288,7 @@ public static partial class Game
             otherWeapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0);
         bool hasWeaponDebuff = guaranteed != 0 || chance != 0 || critGuaranteed != 0 || chillMs > 0
             || witherPoisonMin > 0 || mainPhasing > 0 || offPhasing > 0;
+
         if (!hasWeaponDebuff) return skill;
         Dictionary<uint, int> hit = skill is null ? new() : new(skill);
         if (guaranteed != 0) hit[Stat.LocalMaimOnHit] = guaranteed;
