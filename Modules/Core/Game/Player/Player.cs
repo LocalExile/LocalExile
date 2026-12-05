@@ -1630,11 +1630,24 @@ public static partial class Game
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
                     lifeAfter = lifeBefore;
                     manaAfter = manaBefore;
+                    corpseRecoveryDue = null;
                 }
                 else
                 {
                     if (DissolutionOfTheFlesh.Step(player, now, recoveryStats)) lifeUnpredicted = true;
                     uint lifeCap = LifeCap(player);
+                    double corpseRecovery = 0;
+                    if (RecoveryStat(Stat.ConsumeNearbyCorpseEvery3SecondsToRecoverPctMaximumLife) > 0 && !InTown(player))
+                    {
+                        corpseRecoveryDue ??= now + 3;
+                        if (now >= corpseRecoveryDue.Value)
+                        {
+                            double elapsedIntervals = 1 + Math.Floor((now - corpseRecoveryDue.Value) / 3);
+                            corpseRecoveryDue += elapsedIntervals * 3;
+                            corpseRecovery = RecoveryMasteryConsumeNearbyCorpseLocked(player, now, RecoveryStat);
+                        }
+                    }
+                    else corpseRecoveryDue = null;
                     var leeched = TakeLeechRecovery(player, now, lifeBefore >= lifeCap, manaBefore >= manaCap,
                         player.EnergyShield.Current >= player.EnergyShield.Maximum);
                     double mapRecovery = PanelStats.MapRecoveryMultiplier(RecoveryStat);

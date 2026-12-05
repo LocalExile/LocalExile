@@ -44,6 +44,22 @@ static partial class Game
         return true;
     }
 
+    static double RecoveryMasteryConsumeNearbyCorpseLocked(Player player, double now,
+        Func<uint, int> get)
+    {
+        const int radius = 50;
+        var at = player.Walk.Position(now);
+        var candidate = player.Area.SyncDeadMonsters()
+            .Where(entry => IsCorpse(entry.Monster) && !entry.Monster.Ailments.Shattered)
+            .Select(entry => (entry.Id, entry.Monster, Distance: Dist(entry.Monster.Walk.Position(now), at)))
+            .Where(entry => entry.Distance <= radius)
+            .OrderBy(entry => entry.Distance).ThenBy(entry => entry.Id).FirstOrDefault();
+        if (candidate.Monster is not { } corpse) return 0;
+        ProjectilesFor(player).ConsumeSpellCorpse(candidate.Id, corpse, now);
+        return LifeRecovery.NonLeechBlocked(get) ? 0
+            : player.PlayerMaxLife * (double)get(Stat.ConsumeNearbyCorpseEvery3SecondsToRecoverPctMaximumLife) / 100;
+    }
+
     /// <summary>The Devour-supported killing blow's corpse: true when it was consumed (the caller removes the corpse
     /// object). The support's life/mana recovery already happened when the hit landed; this takes the corpse from
     /// summoning, explosions and warcries and records the consumed-corpse recently event. A shattered or already
