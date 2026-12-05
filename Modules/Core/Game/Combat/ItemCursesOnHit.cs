@@ -63,11 +63,15 @@ public static partial class Game
     }
 
     static void ItemHexesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> stats,
-        double now, uint? casterId = null)
+        double now, uint? casterId = null, Random? random = null)
     {
         foreach (var (stat, effect) in ItemCurseOnHitStats)
         {
             int level = stats.GetValueOrDefault(stat);
+            if (casterId is not null && stat == Stat.CurseOnHitLevelVulnerability && level < 10
+                && stats.GetValueOrDefault(Stat.CurseOnHitLevel10VulnerabilityPct) is > 0 and var chance
+                && RandomRolls.Chance(chance, 100, random ?? AreaRng(player)))
+                level = 10;
             if (level <= 0) continue;
             if (target.HasCurses && target.Curses.All.TryGetValue((casterId ?? player.Id, effect), out var held)
                 && now < held.Until && now - held.Applied < 1) continue;
