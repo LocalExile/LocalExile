@@ -13,6 +13,7 @@ public sealed class PlayerElementalAilments
     public readonly record struct HitSettings(int IgniteChance, int FreezeChance, int ShockChance,
         int ChillEffectFinalPct, int ShockDurationFinalPct, int IgniteDamageFinalPct)
     {
+        public bool NeverIgnite { get; init; }
         public bool NeverFreeze { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
@@ -261,10 +262,12 @@ public sealed class PlayerElementalAilments
             Reconcile(get);
             // The caller's duration factor scales the ailments a hit puts on you; a reflected one (Inflict) is excluded.
             int critAvoid = critical ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
+            bool criticalAilment = critical;
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
                 seconds * durationFactor, now, get, random, source, critAvoid, canInflict);
-            double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
-            if (critical || RandomRolls.Chance(settings.IgniteChance, 100, random))
+            double SourceFactor(uint stat, int additional = 0) =>
+                Math.Max(0, 1 + ((long)(settings.SourceStats?.Invoke(stat) ?? 0) + additional) / 100d);
+            if (!settings.NeverIgnite && (criticalAilment || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
                 Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
@@ -283,12 +286,12 @@ public sealed class PlayerElementalAilments
                 * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100.0)
                 * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0)));
             if (chill >= 5) Add(Kind.Chill, chill, 2 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
-            if (!settings.NeverFreeze && (critical || RandomRolls.Chance(settings.FreezeChance, 100, random)))
+            if (!settings.NeverFreeze && (criticalAilment || RandomRolls.Chance(settings.FreezeChance, 100, random)))
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal));
             double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
                 * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)
                 * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)));
-            if (shock >= 5 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
+            if (shock >= 5 && (criticalAilment || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }
     }

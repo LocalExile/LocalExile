@@ -50,10 +50,10 @@ public static partial class Game
         if (use.LifePerUse > 0)
         {
             player.RecentEvents.Record(StatConditions.UsedLifeFlask, now);
-            if (character(Stat.RemoveBleedOnLifeFlaskUse) != 0)
-                player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         }
         ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
+        if (use.LifePerUse > 0 && character(Stat.RemoveBleedOnLifeFlaskUse) != 0)
+            player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         // Sample the payer at accepted use, including a hybrid flask whose life recovery goes to a minion.
         int chargeChance = use.ManaPerUse > 0 ? character(Stat.GainPowerChargeOnManaFlaskUsePctChance) : 0;
         if (chargeChance > 0 && RandomRolls.Chance(chargeChance, 100, AreaRng(player)))

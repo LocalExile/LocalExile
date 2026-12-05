@@ -31,11 +31,11 @@ public sealed class EnergyShield
     public Action? ConditionsChanged;
     /// <summary>Energy Shield recharge transitioned from inactive to active at the supplied game time.</summary>
     public Action<double>? RechargeStarted;
+    public double LastRechargeStartedAt { get; private set; } = double.NegativeInfinity;
     /// <summary>Current changed (the Life component writes it: AreaLife).</summary>
     public Action? Changed;
     double interruptedAt = double.NegativeInfinity, fraction;
     double rechargeStartedAt = double.NegativeInfinity, rechargeProtection;
-    public double LastRechargeStartedAt { get; private set; } = double.NegativeInfinity;
 
     public void SetRechargeProtection(double seconds) => rechargeProtection = Math.Max(0, seconds);
 
@@ -68,7 +68,7 @@ public sealed class EnergyShield
         if (!double.IsFinite(now) || Current >= Maximum || Recharging || RechargePerMinute(Maximum, get) <= 0
             || get(Stat.CannotRecoverEnergyShield) != 0 || get(Stat.NoEnergyShieldRecovery) != 0) return;
         interruptedAt = double.NegativeInfinity;
-        LastRechargeStartedAt = rechargeStartedAt = now;
+        rechargeStartedAt = LastRechargeStartedAt = now;
         Recharging = true;
         RechargeStarted?.Invoke(now);
     }
@@ -82,13 +82,7 @@ public sealed class EnergyShield
         Current -= absorbed;
         return amount - (int)absorbed;
     }
-    public void Empty()
-    {
-        Current = 0;
-        fraction = 0;
-        LastRechargeStartedAt = double.NegativeInfinity;
-        StopRecharge();
-    }
+    public void Empty() { LastRechargeStartedAt = double.NegativeInfinity; Current = 0; fraction = 0; StopRecharge(); }
     /// <summary>A cost paid from Energy Shield (a skill's cost): unlike damage, it does not restart the recharge delay.
     /// False, and nothing spent, when there is not that much.</summary>
     public bool Spend(uint amount)
@@ -208,7 +202,7 @@ public sealed class EnergyShield
         if (to >= start && recharge > 0)
         {
             bool started = !Recharging;
-            if (started) LastRechargeStartedAt = rechargeStartedAt = Math.Max(from, start);
+            if (started) rechargeStartedAt = LastRechargeStartedAt = Math.Max(from, start);
             Recharging = true;
             if (started) RechargeStarted?.Invoke(rechargeStartedAt);
         }

@@ -2230,16 +2230,20 @@ public static partial class Game
         conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
         int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
         int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
+        double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
         int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
             + Math.Max(0, localShieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
-        double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
+        int tribunalBlock = 0;
+        if (player.ReceivedAuras.Count > 0)
+            foreach (var received in player.ReceivedAuras.Values)
+                if (received.EffectId == AuraCatalog.TribunalAlly && received.SkillStats is { } stats)
+                    foreach (var (key, value) in stats)
+                        if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
+        rawAttack += tribunalBlock;
         double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
         if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
             blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
-        int tribunalBlock = player.ReceivedAuras.Values.Where(aura => aura.EffectId == AuraCatalog.TribunalAlly)
-            .Select(aura => aura.SkillStats?.FirstOrDefault(stat => stat.Key == Stat.AdditionalBlockPct).Value ?? 0)
-            .DefaultIfEmpty(0).Max();
-        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack + tribunalBlock) * blockFactor);
+        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
         int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
         pools = pools with
         {

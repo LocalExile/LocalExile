@@ -213,8 +213,9 @@ public static partial class Game
             && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
             && (holdingShield ?? WeaponProfileFor(player, activeSet: true).Shield))
         {
-            ApplyIntimidateLocked(attacker, now, now + HitDebuffSeconds,
-                stats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+            double intimidateUntil = now + HitDebuffSeconds;
+            ApplyIntimidateLocked(attacker, now, intimidateUntil,
+                stats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), stats.GetValueOrDefault);
             changed = true;
         }
         return changed;
@@ -285,8 +286,10 @@ public static partial class Game
         int offPhasing = (offHand ? weapon : otherWeapon)?.GetValueOrDefault(Stat.LocalChanceToGainPhasingOnHitPct) ?? 0;
         int witherPoisonMin = Math.Max(weapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0,
             otherWeapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0);
-        if (guaranteed == 0 && chance == 0 && critGuaranteed == 0 && chillMs <= 0 && witherPoisonMin <= 0
-            && mainPhasing <= 0 && offPhasing <= 0) return skill;
+        bool hasWeaponDebuff = guaranteed != 0 || chance != 0 || critGuaranteed != 0 || chillMs > 0
+            || witherPoisonMin > 0 || mainPhasing > 0 || offPhasing > 0;
+
+        if (!hasWeaponDebuff) return skill;
         Dictionary<uint, int> hit = skill is null ? new() : new(skill);
         if (guaranteed != 0) hit[Stat.LocalMaimOnHit] = guaranteed;
         if (chance != 0) hit[Stat.LocalMaimOnHitPct] = chance;
@@ -335,7 +338,8 @@ public static partial class Game
         if (intimidate)
             ApplyIntimidateLocked(m, now, now + HitDebuffSeconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
         if (unnerve) { m.UnnervedUntil = Math.Max(m.UnnervedUntil, now + HitDebuffSeconds); m.PresentationChanged?.Invoke(); }
-        if (RandomRolls.Chance(get(Stat.ChanceToCrushOnHitPct), 100, random))
+        bool rolledCrush = RandomRolls.Chance(get(Stat.ChanceToCrushOnHitPct), 100, random);
+        if (rolledCrush)
             { m.CrushedUntil = Math.Max(m.CrushedUntil, now + CrushSeconds); m.PresentationChanged?.Invoke(); }
         int maim = !spell && (get(Stat.LocalMaimOnHit) != 0 || critical && get(Stat.CauseMaimOnCriticalStrikeAttack) != 0) ? 100
             : ActorScale.Saturate((long)get(Stat.MaimOnHitPct)
@@ -352,7 +356,10 @@ public static partial class Game
             AddMonsterGraspingVineLocked(m, now);
     }
 
-    static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct)
+    static void ApplyPlayerIntimidateLocked(Player player, SpawnedMonster monster, double now, double until, int stunDurationPct) =>
+        ApplyIntimidateLocked(monster, now, until, stunDurationPct);
+
+    static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct, Func<uint, int>? get = null)
     {
         monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, until);
         if (stunDurationPct > 0)
@@ -384,13 +391,19 @@ public static partial class Game
         TryMaimOnHitLocked(m, chance, physicalTaken, now, random, 0);
 
     public static bool TryMaimOnHitLocked(SpawnedMonster m, int chance, int physicalTaken, double now, Random random,
-        int dotTaken) => m.Hostile && TryApplyMaimLocked(m, chance, physicalTaken, now, random, dotTaken);
+        int dotTaken, int movementSlowPct = 0) =>
+        TryMaimOnHitLocked(m, chance, physicalTaken, now, random, dotTaken, movementSlowPct, null);
+
+    static bool TryMaimOnHitLocked(SpawnedMonster m, int chance, int physicalTaken, double now, Random random,
+        int dotTaken, int movementSlowPct, Func<uint, int>? get) =>
+        m.Hostile && TryApplyMaimLocked(m, chance, physicalTaken, now, random, dotTaken, movementSlowPct, get);
 
     /// <summary>Whether the player avoids an incoming Maim (immune_to_maim or Garukhan's avoid_maim_%_chance).</summary>
     public static bool PlayerAvoidsMaim(Func<uint, int> get, Random random) =>
         get(Stat.ImmuneToMaim) != 0 || RandomRolls.Chance(get(Stat.AvoidMaimPctChance), 100, random);
 
-    static bool TryApplyMaimLocked(SpawnedMonster m, int chance, int physicalTaken, double now, Random random, int dotTaken)
+    static bool TryApplyMaimLocked(SpawnedMonster m, int chance, int physicalTaken, double now, Random random,
+        int dotTaken, int movementSlowPct = 0, Func<uint, int>? get = null)
     {
         if (m.Dead || m.Life == 0) return false;
         if (m.Effects[Stat.ImmuneToMaim] != 0 || RandomRolls.Chance(m.Effects[Stat.AvoidMaimPctChance], 100, random))
@@ -405,7 +418,8 @@ public static partial class Game
             var modifiers = MaimDotTaken.GetOrCreateValue(m);
             modifiers.Add(now, now + MaimSeconds, dotTaken);
         }
-        m.MaimedUntil = Math.Max(m.MaimedUntil, now + MaimSeconds);
+        double until = now + MaimSeconds;
+        m.MaimedUntil = Math.Max(m.MaimedUntil, until);
         m.PresentationChanged?.Invoke();
         physicalTaken = Math.Max(0, physicalTaken);
         if (physicalTaken > 0 && (physicalTaken >= m.MaimedPhysicalTakenPct || m.MaimedPhysicalTakenUntil <= now))

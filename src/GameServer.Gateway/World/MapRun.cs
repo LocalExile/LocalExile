@@ -97,8 +97,16 @@ public sealed class MapMods
     public double QuantityFactor => Math.Max(0, 100 + Quantity) / 100.0;
     public double PackSizeFactor => Math.Max(0, 100 + PackSize) / 100.0;
 
-    public AreaPopulation.PackScale Packs =>
-        new(PackSizeFactor, ExtraNormalPacks, ExtraMagicPacks, ExtraRarePacks, RarePackIncrease, MagicPackIncrease);
+    public AreaPopulation.PackScale Packs
+    {
+        get
+        {
+            var packs = new AreaPopulation.PackScale(PackSizeFactor, ExtraNormalPacks, ExtraMagicPacks, ExtraRarePacks,
+                RarePackIncrease, MagicPackIncrease);
+
+            return packs;
+        }
+    }
 
     /// <summary>Folded into a spawned monster's life and hit (maximum_life_+% / damage_+%).</summary>
     public Dictionary<uint, int> MonsterEffectStats()

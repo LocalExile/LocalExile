@@ -27,6 +27,7 @@ public sealed class FortificationState
     }
     double lastTime = double.NegativeInfinity, nextHitGain = double.NegativeInfinity;
     int activeMaximum = BaseMaximum;
+    int recoveryAdditiveFloor, recoveryMinimumOverride;
     public double StackSeconds { get; private set; }
     readonly record struct Grant(int Count, double ExpiresAt);
     public readonly record struct Carried(int Count, double Remaining);
@@ -113,6 +114,7 @@ public sealed class FortificationState
         lastTime = nextHitGain = double.NegativeInfinity;
         StackSeconds = 0;
         activeMaximum = BaseMaximum;
+        recoveryAdditiveFloor = recoveryMinimumOverride = 0;
     }
 
     public Transfer Carry(double now)
@@ -131,6 +133,16 @@ public sealed class FortificationState
         nextHitGain = now + Math.Max(0, carried.HitDelay);
     }
 
+    public void SetRecoveryFloors(double now, int additiveFloor, int minimumOverride)
+    {
+        Advance(now);
+        recoveryAdditiveFloor = Math.Max(0, additiveFloor);
+        recoveryMinimumOverride = Math.Max(0, minimumOverride);
+    }
+
+    long EffectiveForRecovery(long count) =>
+        Math.Max(Math.Min(count + recoveryAdditiveFloor, activeMaximum), recoveryMinimumOverride);
+
     void Advance(double now)
     {
         if (!double.IsFinite(now) || now < 0) throw new ArgumentOutOfRangeException(nameof(now));
@@ -143,7 +155,7 @@ public sealed class FortificationState
                 .Distinct().Order().Append(now))
             {
                 long count = grants.Where(g => g.ExpiresAt > from).Sum(g => (long)g.Count);
-                StackSeconds += Math.Min(count, activeMaximum) * (boundary - from);
+                StackSeconds += EffectiveForRecovery(count) * (boundary - from);
                 from = boundary;
             }
         }

@@ -6,41 +6,6 @@ public static partial class Game
     // friendly monsters: an ally coming in or going out presents its auras again (a minion: its owner's stats).
     const ZoneKind SharedAuraZones = ZoneKind.SharedAuras;
 
-    const int UniqueHelmetAuraRadius = 60;
-
-    static Item? ActiveUniqueHelmet(Player player) => ItemsOf(player).Items(PlayerInventories.Helmet)
-        .FirstOrDefault(item => item.Item.Rarity == ItemRarity.Unique && !IsInactive(player, item.Id))?.Item;
-
-    static IEnumerable<SharedAura> SharedEquipmentAndAscendancyAuras(Player player)
-    {
-        if (player.PlayerLife == 0 || InTown(player)) yield break;
-        var (_, resistance, damage) = CommanderOfDarkness(StatSourceValues(player));
-        if (resistance > 0 || damage > 0)
-            yield return new(new(ushort.MaxValue, -1, AuraCatalog.CommanderProximity, "Commander of Darkness",
-                0, 0, 0, 0, CommanderElementalResistancePct: resistance, CommanderDamagePct: damage), AuraCatalog.BaseRadius, 0);
-
-        if (ActiveUniqueHelmet(player) is not { } helmet) yield break;
-        var mods = ItemsFor(player).Mods;
-        var damageFromSockets = new Dictionary<uint, int>();
-        EmptySocketPools.ApplyItemSocketScaling([helmet], mods, damageFromSockets);
-        if (damageFromSockets.Count > 0)
-            yield return new(new(ushort.MaxValue - 1, -1, AuraCatalog.TyrantCrownAlly, "Crown of the Tyrant",
-                0, 0, 0, 0, SkillStats: [.. damageFromSockets.Select(x => (x.Key, x.Value))]), UniqueHelmetAuraRadius, 0);
-
-        var stats = PlainItemSum(helmet, mods);
-        int PerHundred(uint stat, int attribute) => ActorScale.Saturate((long)stats.GetValueOrDefault(stat) * (attribute / 100));
-        int block = PerHundred(Stat.DominanceAdditionalBlockPctOnNearbyAlliesPer100Strength, player.Pools.Strength);
-        int critical = PerHundred(Stat.DominanceCriticalStrikeMultiplierPlusOnNearbyAlliesPer100Dexterity, player.Pools.Dexterity);
-        int cast = PerHundred(Stat.DominanceCastSpeedPlusPctOnNearbyAlliesPer100Intelligence, player.Pools.Intelligence);
-        if (block != 0 || critical != 0 || cast != 0)
-            yield return new(new(ushort.MaxValue - 2, -1, AuraCatalog.TribunalAlly, "Mask of the Tribunal", 0, 0, 0, 0,
-                SkillStats: [(Stat.AdditionalBlockPct, block), (Stat.BaseCriticalStrikeMultiplierPlus, critical),
-                    (Stat.BaseCastSpeedPlusPct, cast)]), UniqueHelmetAuraRadius, 0);
-    }
-
-    static int SharedSkillAuraEffect(Player player) => ActorScale.Saturate((long)player.Pools.AuraEffectPct
-        - StatSourceValues(player).GetValueOrDefault(Stat.AuraEffectOnSelfFromYourSkillsPlusPct));
-
     static bool NonCurseAurasOnlyReachLinks(Player player) =>
         StatSourceValues(player).GetValueOrDefault(Stat.NonCurseAurasOnlyApplyToYouAndLinkedTargets) != 0;
 
@@ -140,7 +105,7 @@ public static partial class Game
         }
         var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
         Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
-        AddMinionSigilLightning(player, at, auraTime, values);
+        AddMinionSigilBuff(player, at, auraTime, values);
         return values;
     }
 
@@ -150,18 +115,19 @@ public static partial class Game
     /// <paramref name="icons"/> is each player aura reaching it, by buff row and caster, for its buff bar.</summary>
     public static Dictionary<uint, int> AllyAuraStats(Player player, uint id, SpawnedMonster body, out List<(ushort Row, uint Source)> icons)
     {
-        // shortcut: under "non-curse auras only apply to you and linked targets" a Mercenary is never counted as linked;
-        // read the Luminary link to it here when that keystone and link skills meet.
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
+        const bool linked = false;
+
         icons = [];
-        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly)
+        if (player.PlayerLife > 0 && !InTown(player))
             foreach (var a in player.Auras.Values)
-                if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
+                if (!a.SelfOnly && SharedPlayerAura(a.EffectId)
+                    && (linkedOnly ? linked : SharedAuraReaches(player, player.Id, a.SkillId, id)))
                     icons.Add((a.BuffRow, player.Id));
         foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
             foreach (var a in p.SharedAuras)
                 if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
-        return AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out _, out _);
+        return AllyAuraValues(player, id, body, linkedOnly, linked, ownEffect: 0, out _, out _);
     }
 
     // The auras reaching an allied body (a minion, or a Mercenary): its owner's whose zone holds it (a body-less minion stands
@@ -173,11 +139,15 @@ public static partial class Game
         bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
         var skills = SkillsFor(player);
         bool active = player.PlayerLife > 0 && !InTown(player);
-        int sharedEffect = active && player.Auras.Count > 0 ? SharedSkillAuraEffect(player) : 0;
-        var own = !active ? [] : player.Auras.Values
-            .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
-            .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)sharedEffect
-                + a.SupportEffectPct + ownEffect) });
+
+        int auraEffect = active && player.Auras.Count > 0 ? SharedSkillAuraEffect(player) : 0;
+        var own = !active ? [] : ShareableSkillAuras(player)
+            .Where(aura => linkedOnly ? linked : Reaches(player.Id, aura.SkillId))
+            .Select(aura => aura with
+            {
+                AffectsSelf = true,
+                ExternalEffectPct = ActorScale.Saturate((long)auraEffect + aura.SupportEffectPct + ownEffect),
+            });
         var directAvian = SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
             .Select(a => a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownEffect) });
         var ownHelmet = player.SharedAuras

@@ -41,7 +41,10 @@ public static partial class Game
 
     const ushort HighImpactMineBuff = 1402;
     sealed record EnemyMineAura(GameArea Area, Player Owner, PlacedSkills.Placed Mine, Zone Zone,
-        int Exposure, int DamageTaken, int DoubleDamage);
+        int Exposure, int DamageTaken, int DoubleDamage)
+    {
+        public int CriticalChanceIncreased { get; init; }
+    }
     static readonly RuleTable<GameArea, Dictionary<uint, EnemyMineAura>> EnemyMineAuras = new();
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, EnemyMineAura>> EnemyMineAuraRecipients = new();
 
@@ -50,9 +53,10 @@ public static partial class Game
         var area = player.Area;
         if (EnemyMineAuras.TryGetValue(area, out var current) && current.ContainsKey(mine.Id)) return;
         int exposure = pyroclast ? mine.Own.GetValueOrDefault(Stat.PyroclastMineAuraFireExposurePctToApply) : 0;
+        int criticalChance = 0;
         int damageTaken = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.LightningExplosionMineAuraDamageTakenPlusPct);
         int doubleDamage = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.SupportRemoteMine2ChanceToDealDoubleDamagePctAgainstEnemiesNearMines);
-        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0) return;
+        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0 && criticalChance <= 0) return;
         var stats = CharacterPlayerStats(player);
         int Get(uint key) => GolemStat(stats, key) + GolemStat(mine.Own, key);
         double increased = (double)Get(Stat.AuraEffectPlusPct) + Get(Stat.NonCurseAuraEffectPlusPct)
@@ -66,7 +70,7 @@ public static partial class Game
         else
             damageTaken = (int)Math.Clamp(Math.Truncate(damageTaken
                 * Math.Max(0, 1 + (increased + Get(Stat.LightningExplosionMineAuraEffectPlusPct)) / 100)), 0, int.MaxValue);
-        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0) return;
+        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0 && criticalChance <= 0) return;
 
         var scaling = SkillAreaStats(player, mine.Own, mine.Effect, stats);
         int radius = SkillArea.Radius(35, key => scaling.GetValueOrDefault(key)
@@ -92,7 +96,10 @@ public static partial class Game
             },
             Left = id => DropRecipient(area, mine.Id, id),
         };
-        aura = new(area, player, mine, zone, exposure, damageTaken, doubleDamage);
+        aura = new(area, player, mine, zone, exposure, damageTaken, doubleDamage)
+        {
+            CriticalChanceIncreased = criticalChance,
+        };
         (current ?? EnemyMineAuras.GetOrCreateValue(area)).Add(mine.Id, aura);
         area.Zones.Add(zone, CombatLifetime);
     }
@@ -165,7 +172,7 @@ public static partial class Game
         return chance;
     }
 
-    static int StormblastDamageTaken(SpawnedMonster monster, double now)
+    static int EnemyMineDamageTaken(SpawnedMonster monster, double now)
     {
         if (double.IsNaN(now) || !EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
             || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;

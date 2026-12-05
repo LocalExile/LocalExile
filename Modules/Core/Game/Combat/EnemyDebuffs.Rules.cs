@@ -35,6 +35,7 @@ public static partial class Game
             if (Dist(m.Walk.Position(now), at) > radius || !ApplyPlayerTauntLocked(player, m, now, seconds)) continue;
             taunted++;
             if (fromWarcry) MarkWarcryTaunted(m, player.Id, m.TauntedUntil);
+
             if (intimidate) ApplyIntimidateLocked(m, now, m.TauntedUntil, stunDurationPct);
         }
         return taunted;
@@ -475,6 +476,9 @@ public static partial class Game
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         ushort[] currentNodes, bool hardMode, DebuffSteps steps)
     {
+        bool LocalBlindWeapon((Item Item, ItemCatalog.BaseType? Type)? hand) => hand is { Item.Rarity: ItemRarity.Unique } held
+            && ItemModStats.ModifierStatValue(held.Item, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAreBlinded) > 0;
+
         var auras = current.Where(a => a.Template != PassiveBuffAuras.BlindTemplate
             && a.Template != OccultistNearbyChilledTemplate
             && a.Template != ChampionNearbyTauntedTemplate).ToList();
@@ -489,8 +493,6 @@ public static partial class Game
         if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0
             || LocalBlindWeapon(ActiveMainHand(player)) || LocalBlindWeapon(ActiveOffHand(player)))
             blindRadius = Math.Max(blindRadius ?? 0, 35);
-        bool LocalBlindWeapon((Item Item, ItemCatalog.BaseType? Type)? hand) => hand is { Item.Rarity: ItemRarity.Unique } held
-            && ItemModStats.ModifierStatValue(held.Item, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAreBlinded) > 0;
         int intimidateRadius = StatOf(playerStats, Stat.VirtualNearbyEnemiesAreIntimidated) > 0 ? 25 : 0;
         if (StatOf(playerStats, Stat.NearbyEnemiesAreIntimidatedWhileYouHaveRage) > 0
             && StatOf(playerStats, Stat.CurrentRage) > 0)

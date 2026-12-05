@@ -263,16 +263,19 @@ public sealed class StatEngineL2MetaUniquesTests
             if (ReferenceEquals(player, target)) events.Add((type, amount, target.EnergyShield.Current));
         });
 
-        // The original resource writer pays these four simultaneous quarter-point sources together.
+        // Fractional elemental and chaos ground losses keep separate resource carries and typed observations.
         player.Degens.Set(new object(), DamageType.Cold, .25);
         player.Degens.Set(new object(), DamageType.Lightning, .25);
         player.Degens.Set(new object(), DamageType.Chaos, .25);
         player.Degens[new object()] = .25; // legacy source with no damage type
-        double carry = 0, physicalCarry = 0;
+        double carry = 0, physicalCarry = 0, chaosCarry = 0;
+        int lifeLoss = 0;
+        var stats = new Dictionary<uint, int>();
         for (int tick = 0; tick < 4; tick++)
-            Assert.Equal(0, Game.ApplyGroundDegenOverTime(player, now + tick, now + tick + 1, 1, 1, default,
-                false, _ => 0, ref carry, ref physicalCarry, out _));
-        Assert.Equal(496u, player.EnergyShield.Current);
+            lifeLoss += Game.ApplyGroundDegenOverTime(player, now + tick, now + tick + 1, 1, 1, default,
+                false, stats.GetValueOrDefault, ref carry, ref physicalCarry, ref chaosCarry, out _, out _, stats);
+        Assert.Equal(2, lifeLoss);
+        Assert.Equal(498u, player.EnergyShield.Current);
         Assert.Equal(3, events.Count);
         foreach (var type in new[] { DamageType.Cold, DamageType.Lightning, DamageType.Chaos })
             Assert.Equal(1, Assert.Single(events, e => e.Type == type).Amount);
@@ -283,7 +286,7 @@ public sealed class StatEngineL2MetaUniquesTests
             new Dictionary<uint, int> { [Stat.PhysicalDamageOverTimePctTakenAsCold] = 100 });
         var bleed = Assert.Single(events);
         Assert.Equal(DamageType.Cold, bleed.Type);
-        Assert.Equal(496u, bleed.Shield);
+        Assert.Equal(498u, bleed.Shield);
         Assert.Equal(bleed.Shield - (uint)bleed.Amount, player.EnergyShield.Current);
     }
 
@@ -296,12 +299,12 @@ public sealed class StatEngineL2MetaUniquesTests
         var stats = new Dictionary<uint, int>();
         player.Pools = player.Pools with { ChaosResistance = 0, EnergyShield = 500 };
         player.EnergyShield.SetMaximum(500, refill: true);
-        double groundCarry = 0, physicalCarry = 0;
+        double groundCarry = 0, physicalCarry = 0, chaosCarry = 0;
         var ground = new object();
         player.Degens.SetRawChaos(ground, 100);
         int GroundDamage(double from, DamageTakenWindow lethe = default) =>
             Game.ApplyGroundDegenOverTime(player, from, from + 1, 1, 1, default,
-                false, stats.GetValueOrDefault, ref groundCarry, ref physicalCarry, out _, stats, lethe);
+                false, stats.GetValueOrDefault, ref groundCarry, ref physicalCarry, ref chaosCarry, out _, out _, stats, lethe);
         Assert.Equal(100, GroundDamage(at));
         stats[Stat.AdditionalChaosResistanceAgainstDamageOverTimePct] = 30;
         Assert.Equal(70, GroundDamage(at + 1));
@@ -326,6 +329,30 @@ public sealed class StatEngineL2MetaUniquesTests
         player.Degens.Set(ground, DamageType.Fire, 100);
         Assert.Equal(50, GroundDamage(at + 5, new(at + 5, at + 6, .5)));
         Assert.Equal(100, GroundDamage(at + 6));
+
+        player.EnergyShield.SetMaximum(500, refill: true);
+        stats[Stat.KeystoneEldritchBattery] = 1;
+        Assert.Equal(100, GroundDamage(at + 7));
+        Assert.Equal(500u, player.EnergyShield.Current);
+        stats[Stat.KeystoneManaShield] = 1;
+        player.PlayerMana = 100;
+        Assert.Equal(60, GroundDamage(at + 8));
+        Assert.Equal(460u, player.EnergyShield.Current);
+        Assert.Equal(100u, player.PlayerMana);
+
+        stats.Remove(Stat.KeystoneEldritchBattery);
+        stats[Stat.KeystoneDivineFlesh] = 1;
+        Assert.Equal(60, GroundDamage(at + 9));
+        Assert.Equal(460u, player.EnergyShield.Current);
+        Assert.Equal(60u, player.PlayerMana);
+
+        stats.Clear();
+        player.Degens[ground] = 100;
+        Assert.Equal(100, GroundDamage(at + 10));
+        Assert.Equal(460u, player.EnergyShield.Current);
+        stats[Stat.BaseChaosDamageDamagesEnergyShieldPct] = 50;
+        Assert.Equal(50, GroundDamage(at + 11));
+        Assert.Equal(410u, player.EnergyShield.Current);
     }
 
     [Fact]

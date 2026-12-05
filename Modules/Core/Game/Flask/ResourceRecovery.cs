@@ -86,12 +86,9 @@ public static partial class Game
         waivedSeconds = trackManaWaiver ? ManaWaiverSeconds(waiver, from, to) : 0;
         double continuousLife = result.Life + copy;
         if (continuousLife > 0)
-        {
-            result.Life = continuousLife * Math.Max(0, 1 + PlayerStat(player, Stat.LifeRecoveryRatePlusPct) / 100d);
-            copy = 0;
-        }
+            continuousLife *= Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100d);
         double lifeAtEnd = result.Ended.Sum(effect => effect.RecoverLifeAtEndPct * (double)player.PlayerMaxLife / 100);
-        double life = (result.Life + copy) * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
+        double life = continuousLife * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
         double mana = result.Mana * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.ManaRecoverySpeedPlusPctFinalFromMap);
         return (life + lifeAtEnd, mana, result.Ended);
     }

@@ -208,7 +208,7 @@ public static partial class Game
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 session.EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
-            if (GrantKillBuffsLocked(player, monster, meleeKill, now, random))
+            if (GrantKillBuffsLocked(player, monster, meleeKill, now, random, skillStats))
                 session.EnqueueLater(() => SendWardBreak(player));
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);
             ChargesOnKill(player, monster, killSkill);

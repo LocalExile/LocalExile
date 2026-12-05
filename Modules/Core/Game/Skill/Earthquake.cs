@@ -65,8 +65,10 @@ public static partial class Game
     static void ScheduleEarthquakeAftershockLocked(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) centre, ushort sequence, AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical,
-        SkillCriticalRoll critical, double now, double radiusMore, double damageMore, RuthlessUse ruthlessUse, bool cryExerted,
-        bool seismicExerted, int? rallyingDamage, (uint Id, (int X, int Y) At)? mirage = null)
+        SkillCriticalRoll critical, double now, double radiusMore, double damageMore, RuthlessUse ruthlessUse,
+        bool cryExerted, bool seismicExerted, int? rallyingDamage,
+        IReadOnlyDictionary<uint, int>? areaStats = null,
+        (uint Id, (int X, int Y) At)? mirage = null)
     {
         var session = ProjectilesFor(player);
         if (mirage is null && session.EarthquakePending) return;
@@ -78,7 +80,7 @@ public static partial class Game
         int commonMore = Own(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal);
         double More(uint key) => Math.Max(0, 1 + (commonMore + Own(key) * (double)steps) / 100);
         double areaMore = Math.Max(0, 1 + Own(Stat.EarthquakeSkillAftershockAreaOfEffectPlusPctFinalPer100msDuration) * (double)steps / 100);
-        var area = SkillAreaStats(player, admitted.Stats, gem.Effect, stats);
+        var area = SkillAreaStats(player, areaStats ?? admitted.Stats, gem.Effect, stats);
         int radius = SkillArea.Radius(28, key => area.GetValueOrDefault(key), spell: false, areaMore);
         var source = CaptureExertedAreaAttack(player, skillId, admitted, hand, weapon, offCritical,
             More(Stat.EarthquakeSkillAftershockHitDamagePlusPctFinalPer100msDuration) * damageMore,

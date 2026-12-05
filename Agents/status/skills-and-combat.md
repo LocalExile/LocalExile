@@ -97,7 +97,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
 - Fortification from melee hits. Docs: [Fortification](../docs/game/fortification.md).
-- Replica Ambu's Charge shared Endurance Charges with a nearby party member in the native client check.
+- Incoming damage over time follows Energy Shield and mana defences. Guard and ailment timers retain their duration
+  rules, and recovery accounts for time spent moving or stationary. Equipment auras share their strongest stats,
+  while worn skill grants follow weapon restrictions and corrupted gem sockets enforce their requirements.
 - Vigilant Strike consumes its direct 8-second melee-hit Fortify grant and refreshes the displayed Fortification timer on a later grant through the shared path; cooldown bypass and fresh supported-client icon/timer behavior are verified live.
 - Shield skills beside a one-handed weapon (`is_dual_wielding`), and Shield Charge's path hits, arrival bash and forward wave. The charge passes through Actors and Chests and stops on solid scenery or its targeted monster. Shield attacks use shield-side accuracy.
   Docs: [11](../docs/protocol/11-skills.md) Â§10a and Â§10k, [13](../docs/protocol/13-items.md).

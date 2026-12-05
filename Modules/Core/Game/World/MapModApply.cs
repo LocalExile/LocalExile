@@ -213,8 +213,12 @@ public static partial class Game
     /// (<c>drop_card_chance_pct</c>, <c>drop_scarab_chance_pct</c>, ItemDrops.Roll): a factor f adds the base chance
     /// × (f − 1) per kill. A mod's factors per card, scarab and currency (<see cref="DropWeights.Item"/>) weigh the picks;
     /// a currency kind factor of 0 leaves the extra currency out.</summary>
+    static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, SpawnedMonster monster, Random rng,
+        DropWeights? weights, DropContext? context, double? scarabQuantity = null) =>
+        ExtraDropsFromMap(player, monster.Level, monster.Rarity, rng, weights, context, scarabQuantity);
+
     internal static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
-        DropWeights? weights = null, DropContext? context = null)
+        DropWeights? weights = null, DropContext? context = null, double? scarabQuantity = null)
     {
         if (MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
@@ -234,7 +238,7 @@ public static partial class Game
             yield return extraCard;
         double scarab = MapDropFactor(mods, Stat.MapScarabDropChancePlusPctFinalFromUberMod,
             Stat.MapUnscaledScarabDropChancePlusPctFinalFromUberMod, Stat.MapScarabDropChancePlusPctFinalFromFaridunWish);
-        if (scarab > 1 && MapDropExtra("drop_scarab_chance_pct", (scarab - 1) * MapScarabQuantity(mods), rng)
+        if (scarab > 1 && MapDropExtra("drop_scarab_chance_pct", (scarab - 1) * (scarabQuantity ?? MapScarabQuantity(mods)), rng)
             && MapScarab(drops, rng, monsterLevel, mods, weights, ctx) is { } extraScarab)
             yield return extraScarab;
         double currency = MapDropFactor(mods, Stat.MapCurrencyDropChancePlusPctFinalFromUberMod);

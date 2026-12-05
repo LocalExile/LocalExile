@@ -676,7 +676,8 @@ public static class StatConditions
     public const string HitUniqueEnemy = "hit_unique_enemy";
     public const string SummonedTotem = "summoned_totem";
     public const string CastSpell = "cast_spell", Attacked = "attacked", Impaled = "impaled",
-        TakenDamage = "Item.DamagedByHit", TakenSpellDamage = "taken_spell_damage", InflictedExposure = "inflicted_exposure",
+        TakenDamage = "Item.DamagedByHit", TakenAnyDamage = "taken_damage",
+        TakenSpellDamage = "taken_spell_damage", InflictedExposure = "inflicted_exposure",
         StunnedEnemy = "stunned_an_enemy", CastMarkSpell = "cast_a_mark_spell";
     public const string OwnedMinionDied = "player_minion_died";
     public const string UsedMinionSkill = "used_minion_skill";

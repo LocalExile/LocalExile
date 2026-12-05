@@ -132,13 +132,19 @@ public static partial class Game
         player.Instance.AddPlayer(player);
         // The auras shared with allies (readers skip a dead or in-town giver); their zones follow the player.
         int sharedEffect = SharedSkillAuraEffect(player);
-        player.SharedAuras = [.. player.Auras.Values.Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId)).Select(a => new SharedAura(a,
-                AuraRadius.Of(a, player.Pools.AuraAreaPct, SkillsFor(player), Stats),
-                ActorScale.Saturate((long)sharedEffect + a.SupportEffectPct))).Concat(SharedAvianAuras(player))
-                .Concat(SharedEquipmentAndAscendancyAuras(player))];
+        int EffectOf(AuraCatalog.Aura aura) => ActorScale.Saturate((long)sharedEffect + aura.SupportEffectPct);
+
+        var shared = ShareableSkillAuras(player).Select(aura => new SharedAura(aura,
+            AuraRadius.Of(aura, player.Pools.AuraAreaPct, SkillsFor(player), Stats), EffectOf(aura)))
+            .Concat(SharedAvianAuras(player)).Concat(SharedEquipmentAndAscendancyAuras(player));
+
+        player.SharedAuras = [.. shared];
         player.Fortification = OwnFortificationShareLocked(player, AreaTime(player));
         SyncSharedAuraZones(player, player.SharedAuras);
     }
+
+    static IEnumerable<AuraCatalog.Aura> ShareableSkillAuras(Player player) =>
+        player.Auras.Values.Where(aura => !aura.SelfOnly && SharedPlayerAura(aura.EffectId));
 
     public static Task CorrectMonsterCollisions(Player player)
     {

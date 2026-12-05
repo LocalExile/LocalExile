@@ -199,19 +199,6 @@ public static class ItemModStats
                 : row.GenerationType == ItemRolls.Suffix ? effect.Suffix : 0)
             + (effect.Unveiled != 0 && IsVeiledMod(row) ? effect.Unveiled : 0);
 
-    /// <summary>The rolled value of a native item modifier, including the item's explicit affix scaling.</summary>
-    public static int ModifierStatValue(Item item, ModCatalog mods, uint stat)
-    {
-        var effect = Effect(item, mods);
-        long value = 0;
-        foreach (var mod in item.Mods)
-            if (mods.ByHash(mod.Hash) is { } row)
-                for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
-                    if (row.Stats[i].Id == stat)
-                        value += Scale(mod.Values[i], EffectPercent(mod, row, effect));
-        return AttributeModifiers.Signed(value);
-    }
-
     /// <summary>Whether a stat marks its mod as an aura for other creatures. The marker is a display stat: "nearby"
     /// (enemies or allies) or a debuff the wearer puts on them.</summary>
     static bool IsOthersAura(ModCatalog.ModStat stat) => stat.Name is var id && id.StartsWith("local_display_", StringComparison.Ordinal)
@@ -480,6 +467,19 @@ public static class ItemModStats
             if (mods.ByHash(mod.Hash) is { } row)
                 required = Math.Max(required, row.Level * 4 / 5);
         return Math.Max(0, required + local.GetValueOrDefault(Stat.LocalLevelRequirementPlus));
+    }
+
+    /// <summary>The rolled value of a native item modifier, including the item's explicit affix scaling.</summary>
+    public static int ModifierStatValue(Item item, ModCatalog mods, uint stat)
+    {
+        var effect = Effect(item, mods);
+        long value = 0;
+        foreach (var mod in item.Mods)
+            if (mods.ByHash(mod.Hash) is { } row)
+                for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                    if (row.Stats[i].Id == stat)
+                        value += Scale(mod.Values[i], EffectPercent(mod, row, effect));
+        return AttributeModifiers.Signed(value);
     }
 
     /// <summary>Two stat dictionaries added together (passives + items).</summary>

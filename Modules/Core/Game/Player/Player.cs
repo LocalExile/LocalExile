@@ -1352,43 +1352,60 @@ public static partial class Game
     internal static int ApplyGroundDegenOverTime(Player player, double recoveryFrom, double now, double seconds,
         double trapTakenFactor, DamageTakenWindow elementalWindow, bool healsElemental, Func<uint, int> incomingStat,
         ref double trapCarry, ref double physicalTrapCarry, out double elementalGroundDamage,
-        IReadOnlyDictionary<uint, int>? stats = null, DamageTakenWindow lethe = default) =>
-        ApplyGroundDegenOverTime(player, recoveryFrom, now, seconds, trapTakenFactor, elementalWindow, healsElemental,
-            incomingStat, ref trapCarry, ref physicalTrapCarry, out elementalGroundDamage, out _, stats, lethe);
+        IReadOnlyDictionary<uint, int>? stats = null, DamageTakenWindow lethe = default)
+    {
+        double legacyChaosCarry = 0;
+        return ApplyGroundDegenOverTime(player, recoveryFrom, now, seconds, trapTakenFactor, elementalWindow, healsElemental,
+            incomingStat, ref trapCarry, ref physicalTrapCarry, ref legacyChaosCarry, out elementalGroundDamage, out _, stats, lethe);
+    }
 
     internal static int ApplyGroundDegenOverTime(Player player, double recoveryFrom, double now, double seconds,
         double trapTakenFactor, DamageTakenWindow elementalWindow, bool healsElemental, Func<uint, int> incomingStat,
-        ref double trapCarry, ref double physicalTrapCarry, out double elementalGroundDamage, out double chaosGroundDamage,
+        ref double trapCarry, ref double physicalTrapCarry, ref double legacyChaosCarry,
+        out double elementalGroundDamage, out double chaosGroundDamage,
         IReadOnlyDictionary<uint, int>? stats = null, DamageTakenWindow lethe = default)
     {
         bool healsChaos = PlayerDamageTaken.IsHealingChaosOverTime(player, now, incomingStat);
         double effectSeconds = lethe.Seconds(recoveryFrom, now);
+        double groundSeconds = lethe.Seconds(now - seconds, now);
         double elementalEffectSeconds = DegenSeconds(elementalWindow, lethe, recoveryFrom, now);
-        double legacyChaosDamage = player.Degens.Other * lethe.Seconds(now - seconds, now);
-        chaosGroundDamage = legacyChaosDamage * trapTakenFactor;
-        double groundDamage = healsChaos ? 0 : legacyChaosDamage;
+        bool observe = GameEvents.PlayerDamageOverTime.Any && !player.Immune && trapTakenFactor > 0
+            && (player.Degens.Elemental > 0 || player.Degens.Other > 0);
+        Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
+        double legacyChaos = GroundDegenAmounts(player, groundSeconds, ref elementalEffectSeconds, incomingStat,
+            healsChaos, observe, amounts, out double chaosHealing);
+        chaosGroundDamage = chaosHealing * trapTakenFactor;
         elementalGroundDamage = player.Degens.Elemental * elementalEffectSeconds;
-        if (!healsElemental) groundDamage += elementalGroundDamage;
-        trapCarry += groundDamage * trapTakenFactor;
+        double elementalDamage = healsElemental ? 0 : elementalGroundDamage * trapTakenFactor;
+        double legacyChaosDamage = legacyChaos * trapTakenFactor;
+        trapCarry += elementalDamage;
+        legacyChaosCarry += legacyChaosDamage;
         double priorPhysicalTrapCarry = physicalTrapCarry;
         int trapWhole = (int)Math.Truncate(trapCarry); trapCarry -= trapWhole;
-        if (groundDamage > 0 && trapTakenFactor > 0 && GameEvents.PlayerDamageOverTime.Any)
+        int legacyChaosWhole = (int)Math.Truncate(legacyChaosCarry); legacyChaosCarry -= legacyChaosWhole;
+        int groundWhole = ActorScale.Saturate((long)trapWhole + legacyChaosWhole);
+        if (groundWhole > 0 && !player.Immune) player.RecentEvents.Record(StatConditions.TakenAnyDamage, now);
+        if (observe && (elementalDamage > 0 || legacyChaosDamage > 0))
         {
-            Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
-            player.Degens.GetTypedRates(amounts);
             amounts[(int)DamageType.Physical] = 0; // paid separately below
             double elementalSeconds = healsElemental ? 0 : elementalEffectSeconds;
             double known = 0;
             for (int i = 0; i < 5; i++)
             {
-                amounts[i] *= (i == (int)DamageType.Chaos ? (healsChaos ? 0 : effectSeconds) : elementalSeconds) * trapTakenFactor;
+                amounts[i] *= (i == (int)DamageType.Chaos ? groundSeconds : elementalSeconds) * trapTakenFactor;
                 known += amounts[i];
             }
-            amounts[5] = Math.Max(0, groundDamage * trapTakenFactor - known);
-            ReportDotShares(player, DotShares.Ground, amounts, trapWhole, now);
+            amounts[5] = Math.Max(0, elementalDamage + legacyChaosDamage - known);
+            ReportDotShares(player, DotShares.Ground, amounts, groundWhole, now);
         }
-        int lifeTrap = IncomingResourceDefences.DamageOverTime(player.EnergyShield, trapWhole,
-            incomingStat(IncomingResourceDefences.BypassStat), now, ref player.NonChaosDotBypassCarry);
+        int lifeTrap = DamagePlayerNonChaosOverTime(player, DamageType.Fire, trapWhole, now, incomingStat,
+            ref player.NonChaosDotBypassCarry, reportDamage: false);
+        if (legacyChaosWhole > 0 && !player.Immune)
+        {
+            stats ??= CharacterPlayerStats(player);
+            lifeTrap = ActorScale.Saturate((long)lifeTrap
+                + DamagePlayerChaosOverTime(player, legacyChaosWhole, now, stats, null, reportDamage: false, allowHealing: false));
+        }
         if (player.Degens.RawChaos > 0 && !player.Immune && incomingStat(Stat.BaseCannotBeDamaged) == 0)
         {
             stats ??= CharacterPlayerStats(player);
@@ -1439,7 +1456,7 @@ public static partial class Game
     static void StartResourceRecovery(Player player, PlayerUpdatesState updates)
     {
         ResetDotRounding(player);
-        double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
+        double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, legacyChaosCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
         player.FlaskEffects.ResumeAt(last);
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
         double dotOnset = double.NegativeInfinity;
@@ -1614,7 +1631,8 @@ public static partial class Game
                     ClearCorruptedBlood(player);
                     ClearEssenceAuraExposure(player);
                     ResetDotRounding(player);
-                    lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
+                    lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = legacyChaosCarry =
+                            elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
                     player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.NonChaosDotManaCarry =
                         player.ChaosDotBypassCarry = player.ChaosDotManaCarry = 0;
                     FortificationOf(player).Clear();
@@ -1669,18 +1687,20 @@ public static partial class Game
                     double takenFactor = RecoveryStat(Stat.BaseCannotBeDamaged) > 0 ? 0
                         : PlayerFinalOverTimeTakenFactor(player, RecoveryStat, lifeFlaskActive)
                             * Math.Max(0, 1 + RecoveryStat(Stat.DegenEffectPlusPct) / 100.0);
-                    bool movingNow = player.Walk.Moving(now);
-                    double manaPerSecond = seconds > 0 ? manaRecovery / seconds : 0;
                     double lifeRecovery = lifeRate * seconds, shieldRecovery = esFromLifeRate * seconds;
+
+                    bool movingNow = player.Walk.Moving(now);
                     bool lifeDependsOnMoving = RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) != 0
-                        || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileMoving) != 0;
+                        || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileMoving) != 0
+                        || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileStationary) != 0;
                     double extraMoving = lifeDependsOnMoving
                         ? player.Walk.MovingSeconds(recoveryFrom, now) - (recoverySampleMoving ? seconds : 0) : 0;
                     if (extraMoving != 0)
                     {
                         var moved = PanelStats.LifeRegeneration(PanelStats.WhileMoving(RecoveryStat, true),
                             player.Pools.Life, player.Pools.EnergyShield, lifeRegenFactor);
-                        var still = PanelStats.LifeRegeneration(RecoveryStat, player.Pools.Life, player.Pools.EnergyShield, lifeRegenFactor);
+                        var still = PanelStats.LifeRegeneration(PanelStats.WhileMoving(RecoveryStat, false),
+                            player.Pools.Life, player.Pools.EnergyShield, lifeRegenFactor);
                         lifeRecovery += (moved.Life - still.Life) * extraMoving / 60;
                         shieldRecovery += (moved.EnergyShield - still.EnergyShield) * extraMoving / 60;
                     }
@@ -1709,13 +1729,15 @@ public static partial class Game
                         * Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
+                    double burnSeconds = DegenSeconds(elementalWindow, lethe, recoveryFrom, now);
+
                     burnCarry += (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
-                        * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * takenFactor;
+                        * burnSeconds * takenFactor;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
                     int lifeBurn = healsElemental ? 0 : DamagePlayerNonChaosOverTime(player, DamageType.Fire, burnWhole, now, RecoveryStat);
                     int lifeTrap = ApplyGroundDegenOverTime(player, recoveryFrom, now, seconds, trapTakenFactor,
-                        elementalWindow, healsElemental, RecoveryStat, ref trapCarry, ref physicalTrapCarry,
+                        elementalWindow, healsElemental, RecoveryStat, ref trapCarry, ref physicalTrapCarry, ref legacyChaosCarry,
                         out double elementalGroundDamage, out double chaosGroundDamage, recoveryStats, lethe);
                     var (dissolutionActive, _, trapLoss) = ResolveRecoveryOverTimeLoss(
                         player, lifeBurn, lifeTrap, now, recoveryStats, RecoveryStat, ref lifeCap);
@@ -1751,7 +1773,11 @@ public static partial class Game
                         : piousEsActive ? itemLifeRegen * piousScaledFactor : 0;
                     player.EnergyShield.Gain(leeched.EnergyShield + shieldRecovery + periodicEs + periodicShield
                         + divineShieldEs + itemEsRegen, esCeiling);
-                    double fortificationLife = FortificationOf(player).TakeRecovery(AreaTime(player));
+                    double fortificationTime = AreaTime(player);
+                    var fortification = FortificationOf(player);
+
+                    double fortificationLife = fortification.TakeRecovery(fortificationTime);
+
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
                     double wardBreakPoolFactor = PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat,
@@ -1772,10 +1798,11 @@ public static partial class Game
                     AdvanceShieldRecoupLocked(player, now, RecoveryStat, mapRecovery, esCeiling);
                     // Flask recovery alone may pass Low Life under Petrified Blood. Every other source, leech included,
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
-                    bool suppressLifeRegen = IsLifeRegenRecoverySuppressed(RecoveryStat);
-                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen
-                        + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
-                        + leeched.Life + recoupLife + lifeRecharge;
+                    bool continuousLife = !IsLifeRegenRecoverySuppressed(RecoveryStat);
+                    double regeneration = continuousLife ? lifeRecovery + periodicLife + itemLifeRegen
+                        + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor : 0;
+                    double nonFlaskLife = regeneration + leeched.Life + recoupLife + lifeRecharge;
+
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
@@ -1797,7 +1824,7 @@ public static partial class Game
                     nonFlaskLife += wholeChaosHealing;
                     // Only the base regeneration rate is known to the client; every other source reaches it by the update.
                     lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0
-                        || (!suppressLifeRegen && (periodicLife > 0 || itemLifeRegen > 0 || fortificationLife > 0 || wardBreakLife > 0
+                        || (continuousLife && (periodicLife > 0 || itemLifeRegen > 0 || fortificationLife > 0 || wardBreakLife > 0
                             || unhingedHitLife > 0 || preventedLife > 0));
                     if (manaRestrictions.TracksManaRecoveryRestrictions)
                     {
@@ -1877,7 +1904,9 @@ public static partial class Game
                         DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);
                         ailmentDeathEpoch = player.IncomingHitEpoch; dead = true;
                         ResetDotRounding(player);
-                        lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = chaosHealingCarry = flaskCarry = 0; manaAfter = manaBefore;
+                        lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = legacyChaosCarry =
+                            elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
+                        manaAfter = manaBefore;
                     }
                     else
                     {
@@ -1885,7 +1914,7 @@ public static partial class Game
                         // rate only while Life is more than a short prediction margin below it; inside the margin, the
                         // server's own updates finish the recovery, so the client cannot predict across the boundary.
                         uint lowLife = (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(recoveryStats) / 100);
-                        uint margin = PetrifiedBlood.RecoveryMargin(suppressLifeRegen ? 0 : lifeRate);
+                        uint margin = PetrifiedBlood.RecoveryMargin(continuousLife ? lifeRate : 0);
                         bool recoveryBlocked = player.PetrifiedBlood.Active && lifeAfter > 0
                             && (long)lifeAfter + margin >= lowLife;
                         if (recoveryBlocked != player.PetrifiedBlood.SentRecoveryBlocked)
@@ -2306,7 +2335,7 @@ public static partial class Game
     // derive them from the raw stats (re/recovery-timing.md), so the panel and that prediction follow the walk.
     static readonly uint[] WhileMovingInputs = [Stat.EvasionRatingPlusPctWhileMoving, Stat.ArmourPlusPctWhileStationary,
         Stat.LifeRegenerationPerMinuteWhileMoving, Stat.LifeRegenerationRatePerMinutePctWhileMoving,
-        Stat.ManaRegenerationRatePlusPctWhileMoving];
+        Stat.LifeRegenerationRatePerMinutePctWhileStationary, Stat.ManaRegenerationRatePlusPctWhileMoving];
     static readonly uint[] WhileMovingFinals = [Stat.PhysicalDamageReductionRating, Stat.PhysicalDamageReductionRatingPlusPct,
         Stat.EvasionRating, Stat.LifeRecoveryPerMinute,
         Stat.TotalLifeRecoveryPerMinuteFromRegeneration, Stat.ManaRecoveryPerMinute, Stat.TotalManaRecoveryPerMinuteFromRegeneration,
