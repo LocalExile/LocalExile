@@ -127,17 +127,10 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats)
     {
         if (!CurrentGameWork || player.PlayerLife == 0
-            || !m.Hostile || m.Dead || m.Life == 0 || m.Rarity != MonsterRarity.Unique) return;
-        double now = AreaTime(player);
-        foreach (var curse in m.Curses.All.Values)
-        {
-            if (curse.Caster == player.Id && curse.Mark && curse.Until > now)
-            {
-                if (TriggerSpiritChieftainLocked(player, CritVsMarkedUniqueTrigger, stats))
-                    PresentStats(player);
-                return;
-            }
-        }
+            || !m.Hostile || m.Rarity != MonsterRarity.Unique
+            || !m.HasCurses || !m.Curses.HasMark(player.Id, AreaTime(player))) return;
+        if (TriggerSpiritChieftainLocked(player, CritVsMarkedUniqueTrigger, stats))
+            PresentStats(player);
     }
 
     /// <summary>

@@ -87,7 +87,6 @@ public static partial class Game
         long totalEffectPct = Math.Max(0L, 100L + GolemStat(own, Stat.SkillBuffEffectPlusPct)
             + Player(Stat.SkillBuffEffectPlusPct) + Player(Stat.BuffEffectOnSelfPlusPct));
         int percent = ActorScale.Saturate((long)basePercent * totalEffectPct / 100L);
-        if (percent == 0) return;
         double seconds = SkillDurationModifiers.Seconds(GolemStat(own, Stat.BaseSkillEffectDuration), Player,
             name => GolemStat(own, name));
         if (seconds <= 0) return;

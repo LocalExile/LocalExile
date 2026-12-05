@@ -67,9 +67,14 @@ public sealed class FlickerAndChieftainTests
             EquipBuffEffectBody(player, 15);
             await Game.GrantFlickerSpeed(player, flickerId);
             Assert.Equal(23, Game.FlickerMovementPct(player));
+
+            // Re-casting at -100% buff effect overwrites the active non-zero buff to 0% rather than leaving it stale.
+            EquipBuffEffectBody(player, -100);
+            await Game.GrantFlickerSpeed(player, flickerId);
+            Assert.Equal(0, Game.FlickerMovementPct(player));
         }
 
-        // Negative buff effect clamped at 0% skips applying a 0% movement speed buff.
+        // Fresh cast at -100% buff effect clamps to 0%.
         using (var f = new MinionUtilityTests.Fixture())
         {
             var player = f.Player;
@@ -132,7 +137,9 @@ public sealed class FlickerAndChieftainTests
             double now = Game.AreaTime(player);
 
             var unique = CreateUniqueBoss(player, id: 10);
+            Assert.False(unique.HasCurses);
             Game.LoyaltyCritVsMarkedUniqueLocked(player, unique, stats);
+            Assert.False(unique.HasCurses);
             Assert.Null(player.SpiritChieftains.Active(now));
 
             // Non-mark curse, another caster's mark, and expired mark must not trigger.
@@ -151,17 +158,11 @@ public sealed class FlickerAndChieftainTests
             Game.LoyaltyCritVsMarkedUniqueLocked(player, unique, stats);
             Assert.Null(player.SpiritChieftains.Active(now));
 
-            // Rare, dead, and non-hostile enemies with active marks must not trigger.
+            // Rare and non-hostile enemies with active marks must not trigger.
             var rare = CreateUniqueBoss(player, id: 11, rarity: MonsterRarity.Rare);
             rare.Curses.All[(player.Id, "AssassinsMark")] = new MonsterCurses.Curse(
                 player.Id, "AssassinsMark", 2, 0, 4, now, now + 30, Aura: false, Mark: true, new Dictionary<uint, int>());
             Game.LoyaltyCritVsMarkedUniqueLocked(player, rare, stats);
-            Assert.Null(player.SpiritChieftains.Active(now));
-
-            var deadUnique = CreateUniqueBoss(player, id: 12, dead: true, life: 0);
-            deadUnique.Curses.All[(player.Id, "AssassinsMark")] = new MonsterCurses.Curse(
-                player.Id, "AssassinsMark", 2, 0, 5, now, now + 30, Aura: false, Mark: true, new Dictionary<uint, int>());
-            Game.LoyaltyCritVsMarkedUniqueLocked(player, deadUnique, stats);
             Assert.Null(player.SpiritChieftains.Active(now));
 
             var friendlyUnique = CreateUniqueBoss(player, id: 13, hostile: false);
@@ -170,7 +171,7 @@ public sealed class FlickerAndChieftainTests
             Game.LoyaltyCritVsMarkedUniqueLocked(player, friendlyUnique, stats);
             Assert.Null(player.SpiritChieftains.Active(now));
 
-            // Living hostile Unique with the player's active Mark triggers Rakiata's Leadership.
+            // Hostile Unique with the player's active Mark triggers Rakiata's Leadership.
             unique.Curses.All[(player.Id, "AssassinsMark")] = new MonsterCurses.Curse(
                 player.Id, "AssassinsMark", 2, 0, 7, now, now + 30, Aura: false, Mark: true, new Dictionary<uint, int>());
             Game.LoyaltyCritVsMarkedUniqueLocked(player, unique, stats);
@@ -183,6 +184,28 @@ public sealed class FlickerAndChieftainTests
             Assert.Equal(9994, player.SpiritChieftains.Pending!.Variety);
             Assert.Equal(1.1, Game.PlayerActionFactor(player), 6);
             Assert.Null(player.SpiritChieftains.Active(now + 12.0));
+        }
+
+        // 3. Killing-blow critical strike on a Marked Unique (Dead=true, Life=0 after damage) still triggers Rakiata.
+        using (var f = new MinionUtilityTests.Fixture())
+        {
+            var player = f.Player;
+            player.Pools = new(85, 1000, 100, int.MaxValue, 0);
+            player.PlayerLife = 1000;
+            player.Clock.Stop();
+            player.Character.Passives.Add(21301);
+            player.Character.Tattoos = new Dictionary<ushort, string> { [21301] = "Loyalty Tattoo of Rakiata" };
+            double now = Game.AreaTime(player);
+
+            var lethalUnique = CreateUniqueBoss(player, id: 14, dead: true, life: 0);
+            lethalUnique.Curses.All[(player.Id, "AssassinsMark")] = new MonsterCurses.Curse(
+                player.Id, "AssassinsMark", 2, 0, 8, now, now + 30, Aura: false, Mark: true, new Dictionary<uint, int>());
+            Game.LoyaltyCritVsMarkedUniqueLocked(player, lethalUnique, new Dictionary<uint, int>());
+
+            var active = player.SpiritChieftains.Active(now);
+            Assert.NotNull(active);
+            Assert.Equal((ushort)2274, active!.Row);
+            Assert.Equal(1.1, Game.PlayerActionFactor(player), 6);
         }
     }
 }
