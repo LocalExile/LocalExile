@@ -306,7 +306,7 @@ public static partial class MapStrongboxes
     public static async Task Enter(Player player)
     {
         if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null
-            || (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)) return;
+            || (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0 && !HasVessels(player))) return;
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
@@ -337,6 +337,7 @@ public static partial class MapStrongboxes
     {
         var boxes = new List<Box>();
         if (PlanAtziriVessel(player, boxes.Count) is { } vessel) boxes.Add(vessel);
+        PlanVaalVessels(player, boxes, VaalVessel, Stat.MapVaalTempleSpawnAdditionalVaalVessels, 0x5641564C);
         int firstRandom = boxes.Count;
         int level = AreaLevel(player);
         var (count, roll) = Count(player, level);
@@ -377,6 +378,30 @@ public static partial class MapStrongboxes
         Console.WriteLine($"[map-content] strongboxes area={player.Layout.Id} level={level}{(hardMode ? " (HardMode weights)" : "")}: " +
             $"Ambush roll {roll} → {count}; placed {boxes.Count}" + string.Concat(boxes.Select(b => $"; {Label(player, b)} 0x{b.Id:x} at ({b.X}, {b.Y})")));
         return boxes;
+    }
+
+    const string VaalVessel = "Metadata/Chests/StrongBoxes/VaalTempleChest";
+
+    static bool HasVessels(Player player) => AreaMods(player).Get(Stat.MapVaalTempleSpawnAdditionalVaalVessels) > 0;
+
+    /// <summary>Plans the map's guarded Vaal Vessels (Chests 2337, Strongboxes row 31; the Vaal Temple's implicit 13962
+    /// <c>map_vaal_temple_spawn_additional_vaal_vessels</c> = 10): one box per stat point, placed on walkable cells apart
+    /// from the Ambush roll (the vessel's own SpawnWeight is 0). The box's own mods 7970 (the guards, three monsters) and
+    /// 13163 (<c>dropped_items_are_corrupted</c>) come with its type, so the box is corrupted. Positions, the
+    /// additive count and the normal rarity are ESTIMATED (no source for the placement).</summary>
+    static void PlanVaalVessels(Player player, List<Box> boxes, string chestId, uint stat, uint salt)
+    {
+        int count = AreaMods(player).Get(stat);
+        if (count <= 0) return;
+        if (StrongboxCatalog.Find(chestId) is null)
+        {
+            Console.WriteLine($"[map-content] vaal vessels area={player.Layout.Id}: {chestId} is not a strongbox the server can create");
+            return;
+        }
+        var spots = Positions(player.Layout, player.Seed ^ salt, count, preferAmbushPoints: false);
+        foreach (var (x, y) in spots)
+            boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, x, y, chestId) { Corrupted = true });
+        Console.WriteLine($"[map-content] vaal vessels area={player.Layout.Id} {chestId}: stat {stat} = {count} → placed {spots.Count}");
     }
 
     static Box? PlanAtziriVessel(Player player, int index)
