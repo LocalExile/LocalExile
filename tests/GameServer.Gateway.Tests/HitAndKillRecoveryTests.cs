@@ -31,6 +31,9 @@ public sealed class HitAndKillRecoveryTests
         var spells = With(("spells_have_culling_strike", 1));
         Assert.Equal(0, Game.Cull.Of(spells, null, critical: false, spell: false).Threshold);
         Assert.Equal(10, Game.Cull.Of(spells, null, critical: false, spell: true).Threshold);
+        var tincture = With(("culling_strike_with_tinctured_weapons", 1), ("tincture_applied", 1));
+        Assert.Equal(10, Game.Cull.Of(tincture, null, critical: false, spell: false).Threshold);
+        Assert.Equal(0, Game.Cull.Of(tincture, null, critical: false, spell: false, weaponHit: false).Threshold);
         Assert.Equal(20, Game.Cull.Of(With(("kill_enemy_on_hit_if_under_20%_life", 1)),
             With(("kill_enemy_on_hit_if_under_10%_life", 1)), false, false).Threshold);
 
@@ -79,6 +82,53 @@ public sealed class HitAndKillRecoveryTests
             Assert.Equal(1000u, Game.TakeOwnerHitLocked(player, protectedTarget, 5000, default).Life);
             Assert.Equal(0, protectedTarget.Overkill);
         }
+
+        var explosionStats = new Dictionary<uint, int> { [Stat.EnfeebleDamagePlusPctFinal] = -20 };
+        var explosionHit = Game.CorpseExplosionHit(1000, 10, explosionStats.GetValueOrDefault, new());
+        Assert.Equal(80d, Game.CorpseExplosionRolls(explosionStats).RollOutgoingHit(explosionHit, new Random(2)).MinTotal);
+        explosionStats[Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal] = 100;
+        Assert.Equal(120d, Game.CorpseExplosionRolls(explosionStats).RollOutgoingHit(explosionHit, new Random(2)).MinTotal);
+
+        // Corpse life and a marked target's added physical range vary within the same cast. Both also
+        // contribute to pending chaos gain. Only the originating physical share should change.
+        var corpseStats = With(("global_minimum_added_physical_damage", 3), ("global_maximum_added_physical_damage", 5),
+            ("global_minimum_added_fire_damage", 7), ("global_maximum_added_fire_damage", 11),
+            ("physical_damage_+%", 35), ("fire_damage_+%", 43), ("area_damage_+%", 17),
+            ("%_chance_to_gain_100%_non_chaos_damage_to_add_as_chaos_damage", 55));
+        var conversion = new DamageConversion().Add(DamageType.Physical, DamageType.Cold, 60)
+            .Add(DamageType.Cold, DamageType.Fire, 50).AddGain(DamageType.Physical, DamageType.Chaos, 15);
+        var cast = new Game.WarcryCorpseDamage(corpseStats.GetValueOrDefault, conversion);
+        foreach (var physical in new DamageRange[] { new(50, 50), new(183.25, 190.5), new(0, 0) })
+        {
+            var raw = DamageStats.AddGlobalBaseDamage(DamagePacket.Of(DamageType.Physical, physical), corpseStats.GetValueOrDefault);
+            var expected = PlayerHitDamage.Resolve(raw, corpseStats.GetValueOrDefault, conversion, spell: false, area: true, secondary: true);
+            var actual = cast.Hit(physical);
+            foreach (var type in DamageTypes.ConversionOrder)
+            {
+                Assert.Equal(raw[type], cast.PoisonBase(physical)[type]);
+                Assert.Equal(expected[type].Min, actual[type].Min, 9);
+                Assert.Equal(expected[type].Max, actual[type].Max, 9);
+            }
+            Assert.True(expected.PendingChaosGain.Min > 0);
+            Assert.Equal(expected.PendingChaosGain.Min, actual.PendingChaosGain.Min, 9);
+            Assert.Equal(expected.PendingChaosGain.Max, actual.PendingChaosGain.Max, 9);
+        }
+
+        var bifurcated = new Dictionary<uint, int> { [Stat.SpellCriticalStrikesBifurcate] = 1 };
+        static Player CriticalSource() => new(new(1, "secondary crit", 300, 300, 100, 100, null, []), 1, 1)
+            { CriticalRandom = new Random(1) };
+        // At 20%, the first roll (2486) misses and the second (1107) succeeds. Only the spell gets both.
+        Assert.True(Game.RollCriticalStrike(CriticalSource(), 2000, attack: false, playerStats: bifurcated));
+        Assert.False(Game.RollSecondaryCriticalStrike(CriticalSource(), 2000, bifurcated));
+
+        var explosionLeech = Game.SecondaryHitLeechSources(new Dictionary<uint, int>
+        {
+            [Stat.BaseManaLeechFromFireDamagePermyriad] = 200, [Stat.EnergyShieldLeechFromAnyDamagePermyriad] = 300,
+            [Stat.BaseEnergyShieldLeechFromSpellDamagePermyriad] = 1000, [Stat.BaseLifeLeechFromAttackDamagePermyriad] = 1000,
+        });
+        Assert.NotNull(explosionLeech);
+        Assert.Equal((0d, 2d, 3d), explosionLeech.Amounts(DamagePacket.Of(DamageType.Fire, 100, 100), 100));
+        Assert.Equal(100, Game.SecondaryHitLeechSources(With(("life_leech_permyriad_vs_cursed_enemies", 100)))?.LifeLeechVsCursed);
 
         // Gain per enemy hit comes from attacks and their weapon.
         Assert.Equal((59, 14, 2), LeechSources.From(GainRaw.GetValueOrDefault, attack: true, GainWeapon.GetValueOrDefault).GainOnHit);

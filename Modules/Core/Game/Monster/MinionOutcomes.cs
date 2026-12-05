@@ -23,6 +23,7 @@ public static partial class Game
             if (!damageOverTime) CurseCharges(player, monster, death: false, now, fighter);
             if (hit.Life == 0)
             {
+                RecoverMinionLifeLocked(player, fighter, monster.Curses[Stat.LifeGrantedWhenKilled]);
                 minionGearIiq = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundQuantityPlusPct]);
                 minionGearIir = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
                 if (fighter.Definition.Kind == "AnimatedGuardian")
