@@ -123,7 +123,9 @@ public static partial class Game
         Gain(Stat.MapRareMonstersPhysicalThornsForXDamage, Stat.PhysicalThornsBaseDamage);
         Gain(Stat.MapRareMonstersElementalThornsForXDamage, Stat.ElementalThornsBaseDamage);
         Gain(Stat.MapMonstersAttackSpeedPlusPct, Stat.AttackSpeedPlusPct);
+        Gain(Stat.MapMonstersAccuracyRatingPlusPct, Stat.AccuracyRatingPlusPct);
         Gain(Stat.MapMonstersCastSpeedPlusPct, Stat.BaseCastSpeedPlusPct);
+        Gain(Stat.MapMonstersAreaOfEffectPlusPct, Stat.BaseSkillAreaOfEffectPlusPct);
         Gain(Stat.MapMonstersMovementSpeedPlusPct, Stat.BaseMovementVelocityPlusPct);
         Gain(Stat.MapMonsterSkillsChainXAdditionalTimes, Stat.NumberOfChains);
         Gain(Stat.MapMonsterProjectileChainFromTerrainChancePct, Stat.ProjectileChainFromTerrainChancePct);
@@ -168,6 +170,11 @@ public static partial class Game
         Gain(Stat.MapMonstersCannotBeLeechedFrom, Stat.MapMonstersCannotBeLeechedFrom);
         Gain(Stat.MapMonstersPenetrateElementalResistancesPct, Stat.ReduceEnemyElementalResistancePct);
         Gain(Stat.MapMonstersBaseBleedDurationPlusPct, Stat.BaseBleedDurationPlusPct);
+        if (mods.Get(Stat.MapMonstersAlwaysIgnite) > 0)
+        {
+            extra[Stat.AlwaysIgnite] = 1;
+            extra[Stat.AllDamageCanIgnite] = 1;
+        }
         // The extracted map rows use the real monster stats rather than a synthetic "global" flag:
         // MapPoisoning: map_monsters_poison_on_hit=1;
         // MapUberModPoison: the same plus all_damage_can_poison and +100% poison duration.
@@ -192,6 +199,7 @@ public static partial class Game
         [Stat.MaximumLifePlusPct] = mods.Get(Stat.MapBossMaximumLifePlusPct),
         [Stat.DamagePlusPct] = mods.Get(Stat.MapBossDamagePlusPct),
         [Stat.AttackSpeedPlusPct] = mods.Get(Stat.MapBossAttackAndCastSpeedPlusPct),
+        [Stat.BaseSkillAreaOfEffectPlusPct] = mods.Get(Stat.MapBossAreaOfEffectPlusPct),
         [Stat.BaseCastSpeedPlusPct] = mods.Get(Stat.MapBossAttackAndCastSpeedPlusPct),
         [Stat.BaseItemFoundQuantityPlusPct] = mods.Get(Stat.MapBossDroppedItemQuantityPlusPct),
         [Stat.BaseItemFoundRarityPlusPct] = mods.Get(Stat.MapBossItemRarityPlusPct),
@@ -206,7 +214,11 @@ public static partial class Game
         return list;
     }
 
-    public static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier, Random rng, double chanceFactor)
+    public static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier, Random rng, double chanceFactor) =>
+        RollMapDropForKill(player, level, rarity, tier, rng, chanceFactor, award: true);
+
+    static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier, Random rng,
+        double chanceFactor, bool award)
     {
         var mods = MapModsOf(player);
         var league = LeagueFor(player);
