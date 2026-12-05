@@ -2350,7 +2350,8 @@ public static partial class Game
             return;
         }
         // The currency and the changed item are saved together.
-        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null) is not { Changed: { } identified }) return;
+        bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
+        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, revealFlash: uniqueReveal) is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
             await ReconcileTincturesAfterFlaskBarChange(player);
         await CheckCraftingAchievements(player, type!.Id, target.Item, identified.Item);
@@ -2426,7 +2427,7 @@ public static partial class Game
     // needs; then the cursor when a new item is held. A tab the panel shows again after a tab switch unloaded it is loaded
     // again first (SendTabChange, #710). Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held)
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held, bool revealFlash = false)
     {
         if (ItemMoves.Use(items, stash, used, target, change, held) is not var (left, changed, heldItem))
         {
@@ -2464,8 +2465,11 @@ public static partial class Game
             uint h = (uint)Math.Max(1, (int)(shape?.Height ?? 1));
             await Send(player, InstanceItems.CurrencyUseEffect(changed.X, changed.Y, changed.X + w, changed.Y + h,
                 currencyTypeHash, targetInvId), $"0x0225 {name} effect on item {changed.Id}");
-            await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
-                $"0x0174 item {changed.Id} slot flash");
+            // S→C 0x0174 (0x1402dfad0 -> 0x1416d92e0) plays the ItemRevealFlash* slot shimmer; retail only triggers
+            // it for reveal/upgrade moments (e.g. chancing a Unique), not on every ordinary currency craft.
+            if (revealFlash)
+                await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
+                    $"0x0174 item {changed.Id} slot flash");
         }
         return (changed, heldItem);
     }
