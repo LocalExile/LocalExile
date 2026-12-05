@@ -219,6 +219,21 @@ public sealed class QuestRewardCatalog
         return placement;
     });
 
+    /// <summary>Claims a gold reward into the account's gold balance, recording the offer as taken in the same save
+    /// transaction. Gold has no item placement and no quest item flags; an offer without a taken flag is tracked by its
+    /// league flag, and one with neither cannot be told apart, so it is refused rather than paid repeatedly.</summary>
+    public static uint? ClaimGold(string character, string? takenFlag, QuestItemFlags? quest,
+        AccountStash stash, uint amount, int? leagueFlag = null) => Saves.Atomically<uint?>(() =>
+    {
+        var saved = (CharacterSaves.Load(character)?.QuestFlags ?? []).ToHashSet();
+        if ((takenFlag is not null || quest is not null) && Taken(takenFlag, quest, saved.Contains)) return null;
+        if (leagueFlag is int lf && stash.LeagueQuestFlags.Contains(lf)) return null;
+        if (takenFlag is null && quest is null && leagueFlag is null) return null;
+        uint total = stash.AddGold(amount);
+        RecordOfferTaken(character, saved, takenFlag, quest, leagueFlag, stash);
+        return total;
+    });
+
     /// <summary>Claims a quest reward gem directly into a target item's socket (<c>C→S 0x0089</c>), moving any displaced
     /// gem onto the empty cursor and recording the offer as taken in the same transaction.</summary>
     public static (InventoryItem Item, InventoryItem? Displaced)? ClaimIntoSocket(string character, string? takenFlag,

@@ -388,6 +388,9 @@ Mercenaries' 0x285 marks are such calls (`0x61ad` = `merc_enemyinspect_dialogue`
   QuestRewardOffers `__col3` is a league quest flag taken flag (1911, past the client's 0x776 flags, is none):
   Allflame's pity Sulphur (offer 136) has only LQF 1880. The other rows that have one are once-per-league rewards
   (Kirac's first map 70, the Heist coins 77-109, Kingsmarch's tutorial gold 123-129); the server ORs it with the row's
+A reward whose item is `Metadata/Items/Currency/GoldCoin` is credited to the account's gold balance with the
+`0x02aa` update instead of being placed in the inventory; the offer's league flag is recorded in the same save
+transaction.
   QuestFlag and sets it in the claim's save.
 
 ## 6. Dev commands

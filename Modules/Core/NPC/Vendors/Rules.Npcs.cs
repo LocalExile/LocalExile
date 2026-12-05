@@ -32,6 +32,14 @@ static partial class VendorsRules
         if (catalog.Find(offer) is not { } data) return;
         var items = ItemsOf(player);
         var quest = ItemsFor(player).ByHash(reward.TypeHash)?.Quest;
+        if (reward.TypeHash == ItemsFor(player).Find(ItemDrops.GoldId)?.Hash)
+        {
+            if (QuestRewardCatalog.ClaimGold(CharacterName(player), data.TakenFlag, quest,
+                PersonalStashOf(player), reward.StackSize, data.TakenLeagueFlag) is not uint total) return;
+            await Send(player, InstanceEntities.Gold(total), $"0x02aa gold: {total} (quest reward {offer})");
+            await FinishClaimedNpcReward(player, offer, data, quest);
+            return;
+        }
         bool expandedAllowed = ExpandedInventoryGranted(player);
         var leagueStash = data.TakenLeagueFlag is null ? null : PersonalStashOf(player);
         if (x is byte px && y is byte py)
