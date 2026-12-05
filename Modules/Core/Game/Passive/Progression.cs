@@ -1308,12 +1308,55 @@ public static partial class Game
         foreach (var (name, value) in rawAttributes)
             sources[name] = AttributeModifiers.Signed(value);
         AbyssJewels.Count(active, catalog, Stats, sources);
-        // Per-empty-socket modifiers (The Untouched Soul: Red -> Life, Green -> Accuracy, Blue -> Mana,
-        // White -> All Elemental Resistances) multiply by empty sockets on genuine active equipped items.
         EmptySocketPools.Apply(equippedActive, sources);
-        EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog.Mods, sources);
+        EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog.Mods, sources, catalog);
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
         ItemStatAliases.Apply(sources);
+        int corruptedThreshold = sources.GetValueOrDefault(Stat.HalfPhysicalBypassesEsHalfChaosDamagesEsWhenXCorruptedItemsEquipped);
+        if (corruptedThreshold > 0)
+        {
+            // Passive jewels and module-supplied stat items can grant effects but are not worn equipment.
+            int corruptedWorn = 0;
+            foreach (var (row, equipped) in wornEquipment ?? items.EquipmentSnapshot())
+            {
+                if (!equipped.Item.Corrupted || inactive.Contains(equipped.Id)) continue;
+                if (row == PlayerInventories.Ring3 && !equipment.Any(entry => entry.Row == row && entry.Item.Id == equipped.Id)) continue;
+                if (++corruptedWorn < corruptedThreshold) continue;
+                sources[Stat.PctPhysicalDamageBypassesEnergyShield] = Math.Max(50, sources.GetValueOrDefault(Stat.PctPhysicalDamageBypassesEnergyShield));
+                sources[Stat.BaseChaosDamageDamagesEnergyShieldPct] = Math.Max(50, sources.GetValueOrDefault(Stat.BaseChaosDamageDamagesEnergyShieldPct));
+                break;
+            }
+        }
+        int foulbornLightning = sources.GetValueOrDefault(Stat.LightningSkillGemLevelPlusIfAtLeast4FoulbornUniquesEquipped);
+        int foulbornCold = sources.GetValueOrDefault(Stat.ColdSkillGemLevelPlusIfAtLeast4FoulbornUniquesEquipped);
+        if ((foulbornLightning != 0 || foulbornCold != 0)
+            && equippedActive.Count(item => item.Foulborn && item.Rarity == ItemRarity.Unique) >= 4)
+        {
+            if (foulbornLightning != 0)
+                sources[Stat.LightningSkillGemLevelPlus] = ActorScale.Saturate(
+                    (long)sources.GetValueOrDefault(Stat.LightningSkillGemLevelPlus) + foulbornLightning);
+            if (foulbornCold != 0)
+                sources[Stat.ColdSkillGemLevelPlus] = ActorScale.Saturate(
+                    (long)sources.GetValueOrDefault(Stat.ColdSkillGemLevelPlus) + foulbornCold);
+        }
+        int esh = sources.GetValueOrDefault(Stat.HitsIgnoreEnemyLightningResistanceIfAllEquippedRingsAreSynaptic);
+        int tul = sources.GetValueOrDefault(Stat.HitsIgnoreEnemyColdResistanceIfAllEquippedRingsAreCryonic);
+        if (esh != 0 || tul != 0)
+        {
+            var equippedRings = equipment
+                .Where(slot => slot.Row is PlayerInventories.Ring1 or PlayerInventories.Ring2 or PlayerInventories.Ring3
+                    && !inactive.Contains(slot.Item.Id) && active.Contains(slot.Item.Item))
+                .Select(slot => slot.Item.Item.TypeHash).ToArray();
+            if (equippedRings.Length > 0)
+            {
+                if (esh != 0 && catalog.Find("Metadata/Items/Rings/RingB3") is { } synaptic
+                    && equippedRings.All(hash => hash == synaptic.Hash))
+                    sources[Stat.VirtualHitsIgnoreEnemyLightningResistance] = esh;
+                if (tul != 0 && catalog.Find("Metadata/Items/Rings/RingB1") is { } cryonic
+                    && equippedRings.All(hash => hash == cryonic.Hash))
+                    sources[Stat.VirtualHitsIgnoreEnemyColdResistance] = tul;
+            }
+        }
         // The Cloak of Tawm'r Isley's identification flag is local in the item data.
         // Its drops use the same character sources as other equipment loot rules.
         if (equipment.FirstOrDefault(entry => entry.Row == PlayerInventories.BodyArmour).Item is { } lootArmour
@@ -2227,17 +2270,26 @@ public static partial class Game
         // The Shield Mastery's "+1% Chance to Block Attack Damage per 5% Chance to Block on Equipped Shield".
         int bastionAttackStat = EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently);
         int bastionSpellStat = EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently);
-        conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
-        int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
-        int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
+        conditional.OwnBastionModifiers = (bastionAttackStat, bastionSpellStat);
+        conditional.AppliedBastionBlock = BastionBlockAt(player, conditionalNow, player.Walk.Position(conditionalNow),
+            bastionAttackStat, bastionSpellStat);
+        var (bastionAttackBlock, bastionSpellBlock) = conditional.AppliedBastionBlock;
         int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
             + Math.Max(0, localShieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
         double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
+
+        var chargeBlock = BlockAtMaximumCharges(player, snapshot.Stats);
+        conditional.AppliedMaximumChargeBlock = chargeBlock;
+        int channellingBlock = ChannellingAttackBlock(player, snapshot.Stats, conditionalNow);
+        conditional.AppliedChannellingBlock = channellingBlock;
+        rawAttack += chargeBlock.Attack + channellingBlock;
+
         double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
         if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
             blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
         int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
         int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
+
         pools = pools with
         {
             BlockChanceBase = shieldBlock,
@@ -2245,9 +2297,7 @@ public static partial class Game
             AttackBlockAtMaximum = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
             SpellBlockAtMaximum = EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0,
             BlockChance = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0
-                ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax),
-            SpellBlockChanceUncapped = Math.Max(0, totalSpell),
-            SpellBlockChance = Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
+                ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax)
         };
         if (sources.GetValueOrDefault(Stat.DisplayBulwarkLinkOverridesAttackBlockAndMaximumAttackBlock) != 0)
         {
@@ -2262,22 +2312,20 @@ public static partial class Game
         }
         // "+1% Chance to Block Spell Damage per 5% Chance to Block Attack Damage": the attack value is the final capped
         // chance, including the shield's base. The effect stacks additively and is capped by the spell block maximum.
-        if (pools.SpellBlockPer5AttackBlock != 0 && pools.BlockChance > 0)
-            pools = pools with
-            {
-                SpellBlockChance = Math.Min(pools.SpellBlockChance + pools.BlockChance / 5 * pools.SpellBlockPer5AttackBlock,
-                    pools.SpellBlockChanceMax)
-            };
+        long extraSpellBlock = chargeBlock.Spell
+            + (long)(Math.Max(0, pools.BlockChance) / 5) * pools.SpellBlockPer5AttackBlock;
         // Versatile Combatant: +2% spell block for each 1% of attack block above its (keystone-reduced) maximum.
-        if (pools.VersatileCombatant)
+        if (pools.VersatileCombatant) extraSpellBlock += 2 * Math.Max(0L, (long)pools.BlockChanceUncapped - pools.BlockChanceMax);
+        if (extraSpellBlock != 0)
         {
-            int overcap = Math.Max(0, pools.BlockChanceUncapped - pools.BlockChanceMax);
-            if (overcap > 0)
-                pools = pools with
-                {
-                    SpellBlockChance = Math.Min(pools.SpellBlockChance + 2 * overcap, pools.SpellBlockChanceMax)
-                };
+            long spellBlock = (long)pools.SpellBlockChance + bastionSpellBlock + extraSpellBlock;
+            totalSpell = (int)Math.Clamp(Math.Round(Math.Max(0L, spellBlock) * blockFactor), 0, int.MaxValue);
         }
+        pools = pools with
+        {
+            SpellBlockChanceUncapped = totalSpell,
+            SpellBlockChance = Math.Min(totalSpell, pools.SpellBlockChanceMax)
+        };
         // The source's condition has already been evaluated from the captured blocked history. The Replica's
         // retained value 75 is an unscalable flag, not a chance to add or a replacement for the current maximum.
         if (pools.SpellBlockAtMaximum) pools = pools with { SpellBlockChance = pools.SpellBlockChanceMax };

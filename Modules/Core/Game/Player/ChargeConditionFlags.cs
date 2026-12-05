@@ -20,6 +20,24 @@ public static partial class Game
     static bool StandardChargesAtMaximum(int effective, int maximum, bool converted, bool countsAsMaximum) =>
         !converted && maximum >= 0 && (effective >= maximum || countsAsMaximum && maximum > 0);
 
+    static (int Attack, int Spell) BlockAtMaximumCharges(Player player, IReadOnlyDictionary<uint, int>? sources)
+    {
+        if (sources is null || player.PlayerLife == 0) return default;
+        int Get(uint key) => sources.GetValueOrDefault(key);
+        return (Block(ChargeType.Endurance, Stat.AttackBlockPctWhileAtMaxEnduranceCharges),
+            Block(ChargeType.Power, Stat.SpellBlockPctWhileAtMaxPowerCharges));
+
+        int Block(ChargeType type, uint stat)
+        {
+            int bonus = Get(stat);
+            if (bonus == 0) return 0;
+            var state = ChargesOf(player).State;
+            var limits = ChargeMaxima.LimitsOf(type, Get, state.Held(type));
+            return StandardChargesAtMaximum(state.Effective(type, limits), limits.Maximum,
+                Get(Charges.ConversionFlag(type)) != 0, ChargeScaling.CountsAsMaximum(type, Get)) ? bonus : 0;
+        }
+    }
+
     static Dictionary<string, bool> RequalifyChargeConditions(Player player,
         IReadOnlyDictionary<string, bool> captured, IReadOnlyDictionary<uint, int> sources)
     {
