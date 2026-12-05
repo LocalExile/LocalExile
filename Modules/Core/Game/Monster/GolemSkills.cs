@@ -288,6 +288,18 @@ public static partial class Game
                     t => charges.Held(t), _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
                     AddStat(stat, value);
         }
+        if (golem.Definition.Kind == "AnimatedGuardian")
+        {
+            int frenzy = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
+            int endurance = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
+            AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)frenzy
+                * GolemStat(golem.Gear, Stat.MovementVelocityPlusPctPerFrenzyCharge)));
+            AddStat(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate((long)endurance
+                * GolemStat(golem.Gear, Stat.LifeRegenPerMinutePerEnduranceCharge)));
+            if (endurance == 0)
+                AddStat(Stat.AdditionalMaximumAllResistancesPct,
+                    GolemStat(golem.Gear, Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges));
+        }
         // Unnatural Strength: "Your Minions have Unholy Might". The buff row (BuffDefinitions unholy_might)
         // grants full physical-to-chaos conversion and a 25% chance to Wither on hit for 2 seconds; the minion's
         // own mods gain both here, so GolemAbilities converts the damage and the minion hit path rolls the wither
@@ -724,6 +736,8 @@ public static partial class Game
             int cooldownRecovery = GolemStat(playerStats, Stat.MinionCooldownRecoveryPlusPct)
                 + Own(Stat.MinionCooldownRecoveryPlusPct);
             if (golem.Definition.IsGolem) cooldownRecovery += GolemStat(playerStats, Stat.GolemCooldownRecoveryPlusPct);
+            if (golem.Definition.Kind == "Purity" || SentinelNativeType(golem.Definition.Kind) != 0)
+                cooldownRecovery += GolemStat(playerStats, Stat.SentinelMinionCooldownSpeedPlusPct);
             if (zombieSlam) cooldownRecovery += Own(Stat.ZombieSlamCooldownSpeedPlusPct);
             if (golem.Definition.Kind == "HolyRelic" && effect is 9927 or 9928)
                 cooldownRecovery += GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct)

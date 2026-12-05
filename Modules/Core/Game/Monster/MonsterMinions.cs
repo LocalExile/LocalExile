@@ -10,6 +10,9 @@ using GameServer.Core.Protocol.Login;
 /// </summary>
 public static partial class Game
 {
+    internal const int CarrionQueenSpawnEffect = 2071;
+    internal const int TriskeriakiTailEffect = 4424;
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterMinionsData()
     {
@@ -25,6 +28,30 @@ public static partial class Game
     /// minion), so they bring nothing. A skill that raises a corpse needs one (MonsterSkills.OnCorpse).</para></summary>
     public static SkillCatalog.MonsterSummonInfo? MonsterSummonOf(SkillCatalog catalog, int effect, byte level)
     {
+        if (effect == TriskeriakiTailEffect)
+        {
+            var tailStats = NativeMonsterSkillStats(catalog, effect, level);
+            int count = NativeMonsterStat(tailStats, Stat.NumberOfMonstersToSummon);
+            int duration = NativeMonsterStat(tailStats, Stat.BaseSkillEffectDuration);
+            return count > 0 && duration > 0
+                && Monsters.Find("Metadata/Monsters/TaniwhaTail/TaniwhaTailBoss") is { Supported: true } tail
+                ? new(tail.Row, count, 0, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
+                {
+                    Limit = NativeMonsterStat(tailStats, Stat.NumberOfTaniwhaTailsAllowed),
+                    Lifetime = duration / 1000d,
+                    DiesWithParent = NativeMonsterStat(tailStats, Stat.MinionDiesWhenParentDies) != 0,
+                }
+                : null;
+        }
+        if (effect == CarrionQueenSpawnEffect)
+        {
+            int limit = NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, level), Stat.NumberOfInsectsAllowed);
+            return limit > 0 && Monsters.Find("Metadata/Monsters/InsectMinion/InsectMinionSpawned") is { Supported: true } insect
+                ? new(insect.Row, 1, 65, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d) { Limit = limit }
+                : null;
+        }
         string? effectId = catalog.EffectId(effect);
         switch (effectId)
         {

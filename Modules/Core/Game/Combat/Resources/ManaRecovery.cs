@@ -181,8 +181,10 @@ public static class ManaRecoveryRules
 
 /// <summary>Owned mana-spend progress and exact hit recoup. ReminderTextRecoup pins four game seconds, which "Recoup
 /// Effects instead occur over 3 seconds" shortens to three.</summary>
-public sealed class ManaRecoupState
+public sealed class ManaRecoupState(UtilityFlasks.Effects? manaRestrictions)
 {
+    public ManaRecoupState() : this(null) { }
+
     public const double RecoupSeconds = 4;
     int rageRemainder, frenzyRemainder, powerRemainder;
     public int SpentRemainder => rageRemainder;
@@ -235,7 +237,14 @@ public sealed class ManaRecoupState
             // Settle the exact remaining amount at expiry, instead of losing an integer boundary to double time.
             decimal earned = now >= r.Until ? r.Remaining
                 : Math.Min(r.Remaining, (decimal)Math.Max(0, now - at) * r.Rate);
-            pending += earned;
+            if (manaRestrictions is { TracksManaRecoveryRestrictions: true } && earned > 0)
+            {
+                double end = Math.Min(now, r.Until);
+                double allowed = manaRestrictions.ManaRecoverySeconds(at, end);
+                if (allowed >= end - at) pending += earned;
+                else if (allowed > 0) pending += Math.Min(earned, (decimal)allowed * r.Rate);
+            }
+            else pending += earned;
             recoup[i] = r with { Remaining = r.Remaining - earned };
         }
         at = Math.Max(now, at);

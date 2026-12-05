@@ -84,6 +84,7 @@ public static partial class Game
         if (percent == 0) return;
         var playerStats = CharacterPlayerStats(player);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
+        percent = ActorScale.Saturate(percent * Math.Max(0L, 100L + Player(Stat.BuffEffectOnSelfPlusPct)) / 100);
         double seconds = SkillDurationModifiers.Seconds(GolemStat(own, Stat.BaseSkillEffectDuration), Player,
             name => GolemStat(own, name));
         if (seconds <= 0) return;

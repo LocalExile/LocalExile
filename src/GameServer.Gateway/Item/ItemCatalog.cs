@@ -496,6 +496,10 @@ public sealed class ItemCatalog
         /// false for currency, gems, fragments, tinctures and relics. The Fracturing Orb's class check.</summary>
         public bool CanBeFractured { get; init; }
 
+        /// <summary>ItemClasses CanHaveVeiledMods: weapons, armour, jewellery, quivers and shields; not jewels, flasks or
+        /// maps. The Veiled Chaos and Exalted Orbs' class check.</summary>
+        public bool CanHaveVeiledMods { get; init; }
+
         /// <summary>ItemClasses <c>__col21</c> (unnamed in the dat schema): true for the equipment classes (weapons,
         /// armour, jewellery and quivers) and false for flasks, jewels, maps and currency. The Mirror of Kalandra's
         /// non-unique equipment check; the wiki's equipment definition is the same set.</summary>
@@ -661,6 +665,9 @@ public sealed class ItemCatalog
         /// <summary>A Vaal gem's own row (IsVaalVariant), or an Awakened or exceptional upgrade (RegularVariant set, with
         /// an experience type other than an ordinary GemProgressionN).</summary>
         public bool IsVaalOrAwakened { get; init; }
+
+        /// <summary>Whether the SkillGems row represents a Vaal gem.</summary>
+        public bool IsVaal { get; init; }
         /// <summary>The base item row SkillGems links to for its Vaal version, if it has one.</summary>
         public int? VaalBaseRow { get; init; }
 
@@ -998,7 +1005,7 @@ public sealed class ItemCatalog
             result.TryAdd(baseRow, new GemType(baseRow, r.Bool("IsSupport"), variants,
                 thresholds.GetValueOrDefault(expType) ?? [])
             {
-                Colour = Row(r, "GemColour"), IsVaalOrAwakened = vaal || (upgrade && !ordinaryUpgrade),
+                Colour = Row(r, "GemColour"), IsVaal = vaal, IsVaalOrAwakened = vaal || (upgrade && !ordinaryUpgrade),
                 VaalBaseRow = r.IntOrNull("VaalVariant_BaseItemTypesKey"),
                 IsAwakened = baseName.StartsWith("Awakened ", StringComparison.Ordinal),
                 IsExceptional = exceptionalTags.Count > 0 ? exceptional : exceptionalFallback,
@@ -1204,6 +1211,7 @@ public sealed class ItemCatalog
         var stances = new List<byte>();
         var unmodifiableClasses = new List<bool>();
         var fracturableClasses = new List<bool>();
+        var veilableClasses = new List<bool>();
         var mirrorableClasses = new List<bool>();
         var corruptibleClasses = new List<bool>();
         if (ClientTables.Has("ItemClasses"))
@@ -1215,6 +1223,8 @@ public sealed class ItemCatalog
                 r.BoolOrNull("Unmodifiable") == true)];
             fracturableClasses = [.. itemClassesTable.Select(r =>
                 r.BoolOrNull("CanBeFractured") == true)];
+            veilableClasses = [.. itemClassesTable.Select(r =>
+                r.BoolOrNull("CanHaveVeiledMods") == true)];
             // __col21 is unnamed in the dat schema. Its true set is exactly the equipment classes (weapons, armour,
             // jewellery, quivers); flasks, jewels, maps and currency are false, which is the Mirror's "non-unique
             // equipment" rule from the wiki.
@@ -1314,6 +1324,8 @@ public sealed class ItemCatalog
                         uc >= 0 && uc < unmodifiableClasses.Count && unmodifiableClasses[uc],
                     CanBeFractured = r.IntOrNull("ItemClassesKey") is int fc &&
                         fc >= 0 && fc < fracturableClasses.Count && fracturableClasses[fc],
+                    CanHaveVeiledMods = r.IntOrNull("ItemClassesKey") is int vc &&
+                        vc >= 0 && vc < veilableClasses.Count && veilableClasses[vc],
                     CanBeMirrored = r.IntOrNull("ItemClassesKey") is int mc &&
                         mc >= 0 && mc < mirrorableClasses.Count && mirrorableClasses[mc],
                     CanBeCorrupted = r.IntOrNull("ItemClassesKey") is int cc &&

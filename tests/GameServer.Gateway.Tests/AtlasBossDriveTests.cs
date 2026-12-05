@@ -105,6 +105,61 @@ public sealed class AtlasBossDriveTests
         }
     }
 
+    [Fact]
+    public async Task Maven_memory_game_intermission_does_not_emit_native_memory_game_action()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new TcpClient();
+        var accepting = listener.AcceptTcpClientAsync();
+        client.Connect(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var server = await accepting;
+
+        var serverCiphers = new ConnectionCiphers(new byte[64], isClient: false);
+        var previousLogic = Program.GameLogicOrNull;
+        var previousLifetime = Game.CombatLifetime;
+        var lifetime = new ModuleLifetime("Game");
+        try
+        {
+            Game.CombatLifetime = lifetime;
+            Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
+
+            var player = new Player(new(1, "MavenBoss", 100, 100, 100, 100, null, []), 1, 1)
+            {
+                Instance = new(),
+                PlayerLife = 1000,
+                Connection = { PlayerSent = true },
+                Character = { Name = "MavenDrive" }
+            };
+            player.Connection.Session = new("127.0.0.1:1", server.GetStream(), serverCiphers);
+            player.Walk.Teleport(100, 100, 0);
+
+            var variety = new MonsterCatalog().Find(AtlasBosses.Maven);
+            Assert.NotNull(variety);
+            Assert.True(AtlasBosses.IsBoss(variety));
+            var boss = new SpawnedMonster("The Maven@84", new PlayerWalk(100, 95, 40, null, size: 2), 60, 6, maxLife: 1000)
+            {
+                Variety = variety, Level = 84, Life = 750, MaxLife = 1000, LifePhases = new([75, 50, 25]),
+            };
+            player.Area.Monsters[BossId] = boss;
+
+            var fight = new MavenFight(BossId, boss, player);
+            await fight.Bind(player);
+            await fight.Step(player, 5.0);
+
+            Assert.True(boss.LifePhases!.Active, "Memory Game intermission should start at 75% life");
+            Assert.Equal(0, boss.ActionGeneration);
+            Assert.Null(boss.SwingGeneration);
+            Assert.DoesNotContain(11736, AtlasBosses.MavenEffects);
+        }
+        finally
+        {
+            lifetime.Stop(ex => throw ex);
+            Game.CombatLifetime = previousLifetime;
+            Program.SetGameLogic(previousLogic!);
+        }
+    }
+
     // A connection whose player stands five cells from a spawned Shaper, in a real socket: the boss monster
     // SpawnMonster builds for /spawn_mob Metadata/Monsters/AtlasBosses/TheShaperBoss@83 unique (the variety's row, its
     // life, its three life thresholds), placed in the connection's own monster table under the id the live run used.

@@ -233,9 +233,9 @@ public static partial class Game
             var rng = contact.Projectile.RandomSource;
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
                 .Hit(shot.Hit).Scale(contact.Multiplier).Roll(rng);
-            if (RollCriticalStrike(Player, shot.CriticalChance, shot.SkillStats, attack: !shot.Spell,
+            if (RollCriticalStrike(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats, attack: !shot.Spell,
                 skillRoll: shot.CriticalRoll, playerStats: stats))
-                packet = packet.Scale(Math.Max(100, shot.CriticalMultiplier) / 100d);
+                packet = packet.Scale(BifurcatedCriticalMultiplier(Math.Max(100, shot.CriticalMultiplier), twiceCritical) / 100d);
             orb.Absorbed = orb.Absorbed.Add(packet.Scale(orb.Absorb / 100d));
             orb.Hits++;
             if (ServerTrace.Projectiles)

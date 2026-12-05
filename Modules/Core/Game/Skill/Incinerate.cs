@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -7,6 +8,38 @@ public static partial class Game
     const int IncinerateBaseLength = 25;
     const double IncinerateBaseHalfAngle = 15;
     const double IncinerateFirstStageFraction = .5825;
+    internal const int TempleScholarIncinerate = 2510;
+    internal const int TempleIncinerateStageCount = 4;
+
+    static void ScheduleTempleIncinerate(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, (int X, int Y) aim, ushort sequence, double started, double duration)
+    {
+        var session = ProjectilesFor(player);
+        if (!session.Active || duration <= 0) return;
+        double interval = duration / TempleIncinerateStageCount;
+        var skills = SkillsFor(player);
+        var stats = NativeMonsterSkillStats(skills, TempleScholarIncinerate, monster.Level);
+        int stageMore = NativeMonsterStat(stats, Stat.FlamethrowerDamagePlusPctPerStageFinal);
+        var facing = ProjectileSession.Vector(aim) - ProjectileSession.Vector(monster.Walk.Position(started));
+        for (int stage = 0; stage < TempleIncinerateStageCount; stage++)
+        {
+            string metadata = $"Metadata/Projectiles/Flamethrower{stage + 1}";
+            if (skills.Projectile(metadata) is not { } art) continue;
+            var flame = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, false, skills.ProjectileContactCells(art.Id) ?? 1);
+            double reach = attack.Range * (.7 + stage * .1);
+            var payload = attack with { Damage = attack.Damage.Scale(Math.Max(0, 1 + stageMore * stage / 100d)) };
+            long at = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(started + (stage + .5) * interval));
+            session.Schedule(at, () => session.Active && MonsterActionCurrent(player, id, monster, action), () =>
+            {
+                var from = monster.Walk.Position(AreaTime(player));
+                var direction = facing.Length > 0 ? facing.Unit : new ProjectileVector(0, -1);
+                var target = ProjectileSession.Vector(from) + direction * reach;
+                var use = MonsterProjectileUse(session, id, monster, payload with { Projectile = flame }, flame, action,
+                    orderedAim: ((int)Math.Round(target.X), (int)Math.Round(target.Y)), sequence: sequence);
+                return use with { Profile = use.Profile with { Range = reach, Pierce = -1 } };
+            });
+        }
+    }
 
     internal sealed class IncinerateChannel(SupportedGem source, int action, int epoch, int interruption, int maximum,
         int initialStages, double started)

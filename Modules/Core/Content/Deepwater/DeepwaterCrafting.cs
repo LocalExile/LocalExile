@@ -526,6 +526,8 @@ public static class DeepwaterCrafting
                     [removedTarget.Id], []),
                 $"0x00bf inventory {PlayerInventories.InventoryId(InputRow)}: remove crafted target {removedTarget.Id}");
         await DeepwaterLocker.SendSulphurPayment(player, sulphurPayment);
+        if (cost > 0 && placedOutputs.Count > 0)
+            await AwardAchievementItem(player, "DeepwaterLeagueChallenge2_3");
         if (placedOutputs.Count > 0)
             await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(OutputRow), items.NextRevision(OutputRow),
                     [], placedOutputs),

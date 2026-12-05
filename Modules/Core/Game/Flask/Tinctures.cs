@@ -115,7 +115,7 @@ public static partial class Game
             var playerStats = CharacterPlayerStats(player);
             int Get(string name) => TinctureStat(playerStats, name);
             bool lifeBurn = Get("keystone_tinctures_drain_life") != 0;
-            int recoverManaPct = Get("recover_%_maximum_mana_on_activating_tincture");
+            int recoverManaPct = ManaRecoveryBlocked(player, now) ? 0 : Get("recover_%_maximum_mana_on_activating_tincture");
             if (!lifeBurn && player.PlayerMana == 0 && recoverManaPct <= 0)
             {
                 Console.WriteLine($"[gateway] {remote} <= 0x0070 tincture {slot} ({type.Name}): refused, 0 mana");
@@ -662,9 +662,9 @@ public static partial class Game
 
         if (!effects.AnyActive) return;
 
-        // Nature's Concoction: flasks adjacent to active tinctures gain charges on weapon hit (0.5 s cooldown).
+        // Nature's Concoction: flasks adjacent to active tinctures gain charges on weapon hit (1 s cooldown).
         int adjCharges = Get("flasks_adjacent_to_active_tinctures_gain_X_charges_on_weapon_hit");
-        if (adjCharges > 0 && now - effects.LastAdjacentChargeGrantAt >= 0.5)
+        if (adjCharges > 0 && now - effects.LastAdjacentChargeGrantAt >= 1)
         {
             effects.LastAdjacentChargeGrantAt = now;
             foreach (var active in effects.ActiveSnapshot())

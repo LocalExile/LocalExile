@@ -178,7 +178,7 @@ public static partial class Game
                 state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);
                 return false;
             }
-            int milliseconds = TriggeredSpellCooldownMilliseconds(player, gem,
+            int milliseconds = TriggeredSpellCooldownMilliseconds(player, spell.Skill, gem,
                 SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level));
             var playerStats = CharacterPlayerStats(player);
             double rate = Math.Max(0, 1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct)

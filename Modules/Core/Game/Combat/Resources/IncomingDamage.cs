@@ -2,11 +2,19 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    internal static void ApplySelfHitLocked(Player player, DamagePacket hit, double now, bool reflectedPhysical = false)
+    internal static void ApplySelfHitLocked(Player player, DamagePacket hit, double now, bool reflectedPhysical = false,
+        bool reflectedElemental = false)
     {
         var stats = PlayerStatValues(player);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         if (player.Immune || Get(Stat.BaseCannotBeDamaged) != 0) return;
+        if (reflectedElemental && (Get(Stat.ImmuneToReflectedDamage) != 0
+            || Get(Stat.CannotTakeReflectedElementalDamage) != 0
+            || Get(Stat.VirtualCannotTakeReflectedElementalDamage) != 0
+            || Get(Stat.MapPlayersCannotTakeReflectedDamage) != 0
+            || (MapModsOf(player)?.Get(Stat.MapPlayersCannotTakeReflectedDamage) ?? 0) != 0))
+            return;
+
         if (reflectedPhysical && (Get(Stat.ImmuneToReflectedDamage) != 0
             || Get(Stat.CannotTakeReflectedPhysicalDamage) != 0
             || Get(Stat.VirtualCannotTakeReflectedPhysicalDamage) != 0
@@ -21,7 +29,10 @@ public static partial class Game
         var armour = IncomingArmourLocked(player, usesArmour, player.RecentEnemyHits.Count(now), stats);
         int reflectedTaken = reflectedPhysical ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
             + Get(Stat.PhysicalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
-            + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct)) : 0;
+            + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct))
+            : reflectedElemental ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
+                + Get(Stat.ElementalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
+                + Get(Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct)) : 0;
         double hitMore = InfusedChannellingHitFactor(player, now);
         var taken = shifted.Select((type, range) =>
         {
@@ -33,7 +44,8 @@ public static partial class Game
                     MaxResistance(player, type));
             int damage = immune.Contains(type) ? 0 : FortificationDamageTaken(player,
                 TakenAfterResistance(player, type, resisted, armour.EffectiveArmour, stats,
-                    attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken, hitMore: hitMore));
+                    attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken,
+                    hitMore: hitMore * ReservationTypedHitTakenFactor(player, type, now)));
 
             return new(damage, damage);
         });
@@ -143,7 +155,8 @@ public static partial class Game
         {
             if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, type, damage, now);
             else ReportShiftedDot(player, observation, observationWeights, type, damage, now);
-            int bypass = ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
+            int bypass = stat(Stat.KeystoneDivineFlesh) != 0
+                ? 100 : ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
                 + (type == DamageType.Physical ? stat(Stat.PctPhysicalDamageBypassesEnergyShield) : 0));
             return IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage, bypass, now, ref bypassCarry);
         }
@@ -182,9 +195,10 @@ public static partial class Game
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
-        out (DamagePacket? Taken, int Damage) report)
+        out (DamagePacket? Taken, int Damage, double LifeLeech) report, DamagePacket? lifeAndShieldRecoup = null,
+        bool recoupSuppressed = false)
     {
-        report = (reportHit ? DamagePacket.Empty : null, 0);
+        report = (reportHit ? DamagePacket.Empty : null, 0, 0);
         uint lifeBefore = player.PlayerLife;
         if (player.Immune) return 0;
         // "You cannot be Damaged or Killed": base_cannot_be_damaged (BuffDefinitions 261 shrine_godmode, the Divine
@@ -225,6 +239,16 @@ public static partial class Game
         // the physical share.
         int nonChaos = (int)Math.Min(int.MaxValue, (long)physical + other);
         var kept = TotemsTakeHitLocked(player, nonChaos, chaos, at, playerStats);
+        if (lifeAndShieldRecoup is { } recoup)
+        {
+            if (kept.NonChaos != nonChaos || kept.Chaos != chaos)
+            {
+                double nonChaosShare = nonChaos > 0 ? kept.NonChaos / (double)nonChaos : 1;
+                double chaosShare = chaos > 0 ? kept.Chaos / (double)chaos : 1;
+                recoup = recoup.Select((type, range) => range.Scale(type == DamageType.Chaos ? chaosShare : nonChaosShare));
+            }
+            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed);
+        }
         physical = nonChaos == 0 ? 0 : (int)((long)physical * kept.NonChaos / nonChaos);
         other = kept.NonChaos - physical;
         chaos = kept.Chaos;
@@ -438,8 +462,11 @@ public static partial class Game
         {
             WardShatterOnBreakLocked(player, wardBefore, now);
             RecordWardBreakTriggers(player, now, attacker);
-            if (player.WardBreak.GrantAdrenaline(now, Get(WardBreakEffects.AdrenalineSource)))
+            int adrenalineMs = Get(WardBreakEffects.AdrenalineSource);
+            if (adrenalineMs > 0 && !AlreadyHasAdrenaline(player, now, stats)
+                && player.WardBreak.GrantAdrenaline(now, adrenalineMs))
             {
+                OnAdrenalineGainedLocked(player, now, stats);
                 player.Pools = PoolsFor(player, player.Pools.Level);
                 player.ApplyMovementSpeed();
             }

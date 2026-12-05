@@ -294,7 +294,8 @@ public static class GatewayProjectileSkillProfiles
             };
         if (IsMoltenStrike(effect, isVariantOf))
         {
-            bool groundChains = get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) != 0;
+            bool groundChains = get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) != 0
+                && get(Stat.KeystoneBarbedTips) == 0;
             int groundChainCount = groundChains ? Math.Max(0, p.Chain + get(Stat.MoltenStrikeChainCountPlus)) : 0;
             p = p with
             {
@@ -311,7 +312,7 @@ public static class GatewayProjectileSkillProfiles
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Its chains bounce on the ground instead of seeking another monster.
         if (IsRollingMagma(effect, isVariantOf))
-            p = p with { GroundChains = p.Chain, Chain = 0 };
+            p = p with { GroundChains = p.CannotChain ? 0 : p.Chain, Chain = 0 };
         if (effect == "HolyFlameTotemAltX" && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Spectral Throw pierces every enemy and flies back to the thrower, hitting again on the way back.
@@ -432,7 +433,7 @@ public static class GatewayProjectileSkillProfiles
         {
             // Client +0x330 bit 0x4: the ordinary primary arrow pierces before its terminal child group. The negative
             // sentinel is the runtime's never-decrementing pierce and the panel's virtual_always_pierce.
-            Pierce = -1, CannotPierce = false,
+            Pierce = parent.CannotPierce ? 0 : -1,
             // The client draws its own primary arrow; a server object would be a second arrow from the bow contact.
             HideVisual = true,
             EndEmission = new(child, Radial: true, BaseDirection: TornadoShotBaseDirection)

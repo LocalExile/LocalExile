@@ -968,7 +968,15 @@ public static partial class Game
     /// physical as extra fire percentage, or 0 if none is eligible.</summary>
     public static double ConsumeHallowingFlamePctLocked(SpawnedMonster m, Player attackingPlayer, bool isMinion, double now)
     {
-        if (m.Invulnerable || !HallowingFlameStacks.TryGetValue(m, out var list)) return 0;
+        var chosen = SelectHallowingFlameLocked(m, attackingPlayer, isMinion, now);
+        if (chosen is null) return 0;
+        ConsumeHallowingFlameLocked(attackingPlayer, m, chosen, now);
+        return chosen.Pct;
+    }
+
+    static HallowingFlameEntry? SelectHallowingFlameLocked(SpawnedMonster m, Player attackingPlayer, bool isMinion, double now)
+    {
+        if (m.Invulnerable || !HallowingFlameStacks.TryGetValue(m, out var list)) return null;
         list.RemoveAll(e => e.Until <= now);
         int bestIdx = -1;
         for (int i = 0; i < list.Count; i++)
@@ -981,10 +989,14 @@ public static partial class Game
         if (bestIdx < 0)
         {
             SyncHallowingFlameFieldsLocked(m, list, now);
-            return 0;
+            return null;
         }
-        var chosen = list[bestIdx];
-        list.RemoveAt(bestIdx);
+        return list[bestIdx];
+    }
+
+    static void ConsumeHallowingFlameLocked(Player attackingPlayer, SpawnedMonster m, HallowingFlameEntry chosen, double now)
+    {
+        if (!HallowingFlameStacks.TryGetValue(m, out var list) || !list.Remove(chosen)) return;
         SyncHallowingFlameFieldsLocked(m, list, now);
         PublishHallowingFlameBuffLocked(attackingPlayer, m, now);
         // Marshal of Divinity counts flames allies consume; an inflictor who has since left the area gains nothing, and
@@ -994,20 +1006,28 @@ public static partial class Game
             chosen.Inflictor.RecentEvents.RecordAmount(HallowingFlameConsumedEvent, now);
             MarkPlayerStats(chosen.Inflictor, PlayerStatStep.Sources);
         }
-        return chosen.Pct;
     }
 
-    /// <summary>Adds the consumed Hallowing Flame's share of <paramref name="rolled"/>'s physical damage as extra fire.</summary>
+    /// <summary>Adds and immediately consumes an eligible Hallowing Flame for callers with a confirmed attack.</summary>
     internal static bool TryConsumeHallowingFlameLocked(Player attacker, SpawnedMonster m,
         ref DamagePacket rolled, double now, bool isMinion = false)
     {
-        if (m.HallowingFlameUntil <= now) return false;
-        if (rolled[DamageType.Physical].Min is not (> 0 and var flamePhys)) return false;
-        double pct = ConsumeHallowingFlamePctLocked(m, attacker, isMinion, now);
-        if (pct <= 0) return false;
-        double flameFire = flamePhys * pct / 100.0;
-        rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
+        var chosen = AddHallowingFlameDamageLocked(attacker, m, ref rolled, now, isMinion);
+        if (chosen is null) return false;
+        ConsumeHallowingFlameLocked(attacker, m, chosen, now);
         return true;
+    }
+
+    static HallowingFlameEntry? AddHallowingFlameDamageLocked(Player attacker, SpawnedMonster m,
+        ref DamagePacket rolled, double now, bool isMinion = false)
+    {
+        if (m.HallowingFlameUntil <= now || rolled[DamageType.Physical].Min is not (> 0 and var flamePhys))
+            return null;
+        var chosen = SelectHallowingFlameLocked(m, attacker, isMinion, now);
+        if (chosen is null || chosen.Pct <= 0) return null;
+        double flameFire = flamePhys * chosen.Pct / 100.0;
+        rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
+        return chosen;
     }
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's
@@ -1028,11 +1048,15 @@ public static partial class Game
         int mana = Get(Stat.KillingBlowConsumesCorpseRestoreXMana);
         if (life > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
             player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife, (long)player.PlayerLife + life);
-        if (mana > 0 && player.PlayerLife > 0)
+        if (mana > 0 && player.PlayerLife > 0 && !ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
             player.PlayerMana = (uint)Math.Min(UnreservedMana(player), (long)player.PlayerMana + mana);
         // A shattered or already consumed corpse has nothing left to consume; its life/mana still recovered above, as
         // before, but the kill sends no removal for an object that is already gone.
-        if ((life > 0 || mana > 0) && !corpse.Ailments.Shattered && IsCorpse(corpse)) corpse.DevourCorpse = true;
+        if ((life > 0 || mana > 0) && !corpse.Ailments.Shattered && IsCorpse(corpse))
+        {
+            corpse.DevourCorpse = true;
+            corpse.DevourSoulChancePerPower = Get(Stat.KillingBlowConsumesCorpseChanceToGainSoulPerPowerPermillage);
+        }
     }
 
     // FireBeam's duration slot (0x1419ea070) uses base cast time / cast speed, including fractional milliseconds.
@@ -1644,7 +1668,8 @@ public static partial class Game
             wieldingBow: inputs.WieldingBow, wieldingWand: inputs.WieldingWand, retaliation: inputs.Attack && inputs.Types.Contains(120),
             secondary: inputs.Secondary, additionalIncreased: additionalIncreased + inputs.WeaponIncreased,
             additional: inputs.WeaponTypedIncreases, trackPhysicalOrigin: inputs.Melee && !inputs.Secondary
-                && inputs.Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0);
+                && inputs.Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0,
+            typedMore: inputs.Types.Contains(101) ? types => CombatFocusMore(types, inputs.Get) : null);
         if (inputs.Attack) hit = GameEvents.WithAttackHit(Volatility.Apply(RageStats.ApplyAttack(hit, inputs.Get), inputs.Get), inputs.Get);
         if (inputs.Melee && !inputs.Secondary)
         {
@@ -1692,6 +1717,7 @@ public static partial class Game
         {
             WeaponStats = inputs.WeaponStats,
             Dead = inputs.Dead,
+            Prismatic = inputs.Types.Contains(101),
             AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
         };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>
@@ -1722,7 +1748,8 @@ public static partial class Game
             release, extraIncrease, weaponCritical, extraBaseCrit, null);
 
     static int SupportedCriticalChanceFor(Player player, SupportedGem gem, bool release, long extraIncrease,
-        int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster)
+        int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster,
+        Action<Func<long, int>>? captureAttackChance = null)
     {
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
         if (!hitPlan.CanHit && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) <= 0) return 0;
@@ -1792,6 +1819,16 @@ public static partial class Game
             if (skills.IsProjectile(gem.Effect))
                 increased += (long)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
                     + Own(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct);
+            if (captureAttackChance is not null)
+            {
+                int siphonPerCharge = Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon);
+                double siphonFactor = 1 + (double)siphonPerCharge * Player(Stat.CurrentPowerCharges) / 100;
+                captureAttackChance(additional =>
+                {
+                    int captured = AttackBaseCriticalStrike.ChanceOfBase(basis, increased + additional, Player, Own);
+                    return siphonPerCharge == 0 ? captured : (int)Math.Clamp(captured * siphonFactor, 0, 10_000);
+                });
+            }
             int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Player, Own);
             // Power Siphon's "10% more Critical Strike Chance per Power Charge".
             if (Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon) is int siphon and not 0)
