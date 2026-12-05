@@ -56,21 +56,23 @@ public static class StrongboxLoot
     /// <summary>A divination card's reward as world.db's divination_card_rewards gives it.</summary>
     public sealed record CardReward(string Card, string Kind, bool Corrupted);
 
-    static (object? Snapshot, IReadOnlyList<CardReward> Rows) _cardRewardsCache;
+    // One immutable record, so a reader never sees a new snapshot with the old rows (or none).
+    sealed record CardRewardsCache(object Snapshot, IReadOnlyList<CardReward> Rows);
+
+    static CardRewardsCache? _cardRewardsCache;
 
     static IReadOnlyList<CardReward> CardRewards()
     {
         if (GameData.Store is not { } store) return [];
         var snapshot = DropDataProvider.Default.Current;
-        var cached = _cardRewardsCache;
-        if (ReferenceEquals(cached.Snapshot, snapshot)) return cached.Rows;
+        if (Volatile.Read(ref _cardRewardsCache) is { } cached && ReferenceEquals(cached.Snapshot, snapshot)) return cached.Rows;
         CardReward[] loaded =
         [
             .. store.LoadRows("divination_card_rewards", "card_id")
                 .Where(r => Convert.ToInt64(r["enabled"]) != 0)
                 .Select(r => new CardReward((string)r["card_id"]!, (string)r["reward_kind"]!, Convert.ToInt64(r["corrupted"]) != 0)),
         ];
-        _cardRewardsCache = (snapshot, loaded);
+        Volatile.Write(ref _cardRewardsCache, new CardRewardsCache(snapshot, loaded));
         return loaded;
     }
 
