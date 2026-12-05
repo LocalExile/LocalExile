@@ -5873,7 +5873,7 @@ public static partial class Game
                         contactHit = contactHit.Scale(GroundSlamWave.CloseHitMultiplier(distance, radius,
                             Stat(global::Stat.GroundslamDamageToCloseTargetsPlusPctFinal)));
                     }
-                    if (isMeleeSkill)
+                    if (isMeleeDamage)
                         contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, contactHit, hitAt);
                     // The wave rolls accuracy to create a shockwave. The shockwave itself hits the surrounding enemies.
                     var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player),
