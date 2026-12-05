@@ -1051,6 +1051,8 @@ public sealed record BladefallTrarthusState(ushort CostBuff, ushort BladesBuff, 
 {
     public double NextVolley;
     public int CostPerMinute;
+    public int? ManaCostPctPerMinute;
+    public int ShownManaCostPerMinute;
     public bool PaysLife, OutOfLife;
     public double LifeCostCarry;
     public bool Ended;

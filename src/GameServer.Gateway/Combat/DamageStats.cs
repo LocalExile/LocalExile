@@ -224,6 +224,19 @@ public static class DamageStats
         return false;
     }
 
+    static DamageRange GlobalAdded(string slug, Func<uint, int> get) =>
+        new(get(Stat.Of($"global_minimum_added_{slug}_damage")), get(Stat.Of($"global_maximum_added_{slug}_damage")));
+
+    public static DamagePacket AddGlobalBaseDamage(DamagePacket hit, Func<uint, int> get)
+    {
+        foreach (var type in Types)
+        {
+            var added = GlobalAdded(Slug(type), get);
+            if (!added.IsZero) hit = hit.Add(type, added);
+        }
+        return hit;
+    }
+
     /// <summary>Raw added damage, with effectiveness but without increased/more modifiers or conversion.</summary>
     public static DamagePacket RawAdded(DamagePacket hit, Func<uint, int> get, bool spell, double effectiveness = 1)
     {
@@ -233,7 +246,7 @@ public static class DamageStats
             // Global added damage applies to attacks and spells alike (a ring's "Adds # to # Fire Damage"); the
             // attack-/spell-specific stats are extra on top, not a replacement.
             var range = new DamageRange(get(Stat.Of($"{prefix}_minimum_added_{slug}_damage")), get(Stat.Of($"{prefix}_maximum_added_{slug}_damage")))
-                .Add(new DamageRange(get(Stat.Of($"global_minimum_added_{slug}_damage")), get(Stat.Of($"global_maximum_added_{slug}_damage"))));
+                .Add(GlobalAdded(slug, get));
             // The charm's "Adds X to Y Physical Damage if you've dealt a Critical Strike Recently" is a global physical
             // added range whose id keeps its condition, so StatConditions leaves it under that id.
             if (type == DamageType.Physical)

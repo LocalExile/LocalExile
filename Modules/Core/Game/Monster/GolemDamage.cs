@@ -394,8 +394,8 @@ public static partial class Game
             int Attacker(uint stat) => stat switch
             {
                 Stat.NeverFreeze when settings.NeverFreeze => 1,
-                Stat.ChanceToFreezePct => ActorScale.Saturate((long)sourceEffects[stat] + settings.FreezeChance),
-                Stat.ChanceToShockPct => ActorScale.Saturate((long)sourceEffects[stat] + settings.ShockChance),
+                Stat.ChanceToFreezePct => ActorScale.Saturate((long)MonsterHitAilmentStat(sourceEffects, stat) + settings.FreezeChance),
+                Stat.ChanceToShockPct => ActorScale.Saturate((long)MonsterHitAilmentStat(sourceEffects, stat) + settings.ShockChance),
                 Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
                 Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
                 _ => sourceEffects[stat],

@@ -57,12 +57,13 @@ public static partial class Game
     {
         if (!MinionHitProfiles.TryGetValue(ability, out var profile)) return;
         ApplyMinionAilmentsLocked(player, minion, ability.Effect, own, id, target, critical, now, profile, factor,
-            controlledBlaze, recentIgnites);
+            controlledBlaze, recentIgnites, attackHit: !ability.Attack.Spell && !ability.Attack.Secondary);
     }
 
     static void ApplyMinionAilmentsLocked(Player player, GolemState.Golem minion, int effect,
         IReadOnlyDictionary<uint, int> own, uint id, SpawnedMonster target, bool critical, double now,
-        MinionHitProfile profile, double factor = 1, bool controlledBlaze = false, int recentIgnites = 0)
+        MinionHitProfile profile, double factor = 1, bool controlledBlaze = false, int recentIgnites = 0,
+        bool attackHit = false)
     {
         if (factor != 1)
         {
@@ -100,7 +101,8 @@ public static partial class Game
             ApplyIgniteFirePenaltyLocked(target, ignite, now);
             ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);
         }
-        if (BleedOnHitLocked(player, id, target, profile.Bleed with { Loot = loot }, critical, now, reflect: false, playerOwned: false)
+        if (BleedOnHitLocked(player, id, target, profile.Bleed with { Loot = loot }, critical, now,
+            reflect: false, playerOwned: false, attackHit: attackHit)
             is { } bleeding) packets.AddRange(bleeding);
         int poisonChance = profile.PoisonChance;
         if (target.HasCurses && target.Curses.HasActive(now))
@@ -112,7 +114,7 @@ public static partial class Game
             double min = critical ? p.CriticalMin : p.Min, max = critical ? p.CriticalMax : p.Max;
             double dps = min + (Math.Max(min, max) - min) * AreaRng(player).NextDouble();
             if (ApplyHitPoisonsLocked(target.Poisons, now, dps, p.Seconds * MonsterPoisons.SelfDuration(n => target.Effects[n]),
-                profile.AdditionalPoisons, out _, loot: loot) > 0)
+                profile.AdditionalPoisons, out _, loot: loot, owner: player) > 0)
                 player.Area.ActivePoisonMonsters.Add(id);
         }
         foreach (var packet in packets) player.Minions.OutputQueue.Add(new(packet, null));
