@@ -169,6 +169,11 @@ public static partial class Game
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
                 minimumUses, managesActivePause: focus) is not { } plan)
             return null;
+        if (skills.IsTravel(effect) && Bonus(Stat.TravelSkillCooldownSpeedPlusPctFinalFromFireRune) is < 0 and var travelPenalty)
+        {
+            double factor = Math.Max(0.01, 1 + travelPenalty / 100.0);
+            plan = plan with { BaseMilliseconds = ActorScale.Saturate((long)Math.Ceiling(plan.BaseMilliseconds / factor)) };
+        }
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
         if (skills.EffectId(effect) == MadnessEffect && MadnessActiveLocked(player))

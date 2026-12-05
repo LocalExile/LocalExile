@@ -494,7 +494,11 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
 
     // Inescapable Doom energized sphere intermission.
     bool doomPhase;
-    double doomDetonateAt;
+    double doomDetonateAt, nextDoomPulse;
+    (int X, int Y) doomOrigin;
+    Player? doomTarget;
+    uint doomBeamFx;
+    readonly Dictionary<Player, int> doomStacks = [];
     readonly List<(uint Fx, (int X, int Y) At)> spheres = [];
 
     protected override async Task Ticks(Player player, double now)
@@ -599,15 +603,7 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
         if (now >= nextTentacles)
         {
             nextTentacles = now + 13;
-            var slam = Attack(player, AtlasBosses.EaterTentacleSlamEffect);
-            Swing(player, AtlasBosses.EaterOmegaTentaclesEffect);
-            for (int i = 0; i < 5; i++)
-            {
-                double a = Math.Tau * i / 5 + AreaRng(player).NextDouble() * 0.4;
-                var where = player.Layout.Near((playerAt.X + (int)(Math.Cos(a) * 10), playerAt.Y + (int)(Math.Sin(a) * 10)));
-                await Effect(player, where, TentacleHoleArt, 2.0);
-                pending.Add((now + 1.15, where, 6, slam, SlamArt));
-            }
+            QueueTentacleWaves(player, target, pos, playerAt, now);
             return;
         }
         if (now >= nextDashSlam && distance is > 16 and < 65)
@@ -640,6 +636,104 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
         }
     }
 
+    void QueueTentacleWaves(Player player, Player target, (int X, int Y) from, (int X, int Y) at, double now)
+    {
+        bool uber = MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4184 };
+        int effect = uber ? AtlasBosses.EaterTentacleUberEffect : (tentaclePattern++ % 4) switch
+        {
+            0 => AtlasBosses.EaterTentacleCrossEffect,
+            1 => AtlasBosses.EaterTentacleArcEffect,
+            2 => AtlasBosses.EaterTentacleCrossAlternateEffect,
+            _ => AtlasBosses.EaterTentacleArcAlternateEffect,
+        };
+        var windup = Attack(player, effect);
+        var slam = Attack(player, AtlasBosses.EaterTentacleSlamEffect);
+        SwingWith(target, windup with { NoContact = true }, effect);
+        double heading = Math.Atan2(at.Y - from.Y, at.X - from.X);
+        foreach (var (delay, x, y) in TentacleWaves(effect, heading))
+        {
+            var cell = (X: at.X + x, Y: at.Y + y);
+            var where = player.Layout.Walkable?.Invoke(cell.X, cell.Y) == false ? player.Layout.Near(cell) : cell;
+            tentacleEmerges.Add((now + windup.Seconds + delay, where, slam));
+        }
+    }
+
+    // GeometryTrigger 300/301 have two groups at 100 ms, 303/304 sweep opposite arcs in four groups
+    // at 300 ms, and 309 uses six separated pairs. The arena projects those patterns onto walkable cells.
+    internal static IEnumerable<(double Delay, int X, int Y)> TentacleWaves(int effect, double heading)
+    {
+        bool arcs = effect is AtlasBosses.EaterTentacleArcEffect or AtlasBosses.EaterTentacleArcAlternateEffect;
+        bool uber = effect == AtlasBosses.EaterTentacleUberEffect;
+        bool reverse = effect is AtlasBosses.EaterTentacleCrossAlternateEffect or AtlasBosses.EaterTentacleArcAlternateEffect;
+        int waves = uber ? 6 : arcs ? 4 : 2;
+        int count = uber ? 2 : arcs ? 6 : 4;
+        double interval = uber ? 1 : arcs ? 0.3 : 0.1;
+        for (int wave = 0; wave < waves; wave++)
+        for (int index = 0; index < count; index++)
+        {
+            double angle = heading + (arcs
+                ? (reverse ? -1 : 1) * (Math.PI / 2 + wave * Math.Tau / 15) + index * Math.PI / count
+                : (reverse ? 1 - wave : wave) * Math.PI / 4 + index * Math.Tau / count);
+            double distance = arcs ? 16 + wave * 4 : 19;
+            double x = uber ? Math.Cos(heading) * (wave * 12 - 30) - Math.Sin(heading) * (index * 14 - 7)
+                : Math.Cos(angle) * distance;
+            double y = uber ? Math.Sin(heading) * (wave * 12 - 30) + Math.Cos(heading) * (index * 14 - 7)
+                : Math.Sin(angle) * distance;
+            yield return (wave * interval, (int)Math.Round(x), (int)Math.Round(y));
+        }
+    }
+
+    async Task DoomPulse(Player player, double now)
+    {
+        nextDoomPulse = now + 0.5;
+        var watchers = Watchers();
+        if (doomTarget is null || !watchers.Contains(doomTarget))
+            doomTarget = watchers.MinBy(peer => Distance(doomOrigin, peer.Walk.Position(now)));
+        if (doomTarget is null) return;
+        var aim = doomTarget.Walk.Position(now);
+        double dx = aim.X - doomOrigin.X, dy = aim.Y - doomOrigin.Y;
+        double length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < 1) return;
+
+        if (doomBeamFx != 0) await RemoveEffect(doomBeamFx);
+        doomBeamFx = await Effect(player, aim, FocusBeamArt, 0.7);
+        var attack = Attack(player, AtlasBosses.EaterDoomLaserEffect);
+        foreach (var peer in watchers)
+        {
+            if (InGracePeriod(peer)) continue;
+            var at = peer.Walk.Position(now);
+            double x = at.X - doomOrigin.X, y = at.Y - doomOrigin.Y;
+            double along = (x * dx + y * dy) / length;
+            if (along < 0 || along > 65 || Math.Abs(x * dy - y * dx) / length > 4) continue;
+
+            int old = doomStacks.GetValueOrDefault(peer);
+            int stacks = Math.Min(10, old + 1);
+            if (stacks != old)
+            {
+                doomStacks[peer] = stacks;
+                AtlasBosses.EffectsOf(peer).InescapableDoomStacks = stacks;
+                peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.EaterLaserRow, id, Stacks: (ushort)stacks));
+                await RefreshPlayerStats(peer);
+            }
+            await Hit(peer, attack, doomOrigin);
+        }
+    }
+
+    async Task EndDoomBeam()
+    {
+        if (doomBeamFx != 0) await RemoveEffect(doomBeamFx);
+        doomBeamFx = 0;
+        doomTarget = null;
+        foreach (var peer in doomStacks.Keys)
+        {
+            if (!Present().Contains(peer)) continue;
+            AtlasBosses.EffectsOf(peer).InescapableDoomStacks = 0;
+            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterLaserRow, id);
+            await RefreshPlayerStats(peer);
+        }
+        doomStacks.Clear();
+    }
+
     protected override async Task Intermission(Player player, double now)
     {
         if (!doomPhase)
@@ -650,7 +744,10 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
             var centre = Stage(player);
             await Teleport(player, centre, now);
             await Announce("INESCAPABLE DOOM! Step into all 6 energized spheres to disarm them before detonation!");
-            Swing(player, AtlasBosses.EaterDoomLaserEffect);
+            var laser = Attack(player, AtlasBosses.EaterDoomLaserEffect);
+            SwingWith(player, laser with { NoContact = true }, AtlasBosses.EaterDoomLaserEffect);
+            doomOrigin = centre;
+            nextDoomPulse = now + laser.Seconds;
             for (int i = 0; i < 6; i++)
             {
                 double angle = Math.Tau * i / 6;
@@ -682,6 +779,7 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
         {
             // All spheres disarmed — interrupt Inescapable Doom!
             doomPhase = false;
+            await EndDoomBeam();
             await Shield(player, false);
             Swing(player, AtlasBosses.EaterBonkedEffect);
             EndIntermission();
@@ -704,6 +802,7 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
             var nuke = Attack(player, AtlasBosses.EaterUltimateNukeEffect);
             var scaled = nuke with { Damage = nuke.Damage.Scale(1.8 + remaining * 0.35) };
             foreach (var peer in Watchers()) await Hit(peer, scaled, centre);
+            await EndDoomBeam();
             EndIntermission();
             nextBeam = now + 3;
             busyUntil = now + 2.0;
@@ -713,12 +812,14 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
     protected override async Task OnIntermissionAborted(Player player)
     {
         doomPhase = false;
+        await EndDoomBeam();
         foreach (var sphere in spheres.ToArray()) await RemoveEffect(sphere.Fx);
         spheres.Clear();
     }
 
     protected override async Task OnCleanup(Player player)
     {
+        await EndDoomBeam();
         foreach (var sphere in spheres.ToArray()) await RemoveEffect(sphere.Fx);
         spheres.Clear();
         foreach (var orb in drownOrbs.ToArray()) await RemoveEffect(orb.Fx);
@@ -820,37 +921,40 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             runes.Remove(rune);
             await RemoveEffect(rune.Fx);
         }
-        // Expire Cauterised Flesh stacks cleanly once their 8 s duration elapses.
+        bool runeTickDue = now >= nextRuneTick;
+        if (runeTickDue) nextRuneTick = now + 0.5;
         foreach (var peer in Present())
         {
-            var st = AtlasBosses.EffectsOf(peer);
-            if (st.SearingRuneStacks > 0 && now >= st.SearingRuneUntil)
+            var state = AtlasBosses.EffectsOf(peer);
+            bool inside = peer.PlayerLife > 0 && !InGracePeriod(peer) && InsideRune(peer.Walk.Position(now));
+            if (inside != state.OnSearingRune)
             {
-                st.SearingRuneStacks = 0;
-                st.SearingRuneUntil = 0;
-                peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow);
-                peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow);
+                state.OnSearingRune = inside;
+                if (inside) peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchSearingRuneRow, id));
+                else
+                {
+                    peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow, id);
+                    runeExposure.Remove(peer);
+                }
                 await RefreshPlayerStats(peer);
             }
-        }
-        if (runes.Count > 0 && now >= nextRuneTick)
-        {
-            nextRuneTick = now + 0.7;
-            var runeHit = Attack(player, AtlasBosses.ExarchFireWallEffect);
-            var tick = runeHit with { Damage = runeHit.Damage.Scale(0.30) };
-            foreach (var peer in Watchers())
+            if (inside && runeTickDue)
             {
-                var pos = peer.Walk.Position(now);
-                if (runes.Any(r => Distance(pos, r.Where) <= 6))
+                if (state.SearingRuneUntil <= now)
                 {
-                    var st = AtlasBosses.EffectsOf(peer);
-                    st.SearingRuneStacks = Math.Min(10, st.SearingRuneStacks + 1);
-                    st.SearingRuneUntil = now + 8.0;
-                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchSearingRuneRow, id, U68: Buff.Seconds(4)));
-                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchCauterisedRow, id, Stacks: (ushort)st.SearingRuneStacks, U68: Buff.Seconds(8)));
+                    state.SearingRuneUntil = now + 8;
+                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchCauterisedRow, id, U68: Buff.Seconds(8)));
                     await RefreshPlayerStats(peer);
-                    await Hit(peer, tick, pos);
                 }
+                if (!runeExposure.TryGetValue(peer, out var exposure)) runeExposure[peer] = exposure = new();
+                double firePerSecond = Attack(player, AtlasBosses.ExarchFireWallEffect).Damage.MaxTotal * 0.43;
+                await DamageOverTime(peer, exposure, DamagePacket.Of(DamageType.Fire, new(firePerSecond, firePerSecond)), now, InsideRune);
+            }
+            else if (!inside && state.SearingRuneUntil > 0 && now >= state.SearingRuneUntil)
+            {
+                state.SearingRuneUntil = 0;
+                peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow, id);
+                await RefreshPlayerStats(peer);
             }
         }
 
@@ -919,16 +1023,25 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         if (now >= nextAnnihilation && distance <= 40)
         {
             nextAnnihilation = now + 15;
-            var slam = Attack(player, AtlasBosses.ExarchLanternExplosionEffect);
-            Swing(player, AtlasBosses.ExarchMurderLanternCastEffect);
+            int explosion = MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4185 }
+                ? AtlasBosses.ExarchLanternExplosionUberEffect : AtlasBosses.ExarchLanternExplosionEffect;
+            var slam = Attack(player, explosion);
+            var windup = Attack(player, AtlasBosses.ExarchMurderLanternCastEffect);
+            SwingWith(target, windup with { NoContact = true }, AtlasBosses.ExarchMurderLanternCastEffect);
             await Effect(player, playerAt, ArenaGlowArt, 1.8, 1.6f);
-            pending.Add((now + 1.6, playerAt, 14, slam with { Damage = slam.Damage.Scale(1.75) }, LanternExplodeArt));
+            int centreMore = ArenaHazards.Stat(player, explosion, boss.Level,
+                Stat.VollSlamDamagePlusPctFinalAtCentre);
+            lantern = (playerAt, slam with
+            {
+                DamageMoreAtAreaCentre = centreMore,
+                CannotBeBlockedDodgedOrSuppressed = ArenaHazards.Stat(player, explosion, boss.Level,
+                    Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
+            }, now + 1.6);
             return;
         }
         if (now >= nextRunes && runes.Count < 8)
         {
             nextRunes = now + 12;
-            Swing(player, AtlasBosses.ExarchSummonFlameWallEffect);
             for (int i = 0; i < 3; i++)
             {
                 double a = AreaRng(player).NextDouble() * Math.Tau;
@@ -1080,12 +1193,13 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         }
         foreach (var rune in runes.ToArray()) await RemoveEffect(rune.Fx);
         runes.Clear();
+        runeExposure.Clear();
         foreach (var ball in balls.ToArray()) await RemoveEffect(ball.Fx);
         balls.Clear();
         foreach (var peer in Present())
         {
             var st = AtlasBosses.EffectsOf(peer);
-            st.SearingRuneStacks = 0;
+            st.OnSearingRune = false;
             st.SearingRuneUntil = 0;
             peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow);
             peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow);
