@@ -67,7 +67,7 @@ public sealed class AtlasProgressTests
         var lowest = AtlasProgress.Maps.First(n => n.IsNormalMap && !n.RequiresSpecificItem && atlas.ByHash16(n.Hash16) is { Tier: 1 });
         Assert.False(StandardCatchUp.Apply(player, data, strand));
         Assert.DoesNotContain(lowest.Id, AtlasProgress.Completed(data));
-        data.Change(StandardCatchUp.AcquiredKey, _ => "1");
+        StandardCatchUp.Latch(player);
         Assert.True(StandardCatchUp.Apply(player, data, strand));
         Assert.Contains(lowest.Id, AtlasProgress.Completed(data));
         var above = AtlasProgress.Maps.First(n => n.IsNormalMap && !n.RequiresSpecificItem && atlas.ByHash16(n.Hash16) is { } l && l.Tier > natural);

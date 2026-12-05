@@ -73,6 +73,8 @@ public sealed class Act11ZanaEagonAtlasTests
         Assert.Equal("Cannot apply Astrolabes to Maps beyond Voidstones.", AstrolabesAndVaults.RefusalFor(beyond, astrolabeType.Id));
         Assert.False(AstrolabesAndVaults.TryApplyInTransaction(data, beyond, astrolabeType, out var refused));
         Assert.Equal(AstrolabesAndVaults.NodeApplyKind.None, refused.Kind);
+        var fragmentNode = AtlasProgress.Maps.First(n => !n.IsNormalMap);
+        Assert.Contains("Unique Maps or Map Fragment areas", AstrolabesAndVaults.RefusalFor(fragmentNode, astrolabeType.Id));
         Assert.Null(AstrolabesAndVaults.RefusalFor(targetNode, astrolabeType.Id));
         Assert.Single(AstrolabesAndVaults.LoadShapedRegions(data));
 

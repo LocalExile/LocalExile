@@ -247,7 +247,7 @@ public static class AstrolabesAndVaults
     {
         string kind = _byAstrolabeId.ContainsKey(itemId) ? "Astrolabe" : _memoryThreadRows.ContainsKey(itemId) ? "Memory" : "";
         if (kind.Length == 0) return null;
-        string? id = node.IsNightmareMap ? $"ItemError{kind}VoidstoneMap" : node.IsUniqueMap ? $"ItemError{kind}UniqueMap" : null;
+        string? id = node.IsNightmareMap ? $"ItemError{kind}VoidstoneMap" : !node.IsNormalMap || node.IsUniqueMap ? $"ItemError{kind}UniqueMap" : null;
         if (id is null) return null;
         string? text = GameServer.Core.ClientTables.Table("ClientStrings").Where(r => r.Text("Id") == id).Select(r => r.Text("Text")).FirstOrDefault();
         return string.IsNullOrEmpty(text) ? id : text;
