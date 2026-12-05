@@ -652,12 +652,16 @@ public sealed class MapDevice
     /// map is open or that portal was taken already. Only one entrant can create its first instance.</summary>
     public static (OpenMap Map, int Left)? TakePortal(string character, int index) => TakePortal(character, index, null);
 
-    public static (OpenMap Map, int Left)? TakePortal(string character, int index, Guid? run)
+    public static (OpenMap Map, int Left)? TakePortal(string character, int index, Guid? run, bool preserve = false)
     {
         while (Open.TryGetValue(character, out var map))
         {
             if (run is { } expected && map.Run != expected || map.EntryPending || !map.Left.Contains(index)) return null;
-            var after = map with { Left = [.. map.Left.Where(i => i != index)], EntryPending = map.Instance == 0 };
+            var after = map with
+            {
+                Left = preserve ? map.Left : [.. map.Left.Where(i => i != index)],
+                EntryPending = map.Instance == 0,
+            };
             if (Open.TryUpdate(character, after, map)) return (map, after.Left.Count);
         }
         return null;

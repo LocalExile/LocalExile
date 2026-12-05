@@ -109,13 +109,13 @@ static class PortalsFeature
             await EndMapRun(player, run, MapInstanceGone);
             return;
         }
-        // The portal at this place is used up: it is not there when the player comes back (the others are).
-        if (MapDevice.TakePortal(character, at.Index, run.Run) is not var (map, left))
+        bool preserve = RandomRolls.Chance(run.Mods.Get(Stat.MapPctChanceToNotConsumePortalOnEntry), 100, global::Game.AreaRng(player));
+        if (MapDevice.TakePortal(character, at.Index, run.Run, preserve) is not var (map, left))
         {
             // A first entrant may still be receiving its instance. Keep the unspent portal available for a retry.
             return;
         }
-        await RetireMapPortal(run, at.Index);
+        if (!preserve) await RetireMapPortal(run, at.Index);
         var spot = MapEntrySpot(CharacterName(player), map);
         Console.WriteLine($"[gateway] {player.Connection.Remote} map portal at place {at.Index} taken: {left} left, into {(map.Instance == 0 ? "a new instance" : $"instance {map.Instance}")} of {map.Area.Name}"
             + (spot is { } own ? $", at the player's own portal ({own.X}, {own.Y})" : ""));
@@ -315,6 +315,16 @@ static class PortalsFeature
             await Tell(why);
             return;
         }
+        int[] requiredIndices = consumedIndices;
+        int preserveChance = !campaign && request.ConsumeSlots is null
+            ? opening.Mods.Get(Stat.ChanceToNotConsumeOtherScarabsPct) : 0;
+        if (preserveChance > 0)
+        {
+            var random = global::Game.AreaRng(player);
+            consumedIndices = [.. consumedIndices.Where(i => !MapDevice.IsScarab(checkedSlots[i].TypeHash)
+                || checkedSlots[i].BaseId == "Metadata/Items/Scarabs/ScarabUber3"
+                || !RandomRolls.Chance(preserveChance, 100, random))];
+        }
         var area = opening.Area;
         byte resolvedBossOption = !campaign
             ? global::Game.EligibleBossOption(player, opening, opening.BossOption != 0 ? opening.BossOption : bossOption)
@@ -328,7 +338,7 @@ static class PortalsFeature
                 consumed = Saves.Atomically(() =>
                 {
                     var current = items.Items(inventoryRow);
-                    foreach (int index in consumedIndices)
+                    foreach (int index in requiredIndices)
                         if (!current.Any(i => i.Id == slots[index].Id))
                             throw new ActivationConsumeAbortedException();
                     var gone = new List<uint>();
