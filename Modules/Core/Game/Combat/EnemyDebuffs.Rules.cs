@@ -29,6 +29,7 @@ public static partial class Game
         bool intimidate, int stunDurationPct, bool fromWarcry = false)
     {
         if (!CurrentGameWork || player.PlayerLife == 0 || seconds <= 0) return 0;
+        intimidate |= fromWarcry && StatSourceValues(player).GetValueOrDefault(Stat.EnemiesTauntedByYourWarciesAreIntimidated) != 0;
         int taunted = 0;
         foreach (var m in player.Area.Monsters.Values)
         {
