@@ -69,7 +69,7 @@ public static partial class Game
             definitions[effect] = SkillProjectileDefinition(effect, VenomGyreProjectile,
                 SkillProjectileParameters(effect, VenomGyreProjectile));
         const string spectralWeaponProjectile = "Metadata/Projectiles/ThrownWeapon";
-        foreach (string effect in new[] { SpectralHelixEffect, SpectralHelixTrapEffect })
+        foreach (string effect in new[] { SpectralHelixEffect, SpectralHelixTrapEffect, VaalSpectralThrowEffect })
             definitions[effect] = SkillProjectileDefinition(effect, spectralWeaponProjectile,
                 SkillProjectileParameters(effect, spectralWeaponProjectile));
         RegisterEyeOfWinter(definitions);
@@ -90,6 +90,8 @@ public static partial class Game
             definitions[effect] = SkillProjectileDefinition(effect, fissureProjectile,
                 SkillProjectileParameters(effect, fissureProjectile));
     }
+
+    internal const string VaalBurningArrowEffect = "VaalBurningArrow";
 
     static partial void ConfigureCatalogProjectileDefinition(int effect, ref ProjectileSkillDefinition? definition)
     {
@@ -240,6 +242,8 @@ public static partial class Game
                     return use with { Profile = profile, Payload = shot with
                         { DamageMorePerGroundBounce = context.Get(Stat.ThresholdJewelMagmaOrbDamagePlusPctFinalPerChain) } };
                 }
+                if (effect == VaalCausticArrowEffect)
+                    return ReleaseVaalCausticArrow(context, use, shot, Get);
                 if (GatewayProjectileSkillProfiles.IsCausticArrow(effect) && effect != "CausticArrowAltX")
                 {
                     int radius = (int)(use.Profile.ContactArea?.Radius ?? 12);

@@ -63,6 +63,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     /// <summary>Caustic Arrow's non-stacking caustic ground cloud, spawned at every arrow impact and end (CausticClouds.cs).</summary>
     public sealed record CausticCloudSpec(int Radius, double Duration, double Dps, int ArtVariation);
     public CausticCloudSpec? CausticCloud { get; init; }
+    public CausticCloudSpec? CausticTrail { get; init; }
     public sealed record GroundBladeSpec(int EveryProjectile, int Maximum, long Lifetime);
     public GroundBladeSpec? GroundBlade { get; init; }
     internal Game.UnearthCorpse? Unearth { get; init; }
