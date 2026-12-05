@@ -623,7 +623,7 @@ public static partial class Game
         {
             if (sent.Bytes is { } last ? last.AsSpan().SequenceEqual(flat)
                 : ReferenceEquals(sent.Skills, skills) && sent.Detonate == detonate) return [];
-            if (DeferMomentumChannelSkills(player) && player.ClientSkillIds.SetEquals(skills.Select(s => s.Id))) return [];
+            if (player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)) && DeferMomentumChannelSkills(player)) return [];
             (sent.Bytes, sent.Skills, sent.Detonate) = (flat, skills, detonate);
         }
         wholeList = true;
