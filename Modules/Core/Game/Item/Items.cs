@@ -1233,6 +1233,9 @@ public static partial class Game
                     inventoryFull = true;
                 }
             }
+            // A failed save puts the item back as it was: its owner, privacy and party allocation.
+            var origin = player.Instance.Ground.Origin(id);
+            var held = player.Instance.Ground.AllocationOf(id);
             if (!inventoryFull && player.Instance.Ground.Take(id) is not null)
             {
                 // The start weapon stops waiting; the Put below saves both changes at once.
@@ -1256,7 +1259,7 @@ public static partial class Game
                             if (player.Instance.IsStartWeapon(TutorialObjects.DropKey(CharacterName(player), tutorial, support), id))
                                 return TutorialObjects.Claim(CharacterName(player), support, ground.Item, Put);
                     return questFlags is not null ? QuestItems.Claim(CharacterName(player), questFlags, Put, HasLeague) : Put();
-                }, id);
+                }, id, origin, held);
                 if (placed is not null)
                 {
                     if (isEquipment)
