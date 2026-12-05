@@ -340,7 +340,11 @@ public sealed partial class AbyssEncounter
         var slots = plan.Slots;
         var scaledSlots = Enumerable.Range(0, Scale(slots.Count)).Select(i => { var source = slots[i % slots.Count]; return new Slot { Arm = source.Arm, Closing = source.Closing, Path = source.Path }; }).ToList();
         var wave = plan.Wave;
-        plan = plan with { Slots = scaledSlots, Wave = Enumerable.Range(0, Scale(wave.Count)).Select(i => wave[i % wave.Count]).ToList() };
+        var scaledWave = Enumerable.Range(0, Scale(wave.Count)).Select(i => wave[i % wave.Count]).ToList();
+        int extraRare = Math.Clamp(stats.GetValueOrDefault(Stat.MapAbyssNumAdditionalRareMonsters), 0, 32);
+        if (extraRare > 0 && AbyssTables.Families.FirstOrDefault(f => f.Name == plan.Family).Elite is { Length: > 0 } elite)
+            for (int i = 0; i < extraRare; i++) scaledWave.Add((elite, true));
+        plan = plan with { Slots = scaledSlots, Wave = scaledWave };
         var state = new State { Plan = plan, Level = level, Random = rng, Area = player.Area, PitCell = LatCell(plan.PitLattice),
             Seed = rng.Next(), MonsterIncrease = increase, SoulIncrease = stats.GetValueOrDefault(Stat.MapAbyssChasmMonsterQuantityPlusPct),
             DepthArea = plan.Family == "Lightless" ? "AbyssLeagueBoss2" : "AbyssLeagueBoss" };
@@ -836,7 +840,7 @@ public sealed partial class AbyssEncounter
         }
     }
 
-    static async Task CloseArms(Player player, State state)
+    async Task CloseArms(Player player, State state)
     {
         foreach (var arm in state.Arms)
         {
@@ -868,15 +872,21 @@ public sealed partial class AbyssEncounter
         await Transition(player, piece.Id, AbyssTables.CrackType, to, $"0x02bc Abyss crack 0x{piece.Id:x} state {to}");
     }
 
-    static async Task SpawnArmMonsters(Player player, State state, Arm arm, int index, int closing)
+    async Task SpawnArmMonsters(Player player, State state, Arm arm, int index, int closing)
     {
         int ai = state.Arms.IndexOf(arm);
+        int chancePerChasm = AreaLeagueStats(player).GetValueOrDefault(Stat.MapAbyssPctChancePathSpawnsAtLeastMagicMonstersPerChasmClosed);
+        int closedChasms = chancePerChasm > 0
+            ? AllOf(player).Count(pit => pit != state && (pit.PitState == AbyssTables.PitDoneState || pit.DepthEntrance != 0))
+            : 0;
+        int chance = (int)Math.Clamp((long)chancePerChasm * closedChasms, 0, 100);
         foreach (var slot in state.Slots)
         {
             if (slot.Spawned || slot.Arm != ai || slot.Closing != closing) continue;
             slot.Spawned = true;
             var at = SpotNear(player, state, arm.Cells[index], AbyssTables.ArmMonsterDistanceMin, AbyssTables.ArmMonsterDistanceMax);
-            uint id = await Spawn(player, state, slot.Path, MonsterRarity.Normal, at);
+            var rarity = RandomRolls.Chance(chance, 100, state.Random) ? MonsterRarity.Magic : MonsterRarity.Normal;
+            uint id = await Spawn(player, state, slot.Path, rarity, at);
             if (id != 0) state.ArmMonsters.Add(id);
         }
     }
