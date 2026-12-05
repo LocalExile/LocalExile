@@ -28,6 +28,13 @@ public sealed class IceShotProjectileTests
         Assert.Equal(1, profile.ContactArea.Count);
         Assert.True(profile.ContactArea.ExcludeContactTarget);
         Assert.True(profile.ContactArea.CentreOnContactTarget);
+
+        // Vaal Ice Shot has no Projectiles row of its own: it fires the same arrow and must not be refused.
+        int vaal = skills.EffectRow("VaalIceShot");
+        Assert.True(vaal >= 0 && skills.IsProjectile(vaal));
+        Assert.Equal(projectile.Value.Id, skills.ProjectileFor(vaal)?.Id);
+        Assert.True(SkillHitPlan.ForSkill(skills, vaal, 1).CanHit);
+        Assert.NotNull(Game.CatalogProjectileDefinition(vaal));
     }
 
     [Fact]
