@@ -32,7 +32,7 @@ public static partial class Game
         state = new(player.NextBuff++, player.NextBuff++, skillId)
         {
             PaysLife = paysLife, CostPerMinute = rate,
-            NextVolley = AreaTime(player) + BladefallVolleySeconds(player, Own),
+            NextVolley = ProjectileWorldTime(player) + BladefallVolleySeconds(player, Own),
         };
         player.BladefallTrarthus = state;
         player.LingeringBladeSources.Add(state);
@@ -41,7 +41,7 @@ public static partial class Game
         player.Area.Buffs.Set(player.Id, new(bladesRow, player.Id, skillId, ActiveSkill: icon));
         Note($"{BladefallVolleys.BladesBuff} (BuffDefinitions row {bladesRow}): " +
             $"a volley every {BladefallVolleySeconds(player, Own) * 1000:0} ms, {state.CostPerMinute / 60.0:0.#} {(state.PaysLife ? "life" : "mana")} per second");
-        _ = RunBladefallTrarthus(player, state);
+        StartBladefallTrarthus(player, state);
         return true;
     }
 
@@ -77,65 +77,61 @@ public static partial class Game
         await SendBladefallCost(player, state.PaysLife, 0);
     }
 
-    // The volleys while it runs, then the blades' last moments after it ends; the connection's end (an area change)
-    // stops it, as the area's objects go with it.
-    static async Task RunBladefallTrarthus(Player player,
-        BladefallTrarthusState state)
+    // blade_fell_audio.ao plays its impact particle at 0.1963s (and transitions to loop at 0.5008s);
+    // the original server sends 0x02bc Landed() back to blade_fell.ao about 1.0s after spawn.
+    const double BladefallImpactSeconds = 0.20;
+    const double BladefallLandedSeconds = 1.0;
+
+    // The volleys while it runs, then the blades' last moments after it ends, stepped inside the area's frame
+    // so ProjectileRuntime contact scheduling and SendWorldCreate/Record/Removal stay frame-ordered and race-free.
+    static void StartBladefallTrarthus(Player player, BladefallTrarthusState state)
     {
-        const double Lands = 1.0;
         uint? bladeRow = Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt) is int r ? (uint)r : null;
         var random = AreaRng(player);
-        try
+        EveryFrameAsPlayer(player,
+            () => !player.LeavingArea && ((!state.Ended && ReferenceEquals(player.BladefallTrarthus, state)) || state.Blades.Count > 0),
+            p => StepBladefallTrarthus(p, state, bladeRow, random),
+            stopped: () => player.LingeringBladeSources.Remove(state));
+    }
+
+    static async Task StepBladefallTrarthus(Player player, BladefallTrarthusState state, uint? bladeRow, Random random)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        double now = ProjectileWorldTime(player);
+        var landed = new List<uint>();
+        var gone = new List<uint>();
+        for (int i = state.Blades.Count - 1; i >= 0; i--)
         {
-            while (!player.Closed && !player.LeavingArea)
+            var blade = state.Blades[i];
+            if (blade.Gone <= now)
             {
-                await WhilePaused(player);
-                double now = AreaTime(player);
-                var landed = new List<uint>();
-                var gone = new List<uint>();
-                for (int i = state.Blades.Count - 1; i >= 0; i--)
-                {
-                    var blade = state.Blades[i];
-                    if (blade.Gone <= now)
-                    {
-                        gone.Add(blade.Id);
-                        state.Blades.RemoveAt(i);
-                    }
-                    else if (blade.Landed > 0 && blade.Landed <= now)
-                    {
-                        landed.Add(blade.Id);
-                        state.Blades[i] = (blade.Id, blade.At, 0, blade.Gone);
-                    }
-                }
-                foreach (uint id in landed)
-                    await Send(player, [], null, atGate: () =>
-                        state.Blades.Any(blade => blade.Id == id)
-                            ? InstanceEntities.ComponentUpdate(id, GroundBladeObject.AnimatedIndex, GroundBladeObject.Landed()) : null);
-                foreach (uint id in gone) await Send(player, InstanceProtocol.RemoveObject(id), null);
-                if (state.Ended || !ReferenceEquals(player.BladefallTrarthus, state))
-                {
-                    if (state.Blades.Count == 0) return;
-                }
-                else if (now >= state.NextVolley)
-                {
-                    await BladefallVolley(player, state, bladeRow, random, now, Lands);
-                    var own = SupportedSkill(player, state.Skill).Stats;
-                    double interval = BladefallVolleySeconds(player, n => n is var k ? own.GetValueOrDefault(k) : 0);
-                    state.NextVolley = Math.Max(now, state.NextVolley + interval);
-                }
-                await AreaDelay(player, 0.025);
+                gone.Add(blade.Id);
+                state.Blades.RemoveAt(i);
+            }
+            else if (blade.Landed > 0 && blade.Landed <= now)
+            {
+                landed.Add(blade.Id);
+                state.Blades[i] = (blade.Id, blade.At, 0, blade.Gone);
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
-        { if (!player.Closed) Console.WriteLine($"[gateway] {player.Connection.Remote} Bladefall of Trarthus stopped: {ServerLog.Describe(ex)}"); }
-        finally
+        foreach (uint id in landed)
+            await SendWorldRecord(player, id, [], null, atGate: () =>
+                state.Blades.Any(blade => blade.Id == id)
+                    ? InstanceEntities.ComponentUpdate(id, GroundBladeObject.AnimatedIndex, GroundBladeObject.Landed()) : null);
+        foreach (uint id in gone)
+            await SendWorldRemoval(player, id, null);
+        if (state.Ended || !ReferenceEquals(player.BladefallTrarthus, state)) return;
+        if (now >= state.NextVolley)
         {
-            player.LingeringBladeSources.Remove(state);
+            await BladefallVolley(player, state, bladeRow, random, now, BladefallImpactSeconds, BladefallLandedSeconds);
+            var own = SupportedSkill(player, state.Skill).Stats;
+            double interval = BladefallVolleySeconds(player, n => n is var k ? own.GetValueOrDefault(k) : 0);
+            state.NextVolley = Math.Max(now, state.NextVolley + interval);
         }
     }
 
     static async Task BladefallVolley(Player player,
-        BladefallTrarthusState state, uint? bladeRow, Random random, double now, double lands)
+        BladefallTrarthusState state, uint? bladeRow, Random random, double now, double impactSeconds, double landedSeconds)
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == state.Skill);
         if (gem.Name is null) { await EndBladefallTrarthus(player, "the gem is gone"); return; }
@@ -177,20 +173,24 @@ public static partial class Game
         var epoch = player.ProjectileEpoch;
         bool Current() => player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && player.ProjectileEpoch == epoch
             && GemSourceLifetimeCurrentLocked(player, state.Skill, gem.Effect, sourceLifetime);
-        session.ScheduleContact(ProjectileRuntime.Time(now + lands), Current, () =>
+        using (ProjectileMutation(player))
         {
-            double impactAt = ProjectileWorldTime(player);
-            var targets = new HashSet<uint>();
-            foreach (var cell in points)
-                foreach (var (id, monster) in player.Area.MonstersNear(cell, bladeRadius))
-                    if (ArcProxyTarget(player, id, monster) && Dist(cell, monster.Walk.Position(impactAt)) <= bladeRadius)
-                        targets.Add(id);
-            if (targets.Count == 0) return;
-            var hit = AreaSkillHitForUse(null, player, state.Skill, gem, at, at, immediate: true,
-                contactTargets: [.. targets], radiusOverride: bladeRadius, triggeredCurrent: Current, scheduledSession: session);
-            if (!hit.IsCompleted) throw new InvalidOperationException("A Bladefall of Trarthus impact must not yield.");
-            hit.GetAwaiter().GetResult();
-        });
+            long impactAtTick = session.Runtime.Now + ProjectileRuntime.Time(impactSeconds);
+            session.ScheduleContact(impactAtTick, Current, () =>
+            {
+                double impactAt = ProjectileWorldTime(player);
+                var targets = new HashSet<uint>();
+                foreach (var cell in points)
+                    foreach (var (id, monster) in player.Area.MonstersNear(cell, bladeRadius))
+                        if (ArcProxyTarget(player, id, monster) && Dist(cell, monster.Walk.Position(impactAt)) <= bladeRadius)
+                            targets.Add(id);
+                if (targets.Count == 0) return;
+                var hit = AreaSkillHitForUse(null, player, state.Skill, gem, at, at, immediate: true,
+                    contactTargets: [.. targets], radiusOverride: bladeRadius, triggeredCurrent: Current, scheduledSession: session);
+                if (!hit.IsCompleted) throw new InvalidOperationException("A Bladefall of Trarthus impact must not yield.");
+                hit.GetAwaiter().GetResult();
+            });
+        }
 
         if (bladeRow is not uint row) return;
         double lasts = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), stats.GetValueOrDefault, Own);
@@ -201,18 +201,19 @@ public static partial class Game
         {
             uint id = player.TakeObjectId();
             created.Add((id, new GroundBladeObject(cell.X, cell.Y, (float)(random.NextDouble() * Math.Tau), row)));
-            state.Blades.Add((id, cell, now + lands, now + lasts));
+            state.Blades.Add((id, cell, now + landedSeconds, now + lasts));
             if (state.Blades.Count > most)
             {
                 removed.Add(state.Blades[0].Id);
                 state.Blades.RemoveAt(0);
             }
         }
-        foreach (uint id in removed) await Send(player, InstanceProtocol.RemoveObject(id), null);
+        foreach (uint id in removed)
+            await SendWorldRemoval(player, id, null);
         foreach (var (id, blade) in created)
-            await Send(player, [], null, atGate: () =>
+            await SendWorldCreate(player, id, () =>
                 state.Blades.Any(entry => entry.Id == id)
                     ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BladefallVolleys.GroundBlade), blade.Blob())
-                    : null);
+                    : null, awaitBirth: false);
     }
 }
