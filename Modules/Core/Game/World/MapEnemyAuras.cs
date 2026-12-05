@@ -34,7 +34,7 @@ public static class MapEnemyAuras
             if (player.HasClient && player.Instance.Player(player.Id) is not null) casters.Add(player);
             foreach (var peer in player.Instance.PlayersExcept(player.Id))
                 if (peer.HasClient && ReferenceEquals(peer.Instance, player.Instance)) casters.Add(peer);
-            SweepEnemyAuras(player, casters.Where(c => c.PlayerLife > 0), Key, state, now);
+            SweepEnemyAuras(player, casters.Where(c => c.PlayerLife > 0), Key, state, now, skipHidden: true);
             return Task.CompletedTask;
         }
 

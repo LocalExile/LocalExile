@@ -8,19 +8,28 @@ public static partial class Game
     /// aura stats as temporary stats under <paramref name="key"/> and the buff icon. <paramref name="state"/> holds what the
     /// previous sweep applied, so a monster that left every radius is cleared. Callers throttle (a 0.25 s sweep).</summary>
     public static void SweepEnemyAuras(Player p, IEnumerable<Player> casters, string key,
-        Dictionary<uint, EnemyAuraRecipient> state, double now)
+        Dictionary<uint, EnemyAuraRecipient> state, double now, bool skipHidden = false)
     {
         var sources = casters.SelectMany(peer => peer.SharedAuras.Where(a => !a.Aura.SelfOnly)
             .Select(a => (peer.Id, At: peer.Walk.Position(now), Aura: a))).ToArray();
         var wanted = new HashSet<uint>();
         if (sources.Length > 0)
-            foreach (var (id, monster) in p.Area.Monsters.ToArray())
+        {
+            // Only the monsters near some aura, not every monster of the area.
+            var candidates = new SortedDictionary<uint, SpawnedMonster>();
+            foreach (var s in sources)
+                foreach (var (cid, cm) in p.Area.MonstersNear(s.At, s.Aura.Radius)) candidates[cid] = cm;
+            foreach (var (id, monster) in candidates)
             {
-                if (!monster.Hostile || monster.Dead || monster.Life == 0) continue;
+                if (!monster.Hostile || monster.Dead || monster.Life == 0 || skipHidden && monster.WorldHidden) continue;
                 var at = monster.Walk.Position(now);
-                var reaching = sources.Where(s => Math.Sqrt((double)(s.At.X - at.X) * (s.At.X - at.X)
-                    + (double)(s.At.Y - at.Y) * (s.At.Y - at.Y)) <= s.Aura.Radius).ToArray();
-                if (reaching.Length == 0) continue;
+                List<(uint Id, (int X, int Y) At, SharedAura Aura)>? reaching = null;
+                foreach (var s in sources)
+                {
+                    double dx = s.At.X - at.X, dy = s.At.Y - at.Y;
+                    if (Math.Sqrt(dx * dx + dy * dy) <= s.Aura.Radius) (reaching ??= []).Add(s);
+                }
+                if (reaching is null) continue;
                 wanted.Add(id);
                 var stats = AuraRecipientStats(reaching.Select(s => s.Aura.Aura with
                     { AffectsSelf = true, ExternalEffectPct = s.Aura.Effect }), SkillsFor(p));
@@ -35,6 +44,7 @@ public static partial class Game
                 foreach (var (row, source) in icons) p.Area.Buffs.Keep(id, new(row, source));
                 state[id] = new(monster, stats, icons);
             }
+        }
         foreach (uint id in state.Keys.Except(wanted).ToArray())
         {
             var old = state[id]; old.Body.RemoveTemporaryStats(key);

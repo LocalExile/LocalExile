@@ -35,7 +35,7 @@ public static class MapStatMonsters
         "Metadata/Monsters/Totems/LabyrinthPopUpTotemDamageTakenOnMovementSkillUseUberMap",
         "Metadata/Monsters/Totems/LabyrinthPopUpTotemSlowUberMap",
     ];
-    static readonly string LabyrinthLabel = ExtraLabel + "map_contains_x_labyrinth_hazards";
+    public static readonly string LabyrinthLabel = ExtraLabel + "map_contains_x_labyrinth_hazards";
 
     /// <summary>"Area contains N additional packs of …" stats whose packs <c>AdditionalMonsterPacksFromStats</c> names
     /// and no other content adds (the Valdo modifiers'); each adds its value in packs.</summary>

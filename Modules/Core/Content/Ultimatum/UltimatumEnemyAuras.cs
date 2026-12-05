@@ -10,6 +10,8 @@ public sealed partial class UltimatumModule
     {
         if (now < live.NextAuras) return;
         live.NextAuras = now + .25;
+        // The map's own sweep already covers every caster in the area; both would add up.
+        if (MapEnemyAuras.Enabled(MapModsOf(p))) { ClearEnemyAuras(p, live); return; }
         SweepEnemyAuras(p, Clients(p).Where(peer => peer.PlayerLife > 0 && Active(peer, live)
             && PlayerStatValues(peer).GetValueOrDefault(Stat.BaseAuraSkillsAffectingAlliesAlsoAffectEnemies) != 0),
             EnemyAuraSource, live.EnemyAuras, now);
