@@ -544,7 +544,6 @@ public static partial class Game
     // notable, else 150 cells; a return, 0x141bb5570, flies back to the caster's cell and that range on), its object
     // contact from the row's radii and the target's size instead of the server's 4-cell stand-in, its return rolls, and
     // its volley: 0x141bb3e30 picks parallel (0x141bbb460) and random directions (0x141bbbd10) before nova and fan.
-    // shortcut: parallel keeps the server's fan until it is ported.
     public static ProjectileProfile ClientDrawnProfile(Player player, ProjectileProfile profile, Func<uint, int> get,
         ushort sequence, ProjectileVector aim, uint repeatsLeft = 0, uint? emitter = null)
     {
@@ -591,6 +590,11 @@ public static partial class Game
             rolls[i] = new AnimationVariantSelector.NativeRandom([sequence, (uint)(i + 2), owner, repeatsLeft, 0, 0, 0, 0]).Uniform(0, 99);
         return rolls;
     }
+
+    static int OffHandProjectiles(AttackHand hand, IReadOnlyDictionary<uint, int>? local) =>
+        hand != AttackHand.Off || local is null ? 0 : ActorScale.Saturate(
+            (long)local.GetValueOrDefault(Stat.AttacksNumberOfAdditionalProjectilesWhenInOffHand)
+            + local.GetValueOrDefault(Stat.UniqueAttacksFireXAdditionalProjectilesWhileInOffHand));
 
     public static ProjectileUse CaptureGemProjectile(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
@@ -699,7 +703,6 @@ public static partial class Game
             throw new InvalidOperationException("Projectile recipe requires a projectile terrain mask");
         var target = ProjectileSession.Vector(aim);
         var direction = (target - origin).Unit;
-        bool spell = !SkillsFor(player).IsAttack(gem.Effect);
         bool projectileAttack = projectileDamage && !spell && SkillsFor(player).IsProjectile(gem.Effect);
         // Arrow Nova fires one payload arrow to the aim, then the skill's arrows in a circle from there.
         bool rain = SkillsFor(player).IsAttack(gem.Effect)
@@ -735,14 +738,8 @@ public static partial class Game
             profile = profile with { NativeVolley = new() { Nova = true } };
         int variation = SkillArtVariation(player, gem.Gem);
         profile = profile with { Id = Art.Projectile(profile.Id, variation) };
-        // A dual-wielded attack's projectiles carry the hand this use swings (AttackHands): its weapon's damage, local
-        // modifiers, accuracy and critical chance. A totem's own use swings the main hand.
-        var swingHand = spell || totem is not null ? AttackHand.Main : weaponHand ?? AttackHandFor(player, skillId, sequence);
-        var shield = spell ? null : ShieldWeapon(player, skillId);
         var handWeapon = shield ?? OffHandSwing(player, swingHand);
         int? handCritical = SwingWeaponCritical(player, swingHand, playerStats);
-        var attackSource = spell || shield is not null ? null : HandWeapon(player, swingHand);
-        var local = attackSource?.LocalSources;
         int addedChaos = sacrifice?.AddedChaos() ?? 0;
         string hand = spell ? "spell" : "main_hand";
         var hitInputs = SupportedHitInputsFor(player, skillId, area: false, weapon: handWeapon, capturedGem: admittedGem,
@@ -857,7 +854,9 @@ public static partial class Game
             Penetration = Penetration.Of(playerStats, Stats, !spell, own, local), ResistanceMods = HitResistMods(playerStats, own, local),
             ImpaleSettings = impale.Base, CriticalImpaleSettings = criticalImpale, ImpaleMasteries = new(impale),
             AccuracyProfile = accuracy, CriticalRoll = criticalRoll,
-            Leech = HitLeechSources(playerStats, !spell, own, weaponAttack ? local : null, secondary: hitInputs?.Secondary == true), WeaponLocal = local,
+            Leech = HitLeechSources(playerStats, !spell, own, weaponAttack ? local : null,
+                secondary: hitInputs?.Secondary == true),
+            WeaponLocal = local,
             ImpaleChance = spell ? 0 : Get(Stat.ImpaleOnHitPctChance),
             // Burning Arrow's 25% base_chance_to_ignite_% and the caster's sources, with the panel's ignite range.
             Ignite = WithOverheat(player, skillId, NotedIgnite(player, skillId,
