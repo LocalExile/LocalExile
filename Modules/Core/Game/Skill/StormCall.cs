@@ -384,7 +384,7 @@ public static partial class Game
         }
 
         internal void PlaceStormCallBlood((int X, int Y) at, int radius, IReadOnlyDictionary<uint, int> own,
-            IReadOnlyDictionary<uint, int> caster, double damageMore, bool? mine = null)
+            IReadOnlyDictionary<uint, int> caster, double damageMore, bool? mine = null, TotemState.Totem? totem = null)
         {
             int Own(uint stat) => own.GetValueOrDefault(stat);
             int Caster(uint stat) => caster.GetValueOrDefault(stat);
@@ -407,7 +407,8 @@ public static partial class Game
                 * DamageStats.SkillDotMore(DamageType.Physical, key => ActorScale.Saturate(Get(key)));
             var damage = new SkillDamageContext(SkillHitKind.Spell, caster)
                 .OverTime(new DamageOverTime(DamageType.Physical, dps, duration));
-            PlaceDamageGround(Vector(at), radius, duration, DamageType.Physical, damage.DamagePerSecond, Runtime.Now, TrarthusBloodArt);
+            PlaceTotemDamageGround(Vector(at), radius, duration, DamageType.Physical, damage.DamagePerSecond, Runtime.Now,
+                totem, TrarthusBloodArt);
         }
     }
 }
