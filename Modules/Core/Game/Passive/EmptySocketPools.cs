@@ -106,9 +106,15 @@ public static class EmptySocketPools
         return count;
     }
 
+    static SocketColour? SocketedGemColour(ItemSocket socket, ItemCatalog catalog) =>
+        socket.Colour is not (SocketColour.Abyss or SocketColour.Delve) && socket.Gem is { } gem
+            && catalog.ByHash(gem.TypeHash) is { } type && catalog.Gem(type) is { } info
+            ? (SocketColour)info.Colour : null;
+
     /// <summary>Folds per-item socket-colour and empty-gem-socket modifiers (The Pariah, Scaeva, Prismatic Eclipse,
     /// Crown of the Tyrant) into <paramref name="sources"/> using each item's own socket counts.</summary>
-    public static void ApplyItemSocketScaling(IReadOnlyList<Item> active, ModCatalog mods, Dictionary<uint, int> sources)
+    public static void ApplyItemSocketScaling(IReadOnlyList<Item> active, ModCatalog mods, Dictionary<uint, int> sources,
+        ItemCatalog? catalog = null)
     {
         bool anyGlobal = false;
         for (int i = 0; i < GlobalItemSocketRules.Length; i++)
@@ -130,6 +136,12 @@ public static class EmptySocketPools
                         sources[rule.Target] = (int)Math.Clamp(sources.GetValueOrDefault(rule.Target) + (long)value * count,
                             int.MinValue, int.MaxValue);
                 }
+            }
+            if (catalog is not null && ItemModStats.LocalValue(item, mods, Stat.LocalGainVaalPactIfAllSocketedGemsRed) > 0)
+            {
+                var gems = item.Sockets.Select(socket => SocketedGemColour(socket, catalog)).OfType<SocketColour>().ToArray();
+                if (gems.Length > 0 && gems.All(colour => colour == SocketColour.Red))
+                    sources[Stat.KeystoneVaalPact] = 1;
             }
             for (int i = 0; i < LocalItemSocketRules.Length; i++)
             {
