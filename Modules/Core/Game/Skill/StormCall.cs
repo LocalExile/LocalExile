@@ -241,6 +241,86 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
+        sealed record TotemStormCallUse(SkillCriticalRoll Critical, ushort Sequence, string? Loop, string? Impact);
+
+        readonly Dictionary<TotemState.Totem, StormCallMarkers> totemStormCalls = [];
+
+        internal void PlaceTotemStormCall(TotemState.Totem totem,
+            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+            (int X, int Y) aim, ushort sequence, Func<bool> current)
+        {
+            var own = SupportedSkill(Player, gem.Id).Stats;
+            var caster = TotemCasterStats(CharacterPlayerStats(Player));
+            double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                caster.GetValueOrDefault, own.GetValueOrDefault);
+            if (duration <= 0) return;
+            long due = Runtime.Now + ProjectileRuntime.Time(duration);
+            var (loop, impact, _) = StormCallArt(Player, gem.Gem);
+            var use = new TotemStormCallUse(CaptureSkillCriticalRoll(Player, gem.Id), sequence, loop, impact);
+            if (!totemStormCalls.TryGetValue(totem, out var markers))
+                totemStormCalls.Add(totem, markers = new());
+            foreach (var at in new[] { aim }.Concat(SpellCascadeAreas(Player, gem.Effect, own, totem.At, aim)))
+            {
+                var marker = new StormCallMarkers.Marker(Player.TakeObjectId(), gem.Id, at,
+                    due / (double)ProjectileRuntime.QuantaPerSecond, 0, Player.ProjectileEpoch, 0, use);
+                markers.Place(marker);
+                if (loop is not null)
+                {
+                    Player.TrackProjectileObject(marker.Object);
+                    Create(marker.Object, () => InstanceEntities.CreateObject(marker.Object,
+                        InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                        new EffectObject(at.X, at.Y, loop) { Flags0 = EffectObject.FixedRotation }.Blob()), wake: true);
+                }
+                if (RandomRolls.Chance(own.GetValueOrDefault(Stat.StormCallChanceToStrikeOnCastPct), 100, AreaRng(Player)))
+                    StrikeTotemStormCall(totem, marker, use);
+            }
+
+            Runtime.Schedule(due, () =>
+            {
+                if (!Active || totemStormCalls.GetValueOrDefault(totem) != markers) return;
+                if (!current()) { RetireTotemStormCall(totem); return; }
+                var struck = markers.TakeStrikes(ProjectileWorldTime(Player), Player.ProjectileEpoch);
+                if (markers.Count == 0) totemStormCalls.Remove(totem);
+                foreach (var marker in struck)
+                {
+                    RemoveTotemStormCallMarker(marker);
+                    if (marker.Use is TotemStormCallUse cast) StrikeTotemStormCall(totem, marker, cast);
+                }
+            });
+        }
+
+        internal void RetireTotemStormCall(TotemState.Totem totem)
+        {
+            if (!totemStormCalls.Remove(totem, out var markers)) return;
+            foreach (var marker in markers.TakeStrikes(double.PositiveInfinity, Player.ProjectileEpoch))
+                RemoveTotemStormCallMarker(marker);
+        }
+
+        void RemoveTotemStormCallMarker(StormCallMarkers.Marker marker)
+        {
+            if (marker.Use is not TotemStormCallUse { Loop: not null }) return;
+            if (!Active) { RetireSkillEffectObject(marker.Object); return; }
+            Player.UntrackProjectileObject(marker.Object);
+            WorldRecords(marker.Object, () => [InstanceProtocol.RemoveObject(marker.Object)], remove: true);
+        }
+
+        void StrikeTotemStormCall(TotemState.Totem totem, StormCallMarkers.Marker marker, TotemStormCallUse use)
+        {
+            var skill = SupportedSkill(Player, marker.Skill);
+            var caster = TotemCasterStats(CharacterPlayerStats(Player));
+            var area = SkillAreaStats(Player, skill.Stats, skill.Effect, caster);
+            int Area(uint key) => area.GetValueOrDefault(key);
+            int radius = SkillArea.Radius(SkillArea.BaseRadius(SkillsFor(Player).EffectId(skill.Effect), Area), Area, spell: true);
+            if (use.Impact is { } art)
+                Effect(marker.At.X, marker.At.Y, art, ProjectileRuntime.Time(StormCallImpactArtSeconds), radius);
+            TotemNovaLocked(Player, this, totem, marker.At, radius, use.Sequence, sharedCritical: use.Critical);
+            if (SkillsFor(Player).EffectId(skill.Effect) == "StormCallAltX")
+            {
+                double more = Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+                PlaceStormCallBlood(marker.At, radius, skill.Stats, caster, more, totem: totem);
+            }
+        }
+
         internal void SchedulePlacedStormCall(
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, PlacedAreaHit placement, Func<bool> current)
         {
