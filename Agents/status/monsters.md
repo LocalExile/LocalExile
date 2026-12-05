@@ -308,6 +308,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   attacks (verified live on The Faun), and the attack a boss had before is still its first, unchanged. Checked against
   the tables and in `BossKitsTests`; **not yet played against the real client**: which of the remaining list a client
   animates, and how the bosses' official AI weights compare, are unverified.
+  Brutus, Lord Incarcerator, was verified live with his kit: his spiked ground draws the boss's own spike art in even
+  rings (16 cells of area, a 0.15 s delay), his chain hook casts from 30 to 80 cells and drags a target that does not
+  step off its line, and his ground slam casts from range.
   Boss kits also cover teleports, movement moves, family summons, barrages, geyser hazards and second-form transitions.
   Code: `BossKits`, `BossMoves`, `BossSummons`, `BossForms`, `MonsterKitSkill`, `Monsters.PlanMonsterAi`.
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,

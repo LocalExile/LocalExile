@@ -10,7 +10,6 @@ using static Program;
 /// <item><b>Hillock (<c>1_1_1</c>)</b>: Phase 2 sword-pull zombie summons, plus Level 7+ retail-rare (~2%) Uber Hillock
 /// upgrade path (<c>ZombieBossHillockSpecialEvent_</c>, fast zombie summons, <c>a1q1</c> quest flag/exit parity, and
 /// guaranteed 6-linked White-socket <c>Oni-Goroshi</c> drop).</item>
-/// <item><b>Brutus (<c>1_1_7_2</c>)</b>: Chain hook pull and floor spike trap bursts (<c>spiketrap_prison.ao</c>).</item>
 /// <item><b>The Weaver (<c>1_2_10</c>)</b>: Ceiling retreat at 66% / 33% HP (untargetable/hidden) with spider add waves
 /// from cached <c>CeilingSpawners</c>, returning on wave clear or safety timer.</item>
 /// <item><b>Captain Fairgraves (<c>1_1_9</c>)</b>: Pirate crew add wave summons when engaged and at 68% / 35% HP.</item>
@@ -24,7 +23,6 @@ using static Program;
 public static class EarlyActBossPolish
 {
     public const string Strand = "1_1_1";
-    public const string UpperPrison = "1_1_7_2";
     public const string ShipGraveyard = "1_1_9";
     public const string CavernOfAnger = "1_1_11_2";
     public const string BrokenBridge = "1_2_4";
@@ -32,14 +30,13 @@ public static class EarlyActBossPolish
     public const string WeaversChambers = "1_2_10";
     public const string Wetlands = "1_2_12";
     public static readonly string[] Areas =
-        [Strand, UpperPrison, ShipGraveyard, CavernOfAnger, BrokenBridge, WesternForest, WeaversChambers, Wetlands];
+        [Strand, ShipGraveyard, CavernOfAnger, BrokenBridge, WesternForest, WeaversChambers, Wetlands];
 
     public const string HillockNormal = "Metadata/Monsters/ZombieBoss/ZombieBossHillockNormal";
     public const string HillockUber = "Metadata/Monsters/ZombieBoss/ZombieBossHillockSpecialEvent_";
     public const string StrandZombie = "Metadata/Monsters/ZombieDismember/ZombieDrownedStrand1";
     public const string UberHillockAdd = "Metadata/Monsters/Zombies/ZombieMinionHillockSpecialFast";
 
-    public const string Brutus = "Metadata/Monsters/Brute/BossBrute";
     public const string Weaver = "Metadata/Monsters/Spiders/SpiderBossWeaver";
     public const string WeaverSpiderExplode = "Metadata/Monsters/Spiders/SpiderClimbDownExplodeWeaver";
     public const string WeaverSpiderSmall = "Metadata/Monsters/Spiders/SpiderSmall";
@@ -53,7 +50,6 @@ public static class EarlyActBossPolish
     public const string MerveilSpawn = "Metadata/Monsters/Seawitch/SeaWitchSpawn";
     public const string MerveilExploding = "Metadata/Monsters/Seawitch/SeaWitchSpawnExploding";
 
-    const string SpikeTrapArt = "Metadata/Terrain/Doodads/Traps/spiketrap_prison.ao";
     const string ArenaGateModel = "Metadata/Terrain/Doodads/Forest/BanditCamp/arenagate.ao";
     // Verified in client.db object_types and game-files.zip (.arm + .ot: state 1 = open, state 2 = closed).
     const string BanditDoorType = "Metadata/QuestObjects/BanditDoor";
@@ -75,7 +71,7 @@ public static class EarlyActBossPolish
         if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
             return;
         string area = player.Layout.Id;
-        if (area is not (Strand or UpperPrison or ShipGraveyard or CavernOfAnger
+        if (area is not (Strand or ShipGraveyard or CavernOfAnger
             or BrokenBridge or WesternForest or WeaversChambers or Wetlands))
             return;
         var enc = Encounters.GetValue(player.Instance, _ => new AreaEncounter(player.Area, area, player.Seed));
@@ -163,11 +159,9 @@ public static class EarlyActBossPolish
         readonly List<GlyphQuest.Placement> banditDoorPlacements;
         readonly List<(int X, int Y)> banditAddSpawners;
 
-        bool initialized, cleaned, stopped;
+        bool cleaned, stopped;
         bool hillockCheckedUber, hillockSeenUber, hillockPhase2Adds;
         double nextUberAddAt;
-
-        double nextBrutusHookAt, nextBrutusSpikesAt;
 
         uint weaverBossId;
         bool weaverHidden;
@@ -243,7 +237,6 @@ public static class EarlyActBossPolish
             switch (area)
             {
                 case Strand: await StepHillock(runner, now); break;
-                case UpperPrison: await StepBrutus(runner, now); break;
                 case WeaversChambers: await StepWeaver(runner, now); break;
                 case ShipGraveyard: await StepFairgraves(runner, now); break;
                 case CavernOfAnger: await StepMerveil(runner, now); break;
@@ -337,62 +330,6 @@ public static class EarlyActBossPolish
                     var rng = AreaRng(runner);
                     var spot = RingSpot(runner, bossPos, rng.NextDouble() * Math.Tau, 14);
                     await SpawnAdd(runner, UberHillockAdd, boss.Level, spot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
-                }
-            }
-        }
-
-        // ---- Brutus (1_1_7_2) ----
-
-        async Task StepBrutus(Player runner, double now)
-        {
-            var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Brutus);
-            if (entry.Value is not { } boss) return;
-            uint bossId = entry.Key;
-
-            if (!Alive(boss))
-            {
-                if (!cleaned)
-                {
-                    cleaned = true;
-                    spikes.Clear();
-                    await ClearAllEffects(runner, effects);
-                }
-                return;
-            }
-
-            var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 95, awakeId: bossId);
-            if (target is null) return;
-
-            if (!initialized)
-            {
-                initialized = true;
-                nextBrutusHookAt = now + 6;
-                nextBrutusSpikesAt = now + 4.5;
-            }
-
-            var targetPos = target.Walk.Position(now);
-            double dist = Distance(pos, targetPos);
-            if (now >= nextBrutusHookAt && dist is >= 14 and <= 55)
-            {
-                nextBrutusHookAt = now + 9.5;
-                var pullSpot = RingSpot(runner, pos, Math.Atan2(targetPos.Y - pos.Y, targetPos.X - pos.X), 6);
-                target.Walk.Teleport(pullSpot.X, pullSpot.Y, now);
-                await SendWorldRecord(target, target.Id, InstanceProtocol.Teleport(target.Id, pullSpot.X, pullSpot.Y),
-                    "[Brutus] chain hook pull");
-                var hookAtk = PhysicalAttack(boss, 0.9, radius: 14);
-                await ArenaHazards.Hit(target, bossId, boss, hookAtk, _ => true, () => !stopped && Alive(boss));
-            }
-
-            if (now >= nextBrutusSpikesAt)
-            {
-                nextBrutusSpikesAt = now + 7.5;
-                var rng = AreaRng(runner);
-                for (int i = 0; i < 3; i++)
-                {
-                    var spot = RingSpot(runner, targetPos, rng.NextDouble() * Math.Tau, i == 0 ? 0 : 8 + i * 3);
-                    await SpawnTimedEffect(runner, effects, spot, SpikeTrapArt, now + 2.2, scale: 1.0f);
-                    spikes.Add(new(now + 1.15, spot, bossId, boss));
                 }
             }
         }

@@ -3003,7 +3003,9 @@ public static partial class Game
             // the rest around it, and each strikes again while its art stands.
             if (a.Effect is int strikeEffect && BossMoves.StrikeOf(SkillsFor(player), strikeEffect, m.Level) is { } many)
             {
-                List<(int X, int Y)> spots = [areaAim, .. BossMoves.StrikeSpots(areaAim, many.Count - 1, many.Spread, AreaRng(player), player.Layout, player.Barrier)];
+                List<(int X, int Y)> spots = [areaAim, .. BossMoves.StrikeSpots(areaAim, many.Count - 1, many.Spread,
+                    AreaRng(player), player.Layout, player.Barrier,
+                    BossMoves.RingsOf(SkillsFor(player).EffectId(strikeEffect)))];
                 foreach (var spot in spots)
                 {
                     await PlaceMonsterMarker(player, id, m, a, strike, spot);

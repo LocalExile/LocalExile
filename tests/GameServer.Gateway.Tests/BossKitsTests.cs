@@ -502,6 +502,56 @@ public sealed class BossKitsTests
         Assert.Equal(1, Game.ResolveMonsterSummon(player, oak, single).Count);
     }
 
+    [Fact]
+    public void Brutus_kit_tunes_the_hook_the_spiked_ground_and_the_slam()
+    {
+        InGame(player =>
+        {
+            var brutus = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find("Metadata/Monsters/Brute/BossBrute"));
+            var kit = BossKits.Kit(player, brutus, 9, brutus.GrantedEffects![0]);
+
+            // The hook is ranged: BrutusHookPolish lands its hit after the sidestep check, so the engine contact keeps
+            // the clip but deals no damage, and the AI may pick it from 30 to 80 cells away.
+            var hook = Assert.Single(kit, k => k.Effect == 2395);
+            Assert.True(hook.Attack.Ranged);
+            Assert.True(hook.Attack.Damage.IsZero);
+            Assert.Equal(BossKits.BrutusHookRange, hook.Attack.Range);
+            Assert.Equal(BossKits.BrutusHookMinRange, hook.MinRange);
+
+            // The ground slam is ranged as well, so he uses it from afar instead of walking into the player.
+            var slam = Assert.Single(kit, k => k.Effect == 4003);
+            Assert.True(slam.Attack.Ranged);
+            Assert.Equal(BossKits.BrutusSlamRange, slam.Attack.Range);
+
+            // The spiked ground's own delayed strike carries the boss's spike art at his area radius.
+            var ground = Assert.Single(kit, k => k.Effect == 3971);
+            Assert.Equal(BossKits.BrutusSpikeRadius, ground.Attack.AreaRadius);
+            var strike = Assert.IsType<MonsterDelayedStrike>(ground.Attack.Strike);
+            Assert.Equal(BossKits.BrutusSpikeDelay, strike.Seconds, 3);
+            Assert.Equal(BossKits.BrutusSpikeImpactSeconds, strike.ImpactSeconds, 3);
+            Assert.EndsWith("/act1/brute/spikes/spike.ao", strike.ImpactArt);
+        });
+    }
+
+    [Fact]
+    public void The_spiked_ground_strike_lands_on_three_even_rings()
+    {
+        var rings = BossMoves.RingsOf("BrutusSpikedGround");
+        Assert.NotNull(rings);
+        Assert.Equal([(5d, 8), (10d, 16), (15d, 24)], rings);
+        Assert.Equal(49, BossMoves.Strikes["BrutusSpikedGround"].Count);
+
+        var cells = BossMoves.RingCells((100, 100), rings!);
+        Assert.Equal(48, cells.Count);
+        Assert.Equal(cells.Count, cells.Distinct().Count());
+        double Distance((int X, int Y) cell) => Math.Sqrt(Math.Pow(cell.X - 100, 2) + Math.Pow(cell.Y - 100, 2));
+        // Three rings five cells apart: 8 spikes at 5, 16 at 10, 24 at 15 (cells are rounded, so allow one cell).
+        Assert.All(cells.Take(8), cell => Assert.InRange(Distance(cell), 4, 6));
+        Assert.All(cells.Skip(8).Take(16), cell => Assert.InRange(Distance(cell), 9, 11));
+        Assert.All(cells.Skip(24), cell => Assert.InRange(Distance(cell), 14, 16));
+        Assert.Null(BossMoves.RingsOf("MerveilGeyser"));
+    }
+
     /// <summary>Runs the body with the game module mounted on a connection of its own, as BossStageTests does.</summary>
     static void InGame(Action<Player> body)
     {
