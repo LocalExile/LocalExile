@@ -649,7 +649,11 @@ public static partial class Game
         if (critical && owned && m.Hostile && !m.Invulnerable)
         {
             if (player.PlayerLife > 0)
+            {
                 SpectralCompanionsOnCriticalLocked(player, m, sourceEffect, playerStats, now);
+                if (Player(Stat.GainUnholyMightFor4SecondsOnCrit) != 0)
+                    GrantTimedUnholyMightLocked(player, now, 4);
+            }
             if (Player(Stat.LosePctOfEsOnCrit) is > 0 and var shieldLoss && player.PlayerLife > 0)
             {
                 double carry = 0;
@@ -859,6 +863,9 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
                 if (playerHit) player.ProjectileRuntime?.GalvanicOnShock(m, now);
                 if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
+                if (owned && m.Hostile && !m.Dead && m.Life > 0 && Player(Stat.ShocksReflectedToSelf) == 0
+                    && Effect(Stat.EnemiesShockedByYourHitsAreDebilitated) > 0)
+                    ApplyDebilitateLocked(player, targetId, m, now, effect.Until - now);
                 if (playerHit && m.Hostile && !m.Dead && m.Life > 0
                     && Player(Stat.CreateHeraldOfThunderStormOnShockingEnemy) != 0)
                     ReservationShockLocked(player, now, sourceEffect);
