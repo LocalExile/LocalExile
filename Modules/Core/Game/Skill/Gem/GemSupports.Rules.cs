@@ -600,7 +600,8 @@ public static partial class Game
         var skill = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
-        var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill));
+        var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill),
+            WarcryLifeCostPercent(scope, playerStats, skill.Stats));
         bool? shocked = LightningCostShock(player, scope, playerStats, costStats);
         MergeSkillStatsInto(playerStats.GetValueOrDefault, (key, value) => playerStats[key] = value,
             costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
@@ -614,11 +615,16 @@ public static partial class Game
         return skill.Stats.GetValueOrDefault(Stat.ManaweaveCostEqualsPctUnreservedMana) > 0 ? UnreservedMana(player) : -1;
     }
 
+    static int WarcryLifeCostPercent(SkillCostScope scope, IReadOnlyDictionary<uint, int> character,
+        IReadOnlyDictionary<uint, int> own) => (scope & WarcryCostScope) == 0 ? 0
+        : ActorScale.Saturate((long)character.GetValueOrDefault(Stat.WarcriesCostPctOfLife)
+            + own.GetValueOrDefault(Stat.WarcriesCostPctOfLife));
+
     // Native percentage costs use maximum resources, before reservations.
     static IReadOnlyDictionary<uint, int> WithResourcePoolCosts(Player player, SupportedGem skill,
-        IReadOnlyDictionary<uint, int> own, int manaPool)
+        IReadOnlyDictionary<uint, int> own, int manaPool, int warcryLifePercent)
     {
-        int lifePercent = own.GetValueOrDefault(Stat.BaseLifeCostPct);
+        long lifePercent = (long)own.GetValueOrDefault(Stat.BaseLifeCostPct) + Math.Max(0, warcryLifePercent);
         var manaCosts = WithManaPoolCost(player, skill, own, manaPool);
         if (lifePercent <= 0) return manaCosts;
         int flatLife = 0;
@@ -1308,7 +1314,8 @@ public static partial class Game
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
         var scope = SkillCostScopeFor(skills, gem);
-        var ownCostStats = WithResourcePoolCosts(player, gem, gem.Stats, manaPool);
+        var ownCostStats = WithResourcePoolCosts(player, gem, gem.Stats, manaPool,
+            WarcryLifeCostPercent(scope, caster, gem.Stats));
         var stats = MergeSkillStats(caster, ownCostStats, skills.IsChannelled(gem.Effect), SkillCostMore(player, gem.Stats), scope,
             LightningCostShock(player, scope, caster, ownCostStats));
         if (gem.Stats.Count > 0 && ExpandSkillChargeStats(player, caster, gem.Stats) is { Count: > 0 } expanded)
@@ -1584,7 +1591,7 @@ public static partial class Game
             modifiers.Add((Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal, sand));
         // Elemental Overload's per-skill window (see WithElementalOverload): this skill's hits and ailments, including a
         // totem's or a trap's use of it, gain the bonus while its own eight-second crit window is open.
-        if (HasElementalOverload(stats)) AddElementalOverload(player, SkillsFor(player).EffectId(gem.Effect), stats);
+        if (HasElementalOverload(stats)) AddElementalOverload(player, skillId, SkillsFor(player).EffectId(gem.Effect), stats);
         if (gem.PrismaticBurstElement is { } burstElement)
             raw = DamagePacket.Empty.Add(burstElement, raw[burstElement]);
         Func<uint, int> hitStats = attackWeapon is null || secondary ? Get : SupportedAttackDamage.HitModifiers(attackWeapon, Get, attackAccuracy);

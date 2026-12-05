@@ -308,7 +308,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, bool critical)
     {
         if (!critical || !HasElementalOverload(playerStats)) return null;
-        player.RecentEvents.RecordSkillCrit(effect ?? SkillEffectId(player, skillId) ?? "", AreaTime(player), true);
+        player.RecentEvents.RecordSkillCrit(
+            ElementalOverloadSkillKey(skillId, effect ?? SkillEffectId(player, skillId)) ?? "", AreaTime(player), true);
         if (SkillsFor(player).ActionHash(SupportedSkill(player, skillId).Effect) is not ushort action) return null;
         ushort buff = player.ElementalOverloadBuff;
         if (buff == 0) buff = player.ElementalOverloadBuff = player.NextBuff++;
@@ -327,8 +328,14 @@ public static partial class Game
     {
         if (!HasElementalOverload(stats)) return stats;
         var result = new Dictionary<uint, int>(stats);
-        return AddElementalOverload(player, SkillEffectId(player, skillId), result) ? result : stats;
+        return AddElementalOverload(player, skillId, SkillEffectId(player, skillId), result) ? result : stats;
     }
+
+    static string? ElementalOverloadSkillKey(ushort skillId, string? effect) =>
+        effect is { Length: > 0 } ? $"skill:{skillId}:{effect}" : null;
+
+    public static bool AddElementalOverload(Player player, ushort skillId, string? effect, Dictionary<uint, int> stats) =>
+        AddElementalOverload(player, ElementalOverloadSkillKey(skillId, effect), stats);
 
     /// <summary>Adds the window's 40% more to <paramref name="stats"/> when the keystone is in them and the skill's
     /// window is open; true when it did.</summary>
@@ -465,10 +472,11 @@ public static partial class Game
         {
             var supported = SupportedSkill(player, id);
             int level = supported.Level;
-            var own = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported));
             UnleashSeals(player, id, supported, ProjectileWorldTime(player));
             var skills = SkillsFor(player);
             var costScope = SkillCostScopeFor(skills, supported);
+            var own = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported),
+                WarcryLifeCostPercent(costScope, playerStats, supported.Stats));
             var stats = MergeSkillStats(playerStats, own, skills.IsChannelled(effect), SkillCostMore(player, own), costScope,
                 LightningCostShock(player, costScope, playerStats, own));
             // A shield attack swings the shield in the off hand, which OffStats leaves out (not a weapon): the client then
