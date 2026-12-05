@@ -1425,7 +1425,8 @@ public static partial class Game
             && skills.IsSpell(gem.Effect)
             && (types.Contains(36) || gem.Supports.Any(support => support.Effect.Added.Contains(36)));
         // Rain attacks have separate projectile-speed/number support tags, but their landing hits are projectiles.
-        if (attack && Get(Stat.BaseIsProjectile) != 0 && ArrowRain(skills.EffectId(gem.Effect)))
+        if (attack && Get(Stat.BaseIsProjectile) != 0
+            && (ArrowRain(skills.EffectId(gem.Effect)) || skills.EffectId(gem.Effect) == VaalRainOfArrowsEffect))
             types.Add(2);
         if (IsStormRain(skills.EffectId(gem.Effect)) && Get(Stat.StormRainDamagePlusPct) is int stormRain and not 0)
             stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), stormRain);
