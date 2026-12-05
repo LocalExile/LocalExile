@@ -5,11 +5,11 @@ public static partial class Game
     static ItemRegenerationAuras NearbyItemRegeneration(Player player, (int X, int Y) at, double now, bool playerReceiver)
     {
         if (InTown(player)) return default;
-        int seedLife = 0, seedMana = 0, soulwrestLife = 0;
+        int seedLife = 0, seedMana = 0, soulwrestLife = 0, matuaLife = 0;
         Apply(player, self: playerReceiver);
         foreach (var peer in player.Instance.PlayersExcept(player.Id))
             Apply(peer, self: false);
-        return new(ActorScale.Saturate((long)seedLife + soulwrestLife), seedMana);
+        return new(ActorScale.Saturate((long)seedLife + soulwrestLife + matuaLife), seedMana);
 
         void Apply(Player caster, bool self)
         {
@@ -25,6 +25,9 @@ public static partial class Game
             seedMana = Math.Max(seedMana, mana);
             if (corpse > 0 && caster.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
                 soulwrestLife = Math.Max(soulwrestLife, corpse);
+            if (caster.RecentEvents.Happened(StatConditions.Blocked, now))
+                matuaLife = Math.Max(matuaLife,
+                    SourceStat(caster, Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfHaveBlockedRecently));
         }
     }
 }

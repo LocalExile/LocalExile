@@ -78,8 +78,11 @@ public static partial class Game
         var state = UnhingedAt(player, now);
         if (state.Exists && !state.Enabled)
             BeginOneSecondHitRecovery(player, state.HitRecovery, now, Get(SaneHitRecovery), Get);
-        BeginOneSecondHitRecovery(player, player.HitRegenRecovery, now,
-            Get(Stat.VirtualRegeneratePctLifeOver1SecondWhenHit), Get);
+        int recovery = Get(Stat.VirtualRegeneratePctLifeOver1SecondWhenHit);
+        int vitalityRecovery = Get(Stat.RegeneratePctLifeOver1SecondWhenHitWhileAffectedByVitality);
+        if (vitalityRecovery != 0 && AffectingAuras(player).Any(aura => aura.EffectId == "Vitality"))
+            recovery = ActorScale.Saturate((long)recovery + vitalityRecovery);
+        BeginOneSecondHitRecovery(player, player.HitRegenRecovery, now, recovery, Get);
     }
 
     static void BeginOneSecondHitRecovery(Player player, TimedLifeRecovery recovery, double now, int percent, Func<uint, int> get)
