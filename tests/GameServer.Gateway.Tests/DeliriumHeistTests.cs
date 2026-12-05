@@ -532,6 +532,8 @@ public class DeliriumHeistTests
             // End encounter via skip request so EndEncounter broadcasts hide-timer, fog-out, and ended snapshot.
             await encounter.OnEndRequested(peer1.Player);
             Assert.Equal(DeliriumMirrorEncounter.MirrorStage.Ended, state.Stage);
+            Assert.True(state.Splinters > 0);
+            Assert.Equal(state.Splinters, CountGroundSplinters(instance));
 
             peer1.Player.Closed = true;
             peer2.Player.Closed = true;
@@ -747,6 +749,11 @@ public class DeliriumHeistTests
         await VerifyDeliriumPackPodsAndAmbientDoodads();
     }
 
+    static int CountGroundSplinters(InstanceState instance) => instance.Ground.All()
+        .Select(drop => drop.Item.Item)
+        .Where(item => Program.Items.ByHash(item.TypeHash)?.Id == "Metadata/Items/Currency/CurrencyAfflictionShard")
+        .Sum(item => item.StackSize);
+
     static async Task VerifyDeliriousEnchantedMapAndReentryReplay()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
@@ -765,6 +772,7 @@ public class DeliriumHeistTests
             [Stat.MapEndgameAfflictionReward1] = 1,  // 1-based -> 0 (Currency)
             [Stat.MapEndgameAfflictionReward2] = 23, // 1-based -> 22 (Legion/Incubators)
             [Stat.MapDisableDeliriumFromChance] = 1,
+            [Stat.MapDeliriumSplinterAmountPlusPct] = 18,
         };
         var req = new AreaStatsRequest("Exile", "Standard", beachHash, null) { Seed = 777111, AreaStats = deliriousStats };
         Assert.Single(DeliriumMirrorEncounter.PlanTerrain(req)!);
@@ -816,14 +824,23 @@ public class DeliriumHeistTests
                 ObjectId = 90001,
                 Rarity = MonsterRarity.Rare,
             };
-            for (int i = 0; i < 10 && state.RewardCounts[0] == 0; i++)
+            var unmodified = new DeliriumMirrorEncounter.MirrorState
+            {
+                Stage = state.Stage, DepthPercent = state.DepthPercent, IsDeliriousMap = true,
+                Rewards = [.. state.Rewards], InitialRewards = state.InitialRewards,
+            };
+            for (int i = 0; i < 10; i++)
             {
                 var kill = new KillContext(player, dummy, "Metadata/Monsters/LeagueAffliction/AfflictionMinion1", (20, 24));
                 encounter.OnKill(kill);
                 foreach (var later in kill.Afterwards) await later();
+                unmodified.RecordKill(MonsterRarity.Rare, 0, 0, kill.At);
             }
             Assert.True(state.RewardCounts[0] > 0);
-            Assert.NotEmpty(instance.Ground.All());
+            int expectedSplinters = unmodified.Splinters * 118 / 100;
+            Assert.True(expectedSplinters > unmodified.Splinters);
+            Assert.Equal(expectedSplinters, state.Splinters);
+            Assert.Equal(expectedSplinters, CountGroundSplinters(instance));
 
             // Simulate death + re-entry with cleared cached regions on a fresh connection.
             state.Regions = null;

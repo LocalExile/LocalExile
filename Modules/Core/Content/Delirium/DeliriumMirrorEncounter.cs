@@ -71,6 +71,7 @@ public sealed class DeliriumMirrorEncounter
         public int Kills { get; set; }
         public int KillPoints { get; set; }
         public int Splinters { get; set; }
+        public int SplinterRemainder { get; set; }
         public int Spawned { get; set; }
         public int PodSpawned { get; set; }
         public double NextSpawnAt { get; set; }
@@ -150,8 +151,7 @@ public sealed class DeliriumMirrorEncounter
         public void RecordKill(MonsterRarity rarity, int progressBonusPct, int counterBonusPct, (int X, int Y) at)
         {
             double dx = (long)at.X - MirrorX, dy = (long)at.Y - MirrorY;
-            double distScale = DoubleDistanceScaling ? 2.0 : 1.0;
-            int depth = IsDeliriousMap ? DepthPercent : (int)Math.Clamp(Math.Round(Math.Sqrt(dx * dx + dy * dy) * distScale / 3.2), 5, 100);
+            int depth = IsDeliriousMap ? DepthPercent : (int)Math.Clamp(Math.Round(Math.Sqrt(dx * dx + dy * dy) / 3.2), 5, 100);
             RecordKill(rarity, progressBonusPct, counterBonusPct, depth);
         }
 
@@ -184,10 +184,9 @@ public sealed class DeliriumMirrorEncounter
                 RewardPoints[i] = total;
             }
             int nextTotal = RewardCounts.Sum();
-            if (nextTotal > prevTotal)
-                Splinters += Math.Max(1, (nextTotal - prevTotal) * (1 + depth / 35));
-            else if (rarity is MonsterRarity.Rare or MonsterRarity.Unique)
-                Splinters += rarity == MonsterRarity.Unique ? 3 : 1;
+            int baseSplinters = nextTotal > prevTotal ? Math.Max(1, (nextTotal - prevTotal) * (1 + depth / 35))
+                : rarity == MonsterRarity.Unique ? 3 : rarity == MonsterRarity.Rare ? 1 : 0;
+            Splinters = (int)Math.Min(int.MaxValue, Splinters + (long)baseSplinters);
 
             // Unlock an additional reward tile every 2 tiers of the first reward bar (3, 5, 7, 9, ...), matching retail PoE.
             int baseTiles = Math.Clamp(InitialRewards > 0 ? InitialRewards : 1, 1, MaxRewardTiles);
@@ -1048,19 +1047,23 @@ public sealed class DeliriumMirrorEncounter
                 state.EnsureRewardArrays();
                 prevCounts = [.. state.RewardCounts];
             }
-            state.RecordKill(kill.Monster.Rarity, bonusPct, stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
+            bool delirious = state.Monsters.Contains(kill.Monster.ObjectId) || state.IsCellInFog(kill.At.X, kill.At.Y);
+            state.RecordKill(kill.Monster.Rarity, delirious ? bonusPct : 0,
+                stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
             if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0 || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0)
-                state.Splinters = 0;
-            else if (state.Splinters > prevSplinters)
             {
-                int gained = state.Splinters - prevSplinters;
-                int extraPct = stats.GetValueOrDefault(Stat.MapDeliriumSplinterAmountPlusPct)
+                state.Splinters = 0;
+                state.SplinterRemainder = 0;
+            }
+            else
+            {
+                long splinterIncrease = (long)stats.GetValueOrDefault(Stat.MapDeliriumSplinterAmountPlusPct)
                     + (boss is not null ? stats.GetValueOrDefault(Stat.MapDeliriumBossSplinterAmountPlusPct) : 0);
-                if (extraPct != 0)
-                {
-                    int scaled = (int)Math.Max(0, Math.Round(gained * Math.Max(0, 100 + extraPct) / 100.0));
-                    state.Splinters = prevSplinters + scaled;
-                }
+                // Carry fractional splinters across kills before awarding this kill's delta.
+                long scaled = (state.Splinters - (long)prevSplinters) * Math.Max(0, 100 + splinterIncrease)
+                    + state.SplinterRemainder;
+                state.Splinters = (int)Math.Min(int.MaxValue, prevSplinters + scaled / 100);
+                state.SplinterRemainder = (int)(scaled % 100);
             }
             if (boss is not null
                 && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAfflictionPctChanceAdditionalRewardOnAfflictionUniqueMonsterKilled), 100, AreaRng(kill.Player)))
