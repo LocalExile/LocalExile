@@ -19,7 +19,7 @@ public static class GatewayProjectileSkillProfiles
     static readonly HashSet<string> CannotReturn = new(StringComparer.Ordinal)
     {
         "Spark", "SparkAltX", "SparkAltY", "Twister", "RainOfArrows", "BlastRain", "SplittingSteel",
-        "WinterOrb", "ForbiddenRite", "Cremation", "RollingMagma", "ToxicRain", "PoisonousConcoction"
+        "WinterOrb", "ForbiddenRite", "Cremation", "ToxicRain", "PoisonousConcoction"
     };
     static readonly IReadOnlySet<ProjectileEndReason> TerminalStops = new HashSet<ProjectileEndReason>
         { ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Returned };
@@ -144,7 +144,9 @@ public static class GatewayProjectileSkillProfiles
             p = p with
             {
                 Lobbed = true, DirectDamage = false, GroundBounceDistance = RollingMagmaBounceCells,
-                EndArea = new("rolling-magma", 0), EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing }
+                ReturnOnDistance = false,
+                EndArea = new("rolling-magma", 0, Scope: ProjectileHitScope.Emission),
+                EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing }
             };
         else if (IsLightningArrow(effect) && get(Stat.LightningArrowMaximumNumberOfExtraTargets) is > 0 and var extra)
             p = p with
