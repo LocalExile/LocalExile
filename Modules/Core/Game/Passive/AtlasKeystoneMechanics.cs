@@ -274,7 +274,7 @@ public static class AtlasKeystoneMechanics
             return true;
         var finalRows = CompletionBosses(player.Layout.Id);
         if (finalRows.Length == 0)
-            return AreaBossVarieties.TryGetValue(player.Layout.Id, out var areaBosses) && areaBosses.Contains(monster.VarietyId);
+            return IsAuthoredAreaBoss(player.Layout.Id, monster.VarietyId);
         if (Monsters.Find(monster.VarietyId) is not { } variety || Array.IndexOf(finalRows, variety.Row) < 0)
             return false;
         if (player.Area is { } area)
@@ -303,10 +303,13 @@ public static class AtlasKeystoneMechanics
     public static bool IsMapBoss(Player player, SpawnedMonster monster)
     {
         if (monster.Rarity != MonsterRarity.Unique || MapRunOf(player) is null) return false;
-        if (monster.Variety is { } variety && AreaBossVarieties.TryGetValue(player.Layout.Id, out var areaBosses) && areaBosses.Contains(variety.Id))
+        if (monster.Variety is { } variety && IsAuthoredAreaBoss(player.Layout.Id, variety.Id))
             return true;
         return monster.ObjectId != 0 && player.Instance?.HasState($"destructivePlay.boss.{monster.ObjectId}") == true;
     }
+
+    internal static bool IsAuthoredAreaBoss(string areaId, string varietyId) =>
+        AreaBossVarieties.TryGetValue(areaId, out var varieties) && varieties.Contains(varietyId);
 
     /// <summary>Marks a <c>Destructive Play</c> summoned boss on the instance so it shares map-boss drop/scaling hooks.</summary>
     public static void MarkDestructivePlayBoss(InstanceState instance, uint objectId)
