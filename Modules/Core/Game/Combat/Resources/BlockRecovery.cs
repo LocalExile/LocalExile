@@ -35,6 +35,7 @@ public static partial class Game
         if (Get(Stat.CannotRecoverEnergyShield) == 0 && Get(Stat.NoEnergyShieldRecovery) == 0)
         {
             long shieldTotal = recovery.EnergyShield;
+            if (!attack) shieldTotal += Math.Max(0, Get(Stat.RecoverXEnergyShieldOnSpellBlock));
             if (!attack && Get(Stat.RecoverPctEnergyShieldWhenYouBlockSpellDamageWhileWieldingAStaff) is int staffEs and > 0
                 && WeaponProfileFor(player, activeSet: true).Staff)
                 shieldTotal += (long)player.EnergyShield.Maximum * staffEs / 100;

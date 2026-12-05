@@ -1747,8 +1747,9 @@ public static partial class Game
                         ? player.Pools.EnergyShield * (double)itemAuras.LifePerMinutePct / 6000
                             * EnergyShield.RegenerationMultiplier(RecoveryStat) * seconds
                         : piousEsActive ? itemLifeRegen * piousScaledFactor : 0;
-                    player.EnergyShield.Gain(leeched.EnergyShield + esFromLifeRate * seconds + periodicEs + periodicShield
+                    player.EnergyShield.Gain(leeched.EnergyShield + shieldRecovery + periodicEs + periodicShield
                         + divineShieldEs + itemEsRegen, esCeiling);
+                    double fortificationExpiryLife = TakeFortificationExpiryLifeLocked(player, recoveryStats, RecoveryStat);
                     double fortificationLife = FortificationOf(player).TakeRecovery(AreaTime(player));
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
@@ -1768,12 +1769,21 @@ public static partial class Game
                     double recoupLife = player.LifeRecoup.Take(now) * mapRecovery
                         * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
                     AdvanceShieldRecoupLocked(player, now, RecoveryStat, mapRecovery, esCeiling);
+                    if (player.ResourceEffectsState is ResourceEffectsState shieldRecoveryState
+                        && ResourceEffectsCurrent(player, shieldRecoveryState)
+                        && shieldRecoveryState.ShieldRecoveryFromPhysicalHits is { } physicalHitRecovery)
+                    {
+                        double amount = physicalHitRecovery.Take(now);
+                        if (amount > 0 && !ShieldRecoupBlocked(RecoveryStat))
+                            player.EnergyShield.Gain(amount * RecoupRate(RecoveryStat, shield: true) * mapRecovery, esCeiling);
+                    }
                     // Flask recovery alone may pass Low Life under Petrified Blood. Every other source, leech included,
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
                     bool suppressLifeRegen = IsLifeRegenRecoverySuppressed(RecoveryStat);
-                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRate * seconds + periodicLife + itemLifeRegen
+                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
                         + leeched.Life + recoupLife + lifeRecharge;
+                    nonFlaskLife += fortificationExpiryLife + corpseRecovery;
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).

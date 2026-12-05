@@ -357,7 +357,17 @@ public static partial class Game
         if (reportHit)
             report.Damage = ActorScale.Saturate(Math.Min((long)lifeBefore, lifeDamage)
                 + Math.Max(0L, (long)shieldBefore - player.EnergyShield.Current));
+        if (enemyHit && Get(Stat.LifeLeechOnDamageTakenPctPermyriad) is > 0 and var hitLeech)
+        {
+            long actual = Math.Min((long)lifeBefore, lifeDamage) + fromMana
+                + Math.Max(0L, (long)shieldBefore - player.EnergyShield.Current)
+                - (protectsMana ? fromMana - toMana : 0);
+            report.LifeLeech = actual * (hitLeech / 10_000d);
+        }
         RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
+        if (enemyHit && physical > 0 && ResourceEffectsCurrent(player, state)
+            && Get(Stat.RecoverPctEnergyShieldOver1SecondWhenYouTakePhysicalDamageFromEnemyHits) is > 0 and var shieldPct)
+            (state.ShieldRecoveryFromPhysicalHits ??= new()).Add(at, player.EnergyShield.Maximum * (shieldPct / 100d), 1);
         return lifeDamage;
     }
 

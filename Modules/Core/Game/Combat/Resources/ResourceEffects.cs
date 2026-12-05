@@ -10,6 +10,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public long Generation;
     public readonly ManaRecoupState Mana = new(player?.UtilityFlaskEffects);
     internal readonly PriorityQueue<uint, double> DelayedHitLifeLoss = new();
+    internal RecoupRecovery? ShieldRecoveryFromPhysicalHits;
     public readonly TimedBlind PlayerBlind = new();
     internal FlameTouchedState? FlameTouched;
     internal VaalTemptationState? Temptation;
@@ -24,6 +25,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         Game.CarriedRecentHitLifeLoss? RecentHitLifeLoss = null, ReservationState.PausedCatCycle? Cat = null)
     {
         public (uint Amount, double Remaining)[] DelayedHitLifeLoss { get; init; } = [];
+        internal RecoupRecovery.Carried[] ShieldRecoveryFromPhysicalHits { get; init; } = [];
         internal VaalTemptationState.Snapshot? Temptation { get; init; }
     }
     public Snapshot? TransferCheckpoint;
@@ -47,6 +49,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     {
         DelayedHitLifeLoss = [.. DelayedHitLifeLoss.UnorderedItems.Select(loss =>
             (loss.Element, Math.Max(0, loss.Priority - at)))],
+        ShieldRecoveryFromPhysicalHits = ShieldRecoveryFromPhysicalHits?.Capture(at) ?? [],
         Temptation = Temptation?.Capture(at),
     };
     public void CollectRetiredTargets(Player player)
@@ -102,6 +105,8 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     {
         DelayedHitLifeLoss.Clear();
         foreach (var (amount, remaining) in value.DelayedHitLifeLoss) DelayedHitLifeLoss.Enqueue(amount, at + remaining);
+        ShieldRecoveryFromPhysicalHits = value.ShieldRecoveryFromPhysicalHits.Length > 0 ? new() : null;
+        ShieldRecoveryFromPhysicalHits?.Restore(value.ShieldRecoveryFromPhysicalHits, at);
     }
 
     void RestoreTemptation(VaalTemptationState.Snapshot? value, double at)
@@ -138,6 +143,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
             foreach (var effect in player.FlaskEffects.End(e => e.CopyManaToLife))
                 if (effect.Buff != 0) retired.Add((player.Id, effect.Buff));
         Mana.Clear(); PlayerBlind.Clear(); Targets.Clear(); DelayedHitLifeLoss.Clear(); TransferCheckpoint = null;
+        ShieldRecoveryFromPhysicalHits = null;
     }
 }
 
@@ -248,7 +254,11 @@ public static partial class Game
     public static void DiscardResourceLoadingRecovery(Player player, double now)
     {
         if (player.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(player, state))
-        { state.Mana.Take(now); state.Mana.DiscardRecoveryFraction(); }
+        {
+            state.Mana.Take(now);
+            state.Mana.DiscardRecoveryFraction();
+            state.ShieldRecoveryFromPhysicalHits?.Take(now);
+        }
     }
     public static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
         IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry) =>

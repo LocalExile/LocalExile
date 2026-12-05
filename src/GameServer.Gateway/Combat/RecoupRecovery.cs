@@ -30,5 +30,16 @@ public sealed class RecoupRecovery
         return total;
     }
 
+    public readonly record struct Carried(double PaidOffset, double EndOffset, double Rate);
+
+    public Carried[] Capture(double now) =>
+        [.. hits.Select(hit => new Carried(hit.Paid - now, hit.Until - now, hit.Rate))];
+
+    public void Restore(IEnumerable<Carried> carried, double now)
+    {
+        hits.Clear();
+        foreach (var hit in carried) hits.Add(new(now + hit.PaidOffset, now + hit.EndOffset, hit.Rate));
+    }
+
     public void Clear() => hits.Clear();
 }
