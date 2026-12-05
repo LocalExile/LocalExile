@@ -1168,6 +1168,7 @@ public static partial class Game
             CriticalMin = (main.CriticalMin * mainMore + second.CriticalMin) * dualMore,
             CriticalMax = (main.CriticalMax * mainMore + second.CriticalMax) * dualMore,
             WeaponChance = Math.Max(main.WeaponChance, second.WeaponChance),
+            WeaponCriticalChance = Math.Max(main.WeaponCriticalChance, second.WeaponCriticalChance),
             AllDamageWithWeapon = main.AllDamageWithWeapon || second.AllDamageWithWeapon,
             AdditionalWithWeapon = Math.Max(main.AdditionalWithWeapon, second.AdditionalWithWeapon),
         };

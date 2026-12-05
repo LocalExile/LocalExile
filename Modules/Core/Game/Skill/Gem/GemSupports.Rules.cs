@@ -1329,6 +1329,7 @@ public static partial class Game
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Armed { get; init; }
         public bool Claw { get; init; }
+        public string? WeaponClass { get; init; }
         public bool Dead { get; init; }
         internal bool ApplyTriggeredSpellPoison { get; init; }
         public double ReleaseAilmentMore { get; init; } = 1;
@@ -1678,6 +1679,7 @@ public static partial class Game
                     && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0,
             WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
+            WeaponClass = secondary ? null : attackWeapon?.ItemClass,
             BurningWeaponMeleeModifier = burningWeaponModifier,
             BurningWeaponMeleeBonus = burningWeaponModifier != 0 && PlayerBurningAt(player, ProjectileWorldTime(player))
                 ? burningWeaponModifier : 0,
