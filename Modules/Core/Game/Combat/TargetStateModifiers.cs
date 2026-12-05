@@ -54,6 +54,7 @@ public readonly record struct TargetStateSnapshot(
     int CurseCount = 0)
 {
     public int ImpaleStacks { get; init; }
+    public bool Magic { get; init; }
     public bool Poisoned => PoisonStacks > 0;
     public bool RareOrUnique => Rare || Unique;
 
@@ -131,7 +132,10 @@ public readonly record struct TargetStateSnapshot(
             CurseCount: curseCount)
         {
             ImpaleStacks = target.Impale.Stacks,
+            Magic = target.Rarity == MonsterRarity.Magic,
         };
+
+        return snapshot;
     }
 
     internal static int CountActiveCurses(SpawnedMonster target, double now)
@@ -282,6 +286,7 @@ public static class TargetStateModifiers
 
     public static bool HasAnyHitModifier(Func<uint, int> get, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
         get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment) != 0
+        || get(Stat.DamagePlusPctVsRareMonsters) != 0 || get(Stat.DamagePlusPctVsMagicMonsters) != 0
         || get(Stat.BleedDotMultiplierPlusPerImpaleOnEnemy) != 0
         || get(Stat.AttackDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleeDamageVsBleedingEnemiesPlusPct) != 0
@@ -347,7 +352,8 @@ public static class TargetStateModifiers
         static DamageRange RangeOf(int min, int max) => min <= 0 && max <= 0 ? default : new(Math.Max(0, min), Math.Max(min, max));
 
         // 1. Increased & More Damage
-        long hitIncreased = 0;
+        long hitIncreased = state.Rare ? Sum(Stat.DamagePlusPctVsRareMonsters)
+            : state.Magic ? Sum(Stat.DamagePlusPctVsMagicMonsters) : 0;
         long ailmentIncreased = 0;
         int physicalIncreased = 0;
         int elementalIncreased = 0;
