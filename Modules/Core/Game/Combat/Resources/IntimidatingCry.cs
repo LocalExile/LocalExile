@@ -465,15 +465,20 @@ public static partial class Game
         if (warcries == 0 && !ambush)
             return ((playerStats?.GetValueOrDefault(Stat.NonExertedAttacksDealNoDamage) ?? 0) != 0
                 || (skill?.GetValueOrDefault(Stat.NonExertedAttacksDealNoDamage) ?? 0) != 0) ? 0 : 1;
-        double warcryMore = Math.Max(0, 1 + (skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalPerWarcryExertingAction) ?? 0) / 100d * warcries);
-        double exertedMore = Math.Max(0, 1 + (skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalIfExerted) ?? 0) / 100d);
         long globalMorePct = (long)(playerStats?.GetValueOrDefault(Stat.EmpoweredAttackDamagePlusPctFinal) ?? 0)
             + (skill?.GetValueOrDefault(Stat.EmpoweredAttackDamagePlusPctFinal) ?? 0);
         double globalMore = globalMorePct == 0 ? 1 : Math.Max(0, 1 + globalMorePct / 100d);
         long helmetPerCry = (long)(playerStats?.GetValueOrDefault(Stat.UniqueHelmetDamagePlusPctFinalPerWarcryExertingAction) ?? 0)
             + (skill?.GetValueOrDefault(Stat.UniqueHelmetDamagePlusPctFinalPerWarcryExertingAction) ?? 0);
         double helmetMore = helmetPerCry == 0 ? 1 : Math.Max(0, 1 + helmetPerCry / 100d * warcries);
-        return warcryMore * exertedMore * globalMore * helmetMore * (1 + rallyingDamage.GetValueOrDefault() / 100d);
+        return OverexertionDamageMore(skill, warcries) * globalMore * helmetMore * (1 + rallyingDamage.GetValueOrDefault() / 100d);
+    }
+
+    static double OverexertionDamageMore(IReadOnlyDictionary<uint, int>? skill, int warcries)
+    {
+        int perWarcry = skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalPerWarcryExertingAction) ?? 0;
+        int ifExerted = skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalIfExerted) ?? 0;
+        return Math.Max(0, 1 + perWarcry / 100d * warcries) * Math.Max(0, 1 + ifExerted / 100d);
     }
 
     static DamagePacket WithExertedAttackDamage(DamagePacket hit, IReadOnlyDictionary<uint, int>? skill, bool exerted,

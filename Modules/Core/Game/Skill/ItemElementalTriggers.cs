@@ -354,7 +354,7 @@ public static partial class Game
             {
                 var rng = AreaRng(player);
                 var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: true,
-                    elementalSkill: IsElementalSkill(player, gem.Effect));
+                    elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
                 var mods = HitResistMods(playerStats, gem.Stats);
                 var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
@@ -369,7 +369,7 @@ public static partial class Game
                         continue;
                     bool critical = critChance > 0
                         && RollCriticalStrike(player, critChance, gem.Stats, attack: false, criticalRoll, playerStats);
-                    var rolled = HitRollModifiers.RestrictCriticalDamage(packet.Roll(rng, hitRolls.DamageExtraRolls),
+                    var rolled = HitRollModifiers.RestrictCriticalDamage(hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls),
                         critical, playerStats, gem.Stats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
                         rolled, critical: critical, attack: false, now, mods,
@@ -480,7 +480,7 @@ public static partial class Game
                     if (bestMonster is null) continue;
                     hitSet.Add(bestId);
                     bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
-                    var rolled = HitRollModifiers.RestrictCriticalDamage(packet.Roll(rng, hitRolls.DamageExtraRolls),
+                    var rolled = HitRollModifiers.RestrictCriticalDamage(hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls),
                         critical, playerStats, gem.Stats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(bestMonster,
                         rolled, critical: critical, attack: true, now, mods,

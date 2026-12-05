@@ -11,10 +11,19 @@ public static partial class Game
         public readonly SoulEaterState Souls = new();
     }
 
-    sealed class MinionSoulSentState { public int Stacks; }
+    sealed class MinionSoulSentState
+    {
+        public ushort Row;
+        public int Stacks;
+    }
 
     static readonly RuleTable<GolemState.Golem, SpectreSoulEaterWindow> SpectreSoulEaters = new();
     static readonly RuleTable<GolemState.Golem, MinionSoulSentState> MinionSoulEaterSent = new();
+
+    const ushort MinionSoulEaterBuffRow = 278;
+
+    static double MinionSoulEaterDamageTaken(GolemState.Golem fighter, double now) =>
+        (100 - Math.Min(90, 2 * (fighter.DevouredSouls?.Stacks(now) ?? 0))) / 100.0;
 
     static void MinionDevourKillingBlowLocked(Player player, GolemState.Golem fighter, uint id,
         SpawnedMonster corpse, IReadOnlyDictionary<uint, int> skill, double now)
@@ -30,8 +39,8 @@ public static partial class Game
         RecoverMinionLifeLocked(player, fighter, life);
 
         int chance = GolemStat(skill, Stat.KillingBlowConsumesCorpseChanceToGainSoulPerPowerPermillage);
-        if (chance <= 0 || !RandomRolls.Chance(ActorScale.Saturate((long)chance * WarcryPower(corpse.Rarity)), 1000, AreaRng(player))) return;
-        (fighter.DevouredSouls ??= new()).Soul(now);
+        if (!RollDevouredSoul(player, corpse, chance)) return;
+        (fighter.DevouredSouls ??= new(nonPlayer: true)).Soul(now);
         PresentMinionDevouredSoulsLocked(player, fighter, now);
     }
 
@@ -126,19 +135,14 @@ public static partial class Game
             return 0;
         }
         var sentState = MinionSoulEaterSent.GetValue(fighter, static _ => new());
-        if (count != sentState.Stacks)
-        {
-            if (count == 0)
-            {
-                player.Area.Buffs.Clear(fighter.Id, SoulEaterBuffRow, fighter.Id);
-                MinionSoulEaterSent.Remove(fighter);
-            }
-            else
-            {
-                player.Area.Buffs.Set(fighter.Id, new(SoulEaterBuffRow, fighter.Id, Stacks: (ushort)count));
-                sentState.Stacks = count;
-            }
-        }
+        ushort row = count == 0 ? (ushort)0
+            : fighter.DevouredSouls is not null ? MinionSoulEaterBuffRow : SoulEaterBuffRow;
+        if (sentState.Row != 0 && sentState.Row != row)
+            player.Area.Buffs.Clear(fighter.Id, sentState.Row, fighter.Id);
+        if (row != 0 && (sentState.Row != row || count != sentState.Stacks))
+            player.Area.Buffs.Set(fighter.Id, new(row, fighter.Id, Stacks: (ushort)count));
+        sentState.Row = row;
+        sentState.Stacks = count;
         if (fighter.DevouredSouls is not null)
             fighter.DevouredSouls.SentStacks = count;
         if (count == 0)
@@ -153,5 +157,6 @@ public static partial class Game
         MinionSoulEaterSent.Remove(fighter);
         player.Area.Buffs.Clear(fighter.Id, SoulEaterAuraRow, fighter.Id, auraSource: true);
         player.Area.Buffs.Clear(fighter.Id, SoulEaterBuffRow, fighter.Id);
+        player.Area.Buffs.Clear(fighter.Id, MinionSoulEaterBuffRow, fighter.Id);
     }
 }

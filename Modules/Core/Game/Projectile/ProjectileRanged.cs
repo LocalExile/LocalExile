@@ -99,6 +99,15 @@ public static partial class Game
         var captured = OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
             handAccuracy, criticalChance, criticalMultiplier, impale.Base);
         bool wand = projectileId == OrdinaryRangedAttack.Wand;
+        ArrowDistanceCritical? distanceCritical = null;
+        int arrowDistanceCrit = Get(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases);
+        if (!wand && arrowDistanceCrit > 0 && Get(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) == 0)
+        {
+            int basis = AttackBaseCriticalStrike.OfMainHand(true, weapon.Critical, RawCritical);
+            long increased = player.Pools.CriticalStrikeChancePct;
+            distanceCritical = CaptureArrowDistanceCritical(player, arrowDistanceCrit, Get(VsBlindedCriticalStat),
+                extra => AttackBaseCriticalStrike.ChanceOfBase(basis, increased + extra, RawCritical));
+        }
         long additionalBlindedIncreased = PlayerHitDamage.VsBlindedDamageStat is var blindedDamageKey
             ? character.GetValueOrDefault(blindedDamageKey) : 0;
         var blindedCapture = additionalBlindedIncreased == 0 ? null
@@ -129,6 +138,7 @@ public static partial class Game
         var shot = new ProjectileOffense(captured.Hit, false, captured.Accuracy, captured.CriticalChance,
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
+            DistanceCritical = distanceCritical,
             WeaponAttack = true,
             CloseArrowHitMorePct = wand ? 0 : Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal),
             WeaponClass = sourceWeapon.ItemClass,
@@ -257,6 +267,10 @@ public static partial class Game
     {
         var counts = OrdinaryRangedCountStats(player, character);
         var overrides = counts.ToDictionary(s => s.Item1, s => s.Item2);
+        if (StrikesPreviousLocation(character)
+            && SkillEffectId(player, SkillCatalog.FirstSkillId) is { } attack
+            && SkillsFor(player).IsStrike(SkillsFor(player).EffectRow(attack)))
+            overrides[Stat.MeleeStrikeSkillNumberOfPreviousLocationsToStrike] = 1;
         if (character.GetValueOrDefault(Stat.ModifiersToClawAttackSpeedAlsoAffectUnarmedMeleeAttackSpeed) != 0
             || character.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) != 0
             || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0)

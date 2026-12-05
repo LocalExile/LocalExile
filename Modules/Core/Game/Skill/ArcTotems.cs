@@ -54,8 +54,9 @@ public static partial class Game
         if (!player.Area.Monsters.TryGetValue(first, out var primary) || !ArcProxyTarget(player, first, primary)) return;
         var at = primary.Walk.Position(now);
         if (Dist(at, placed.At) > PlacedArcTargetRange) return;
-        int range = placed.Own.GetValueOrDefault(Stat.ArcChainDistance);
         var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+        int range = ArcChainRange(placed.Own.GetValueOrDefault(Stat.ArcChainDistance),
+            (long)placed.Own.GetValueOrDefault(Stat.ChainingRangePlusPct) + caster.GetValueOrDefault(Stat.ChainingRangePlusPct));
         var targets = ArcSplitTargets(player, first, at, now, range, ArcSplitCount(placed.Own, caster)).ToHashSet();
         targets.Add(first);
         PlacedAreaDamageLocked(player, placed, at, range, now, damageMore, currentSkill: true, spellDamage: true,
@@ -114,8 +115,8 @@ public static partial class Game
             if (first == 0) return;
             var stats = MergeSkillStats(caster, source.Stats);
             int Get(uint key) => stats.GetValueOrDefault(key);
-            int range = Get(Stat.ArcChainDistance);
-            int chains = Math.Max(0, Get(Stat.NumberOfChains)) + beamChains;
+            int range = ArcChainRange(Get(Stat.ArcChainDistance), Get(Stat.ChainingRangePlusPct));
+            int chains = FinalChainCount((long)Get(Stat.NumberOfChains) + beamChains, Get(Stat.SupportChainCountPlusPctFinal));
             if (effect == VaalArcEffect) VaalArcChainTargets(player, first, origin, now, range, chains, Land);
             else ArcChainTargets(player, first, origin, now, range, chains, effect == "ArcAltY", Land);
 
@@ -175,13 +176,15 @@ public static partial class Game
         if (inputs is null) return;
         var damageContext = new SkillDamageContext(SkillHitKind.Spell, caster);
         var hit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false));
+        var ignite = SupportedIgnite(player, skillId, spell: true, caster, capturedInputs: inputs);
+        var poison = SupportedPoison(player, skillId, spell: true, caster, capturedInputs: inputs);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         var penetration = Penetration.Of(caster, Stats, false, skill.Stats);
         var resistance = HitResistMods(caster, skill.Stats);
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: true,
             elementalSkill: IsElementalSkill(player, skill.Effect));
-        int range = Get(Stat.ArcChainDistance);
-        int chains = Math.Max(0, Get(Stat.NumberOfChains));
+        int range = ArcChainRange(Get(Stat.ArcChainDistance), Get(Stat.ChainingRangePlusPct));
+        int chains = FinalChainCount(Get(Stat.NumberOfChains), Get(Stat.SupportChainCountPlusPctFinal));
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         int extraRolls = hitRolls.WithSkillLuck(ArcExtraRolls(player, effect, caster)).DamageExtraRolls;
         void Land(uint id, int remaining, (int X, int Y) from)
@@ -193,19 +196,27 @@ public static partial class Game
             var contactHit = addedPhysical.IsZero ? hit : damageContext.Hit(
                 SupportedHitFrom(inputs, suppress: false, addedPhysical: addedPhysical));
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, false, m,
-                GameEvents.WithOutgoingDamage(player, caster, m, contactHit.Scale(more).Roll(AreaRng(player), extraRolls)), now);
+                GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit.Scale(more), AreaRng(player), extraRolls)), now);
             int chance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                 SupportedCriticalChanceVsBlinded(player, skillId, false), SupportedCriticalChanceVsGround(player, skillId, false));
-            bool crit = RollCriticalStrike(player, chance, skill.Stats, attack: false, skillRoll: criticalRoll, playerStats: caster);
+            bool crit = RollCriticalStrike(player, chance, out bool twiceCritical, skill.Stats, attack: false,
+                skillRoll: criticalRoll, playerStats: caster);
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
             rolled = HitRollModifiers.RestrictCriticalDamage(rolled, crit, caster, skill.Stats);
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, false, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: !totem);
-            if (crit) damage = DamageModel.CriticalDamage(damage,
-                CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, skillId), now, caster, skill.Stats));
+            int criticalMultiplier = crit
+                ? CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, skillId), now, caster, skill.Stats) : 100;
+            if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
-            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from) is not { } accepted) return;
+            bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
+            var cull = totem
+                ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
+                : new Cull(0, 0, CannotKill: cannotKill);
+            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull) is not { } accepted) return;
+            if (ElementalOverloadCritLocked(player, skillId, effect, ownerStats, crit) is { } overload)
+                session.Packet(overload);
             if (totem)
             {
                 ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
@@ -213,11 +224,16 @@ public static partial class Game
             }
             if (mine) LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, caster, id, takenRules);
             if (!m.Dead && damage > 0)
-                AilmentsOnHitLocked(player, id, m, mitigated, true, crit, 100, caster, skill.Stats, now, AreaRng(player),
-                    sourceEffect: skill.Effect, blind: blind, hitOrigin: from, attackerSize: bodySize,
-                    attackerHasReversedStat: false, playerHit: false,
+            {
+                AilmentsOnHitLocked(player, id, m, mitigated, true, crit, criticalMultiplier, caster, skill.Stats, now, AreaRng(player),
+                    sourceEffect: skill.Effect, sourceSkill: skillId, blind: blind, hitOrigin: from, attackerSize: bodySize,
+                    attackerHasReversedStat: false, playerHit: false, poison: RepeatAilment(poison, more),
                     decay: new(totem ? DecayActor.Totem : mine ? DecayActor.Mine : DecayActor.Trap,
                         totem ? emitter : 0, More: more));
+                if ((crit ? ignite.CriticalMax : ignite.Max) > 0)
+                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(ignite, more), crit, now, playerIgnite: false) ?? [])
+                        session.World(id, packet);
+            }
             WriteSpellProxyHit(session, emitter, sequence, id, m, from, now, mitigated, damage, crit, accepted.Life);
             if (accepted.StageStarts)
             {
@@ -252,10 +268,15 @@ public static partial class Game
             kind: kind, code: code, angle: angle, u3c: u3c, u3e: u3e));
     }
 
+    static int ArcChainRange(int distance, long increased) =>
+        (int)Math.Clamp(Math.Round(distance * (1 + increased / 100d)), 0, int.MaxValue);
+
     static int ArcSplitCount(IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> caster) =>
-        (int)Math.Clamp((long)skill.GetValueOrDefault(Stat.ProjectileNumberToSplit)
+        Math.Min(256, FinalChainCount((long)skill.GetValueOrDefault(Stat.ProjectileNumberToSplit)
             + caster.GetValueOrDefault(Stat.ProjectileNumberToSplit)
-            + skill.GetValueOrDefault(Stat.NumberOfChains) + caster.GetValueOrDefault(Stat.NumberOfChains), 0, 256);
+            + skill.GetValueOrDefault(Stat.NumberOfChains) + caster.GetValueOrDefault(Stat.NumberOfChains),
+            ActorScale.Saturate((long)skill.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal)
+                + caster.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal))));
 
     static IEnumerable<uint> ArcSplitTargets(Player player, uint primary, (int X, int Y) at, double now, int range, int splits) =>
         player.Area.MonstersNear(at, range).Where(p => p.Key != primary && ArcProxyTarget(player, p.Key, p.Value))

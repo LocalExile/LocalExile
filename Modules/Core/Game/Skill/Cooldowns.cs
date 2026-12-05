@@ -170,6 +170,9 @@ public static partial class Game
             plan = plan with { BaseMilliseconds = plan.BaseMilliseconds
                 + MadnessSkillValue(player, Stat.EmbraceMadnessAmountOfCooldownToGainMs) };
         long extraUses = trapUses + (frozenLegion ? Bonus(Stat.FrozenLegionAddedCooldownCount) : 0);
+        // The ordinary support gets the right-ring modifier. The shared plan already counts Shockwave's global stat.
+        if (skills.EffectId(effect) == ShockwaveEffect)
+            extraUses += playerStats.GetValueOrDefault(Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount);
         if (extraUses != 0)
             plan = plan with { Uses = (int)Math.Clamp(plan.Uses + extraUses, 1, 255) };
         int? shared = skills.CooldownGroup(effect, supported.Level) switch

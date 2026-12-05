@@ -221,16 +221,16 @@ public sealed class StatAuditP0CoreTests
         var meleeFire = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, 100, 100), strIronWillCoe, new(), spell: false, melee: true);
         Assert.Equal(310, meleeFire[DamageType.Fire].Min, 6);
 
-        // Melee physical: 100% (MeleePhysicalDamagePlusPct) + 40 * 1.5 = 160% (Iron Will NOT double-counted on top of melee physical!)
-        Assert.Equal(160, DamageStats.AttackIncrease(strIronWillCoe, DamageType.Physical, melee: true), 9);
+        // On melee physical, the larger transfer replaces the inherited 100% Strength bonus.
+        Assert.Equal(210, DamageStats.AttackIncrease(strIronWillCoe, DamageType.Physical, melee: true), 9);
         var meleePhys = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, 100, 100), strIronWillCoe, new(), spell: false, melee: true);
-        Assert.Equal(260, meleePhys[DamageType.Physical].Min, 6);
+        Assert.Equal(310, meleePhys[DamageType.Physical].Min, 6);
 
-        // Melee physical 100% converted to fire keeps Physical history -> still 160% (no double-counting).
+        // Converted melee physical preserves the same Strength contribution.
         var conv = new DamageConversion();
         conv.AddGlobal(DamageType.Physical, DamageType.Fire, 100);
         var meleeConverted = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, 100, 100), strIronWillCoe, conv, spell: false, melee: true);
-        Assert.Equal(260, meleeConverted[DamageType.Fire].Min, 6);
+        Assert.Equal(310, meleeConverted[DamageType.Fire].Min, 6);
 
         // Projectile physical with BOTH Iron Grip and Iron Will + Crown of Eyes (150%): max(100, 150) + 60 = 210% (no 250% double-count).
         var withIronGrip = StatsOf(
@@ -245,7 +245,7 @@ public sealed class StatAuditP0CoreTests
         Assert.Equal(310, projGripHit[DamageType.Physical].Min, 6);
 
         // 3. Real Gateway SupportedHitFor path: Strength 1000 (+200% inherent) + StrongCasting + Crown of Eyes (150%)
-        //    boosts Fireball (+200%) and Kinetic Blast (+300%) while Heavy Strike melee physical stays unchanged.
+        //    boosts Fireball (+200%), Kinetic Blast (+300%) and Heavy Strike (+100% over its existing increase).
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
         bool ironWill = false;
@@ -288,7 +288,7 @@ public sealed class StatAuditP0CoreTests
         ironWill = true;
         Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);
         double hsIronWillCoe = Game.SupportedHitFor(player, heavyStrike, suppress: false)[DamageType.Physical].Min;
-        Assert.Equal(hsBase, hsIronWillCoe, 6);
+        Assert.True(hsIronWillCoe > hsBase);
 
         // 4. Spell DoTs with implicit spell_damage_modifiers_apply_to_skill_dot (Essence Drain, Contagion) scale with Iron Will.
         coe = false;

@@ -145,14 +145,16 @@ public static partial class Game
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
-        if (!playerKill && GravebindCreditsKill(player, position, now)) playerKill = true;
+        bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
+        if (playerKill) RecordVaalDeathFortification(player, monster);
+        playerKill |= creditedByGravebind;
         // The projectile's lethal hit froze this decision before the output queue can publish it.
         TinctureKillBonus? tinctureKill;
         bool destroyCorpse;
         tinctureKill = playerKill ? TakeTinctureKill(player, monster) : null;
         destroyCorpse = playerKill && (TakeUnhingedHitKillLocked(player, monster) || ExorcisesOnKill(player, monster));
-        if (playerKill) QueueMadnessExplosionLocked(player, id, monster);
         QueueEssenceDeathSpawnLocked(player, id, monster);
+        if (playerKill) QueueMadnessExplosionLocked(player, id, monster);
         if (!destroyCorpse || HardcoreProgressBlocked(player) || monster.Variety is null || !monster.Hostile)
             StopCorpseBlocking(player, id, monster);
         DetonateExplosiveFusesOnDeath(monster, session);
@@ -193,7 +195,7 @@ public static partial class Game
         var killer = PlayerOf(player);
         var modMonster = ModMonster(monster, position);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKill(player, id, monster, variety, position, partyShares);
+        ShareKill(player, id, monster, variety, position, partyShares, now);
         if (playerKill)
         {
             WitchbaneOnKill(player, monster, now);
@@ -232,7 +234,7 @@ public static partial class Game
         bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
             session.EnqueueLater(() => PublishQuestFlags(player, quest));
-        var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill };
+        var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind };
         foreach (var run in GameEvents.Kill.For(player)) run(kill);
         foreach (var send in kill.Afterwards) session.EnqueueLater(send);
         uint xp = 0, gemXp = 0;

@@ -172,10 +172,13 @@ public static partial class Game
 
     static void GainMonsterHitChargesLocked(GameArea area, uint id, SpawnedMonster monster, double now, Random random)
     {
+        if (RandomRolls.Chance(monster.Effects[Stat.AddEnduranceChargeOnSkillHitPct], 100, random))
+            GrantEnduranceOnSkillHitLocked(area, id, monster, now);
+
         if (ItemEffectRules.Enabled)
         {
             foreach (var (stat, type) in ItemEffectRules.Current.MonsterHitCharges)
-                if (RandomRolls.Chance(monster.Effects[stat], 100, random))
+                if (stat != Stat.AddEnduranceChargeOnSkillHitPct && RandomRolls.Chance(monster.Effects[stat], 100, random))
                     GrantMonsterChargeLocked(area, id, monster, type, now);
             return;
         }
@@ -185,6 +188,24 @@ public static partial class Game
         if (monster.Effects[Stat.AddPowerChargeOnSkillHitPct] is > 0 and var power
             && RandomRolls.Chance(power, 100, random))
             GrantMonsterChargeLocked(area, id, monster, ChargeType.Power, now);
+    }
+
+    static void GrantEnduranceOnSkillHitLocked(GameArea area, uint id, SpawnedMonster source, double now)
+    {
+        GrantMonsterChargeLocked(area, id, source, ChargeType.Endurance, now);
+        if (source.Effects[Stat.MonsterShareChargesWithPack] == 0) return;
+
+        // The arena trio is placed as distinct boss objects outside ordinary monster packs.
+        bool gladiator = source.Variety is { } variety && DaressoKaomEncounters.GladiatorTrio.Contains(variety.Id);
+        if (!gladiator && source.PackId <= 0) return;
+        foreach (var (allyId, ally) in area.Monsters)
+        {
+            if (allyId == id) continue;
+            bool samePack = gladiator
+                ? ally.Variety is { } member && DaressoKaomEncounters.GladiatorTrio.Contains(member.Id)
+                : ally.PackId == source.PackId;
+            if (samePack) GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Endurance, now);
+        }
     }
 
     static void GainMonsterChargeWhenHitLocked(Player player, SpawnedMonster monster, double now)

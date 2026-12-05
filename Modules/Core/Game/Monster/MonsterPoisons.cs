@@ -5,12 +5,28 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    // Assassin Toxic Delivery: poisons the player inflicted recently, counted in RecentEvents (pruned to its window and
+    // cleared with the player's other recent events).
+    const string PoisonsInflictedEvent = "poisons_inflicted";
+
+    static int RecentPoisonDurationPct(Player? player, Func<uint, int> get)
+    {
+        int perPoison = get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently);
+        if (perPoison == 0 || player is null) return 0;
+        long count = player.RecentEvents.Amount(PoisonsInflictedEvent, AreaTime(player));
+        if (count <= 0) return 0;
+        long pct = count * perPoison;
+        // "up to a maximum of 100%" applies to the increase; the reduced form has no cap.
+        return ActorScale.Saturate(perPoison > 0 ? Math.Min(100L, pct) : pct);
+    }
+
     static MonsterPoisons.Settings PoisonSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
         IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false,
         bool applyTriggeredSpellPoison = false, Player? player = null)
     {
         var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
-            UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
+            ActorScale.Saturate((long)UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get)
+                + RecentPoisonDurationPct(player, get)));
         double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d)
             * Math.Max(0, 1 + get(Stat.ActiveSkillPoisonDurationPlusPctFinal) / 100d);
         bool alwaysPoisons = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsPoisonOnHit) != 0;
@@ -125,7 +141,7 @@ public static partial class Game
         if (MonsterPoisons.Prohibited(Get)) return false;
         if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
 
-        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + lightningSkillChance
+        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + lightningSkillChance + settings.PlacedChance
             + (spell
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0
@@ -165,7 +181,12 @@ public static partial class Game
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
-            if (target.Hostile) player.RecentEvents.RecordAmount(StatConditions.PoisonedEnemy, now, applied);
+            if (target.Hostile)
+            {
+                player.RecentEvents.RecordAmount(StatConditions.PoisonedEnemy, now, applied);
+                if (Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
+                    player.RecentEvents.RecordAmount(PoisonsInflictedEvent, now, applied);
+            }
             ApplyIcefangChillLocked(player, target, now, Get);
         }
         ReservationPoisonLocked(player, now);

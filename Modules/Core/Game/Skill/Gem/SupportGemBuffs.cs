@@ -25,11 +25,8 @@ public static partial class Game
     {
         if (durationMs <= 0) return;
         var state = player.SupportGems;
-        if (state.ArcaneSurgeInstances.Count == 0 && state.ArcaneSurgeUntil > now)
-            state.ArcaneSurgeInstances[(state.ArcaneSurgeCastSpeedPct, state.ArcaneSurgeManaRegenPct)] = state.ArcaneSurgeUntil;
-        RememberArcaneSurge(state.ArcaneSurgeInstances, now, now + durationMs / 1000.0, castSpeedPct, manaRegenPct);
-        double priorUntil = state.ArcaneSurgeUntil;
-        if (!ResolveArcaneSurge(player, now) && state.ArcaneSurgeUntil == priorUntil) return;
+        if (!state.GainArcaneSurge(now, durationMs, castSpeedPct, manaRegenPct)) return;
+        state.RefreshArcaneSurge(now);
         GrantSpectreArcaneSurgeLocked(player, now);
         PresentStats(player);
     }
@@ -55,26 +52,7 @@ public static partial class Game
 
     static bool ResolveArcaneSurge(Player player, double now)
     {
-        var state = player.SupportGems;
-        if (state.ArcaneSurgeInstances.Count == 0) return false;
-        var (cast, mana, until) = StrongestArcaneSurge(state.ArcaneSurgeInstances, now);
-        if (until <= now)
-        {
-            state.ArcaneSurgeInstances.Clear();
-            until = 0;
-        }
-        bool changed = cast != state.ArcaneSurgeCastSpeedPct || mana != state.ArcaneSurgeManaRegenPct
-            || until > now && state.ArcaneSurgeUntil <= now;
-        state.ArcaneSurgeCastSpeedPct = cast;
-        state.ArcaneSurgeManaRegenPct = mana;
-        state.ArcaneSurgeUntil = until;
-        if (changed) state.PendingStats = true;
-        if (until > now && (changed || until - state.ArcaneSurgeShownUntil >= ArcaneSurgeRepresentSeconds))
-        {
-            state.ArcaneSurgeRefresh = true;
-            state.ArcaneSurgeShownUntil = until;
-        }
-        return changed;
+        return player.SupportGems.RefreshArcaneSurge(now);
     }
 
     /// <summary>Arcane Blessing, "Gain Arcane Surge when you or your Totems Hit an Enemy with a Spell": a spell hit that
@@ -142,9 +120,14 @@ public static partial class Game
             long spent = player.SupportGems.ArcaneSurgeSpent.GetValueOrDefault(skillId) + cost;
             if (spent >= threshold)
             {
-                int durationMs = Get(Stat.SupportArcaneSurgeBaseDurationMs);
-                GainArcaneSurgeLocked(player, now, durationMs > 0 ? durationMs : ArcaneSurgeDurationMs,
-                    Get(Stat.SupportArcaneSurgeCastSpeedPlusPct), Get(Stat.SupportArcaneSurgeManaRegenerationRatePlusPct));
+                int baseDurationMs = Get(Stat.SupportArcaneSurgeBaseDurationMs);
+                var owner = CharacterPlayerStats(player);
+                double duration = SkillDurationModifiers.Seconds(baseDurationMs > 0 ? baseDurationMs : ArcaneSurgeDurationMs,
+                    owner.GetValueOrDefault, Get, SkillDurationModifiers.Kinds.Buff);
+                int durationMs = (int)Math.Clamp(Math.Round(duration * 1000), 0, int.MaxValue);
+                if (durationMs > 0)
+                    GainArcaneSurgeLocked(player, now, durationMs,
+                        Get(Stat.SupportArcaneSurgeCastSpeedPlusPct), Get(Stat.SupportArcaneSurgeManaRegenerationRatePlusPct));
                 spent = 0;
             }
             player.SupportGems.ArcaneSurgeSpent[skillId] = spent;
@@ -201,11 +184,11 @@ public static partial class Game
         AddMomentumStats(player, stats);
         AddTraumaStats(player, stats);
         double now = AreaTime(player);
-        ResolveArcaneSurge(player, now);
-        bool timed = player.SupportGems.ArcaneSurgeActiveAt(now);
+        var timedSurge = player.SupportGems.ArcaneSurgeAt(now);
+        bool timed = timedSurge.Until > now;
         bool fromFlask = stats.GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && player.FlaskEffects.AnyMana;
         if (!timed && !fromFlask) return stats;
-        if (timed) StatsChangeIn(player.SupportGems.ArcaneSurgeUntil - now);
+        if (timed) StatsChangeIn(timedSurge.Until - now);
         int Get(uint k) => stats.GetValueOrDefault(k);
         void Add(uint name, long value)
         {
@@ -219,11 +202,12 @@ public static partial class Game
             long increase = FlaskEffectScaling.GlobalIncrease(Get, player.Pools.Level) + Get(Stat.FlaskEffectOnSelfPlusPct);
             flaskEffect = (long)Math.Clamp((decimal)increase * flaskShare / 100, int.MinValue, int.MaxValue);
         }
-        long effect = Math.Clamp(100L + Get(Stat.ArcaneSurgeEffectPlusPct) + flaskEffect, 0, int.MaxValue);
+        long effect = Math.Clamp(100L + Get(Stat.ArcaneSurgeEffectPlusPct) + Get(Stat.BuffEffectOnSelfPlusPct) + flaskEffect
+            + (long)Get(Stat.ArcaneSurgeEffectPlusPctPerActiveTotem) * Hierophant.TotemCount(player), 0, int.MaxValue);
         long Buff(int value) => value * effect / 100;
         Add(Stat.HasArcaneSurge, 1);
-        int castSpeed = Math.Max(timed ? player.SupportGems.ArcaneSurgeCastSpeedPct : 0, fromFlask ? ArcaneSurgeCastSpeed : 0);
-        int manaRegen = Math.Max(timed ? player.SupportGems.ArcaneSurgeManaRegenPct : 0, fromFlask ? ArcaneSurgeManaRegen : 0);
+        int castSpeed = Math.Max(timedSurge.CastSpeedPct, fromFlask ? ArcaneSurgeCastSpeed : 0);
+        int manaRegen = Math.Max(timedSurge.ManaRegenPct, fromFlask ? ArcaneSurgeManaRegen : 0);
         Add(Stat.ArcaneSurgeCastSpeedPlusPct, Buff(castSpeed));
         if (Get(Stat.CastSpeedIncreaseFromArcaneSurgeAlsoAppliesToMoveSpeed) > 0)
             Add(Stat.BaseMovementVelocityPlusPct, Buff(castSpeed));
@@ -291,6 +275,7 @@ public static partial class Game
         double now = AreaTime(player);
         ResolveArcaneSurge(player, now);
         var packets = new List<byte[]>();
+        state.RefreshArcaneSurge(now);
         foreach (double ends in state.CrueltyInstances.Values.Append(state.ArcaneSurgeUntil)
             .Append(state.InspirationCharges > 0 ? state.InspirationUntil : 0))
             if (ends > now) PresentIn(player, ends - now);
@@ -298,7 +283,8 @@ public static partial class Game
         bool arcane = state.ArcaneSurgeActiveAt(now) || fromFlask;
         bool flaskChanged = state.PresentedArcaneSurgeFromFlask != fromFlask;
         state.PresentedArcaneSurgeFromFlask = fromFlask;
-        if (state.PresentedArcaneSurge != 0 && (!arcane || state.ArcaneSurgeRefresh || flaskChanged))
+        bool timerChanged = !fromFlask && Math.Abs(state.ArcaneSurgeUntil - state.ArcaneSurgeShownUntil) >= ArcaneSurgeRepresentSeconds;
+        if (state.PresentedArcaneSurge != 0 && (!arcane || state.ArcaneSurgeRefresh || flaskChanged || timerChanged))
         {
             player.Area.Buffs.Clear(player.Id, ArcaneSurgeBuffRow, player.Id);
             state.PresentedArcaneSurge = 0;
@@ -309,6 +295,7 @@ public static partial class Game
         {
             state.ArcaneSurgeBuff = player.NextBuff++;
             state.PresentedArcaneSurge = state.ArcaneSurgeBuff;
+            state.ArcaneSurgeShownUntil = state.ArcaneSurgeUntil;
             player.Area.Buffs.Set(player.Id, new(ArcaneSurgeBuffRow, player.Id,
                 U68: fromFlask ? null : Buff.Seconds(state.ArcaneSurgeUntil - now)));
             state.PendingStats = true;

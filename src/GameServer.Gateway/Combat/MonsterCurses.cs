@@ -9,6 +9,15 @@ public sealed class MonsterCurses(Action? changed = null)
     public sealed record HexTransfer(string Effect, double Radius, IReadOnlyDictionary<uint, int> SkillStats,
         IReadOnlyDictionary<uint, int> CasterStats, int AddedEffect, double EffectMultiplier);
 
+    public sealed record Magnitude(IReadOnlyDictionary<uint, int> BaseStats, int Increased, double More, int Amplify)
+    {
+        public IReadOnlyDictionary<uint, int> Scale(int received, bool amplified)
+        {
+            double factor = Math.Max(0, 1 + ((long)Increased + received + (amplified ? Amplify : 0)) / 100d);
+            return BaseStats.ToDictionary(p => p.Key, p => (int)Math.Truncate(p.Value * factor * More));
+        }
+    }
+
     public sealed record Curse(uint Caster, string Effect, ushort Skill, ushort Row, ushort Buff,
         double Applied, double Until, bool Aura, bool Mark, IReadOnlyDictionary<uint, int> Stats)
     {
@@ -19,6 +28,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public int TransferChance { get; init; }
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
+        public bool PreventsLifeRegeneration { get; init; }
         public double Rate { get; init; } = 1;
         public double SkillEffectSeconds { get; init; }
         public bool UsesBaseExpiryRate { get; init; }
@@ -29,6 +39,8 @@ public sealed class MonsterCurses(Action? changed = null)
         public double MaledictionAt { get; init; } = double.PositiveInfinity;
         public double SoulAt { get; init; } = double.PositiveInfinity;
         public IReadOnlyDictionary<uint, int>? AmplifiedStats { get; init; }
+        public Magnitude? EffectMagnitude { get; init; }
+        public bool HasAmplified { get; init; }
         public int ExpandedCapacity { get; init; }
         public bool IgnoresLimit { get; init; }
         public bool TrackMarkDamageTimeline { get; init; }
@@ -41,6 +53,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public readonly HashSet<uint> PresentedStats = [];
     public int Version, PresentedVersion;
     public bool HexTransferResolved { get; set; }
+    public int ReceivedCurseEffect { get; private set; }
     Dictionary<(uint Caster, string Effect), Curse>? parallelHexes;
     Dictionary<uint, int> stats = [];
     bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff, hasMalediction;
@@ -110,6 +123,13 @@ public sealed class MonsterCurses(Action? changed = null)
         return value;
     }
 
+
+    public bool PreventsRegeneration(double now)
+    {
+        foreach (var curse in All.Values)
+            if (curse.PreventsLifeRegeneration && curse.Until > now) return true;
+        return false;
+    }
     public int this[uint stat] => stats.GetValueOrDefault(stat);
     public IReadOnlyDictionary<uint, int> Stats => stats;
 
@@ -215,6 +235,21 @@ public sealed class MonsterCurses(Action? changed = null)
         double until = Math.Min(curse.Until, now);
         if (curse.TrackMarkDamageTimeline && until > curse.Applied)
             (endedMarks ??= []).Add((curse.Caster, curse.Applied, until));
+    }
+
+    public Curse WithReceivedEffect(Curse curse) => curse.EffectMagnitude is not { } magnitude ? curse : curse with
+    {
+        Stats = magnitude.Scale(ReceivedCurseEffect, curse.HasAmplified),
+        AmplifiedStats = magnitude.Amplify != 0 && !curse.HasAmplified ? magnitude.Scale(ReceivedCurseEffect, true) : null,
+    };
+
+    public void SetReceivedCurseEffect(int value)
+    {
+        if (value == ReceivedCurseEffect) return;
+        ReceivedCurseEffect = value;
+        if (!Applications.Any()) return;
+        foreach (var curse in Applications.ToArray()) Store(WithReceivedEffect(curse));
+        Rebuild();
     }
 
     public void Put(Curse curse, int limit)
@@ -355,7 +390,7 @@ public sealed class MonsterCurses(Action? changed = null)
             if (c.Until <= now) changed |= End(c, now: now);
             else if (c.AmplifiedStats is { } amplified)
             {
-                Store(c with { Stats = amplified, AmplifiesAt = double.PositiveInfinity, AmplifiedStats = null });
+                Store(c with { Stats = amplified, AmplifiesAt = double.PositiveInfinity, AmplifiedStats = null, HasAmplified = true });
                 changed = true;
             }
         }

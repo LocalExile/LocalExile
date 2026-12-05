@@ -413,7 +413,7 @@ public static partial class Game
             }
             return false;
         }
-        var rolled = MonsterModHitWithBlind(source, MonsterTemporaryHit(source, attack.Damage, random, !attack.Spell && !attack.Secondary).Roll(random),
+        var rolled = MonsterModHitWithBlind(source, MonsterTemporaryHit(source, attack, random).Roll(random),
             m.Life, m.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack, now), additionalCritical: BrittleCriticalChance(m, now),
             blindViewer: player)

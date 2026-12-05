@@ -47,6 +47,7 @@ public sealed class NativeSpellStatsTests
         var previousLifetime = Game.CombatLifetime;
         var previousUpdates = Game.AreaUpdateContext.Value;
         var lifetime = new ModuleLifetime("Game"); Game.CombatLifetime = lifetime;
+        using var clock = new FixedAreaClock(lifetime);
         Saves.Open(path); Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
         var selfPlayer = SpellTotemExecutionTests.PlayerOf("VortexSelf");
         var totemPlayer = SpellTotemExecutionTests.PlayerOf("ColdTotem");
@@ -65,6 +66,7 @@ public sealed class NativeSpellStatsTests
                 selfPlayer.Connection.Session = new("test", wire.Stream, wire.Ciphers);
                 var session = new Game.ProjectileSession(selfPlayer);
                 selfPlayer.ProjectileRuntimeState = session;
+                session.AdvanceTo(GameServer.Core.Projectiles.ProjectileRuntime.Time(Game.AreaTime(selfPlayer)));
                 var monster = new SpawnedMonster("vortex-dummy", new(105, 100, 0), 0, 0, 50000) { Hostile = true };
                 selfPlayer.Area.Monsters[910] = monster;
 
@@ -112,6 +114,7 @@ public sealed class NativeSpellStatsTests
                 totemPlayer.Connection.Session = new("test", wire.Stream, wire.Ciphers);
                 var session = new Game.ProjectileSession(totemPlayer);
                 totemPlayer.ProjectileRuntimeState = session;
+                session.AdvanceTo(GameServer.Core.Projectiles.ProjectileRuntime.Time(Game.AreaTime(totemPlayer)));
                 var totem = new TotemState.Totem(800, gem.Id, (100, 100), 100, 100, null)
                 {
                     Effect = gem.Effect, SourceGem = gem.Gem, SourceHost = source.Host, SourceItem = source.SourceGem

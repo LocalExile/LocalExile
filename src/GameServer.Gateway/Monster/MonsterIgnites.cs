@@ -341,12 +341,23 @@ public sealed class MonsterIgnites
     public bool HasActiveIgniteFrom(uint owner, double now) =>
         active.Any(ignite => ignite.OwnerId == owner && ignite.From <= now && now < ignite.Until);
 
+    int spreadPhysicalConversion;
+
+    public void SetLastPhysicalConversion(int percent)
+    {
+        if (percent > 0 && active.Count > 0)
+            active[^1] = active[^1] with { PhysicalConversion = percent };
+    }
+
     public int ActivePhysicalConversion(double now)
     {
         int percent = 0;
         foreach (var ignite in active)
-            if (ignite.From <= now && now < ignite.Until)
-                percent = Math.Max(percent, ignite.PhysicalConversion);
+        {
+            int conversion = ignite.Proliferated ? spreadPhysicalConversion : ignite.PhysicalConversion;
+            if (conversion > percent && ignite.From <= now && now < ignite.Until)
+                percent = conversion;
+        }
         return percent;
     }
 
@@ -585,6 +596,25 @@ public sealed class MonsterIgnites
 
     /// <summary>The widest radius of its own ignites (0: none spreads), for the log.</summary>
     public int SpreadRadius => active.Where(i => !i.Proliferated).Select(i => i.Spread).DefaultIfEmpty().Max();
+
+    public IEnumerable<(SpreadingIgnite Spread, int PhysicalConversion)> SpreadingIgnitesWithPhysicalConversion(double now)
+    {
+        // Pair conversion with the original projection, which also carries the spread owner's existing modifiers.
+        using var spreads = SpreadingIgnites(now).GetEnumerator();
+        foreach (var ignite in active.Count > 0 ? active : corpse)
+            if (CanSpread(ignite, now) && spreads.MoveNext())
+                yield return (spreads.Current, ignite.PhysicalConversion);
+    }
+
+    static bool CanSpread(Ignite ignite, double now) =>
+        ignite.Spread > 0 && !ignite.Proliferated && ignite.From <= now && now < ignite.Until;
+
+    public bool ApplySpreadWithPhysicalConversion(SpreadingIgnite? source, int physicalConversion, double now)
+    {
+        bool applied = ApplySpread(source, now);
+        spreadPhysicalConversion = source is not null ? physicalConversion : 0;
+        return applied;
+    }
 
     public IEnumerable<(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot)> LootSpreads(double now) =>
         SpreadingIgnites(now).Select(i => (i.DamagePerSecond, i.Until, i.Radius, i.Loot));

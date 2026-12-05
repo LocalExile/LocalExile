@@ -240,7 +240,7 @@ public static partial class Game
 
             var map = MapRunOf(player);
             int mapTier = map?.Area.Tier ?? 0;
-            string dropAreaId = map?.Area.DivinationCardArea ?? player.Layout.Id;
+            string dropAreaId = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mapMods, rng);
             var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
             drops.AddRange(DropsFor(player).Roll(
@@ -275,7 +275,7 @@ public static partial class Game
                 drops.Add(new(ItemCatalog.Create(wisdom) with { StackSize = 1 }, wisdom));
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            drops.AddRange(ExtraDropsFromMap(player, m, rng, modded?.Weights, mapCurrencyContext));
+            drops.AddRange(ExtraDropsFromMap(player, m, rng, dropAreaId, modded?.Weights, mapCurrencyContext));
             drops.AddRange(sirusRewards);
         }
 

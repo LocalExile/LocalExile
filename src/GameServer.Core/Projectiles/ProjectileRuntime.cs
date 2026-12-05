@@ -488,7 +488,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.Contacts.Add(target.Key);
             if (p.Phase > 0) p.ReturnContacts++;
             else p.OutboundContacts++;
-            bool targetPierces = !p.Profile.CannotPierce && !p.Profile.StopOnEnemy && p.Use.TargetPierce?.Invoke(target.Key) == true;
+            bool targetPierces = !p.Profile.CannotPierce && !p.Profile.StopOnEnemy
+                && (p.Use.TargetPierce?.Invoke(target.Key) == true
+                    || (p.Profile.PierceAllNearbyDistance > 0 && p.Distance <= p.Profile.PierceAllNearbyDistance));
             int splitBonus = p.Profile is { DirectDamage: true, CannotSplit: false, StopOnEnemy: false } && !p.HasSplit
                 ? Math.Clamp(p.Use.TargetSplit?.Invoke(target.Key, Now) ?? 0, 0, 256) : 0;
             bool splitImpact = p.Split > 0 && p.Profile is { CannotSplit: false, StopOnEnemy: false, SplitWithoutTargets: true }

@@ -63,13 +63,12 @@ public static class ResistanceOvercap
         int lightningForOvercap = Fixed(sources, Stat.LightningDamageResistanceIsPct)
             ?? (tempered ? (lightningRaw + penalty) / 2 : lightningRaw + penalty);
         bool zeroElemental = StatOf(Stat.ZeroElementalResistance) != 0;
-        if (zeroElemental) coldForOvercap = lightningForOvercap = 0;
-        var derived = Increases(coldForOvercap, coldMax, Enabled(stats, sources, ColdEvasionFlag),
+        var derived = zeroElemental ? Derived.None : Increases(coldForOvercap, coldMax, Enabled(stats, sources, ColdEvasionFlag),
             lightningForOvercap, lightningMax, Enabled(stats, sources, LightningCritFlag));
         int armourIncrease = zeroElemental || StatOf(Stat.ArmourIncreasedByOvercappedFireResistance) == 0 ? 0
             : GameServer.Core.World.DamageModel.Overcap(fireForOvercap, fireMax);
         int manaDivisor = StatOf(Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm);
-        int manaIncrease = manaDivisor > 0
+        int manaIncrease = !zeroElemental && manaDivisor > 0
             ? GameServer.Core.World.DamageModel.Overcap(lightningForOvercap, lightningMax) / manaDivisor : 0;
         int chaosIncrease = StatOf(Stat.EnergyShieldIncreasedByChaosResistance) == 0
             || StatOf(Stat.ZeroChaosResistance) != 0 ? 0

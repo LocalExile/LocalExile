@@ -636,9 +636,11 @@ public sealed class ItemRolls
             : rarity == ItemRarity.Magic
                 ? t.Class == "AnimalCharm" ? (1, 1, 1) : (rng.Next(1, 3), 1, 1)
                 : RarePlan(t, item, rng);
-        var generation = new MetacraftRules(item with { Mods = kept }, catalog.Mods);
+        // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
+        var generation = requiredTag is not null ? rules : new MetacraftRules(item with { Mods = kept }, catalog.Mods);
         var pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
-            .Where(p => (!respectMetamods || generation.Allows(p.Mod)) && (allow is null || allow(p.Mod))).ToList();
+            .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
+                && (allow is null || allow(p.Mod))).ToList();
         var chosen = kept.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
         int keptCount = chosen.Count;
         if (guaranteed is not null) chosen.Add(guaranteed);
@@ -790,7 +792,13 @@ public sealed class ItemRolls
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
-        var added = Pick(allowed, rng);
+        return AddExplicit(item, Pick(allowed, rng), rng);
+    }
+
+    /// <summary>The item with <paramref name="added"/> rolled as one more explicit, in its place on the tooltip (prefixes
+    /// before suffixes, never before the fractured mods). No cap or family check: the caller decides it fits.</summary>
+    public Item AddExplicit(Item item, ModCatalog.Mod added, Random rng)
+    {
         // Prefixes before suffixes, as Roll orders them.
         var mods = item.Mods.ToList();
         int at = added.GenerationType == Prefix

@@ -76,7 +76,7 @@ public static partial class Game
                 ? Profile(increased) : normal;
             var penetration = Penetration.Of(playerStats, Stats, attack: false);
             var resistanceMods = HitResistMods(playerStats);
-            var hitRolls = HitRollsFor(playerStats);
+            var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
             bool previousSecondary = player.Reservations.Secondary;
             player.Reservations.Secondary = true;
             try

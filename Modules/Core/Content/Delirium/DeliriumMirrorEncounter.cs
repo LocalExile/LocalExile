@@ -81,6 +81,7 @@ public sealed class DeliriumMirrorEncounter
         public float PauseTimer { get; set; }
         public int DepthPercent { get; set; }
         public bool IsDeliriousMap { get; set; }
+        public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }
         public int Splinters { get; set; }
@@ -118,7 +119,6 @@ public sealed class DeliriumMirrorEncounter
         [System.Text.Json.Serialization.JsonIgnore] public AfflictionRuleset.FogRegion[]? Regions { get; set; }
 
         [System.Text.Json.Serialization.JsonIgnore] public MirrorFogWave Wave { get; set; }
-        [System.Text.Json.Serialization.JsonIgnore] public bool DoubleDistanceDifficulty { get; set; }
         public int DifficultyDepthPercent { get; set; }
 
         [System.Text.Json.Serialization.JsonIgnore] public DeliriumVolatiles.VolatileState Volatiles { get; } = new();
@@ -133,7 +133,7 @@ public sealed class DeliriumMirrorEncounter
             return outer > inner && dist <= outer && dist >= inner;
         }
 
-        public int DepthAt(int x, int y) => DepthAt(x, y, doubleDistance: false);
+        public int DepthAt(int x, int y) => DepthAt(x, y, DoubleDistanceScaling);
 
         internal int DepthAt(int x, int y, bool doubleDistance)
         {
@@ -141,8 +141,8 @@ public sealed class DeliriumMirrorEncounter
             if (IsDeliriousMap) return DepthPercent;
             float dx = x - MirrorX, dy = y - MirrorY;
             float dist = MathF.Sqrt(dx * dx + dy * dy);
-            int distanceDepth = (int)MathF.Round(dist / 3.2f);
-            return Math.Clamp(distanceDepth * (doubleDistance ? 2 : 1) + (int)(OuterElapsed * 0.5f), 5, 100);
+            float distScale = doubleDistance ? 2f : 1f;
+            return Math.Clamp((int)MathF.Round(dist * distScale / 3.2f) + (int)(OuterElapsed * 0.5f), 5, 100);
         }
 
         public int GoalForTile(int index)
@@ -311,9 +311,9 @@ public sealed class DeliriumMirrorEncounter
         if (state.Level == 0)
             state.Level = (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
         var stats = instance.AreaStats(() => AreaLeagueStats(player));
-        state.Wave = MirrorFogWave.For(state.Level, stats);
-        state.DoubleDistanceDifficulty = stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
+        state.DoubleDistanceScaling = stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
             || stats.GetValueOrDefault(Stat.MapDeliriumDoubleDifficultyDepth) > 0;
+        state.Wave = MirrorFogWave.For(state.Level, stats);
         if (state.IsDeliriousMap || IsDeliriousMapStats(stats))
             state.Wave = state.Wave with { NeverDissipates = true };
         return state;
@@ -870,8 +870,8 @@ public sealed class DeliriumMirrorEncounter
                         if (state.IsCellInFog(pos.X, pos.Y))
                         {
                             anyInFog = true;
-                            maxDepth = Math.Max(maxDepth, state.DepthAt(pos.X, pos.Y));
-                            if (state.DoubleDistanceDifficulty)
+                            maxDepth = Math.Max(maxDepth, state.DepthAt(pos.X, pos.Y, doubleDistance: false));
+                            if (state.DoubleDistanceScaling)
                                 difficultyDepth = Math.Max(difficultyDepth, state.DepthAt(pos.X, pos.Y, doubleDistance: true));
                         }
                     }
@@ -891,7 +891,7 @@ public sealed class DeliriumMirrorEncounter
                             shouldSpawn = true;
                         }
                     }
-                    else if (!state.IsDeliriousMap && !state.FogPaused && state.OuterElapsed > 0)
+                    else if (!state.IsDeliriousMap && !state.Wave.NeverDissipates && !state.FogPaused && state.OuterElapsed > 0)
                     {
                         state.OutOfFogSeconds += step;
                         int remaining = Math.Max(0, (int)Math.Ceiling(OutOfFogGraceSeconds - state.OutOfFogSeconds));
@@ -981,7 +981,7 @@ public sealed class DeliriumMirrorEncounter
                 || monster.Variety?.Id.StartsWith("Metadata/Monsters/LeagueAffliction/", StringComparison.Ordinal) == true) continue;
             var at = monster.Walk.Position(now);
             if (!state.IsCellInFog(at.X, at.Y)) continue;
-            int band = state.DepthAt(at.X, at.Y, state.DoubleDistanceDifficulty) / 5;
+            int band = state.DepthAt(at.X, at.Y) / 5;
             if (state.FogMonsters.TryGetValue(monster, out int previous) && previous == band) continue;
             state.FogMonsters[monster] = band;
             monster.SetTemporaryStats(FogDifficultySource, FogDifficulty[band]);
@@ -1006,36 +1006,96 @@ public sealed class DeliriumMirrorEncounter
     }
 
     static readonly ConditionalWeakTable<ItemCatalog, string[]> ClusterJewelBases = [];
+    static readonly ConditionalWeakTable<ItemCatalog, string[]> DeliriumOrbBases = [];
+    static readonly ConditionalWeakTable<UniqueCatalog, UniqueCatalog.Definition[]> UniqueClusterJewels = [];
 
     static string[] ClusterBases(Player player) => ClusterJewelBases.GetValue(ItemsFor(player),
         catalog => [.. catalog.All.Where(t => t.Supported && t.Cluster is not null).Select(t => t.Id)]);
 
-    public void OnDrop(DropRoll drop)
+    static string[] OrbBases(Player player) => DeliriumOrbBases.GetValue(ItemsFor(player),
+        catalog => [.. catalog.All
+            .Where(t => t.Supported && t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
+                && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
+                && !t.Id.Contains("Prophecies", StringComparison.Ordinal)
+                && !t.Id.Contains("HardMode", StringComparison.Ordinal))
+            .Select(t => t.Id)]);
+
+    static UniqueCatalog.Definition[] UniqueClusters(Player player)
+    {
+        var items = ItemsFor(player);
+        return UniqueClusterJewels.GetValue(UniquesFor(player),
+            uniques => [.. uniques.All.Where(d => items.Find(d.BaseTypeId) is { Supported: true, Cluster: not null })]);
+    }
+
+    public void OnDrop(DropRoll drop) => OnDrop(drop, AreaRng(drop.Player));
+
+    public void OnDrop(DropRoll drop, Random rng)
     {
         if (!IsEligibleMap(drop.Player) || Existing(drop.Player) is not { Stage: MirrorStage.Active } state) return;
         string variety = drop.Monster.VarietyId;
         bool boss = variety is SimulacrumRules.Omniphobia or SimulacrumRules.Kosis;
         if (!boss && !variety.Contains("LeagueAffliction/", StringComparison.Ordinal)) return;
         var clusters = ClusterBases(drop.Player);
-        if (clusters.Length == 0) return;
-        var rng = AreaRng(drop.Player);
-        double chance = (drop.Monster.Rarity switch
+        var stats = drop.Player.Instance?.AreaStats(() => AreaLeagueStats(drop.Player)) ?? AreaLeagueStats(drop.Player);
+        bool unendingNightmare = stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
+            || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0;
+        if (boss)
         {
-            MonsterRarity.Unique => 0.25,
-            MonsterRarity.Rare => 0.04,
-            MonsterRarity.Magic => 0.012,
-            _ => 0.004,
-        }) + Math.Max(0, state.DepthPercent) * 0.0004;
-        if (boss || rng.NextDouble() < chance)
-            drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
-
-        var player = drop.Player;
-        int clusterChance = player.Instance!.AreaStats(() => AreaLeagueStats(player))
-            .GetValueOrDefault(Stat.MapDeliriumMonsterClusterJewelDropChancePermyriad);
-        if (clusterChance > 0 && player.Area.Monsters.TryGetValue(drop.Monster.ObjectId, out var monster)
+            if (clusters.Length > 0)
+            {
+                drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
+                int extraBossClusterPct = stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropClusters);
+                if (extraBossClusterPct > 0 && rng.NextDouble() < extraBossClusterPct / 100.0)
+                    drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
+            }
+            var uniqueClusters = UniqueClusters(drop.Player);
+            if (uniqueClusters.Length > 0)
+            {
+                int uniqueClusterBonusPct = Math.Max(0, stats.GetValueOrDefault(Stat.MapDeliriumBossUniqueClusterJewelDropChancePlusPct));
+                double uniqueChance = Math.Clamp(0.10 * (100.0 + uniqueClusterBonusPct) / 100.0, 0.0, 1.0);
+                if (rng.NextDouble() < uniqueChance)
+                {
+                    var picked = uniqueClusters[rng.Next(uniqueClusters.Length)];
+                    if (UniquesFor(drop.Player).Create(picked, rng) is { } created)
+                        drop.Made.Add(created with { ItemLevel = (byte)Math.Clamp(drop.Monster.Level, 1, 100), Identified = false });
+                }
+            }
+            if (!unendingNightmare && stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropDeliriumOrbs) is int bossOrbPct and > 0
+                && rng.Next(100) < bossOrbPct)
+            {
+                var orbs = OrbBases(drop.Player);
+                if (orbs.Length > 0) drop.RolledItems.Add(orbs[rng.Next(orbs.Length)]);
+            }
+        }
+        else if (clusters.Length > 0)
+        {
+            double baseChance = (drop.Monster.Rarity switch
+            {
+                MonsterRarity.Unique => 0.25,
+                MonsterRarity.Rare => 0.04,
+                MonsterRarity.Magic => 0.012,
+                _ => 0.004,
+            }) + Math.Max(0, state.DepthPercent) * 0.0004;
+            if (rng.NextDouble() < baseChance)
+                drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
+            if (drop.Monster.Rarity == MonsterRarity.Unique
+                && stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropClusters) is int uniqClusterPct and > 0
+                && rng.NextDouble() < uniqClusterPct / 100.0)
+                drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
+        }
+        int clusterChance = stats.GetValueOrDefault(Stat.MapDeliriumMonsterClusterJewelDropChancePermyriad);
+        if (clusters.Length > 0 && clusterChance > 0
+            && drop.Player.Area.Monsters.TryGetValue(drop.Monster.ObjectId, out var monster)
             && _spawnedByMirror.TryGetValue(monster, out _)
             && RandomRolls.Chance(clusterChance, 10_000, rng))
             drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
+        if (!boss && !unendingNightmare && drop.Monster.Rarity == MonsterRarity.Unique
+            && stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropDeliriumOrbs) is int uniqOrbPct and > 0
+            && rng.Next(100) < uniqOrbPct)
+        {
+            var orbs = OrbBases(drop.Player);
+            if (orbs.Length > 0) drop.RolledItems.Add(orbs[rng.Next(orbs.Length)]);
+        }
     }
 
     public void OnKill(KillContext kill)
@@ -1057,16 +1117,28 @@ public sealed class DeliriumMirrorEncounter
             }
             bool deliriousMap = state.IsDeliriousMap;
             int[]? prevCounts = null;
-            int prevSplinters = 0;
+            int prevSplinters = state.Splinters;
             if (deliriousMap)
             {
                 state.EnsureRewardArrays();
                 prevCounts = [.. state.RewardCounts];
-                prevSplinters = state.Splinters;
             }
             bool delirious = state.Monsters.Contains(kill.Monster.ObjectId) || state.IsCellInFog(kill.At.X, kill.At.Y);
             state.RecordKill(kill.Monster.Rarity, delirious ? bonusPct : 0,
                 stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
+            if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0 || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0)
+                state.Splinters = 0;
+            else if (state.Splinters > prevSplinters)
+            {
+                int gained = state.Splinters - prevSplinters;
+                int extraPct = stats.GetValueOrDefault(Stat.MapDeliriumSplinterAmountPlusPct)
+                    + (boss is not null ? stats.GetValueOrDefault(Stat.MapDeliriumBossSplinterAmountPlusPct) : 0);
+                if (extraPct != 0)
+                {
+                    int scaled = (int)Math.Max(0, Math.Round(gained * Math.Max(0, 100 + extraPct) / 100.0));
+                    state.Splinters = prevSplinters + scaled;
+                }
+            }
             if (boss is not null
                 && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAfflictionPctChanceAdditionalRewardOnAfflictionUniqueMonsterKilled), 100, AreaRng(kill.Player)))
                 state.AddReward(AreaRng(kill.Player));
@@ -1272,15 +1344,25 @@ public sealed class DeliriumMirrorEncounter
             allowBosses: false, isPod: true, podSpec: spec);
     }
 
-    static string? NextEligibleBossLocked(MirrorState state, IReadOnlyDictionary<uint, int> stats)
+    static string? NextEligibleBossLocked(MirrorState state, IReadOnlyDictionary<uint, int> stats, Random rng)
     {
         if (stats.GetValueOrDefault(Stat.MapAfflictionContainsBosses) > 0)
             return BossVarieties.FirstOrDefault(b => !state.SpawnedBosses.Contains(b));
-        if (!state.IsDeliriousMap) return null;
-        if (state.DepthPercent >= 60 && state.Spawned >= 5 && !state.SpawnedBosses.Contains(SimulacrumRules.Omniphobia))
-            return SimulacrumRules.Omniphobia;
-        if (state.DepthPercent >= 80 && state.Spawned >= 10 && !state.SpawnedBosses.Contains(SimulacrumRules.Kosis))
-            return SimulacrumRules.Kosis;
+        if (state.IsDeliriousMap)
+        {
+            if (state.DepthPercent >= 60 && state.Spawned >= 5 && !state.SpawnedBosses.Contains(SimulacrumRules.Omniphobia))
+                return SimulacrumRules.Omniphobia;
+            if (state.DepthPercent >= 80 && state.Spawned >= 10 && !state.SpawnedBosses.Contains(SimulacrumRules.Kosis))
+                return SimulacrumRules.Kosis;
+            return null;
+        }
+        int bossChancePct = stats.GetValueOrDefault(Stat.MapAfflictionEncounterBossChancePlusPct);
+        if (bossChancePct > 0 && state.DepthPercent >= 40 && state.Spawned >= 4)
+        {
+            double chance = 0.08 * Math.Max(0, 100 + bossChancePct) / 100.0;
+            if (rng.NextDouble() < chance)
+                return BossVarieties.FirstOrDefault(b => !state.SpawnedBosses.Contains(b));
+        }
         return null;
     }
 
@@ -1320,7 +1402,7 @@ public sealed class DeliriumMirrorEncounter
             if (!_context.Lifetime.IsActive || !Current(player) || !IsActive(state)) break;
             string? boss = null;
             if (allowBosses)
-                lock (state) boss = NextEligibleBossLocked(state, stats);
+                lock (state) boss = NextEligibleBossLocked(state, stats, rng);
             var variety = boss is null ? pool[rng.Next(pool.Length)] : Monsters.Find(boss);
             if (variety is not { Supported: true }) break;
             variety = variety with { StateMachine = DeliriumModule.MonsterStates(variety.StateMachine), AggroRange = Math.Max(90, variety.AggroRange) };

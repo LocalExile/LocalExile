@@ -51,6 +51,7 @@ public sealed class MonsterPoisons
         public bool AllDamageWithTriggeredSpell { get; init; }
         public bool TriggeredSpellPoisonsOnHit { get; init; }
         public int AdditionalWithWeapon { get; init; }
+        public int PlacedChance { get; init; }
         public double UnclampedSeconds { get; init; }
         public double SecondsPerRecentPoison { get; init; }
         public MonsterIgnites.DamageRanges? AllDamageAgainstVines { get; init; }

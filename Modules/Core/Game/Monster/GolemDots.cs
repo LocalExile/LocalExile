@@ -30,6 +30,9 @@ public static partial class Game
     static double GolemMeatShieldDamageFactor(GolemState.Golem golem) =>
         Math.Max(0, 1 + GolemStat(golem.Own, Stat.SupportMinionDefensiveStanceMinionDamageTakenPlusPctFinal) / 100d);
 
+    internal static double GolemSupportDamageTaken(Player player, GolemState.Golem golem, double now) =>
+        GolemMeatShieldDamageFactor(golem) * CompanionshipDamageTaken(player, golem, now);
+
     static double GolemElementalReductionFactor(MonsterModEffects effects) =>
         (100 - Math.Clamp(effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap)) / 100d;
 
@@ -136,7 +139,7 @@ public static partial class Game
             : MonsterDotTaken(m, DamageType.Fire, to) * GolemElementalReductionFactor(m.Effects) * linkDamageTaken;
         int fire = m.Ignites.Advance(to, fireFactor * supportReduction, 0, out double? fireAt);
         int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * companionshipReduction);
-        int blessing = ignoresDots ? 0 : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken);
+        int blessing = ignoresDots ? 0 : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken, companionshipReduction);
         double sanePhysical = GolemSaneDamageFactor(m.Effects, DamageType.Physical);
         double bleedFactor = ignoresDots ? 0
             : BleedTaken(m, to, m.Effects[Stat.NoExtraBleedDamageWhileMoving] != 0) * supportReduction * linkDamageTaken

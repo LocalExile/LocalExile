@@ -4,6 +4,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    const int BeardedSkycallerOrbOfStorms = 5387;
     static bool OrbOfStormsEffect(string? effect) => effect is "OrbOfStorms" or "OrbOfStormsAltX";
 
     public sealed partial class ProjectileSession
@@ -28,10 +29,136 @@ public static partial class Game
         }
 
         readonly Dictionary<uint, StormOrb> stormOrbs = [];
+        readonly Dictionary<uint, (uint Id, uint AreaId)> hostileStormOrbs = [];
         readonly HashSet<uint> stormOrbBeams = [];
 
         // The orb table and projectile schedule are owned by the area's mutation gate.
         internal bool HasStormOrb(uint caster) => stormOrbs.ContainsKey(caster);
+
+        internal void ReleaseHostileStormOrb(uint caster, SpawnedMonster monster, MonsterAttack attack, (int X, int Y) at)
+        {
+            var stats = GolemData.Skill(SkillsFor(Player), BeardedSkycallerOrbOfStorms, monster.Level).Stats;
+            int Own(uint key) => stats.GetValueOrDefault(key);
+            int duration = Own(Stat.BaseSkillEffectDuration);
+            int interval = Own(Stat.OrbOfStormsBaseBoltFrequencyMs);
+            if (!Active || duration <= 0 || interval <= 0 || attack.Damage.IsZero) return;
+            double areaScale = monster.Effects.AreaScaleFactor > 0 ? monster.Effects.AreaScaleFactor : 1;
+            double radius = SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), Own, spell: true) * areaScale;
+            double splitRadius = SkillArea.Radius(Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Own, spell: true) * areaScale;
+            int splits = Math.Max(0, Own(Stat.ProjectileNumberToSplit));
+            if (radius <= 0) return;
+
+            if (hostileStormOrbs.TryGetValue(caster, out var previous)) Remove(previous.Id);
+            uint orb = Player.TakeObjectId();
+            uint area = Player.TakeObjectId();
+            hostileStormOrbs[caster] = (orb, area);
+            ShowStormOrbObjects(orb, area, at, radius);
+            long expires = Runtime.Now + ProjectileRuntime.Time(duration / 1000d);
+            var hit = attack with { AreaRadius = 0 };
+            SchedulePulse();
+            Runtime.Schedule(expires, () => Remove(orb));
+
+            void Remove(uint expected)
+            {
+                if (!hostileStormOrbs.TryGetValue(caster, out var current) || current.Id != expected) return;
+                hostileStormOrbs.Remove(caster);
+                RemoveStormOrbObject(current.AreaId);
+                RemoveStormOrbObject(expected);
+            }
+
+            void SchedulePulse()
+            {
+                double speed = 1 + ((double)monster.Effects[Stat.BaseCastSpeedPlusPct]
+                    + monster.Effects[Stat.CastSpeedPlusPct]) / 100;
+                long next = Runtime.Now + ProjectileRuntime.Time(Math.Max(TickSeconds, interval / (1000d * Math.Max(.1, speed))));
+                if (next < expires) Runtime.Schedule(next, Pulse);
+            }
+
+            void Pulse()
+            {
+                if (hostileStormOrbs.GetValueOrDefault(caster).Id != orb) return;
+                if (!Active || !MonsterPresent(Player, caster, monster) || !monster.Hostile) { Remove(orb); return; }
+                SchedulePulse();
+                double now = Math.Max(AreaTime(Player), Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
+                List<HostileStormOrbTarget> targets = [];
+                foreach (var owner in Player.Frames.Players().Prepend(Player).Distinct())
+                {
+                    if (!CanStrike(owner)) continue;
+                    if (owner.PlayerLife > 0) targets.Add(new(owner, owner.Id, owner.Walk.Position(now), null));
+                    foreach (var fighter in StormOrbFighters(owner).DistinctBy(fighter => fighter.Id))
+                        if (!fighter.Monster.Dead && fighter.Monster.Life > 0)
+                            targets.Add(new(owner, fighter.Id, fighter.Monster.Walk.Position(now), fighter));
+                }
+                var primary = targets.Where(target => Dist(at, target.At) <= radius && MeleeArcSight(Player, at, target.At))
+                    .OrderBy(target => Dist(at, target.At)).ThenBy(target => target.Id).FirstOrDefault();
+                if (primary is null) return;
+                var branches = targets.Where(target => target.Id != primary.Id && Dist(primary.At, target.At) <= splitRadius
+                    && MeleeArcSight(Player, primary.At, target.At))
+                    .OrderBy(target => Dist(primary.At, target.At)).ThenBy(target => target.Id).Take(splits);
+                ushort sequence = Player.NextActionSequence();
+                ShowStormOrbBeam(at, orb, primary.At, primary.Id);
+                Strike(primary, at);
+                foreach (var branch in branches)
+                {
+                    ShowStormOrbBeam(primary.At, primary.Id, branch.At, branch.Id);
+                    Strike(branch, primary.At);
+                }
+                Enqueue(() => PublishMinionOutcomes(Player));
+
+                void Strike(HostileStormOrbTarget target, (int X, int Y) from)
+                {
+                    if (!ReferenceEquals(target.Owner, Player))
+                    {
+                        // A pulse runs under the casting connection's mutation gate. Resolve a peer hit
+                        // only after leaving that gate and entering the peer's own send and mutation path.
+                        Enqueue(() => target.Owner.Frames.Run(() => StrikePeer(target, from, sequence)));
+                        return;
+                    }
+                    if (target.Fighter is { } fighter)
+                        GolemTakeHitLocked(Player, fighter, caster, monster, hit, now);
+                    else if (CommitMonsterHitLocked(Player, caster, monster, hit, now, target.At, from,
+                            checkRange: false, sequence: sequence) is { } outcome)
+                    {
+                        World(caster, outcome.HitPacket, "hostile Orb of Storms hit");
+                        Enqueue(() => PresentMonsterHit(Player, caster, outcome));
+                    }
+                }
+            }
+
+            bool CanStrike(Player owner) => !owner.Closed && !owner.LeavingArea && !owner.Paused
+                && ReferenceEquals(owner.Instance, Player.Instance) && !InGracePeriod(owner);
+
+            async Task StrikePeer(HostileStormOrbTarget target, (int X, int Y) from, ushort sequence)
+            {
+                var owner = target.Owner;
+                MonsterHitOutcome? outcome = null;
+                bool minionHit = false;
+                await SendWorldRecord(owner, caster, [], "hostile Orb of Storms hit", atGate: () =>
+                {
+                    using var mutation = ProjectileMutation(owner, advance: false);
+                    if (!Active || hostileStormOrbs.GetValueOrDefault(caster).Id != orb
+                        || !MonsterPresent(Player, caster, monster) || !monster.Hostile || !CanStrike(owner)) return null;
+                    double now = Math.Max(AreaTime(owner), ProjectileWorldTime(owner));
+                    if (target.Fighter is { } fighter)
+                    {
+                        if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && StormOrbFighters(owner).Contains(fighter))
+                            minionHit = GolemTakeHitLocked(owner, fighter, caster, monster, hit, now);
+                        return null;
+                    }
+                    if (owner.PlayerLife == 0) return null;
+                    outcome = CommitMonsterHitLocked(owner, caster, monster, hit, now, target.At, from,
+                        checkRange: false, sequence: sequence);
+                    return outcome?.HitPacket;
+                });
+                if (outcome is not null) await PresentMonsterHit(owner, caster, outcome);
+                if (minionHit) await PublishMinionOutcomes(owner);
+            }
+        }
+
+        sealed record HostileStormOrbTarget(Player Owner, uint Id, (int X, int Y) At, GolemState.Golem? Fighter);
+
+        static IEnumerable<GolemState.Golem> StormOrbFighters(Player owner) =>
+            owner.Golems.All.Values.Concat(owner.Reservations.Fighters.Values).Concat(owner.Summons.Fighters.Values);
 
         internal void ReleaseStormOrb(uint caster, int effect, ushort skill, IReadOnlyDictionary<uint, int> own,
             (int X, int Y) at, Func<bool> current, Action<(int X, int Y), int, uint[], Action<uint>> hit)
@@ -57,16 +184,7 @@ public static partial class Game
             var orb = new StormOrb(caster, id, areaId, at, radius, splitRadius, splits, chains, chainRadius, budget, channelInterval,
                 squalls, current, hit);
             stormOrbs[caster] = orb;
-            Show(id, StormOrbArt, 1);
-            Show(areaId, StormOrbArea, Art.ArtRadius(StormOrbArea) is int nativeRadius and > 0
-                ? (float)(radius * (250d / 23) / nativeRadius) : 1);
-
-            void Show(uint objectId, string art, float scale)
-            {
-                Player.TrackProjectileObject(objectId);
-                Create(objectId, () => InstanceEntities.CreateObject(objectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                    new EffectObject(at.X, at.Y, art) { Scale = scale }.Blob()), wake: true);
-            }
+            ShowStormOrbObjects(id, areaId, at, radius);
 
             bool Alive() => Active && Player.PlayerLife > 0 && current()
                 && stormOrbs.GetValueOrDefault(caster) == orb;
@@ -94,6 +212,20 @@ public static partial class Game
 
             if (squalls) StrikeStormOrb(orb);
             if (Alive()) SchedulePulse();
+        }
+
+        void ShowStormOrbObjects(uint id, uint area, (int X, int Y) at, double radius)
+        {
+            Show(id, StormOrbArt, 1);
+            Show(area, StormOrbArea, Art.ArtRadius(StormOrbArea) is int nativeRadius and > 0
+                ? (float)(radius * (250d / 23) / nativeRadius) : 1);
+
+            void Show(uint objectId, string art, float scale)
+            {
+                Player.TrackProjectileObject(objectId);
+                Create(objectId, () => InstanceEntities.CreateObject(objectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(at.X, at.Y, art) { Scale = scale }.Blob()), wake: true);
+            }
         }
 
         void StrikeStormOrb(StormOrb orb)
@@ -218,6 +350,12 @@ public static partial class Game
 
         void ClearStormOrbs()
         {
+            foreach (var orb in hostileStormOrbs.Values)
+            {
+                RetireSkillEffectObject(orb.AreaId);
+                RetireSkillEffectObject(orb.Id);
+            }
+            hostileStormOrbs.Clear();
             foreach (var orb in stormOrbs.Values)
             {
                 RetireSkillEffectObject(orb.Id);

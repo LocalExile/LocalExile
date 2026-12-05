@@ -41,7 +41,7 @@ public static partial class Game
         var at = m.Walk.Position(now);
         var stats = new Dictionary<uint, int>();
         int passivePhysToFire = 0;
-        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
+        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
             if (aura.Stats.Count > 0 && Dist(at, playerAt) <= aura.Radius)
                 foreach (var (key, value) in aura.Stats)
                 {
@@ -89,6 +89,19 @@ public static partial class Game
         }
     }
 
+    // The sum of one stat of the player's passive enemy auras on this monster at contact, by the radius at that moment
+    // (Overwhelm's base_critical_strike_multiplier_+ for its critical strikes on the player). Call in the area's frame.
+    public static int EnemyAuraStatLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now, uint stat)
+    {
+        if (!m.Hostile || player.PlayerLife == 0 || !(stat is var key)) return 0;
+        var at = m.Walk.Position(now);
+        long sum = 0;
+        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
+            if (Dist(at, playerAt) <= aura.Radius)
+                foreach (var (s, value) in aura.Stats) if (s == key) sum += value;
+        return (int)Math.Clamp(sum, int.MinValue, int.MaxValue);
+    }
+
     // Strongest (most negative) non-stacking reduction for one stat across this monster's applied passive enemy auras
     // (m.Effects from EnemyDebuffsTick) and this player's live aura radius at contact.
     static int EnemyAuraReductionLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now, uint stat)
@@ -96,7 +109,7 @@ public static partial class Game
         int value = Math.Min(0, m.Effects[stat]);
         if (!m.Hostile || player.PlayerLife == 0) return value;
         var at = m.Walk.Position(now);
-        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated], LeagueFor(player).HardMode, EnemyAuraActs))
+        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
             if (Dist(at, playerAt) <= aura.Radius)
                 foreach (var (s, v) in aura.Stats) if (s == stat && v < value) value = v;
         return value;

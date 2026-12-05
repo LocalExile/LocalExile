@@ -32,7 +32,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     // "X% of Overkill Damage is Leeched as Life" (Slayer's Endless Hunger): the share of a killing hit's damage beyond
     // the target's remaining Life.
     public int OverkillLifePct { get; init; }
-    internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool attack, Func<uint, int>? local,
+    internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool? attack, Func<uint, int>? local,
         bool secondary = false)
     {
         var result = DamagePacket.Empty;
@@ -44,11 +44,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             if (type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)
                 coefficient += get(Stat.Of($"base_{pool}_leech_from_elemental_damage_permyriad"));
             if (pool == "life") coefficient += get(Stat.Of($"horrible_ugly_life_leech_from_{name}_damage_perhundredthousand")) / 10.0;
-            if (!attack)
-            {
-                if (!secondary) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
-            }
-            else
+            if (attack == false && !secondary) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
+            if (attack == true)
             {
                 coefficient += get(Stat.Of($"base_{pool}_leech_from_attack_damage_permyriad"))
                     + (local?.Invoke(Stat.Of($"local_{pool}_leech_from_any_damage_permyriad")) ?? 0);

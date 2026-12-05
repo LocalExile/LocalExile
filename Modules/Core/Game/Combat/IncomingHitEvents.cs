@@ -142,7 +142,7 @@ public static partial class Game
 
     // Every accepted enemy hit records the same events, whether it came from a monster action or a testing tool.
     // Call in the area's frame after applying damage. Presentation must not create gameplay events a second time.
-    static void RecordIncomingHitLocked(Player player, double now, bool spell, bool blocked, bool suppressed,
+    static void RecordIncomingHitLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now, bool spell, bool blocked, bool suppressed,
         long lifeDamage, bool damaged, bool critical = false, bool enemy = true, bool projectile = false, bool attack = false,
         SpawnedMonster? attacker = null, int fireDamage = 0)
     {
@@ -158,6 +158,7 @@ public static partial class Game
                 if (fireDamage > 0) player.RecentEvents.RecordAmount(StatConditions.TakenFireHitDamage, now, fireDamage);
                 if (projectile) player.RecentEvents.Record(TakenProjectileDamage, now);
             }
+            if (lifeDamage > 0) GainDefianceOnLifeLossLocked(player, now, stats);
         }
         bool losesKintsugiProtection = !player.RecentEvents.Happened(StatConditions.BeenHit, now)
             && PlayerStatValues(player).GetValueOrDefault(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) != 0;

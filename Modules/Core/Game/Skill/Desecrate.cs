@@ -25,8 +25,11 @@ public static partial class Game
         using (ProjectileMutation(player))
         {
             if (!Current() || !SameTriggerSource(gem, SupportedSkill(player, source))) return false;
+            var origin = player.Walk.Position(ProjectileWorldTime(player));
+            int radius = SkillRadius(player, 20, gem.Stats, spell: true, gem.Effect);
+            areas.AddRange(SpellCascadeAreas(player, gem.Effect, gem.Stats, origin, aim, radius));
             if (!triggered && CastingBeidatSpell(player, source) is { ExtraAreas: > 0 } beidat)
-                AppendBeidatAreas(player, gem.Effect, gem.Stats, player.Walk.Position(ProjectileWorldTime(player)), aim, beidat.ExtraAreas, areas);
+                AppendBeidatAreas(player, gem.Effect, gem.Stats, origin, aim, beidat.ExtraAreas, areas);
             var session = ProjectilesFor(player);
             double more = triggered ? 1 : GhorrDotMore(player, source);
             foreach (var centre in areas)
@@ -46,9 +49,8 @@ public static partial class Game
         int count = Math.Max(1, GolemStat(gem.Stats, Stat.DesecrateNumberOfCorpsesToCreate));
         int maximum = Math.Max(count, GolemStat(gem.Stats, Stat.DesecrateMaximumNumberOfCorpses));
         byte level = (byte)Math.Clamp(Math.Min(GolemStat(gem.Stats, Stat.DesecrateCorpseLevel), Packs.For(player.Layout.Id)?.AreaLevel ?? 1), 1, 100);
-        // Earlier corpses beyond the cap would be replaced by this cast before the player can use them.
         int total = count * areas.Count;
-        for (int i = Math.Max(0, total - maximum); i < total; i++)
+        for (int i = 0; i < total && Current(); i++)
         {
             var centre = areas[i / count];
             double angle = Math.Tau * (i % count) / count;

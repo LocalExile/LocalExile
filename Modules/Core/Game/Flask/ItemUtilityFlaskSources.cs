@@ -17,6 +17,8 @@ public static partial class Game
         (Stat.LocalFlaskAdditionalPhysicalDamageReductionPct, Stat.BaseAdditionalPhysicalDamageReductionPct, false),
         (Stat.LocalFlaskZealotsOath, Stat.KeystoneZealotsOath, true),
         (Stat.LocalFlaskUnholyMightDuringFlaskEffect, Stat.HasUnholyMight, true),
+        (Stat.LocalGrantEldritchBatteryDuringFlaskEffect, Stat.KeystoneEldritchBattery, true),
+        (Stat.LocalFlaskNoManaRecoveryDuringEffect, Stat.NoManaRecovery, true),
         (Stat.LocalFlaskLifeRecoveryFromFlasksAlsoRecoversEnergyShield, Stat.LifeRecoveryFromFlasksAlsoRecoversEnergyShield, true),
         (Stat.LocalFlaskLifeLeechFromAttackDamagePermyriadWhileHealing, Stat.BaseLifeLeechFromAttackDamagePermyriad, false),
         (Stat.LocalFlaskEnergyShieldLeechFromSpellDamagePermyriadWhileHealing, Stat.BaseEnergyShieldLeechFromSpellDamagePermyriad, false),
@@ -38,6 +40,8 @@ public static partial class Game
         (Stat.LocalFlaskCullingStrikeDuringFlaskEffect, Stat.KillEnemyOnHitIfUnder10PctLife, true),
         (Stat.LocalUniqueFlaskVaalSkillDamagePlusPctDuringFlaskEffect, Stat.VaalSkillDamagePlusPct, false),
         (Stat.LocalUniqueFlaskVaalSkillCriticalStrikeChancePlusPctDuringFlaskEffect, Stat.VaalSkillCriticalStrikeChancePlusPct, false),
+        (Stat.LocalUniqueFlaskVaalSkillSoulGainPreventationDurationPlusPctDuringFlaskEffect,
+            Stat.VaalSkillSoulGainPreventationDurationPlusPct, false),
         (WiseOakPenetration, WiseOakPenetration, false),
         (WiseOakDamageTaken, WiseOakDamageTaken, false),
         (TasteOfHateShift, Stat.FireDamageTakenPctAsCold, false),
@@ -49,6 +53,14 @@ public static partial class Game
     // would let an action in the frame that starts or ends the effect see the previous frame's immunity.
     static bool KiaraImmunityAt(Player player, double now) =>
         player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalUniqueFlaskKiarasDetermination, now);
+
+    static bool ManaRecoveryBlocked(Player player, double now) =>
+        player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalFlaskNoManaRecoveryDuringEffect, now)
+        || SiphonBlocksManaRecovery(player);
+
+    static bool SiphonBlocksManaRecovery(Player player) =>
+        !player.Immune && PlayerMonsterAuraExposures.TryGetValue(player, out var exposure)
+        && exposure.SiphonSource is { Dead: false, Life: > 0 };
 
     public static Func<uint, int> PlayerElementalDefencesAt(Player player, double now, Func<uint, int> read) =>
         KiaraImmunityAt(player, now)

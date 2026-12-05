@@ -107,6 +107,8 @@ public static partial class Game
         public int WorldRevision;
         public long StatsEventRevision = -1;
         public long PlayerStatSourcesEventRevision = -1;
+        public long RequirementAttributeRevision = -1;
+        public long SkillHooksRevision = -1;
     }
 
     // The pools from what they are built of now (a new Pools marks the steps that read them). Smaller pools hold no more
@@ -351,6 +353,15 @@ public static partial class Game
             if (frame.PlayerStatSourcesEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.Sources);
             frame.PlayerStatSourcesEventRevision = sourcesRev;
         }
+        long reqAttrRev = GameEvents.RequirementAttribute.Revision;
+        if (frame.RequirementAttributeRevision != reqAttrRev)
+        {
+            if (frame.RequirementAttributeRevision >= 0) graph.MarkRule((int)PlayerStatStep.Sources);
+            frame.RequirementAttributeRevision = reqAttrRev;
+        }
+        long skillHooksRev = GameHooks.SkillHooksRevision;
+        bool skillHooksChanged = frame.SkillHooksRevision >= 0 && frame.SkillHooksRevision != skillHooksRev;
+        frame.SkillHooksRevision = skillHooksRev;
         // A moving or newly spawned enemy can cross the radius while the player stands still.
         if (player.StatSourcesCache?.Key.Flags is ReadFlags watched
             && watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
@@ -377,10 +388,10 @@ public static partial class Game
             PlayerStatsUpdated(player, graph.Values);
         }
         // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them.
-        if (built)
+        if (built || skillHooksChanged)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
-            player.Frames.Area?.Life.Changed(player);
+            if (built) player.Frames.Area?.Life.Changed(player);
             PlayerSkills(player);
             ReadyActiveSkills(player);
         }
@@ -403,7 +414,7 @@ public static partial class Game
         PlayerStatChange? why;
         lock (frame)
         {
-            if (built) frame.PublishValues = true;
+            if (built || skillHooksChanged) frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
             (why, frame.Publish, frame.PublishValues) = (frame.Publish, null, false);
             frame.Published++;

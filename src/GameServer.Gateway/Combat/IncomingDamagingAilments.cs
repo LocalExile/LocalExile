@@ -220,7 +220,8 @@ public sealed class IncomingDamagingAilments
         Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
         DamageTakenWindow physicalDamageTime, double dotTakenFactor,
         Func<int, double, int>? damageChaos, bool inCausticCloud, Action<int, double>? observeBleed,
-        Func<uint, double, double>? sourceFactor, Func<uint, double, double, IEnumerable<double>>? sourceBoundaries)
+        Func<uint, double, double>? sourceFactor, Func<uint, double, double, IEnumerable<double>>? sourceBoundaries,
+        double physicalTakenFactor = 1)
     {
         LastBleedTaken = 0;
         Reconcile(get);
@@ -294,7 +295,8 @@ public sealed class IncomingDamagingAilments
             : DamageModel.Mitigate(bleedFraction, bleedRes, bleedMax);
         double poisonMitigated = unaffectedPoison || chaosImmune ? 0
             : DamageModel.Mitigate(poisonFraction, poisonResistance, poisonMaxResistance);
-        bleedMitigated *= dotTakenFactor;
+        double bleedTakenFactor = dotTakenFactor * (chaosBleed ? 1 : physicalTakenFactor);
+        bleedMitigated *= bleedTakenFactor;
         poisonMitigated *= dotTakenFactor;
         bleedFraction = poisonFraction = 0;
         if (unaffectedBleed || bleedImmune)
@@ -316,7 +318,7 @@ public sealed class IncomingDamagingAilments
             finalTakenPct: get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         if (movingBleed > 0 && !unaffectedBleed && !bleedImmune)
         {
-            double movingMitigated = DamageModel.Mitigate(movingBleed, bleedRes, bleedMax) * dotTakenFactor;
+            double movingMitigated = DamageModel.Mitigate(movingBleed, bleedRes, bleedMax) * bleedTakenFactor;
             int movingTaken = bleedTaken + (chaosBleed ? 0 : get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving));
             int movingRaw = IncomingResourceDefences.TakenOverTime(movingMitigated, get, ref bleedTakenFraction, less,
                 typedIncreasedPct: movingTaken,

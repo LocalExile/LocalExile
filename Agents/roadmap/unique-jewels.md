@@ -94,8 +94,8 @@ Full classification, mechanics, radius/ring model and reuse notes:
 - **Wiki gap check (2026-10-29):** of the poewiki names this catalogue lacked, Bound By Destiny, Megalomaniac,
   Sublime Vision, The Balance of Terror and Watcher's Eye now have item generation (their encounter drop rates and
   conditional-stat consumers are partial).
-  Forbidden Flame and Forbidden Flesh roll their notable; a matching pair grants its stats (skill grants and the
-  Uber-only hidden variant remain).
+  Forbidden Flame and Forbidden Flesh roll their notable, including the Uber Eldritch variants; a matching pair grants
+  the notable with its skills.
 - **Generated specials:** Impossible Escape (`/impossible_escape`, 48 keystone variants) is implemented with the
   keystone-radius allocation bypass; Rational Doctrine's `/unique_jewel` source and its stationary consecrated /
   critical-strike profane ground mechanics are implemented (see [status](../status/progression.md)).
