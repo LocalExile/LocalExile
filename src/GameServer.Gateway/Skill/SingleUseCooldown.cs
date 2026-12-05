@@ -25,19 +25,20 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
         int overrideMs = Get(own, Stat.SkillCooldownTimeOverrideMs) is > 0 and var ownOverride
             ? ownOverride
             : Get(player, Stat.SkillCooldownTimeOverrideMs);
-        int baseMs = overrideMs > 0
-            ? overrideMs
-            : (Get(own, Stat.SkillCooldownIs4Seconds) != 0 || Get(player, Stat.SkillCooldownIs4Seconds) != 0)
-                ? 4000
-                : native;
+        bool warcry = skills.IsWarcry(effect);
+        bool stance = skills.HasType(effect, "Stance");
+        bool fourSeconds = Get(own, Stat.SkillCooldownIs4Seconds) != 0 || Get(player, Stat.SkillCooldownIs4Seconds) != 0
+            || warcry && (Get(own, Stat.WarcrySkillsCooldownIs4Seconds) != 0
+                || Get(player, Stat.WarcrySkillsCooldownIs4Seconds) != 0);
+        int baseMs = overrideMs > 0 ? overrideMs : fourSeconds ? 4000 : native;
         int ms = ActorScale.Saturate((long)baseMs + additionalMilliseconds
-            + Get(player, Stat.VirtualCooldownModifierMs) + Get(own, Stat.VirtualCooldownModifierMs));
+            + Get(player, Stat.VirtualCooldownModifierMs) + Get(own, Stat.VirtualCooldownModifierMs)
+            + (stance ? (long)Get(player, Stat.StanceSwapCooldownModifierMs) + Get(own, Stat.StanceSwapCooldownModifierMs) : 0));
         long uses = Math.Max(skills.CooldownUses(effect, level), minimumUses);
         if (uses <= 0 && ms > 0) uses = 1;
         // The hidden "Trigger level X Summon Spirit of ..." skills (the Ancestral Spirit options and the Loyalty
         // tattoos) are neither spells, attacks nor warcries, but their shared cooldown is still a plain stored use.
         string? effectId = skills.EffectId(effect);
-        bool warcry = skills.IsWarcry(effect);
         bool castable = effectId == "Unhinge" || skills.IsSpell(effect) || skills.IsAttack(effect) || warcry
             || effectId?.StartsWith("TriggerSummonedAncestor", StringComparison.Ordinal) == true;
         if (ms <= 0 || uses <= 0 || !castable || skills.CooldownPausesWhileActive(effect) && !managesActivePause)
@@ -63,7 +64,7 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
             recovery += (long)Get(player, Stat.WarcryCooldownSpeedPlusPct) + Get(own, Stat.WarcryCooldownSpeedPlusPct);
         if (skills.IsMovement(effect))
             recovery += (long)Get(player, Stat.MovementSkillsCooldownSpeedPlusPct) + Get(own, Stat.MovementSkillsCooldownSpeedPlusPct);
-        if (skills.HasType(effect, "Stance"))
+        if (stance)
             recovery += (long)Get(player, Stat.StanceSkillCooldownSpeedPlusPct) + Get(own, Stat.StanceSkillCooldownSpeedPlusPct);
         if (effectId is "GeneralsCry" or "GeneralsCryAltX" or "GeneralsCryAltY")
             recovery += (long)Get(player, Stat.GeneralsCryCooldownSpeedPlusPct) + Get(own, Stat.GeneralsCryCooldownSpeedPlusPct);
