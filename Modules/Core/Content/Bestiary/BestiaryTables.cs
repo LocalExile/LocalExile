@@ -150,13 +150,34 @@ public static partial class BestiaryTables
         return pool[^1].Row;
     }
 
+    public static RedKind DrawRed(IReadOnlyList<RedKind> pool, Random rng, IReadOnlyDictionary<uint, int>? stats)
+    {
+        if (stats is null) return pool[rng.Next(pool.Count)];
+        long Weight(RedKind kind) => Math.Max(0, 100L + stats.GetValueOrDefault(kind.Family switch
+        {
+            "SeaCreatures" => Stat.MapRedBeastFromDeepChancePlusPct,
+            "Mammals" => Stat.MapRedBeastFromWildsChancePlusPct,
+            "InsectsAndArachnids" => Stat.MapRedBeastFromCavernsChancePlusPct,
+            "BirdsAndReptiles" => Stat.MapRedBeastFromSandsChancePlusPct,
+            _ => 0u,
+        }));
+        var weights = pool.Select(Weight).ToArray();
+        if (weights.All(w => w == weights[0])) return pool[rng.Next(pool.Count)];
+        long pick = rng.NextInt64(weights.Sum());
+        for (int i = 0; i < pool.Count; i++)
+            if ((pick -= weights[i]) < 0) return pool[i];
+        return pool[^1];
+    }
+
     /// <summary>The mission of an area at a level: the row, the red beast kinds drawn (as many as the row's red count) and the
     /// yellow count with its pool. Null when the level has no row or nothing can be placed.</summary>
-    public static Plan? PlanFor(string areaId, int level, Random rng)
+    public static Plan? PlanFor(string areaId, int level, Random rng) => PlanForOrdinary(areaId, level, rng, null);
+
+    static Plan? PlanForOrdinary(string areaId, int level, Random rng, IReadOnlyDictionary<uint, int>? stats)
     {
         if (MissionFor(level) is not { } mission) return null;
         var reds = new List<RedKind>();
-        for (int i = 0; i < mission.Red && redPool.Count > 0; i++) reds.Add(redPool[rng.Next(redPool.Count)]);
+        for (int i = 0; i < mission.Red && redPool.Count > 0; i++) reds.Add(DrawRed(redPool, rng, stats));
         var pool = YellowPool(areaId);
         int yellow = pool.Count == 0 ? 0 : rng.Next(mission.YellowMin, Math.Max(mission.YellowMin, mission.YellowMax) + 1);
         return reds.Count + yellow == 0 ? null : new(mission, reds, yellow, pool);
