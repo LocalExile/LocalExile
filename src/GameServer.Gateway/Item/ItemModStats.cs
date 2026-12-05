@@ -135,6 +135,18 @@ public static class ItemModStats
                 if (!local && RequiresCelestialPresence(row, mod) && !CelestialBossInPresence(subject)) continue;
                 if (!local && !UniqueEnemyAllowsMod(row, mod, subject.Flags)) continue;
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
+                {
+                    if (othersAura && !IsHelmetEnemyAuraDisplay(row.Stats[s].Id)) continue;
+                    if (item.Quality > 0 && HarvestQualityStat(row.Stats[s].Id) is var (target, step, targetIsLocal)
+                        && step > 0 && targetIsLocal == local)
+                    {
+                        int perStep = rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
+                        int amount = (int)Math.Clamp((long)(item.Quality / step) * perStep, int.MinValue, int.MaxValue);
+                        if (amount != 0) yield return (target, amount);
+                    }
+                    uint id = row.Stats[s].Id;
+                    // The projectile release reads this modifier from the weapon that fired the attack.
+                    bool handProjectileCount = id == Stat.AttacksNumberOfAdditionalProjectilesWhenInOffHand;
                     if (row.Stats[s].Local == local
                         || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
                     {
@@ -150,10 +162,30 @@ public static class ItemModStats
                             : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
                         value = StatConditions.Counted(name, value, state, subject, statExists, out var targets);
                         if (targets is null) yield return (id, value);
-                        else foreach (string target in targets) yield return (Stat.Of(target), value);
+                        else foreach (string nameOfTarget in targets) yield return (Stat.Of(nameOfTarget), value);
                     }
+                }
             }
     }
+
+    static (uint Stat, int QualityStep, bool Local) HarvestQualityStat(uint stat) => stat switch
+    {
+        Stat.LocalCriticalStrikeChancePlusPctPer4PctQuality => (Stat.LocalCriticalStrikeChancePlusPct, 4, true),
+        Stat.LocalAttackSpeedPlusPctPer8PctQuality => (Stat.LocalAttackSpeedPlusPct, 8, true),
+        Stat.LocalAccuracyRatingPlusPctPer2PctQuality => (Stat.AccuracyRatingPlusPct, 2, false),
+        Stat.LocalWeaponRangePlusPer10PctQuality => (Stat.LocalWeaponRangePlus, 10, true),
+        Stat.LocalElementalDamagePlusPctPer2PctQuality => (Stat.ElementalDamagePlusPct, 2, false),
+        Stat.LocalAreaOfEffectPlusPctPer4PctQuality => (Stat.BaseSkillAreaOfEffectPlusPct, 4, false),
+        Stat.LocalMaximumLifePer2PctQuality => (Stat.BaseMaximumLife, 2, false),
+        Stat.LocalMaximumManaPer2PctQuality => (Stat.BaseMaximumMana, 2, false),
+        Stat.LocalStrengthPer2PctQuality => (Stat.BaseStrength, 2, false),
+        Stat.LocalDexterityPer2PctQuality => (Stat.BaseDexterity, 2, false),
+        Stat.LocalIntelligencePer2PctQuality => (Stat.BaseIntelligence, 2, false),
+        Stat.LocalFireResistancePctPer2PctQuality => (Stat.BaseFireDamageResistancePct, 2, false),
+        Stat.LocalColdResistancePctPer2PctQuality => (Stat.BaseColdDamageResistancePct, 2, false),
+        Stat.LocalLightningResistancePctPer2PctQuality => (Stat.BaseLightningDamageResistancePct, 2, false),
+        _ => default,
+    };
 
     /// <summary>The item's own increased-effect stats, summed raw: explicit (every explicit modifier), prefix,
     /// suffix, and unveiled explicit modifiers (Cane of Kulemak). The stats are local, so they are read here rather
