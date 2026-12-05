@@ -190,7 +190,8 @@ public static partial class Game
                 int Get(uint stat) => PanelStats.Of(stat, Raw);
                 if (damage > 0) MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
                 t.Ailments.Inflict(mitigated, critical, t.MaxLife, now, Get, stat => t.Effects[stat], random);
-                HitDebuffsOnHitLocked(t, Get, a.Spell, critical, now, random);
+                HitDebuffsOnHitLocked(t, Get, a.Spell, critical, now, random,
+                    targetWasFullLife: false, minionAttack: !a.Spell && !a.Secondary);
                 WitherOnHitLocked(t, Get, now, random);
                 InflictMonsterBlind(player, targetId, t, now, BlindHitInput.Capture(Get), a.Spell, critical, random);
                 MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
