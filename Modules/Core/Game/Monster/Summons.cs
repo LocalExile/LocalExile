@@ -938,9 +938,17 @@ public static partial class Game
         if (animated is not null)
         {
             fighter.Equipment = animated.Equipment;
-            var items = definition.Family == "Clone" ? fighter.Equipment.Where(p => p.Key is 2 or 3).Select(p => p.Value) : fighter.Equipment.Values;
-            fighter.Gear = ItemModStats.Sum(items, ItemsFor(player).Mods);
-            if (definition.Family == "AnimatedGuardian")
+            var catalog = ItemsFor(player);
+            bool inheritGloves = definition.Family == "Clone"
+                && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
+                && catalog.ByHash(quiver.TypeHash)?.Class == "Quiver"
+                && ItemModStats.Sum([quiver], catalog.Mods).GetValueOrDefault(Stat.BlinkAndMirrorArrowClonesInheritGloves) != 0;
+            var items = definition.Family == "Clone"
+                ? fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
+                    || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)
+                : fighter.Equipment.Values;
+            fighter.Gear = ItemModStats.Sum(items, catalog.Mods);
+            if (definition.Family == "AnimatedGuardian" || inheritGloves)
             {
                 foreach (var (slot, defenceItem) in fighter.Equipment)
                 {
