@@ -796,7 +796,17 @@ public sealed class IncursionEncounter
     public void Killed(KillContext kill)
     {
         if (LiveOf(kill.Player) is not { } live) return;
-        if (!live.Run.Kill(kill.Monster.ObjectId, IncursionTables.KillSeconds(live.Run.Level, kill.Monster.Rarity))) return;
+        double seconds = IncursionTables.KillSeconds(live.Run.Level, kill.Monster.Rarity);
+        if (MapModsOf(kill.Player)?.Get(Stat.MapIncursionKillTimeDoubled) > 0) seconds *= 2;
+        if (!live.Run.Kill(kill.Monster.ObjectId, seconds, out var fleeingArchitects)) return;
+        var area = kill.Player.Area;
+        foreach (uint id in fleeingArchitects)
+        {
+            if (!DetachRoomMonster(kill.Player, id)) continue;
+            kill.Later(() => ReferenceEquals(kill.Player.Area, area)
+                ? SendWorldRemoval(kill.Player, id, still: () => ReferenceEquals(kill.Player.Area, area))
+                : Task.CompletedTask);
+        }
         Interlocked.Increment(ref live.Dirty);
         if (live.Run.Used != live.Run.Spots.Count - 1 || live.Run.KilledArchitects.Count == 0
             || MapModsOf(kill.Player)?.Get(Stat.MapFinalIncursionArchitectCopiesTemple) is not > 0
@@ -923,17 +933,24 @@ public sealed class IncursionEncounter
     /// that has died is the corpse's own business.</summary>
     static async Task RemoveRoom(Player player, Live live, IReadOnlyList<uint> monsters)
     {
-        foreach (uint id in monsters)
-        {
-            bool alive = false;
-            if (player.Area.Monsters.Remove(id, out var m)) { alive = !m.Dead; m.Dead = true; m.Life = 0; m.ActionGeneration++; }
-            else if (player.Area.DormantMonsters.Remove(id, out _)) alive = true;
-            player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-            if (alive) await SendWorldRemoval(player, id);
-        }
+        foreach (uint id in monsters) await RemoveRoomMonster(player, id);
         foreach (uint id in live.RoomObjects) await SendWorldRemoval(player, id);
         live.RoomObjects.Clear();
         live.Treasures.Clear();
+    }
+
+    static async Task RemoveRoomMonster(Player player, uint id)
+    {
+        if (DetachRoomMonster(player, id)) await SendWorldRemoval(player, id);
+    }
+
+    static bool DetachRoomMonster(Player player, uint id)
+    {
+        bool alive = false;
+        if (player.Area.Monsters.Remove(id, out var m)) { alive = !m.Dead; m.Dead = true; m.Life = 0; m.ActionGeneration++; }
+        else if (player.Area.DormantMonsters.Remove(id, out _)) alive = true;
+        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        return alive;
     }
 
     /// <summary>Fades and teleports the character onto a cell (0x00bb + 0x00cb + 0x01b7).</summary>
@@ -980,4 +997,18 @@ public sealed class IncursionEncounter
 
     static Task Component(Player player, uint id, byte[] bytes, string what) =>
         id == 0 ? Task.CompletedTask : SendWorldRecord(player, id, bytes, $"0x02bc {what} 0x{id:x}");
+
+    static bool RolledMap(Player player, Random rng)
+    {
+        var layout = player.Layout;
+        var stats = AreaLeagueStats(player) ?? new Dictionary<uint, int>();
+        int? forced = ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"));
+        if (forced is null && stats.GetValueOrDefault(Stat.MapIncursionLeague) <= 0)
+        {
+            int areaChance = LeagueChances.Current.ChanceOf(layout.Id, IncursionTables.LeagueRow,
+                alternate: LeagueFor(player).HardMode).Chance;
+            forced = (int)Math.Clamp(MapIncursionChance(stats, areaChance), 0, 100);
+        }
+        return Rolled(stats, isMap: true, layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng, forced);
+    }
 }
