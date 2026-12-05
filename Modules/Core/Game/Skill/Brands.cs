@@ -188,6 +188,7 @@ public static partial class Game
         public required int Radius;
         public required double AreaMore;
         public PlacedAreaHit? Placement;
+        public TotemState.Totem? Totem;
     }
 
     internal sealed class WintertideEndDot(SpawnedMonster monster, double now)
@@ -1425,6 +1426,7 @@ public static partial class Game
             Radius = radius,
             AreaMore = 1.0,
             Placement = brand.Placement,
+            Totem = brand.Totem,
         });
     }
 
@@ -1432,6 +1434,9 @@ public static partial class Game
         Player player, BrandState state, PendingMeteor meteor, IReadOnlyDictionary<uint, int> playerStats,
         double now, WorldRecordBuilder bytes)
     {
+        if (meteor.Totem is not null) playerStats = TotemCasterStats(playerStats);
+        using var distillerScope = meteor.Totem is { } totem && TotemDistillers.TryGetValue(totem, out var distiller)
+            ? new MasterDistillerScope(distiller) : null;
         float scale = (float)Math.Clamp(meteor.Radius / 22.0, 0.5, 3.0);
         SpawnTempEffectLocked(player, state, meteor.At, ArmageddonImpactAo, now + 0.5, bytes, scale);
 
@@ -1455,7 +1460,7 @@ public static partial class Game
             DealBrandSpellHitLocked(player, meteor.SkillId, meteor.Gem, playerStats, multipliers, id, m,
                 now, hitMore, ailmentMore: 1.0,
                 extraPenetrationType: isBranded && extraFirePen > 0 ? (DamageType.Fire, extraFirePen) : null,
-                label: meteor.EffectId, placement: meteor.Placement);
+                label: meteor.EffectId, placement: meteor.Placement, totem: meteor.Totem);
         }
     }
 
@@ -1608,6 +1613,12 @@ public static partial class Game
             more *= Math.Max(0, 1 + (double)perMastery * Get(Stat.NumberOfDifferentMasteries) / 100);
         if (Get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
             more *= Math.Max(0, 1 + occultistCold / 100.0);
+        if (totem)
+        {
+            increased += Get(Stat.TotemDamagePlusPct);
+            more *= Math.Max(0, 1 + gem.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + gem.Stats.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
+        }
         if (placement is not null)
         {
             increased += (double)Get(placement.Device.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
@@ -1630,12 +1641,13 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, double now)
     {
         if (!brand.Attached || brand.AttachedMonster is not { } target) return;
+        if (brand.Totem is not null) playerStats = TotemCasterStats(playerStats);
         int maxStages = Math.Max(1, BrandStat(brand.Gem.Stats, "winter_brand_max_number_of_stages")
             + BrandStat(playerStats, "winter_brand_max_number_of_stages_+"));
         brand.WintertideMaxStages = maxStages;
         if (brand.Stages < maxStages) brand.Stages++;
 
-        brand.WintertidePrimaryDps = WintertideDpsFor(player, brand.Gem, playerStats, brand.Stages, now, brand.Placement);
+        brand.WintertidePrimaryDps = WintertideDpsFor(player, brand.Gem, playerStats, brand.Stages, now, brand.Placement, totem: brand.Totem is not null);
 
         // Inflict Chill on the attached enemy
         int chillEffect = BrandStat(playerStats, "winter_brand_chill_effect_+%") + BrandStat(brand.Gem.Stats, "winter_brand_chill_effect_+%");
@@ -1652,7 +1664,8 @@ public static partial class Game
         int radius = BrandEffectiveRadius(player, brand, playerStats);
         SpawnTempEffectLocked(player, state, at, WintertideNovaAo, now + 0.5, bytes, (float)Math.Clamp(radius / 22.0, 0.6, 3.0));
 
-        double dps = WintertideDpsFor(player, brand.Gem, playerStats, Math.Max(1, brand.Stages), now, brand.Placement);
+        if (brand.Totem is not null) playerStats = TotemCasterStats(playerStats);
+        double dps = WintertideDpsFor(player, brand.Gem, playerStats, Math.Max(1, brand.Stages), now, brand.Placement, totem: brand.Totem is not null);
         if (!(dps > 0)) return;
         int baseEndMs = BrandStat(brand.Gem.Stats, "base_tertiary_skill_effect_duration");
         if (baseEndMs <= 0) baseEndMs = 2000;
@@ -1787,7 +1800,19 @@ public static partial class Game
                 && SameTriggerSource(liveBrand, SupportedSkill(player, brand.SkillId))
                 && SameTriggerSource(spellGem, SupportedSkill(player, spellSkillId));
 
-            var release = PrepareTriggeredPayload(player, session, spellSkillId, aim, Current, origin, brand.AttachedMonster);
+            var spellAim = aim;
+            if (brand.Attached && UsesProjectileRuntime(spellGem.Effect) && !TimedAreaSpellEffect(catalog.EffectId(spellGem.Effect)))
+            {
+                // A projectile starts on the branded enemy and can continue toward a second enemy after the first hit.
+                int range = spellGem.Stats.GetValueOrDefault(Stat.ProjectileMaximumRangeOverride) is > 0 and var limit ? limit : 60;
+                var near = player.Area.MonstersNear(origin, range)
+                    .Where(pair => pair.Key != brand.AttachedMonsterId && ArcProxyTarget(player, pair.Key, pair.Value))
+                    .Select(pair => (pair.Key, At: pair.Value.Walk.Position(now)))
+                    .Where(target => target.At != origin && Dist(target.At, origin) <= range)
+                    .OrderBy(target => Dist(target.At, origin)).ThenBy(target => target.Key).FirstOrDefault();
+                if (near.Key != 0) spellAim = near.At;
+            }
+            var release = PrepareTriggeredPayload(player, session, spellSkillId, spellAim, Current, origin, brand.AttachedMonster);
             if (release is null) continue;
             int extraMs = TriggeredSpellCastTimeCooldown(player, spellSkillId, spellGem);
             uint mana, life;
