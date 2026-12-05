@@ -22,6 +22,9 @@ public static partial class Game
         && (TotemSummon(player, effect) is not null || GolemData.Find(SkillsFor(player).EffectId(effect)) is not null
             || SkillsFor(player).EffectId(effect) is BloodOfferingEffect or CorpseBodyswapEffect or BodyswapSacrificeEffect or WitherEffect or ForceWallEffect or FlameWallEffect
             || CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
+            || IsContagionEffect(SkillsFor(player).EffectId(effect))
+            || IsTotemBrandEffect(SkillsFor(player).EffectId(effect))
+            || IsRighteousFireTotem(SkillsFor(player).EffectId(effect))
             || (ArcProxyEffect(SkillsFor(player).EffectId(effect)) || IsAbsolutionHitSpell(player, effect) || SpellTotemNova(player, effect)
                 || ShockNovaEffect(SkillsFor(player).EffectId(effect)) || GlacialCascadeEffect(SkillsFor(player).EffectId(effect))
                 || BladefallEffect(SkillsFor(player).EffectId(effect)) || FrostBombEffect(SkillsFor(player).EffectId(effect))
@@ -109,7 +112,12 @@ public static partial class Game
         // A totem casts from where it stands. A crab's approach is a separate Move action; the client
         // must not start a second walk when it receives the actual cast.
         payload[Stat.SkillIsNonPathing] = 1;
-        if (SpellTotemNova(player, gem.Effect) || IsVortex(SkillsFor(player).EffectId(gem.Effect))
+        if (IsEarthbreakerGroundSlam(player, gem))
+            payload[Stat.ActiveSkillAreaOfEffectRadius] =
+                SkillRadius(player, gem.Stats, spell: false, gem.Effect);
+        else if (IsRighteousFireTotem(SkillsFor(player).EffectId(gem.Effect)))
+            payload[Stat.ActiveSkillAreaOfEffectRadius] = RighteousFireTotemRadius(player, gem);
+        else if (SpellTotemNova(player, gem.Effect) || IsVortex(SkillsFor(player).EffectId(gem.Effect))
             || IsGroundBladeBlast(SkillsFor(player).EffectId(gem.Effect))
             || IsBladeBlastOfUnloading(SkillsFor(player).EffectId(gem.Effect)) || GlacialCascadeEffect(SkillsFor(player).EffectId(gem.Effect))
             || IsVoltaxicBurst(SkillsFor(player).EffectId(gem.Effect)))
@@ -144,6 +152,9 @@ public static partial class Game
         var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
         return proxy is null ? null : proxy with { Parent = (player.Id, skill) };
     }
+
+    static bool EarthbreakerOwnerInRange(Player player, TotemState.Totem totem, SupportedGem skill, double now) =>
+        Dist(totem.At, player.Walk.Position(now)) <= skill.Stats.GetValueOrDefault(Stat.AncestorTotemParentActiviationRange);
 
     public static bool SpellTotemCurrent(Player player, TotemState.Totem totem)
     {
@@ -293,6 +304,11 @@ public static partial class Game
             double range = TotemTargetRange(player, totem.SkillId);
             var gem = GemSkillEffects(player).First(g => g.Id == totem.SkillId);
             string effect = SkillsFor(player).EffectId(gem.Effect) ?? "";
+            if (IsRighteousFireTotem(effect))
+            {
+                TryStartRighteousFireTotem(player, totem, range, now, bytes);
+                continue;
+            }
             if (IsWinterOrb(effect))
             {
                 TickWinterOrbTotem(player, totem, range, now, bytes, gem.Gem);
@@ -320,6 +336,9 @@ public static partial class Game
             bool daggerDetonation = effect == BladeBlastDaggerDetonation;
             bool warchief = effect == VaalAncestralWarchiefEffect;
             if (warchief && !VaalWarchiefInRange(player, totem, now)) continue;
+            var slam = TotemSources.TryGetValue(totem, out var slamSource) && IsEarthbreakerGroundSlam(player, slamSource.Skill)
+                ? slamSource.Skill : null;
+            if (slam is not null && !EarthbreakerOwnerInRange(player, totem, slam, now)) continue;
             var summon = TotemSummon(player, gem.Effect);
             var golem = GolemData.Find(effect);
             bool nova = SpellTotemNova(player, gem.Effect);
@@ -419,6 +438,23 @@ public static partial class Game
                 {
                     if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem))
                         ReleaseVaalWarchiefSlam(player, session, totem, aim, sequence);
+                });
+                continue;
+            }
+            if (slam is not null)
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                {
+                    var active = SupportedSkill(player, totem.SkillId);
+                    if (!EarthbreakerOwnerInRange(player, totem, active, ProjectileWorldTime(player))) return;
+                    var own = active.Stats;
+                    int radius = SkillRadius(player, own, spell: false, totem.Effect);
+                    double reach = GroundSlamWave.Length(radius, own.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus));
+                    double angle = GroundSlamWave.HalfAngle(own.GetValueOrDefault);
+                    var direction = GroundSlamWave.Direction(totem.At, aim);
+                    TotemNovaLocked(player, session, totem, totem.At, reach, sequence, capturedGem: active,
+                        covers: at => GroundSlamWave.Covers(direction, totem.At, at, angle, reach), groundSlamWave: true);
                 });
                 continue;
             }
@@ -592,6 +628,25 @@ public static partial class Game
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
                     session.ScheduleFallingStorm(gem, ReleaseAim(), 0, Current, sacrifice,
                         CaptureSkillCriticalRoll(player, totem.SkillId), totem: totem, sequence: sequence));
+                continue;
+            }
+            if (IsContagionEffect(effect))
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                {
+                    var skill = SupportedSkill(player, totem.SkillId);
+                    if (ContagionCast(player, totem.SkillId, skill.Effect, skill, totem: true) is not { } cast) return;
+                    var centre = SpellCentre(player, skill.Effect, totem.At, ReleaseAim());
+                    ApplyContagionLocked(player, centre, cast with { SpreadAo = ContagionSkinAo(player, gem.Gem) });
+                });
+                continue;
+            }
+            if (IsStormCall(effect))
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                    session.PlaceTotemStormCall(totem, gem, ReleaseAim(), sequence, Current));
                 continue;
             }
             if (effect == ManabondEffect)
