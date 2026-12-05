@@ -70,33 +70,36 @@ public static class SawBlades
     }
 
     /// <summary>Blood ground along the step from the blade's last position to <paramref name="here"/>, one patch about every
-    /// <see cref="PatchSpacing"/> units. <paramref name="created"/> hears of each patch once it exists.</summary>
+    /// <see cref="PatchSpacing"/> units. <paramref name="created"/> hears of each patch once it exists;
+    /// a false <paramref name="still"/> (the caller was unloaded) ends the trail.</summary>
     public static async Task Trail(Player p, SpawnedMonster blade, byte level, List<BladeGround> grounds,
-        (int X, int Y) previous, (int X, int Y) here, double now, string log, Action<BladeGround>? created = null)
+        (int X, int Y) previous, (int X, int Y) here, double now, string log, Action<BladeGround>? created = null, Func<bool>? still = null)
     {
         int patches = Math.Max(1, (int)Math.Ceiling(Distance(previous, here) / PatchSpacing));
         for (int n = 1; n <= patches; n++)
-            await LeaveBlood(p, blade, level, grounds,
+            if (!await LeaveBlood(p, blade, level, grounds,
                 ((int)(previous.X + (here.X - previous.X) * n / (double)patches),
-                 (int)(previous.Y + (here.Y - previous.Y) * n / (double)patches)), now, log, created);
+                 (int)(previous.Y + (here.Y - previous.Y) * n / (double)patches)), now, log, created, still)) return;
     }
 
-    static async Task LeaveBlood(Player p, SpawnedMonster source, byte level, List<BladeGround> grounds, (int X, int Y) at, double now,
-        string log, Action<BladeGround>? created)
+    static async Task<bool> LeaveBlood(Player p, SpawnedMonster source, byte level, List<BladeGround> grounds, (int X, int Y) at, double now,
+        string log, Action<BladeGround>? created, Func<bool>? still)
     {
-        if (GroundKindOf("Blood") is not { } kind || grounds.Count >= MaxPatches) return;
+        if (still is not null && !still()) return false;
+        if (GroundKindOf("Blood") is not { } kind || grounds.Count >= MaxPatches) return true;
         var native = GolemData.Skill(SkillsFor(p), source.Variety!.GrantedEffects![1], level).Stats;
         double radius = SkillArea.Radius((int)Math.Ceiling(kind.ArtCells), native.GetValueOrDefault, true);
         double seconds = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
         uint art = p.TakeObjectId();
-        await SendWorldCreate(p, art, () => InstanceEntities.CreateObject(art, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+        if (!await SendWorldCreate(p, art, () => InstanceEntities.CreateObject(art, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
             new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)seconds)
                 { Team = 1, Scale = (float)(radius / Math.Max(.1, kind.ArtCells)) }.Blob()), log,
-            afterCreation: () => [InstanceProtocol.EnterWakeZone(art)]);
+            still: still, afterCreation: () => [InstanceProtocol.EnterWakeZone(art)]) || still is not null && !still()) return false;
         var ground = new BladeGround(art, at.X, at.Y, radius, now + seconds,
             native.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute) / 60d);
         grounds.Add(ground);
         created?.Invoke(ground);
+        return true;
     }
 
     /// <summary>The strongest blood damage per second at a position (0 outside all patches).</summary>

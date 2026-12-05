@@ -188,12 +188,13 @@ public static class MapAmbushes
     /// leaves blood ground (3.5 s, physical degeneration) that hurts whoever stands in it. The invisible emitter daemon
     /// itself is not spawned (it has no art; its cast is the blades). The blades are left out of the remaining-monsters
     /// count and cannot be damaged. Estimated, not decoded: the flight shape (MoveDaemon row 94's <c>__col2..__col12</c>
-    /// are unread, Ultimatum's flight is reused) and the blade life (8 s, Ultimatum's). Corrupted Blood is 200 per stack
-    /// (the daemon's base file, R3.7; Ultimatum's blade uses 66): it is in no client table.</summary>
+    /// are unread, Ultimatum's flight is reused) and the blade life cap (8 s, Ultimatum's; a blade is also removed when its flight ends).
+    /// Corrupted Blood is 66 per stack: the hitting blade's base file (MoveDaemonUltimatumSawblade, as Ultimatum's), not the
+    /// 200 of the never-spawned emitter daemon; it is in no client table.</summary>
     sealed class Sawblades : IAmbush
     {
         const double Life = 8;
-        const int BloodPerStack = 200;
+        const int BloodPerStack = 66;
         sealed class Blade(uint id, SpawnedMonster body, double ends)
         { public readonly uint Id = id; public readonly SpawnedMonster Body = body; public readonly double Ends = ends; public double Next; public bool Started; }
 
@@ -205,7 +206,7 @@ public static class MapAmbushes
         bool resolved;
         Random? rng;
 
-        static Func<Player, byte> level = player =>
+        static byte Level(Player player) =>
             (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
 
         // The blade variety and count from the daemon's move_daemon skill (as the Ultimatum tables read it).
@@ -229,7 +230,7 @@ public static class MapAmbushes
         {
             if (!Resolve(variation)) return;
             rng ??= new(unchecked((int)runner.Seed ^ 0x53415742));
-            byte areaLevel = level(runner);
+            byte areaLevel = Level(runner);
             var skills = blade!.GrantedEffects!.Select((effect, i) => new MonsterKitSkill(effect,
                 BossKits.AttackFor(runner, blade, areaLevel, effect, (ushort)(0x4000 + i)) with
                 { NoContact = true, Damage = DamagePacket.Empty, Effect = effect }, 0)).ToArray();
@@ -259,7 +260,7 @@ public static class MapAmbushes
         public async Task Step(Field field, Player runner, IReadOnlyList<Player> present, double now)
         {
             if (blades.Count == 0 && grounds.Count == 0) { if (exposures.Count > 0) exposures.Clear(); return; }
-            byte areaLevel = level(runner);
+            byte areaLevel = Level(runner);
             for (int i = blades.Count - 1; i >= 0 && field.Current; i--)
             {
                 if (i >= blades.Count) continue; // A deferred unload cleared the list during an await.
@@ -280,8 +281,10 @@ public static class MapAmbushes
                 {
                     field.Shown.Add(g.Art);
                     foreach (var player in field.Present) Scenes(player).Add(g.Art);
-                });
+                }, () => field.Current);
                 b.Started = true; b.Next = now + SawBlades.StepSeconds;
+                // The flight is over once the blade has arrived (this step swept its last stretch).
+                if (started && field.Current && now >= b.Body.Walk.ArrivesAt) await Remove(runner, b);
             }
             for (int i = grounds.Count - 1; i >= 0 && field.Current; i--)
             {

@@ -1,3 +1,4 @@
+using GameServer.Core;
 namespace GameServer.Gateway.Tests;
 
 // The Atlas pinnacle bosses played one granted effect as a plain swing, because nothing took their kit: their varieties
@@ -186,6 +187,9 @@ public class AtlasBossSkillTests
         Assert.NotNull(saws);
         Assert.Equal((16, 12d, 10, 10, 1), (saws!.Row, saws.IntervalSeconds, saws.MinDistance, saws.MaxDistance, saws.Count));
         Assert.Equal([9212], saws.Monsters);
+        int sawSkill = ClientTables.Table("GrantedEffects")[monsters.All[9212].GrantedEffects![0]].Int("SkillID");
+        var sawMove = ClientTables.Table("MoveDaemon").First(r => r.Int("__col0") == sawSkill);
+        Assert.Equal((96, 94, 3, 4885), (sawSkill, sawMove.Index, sawMove.Int("__col1"), sawMove.Int("MonsterVarietiesKeys")));
         Assert.Equal([11919, 5757], monsters.Find("Metadata/Monsters/MoveDaemon/MoveDaemonSawbladeBloodGroundUberMaps")!.GrantedEffects);
         // Final Gasp's ghost nova daemon (variety 6705) carries GrantedEffects 2797 and is a supported actor.
         Assert.True(monsters.Find("Metadata/Monsters/Daemon/GodmodeGhostNovaDaemon") is { Supported: true });
