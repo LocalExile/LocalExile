@@ -275,6 +275,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(module.Manifest.Id, MapBeyond.Kill);
         GameEvents.Drops.Add(module.Manifest.Id, MapBeyond.Drops);
         GameEvents.Experience.Add(module.Manifest.Id, MapBeyond.Experience);
+        GameEvents.Experience.Add(module.Manifest.Id, global::Game.MapExperience);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, _) => { MapBeyond.Leave(conn); return Task.CompletedTask; });
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, MapBeyond.PlayerStats);
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapBeyond.Describe);

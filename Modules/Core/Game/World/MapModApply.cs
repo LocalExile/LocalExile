@@ -79,6 +79,16 @@ public static partial class Game
     static readonly (uint Map, uint Monster)[] AtlasPairs =
         [.. AtlasMoreLife.Concat(AtlasMoreDamage).Select(m => (Stat.Of("map_" + Stats.Name(m)), m))];
 
+    /// <summary>GameEvents.Experience: map_experience_gain_+% ("Vaal", "of Experience") on a kill in a map. Deepwater charts
+    /// apply the same stat per cell in their own subscriber and their areas are not map areas, so they are not counted twice.</summary>
+    public static void MapExperience(ExperienceGain gain)
+    {
+        if (!MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
+        int inc = MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0;
+        if (inc == 0) return;
+        gain.Experience = (uint)Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
+    }
+
     public static Dictionary<uint, int> MapMonsterEffects(MapMods mods)
     {
         var extra = mods.MonsterEffectStats();
@@ -177,6 +187,8 @@ public static partial class Game
         Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidPoisonPct);
         Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidBleedPct);
         Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidImpalePct);
+        Gain(Stat.MapMonstersMaimOnHitPctChance, Stat.MaimOnHitPct);
+        Gain(Stat.MapMonstersSpellsChanceToHinderOnHitPctChance, Stat.SpellsChanceToHinderOnHitPct);
         return extra;
     }
 

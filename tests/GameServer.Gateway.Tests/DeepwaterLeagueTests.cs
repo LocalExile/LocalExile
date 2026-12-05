@@ -504,6 +504,8 @@ public sealed class DeepwaterLeagueTests
             [Stat.MapMonstersBaseSpellBlockPct] = 25,
             [Stat.MapMonstersUnaffectedByCurses] = 1,
             [Stat.MapMonstersAvoidElementalAilmentsPct] = 35,
+            [Stat.MapMonstersMaimOnHitPctChance] = 20,
+            [Stat.MapMonstersSpellsChanceToHinderOnHitPctChance] = 15,
         }));
         Assert.Equal(300, combatAffixes[Stat.CriticalStrikeChancePlusPct]);
         Assert.Equal(45, combatAffixes[Stat.BaseCriticalStrikeMultiplierPlus]);
@@ -519,6 +521,8 @@ public sealed class DeepwaterLeagueTests
         Assert.Equal(35, combatAffixes[Stat.BaseAvoidChillPct]);
         Assert.Equal(35, combatAffixes[Stat.BaseAvoidFreezePct]);
         Assert.Equal(35, combatAffixes[Stat.BaseAvoidShockPct]);
+        Assert.Equal(20, combatAffixes[Stat.MaimOnHitPct]);
+        Assert.Equal(15, combatAffixes[Stat.SpellsChanceToHinderOnHitPct]);
 
         // Regression checks: truncated 0x2ca compact-uint, orientation >= 4, Diamond Flask class, Synthesised Ukatoa guard,
         // spellcaster cast speed, and self critical strike reduction against extra monster crit multiplier.
