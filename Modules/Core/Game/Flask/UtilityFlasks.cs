@@ -74,6 +74,9 @@ public static partial class Game
                 foreach (var minion in FlaskMinions(player, raisedOnly: true))
                     ApplyMinionUtilityFlaskLocked(player, minion, flask, type, utility, local, Get, now);
             FlaskToLinkedTargetsLocked(player, flask.Item, local, utility, Get);
+            if (type.Id == "Metadata/Items/Flasks/FlaskUtility6"
+                && Get(Stat.QuicksilverFlasksApplyToNearbyAllies) != 0)
+                ShareQuicksilverFlaskLocked(player, flask, type, utility, local, Get, now);
             QueueMapFlaskMeteor(player, now);
             TriggerTauntingContraptionOnFlaskUseLocked(player, now);
             TryRestoreBrokenWard(player, now, Get(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));

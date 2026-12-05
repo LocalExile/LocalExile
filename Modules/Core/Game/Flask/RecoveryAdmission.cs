@@ -3,6 +3,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const string UsedManaFlaskInPastTenSeconds = "used_mana_flask_in_past_10_seconds";
+
     static bool RecoveryFlaskWaivesManaCost(Player player, double at) =>
         player.RecoveryFlaskStats.HasStat(player.FlaskEffects, Stat.LocalUniqueFlaskNoManaCostWhileHealing, at);
 
@@ -63,14 +65,26 @@ public static partial class Game
         if (chargeChance > 0 && RandomRolls.Chance(chargeChance, 100, AreaRng(player)))
             ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1,
                 Stats.Name(Stat.GainPowerChargeOnManaFlaskUsePctChance)));
+        uint lifeBefore = player.PlayerLife, manaBefore = player.PlayerMana;
+        int recoverLifePct = use.ManaPerUse > 0 ? character(Stat.RecoverPctMaximumLifeOnManaFlaskUse) : 0;
+        if (recoverLifePct > 0 && !LifeRecovery.NonLeechBlocked(character))
+        {
+            var leech = LeechOf(player);
+            player.PlayerLife = PetrifiedBlood.RecoverLife(player, lifeBefore, player.PlayerMaxLife * (double)recoverLifePct / 100,
+                ref leech.LifeInstantCarry, minimum: 1);
+        }
         if (!appliesToPlayer)
         {
+            if (player.PlayerLife != lifeBefore)
+            {
+                TrimLeechLocked(player);
+                state.Packets.Add(new([], $"0x01b1 player life {player.PlayerLife} (flask)", FlaskOutputPool.Life));
+            }
             TryGrantAlchemistsGenius(player);
             return null;
         }
-        uint lifeBefore = player.PlayerLife, manaBefore = player.PlayerMana;
         // Liveness and the exact source/generation were admitted by 'still' before the charge deduction.
-        var (life, mana) = FlaskRecovery.Instant(recovery, lifeBefore, manaBefore, player.PlayerMaxLife,
+        var (life, mana) = FlaskRecovery.Instant(recovery, player.PlayerLife, manaBefore, player.PlayerMaxLife,
             LifeCap(player), UnreservedMana(player))!.Value;
         if (ManaRecoveryBlocked(player, now)) mana = Math.Min(manaBefore, mana);
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRemovesPctMaximumLife) is > 0 and var removeLife)
