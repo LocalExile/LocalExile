@@ -124,10 +124,12 @@ static partial class VendorsRules
         using (ProjectileMutation(player, advance: false, phase: "quest reward gem socket"))
         {
             IReadOnlyList<PlayerSkillSource> displacedSources = [];
-            if (equipped && items.Items(targetRow).FirstOrDefault(i => i.Id == buy.TargetItemId) is { } host
+            var host = items.Items(targetRow).FirstOrDefault(i => i.Id == buy.TargetItemId);
+            if (equipped && host is not null
                 && buy.Socket < host.Item.Sockets.Count && host.Item.Sockets[(int)buy.Socket].Gem is { } oldGem)
                 displacedSources = GemSourceRowsLocked(player, host.Id, (int)buy.Socket, oldGem);
-            if (GemRequirementsUnmetAt(player, reward, null, targetItemId: buy.TargetItemId) is { } unmet)
+            if (GemRequirementsUnmetAt(player, reward, null, targetItemId: buy.TargetItemId,
+                targetSocket: GemTargetSocket(host, buy.Socket)) is { } unmet)
                 missing = unmet;
             else
             {

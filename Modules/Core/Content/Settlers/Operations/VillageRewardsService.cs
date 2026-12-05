@@ -349,7 +349,9 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
         var items = ItemsOf(player);
         var rewardItem = entry.InvItem.Item;
-        if (GemRequirementsUnmetAt(player, rewardItem, null, targetItemId: cmd.TargetItemId) is not null)
+        var host = items.Items(targetRow).FirstOrDefault(i => i.Id == cmd.TargetItemId);
+        if (GemRequirementsUnmetAt(player, rewardItem, null, targetItemId: cmd.TargetItemId,
+            targetSocket: GemTargetSocket(host, cmd.SocketIndex)) is not null)
         {
             RestoreEntry(session, entry);
             return true;
