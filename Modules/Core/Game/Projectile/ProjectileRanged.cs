@@ -207,7 +207,10 @@ public static partial class Game
         double ahead = NativeProjectileForwardCells(Get, release);
         if (ahead > 0)
             origin += (target - origin).Unit * Math.Min(ahead, (target - origin).Length / 2);
-        var profile = OrdinaryRangedProfile(player, projectileId, weapon.Bow, Get);
+        int offHandProjectiles = OffHandProjectiles(hand, sourceWeapon.LocalSources);
+        var profile = OrdinaryRangedProfile(player, projectileId, weapon.Bow,
+            key => key == Stat.AttacksNumberOfAdditionalProjectiles
+                ? ActorScale.Saturate((long)Get(key) + offHandProjectiles) : Get(key));
         profile = clientDrawn ? ClientDrawnProfile(player, profile, Get, sequence, target - origin)
             : NativeVolley(profile, Get, sequence, target - origin, player.Id);
         SpendProjectileSteelShards(player, session, skillCost: 0,

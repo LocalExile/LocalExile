@@ -28,7 +28,20 @@ public static partial class Game
     /// fixed 30-degree server spread, which could send an arrow past the point where the client's own arrow burst.</summary>
     public static ProjectileProfile NativeVolley(ProjectileProfile profile, Func<uint, int> get)
     {
-        if (get(Stat.SupportParallelProjectileNumberOfPointsPerSide) != 0) return profile;
+        if (get(Stat.SupportParallelProjectileNumberOfPointsPerSide) is > 0 and var points)
+        {
+            if (profile.Lobbed || profile.CountConsumer != ProjectileCountConsumer.Primary) return profile;
+
+            int lateral = Math.Max(get(Stat.VirtualAdditionalProjectilesFireParallelXDist),
+                Math.Max(get(Stat.VolleyAdditionalProjectilesFireParallelXDist),
+                    get(Stat.GreaterVolleyAdditionalProjectilesFireParallelXDist)));
+            return profile with
+            {
+                NativeVolley = null,
+                ParallelOrigins = new(points, lateral / WorldUnits.PerCell,
+                    get(Stat.AdditionalProjectilesFireParallelYDist) / WorldUnits.PerCell)
+            };
+        }
         return profile with
         {
             NativeVolley = new()
@@ -562,11 +575,22 @@ public static partial class Game
         int extraBeidatProjectiles = CastingBeidatSpell(player, skillId)?.Projectiles ?? 0;
         int disgorgeProjectiles = allowDisgorge ? DisgorgeProjectiles(player, own) : 0;
         var placed = from is not null ? PlacedKind(admittedGem) : default;
+        bool spell = !SkillsFor(player).IsAttack(gem.Effect);
+        // Resolve the actual swinging hand before applying weapon-local projectile modifiers. Totems use the main hand.
+        var swingHand = spell || totem is not null ? AttackHand.Main : weaponHand ?? AttackHandFor(player, skillId, sequence);
+        var shield = spell ? null : ShieldWeapon(player, skillId);
+        var attackSource = spell || shield is not null ? null : HandWeapon(player, swingHand);
+        var local = attackSource?.LocalSources;
+        int extraMainHandChains = swingHand == AttackHand.Main
+            ? local?.GetValueOrDefault(Stat.AttacksNumOfAdditionalChainsWhenInMainHand) ?? 0 : 0;
         int extraPlacedChains = placed.Trap || placed.Mine ? merged.GetValueOrDefault(Stat.TrapMineSkillNumOfAdditionalChains) : 0;
+        int offHandProjectiles = OffHandProjectiles(swingHand, local);
         int Get(uint k) => k switch
         {
+            Stat.AttacksNumberOfAdditionalProjectiles => ActorScale.Saturate((long)merged.GetValueOrDefault(k) + offHandProjectiles),
             Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
-            Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Add(k, merged.GetValueOrDefault(k), extraPlacedChains),
+            Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Saturate(
+                (long)merged.GetValueOrDefault(k) + extraPlacedChains + extraMainHandChains),
             _ => merged.GetValueOrDefault(k),
         };
         int Player(uint k) => playerStats.GetValueOrDefault(k);
