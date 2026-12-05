@@ -2528,7 +2528,10 @@ public static partial class Game
             var movementStats = activated ? PlayerStatValues(player) : null;
             if (movementStats?.GetValueOrDefault(Stat.GainArcaneSurgeOnMovementSkillUse) > 0)
                 GainArcaneSurgeLocked(player, acceptedAt);
-            if (movementStats?.GetValueOrDefault(Stat.SelfPhysicalDamageOnMovementSkillUse) is > 0 and int physical)
+            // Also the Labyrinth hazard totem's aura (MapLabyrinthTotems): a share of life and energy shield, through the same self hit.
+            int physical = (movementStats?.GetValueOrDefault(Stat.SelfPhysicalDamageOnMovementSkillUse) ?? 0)
+                + (activated ? MapLabyrinthTotems.MovementDamage(player, acceptedAt) : 0);
+            if (physical > 0)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
                 if (player.PlayerLife == 0) return null;

@@ -28,6 +28,14 @@ public static partial class Game
     const double HatredBannerRadius = AuraCatalog.BaseRadius * 1.25;
     const int TemporalChainsTotemVariety = 2392;
     const int TemporalChainsTotemEffect = 1155;
+    // The Labyrinth hazard pop-up totems of the Nightmare mod (MapLabyrinthTotems): 4786 casts GE 1162 PopupTrapTemporalChains,
+    // 4781 carries GE 5961 AuraIncreasedDamageTaken (BuffDefinitions 714 aura_increased_damage_taken).
+    const int PopupSlowTotemVariety = 4786, PopupSlowTotemEffect = 1162;
+    const int PopupDamageTakenTotemVariety = 4781, PopupDamageTakenEffect = 5961;
+    const ushort PopupDamageTakenBuffRow = 714;
+    static bool HazardTotemRow(int? row) => row is TemporalChainsTotemVariety or PopupSlowTotemVariety or PopupDamageTakenTotemVariety;
+    static int TemporalChainsEffectOf(SpawnedMonster m) =>
+        m.Variety?.Row == PopupSlowTotemVariety ? PopupSlowTotemEffect : TemporalChainsTotemEffect;
 
     [Flags]
     enum MonsterAuraFlags
@@ -52,6 +60,7 @@ public static partial class Game
         Pride = 1 << 16,           // Sevet Tetherein: rising physical damage taken on nearby players
         TemporalChains = 1 << 17,  // The Dreadstone's Temporal Chains totem
         Smothered = 1 << 18,       // Tormented Embezzler's recovery debuff
+        DamageTaken = 1 << 19,     // Endless Pain pop-up totem: increased damage taken in its aura
     }
 
     sealed class MonsterAuraState
@@ -78,6 +87,8 @@ public static partial class Game
         public bool Hindered;
         public bool Smothered;
         public readonly object SmotheredHolder = new();
+        public uint DamageTakenCaster;
+        public readonly object DamageTakenHolder = new();
         public bool Temporal;
         public bool TotemSlowed;
         public readonly object HinderHolder = new();
@@ -150,8 +161,10 @@ public static partial class Game
         };
         if (m.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct] > 0)
             flags |= MonsterAuraFlags.Pride;
-        if (m.Variety?.Row == TemporalChainsTotemVariety)
+        if (m.Variety?.Row is TemporalChainsTotemVariety or PopupSlowTotemVariety)
             flags |= MonsterAuraFlags.TemporalChains;
+        if (m.Variety?.Row == PopupDamageTakenTotemVariety)
+            flags |= MonsterAuraFlags.DamageTaken;
         if (m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
             && !m.TemporaryStats.ContainsKey(EncounterProximityShieldKey))
             flags |= MonsterAuraFlags.Temporal;
@@ -270,7 +283,7 @@ public static partial class Game
             else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row == UndyingTotemRow || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
                 || m is { Scripted: true, Rarity: MonsterRarity.Unique } && EmbezzlerAura is not null
                 || m.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct] > 0
-                || m.Effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield] > 0 || m.Variety?.Row == TemporalChainsTotemVariety)
+                || m.Effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield] > 0 || HazardTotemRow(m.Variety?.Row))
             {
                 flags = DetectCarrierFlags(m);
                 var created = MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
@@ -384,7 +397,8 @@ public static partial class Game
                 QueueClearPlayerMonsterAuras(player);
                 continue;
             }
-            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0;
+            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0, damageTakenCaster = 0;
+            int damageTakenPct = 0;
             IReadOnlyDictionary<uint, int>? temporalChainsStats = null;
             SpawnedMonster? siphonSource = null;
             PlayerMonsterAuraExposures.TryGetValue(player, out var exp);
@@ -396,7 +410,7 @@ public static partial class Game
                 {
                     var carrier = carriers[c];
                     if ((carrier.Flags & (MonsterAuraFlags.Hinder | MonsterAuraFlags.Temporal | MonsterAuraFlags.ManaSiphon
-                        | MonsterAuraFlags.TotemSlow | MonsterAuraFlags.Pride | MonsterAuraFlags.TemporalChains | MonsterAuraFlags.Smothered)) == 0) continue;
+                        | MonsterAuraFlags.TotemSlow | MonsterAuraFlags.Pride | MonsterAuraFlags.TemporalChains | MonsterAuraFlags.Smothered | MonsterAuraFlags.DamageTaken)) == 0) continue;
                     double dx = pat.X - carrier.At.X, dy = pat.Y - carrier.At.Y;
                     double d2 = dx * dx + dy * dy;
                     if (hinderCaster == 0 && (carrier.Flags & MonsterAuraFlags.Hinder) != 0 && d2 <= HinderAuraRadius * HinderAuraRadius)
@@ -410,13 +424,17 @@ public static partial class Game
                     if (slowTotem == 0 && (carrier.Flags & MonsterAuraFlags.TotemSlow) != 0 && d2 <= 50 * 50)
                         slowTotem = carrier.Id;
                     if (temporalChainsCaster == 0 && (carrier.Flags & MonsterAuraFlags.TemporalChains) != 0
-                        && NativeMonsterSkillStats(SkillsFor(player), TemporalChainsTotemEffect, carrier.Monster.Level) is { } hex
+                        && NativeMonsterSkillStats(SkillsFor(player), TemporalChainsEffectOf(carrier.Monster), carrier.Monster.Level) is { } hex
                         && hex.GetValueOrDefault(Stat.CurseApplyAsAura) != 0)
                     {
                         int radius = SkillArea.Radius(22, hex.GetValueOrDefault, spell: true);
                         if (d2 <= (double)radius * radius)
                             (temporalChainsCaster, temporalChainsStats) = (carrier.Id, hex);
                     }
+                    if (damageTakenCaster == 0 && (carrier.Flags & MonsterAuraFlags.DamageTaken) != 0
+                        && NativeMonsterSkillStats(SkillsFor(player), PopupDamageTakenEffect, carrier.Monster.Level) is { } aura
+                        && MapLabyrinthTotems.AuraRadius(aura) is var auraRadius && d2 <= (double)auraRadius * auraRadius)
+                        (damageTakenCaster, damageTakenPct) = (carrier.Id, aura.GetValueOrDefault(Stat.BaseDamageTakenPlusPct));
                     if (siphonSource is null && (carrier.Flags & MonsterAuraFlags.ManaSiphon) != 0
                         && d2 >= ManaSiphonInnerRadius * ManaSiphonInnerRadius && d2 <= ManaSiphonOuterRadius * ManaSiphonOuterRadius)
                         siphonSource = carrier.Monster;
@@ -434,7 +452,7 @@ public static partial class Game
                 foreach (var (source, contact) in prideSources)
                     if (contact.Seen != now) prideSources.Remove(source);
             if (hinderCaster == 0 && temporalCaster == 0 && slowTotem == 0 && temporalChainsCaster == 0
-                && smotheredCaster == 0 && siphonSource is null && exp is null)
+                && smotheredCaster == 0 && damageTakenCaster == 0 && siphonSource is null && exp is null)
                 continue;
             exp ??= PlayerMonsterAuraExposures.GetValue(player, _ => new PlayerAuraExposure());
             if (FlaskMovementImmune(player, HinderedBuffRow, AreaTime(player))) hinderCaster = 0;
@@ -481,6 +499,24 @@ public static partial class Game
             {
                 exp.Smothered = false;
                 _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.SmotheredHolder));
+            }
+            if (damageTakenCaster != 0 && exp.DamageTakenCaster != damageTakenCaster)
+            {
+                bool replace = exp.DamageTakenCaster != 0;
+                exp.DamageTakenCaster = damageTakenCaster;
+                uint caster = damageTakenCaster;
+                var taken = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = damageTakenPct };
+                _ = AreaFrames.Start(async () =>
+                {
+                    if (replace) await ReleasePlayerDebuff(player, exp.DamageTakenHolder);
+                    if (exp.DamageTakenCaster == caster)
+                        await HoldPlayerDebuff(player, exp.DamageTakenHolder, PopupDamageTakenBuffRow, caster, taken);
+                });
+            }
+            else if (damageTakenCaster == 0 && exp.DamageTakenCaster != 0)
+            {
+                exp.DamageTakenCaster = 0;
+                _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.DamageTakenHolder));
             }
             StepTemporalChainsTotem(player, exp, temporalChainsCaster, temporalChainsStats, now);
             exp.SiphonSource = player.Immune ? null : siphonSource;
@@ -737,6 +773,7 @@ public static partial class Game
         if (exp.Temporal) { exp.Temporal = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TemporalHolder)); }
         if (exp.TotemSlowed) { exp.TotemSlowed = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TotemSlowHolder)); }
         if (exp.Smothered) { exp.Smothered = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.SmotheredHolder)); }
+        if (exp.DamageTakenCaster != 0) { exp.DamageTakenCaster = 0; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.DamageTakenHolder)); }
         StepTemporalChainsTotem(player, exp, 0, null, 0);
         exp.SiphonSource = null;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
@@ -753,6 +790,8 @@ public static partial class Game
         bool releaseHinder = exp.Hindered;
         bool releaseSmothered = exp.Smothered;
         exp.Smothered = false;
+        bool releaseDamageTaken = exp.DamageTakenCaster != 0;
+        exp.DamageTakenCaster = 0;
         bool releaseTemporal = exp.Temporal;
         bool releaseTotemSlow = exp.TotemSlowed;
         bool releaseTemporalChains = exp.TemporalChainsCaster != 0;
@@ -765,6 +804,7 @@ public static partial class Game
         exp.SiphonManaCarry = 0;
         if (releaseHinder) await ReleasePlayerDebuff(player, exp.HinderHolder);
         if (releaseSmothered) await ReleasePlayerDebuff(player, exp.SmotheredHolder);
+        if (releaseDamageTaken) await ReleasePlayerDebuff(player, exp.DamageTakenHolder);
         if (releaseTemporal) await ReleasePlayerDebuff(player, exp.TemporalHolder);
         if (releaseTotemSlow) await ReleasePlayerDebuff(player, exp.TotemSlowHolder);
         if (releaseTemporalChains) await ReleasePlayerDebuff(player, exp.TemporalChainsHolder);

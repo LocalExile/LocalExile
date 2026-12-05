@@ -1063,6 +1063,9 @@ public static partial class Game
                 {
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
+                    if (MapLabyrinthTotems.IsTotem(variety.Row))
+                        MapLabyrinthTotems.Register(player.Area, added, variety, variety.Row == MapLabyrinthTotems.EndlessHazard
+                            ? NativeMonsterSkillStats(SkillsFor(player), MapLabyrinthTotems.MovementEffect, level) : null);
                 }
                 if (owned is not null) owned(id, added);
                 register?.Invoke(id);
