@@ -339,7 +339,10 @@ public static class GatewayProjectileSkillProfiles
         }
         if (effect == "Twister") p = p with { Pierce = -1 };
         if (IsKineticBolt(effect)) p = WithKineticBoltLegs(p);
-        if (IsTornadoShot(effect)) p = TornadoShotChildren(p, get);
+        if (IsTornadoShot(effect))
+            p = p is { CountConsumer: ProjectileCountConsumer.Children, EndEmission: { } novaEmission }
+                ? p with { EndEmission = novaEmission with { Child = TornadoShotChildren(novaEmission.Child, get) } }
+                : TornadoShotChildren(p, get);
         // The endpoint cluster uses the same already-resolved quantity as each contact cluster.
         if (p.ContactArea is { RequiresEnemyHit: false } contact && !IsIceShot(effect)) p = p with { EndArea = contact };
         return ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
@@ -475,7 +478,7 @@ public static class GatewayProjectileSkillProfiles
     {
         var child = parent with
         {
-            // Keep the base count and the skill's own contact/terminal areas: these are its normal arrows.
+            // Keep the base count, contact/terminal areas and return behavior of the skill's normal arrows.
             NativeVolley = null, SpreadRadians = 0, AimSpreadDistance = 0,
             // The client draws these itself (Frida 2026-11-04: the 18 SplitArrowDefault children were client objects),
             // so a server object would be a second, later volley at the landing cell.
@@ -484,7 +487,6 @@ public static class GatewayProjectileSkillProfiles
             DirectDamage = true, Lobbed = false,
             EndEmission = null, TravelEmission = null, Pulse = null,
             EndAreaOnReturnTurnaround = false, Legs = null, LegLeash = 0, GroundChains = 0,
-            Returns = false, ReturnChancePercent = 0, ReturnRolls = null, CannotReturn = true,
             FormChange = null, SplitForm = null, SplitOnTerrain = false
         };
         return parent with
@@ -494,6 +496,7 @@ public static class GatewayProjectileSkillProfiles
             Count = 1, CountConsumer = ProjectileCountConsumer.Children,
             DirectDamage = false, HideVisual = true, Lobbed = true, ArcHeight = 200,
             Pierce = 0, CannotPierce = true, Fork = 0, Chain = 0, Split = 0, CannotSplit = true,
+            Returns = false, ReturnChancePercent = 0, ReturnRolls = null, CannotReturn = true,
             EndArea = null, EndAreaReasons = null, EndAreaOnReturnTurnaround = false,
             ContactArea = null, ContactTargets = null,
             EndEmission = new(child, Radial: true) { Delay = ProjectileRuntime.Time(0.221) }
