@@ -45,8 +45,9 @@ public static partial class Game
     {
         var passives = player.Character.Passives;
         var ascendancy = player.Character.MainAscendancy.Allocated;
+        ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
         bool hardMode = LeagueFor(player).HardMode;
-        int hash = PassiveNodesHash(passives, ascendancy);
+        int hash = unchecked(PassiveNodesHash(passives, ascendancy) * 31 + forbidden);
         if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
             && state.NodeHash == hash && state.HardMode == hardMode)
             return state.HasGrant;
@@ -55,7 +56,7 @@ public static partial class Game
         state.AscendancyCount = ascendancy.Count;
         state.NodeHash = hash;
         state.HardMode = hardMode;
-        ushort[] nodes = [.. passives, .. ascendancy];
+        ushort[] nodes = forbidden == 0 ? [.. passives, .. ascendancy] : [.. passives, .. ascendancy, forbidden];
         var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
             .FirstOrDefault(g => g.EffectId == SummonTriggerbotsEffect);
         state.HasGrant = grant.Node != 0 && LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId);

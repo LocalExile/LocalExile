@@ -81,6 +81,7 @@ public sealed class AtlasModule : IModule
         if (ValdoMaps.InValdoMap(player)) return;
         if (AtlasProgress.OfArea(PlayerOf(player).AreaId) is not { } node
             || !AtlasProgress.CompletesMap(node, monster, player.Area)) return;
+        await AtlasFeature.DropHigherTierMapOnCompletion(player, monster, node);
         await AtlasFeature.DropScryingOrbOnCompletion(player, monster, node);
         await CompleteMapObjective(player, node, monster.Name, monster);
     }
@@ -125,6 +126,7 @@ public sealed class AtlasModule : IModule
                 else if (completed) await AtlasFeature.SyncTreeFlags(peer);
                 await MemoryTears.OnMapCompleted(peer, node);
                 await AstrolabesAndVaults.OnMapCompleted(peer, node);
+                await GameEvents.RunMapCompleted(peer);
                 if (AtlasFeature.IsKiracMissionRun(mapRun))
                     await AtlasFeature.OnKiracMissionCompleted(peer);
                 if (node.IsNormalMap && !node.RequiresSpecificItem)
@@ -179,6 +181,7 @@ public sealed class AtlasModule : IModule
             bossFights.DeferMavenHubSpawn = true;
             module.Lifetime.Own(new DeferCrucibleScope());
         }
+        GameEvents.MapOpening.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnMapOpening);
         MemoryTears.Register(module.Manifest.Id);
         AstrolabesAndVaults.Register(module.Manifest.Id);
         AtlasAnomalies.Register(module.Manifest.Id);
@@ -910,6 +913,7 @@ public static class AtlasFeature
         await SyncTreeFlags(player);
         await Send(player, AtlasSlots(player, preset),
             $"0x003d Atlas tree tab: preset {preset} active, {player.Character.AtlasPassives[preset].Count}/{player.Character.AtlasPassivePoints} points");
+        GameEvents.RunAtlasPresetChanged(player, preset);
     }
 
     const int MaxTreeNameLength = 64;
@@ -1078,6 +1082,27 @@ public static class AtlasFeature
 
     const string ScryingOrb = "Metadata/Items/Currency/CurrencyScryingOrb";
     const string ScouringOrb = "Metadata/Items/Currency/CurrencyConvertToNormal";
+
+    internal static async Task DropHigherTierMapOnCompletion(Player player, MonsterInfo monster, AtlasProgress.Node node)
+    {
+        if (!node.IsNormalMap || node.RequiresSpecificItem
+            || global::Game.MapRunOf(player) is not { Atlas: true, Area.Tier: >= 1 and < 16 } run
+            || global::Game.MapModsOf(player) is not { } mods
+            || mods.Get(Stat.MapMonsterNoMapDrops) > 0 || mods.Get(Stat.MapMonsterNoDrops) > 0
+            || player.Area.Monsters.TryGetValue(monster.ObjectId, out var boss) && global::Game.MonsterGivesNoItems(boss)
+            || !GameEvents.AllowsLoot(player)) return;
+        // The native stat retains its old "adjacent map" name. Shaping the World now specifies one tier higher.
+        int chance = mods.Get(Stat.MapBossAdditionalChanceToDropAdjacentMapPermyriad);
+        var random = Random.Shared;
+        if (chance <= 0 || !player.Instance.ContentState.TryAdd("Atlas.HigherTierMapRolled", "1")
+            || random.Next(10_000) >= chance
+            || DropsFor(player).MapAtTier(run.Area.Tier + 1, monster.Level, monster.Rarity, random,
+                global::Game.IncreasedItemRarity(player), mods.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) > 0) is not { } drop) return;
+        var at = player.Layout.Near((monster.X, monster.Y));
+        var ground = new WorldItemObject(at.X, at.Y, drop.Item);
+        uint id = player.Instance.Ground.Add(ground, player);
+        await global::Game.SendGroundItem(player, id, ground, "Atlas map completion drops a higher-tier map", justDropped: true);
+    }
 
     internal static async Task DropScryingOrbOnCompletion(Player player, MonsterInfo monster, AtlasProgress.Node node)
     {
@@ -1372,6 +1397,7 @@ public static class AtlasFeature
             await SendAtlasSlots(player, "Atlas refused");
             return;
         }
+        int extraSpent = GameEvents.ResolveAtlasExtraPointsSpent(player, preset);
         uint goldCost = 0;
         uint goldLeft = 0;
         if (allocate)
@@ -1381,7 +1407,7 @@ public static class AtlasFeature
                 await SendAtlasSlots(player, "Atlas already allocated");
                 return;
             }
-            if (nodes.Count >= AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, nodes, hardMode))
+            if (nodes.Count + extraSpent >= AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, nodes, hardMode))
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas allocate {passive.Name} ({node}) refused: no points left");
                 await SendAtlasSlots(player, "Atlas no points");
@@ -1411,7 +1437,7 @@ public static class AtlasFeature
             var rest = nodes.Where(n => n != node).ToList();
             bool stale = links.Count > 0 && (passive.IsJustIcon || !links.ContainsKey((ushort)node)
                 || !AtlasPassives.IsReached(nodes, (ushort)node, links, AtlasPassives.StartGraphId));
-            if ((!gold && respec == 0 && !stale) || rest.Count > AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, rest, hardMode))
+            if ((!gold && respec == 0 && !stale) || rest.Count + extraSpent > AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, rest, hardMode))
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas refund {passive.Name} ({node}) refused: " +
                     (!gold && respec == 0 && !stale ? "no respec points" : "the remaining nodes need its points"));
@@ -1456,6 +1482,7 @@ public static class AtlasFeature
         if (goldCost > 0)
             await Send(player, InstanceEntities.Gold(goldLeft), $"0x02aa gold: {goldLeft} (Atlas respec, {goldCost} paid)");
         await SendAtlasSlots(player, "Atlas changed");
+        GameEvents.RunAtlasPresetChanged(player, preset);
     }
 
     static string VoidstoneScopeKey(Player player) =>
@@ -1538,6 +1565,7 @@ public static class AtlasFeature
         bool hadFlag = stone.Flag.Length > 0 && player.Character.HasQuestFlag(stone.Flag);
         InventoryItem? placedLocal = null;
         InventoryItem? placedShared = null;
+        int socketed = 0;
         uint removedSharedId = 0;
         uint removedLocalId = 0;
 
@@ -1555,6 +1583,7 @@ public static class AtlasFeature
                     removedLocalId = taken.Id;
                     placedShared = new InventoryItem(nextId(), (byte)stone.Slot, 0, taken.Item);
                     shared.Add(placedShared);
+                    socketed = shared.Count;
                     MapBossFights.UpdateCachedVoidstoneMask(stash, shared, catalog);
                     return (true, true);
                 });
@@ -1601,6 +1630,10 @@ public static class AtlasFeature
             await BroadcastVoidstoneChangeAsync(player, [], [placedShared!], stone.Slot, true,
                 $"0x00f6 Voidstone: item {placedShared!.Id} into shared row {PlayerInventories.AtlasUpgrades} slot {placedShared.X}",
                 newLeagueFlags);
+            if (socketed >= 1) await AwardAchievementItem(player, "AllWhiteMaps");
+            if (socketed >= 2) await AwardAchievementItem(player, "AllYellowMaps");
+            if (socketed >= 3) await AwardAchievementItem(player, "AllRedMaps");
+            if (socketed >= 4) await AwardAchievementItem(player, "UpgradeAllCountriesTier5");
         }
         else
         {

@@ -58,7 +58,11 @@ public static partial class Game
             if (kind == "Purity")
             {
                 var refresh = existing.MinBy(g => player.Reservations.Until.GetValueOrDefault(g.Id))!;
-                player.Reservations.Until[refresh.Id] = AreaTime(player) + ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 12000);
+                double until = AreaTime(player) + ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 12000);
+                player.Reservations.Until[refresh.Id] = until;
+                if (player.Minions.All.FirstOrDefault(m => m.Id == refresh.Id && ReferenceEquals(m.Monster, refresh.Monster)) is { } minion)
+                    minion.Until = until;
+                MarkPlayerStats(player, PlayerStatStep.Golems);
                 refresh.Monster.Life = refresh.Monster.MaxLife;
                 player.Minions.OutputQueue.Add(new([], "Sentinel of Purity refreshed", refresh.Id, refresh.Monster, PlayerMinions.OutputKind.Life));
             }

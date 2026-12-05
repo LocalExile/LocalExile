@@ -127,7 +127,6 @@ public static class Act6To8Encounters
 
         GameEvents.AreaTick.Add(owner, GameEvents.InArea(DawnDuskEncounters.SolarisArea, DawnDuskEncounters.Tick));
         GameEvents.AreaTick.Add(owner, GameEvents.InArea(DawnDuskEncounters.LunarisArea, DawnDuskEncounters.Tick));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => DawnDuskEncounters.Leaving(p));
         lifetime?.Own(DawnDuskEncounters.CleanupOnUnload());
 
         // Act 6 & 8 side boss polish

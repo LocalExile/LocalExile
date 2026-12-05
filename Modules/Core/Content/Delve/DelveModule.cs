@@ -161,6 +161,39 @@ public sealed partial class DelveModule : IModule
     static ushort Sulphite(Player player, IPlayerWorld world) =>
         ushort.TryParse(SulphiteAccount(player, world).Get(SulphiteKey), out ushort amount) ? amount : (ushort)0;
 
+    /// <summary>Credits bonus Sulphite (e.g. <c>Sulphite Infusion</c> on map boss kill) capped by the player's Sulphite capacity.</summary>
+    public static async Task GrantBonusSulphite(Player player, int amount, string reason)
+    {
+        if (amount <= 0) return;
+        var modPlayer = PlayerOf(player);
+        var world = WorldOf(modPlayer);
+        ushort before = 0, after = 0;
+        Saves.Atomically(() =>
+        {
+            SulphiteAccount(player, world).Change(SulphiteKey, old =>
+            {
+                before = ushort.TryParse(old, out var n) ? n : (ushort)0;
+                after = MapSulphite.Credit(before, amount, Capacity(world));
+                return after.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            });
+            return true;
+        });
+        if (after > before)
+            await modPlayer.Send(InstanceDelve.SulphiteChanged(before, after), $"{reason}: {before} -> {after}");
+    }
+
+    static async Task GrantSulphiteInfusionOnMapCompleted(Player player)
+    {
+        if (player.Instance is null || global::Game.MapRunOf(player) is not { Atlas: true } run
+            || global::Game.MapModsOf(player) is not { } mods)
+            return;
+        int yield = AtlasKeystoneMechanics.SulphiteInfusionYield(run.Area.Tier, mods.Stats);
+        if (yield <= 0) return;
+        string accountKey = player.Character.Account ?? CharacterName(player);
+        if (!player.Instance.SetState($"delve.sulphiteInfusion.granted.{accountKey}")) return;
+        await GrantBonusSulphite(player, yield, "Sulphite Infusion");
+    }
+
     static byte[] DelveData(IPlayer player)
     {
         var world = WorldOf(player);
@@ -243,6 +276,7 @@ public sealed partial class DelveModule : IModule
             foreach (var (key, value) in DelveEquipment.Stats(Equipment(WorldOf(sheet.ModPlayer).AccountData)))
                 if (key == Stat.DelveSulphiteCapacity || sheet.ModPlayer.AreaId.StartsWith("Delve", StringComparison.Ordinal)) sheet.Add(key, value);
         }));
+        GameEvents.MapCompleted.Add(module.Manifest.Id, GrantSulphiteInfusionOnMapCompleted);
         GameEvents.AreaTick.Add(module.Manifest.Id, start => !start.Layout.Id.StartsWith("Delve", StringComparison.Ordinal) ? null : async (player, _) =>
         {
             if (!player.Connection.PlayerSent || player.LeavingArea || player.Closed) return;
@@ -529,6 +563,7 @@ public sealed partial class DelveModule : IModule
     async Task OpenChart(IModuleContext module, IPlayer player)
     {
         if (_states.TryGetValue(player, out var st)) st.GeneratorOpen = false;
+        if (player.AreaId == HubId) PrepareNikoTunnel(player);
         await PublishChart(module, player);
         await player.Send(InstanceWaypoints.OpenUi(InstanceNpcs.DelveMapUi, 1), "Open Delve chart at saved checkpoint");
     }

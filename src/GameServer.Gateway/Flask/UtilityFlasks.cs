@@ -475,6 +475,8 @@ public static class UtilityFlasks
         }
 
         readonly List<Active> _active = [];
+        List<(double Start, double End)>? endedManaRestrictions;
+        volatile bool tracksManaRestrictions;
         readonly Lock _lock = new();
         int _ticker, _lastTicket;
         long _activation;
@@ -556,6 +558,61 @@ public static class UtilityFlasks
             return false;
         }
 
+        static bool StopsManaRecovery(Active effect) =>
+            effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskNoManaRecoveryDuringEffect) > 0;
+
+        void EndManaRestriction(Active effect, double now)
+        {
+            double end = Math.Min(now, effect.Ends);
+            if (end > effect.Started && StopsManaRecovery(effect))
+                (endedManaRestrictions ??= []).Add((effect.Started, end));
+        }
+
+        public bool TracksManaRecoveryRestrictions => tracksManaRestrictions;
+
+        IEnumerable<(double Start, double End)> ManaRestrictions()
+        {
+            if (endedManaRestrictions is not null)
+                foreach (var ended in endedManaRestrictions) yield return ended;
+            foreach (var active in _active)
+                if (StopsManaRecovery(active)) yield return (active.Started, active.Ends);
+        }
+
+        public bool ManaRecoveryAllowedAt(double at)
+        {
+            if (!tracksManaRestrictions) return true;
+            lock (_lock) return !ManaRestrictions().Any(window => window.Start <= at && at < window.End);
+        }
+
+        // Merge overlapping paid flask effects before integrating the eligible time.
+        public double ManaRecoverySeconds(double from, double to, Func<double, double, double>? measure = null)
+        {
+            if (to <= from) return 0;
+            double total = measure?.Invoke(from, to) ?? to - from;
+            if (!tracksManaRestrictions) return total;
+            double blocked = 0, through = from;
+            lock (_lock)
+                foreach (var (start, end) in ManaRestrictions().OrderBy(window => window.Start))
+                {
+                    double begin = Math.Max(through, start), finish = Math.Min(to, end);
+                    if (finish <= begin) continue;
+                    blocked += measure?.Invoke(begin, finish) ?? finish - begin;
+                    through = finish;
+                }
+            return Math.Max(0, total - blocked);
+        }
+
+        // The resource writer has consumed every source through this boundary.
+        public void ForgetManaRestrictionsThrough(double now)
+        {
+            if (!tracksManaRestrictions) return;
+            lock (_lock)
+            {
+                endedManaRestrictions?.RemoveAll(window => window.End <= now);
+                tracksManaRestrictions = endedManaRestrictions is { Count: > 0 } || _active.Any(StopsManaRecovery);
+            }
+        }
+
         /// <summary>Starts an effect, next to any other, of the same kind or not: each keeps its own duration
         /// (<see cref="Stats"/> applies only the strongest of one kind). Returns the ticket of a ticker to start now, or
         /// null when one runs.</summary>
@@ -567,7 +624,11 @@ public static class UtilityFlasks
                 effect.Ends = effect.Started + (effect.Ends - effect.Started) / expiryRate;
                 effect.ExpiryRate = expiryRate;
                 _latest[effect.ItemId] = effect.Activation;
+                if (tracksManaRestrictions)
+                    foreach (var old in _active)
+                        if (old.ItemId == effect.ItemId) EndManaRestriction(old, effect.Started);
                 _active.RemoveAll(a => a.ItemId == effect.ItemId);
+                if (StopsManaRecovery(effect)) tracksManaRestrictions = true;
                 _active.Add(effect);
                 hasActiveEffects = true;
                 if (_ticker != 0) return null;
@@ -584,7 +645,11 @@ public static class UtilityFlasks
             lock (_lock)
             {
                 List<Active> ended = [.. _active.Where(a => all || a.Ends <= now || gone?.Invoke(a) == true)];
-                foreach (var a in ended) _active.Remove(a);
+                foreach (var a in ended)
+                {
+                    EndManaRestriction(a, now);
+                    _active.Remove(a);
+                }
                 stop = _active.Count == 0;
                 hasActiveEffects = !stop;
                 if (stop) _ticker = 0;

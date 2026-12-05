@@ -5,12 +5,28 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    // Assassin Toxic Delivery: poisons the player inflicted recently, counted in RecentEvents (pruned to its window and
+    // cleared with the player's other recent events).
+    const string PoisonsInflictedEvent = "poisons_inflicted";
+
+    static int RecentPoisonDurationPct(Player? player, Func<uint, int> get)
+    {
+        int perPoison = get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently);
+        if (perPoison == 0 || player is null) return 0;
+        long count = player.RecentEvents.Amount(PoisonsInflictedEvent, AreaTime(player));
+        if (count <= 0) return 0;
+        long pct = count * perPoison;
+        // "up to a maximum of 100%" applies to the increase; the reduced form has no cap.
+        return ActorScale.Saturate(perPoison > 0 ? Math.Min(100L, pct) : pct);
+    }
+
     static MonsterPoisons.Settings PoisonSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
         IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false,
         bool applyTriggeredSpellPoison = false, Player? player = null)
     {
         var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
-            UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
+            ActorScale.Saturate((long)UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get)
+                + RecentPoisonDurationPct(player, get)));
         double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d);
         bool alwaysPoisons = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsPoisonOnHit) != 0;
         return settings with
@@ -96,7 +112,7 @@ public static partial class Game
         if (MonsterPoisons.Prohibited(Get)) return false;
         if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
 
-        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct)
+        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + settings.PlacedChance
             + (spell
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0
@@ -126,13 +142,18 @@ public static partial class Game
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
         int extraFromChance = additionalAllowed
             && RandomRolls.Chance(Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
-        if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, doubleChance, random,
-            ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill))) return false;
+        if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
+            ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), player)) return false;
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
-            if (target.Hostile) player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
+            if (target.Hostile)
+            {
+                player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
+                if (appliedCount > 0 && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
+                    player.RecentEvents.RecordAmount(PoisonsInflictedEvent, now, appliedCount);
+            }
         }
         ReservationPoisonLocked(player, now);
         return true;
@@ -140,24 +161,32 @@ public static partial class Game
 
     static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,
         int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
-        KillLootSupport loot = default)
+        KillLootSupport loot = default, Player? owner = null) =>
+        ApplyHitPoisonsLocked(target, now, perSecond, seconds, additional, out appliedDps, out _, doubleChance, random, additionalAlways, poisonSkill, loot, owner);
+
+    static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps, out int appliedCount,
+        int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
+        KillLootSupport loot = default, Player? owner = null)
     {
         // Decide whether Lethal Dose applies before inserting any poisons from this hit.
         int extra = additional > 0 && target.Stacks(now) == 0 ? additional : 0;
         extra = ActorScale.Saturate((long)extra + Math.Max(0, additionalAlways));
         int totalDouble = Math.Clamp(doubleChance + poisonSkill.DoubleChance, 0, 100);
         double totalDps = 0;
+        int count = 0;
         bool AddPoison()
         {
             double dps = totalDouble > 0 && random is not null && RandomRolls.Chance(totalDouble, 100, random)
                 ? perSecond * 2 : perSecond;
-            if (!target.Add(now, dps, seconds, loot)) return false;
+            if (!target.Add(now, dps, seconds, loot, owner)) return false;
             totalDps += dps;
+            count++;
             return true;
         }
         bool applied = AddPoison();
         for (int i = 0; i < extra; i++) applied |= AddPoison();
         appliedDps = totalDps;
+        appliedCount = count;
         return applied;
     }
 
@@ -178,7 +207,7 @@ public static partial class Game
     {
         var active = player.Area.ActivePoisonMonsters;
         if (active.Count == 0) return;
-        var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage)>();
+        var hits = new List<(uint Id, SpawnedMonster M, uint Life, Player? PoisonOwner)>();
         using (ProjectileMutation(player))
         {
             if (player.Closed || player.LeavingArea || active.Count == 0) return;
@@ -206,17 +235,23 @@ public static partial class Game
                 {
                     int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: true, AreaTime(player));
                     bool stageStarts = false;
-                    if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage, poisonDeath: true);
+                    var source = m.Poisons.LethalPoisonOwner;
+                    var credited = source is null ? player : DotOwner(player, source);
+                    if (lifeDamage > 0)
+                        (m.Life, stageStarts) = credited is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
+                            : TakeOwnerDamageLocked(credited, m, lifeDamage, poisonDeath: true);
                     m.Aggro = m.Life > 0;
                     if (m.Life == 0)
                     {
+                        if (credited is null) CaptureLootAilmentsAtDeath(m, now);
                         m.Dead = true;
                         CleanupDeadMonsterLocked(player.Area, id, m);
-                        CollectVaalSoulAtDeathLocked(player, m);
+                        if (source is not null) m.LastHitBy = credited;
+                        if (credited is not null) CollectVaalSoulAtDeathLocked(credited, m);
                         m.Poisons.ClearAtDeath(now, poisonDeath: true);
                         RecordDegenLoot(player.Area, m, m.Poisons.DeathLootAt ?? now, m.Poisons.DeathLoot);
                     }
-                    hits.Add((id, m, m.Life, damage));
+                    hits.Add((id, m, m.Life, source));
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }
                 if (m.Dead || m.Life == 0 || !m.Poisons.Poisoned)
@@ -232,7 +267,7 @@ public static partial class Game
             }
             if (done is not null) foreach (uint id in done) active.Remove(id);
         }
-        foreach (var (id, m, life, damage) in hits)
+        foreach (var (id, m, life, source) in hits)
         {
             if (life == 0)
                 SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
@@ -242,7 +277,12 @@ public static partial class Game
                     $"0x01b1 monster 0x{id:x} ({m.Label}) died of poison");
             else
                 Note(life == 0 ? $"0x01b1 monster 0x{id:x} ({m.Label}) died of poison" : null);
-            if (life == 0) await DotKilled(player, id, m);
+            if (life == 0)
+            {
+                if (source is not null && DotOwner(player, source) is null)
+                    await MonsterKilled(player, id, m, byMinion: true, byHit: false);
+                else await DotKilled(player, id, m);
+            }
         }
     }
 }

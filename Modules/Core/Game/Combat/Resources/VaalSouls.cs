@@ -96,6 +96,8 @@ public static partial class Game
     public static void CollectVaalSoulAtDeathLocked(Player player, SpawnedMonster monster)
     {
         if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return;
+        // This is also the lethal mutation boundary for hits whose kill notification yields before awarding achievements.
+        RecordVaalDeathFortification(player, monster);
         RefreshVaalSouls(player, onlyWhenChanged: true);
         if (!player.VaalSouls.CanGain)
         {

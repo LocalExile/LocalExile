@@ -23,6 +23,7 @@ public static class MapStatMonsters
     static IReadOnlyList<Inhabitants> inhabitants = [];
     static IReadOnlyList<Additional> additional = [];
     static IReadOnlyList<Inhabitants> extraPacks = [];
+    static IReadOnlyList<PackCatalog.Pack> t17Packs = [];
     static IReadOnlyList<int> atlasBosses = [];
     const string UnstableTentacleFiend = "Metadata/Monsters/LightningOrb/ElderTentacleFiendUberMaps";
     static readonly int[] StandaloneSynthesisGuardians = [7583, 7587, 7591, 7595];
@@ -53,6 +54,12 @@ public static class MapStatMonsters
                 .Where(k => k >= 0 && k < packs.Length).Select(k => Game.Packs.Find(packs[k].Text("Id") ?? ""))
                 .OfType<PackCatalog.Pack>().Where(p => p.Entries.Count > 0).ToArray()))
             .Where(e => e.Packs.Count > 0)];
+        t17Packs = [.. ClientTables.TableOrEmpty("AdditionalMonsterPacksFromStats")
+            .Where(r => r.IntOrNull("StatsKey") is int s && (uint)s + 1 == Stat.MapTrePctWithT17Packs)
+            .SelectMany(r => r.Ints("MonsterPacksKeys")).Distinct()
+            .Where(k => k >= 0 && k < packs.Length)
+            .Select(k => Game.Packs.Find(packs[k].Text("Id") ?? ""))
+            .OfType<PackCatalog.Pack>().Where(p => p.Entries.Count > 0)];
         // map_contains_additional_atlas_bosses: the bosses of the Atlas maps' own areas.
         atlasBosses = [.. ClientTables.TableOrEmpty("WorldAreas")
             .Where(r => (r.Text("Id") ?? "").StartsWith("MapWorlds", StringComparison.Ordinal))
@@ -71,6 +78,9 @@ public static class MapStatMonsters
         foreach (var entry in extraPacks)
             if (mods.Get(entry.Stat) is int count and > 0 && entry.Packs.Where(PackSupported).ToArray() is { Length: > 0 } pool)
                 result.Add(new(ExtraLabel + Program.Stats.Name(entry.Stat), pool, count, mods.PackSizeFactor));
+        if (mods.Get(Stat.MapChanceToSpawnT17PackPct) / 100 is int t17Count and > 0
+            && t17Packs.Where(PackSupported).ToArray() is { Length: > 0 } t17Pool)
+            result.Add(new(ExtraLabel + Program.Stats.Name(Stat.MapChanceToSpawnT17PackPct), t17Pool, t17Count, mods.PackSizeFactor));
         return result;
     }
 
@@ -125,6 +135,7 @@ public static class MapStatMonsters
     {
         if (mods is null) return source.ToList();
         var result = ReplaceInhabitants(source, mods, seed, floor, notes);
+        result = ApplyT17NightmarePacks(result, mods, seed, arrival, floor, notes);
         AddMonsters(result, mods, seed, arrival, notes);
         return result;
     }
@@ -144,7 +155,7 @@ public static class MapStatMonsters
         {
             var members = group.ToArray();
             // Bosses and encounters' own packs stay; only the area's ordinary packs change.
-            if (members.Any(s => s.Rarity == MonsterRarity.Unique || s.Pack.Contains('/'))) continue;
+            if (members.Any(s => s.Rarity == MonsterRarity.Unique || s.AdditionalSource is not null || s.Pack.Contains('/'))) continue;
             var at = members[0];
             var made = AreaPopulation.AtPacks([(pool[rng.Next(pool.Length)], at.X, at.Y, members.Max(s => s.Rarity))], floor,
                 Supported, rng.Next(), mods.PackSizeFactor);
@@ -156,6 +167,70 @@ public static class MapStatMonsters
         foreach (var spawn in source)
             if (!replacements.TryGetValue(spawn.PackId, out var replacement)) result.Add(spawn);
             else if (emitted.Add(spawn.PackId)) result.AddRange(replacement);
+        return result;
+    }
+
+    static List<AreaPopulation.Spawn> ApplyT17NightmarePacks(List<AreaPopulation.Spawn> source, MapMods mods, uint seed,
+        (int X, int Y) arrival, Func<int, int, bool> floor, List<string>? notes)
+    {
+        int replacePct = mods.Get(Stat.MapTrePctWithT17Packs);
+        int extraRem = mods.Get(Stat.MapChanceToSpawnT17PackPct) % 100;
+        if (replacePct <= 0 && extraRem <= 0) return source;
+        var pool = t17Packs.Where(PackSupported).ToArray();
+        if (pool.Length == 0) return source;
+        var rng = new Random(unchecked((int)(seed ^ 0x54313750u)));
+        var result = source;
+
+        if (replacePct > 0)
+        {
+            var replacements = new Dictionary<int, List<AreaPopulation.Spawn>>();
+            foreach (var group in source.Where(s => s.PackId > 0).GroupBy(s => s.PackId).OrderBy(g => g.Key))
+            {
+                var members = group.ToArray();
+                if (members.Any(s => s.Rarity == MonsterRarity.Unique || s.AdditionalSource is not null || s.MirroredRare || s.Pack.Contains('/'))) continue;
+                if (rng.Next(100) >= replacePct) continue;
+                var at = members[0];
+                var made = AreaPopulation.AtPacks([(pool[rng.Next(pool.Length)], at.X, at.Y, members.Max(s => s.Rarity))], floor,
+                    Supported, rng.Next(), mods.PackSizeFactor);
+                if (made.Count > 0) replacements[group.Key] = [.. made.Select(s => s with { PackId = group.Key, Pack = InhabitantLabel + "T17/" + s.Pack })];
+            }
+            if (replacements.Count > 0)
+            {
+                var next = new List<AreaPopulation.Spawn>(source.Count);
+                var emitted = new HashSet<int>();
+                foreach (var spawn in source)
+                    if (!replacements.TryGetValue(spawn.PackId, out var replacement)) next.Add(spawn);
+                    else if (emitted.Add(spawn.PackId)) next.AddRange(replacement);
+                result = next;
+                notes?.Add($"t17 nightmare packs: {replacements.Count} pack(s) upgraded");
+            }
+        }
+
+        if (extraRem > 0 && rng.Next(100) < extraRem)
+        {
+            AreaPopulation.Spawn? place = null;
+            long bestDistSq = -1;
+            for (int i = 0; i < result.Count; i++)
+            {
+                var s = result[i];
+                if (s.PackId <= 0 || s.Rarity == MonsterRarity.Unique) continue;
+                long dx = s.X - arrival.X, dy = s.Y - arrival.Y;
+                long distSq = dx * dx + dy * dy;
+                if (distSq > bestDistSq) { bestDistSq = distSq; place = s; }
+            }
+            var anchor = place is not null ? (place.X, place.Y) : arrival;
+            var made = AreaPopulation.AtPacks([(pool[rng.Next(pool.Length)], anchor.X, anchor.Y, MonsterRarity.Normal)], floor,
+                Supported, rng.Next(), mods.PackSizeFactor);
+            if (made.Count > 0)
+            {
+                int nextPack = 1;
+                for (int i = 0; i < result.Count; i++)
+                    if (result[i].PackId >= nextPack) nextPack = result[i].PackId + 1;
+                for (int i = 0; i < made.Count; i++)
+                    result.Add(made[i] with { PackId = nextPack, Pack = ExtraLabel + "T17/" + made[i].Pack });
+            }
+        }
+
         return result;
     }
 

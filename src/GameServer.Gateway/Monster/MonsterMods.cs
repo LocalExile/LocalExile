@@ -20,8 +20,15 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
     /// so restoring a <see cref="SavedMonster"/> on area re-entry never stacks them a second time.</summary>
     public bool SpeciesApplied { get; init; }
 
+    /// <summary>Rule sources already evaluated for this retained roll, including evaluations that added no modifiers.</summary>
+    public IReadOnlyList<string> AppliedSources { get; init; } = [];
+
     /// <summary>The rolled affixes (the explicit list), without the rarity's own mods.</summary>
     public IEnumerable<ItemMod> Affixes => Mods.Where(m => m.Section == ModSection.Explicit);
+
+    /// <summary>Permanent shrine buffs whose stats have already been folded into <see cref="Effects"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ushort>? ShrineBuffRows { get; init; }
 }
 
 /// <summary>
