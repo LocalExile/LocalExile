@@ -65,10 +65,10 @@ public sealed class StatEngineL1ScalingTests
     {
         await AssertDynamicScalingSocketsInfluencesCorpsesCursesAndPools();
         AssertDynamicScalingHotPathsZeroAllocation();
+        AssertTyrantCrownUsesTheStrongestBonusPerStat();
     }
 
-    [Fact]
-    public void Tyrant_crown_uses_the_strongest_equipped_or_received_bonus_per_stat()
+    static void AssertTyrantCrownUsesTheStrongestBonusPerStat()
     {
         using var fixture = new MinionUtilityTests.Fixture();
         var player = fixture.Player;

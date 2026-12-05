@@ -29,10 +29,10 @@ public sealed class StatRound2TailUniquesTests
         ChargeEffects_UtilityFlasks_Curses_And_AlreadyWired_Uniques_Operate_EndToEnd();
         DynamicScaling_CurseHistory_And_ElementalGemHelpers_Evaluate_Accurately();
         MantraTracksBuffChangesInTheStatFrame();
+        AssertDefiledForcesRefreshesAnExistingIgnite();
     }
 
-    [Fact]
-    public void Defiled_Forces_refreshes_an_existing_ignite_when_directly_cursing()
+    static void AssertDefiledForcesRefreshesAnExistingIgnite()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
