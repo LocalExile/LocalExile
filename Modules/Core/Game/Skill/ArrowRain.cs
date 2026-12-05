@@ -196,7 +196,7 @@ public static partial class Game
             VoidstormDriver = transform is null ? shot.VoidstormDriver : null,
             FromTrapOrMine = shot.FromTrapOrMine || from is not null && !mirage,
             FromMine = shot.FromMine || placedKind.Mine,
-            Penetration = from is not null && !shot.FromTrapOrMine
+            Penetration = fromPlaced && !shot.FromTrapOrMine
                 ? WithPlacedPenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own, placedKind.Mine) : shot.Penetration } };
         if (id == ConflagrationEffect)
         {

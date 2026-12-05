@@ -579,6 +579,28 @@ public class ArrowRainAndMirageTests
         long boostedDamage = RunTrapToxicPodDamage(10000);
         Assert.True(baseDamage > 0, $"Expected Trap Toxic Rain pods to deal damage under Ancestral Bond, got {baseDamage}.");
         Assert.True(boostedDamage > baseDamage * 1.5, $"Expected TrapDamagePlusPct to scale pod DoT ({boostedDamage} vs {baseDamage}).");
+
+        // Occupying Force gives a mirage its own firing position. Only an actual trap gains trap penetration.
+        static uint FirstRainHit(bool mirage, bool detached, int trapPenetration)
+        {
+            using var battle = new Battle("Rain of Arrows", mirage ? "Mirage Archer Support" : "Trap Support");
+            battle.StatOverrides[Stat.TrapDamagePenetratesPctElementalResistance] = trapPenetration;
+            battle.StatOverrides[Stat.GlobalCannotCrit] = 1;
+            using var hit = GameEvents.OutgoingDamage.Add("Game", (p, _, target, damage) =>
+                p == battle.Player && target == battle.Enemy ? DamagePacket.Of(DamageType.Fire, 100, 100) : damage);
+            var skill = Game.GemSkillEffects(battle.Player).Single();
+            Game.ReleaseArrowRain(battle.Session, skill.Id, skill, (120, 100), new(1), 0,
+                mirage: mirage, from: detached ? (100, 100) : null);
+            battle.Session.AdvanceTo(ProjectileRuntime.Time(.36));
+            return battle.Enemy.MaxLife - battle.Enemy.Life;
+        }
+
+        uint ordinary = FirstRainHit(mirage: true, detached: true, trapPenetration: 0);
+        Assert.True(ordinary > 0);
+        Assert.Equal(ordinary, FirstRainHit(mirage: true, detached: true, trapPenetration: 50));
+        Assert.Equal(ordinary, FirstRainHit(mirage: true, detached: false, trapPenetration: 50));
+        Assert.True(FirstRainHit(mirage: false, detached: true, trapPenetration: 50)
+            > FirstRainHit(mirage: false, detached: true, trapPenetration: 0));
     }
 
     [Fact]
