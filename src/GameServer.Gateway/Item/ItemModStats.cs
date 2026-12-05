@@ -95,7 +95,13 @@ public static class ItemModStats
         foreach (var item in equipment)
             foreach (var value in Values(item, mods, local, subject, statExists, game))
             {
-                if (local || !InfluencedItemConditions.Read(Program.Stats.Name(value.Id), out string target, out var influence, out int required))
+                if (!local && value.Id == Stat.GainPctOfPhysAsExtraChaosPerElderItemEquipped)
+                {
+                    int elder = influencedPool.Count(equipped => (equipped.Influences & ItemInfluence.Elder) != 0);
+                    if (elder > 0)
+                        yield return (Stat.PhysicalDamagePctToAddAsChaos, AttributeModifiers.Signed((long)value.Value * elder));
+                }
+                else if (local || !InfluencedItemConditions.Read(Program.Stats.Name(value.Id), out string target, out var influence, out int required))
                     yield return value;
                 else if (influencedPool.Count(equipped => (equipped.Influences & influence) != 0) >= required)
                     foreach (uint stat in InfluencedItemConditions.Targets(target)) yield return (stat, value.Value);
@@ -192,6 +198,19 @@ public static class ItemModStats
             + (row.GenerationType == ItemRolls.Prefix ? effect.Prefix
                 : row.GenerationType == ItemRolls.Suffix ? effect.Suffix : 0)
             + (effect.Unveiled != 0 && IsVeiledMod(row) ? effect.Unveiled : 0);
+
+    /// <summary>The rolled value of a native item modifier, including the item's explicit affix scaling.</summary>
+    public static int ModifierStatValue(Item item, ModCatalog mods, uint stat)
+    {
+        var effect = Effect(item, mods);
+        long value = 0;
+        foreach (var mod in item.Mods)
+            if (mods.ByHash(mod.Hash) is { } row)
+                for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                    if (row.Stats[i].Id == stat)
+                        value += Scale(mod.Values[i], EffectPercent(mod, row, effect));
+        return AttributeModifiers.Signed(value);
+    }
 
     /// <summary>Whether a stat marks its mod as an aura for other creatures. The marker is a display stat: "nearby"
     /// (enemies or allies) or a debuff the wearer puts on them.</summary>

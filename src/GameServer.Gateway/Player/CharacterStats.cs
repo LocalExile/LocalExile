@@ -98,6 +98,8 @@ public static class CharacterStats
         public int BaseSpellDodgeChance { get; init; }
         // Real pool builds retain the signed base before the one final floor; legacy partial pools use their rating.
         public long AccuracyBase { get; init; } = Accuracy;
+        public uint? LifeBeforeChaosInoculation { get; init; }
+        public uint LifeBasedHitThreshold => LifeBeforeChaosInoculation ?? Life;
         public int AccuracyAreaMorePct { get; init; }
         public int AccuracyWeaponMorePct { get; init; }
         // Deadeye's Avidity: "5% more Accuracy Rating per Frenzy Charge" (Stats row 20753, PassiveSkills
@@ -276,8 +278,9 @@ public static class CharacterStats
             + LifeManaPoolSources.AdditionalMana(level, intel, b);
         int lifeConversion = Math.Clamp(b.LifeToEnergyShieldPct, 0, 100);
         decimal lifeMore = Math.Max(0m, 100m + b.LifeMorePct) / 100m;
-        uint life = b.ChaosInoculation ? 1 : (uint)Math.Clamp(decimal.Floor(flatLife
+        uint ordinaryLife = (uint)Math.Clamp(decimal.Floor(flatLife
             * (100m + b.LifePct) / 100m * lifeMore * (100 - lifeConversion) / 100m), 1m, int.MaxValue);
+        uint life = b.ChaosInoculation ? 1u : ordinaryLife;
         int manaPct = ActorScale.Saturate((long)b.ManaPct + (b.ManaStrengthDivisor > 0 ? str / b.ManaStrengthDivisor : 0));
         uint mana = b.ManaPerFourStrength == 0
             ? (uint)Math.Clamp(decimal.Floor(flatMana * (100m + manaPct) / 100m), 0m, int.MaxValue)
@@ -476,6 +479,7 @@ public static class CharacterStats
             {
                 ArmourWhileMoving = armourWhileMoving,
                 AttributesResolved = true, AccuracyBase = accuracyBase,
+                LifeBeforeChaosInoculation = b.ChaosInoculation ? ordinaryLife : null,
                 AttackSpeedIncreasedPct = attackSpeedIncreased, AttackSpeedMorePct = b.AttackSpeedMorePct,
                 ConvertSuppressionToSpellDodge = b.ConvertSuppressionToSpellDodge, BaseSpellDodgeChance = b.BaseSpellDodgeChance,
             };

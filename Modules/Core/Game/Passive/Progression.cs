@@ -1781,7 +1781,8 @@ public static partial class Game
             && AugyreCriticalWindowActive(player);
         var sources = new Dictionary<uint, int>(snapshot.Stats);
         if (Stat.BaseMovementVelocityPlusPct is var cryMovement)
-            sources[cryMovement] = ActorScale.Saturate((long)sources.GetValueOrDefault(cryMovement) + IntimidatingCryMovement(player));
+            sources[cryMovement] = ActorScale.Saturate((long)sources.GetValueOrDefault(cryMovement)
+                + ScaleReceivedBuff(IntimidatingCryMovement(player), snapshot.Stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct)));
         AvianReconcileLocked(player, AreaTime(player), snapshot.Stats);
         CrabReconcileLocked(player, AreaTime(player), snapshot.Stats);
         foreach (var (key, value) in AvianRawStatsLocked(player, snapshot.Stats, includeReceived: true).Concat(CrabRawStatsLocked(player, snapshot.Stats)))
@@ -2149,6 +2150,14 @@ public static partial class Game
             (int)RawAccuracy(PlayerAccuracyModifiers.BootsMore), blindLess: 0, areaMorePct: areaAccuracy,
             weaponMorePct: weaponAccuracy, chargeMorePct: chargeAccuracyMore);
         var pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
+        int tribunalReservation = EquipmentInput(Stat.ManaReservationEfficiencyPlusPctPer250TotalAttributes);
+        if (tribunalReservation != 0)
+        {
+            long attributes = (long)pools.Strength + pools.Dexterity + pools.Intelligence;
+            int efficiency = ActorScale.Saturate(bonus.ManaReservationEfficiencyPct + attributes / 250 * tribunalReservation);
+            bonus = bonus with { ManaReservationEfficiencyPct = efficiency };
+            pools = pools with { ManaReservationEfficiencyPct = efficiency };
+        }
         // Life-derived defences use the completed maximum Life. Their flat grants cannot feed back into it.
         int itemReservationPercent = EquipmentStat(LifeReservation.ItemPercentStat);
         var reservedLife = LifeReservation.FromInputs((int)pools.Life, itemReservationPercent,
@@ -2227,7 +2236,10 @@ public static partial class Game
         double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
         if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
             blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
-        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
+        int tribunalBlock = player.ReceivedAuras.Values.Where(aura => aura.EffectId == AuraCatalog.TribunalAlly)
+            .Select(aura => aura.SkillStats?.FirstOrDefault(stat => stat.Key == Stat.AdditionalBlockPct).Value ?? 0)
+            .DefaultIfEmpty(0).Max();
+        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack + tribunalBlock) * blockFactor);
         int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
         pools = pools with
         {
@@ -2530,11 +2542,12 @@ public static partial class Game
         int lightningChaosRes = Get(Stat.LightningAndChaosDamageResistancePct);
         // Reservation efficiency: generic efficiency applies to both pools; the mana/life-specific stats only to theirs.
         // Aura effect is the generic non-curse/aura effect; the Reservation mastery's self-aura effect is included.
-        int manaReservation = Get(Stat.BaseManaReservationEfficiencyPlusPct) + Get(Stat.BaseReservationEfficiencyPlusPct)
-            + Get(Stat.ManaReservationEfficiencyPlusPct) + Get(Stat.ReservationEfficiencyPlusPct)
-            - 2 * Get(Stat.ManaReservationEfficiencyMinus2PctPer1);
-        int lifeReservation = Get(Stat.BaseLifeReservationEfficiencyPlusPct) + Get(Stat.BaseReservationEfficiencyPlusPct)
-            + Get(Stat.LifeReservationEfficiencyPlusPct) + Get(Stat.ReservationEfficiencyPlusPct);
+        long reservationEfficiency = (long)Get(Stat.BaseReservationEfficiencyPlusPct) + Get(Stat.ReservationEfficiencyPlusPct)
+            - 2L * Get(Stat.ReservationEfficiencyMinus2PctPer1);
+        int manaReservation = ActorScale.Saturate(reservationEfficiency + Get(Stat.BaseManaReservationEfficiencyPlusPct)
+            + Get(Stat.ManaReservationEfficiencyPlusPct) - 2L * Get(Stat.ManaReservationEfficiencyMinus2PctPer1));
+        int lifeReservation = ActorScale.Saturate(reservationEfficiency + Get(Stat.BaseLifeReservationEfficiencyPlusPct)
+            + Get(Stat.LifeReservationEfficiencyPlusPct));
         // Absolution's increase counts while the player has a linked target, as the client's 0x142829960 adds it.
         int auraEffect = Get(Stat.NonCurseAuraEffectPlusPct) + Get(Stat.AuraEffectPlusPct)
             + Get(Stat.AuraEffectOnSelfFromYourSkillsPlusPct)

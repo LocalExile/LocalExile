@@ -964,7 +964,7 @@ public static partial class Game
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
                     weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                    meleeStrike: weapon.Melee,
+                    meleeStrike: weapon.Melee, defaultWeaponAttack: true,
                     weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, ownPenetration, spell: false, weapon));
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, ownPenetration, m, spell: false, attack: true, at, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
@@ -1001,7 +1001,9 @@ public static partial class Game
                 TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
-                if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
+                if (player.TinctureEffects.AnyEffective)
+                    TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player),
+                        meleeWeapon: weapon.Melee && weapon.ItemClass is not null);
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical);
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
@@ -2847,7 +2849,10 @@ public static partial class Game
         int Player(uint name) => GolemStat(playerStats, name);
         var groundStats = SkillAreaStats(player, own, gem.Effect, playerStats);
         int groundRadius = SkillArea.Radius(16, groundStats.GetValueOrDefault, spell: true);
-        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player,
+            key => key == SkillDurationModifiers.IncreasedDuration
+                ? ActorScale.Saturate((long)Own(key) + Player(Stat.IceDashDurationPlusPct) + Own(Stat.IceDashDurationPlusPct))
+                : Own(key));
         var crit = CaptureSkillCriticalRoll(player, gem.Id);
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null);
         if (use?.Current(player) != true) return;
@@ -5102,6 +5107,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? weaponLocal = null, offHandLocal = null;
         int weaponWitherChance = 0;
         string? sweepWeaponClass = null, secondSweepWeaponClass = null;
+        bool sweepMeleeWeapon = false;
         ImpaleRules impale = default, criticalImpale = default;
         // Every monster gets its hit before the sweep's deaths run their loot, experience and quest work, and before a
         // Mirrored monster's reflected ailments reach the player (its freeze would end the action between two targets).
@@ -5270,6 +5276,7 @@ public static partial class Game
                             clawAttack = WeaponIdentity.CountsAs(sourceWeapon.ItemClass, local, "Claw");
                             tinctureKill = TinctureKillBonusFor(player, playerStats, hand);
                             weaponContactSource = SkeletonWeaponContactSource(player, hand, local);
+                            sweepMeleeWeapon = sourceWeapon.Melee;
                             weaponWitherChance = local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0;
                         }
                         bool? hitArea = boneshatter?.Pulse ?? (infernalBlast is not null ? true
@@ -5295,6 +5302,7 @@ public static partial class Game
                         {
                             offHandLocal = bothOff?.LocalSources;
                             secondWeaponContactSource = SkeletonWeaponContactSource(player, AttackHand.Off, offHandLocal);
+                            sweepMeleeWeapon |= bothOff is { Melee: true, ItemClass: not null };
                             secondSweepWeaponClass = bothOff?.ItemClass;
                             clawAttack |= WeaponIdentity.CountsAs(secondSweepWeaponClass, bothOff?.LocalSources, "Claw");
                             weaponWitherChance = Math.Max(weaponWitherChance,
@@ -5408,6 +5416,9 @@ public static partial class Game
                             playerStats, sourceWeapon, hand == AttackHand.Off);
                         impale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, melee: meleeStrike);
                         criticalImpale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, critical: true, melee: meleeStrike);
+                        int exertKnockback = totalExertWarcries > 0
+                            ? ActorScale.Saturate((long)playerStats.GetValueOrDefault(global::Stat.ExertedAttackKnockbackChancePct)
+                                + skillStats.GetValueOrDefault(global::Stat.ExertedAttackKnockbackChancePct)) : 0;
                         if (removeStunAndKnockback)
                         {
                             var adjusted = new Dictionary<uint, int>(skillStats)
@@ -5416,9 +5427,13 @@ public static partial class Game
                             };
                             ailmentSkillStats = adjusted;
                         }
-                        else if (extraKnockbackDistancePct != 0 || (offHandWeapon && skillStats.GetValueOrDefault(global::Stat.GlobalKnockback) != 0))
+                        else if (exertKnockback != 0 || extraKnockbackDistancePct != 0
+                            || (offHandWeapon && skillStats.GetValueOrDefault(global::Stat.GlobalKnockback) != 0))
                         {
                             var adjusted = new Dictionary<uint, int>(skillStats);
+                            if (exertKnockback != 0)
+                                adjusted[global::Stat.BaseGlobalChanceToKnockbackPct] = ActorScale.Saturate((long)exertKnockback
+                                    + adjusted.GetValueOrDefault(global::Stat.BaseGlobalChanceToKnockbackPct));
                             if (extraKnockbackDistancePct != 0)
                                 adjusted[global::Stat.KnockbackDistancePlusPct] = adjusted.GetValueOrDefault(global::Stat.KnockbackDistancePlusPct) + extraKnockbackDistancePct;
                             if (offHandWeapon && adjusted.GetValueOrDefault(global::Stat.GlobalKnockback) != 0
@@ -5950,7 +5965,8 @@ public static partial class Game
                                 skillStats.GetValueOrDefault(global::Stat.ApplyEnemyImpaleDamageToNearbyEnemiesOnKillingBlowPctChance),
                                 at, playerStats, playerKill: true);
                         }
-                        if (ownerContact && !spell && player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
+                        if (ownerContact && !spell && player.TinctureEffects.AnyEffective)
+                            TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player), meleeWeapon: sweepMeleeWeapon);
                         // Devour: a killing blow recovers the support's life/mana and consumes the corpse (the kill removes it).
                         if (ownerContact && applied.Value.Life == 0)
                         {
@@ -6761,7 +6777,7 @@ public static partial class Game
         {
             MaximumEnergyShield = player.EnergyShield.Maximum,
         };
-        double chance = PlayerHitRecovery.Chance(damage, player.PlayerMaxLife, Get, hit);
+        double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))

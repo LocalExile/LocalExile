@@ -288,6 +288,47 @@ public sealed class StatEngineL2MetaUniquesTests
     }
 
     [Fact]
+    public void Ground_and_incoming_damage_over_time_use_current_resistance_and_resource_defences()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        double at = Math.Ceiling(Game.AreaTime(player)) + 1;
+        var stats = new Dictionary<uint, int>();
+        player.Pools = player.Pools with { ChaosResistance = 0, EnergyShield = 500 };
+        player.EnergyShield.SetMaximum(500, refill: true);
+        double groundCarry = 0, physicalCarry = 0;
+        var ground = new object();
+        player.Degens.SetRawChaos(ground, 100);
+        int GroundDamage(double from, DamageTakenWindow lethe = default) =>
+            Game.ApplyGroundDegenOverTime(player, from, from + 1, 1, 1, default,
+                false, stats.GetValueOrDefault, ref groundCarry, ref physicalCarry, out _, stats, lethe);
+        Assert.Equal(100, GroundDamage(at));
+        stats[Stat.AdditionalChaosResistanceAgainstDamageOverTimePct] = 30;
+        Assert.Equal(70, GroundDamage(at + 1));
+        player.Pools = player.Pools with { ChaosResistance = 20 };
+        Assert.Equal(50, GroundDamage(at + 2));
+        Assert.Equal(500u, player.EnergyShield.Current);
+
+        player.Degens.SetRawChaos(ground, 0);
+        stats.Clear();
+        stats[Stat.KeystoneEldritchBattery] = 1;
+        Assert.Equal(100, Game.DamagePlayerNonChaosOverTime(player, DamageType.Physical, 100, at + 3, stats.GetValueOrDefault));
+        Assert.Equal(500u, player.EnergyShield.Current);
+
+        stats.Clear();
+        stats[Stat.KeystoneManaShield] = 1;
+        player.EnergyShield.SetMaximum(0, refill: true);
+        player.PlayerMana = 100;
+        Assert.Equal(60, Game.DamagePlayerNonChaosOverTime(player, DamageType.Fire, 100, at + 4, stats.GetValueOrDefault));
+        Assert.Equal(60u, player.PlayerMana);
+
+        stats.Clear();
+        player.Degens.Set(ground, DamageType.Fire, 100);
+        Assert.Equal(50, GroundDamage(at + 5, new(at + 5, at + 6, .5)));
+        Assert.Equal(100, GroundDamage(at + 6));
+    }
+
+    [Fact]
     public async Task Defence_kill_debuff_and_flask_meta_uniques_enforce_real_player_paths()
     {
         using var f = new MinionUtilityTests.Fixture();
