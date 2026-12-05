@@ -104,6 +104,7 @@ public sealed class AtlasModule : IModule
                 var data = WorldOf(modPeer).AccountData;
                 var mapRun = global::Game.MapRunOf(peer);
                 bool completed = AtlasProgress.Complete(data, [node]);
+                if (completed) StandardCatchUp.Apply(peer, data, node);
                 EldritchInfluence.SyncKiracProgress(peer, data, mapRun?.Area.Tier);
                 bool bonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node)
                     && AtlasProgress.CompleteBonus(data, [node]);
