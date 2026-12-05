@@ -433,12 +433,17 @@ public sealed class MonsterElementalAilments
 
     public Effect? ChillFromHit(DamagePacket damage, bool critical, double threshold, double now,
         Func<uint, int> attacker, Func<uint, int> target, double area, bool coldTakenFromChill,
-        bool includeAllDamage = false, uint source = 0)
+        bool includeAllDamage = false, uint source = 0) =>
+        ChillFromHit(damage, critical, threshold, now, attacker, target, area, coldTakenFromChill, includeAllDamage, source, null);
+
+    Effect? ChillFromHit(DamagePacket damage, bool critical, double threshold, double now,
+        Func<uint, int> attacker, Func<uint, int> target, double area, bool coldTakenFromChill,
+        bool includeAllDamage, uint source, DamagePacket? maceChillDamage)
     {
         if (threshold <= 0 || CannotInflict("chill", attacker)) return null;
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return null;
-        double chilling = Inflicting("chill", DamageType.Cold, damage, attacker, critical);
+        double chilling = Inflicting("chill", DamageType.Cold, damage, attacker, critical, maceChillDamage);
         if (includeAllDamage)
         {
             double combined = Inflicting("chill", DamageType.Cold, damage,
@@ -446,8 +451,11 @@ public sealed class MonsterElementalAilments
             if (combined <= chilling) return null; // The normal hit already evaluated the same cold share.
             chilling = combined;
         }
-        return Apply(new(Kind.Chill, now, now + 2, Effectiveness(chilling * AsThough(Kind.Chill, attacker), threshold,
-            EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), attacker(Stat.ChillMinimumSlowPct)))
+        int magnitude = Effectiveness(chilling * AsThough(Kind.Chill, attacker), threshold,
+            EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), attacker(Stat.ChillMinimumSlowPct));
+        if (magnitude > 0 && RandomRolls.Chance(target(Stat.AvoidAllElementalStatusPct), 100, Random.Shared))
+            return null;
+        return Apply(new(Kind.Chill, now, now + 2, magnitude)
         {
             MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
             ColdTaken = coldTakenFromChill,
@@ -462,9 +470,9 @@ public sealed class MonsterElementalAilments
     /// Sign) keeps a type out whatever lets it, as a cannot does. A critical strike also lets every type with "All Damage
     /// from Critical Strikes can Shock" (all_damage_from_critical_strikes_can_*: Stormblood during its effect).</summary>
     static double Inflicting(string ailment, DamageType own, DamagePacket damage, Func<uint, int> attacker,
-        bool critical = false)
+        bool critical = false, DamagePacket? additionalEligible = null)
     {
-        bool Counts(DamageType type)
+        bool Counts(DamageType type, bool allowAllDamage = false)
         {
             string name = type.ToString().ToLowerInvariant();
             bool reassigned = (type, ailment) is (DamageType.Cold, "freeze" or "chill") && attacker(Stat.UniqueColdDamageIgnites) != 0
