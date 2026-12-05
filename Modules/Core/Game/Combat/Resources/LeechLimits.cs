@@ -75,10 +75,12 @@ public static class LeechLimits
                     * Input(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved);
             decimal instance = Math.Max(0, Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_%_max_{maximumName}"), BaseInstancePercent))
                 * Math.Max(0, 100 + instanceIncrease);
+            decimal fullRageIncrease = pool == "life" && Flag(Stat.IsAtMaximumRage)
+                ? Input(Stat.MaximumTotalLifeRecoveryPerSecondFromLeechPlusPctWhileAtMaxRage) : 0;
             decimal rate = Math.Max(0, Input(Stat.Of($"maximum_{pool}_leech_rate_%_per_minute"),
                     pool == "energy_shield" ? BaseEnergyShieldRatePercentPerMinute : BaseLifeManaRatePercentPerMinute))
                 * Math.Max(0, 100 + Input(Stat.Of($"maximum_{pool}_leech_rate_+%")) + Input(Stat.MaximumLeechRatePlusPct)
-                    + Input(Stat.MapPlayerMaximumLeechRatePlusPct)
+                    + Input(Stat.MapPlayerMaximumLeechRatePlusPct) + fullRageIncrease
                     // The Elder ring's "#% increased Maximum total Life Recovery per second from Leech" is a twelfth.
                     + (pool == "life" ? decimal.Truncate(Input(Stat.MaximumLifeLeechRatePlus1PctPer12StatValue) / 12) : 0));
             if (pool == "energy_shield" && Flag(Stat.MaximumEnergyShieldLeechAmountPerLeechIsDoubled)) instance *= 2;
