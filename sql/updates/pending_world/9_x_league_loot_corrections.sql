@@ -1,21 +1,21 @@
 -- League loot review corrections. Legion map reward chance factor now read by code (1000 is the value the code used);
--- unsourced values changed in this PR are labelled as server estimates; floors and vault pile numbers that were
+-- unsourced values changed by the loot parity work are labelled as server estimates; floors and vault pile numbers that were
 -- literals next to converted ones move to loot_constants. Every new value equals the old literal.
 
 UPDATE loot_constants SET value = 1000, source = 'server estimate (no retail source)',
     notes = 'Maps reward roll chance factor (GUESS), LegionRewards; 1000 is the value the code used, 20 was never read'
     WHERE key = 'legion.reward.map_chance_factor';
 
-UPDATE loot_constants SET source = 'server estimate (no retail source), changed in this PR, no retail source',
+UPDATE loot_constants SET source = 'server estimate (no retail source), changed from the pre-loot-parity code value',
     notes = 'Changed in the 3.29 loot parity PR (main had 4/12/22/30/35/40 for shrieking..other); the numbers are a server estimate, LegionRewards.Weight'
     WHERE key IN ('legion.essence.weight.shrieking', 'legion.essence.weight.screaming', 'legion.essence.weight.wailing',
         'legion.essence.weight.weeping', 'legion.essence.weight.muttering', 'legion.essence.weight.other');
 
-UPDATE loot_constants SET source = 'server estimate (no retail source), changed in this PR, no retail source',
+UPDATE loot_constants SET source = 'server estimate (no retail source), changed from the pre-loot-parity code value',
     notes = 'Changed in the 3.29 loot parity PR (main had 15 for the shard and 6 for the orb); the four Engineer and Horizon orb and shard entries were also removed from the Legion harbinger pool; a server estimate, LegionRewards.Weight'
     WHERE key IN ('legion.harbinger.weight.upgrademaptiershard', 'legion.harbinger.weight.upgrademaptier');
 
-UPDATE loot_constants SET source = 'server estimate (no retail source), changed in this PR, no retail source',
+UPDATE loot_constants SET source = 'server estimate (no retail source), changed from the pre-loot-parity code value',
     notes = 'Changed in the 3.29 loot parity PR (main had 20); the numbers are a server estimate, BlightChests.cs'
     WHERE key = 'blight.chest.map_chance_factor';
 
