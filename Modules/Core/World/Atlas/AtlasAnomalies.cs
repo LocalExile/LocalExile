@@ -165,21 +165,41 @@ public static class AtlasAnomalies
 
     // ---- Discovery / Unlocking on Map Completion -----------------------------------------------------------------------
 
-    /// <summary>Rolls Atlas Anomaly discovery when a normal Atlas map is completed.
-    /// Sets the discovered Anomaly's LQF (<c>1836–1839, 1842–1853</c>) and <c>LQF 1884</c> (<c>RandomContentAnomalyEncountered</c>).</summary>
-    public static async Task<AnomalyDef?> TryDiscoverOnMapCompletion(Player player, Random? rng = null, bool guaranteed = false)
+    /// <summary>Local policy (<c>unknown-source</c>: the retail chance is unpublished): each Anomaly of the quadrant rolls
+    /// independently, so the expected count stays near the old flat 15% per map.</summary>
+    public const int ManifestChancePercent = 5;
+    public const int MinMapTier = 16;
+
+    /// <summary>Atlas Anomalies manifest after a T16+ map completes in a quadrant a socketed Voidstone elevates.</summary>
+    public static bool CanManifest(Player player, int mapTier, int region)
     {
-        if (_anomalies.Count == 0) return null;
+        if (mapTier < MinMapTier || (uint)region >= 4) return false;
+        int mask = MapBossFights.CachedVoidstoneMask(PersonalStashOf(player), ItemsFor(player));
+        var slots = new HashSet<int>();
+        for (int slot = 0; slot < 4; slot++)
+            if ((mask & (1 << slot)) != 0) slots.Add(slot);
+        return AtlasProgress.IsRegionElevated(region, slots);
+    }
+
+    /// <summary>Rolls every not-yet-open Anomaly of <paramref name="region"/> (<c>AtlasNode.Region</c> = the completed
+    /// node's quadrant) independently; each one that rolls is unlocked (LQF <c>1836–1839, 1842–1853</c> and
+    /// <c>LQF 1884</c>). <paramref name="guaranteed"/> skips the tier/Voidstone gate and the rolls: it unlocks one Anomaly
+    /// (any quadrant when <paramref name="region"/> is negative) for tests.</summary>
+    public static async Task<IReadOnlyList<AnomalyDef>> TryDiscoverOnMapCompletion(Player player, int region, int mapTier,
+        Random? rng = null, bool guaranteed = false)
+    {
+        if (_anomalies.Count == 0) return [];
         var random = rng ?? Random.Shared;
-        if (!guaranteed && random.Next(100) >= 15) return null;
+        if (!guaranteed && !CanManifest(player, mapTier, region)) return [];
 
         var lqfs = player.Character.LeagueQuestFlags;
-        var eligible = _anomalies.Where(a => !lqfs.Contains(a.UnlockLqf)).ToList();
-        if (eligible.Count == 0) return null;
-
-        var chosen = eligible[random.Next(eligible.Count)];
-        await UnlockAnomaly(player, chosen);
-        return chosen;
+        var eligible = _anomalies.Where(a => (region < 0 || a.Region == region) && !lqfs.Contains(a.UnlockLqf)).ToList();
+        if (guaranteed)
+            eligible = eligible.Count == 0 ? [] : [eligible[random.Next(eligible.Count)]];
+        else
+            eligible = eligible.Where(_ => random.Next(100) < ManifestChancePercent).ToList();
+        foreach (var anomaly in eligible) await UnlockAnomaly(player, anomaly);
+        return eligible;
     }
 
     public static async Task UnlockAnomaly(Player player, AnomalyDef anomaly)

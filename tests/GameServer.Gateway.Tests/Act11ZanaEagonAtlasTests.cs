@@ -183,8 +183,12 @@ public sealed class Act11ZanaEagonAtlasTests
 
         // 3. Atlas Anomalies (AtlasNode 166..181): discover -> unlock LQF + 1884 -> open via MapOpening with 0 items -> consume LQF.
         Assert.Equal(16, AtlasAnomalies.All.Count);
-        var discovered = await AtlasAnomalies.TryDiscoverOnMapCompletion(player, new Random(7), guaranteed: true);
-        Assert.NotNull(discovered);
+        // Not manifested without a T16 map in a Voidstone-elevated quadrant (no Voidstone is socketed here).
+        Assert.Empty(await AtlasAnomalies.TryDiscoverOnMapCompletion(player, 0, 15, new Random(7)));
+        Assert.Empty(await AtlasAnomalies.TryDiscoverOnMapCompletion(player, 0, 16, new Random(7)));
+        Assert.DoesNotContain(AtlasAnomalies.LqfAnomalyEncountered, player.Character.LeagueQuestFlags);
+        var discovered = Assert.Single(await AtlasAnomalies.TryDiscoverOnMapCompletion(player, 2, 16, new Random(7), guaranteed: true));
+        Assert.Equal(2, discovered.Region);
         Assert.Contains(discovered.UnlockLqf, player.Character.LeagueQuestFlags);
         Assert.Contains(AtlasAnomalies.LqfAnomalyEncountered, player.Character.LeagueQuestFlags);
 

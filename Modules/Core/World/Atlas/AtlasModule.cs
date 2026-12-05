@@ -131,7 +131,7 @@ public sealed class AtlasModule : IModule
                 if (AtlasFeature.IsKiracMissionRun(mapRun))
                     await AtlasFeature.OnKiracMissionCompleted(peer);
                 if (node.IsNormalMap && !node.RequiresSpecificItem)
-                    await AtlasAnomalies.TryDiscoverOnMapCompletion(peer);
+                    await AtlasAnomalies.TryDiscoverOnMapCompletion(peer, node.Region, mapRun?.Area.Tier ?? 0);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
