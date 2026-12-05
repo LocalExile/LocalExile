@@ -862,6 +862,7 @@ public static partial class Game
                 StopSearingBond(t, bytes);
                 TotemChannels.Remove(t);
                 RetireWinterOrbTotem(player, t);
+                player.ProjectileRuntime?.RetireTotemStormCall(t);
                 TotemRegen.Remove(t);
                 player.Area.Buffs.Clear(t.Id, TrarthanRuin, t.Id);
                 // Source 0 takes it off the roster; once, in the batch that carries its death.
@@ -1122,6 +1123,9 @@ public static partial class Game
         ushort feedbackSequence = ConduitFeedbackSequence(effect, sequence);
         int conduitHitPct = shockConduit ? skill.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool splash = false;
+        int flameSurgeBurningMore = effect == "FlameSurge" ? skill.Stats.GetValueOrDefault(Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies) : 0;
+        int flameSurgeExistingIgnite = effect == "FlameSurge" ? skill.Stats.GetValueOrDefault(Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
+        int flameSurgeNewIgnite = effect == "FlameSurgeAltX" ? skill.Stats.GetValueOrDefault(Stat.FlameSurgeBurningGroundOnIgniteDamagePct) : 0;
         var ignite = SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs);
         var poison = SupportedPoison(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs);
         var bleed = attack
@@ -1170,7 +1174,7 @@ public static partial class Game
             int chance = CriticalChanceOn(player, id,
                 SupportedCriticalChanceFor(player, totem.SkillId, release: false, extraIncrease: extraCriticalIncrease),
                 SupportedCriticalChanceVsBlinded(player, totem.SkillId, false), SupportedCriticalChanceVsGround(player, totem.SkillId, false));
-            bool crit = RollCriticalStrike(player, chance, out bool twiceCritical, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
+            bool crit = RollCriticalStrike(player, forceCritical ? 10_000 : chance, out bool twiceCritical, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
@@ -1179,6 +1183,8 @@ public static partial class Game
             int sourceMultiplier = crit ? SupportedCriticalMultiplier(player, totem.SkillId) : 100;
             int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
+            if (flameSurgeBurningMore != 0 && BurningTarget(player, m, now))
+                damage = (int)Math.Floor(damage * Math.Max(0, 1 + flameSurgeBurningMore / 100d));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: !attack, now, damage, takenRules);
             int directDamage = damage;
             bool canLeech = skill.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0;
@@ -1199,6 +1205,9 @@ public static partial class Game
             if (ElementalOverloadCritLocked(player, totem.SkillId, SkillsFor(player).EffectId(skill.Effect), ownerStats, crit)
                 is { } overload)
                 session.Packet(overload);
+            if (flameSurgeExistingIgnite > 0)
+                session.PlaceFlameSurgeGround(m, skill.Effect, combusting: false, now,
+                    m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d, skill.Stats, caster, totem);
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             onHit?.Invoke(id);
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
@@ -1220,10 +1229,17 @@ public static partial class Game
                 var hitIgnite = !ReferenceEquals(hitInputs, inputs)
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
                     : ignite;
-                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0)
-                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite, ailmentMore),
-                        crit, now, playerIgnite: false) ?? [])
+                if (forceIgnite) hitIgnite = hitIgnite with { Chance = 100 };
+                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
+                    && IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite, ailmentMore),
+                        crit, now, default, out double igniteDps, playerIgnite: false) is { } packets)
+                {
+                    foreach (var packet in packets)
                         session.World(id, packet);
+                    if (flameSurgeNewIgnite > 0)
+                        session.PlaceFlameSurgeGround(m, skill.Effect, combusting: true, now,
+                            igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
+                }
                 if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0)
                     foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
                         session.World(id, packet);
