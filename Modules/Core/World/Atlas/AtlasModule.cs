@@ -190,6 +190,7 @@ public sealed class AtlasModule : IModule
         module.Lifetime.Own(new FoilRewardTables());
         VoidbornReliquary.Register(module.Manifest.Id);
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
+        GameEvents.MapOpening.Add(module.Manifest.Id, MapTierGate.Check);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
