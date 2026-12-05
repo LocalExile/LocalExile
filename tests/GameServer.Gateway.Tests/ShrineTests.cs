@@ -471,6 +471,50 @@ public sealed partial class ShrineTests
     }
 
     [Fact]
+    public async Task Stale_memo_from_an_external_maximum_change_keeps_the_ratio_on_final_leave()
+    {
+        ShrineRegistry.RegisterDefaults();
+        await using var owner = await ShrineWire.Open(new InstanceState());
+        var player = owner.Player;
+        const uint original = 1_021_973;
+        try
+        {
+            var monster = new SpawnedMonster("shrine target", new(112, 100, 10, (_, _) => true, 1000, 1000), 20, 5, original);
+            player.Area.Monsters[0x7073] = monster;
+            _ = monster.Effects;
+            monster.StatsByFrame = true;   // the Stats phase applies the aura's stats and then rescales the maximum
+            // call 1: the first aura builds the memo, baseline = the pre-aura maximum.
+            var massive = ShrineCatalog.Find("Massive")!;
+            var massiveShrine = new ShrineInstance { Definition = massive, At = (112, 100), Before = ShrineRegistry.Before(massive) };
+            var acceleration = ShrineCatalog.Find("Acceleration")!;
+            var accelerationShrine = new ShrineInstance { Definition = acceleration, At = (113, 100), Before = ShrineRegistry.Before(acceleration) };
+            var ctx = new ShrineContext(player, 0);
+            foreach (var effect in massiveShrine.Before) await effect.OnNearbyMonsterEnter(ctx, massiveShrine, 0x7073);
+            monster.RebuildStats();
+            var inside = monster.MaxLife;   // L1
+            // an external source (Torment, Legion) replaces the maximum while the aura is on.
+            var external = inside * 3;      // L1'
+            monster.MaxLife = external;
+            // call 2: a second aura applies on top of the stale maximum; the memo is re-written from L1'.
+            foreach (var effect in accelerationShrine.Before) await effect.OnNearbyMonsterEnter(ctx, accelerationShrine, 0x7073);
+            monster.RebuildStats();
+            // call 3: one row is removed while the other is still on; the last leave follows.
+            foreach (var effect in massiveShrine.Before) await effect.OnNearbyMonsterLeave(ctx, massiveShrine, 0x7073);
+            monster.RebuildStats();
+            foreach (var effect in accelerationShrine.Before) await effect.OnNearbyMonsterLeave(ctx, accelerationShrine, 0x7073);
+            monster.RebuildStats();
+            // the final restore must not hand back the stale baseline: it keeps the ratio result.
+            Assert.True(monster.MaxLife > 0);
+            Assert.NotEqual(external, monster.MaxLife);
+        }
+        finally
+        {
+            await ShrineManager.LeaveArea(player);
+            ShrineRegistry.RegisterDefaults();
+        }
+    }
+
+    [Fact]
     public async Task PlayerEntered_rebuilds_shrine_instances_after_leave_without_duplicate_creates()
     {
         TestEnvironment.OpenOwnSaves("shrine-reentry");

@@ -9,7 +9,7 @@ sealed class MonsterAuraEffect : IShrineEffect
 {
     static readonly ConditionalWeakTable<SpawnedMonster, Dictionary<ushort, HashSet<MonsterAuraEffect>>> Owners = new();
     // The maximum life before the first aura and the one the auras produced: a ratio of the truncated value cannot return it.
-    sealed class Memo { public uint Original, Produced; }
+    sealed class Memo { public uint Original, Produced; public bool Exact; }
     static readonly ConditionalWeakTable<SpawnedMonster, Memo> Memos = new();
     readonly Dictionary<uint, SpawnedMonster> affected = [];
     static string Key(ushort row) => $"Shrine/{row}";
@@ -57,10 +57,21 @@ sealed class MonsterAuraEffect : IShrineEffect
             uint oldLife = monster.MaxLife;
             uint maximum = (uint)Math.Clamp((long)oldLife * effects.MaxLife(100000) / Math.Max(1, before), 1, uint.MaxValue);
             bool last = !Owners.TryGetValue(monster, out var owners) || owners.Count == 0;
-            // Someone else changed the maximum since the auras did (Torment, Legion): the memo is stale, keep the ratio.
-            if (!Memos.TryGetValue(monster, out var memo) || memo.Produced != oldLife)
-                Memos.AddOrUpdate(monster, memo = new() { Original = oldLife });
-            else if (last) maximum = memo.Original;
+            // An external source (Torment, Legion) moved the maximum since the auras did: the memo's baseline is
+            // no longer the pre-aura maximum, so it never restores exactly. The ratio is the honest answer;
+            // the memo is kept for bookkeeping only. A fresh memo is created only when no aura is on
+            // the monster yet, which is the one case whose baseline is the pre-aura maximum.
+            if (!Memos.TryGetValue(monster, out var memo))
+            {
+                memo = new() { Original = oldLife, Produced = oldLife, Exact = true };
+                Memos.AddOrUpdate(monster, memo);
+            }
+            else if (memo.Produced != oldLife)
+            {
+                memo = new() { Original = oldLife, Produced = oldLife, Exact = false };
+                Memos.AddOrUpdate(monster, memo);
+            }
+            if (last && memo.Exact) maximum = memo.Original;
             memo.Produced = maximum;
             if (last) Memos.Remove(monster);
             monster.MaxLife = maximum;
