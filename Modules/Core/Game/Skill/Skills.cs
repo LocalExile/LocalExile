@@ -491,6 +491,13 @@ public static partial class Game
                 if (SkillsFor(player).CooldownGroup(effect, level) is 1 or 11 && Stat.SkillCooldownGroupOverride is var group)
                     stats[group] = cooldown.SharedGroup ?? 36;
                 if (Stat.VirtualTotalCooldownCount is var countKey) stats[countKey] = cooldown.Uses;
+                // The client takes a skill's cooldown time from the record's GEPL time or this stat on the skill, and the
+                // network record runs no calculator: the Reliquarian's Al Dhih ("Warcry Skills' Cooldown Time is 4
+                // seconds", a player stat) reaches a warcry only through it. Without it the client kept the gem's 6.67 s
+                // and sent no use before then (live 2026-12-05), though the server allowed one after 4 s.
+                if (skills.IsWarcry(effect) && (GolemStat(playerStats, Stat.WarcrySkillsCooldownIs4Seconds) != 0
+                    || GolemStat(own, Stat.WarcrySkillsCooldownIs4Seconds) != 0))
+                    stats[Stat.SkillCooldownIs4Seconds] = 1;
             }
             int additionalAttackMs = SkillsFor(player).IsAttack(effect) ? SkillAttackTiming.AdditionalMilliseconds(stats) : 0;
             SkillAttackTiming.Apply(SkillsFor(player), effect, level, stats);
