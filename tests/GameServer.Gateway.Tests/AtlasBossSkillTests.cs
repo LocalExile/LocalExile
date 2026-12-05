@@ -1,9 +1,98 @@
+using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
 namespace GameServer.Gateway.Tests;
 
 // The Atlas pinnacle bosses played one granted effect as a plain swing, because nothing took their kit: their varieties
 // list it in GrantedEffectsKeys and the client can only play an action whose skill id its actor owns (AtlasBosses.cs).
 public class AtlasBossSkillTests
 {
+    [Fact]
+    public async Task Eater_Doom_Laser_tracks_contact_pulses_and_clears_stacks_at_the_end_of_the_phase()
+    {
+        var clock = new BossClock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.Use(new(1, "eater-doom-laser", 400, 400, 100, 100, (_, _) => true, []) { Sight = (_, _) => 2 });
+        player.Connection.LockstepClient = false;
+        player.Connection.PlayerObjectCreated = true;
+        player.ProjectileRuntimeState = fixture.Session;
+        var items = Game.ItemsOf(player);
+        ushort lifeMod = Program.Items.Mods.ById("IncreasedLife1")!.Hash;
+        items.Change(PlayerInventories.Weapon1, items.Items(PlayerInventories.Weapon1).Single().Id, item => item with
+        {
+            Mods = [new(ModSection.Explicit, lifeMod, [1_000_000])],
+        });
+        Game.RecomputePoolsAndSpeed(player);
+        player.PlayerLife = player.Pools.Life;
+        var variety = new MonsterCatalog().Find(AtlasBosses.EaterOfWorlds);
+        Assert.NotNull(variety);
+        Assert.Contains(AtlasBosses.EaterDoomLaserEffect, variety.GrantedEffects!);
+        var boss = new SpawnedMonster("Eater of Worlds", new(100, 100, 0), 35, 0, 1000)
+        {
+            ObjectId = 1900,
+            Hostile = true,
+            Variety = variety,
+            Life = 500,
+            LifePhases = new([50]),
+        };
+        player.Area.Monsters.Add(boss.ObjectId, boss);
+        player.Area.Grid.Set(new(boss.ObjectId), (100, 100));
+        var fight = new EaterOfWorldsFight(boss.ObjectId, boss, player);
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            uint original = player.PlayerLife;
+            double start = clock.At;
+            double windup = AtlasBosses.Attack(player, variety, boss.Level, AtlasBosses.EaterDoomLaserEffect, null).Seconds;
+            await Step(start, 180, 100);
+            Assert.True(boss.LifePhases.Active);
+            await Step(start + windup + .01, 180, 100);
+            Assert.Equal(0, Stacks());
+            Assert.Equal(original, player.PlayerLife);
+            double hit = start + windup + .52;
+            await Step(hit, 140, 100);
+            Assert.Equal(1, Stacks());
+            Assert.True(player.PlayerLife < original);
+            uint one = player.PlayerLife;
+            await Step(hit + .49, 100, 140);
+            Assert.Equal(1, Stacks());
+            Assert.Equal(one, player.PlayerLife);
+            await Step(hit + .51, 100, 140);
+            Assert.Equal(2, Stacks());
+            Assert.True(player.PlayerLife < one);
+            uint two = player.PlayerLife;
+            await Step(hit + 1.02, 100, 180);
+            Assert.Equal(2, Stacks());
+            Assert.Equal(two, player.PlayerLife);
+            await Step(start + 14.01, 100, 180);
+            Assert.False(boss.LifePhases.Active);
+            Assert.Equal(0, Stacks());
+            Assert.False(player.Area.Buffs.HasRow(player.Id, AtlasBosses.EaterLaserRow));
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+
+        int Stacks() => AtlasBosses.EffectsOf(player).InescapableDoomStacks;
+
+        async Task Step(double now, int x, int y)
+        {
+            clock.At = now;
+            player.EvasionEntropy = 99;
+            player.LastEvasionAt = now;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(now));
+            player.Walk.Teleport(x, y, now);
+            player.Area.Grid.Set(new(player.Id), (x, y));
+            await fight.Step(player, now);
+        }
+    }
+
+    sealed class BossClock : IPlayerUpdateSchedule
+    {
+        public double At = 1;
+        public double Now(Player player) => At;
+        public Task Wait(int milliseconds, CancellationToken stopping) => Task.Delay(Timeout.Infinite, stopping);
+    }
+
     // The four rows that fight with Sirus' kit; the standalone arenas grant everything but the two teleports.
     static readonly string[] SirusVarieties =
     [
