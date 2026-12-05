@@ -527,4 +527,75 @@ public sealed class SettlersFollowUpTests
             if (Directory.Exists(splitDir)) Directory.Delete(splitDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task Kingsmarch_entry_preunlocks_Raulf_and_gold_quest_reward_credits_account_balance()
+    {
+        TestEnvironment.OpenOwnSaves("settlers-raulf-gold-reward");
+        string suffix = Guid.NewGuid().ToString("N")[..8];
+        string account = "GoldAcc" + suffix;
+        string league = "Standard";
+        string charName = "GoldChar" + suffix;
+        var prevLogic = Program.GameLogicOrNull;
+        Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
+        using var npcLeagueHook = GameEvents.NpcUsesLeagueFlags.Add("Settlers", KaruiShoresIntro.UsesNpcLeagueFlags);
+        var player = MakePlayer(account, charName, league);
+        player.LeagueModule = new(new GameServer.Core.Accounts.League("settlers-raulf-test", league, false, false),
+            new HashSet<string>(["Game", "Settlers", "Vendors"]));
+        try
+        {
+            Program.DriveByServer(player, charName);
+            await KaruiShoresIntro.OnPlayerEnteredAsync(player);
+
+            var catalog = Program.Items;
+            var inv = PlayerInventories.For(charName, catalog);
+            var stash = Game.PersonalStashOf(player);
+            Assert.Contains(KaruiShoresIntro.LqfRecruitHired, player.Character.LeagueQuestFlags);
+            Assert.Contains(KaruiShoresIntro.LqfRecruitHired, stash.LeagueQuestFlags);
+
+            var raulf = Game.Npcs.Find("Metadata/NPC/League/Kalguur/VillageRecruiter");
+            Assert.NotNull(raulf);
+            const uint raulfEntityId = 1001u;
+            lock (player.Npcs) player.Npcs[raulfEntityId] = new SpawnedNpc(raulf!, 100, 100);
+            player.TalkingTo = raulfEntityId;
+
+            Assert.True(await Game.OfferNpcReward(player, 129));
+            Assert.Equal(129, player.NpcRewardOffer);
+            var rewardEntry = Assert.Single(player.NpcRewardItems);
+            Assert.Equal((ushort)2000, rewardEntry.Value.StackSize);
+            uint goldBefore = stash.Gold;
+
+            // Socket-claim (C->S 0x0089) must refuse gold rewards without crediting gold or closing the offer.
+            uint mainInvId = PlayerInventories.InventoryId(PlayerInventories.MainInventory);
+            await VendorsFeature.BuyAndSocketFromShop(player, new InstanceNpcs.BuyAndSocket(rewardEntry.Key, mainInvId, 999u, 0, 0, 0));
+            Assert.Equal(goldBefore, stash.Gold);
+            Assert.Equal(129, player.NpcRewardOffer);
+
+            // Real NPC reward claim (C->S 0x0088) credits account gold balance directly instead of placing a bag item.
+            await VendorsFeature.BuyFromShop(player, new InstanceNpcs.Buy(rewardEntry.Key, mainInvId, 0, 0, 0, 0, 0));
+            Assert.Equal(goldBefore + 2000u, stash.Gold);
+            Assert.Contains(733, player.Character.LeagueQuestFlags);
+            Assert.Contains(733, stash.LeagueQuestFlags);
+            Assert.Null(player.NpcRewardOffer);
+            Assert.Empty(player.NpcRewardItems);
+            Assert.Equal(0u, player.TalkingTo);
+            Assert.DoesNotContain(inv.Items(PlayerInventories.MainInventory),
+                i => catalog.ByHash(i.Item.TypeHash)?.Class == ItemDrops.GoldClass);
+
+            // Second attempt must be rejected both at the NPC offer layer and atomically in ClaimGold.
+            player.TalkingTo = raulfEntityId;
+            Assert.False(await Game.OfferNpcReward(player, 129));
+            Assert.Null(QuestRewardCatalog.ClaimGold(charName, null, null, stash, 2000u, 733, stash));
+            Assert.Equal(goldBefore + 2000u, stash.Gold);
+        }
+        finally
+        {
+            VillageTownService.UntrackPlayer(player);
+            PlayerInventories.Forget(charName);
+            AccountStash.Forget(AccountStash.Key(account, league));
+            VillageTownService.Reset();
+            if (prevLogic is not null) Program.SetGameLogic(prevLogic);
+            TestEnvironment.ReleaseOwnSaves();
+        }
+    }
 }

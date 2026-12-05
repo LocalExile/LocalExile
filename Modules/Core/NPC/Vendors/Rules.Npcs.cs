@@ -31,9 +31,19 @@ static partial class VendorsRules
         var catalog = QuestRewardCatalog.Load(hardMode: LeagueFor(player).HardMode, supportGems: LeagueFor(player).Rules.SupportGemRewards);
         if (catalog.Find(offer) is not { } data) return;
         var items = ItemsOf(player);
-        var quest = ItemsFor(player).ByHash(reward.TypeHash)?.Quest;
+        var rewardType = ItemsFor(player).ByHash(reward.TypeHash);
+        var quest = rewardType?.Quest;
         bool expandedAllowed = ExpandedInventoryGranted(player);
         var leagueStash = data.TakenLeagueFlag is null ? null : PersonalStashOf(player);
+        if (rewardType is not null && (rewardType.Class == ItemDrops.GoldClass || rewardType.Id == ItemDrops.GoldId))
+        {
+            uint amount = Math.Max(1u, reward.StackSize);
+            if (QuestRewardCatalog.ClaimGold(CharacterName(player), data.TakenFlag, quest,
+                PersonalStashOf(player), amount, data.TakenLeagueFlag, leagueStash) is not uint totalGold) return;
+            await Send(player, InstanceEntities.Gold(totalGold), $"0x02aa gold quest reward: {totalGold} (+{amount})");
+            await FinishClaimedNpcReward(player, offer, data, quest);
+            return;
+        }
         if (x is byte px && y is byte py)
         {
             if (LevelTooLow(player, row, reward) is { } low) { await player.Commands!.Reply(low); return; }
@@ -115,7 +125,9 @@ static partial class VendorsRules
             return;
         }
         var items = ItemsOf(player);
-        var quest = ItemsFor(player).ByHash(reward.TypeHash)?.Quest;
+        var rewardType = ItemsFor(player).ByHash(reward.TypeHash);
+        if (rewardType is not null && (rewardType.Class == ItemDrops.GoldClass || rewardType.Id == ItemDrops.GoldId)) return;
+        var quest = rewardType?.Quest;
         var leagueStash = data.TakenLeagueFlag is null ? null : PersonalStashOf(player);
         bool equipped = ItemModStats.EquipmentRows.Contains(targetRow);
         (InventoryItem Item, InventoryItem? Displaced)? result = null;
