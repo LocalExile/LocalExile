@@ -392,8 +392,11 @@ public static class StatConditions
             "evasion_rating_plus" => "base_evasion_rating",
             "evasion_rating_+" => "base_evasion_rating",
             "armour_+%" => "physical_damage_reduction_rating_+%",
-            "armour" or "armour_+" or "X_armour" or "you_and_nearby_allies_armour_+" => "base_physical_damage_reduction_rating",
+            "armour" or "armour_+" or "X_armour" or "you_and_nearby_allies_armour_+"
+                or "physical_damage_reduction_rating" => "base_physical_damage_reduction_rating",
             "local_chance_to_bleed_%" => "local_chance_to_bleed_on_hit_%",
+            "physical_damage_reduction_rating_%" when statId == "physical_damage_reduction_rating_%_while_not_moving"
+                => "base_additional_physical_damage_reduction_%",
             "physical_damage_reduction_rating_%" => "physical_damage_reduction_rating_+%",
             "chance_to_block_attack_damage_%" or "chance_to_block_attacks_%"
                 or "chance_to_block_attack_damage_+%" or "you_and_allies_additional_block_%" => "additional_block_%",
@@ -493,6 +496,7 @@ public static class StatConditions
             "maximum_lightning_damage_resistance_%" => "base_maximum_lightning_damage_resistance_%",
             "spell_block_%" or "chance_to_block_spells_%" => "base_spell_block_%",
             "enemy_extra_damage_rolls" => "base_enemy_extra_damage_rolls",
+            "additional_damage_rolls" => "base_extra_damage_rolls",
             "spell_suppression_chance_%" => "base_spell_suppression_chance_%",
             "minimum_added_spell_fire_damage" => "spell_minimum_added_fire_damage",
             "maximum_added_spell_fire_damage" => "spell_maximum_added_fire_damage",
