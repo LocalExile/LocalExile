@@ -391,7 +391,6 @@ static class AtlasBosses
     internal static bool IsMavenBrain(MonsterCatalog.Variety? variety) => variety?.Id is MavenBrain or MavenBrainGauntlet;
     internal static bool IsNeglect(MonsterCatalog.Variety? variety) => variety?.Id is NeglectBoss or NeglectBossUber or NeglectBossGauntlet or NeglectBossUberGauntlet;
     internal static bool IsFear(MonsterCatalog.Variety? variety) => variety?.Id is FearBoss or FearBossUber or FearBossGauntlet or FearBossUberGauntlet;
-    internal static bool IsUberFear(MonsterCatalog.Variety? variety) => variety?.Id is FearBossUber or FearBossUberGauntlet;
     internal static bool IsDread(MonsterCatalog.Variety? variety) => variety?.Id is DreadBoss or DreadBossUber or DreadBossGauntlet or DreadBossUberGauntlet;
     internal static bool IsDreadUber(MonsterCatalog.Variety? variety) => variety?.Id is DreadBossUber or DreadBossUberGauntlet;
     internal static bool IsFragmentOfNeglect(MonsterCatalog.Variety? variety) => variety?.Id is FragmentOfNeglect or FragmentOfNeglectStandalone;
@@ -653,8 +652,6 @@ static class AtlasBosses
     internal static MonsterDebuffSpec HinderOnHit { get; } =
         new(HinderedBuffRow, new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30 }, HinderSeconds);
 
-    /// <summary>When the clip the variety plays for <paramref name="effect"/> lands its contact, as a fraction of the
-    /// action (its GrantedEffects.Animation pool's first clip in monster_contact_clips), or null without one.</summary>
     /// <summary>The length of the clip the variety plays for <paramref name="effect"/> (the longest of its
     /// GrantedEffects.Animation pool in monster_contact_clips), or null without data.</summary>
     internal static double? ClipSeconds(Player player, MonsterCatalog.Variety variety, int effect) =>
@@ -662,6 +659,8 @@ static class AtlasBosses
         && Game.SkillsFor(player).MonsterContactPool(variety.Id, animation) is { Length: > 0 } pool
             ? pool.Max(clip => clip.LengthMs) / 1000.0 : null;
 
+    /// <summary>When the clip the variety plays for <paramref name="effect"/> lands its contact, as a fraction of the
+    /// action (its GrantedEffects.Animation pool's first clip in monster_contact_clips), or null without one.</summary>
     internal static double? ContactFraction(Player player, MonsterCatalog.Variety variety, int effect) =>
         SkillCatalog.EffectAnimationName(effect) is { Length: > 0 } animation
         && Game.SkillsFor(player).MonsterContactPool(variety.Id, animation) is [{ ContactFraction: double fraction }, ..]
@@ -908,15 +907,16 @@ static class AtlasBosses
             // Dread stuck in its memory, live 2026-12-05): say so instead of waiting behind it unseen.
             if (!fight.Gate.Wait(0))
             {
-                long held = Environment.TickCount64 - fight.StepSince;
-                if (held > 3000 && Environment.TickCount64 - fight.StuckReported > 5000)
+                long since = Volatile.Read(ref fight.StepSince);
+                long held = Environment.TickCount64 - since;
+                if (since > 0 && held > 3000 && Environment.TickCount64 - fight.StuckReported > 5000)
                 {
                     fight.StuckReported = Environment.TickCount64;
                     Console.WriteLine($"[gateway] {player.Connection.Remote} {monster.Variety!.Id} 0x{id:x} step still running after {held / 1000.0:0.#} s");
                 }
                 continue;
             }
-            fight.StepSince = Environment.TickCount64;
+            Volatile.Write(ref fight.StepSince, Environment.TickCount64);
             try
             {
                 await fight.Bind(player);
