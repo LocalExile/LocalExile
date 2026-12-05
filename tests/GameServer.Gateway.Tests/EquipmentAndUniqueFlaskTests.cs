@@ -102,6 +102,42 @@ public sealed class EquipmentAndUniqueFlaskTests
     }
 
     [Fact]
+    public async Task Soul_Catcher_sends_no_mana_recovery_rate_while_its_effect_blocks_mana_recovery()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        var clock = new CastClock { At = 10 };
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            var items = Game.ItemsOf(player);
+            foreach (var existing in items.Items(PlayerInventories.Flask).ToArray())
+                items.Remove(PlayerInventories.Flask, existing.Id);
+            var soulCatcher = new UniqueCatalog(Program.Items).Create("Soul Catcher", new Random(5))!;
+            items.Add(PlayerInventories.Flask, 0, 0, soulCatcher with { Charges = 100 });
+            Game.RecomputePoolsAndSpeed(player);
+
+            // The client steps its globe by mana_recovery_per_minute and clamps only at the maximum.
+            int Sent() => Game.ClientStats(player, [.. Game.FinalPlayerStats(player)])
+                .Single(s => s.Item1 == Stat.ManaRecoveryPerMinute).Item2;
+            Assert.True(Sent() > 0);
+
+            await Game.UseFlask(player, 0);
+            var stats = Game.CharacterPlayerStats(player);
+            Assert.Equal(1, stats.GetValueOrDefault(Stat.NoManaRecovery));
+            Assert.Equal(0, PanelStats.ManaPerMinute(stats.GetValueOrDefault, player.Pools.Mana));
+            Assert.True(Game.ClientManaRecoveryZeroed(player));
+            Assert.Equal(0, Sent());
+
+            // Past the effect's end the real rate goes out again.
+            clock.At = player.UtilityFlaskEffects.All().Max(e => e.Ends) + 1;
+            Assert.False(Game.ClientManaRecoveryZeroed(player));
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
+    [Fact]
     public async Task Equipment_skills_and_doomfletch_apply_added_physical_flame_touched_dousing_and_spirit_charges()
     {
         using var fixture = new TriggeredSummonTests.Fixture();

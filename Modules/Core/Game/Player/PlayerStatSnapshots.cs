@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -12,6 +13,13 @@ public static partial class Game
         || HerEmbraceOf(player).Until > ResourceEffectsTime(player) || FlameTouchedActive(player)
         || player.UtilityFlaskEffects.HasSelfDamage;
 
+    // Whether the client is sent its mana recovery as 0: Soul Catcher's effect or a Mana Siphoner's ring, which block
+    // mana recovery on the server (ManaRecoveryBlocked) but are no stat the client reads.
+    public static bool ClientManaRecoveryZeroed(Player player) => ManaRecoveryBlocked(player, AreaTime(player));
+
+    // The mana recovery block the client was last sent, per player: its pools go out again once when it changes.
+    static readonly RuleTable<Player, StrongBox<bool>> ManaRecoveryZeroSent = new();
+
     public static List<(uint, int)> ClientStats(Player player, List<(uint Key, int Value)> stats)
     {
         if (ClientLifeRecoveryZeroed(player))
@@ -23,6 +31,15 @@ public static partial class Game
         for (int i = 0; i < stats.Count; i++)
             if (stats[i].Key == Stat.EnergyShieldRecoveryPerMinute && stats[i].Value > 0)
                 stats[i] = (stats[i].Key, EnergyShieldRecoveryRateToSend(player, CharacterPlayerStats(player), stats[i].Value));
+        int manaRate = stats.FindIndex(s => s.Key == Stat.ManaRecoveryPerMinute);
+        if (manaRate >= 0)
+        {
+            bool manaZeroed = ClientManaRecoveryZeroed(player);
+            if (manaZeroed) stats[manaRate] = (Stat.ManaRecoveryPerMinute, 0);
+            // The client's globe ran ahead on the old rate until this publish: the server's mana goes out again once.
+            var sent = ManaRecoveryZeroSent.GetValue(player, static _ => new());
+            if (sent.Value != manaZeroed) { sent.Value = manaZeroed; player.Frames.Area?.Life.ResendPools(player); }
+        }
         int? count = null, chance = null;
         foreach (var (key, value) in stats)
         {

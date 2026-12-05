@@ -90,6 +90,8 @@ public static partial class Game
         public uint TemporalChainsCaster;
         public readonly object TemporalChainsHolder = new();
         public SpawnedMonster? SiphonSource;
+        // Whether the published stats carry the siphon's mana recovery block (mana_recovery_per_minute 0, ClientStats).
+        public bool SiphonBlockPublished;
         public double SiphonDps;
         public double SiphonManaCarry;
         public GameArea? PrideArea;
@@ -512,6 +514,7 @@ public static partial class Game
             }
             StepTemporalChainsTotem(player, exp, temporalChainsCaster, temporalChainsStats, now);
             exp.SiphonSource = player.Immune ? null : siphonSource;
+            PublishManaSiphonBlock(player, exp);
             if (exp.SiphonSource is { } siphoner && seconds > 0)
             {
                 StepManaSiphonLocked(player, siphoner, exp, seconds, now);
@@ -756,6 +759,17 @@ public static partial class Game
         }
     }
 
+    // The client steps its mana globe by mana_recovery_per_minute and reads no siphon: on a change the stats go out again,
+    // with the rate 0 while the ring blocks mana recovery, and the pools once (ClientStats).
+    static void PublishManaSiphonBlock(Player player, PlayerAuraExposure exp)
+    {
+        bool blocks = SiphonBlocksManaRecovery(player);
+        if (blocks == exp.SiphonBlockPublished) return;
+        exp.SiphonBlockPublished = blocks;
+        if (player.Closed || player.LeavingArea) return;
+        _ = AreaFrames.Start(() => SendCharacterStats(player, PlayerStatChange.Panel));
+    }
+
     static void QueueClearPlayerMonsterAuras(Player player)
     {
         if (!PlayerMonsterAuraExposures.TryGetValue(player, out var exp)) return;
@@ -770,6 +784,7 @@ public static partial class Game
         exp.SiphonSource = null;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
+        PublishManaSiphonBlock(player, exp);
     }
 
     /// <summary>Awaited cleanup on <see cref="GameEvents.PlayerLeaving"/> so monster aura debuffs and Mana Siphoner
@@ -792,6 +807,7 @@ public static partial class Game
         exp.TotemSlowed = false;
         exp.TemporalChainsCaster = 0;
         exp.SiphonSource = null;
+        exp.SiphonBlockPublished = false;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
         if (releaseHinder) await ReleasePlayerDebuff(player, exp.HinderHolder);
