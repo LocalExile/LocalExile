@@ -17,7 +17,7 @@ public static partial class Game
 
     static void SchedulePurifyingFlame(Player player, ProjectileSession session, int effect,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) aim,
-        Func<bool> current, PurifyingFlameHit hit, int repeat = 0)
+        Func<bool> current, PurifyingFlameHit hit, int repeat = 0, Func<double, bool>? groundSourceAlive = null)
     {
         var areaStats = SkillAreaStats(player, own, effect, caster);
         double now = ProjectileWorldTime(player);
@@ -48,7 +48,7 @@ public static partial class Game
                 ? ActorScale.Saturate((long)created.EnemyDamageTakenPct
                     + own.GetValueOrDefault(Stat.SanctifyConsecratedGroundEnemyDamageTakenPlusPct)
                     + caster.GetValueOrDefault(Stat.SanctifyConsecratedGroundEnemyDamageTakenPlusPct)) : 0;
-            player.FlaskGrounds.Add(created with { EnemyDamageTakenPct = taken });
+            player.FlaskGrounds.Add(created with { EnemyDamageTakenPct = taken, SourceAlive = groundSourceAlive });
             PresentNearby(player);
             session.Enqueue(() => PublishFlaskChanges(player));
         }

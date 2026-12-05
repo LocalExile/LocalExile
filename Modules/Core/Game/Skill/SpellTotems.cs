@@ -747,7 +747,8 @@ public static partial class Game
                         SchedulePurifyingFlame(player, session, gem.Effect, SupportedSkill(player, totem.SkillId).Stats,
                             TotemCasterStats(CharacterPlayerStats(player)), totem.At, at, Current,
                             (radius, covers, more, onHit) => TotemNovaLocked(player, session, totem, at, radius, sequence,
-                                damageMore: more, targetFilter: covers, onHit: onHit));
+                                damageMore: more, targetFilter: covers, onHit: onHit),
+                            groundSourceAlive: totem.Alive);
                     else if (IsGroundBladeBlast(effect) || IsBladeBlastOfUnloading(effect))
                     {
                         var critical = CaptureSkillCriticalRoll(player, totem.SkillId);

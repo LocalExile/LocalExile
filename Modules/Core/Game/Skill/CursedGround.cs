@@ -5,6 +5,21 @@ public static partial class Game
 {
     const string HextoadEffect = "TriggeredSupportHextoad";
     const string HextoadGroundArt = "Metadata/Effects/Spells/Supports/Hextoad/swamp_ground.ao";
+    const string CurseZoneArtDirectory = "Metadata/Effects/Spells/Monsters_Effects/Aura/Curse_Aura_Zone/";
+
+    static string? CursedGroundArt(string effect) => effect switch
+    {
+        "TemporalChains" => CurseZoneArtDirectory + "zone_chains.ao",
+        "ElementalWeakness" => CurseZoneArtDirectory + "zone_eleweak.ao",
+        "Flammability" => CurseZoneArtDirectory + "zone_flammability.ao",
+        "Frostbite" => CurseZoneArtDirectory + "zone_frostbite.ao",
+        "Conductivity" => CurseZoneArtDirectory + "zone_conductivity.ao",
+        "Enfeeble" => CurseZoneArtDirectory + "zone_enfeeble.ao",
+        "Vulnerability" => CurseZoneArtDirectory + "zone_vulnerability.ao",
+        "Punishment" => CurseZoneArtDirectory + "zone_punishment.ao",
+        "Despair" => CurseZoneArtDirectory + "zone_despair.ao",
+        _ => null,
+    };
 
     static bool TryPlaceCursedGroundLocked(Player player, ushort skill, SupportedGem hex, (int X, int Y) aim,
         double now, IReadOnlyDictionary<uint, int> playerStats)
@@ -33,6 +48,8 @@ public static partial class Game
         {
             public readonly HashSet<SpawnedMonster> Recipients = [];
             public long NextToad;
+
+            public bool HasWorldObject { get; set; }
         }
 
         CursedGround? cursedGround;
@@ -50,14 +67,20 @@ public static partial class Game
                 { NextToad = interval > 0 ? at + interval : long.MaxValue };
             cursedGround = ground;
             if (interval > 0)
-            {
-                var visual = new EffectObject(centre.X, centre.Y, HextoadGroundArt) { Scale = radius / 22f };
-                Player.TrackProjectileObject(ground.Id);
-                Create(ground.Id, () => ReferenceEquals(cursedGround, ground)
-                    ? InstanceEntities.CreateObject(ground.Id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob())
-                    : null, wake: true);
-            }
+                PresentCursedGround(ground, HextoadGroundArt);
+            else if (CursedGroundArt(effect) is { } art)
+                PresentCursedGround(ground, art);
             StepCursedGround(ground, at);
+        }
+
+        void PresentCursedGround(CursedGround ground, string art)
+        {
+            ground.HasWorldObject = true;
+            var visual = new EffectObject(ground.Centre.X, ground.Centre.Y, art) { Scale = ground.Radius / 22f };
+            Player.TrackProjectileObject(ground.Id);
+            Create(ground.Id, () => ReferenceEquals(cursedGround, ground)
+                ? InstanceEntities.CreateObject(ground.Id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob())
+                : null, wake: true);
         }
 
         bool CursedGroundActive(CursedGround zone)
@@ -138,7 +161,7 @@ public static partial class Game
         {
             if (cursedGround is not { } zone) return;
             cursedGround = null;
-            if (zone.ToadInterval > 0)
+            if (zone.HasWorldObject)
             {
                 if (Active)
                 {
