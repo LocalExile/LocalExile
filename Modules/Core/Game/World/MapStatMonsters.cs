@@ -27,6 +27,15 @@ public static class MapStatMonsters
     static IReadOnlyList<int> atlasBosses = [];
     const string UnstableTentacleFiend = "Metadata/Monsters/LightningOrb/ElderTentacleFiendUberMaps";
     static readonly int[] StandaloneSynthesisGuardians = [7583, 7587, 7591, 7595];
+    /// <summary>MonsterPacks 3146 <c>UberMapModLabyrinthTotems</c> (boss-only, no entries) names six pop-up totems; stage A uses the
+    /// three without the proximity shield (4781, 4782, 4786), one totem per pack.</summary>
+    static readonly string[] LabyrinthTotems =
+    [
+        "Metadata/Monsters/Totems/LabyrinthPopUpTotemIncreasedDamageTakenUberMap",
+        "Metadata/Monsters/Totems/LabyrinthPopUpTotemDamageTakenOnMovementSkillUseUberMap",
+        "Metadata/Monsters/Totems/LabyrinthPopUpTotemSlowUberMap",
+    ];
+    static readonly string LabyrinthLabel = ExtraLabel + "map_contains_x_labyrinth_hazards";
 
     /// <summary>"Area contains N additional packs of …" stats whose packs <c>AdditionalMonsterPacksFromStats</c> names
     /// and no other content adds (the Valdo modifiers'); each adds its value in packs.</summary>
@@ -78,11 +87,18 @@ public static class MapStatMonsters
         foreach (var entry in extraPacks)
             if (mods.Get(entry.Stat) is int count and > 0 && entry.Packs.Where(PackSupported).ToArray() is { Length: > 0 } pool)
                 result.Add(new(ExtraLabel + Program.Stats.Name(entry.Stat), pool, count, mods.PackSizeFactor));
+        if (mods.Get(Stat.MapContainsXLabyrinthHazards) is int hazards and > 0 && LabyrinthPacks().ToArray() is { Length: > 0 } totems)
+            result.Add(new(LabyrinthLabel, totems, hazards, 1));
         if (mods.Get(Stat.MapChanceToSpawnT17PackPct) / 100 is int t17Count and > 0
             && t17Packs.Where(PackSupported).ToArray() is { Length: > 0 } t17Pool)
             result.Add(new(ExtraLabel + Program.Stats.Name(Stat.MapChanceToSpawnT17PackPct), t17Pool, t17Count, mods.PackSizeFactor));
         return result;
     }
+
+    static IEnumerable<PackCatalog.Pack> LabyrinthPacks() => LabyrinthTotems.Select(id => Monsters.Find(id))
+        .OfType<MonsterCatalog.Variety>().Where(v => v.Supported).Select(v => new PackCatalog.Pack(-1,
+            "MapStatMonster/LabyrinthTotem/" + v.Row, 1, 1, 0, 0, [], [(v.Row, 1)], new Dictionary<int, int>())
+        { FixedEntries = [(v.Row, 1)] });
 
     static bool Supported(int row) => Game.Monsters.Find(row.ToString()) is { Supported: true };
 
@@ -135,6 +151,10 @@ public static class MapStatMonsters
     {
         if (mods is null) return source.ToList();
         var result = ReplaceInhabitants(source, mods, seed, floor, notes);
+        // A pop-up totem is no pack monster: the area's rarity roll for its pack does not apply.
+        for (int i = 0; i < result.Count; i++)
+            if (result[i].AdditionalSource == LabyrinthLabel && result[i].Rarity != MonsterRarity.Normal)
+                result[i] = result[i] with { Rarity = MonsterRarity.Normal };
         result = ApplyT17NightmarePacks(result, mods, seed, arrival, floor, notes);
         AddMonsters(result, mods, seed, arrival, notes);
         return result;
