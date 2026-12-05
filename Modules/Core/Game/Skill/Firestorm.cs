@@ -53,7 +53,7 @@ public static partial class Game
                 string? effect = SkillsFor(Player).EffectId(gem.Effect);
                 bool ice = effect == IcestormEffect;
                 int radius = SkillRadius(Player, area, spell: true, gem.Effect);
-                bool emitArt = ice || triggered || placedHit is not null;
+                bool emitArt = ice || triggered || placedHit is not null || totem is not null;
                 double chilledGround = ice && Own(Stat.FirestormDropGroundIceDurationMs) is int groundMs and > 0
                     ? SkillDurationModifiers.Seconds(groundMs, Caster, Own, DurationKinds(Player, gem.Effect)) : 0;
                 var chillStats = chilledGround > 0 ? MergeSkillStats(playerStats, source.Stats) : null;
@@ -123,7 +123,16 @@ public static partial class Game
                     if (due > end) return;
                     Runtime.Schedule(due, () =>
                     {
-                        if (run.Replaced || !CanImpact()) return;
+                        if (run.Replaced) return;
+                        if (!CanImpact())
+                        {
+                            if (!ice && totem is not null)
+                            {
+                                run.RemoveArt?.Invoke();
+                                storms.Remove(run);
+                            }
+                            return;
+                        }
                         ImpactAt(large ? aim : Impact(), large ? firstRadius : radius,
                             damageMore * (large ? firstDamage : 1), large);
                         ScheduleImpact(due + spacing, large: false);
