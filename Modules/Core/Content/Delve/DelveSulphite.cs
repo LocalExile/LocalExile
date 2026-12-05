@@ -50,6 +50,24 @@ public sealed partial class DelveModule
                 && ClientTables.Has("DelveResourcePerLevel") && ClientTables.Has("DelveUpgrades"))
                 request.HandledContent.Add(MapScarabContent.Sulphite);
         });
+        GameEvents.PlayerStatSources.Add(module.Manifest.Id, (player, stats) =>
+        {
+            if (player.Instance is not { } instance || MapModsOf(player) is not { } mods
+                || !_sulphite.TryGetValue(instance, out var state) || state.Encounter is not { } encounter)
+                return stats;
+            int mined = encounter.Deposits.Count(d => instance.HasState(MinedKey(d.Index)));
+            if (mined == 0) return stats;
+            Add(Stat.MapMovementVelocityPlusPctPerSulphiteVeinMined, Stat.MovementVelocityPlusPct);
+            Add(Stat.MapDamagePlusPctPerSulphiteVeinMined, Stat.DamagePlusPct);
+            Add(Stat.MapAdditionalMaximumAllElementalResistancesPctPerSulphiteVeinMined, Stat.AdditionalMaximumAllElementalResistancesPct);
+            return stats;
+
+            void Add(uint areaStat, uint playerStat)
+            {
+                int value = mods.Get(areaStat);
+                if (value != 0) stats[playerStat] = ActorScale.Saturate((long)stats.GetValueOrDefault(playerStat) + (long)mined * value);
+            }
+        });
         GameEvents.AreaGenerated.Add(module.Manifest.Id, player => EnsureSulphite(module, PlayerOf(player)));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, player => EnsureSulphite(module, PlayerOf(player)));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { _playerSulphite.Remove(player); return Task.CompletedTask; });
@@ -351,6 +369,8 @@ public sealed partial class DelveModule
             var accounts = recipients.GroupBy(PersonalStashOf).ToArray();
             List<(Player[] Account, int Gain)> intercepted = [];
             bool interceptSulphite = encounter.Mods.Get(Stat.MapSulphiteGrantsRandomOreInstead) > 0;
+            bool doubleYield = GameServer.Core.World.RandomRolls.Chance(
+                encounter.Mods.Get(Stat.MapDoubleSulphiteMinedChancePct), 100, AreaRng(player));
             Saves.Atomically(() =>
             {
                 foreach (var account in accounts)
@@ -360,9 +380,7 @@ public sealed partial class DelveModule
                     int gain = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods,
                         account.Any(member => CharacterName(member).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase)),
                         accounts.Length);
-                    if (gain > 0 && encounter.Mods.Get(Stat.MapDoubleSulphiteMinedChancePct) is int doublePct and > 0
-                        && AreaRng(recipient).Next(100) < doublePct)
-                        gain *= 2;
+                    if (doubleYield) gain = (int)Math.Min(int.MaxValue, 2L * gain);
                     if (interceptSulphite)
                     {
                         intercepted.Add((account.ToArray(), gain));
@@ -404,6 +422,9 @@ public sealed partial class DelveModule
                 }
             }
             player.Instance.SetState(MinedKey(deposit.Index));
+            foreach (var member in InGame.Keys)
+                if (ReferenceEquals(member.Instance, player.Instance) && member.Connection.PlayerSent && !member.Closed && !member.LeavingArea)
+                    MarkPlayerStats(member, PlayerStatStep.Sources);
             if (MapSulphite.Fumes(encounter.Mods))
                 foreach (var (id, monster) in player.Area.Monsters)
                     if (monster.Hostile && monster.Life > 0 && !monster.Dead
