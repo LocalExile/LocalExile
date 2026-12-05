@@ -3642,29 +3642,28 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats, double now, bool projectile, bool melee, bool attackHit,
         out bool cannotEvade, out int monsterAccuracy, out int evasion)
     {
-        int StatOf(uint key) => stats.GetValueOrDefault(key);
         int baseAccuracy = m.Effects.Accuracy(Monsters.BaseAccuracy(m.Variety, m.Level) ?? 0);
         monsterAccuracy = MonsterBlindRating(player, id, m, baseAccuracy, now, stats);
         evasion = TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, stats));
-        evasion = EvasionKeystones.Rating(evasion, projectile, melee, StatOf);
+        evasion = EvasionKeystones.Rating(evasion, projectile, melee, stats);
         int hitChance = DamageModel.AccuracyHitChance(evasion, monsterAccuracy);
-        cannotEvade = StatOf(Stat.KeystoneUnwaveringStance) != 0 || StatOf(Stat.CannotEvade) != 0
-            || StatOf(Stat.BaseCannotEvade) != 0 || StatOf(Stat.MapCannotEvade) != 0
-            || StatOf(Stat.AttacksAlwaysHitYou) != 0 || m.Effects[Stat.GlobalAlwaysHit] != 0;
-        if (attackHit && !cannotEvade && StatOf(Stat.ChanceToEvadeAttacksPct) is int additionalEvade and not 0)
+        cannotEvade = stats.GetValueOrDefault(Stat.KeystoneUnwaveringStance) != 0 || stats.GetValueOrDefault(Stat.CannotEvade) != 0
+            || stats.GetValueOrDefault(Stat.BaseCannotEvade) != 0 || stats.GetValueOrDefault(Stat.MapCannotEvade) != 0
+            || stats.GetValueOrDefault(Stat.AttacksAlwaysHitYou) != 0 || m.Effects[Stat.GlobalAlwaysHit] != 0;
+        if (attackHit && !cannotEvade && stats.GetValueOrDefault(Stat.ChanceToEvadeAttacksPct) is int additionalEvade and not 0)
             hitChance = (int)Math.Clamp((long)hitChance - additionalEvade, 5L, 100L);
         if (attackHit && !cannotEvade && melee && !projectile
-            && StatOf(Stat.MasteryChanceToEvadeMeleeAttacksPlusPctFinal) is int evadeMore and not 0)
+            && stats.GetValueOrDefault(Stat.MasteryChanceToEvadeMeleeAttacksPlusPctFinal) is int evadeMore and not 0)
         {
             long evade = (100L - hitChance) * Math.Max(0, 100L + evadeMore) / 100;
             hitChance = (int)Math.Clamp(100 - evade, 5, 100);
         }
-        if (attackHit && !cannotEvade && StatOf(Stat.ChanceToEvadeAttacksPlusPctFinal) is int attackEvadeMore and not 0)
+        if (attackHit && !cannotEvade && stats.GetValueOrDefault(Stat.ChanceToEvadeAttacksPlusPctFinal) is int attackEvadeMore and not 0)
         {
             long evade = (100L - hitChance) * Math.Max(0, 100L + attackEvadeMore) / 100;
             hitChance = (int)Math.Clamp(100 - evade, 5, 100);
         }
-        if (attackHit && !cannotEvade && StatOf(Stat.KeystoneWindDancer) != 0 && player.RecentEvents.Happened(EnemyAttackHit, now))
+        if (attackHit && !cannotEvade && stats.GetValueOrDefault(Stat.KeystoneWindDancer) != 0 && player.RecentEvents.Happened(EnemyAttackHit, now))
             hitChance = Math.Max(5, 100 - (100 - hitChance) * 110 / 100);
         return hitChance;
     }

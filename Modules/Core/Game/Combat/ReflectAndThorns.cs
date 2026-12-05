@@ -234,15 +234,14 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats, MapMods? map, double now)
     {
         // Entropy's reset clock must not move backwards if the player's last evade roll is later than this frame.
-        double at = Math.Max(now, player.LastEvasionAt);
-        int hitChance = AttackHitChanceAgainstPlayer(player, id, monster, stats, at, projectile: false, melee: false,
+        int hitChance = AttackHitChanceAgainstPlayer(player, id, monster, stats, now, projectile: false, melee: false,
             attackHit: true, out bool cannotEvade, out _, out _);
-        if (!cannotEvade && EvadesLocked(player, hitChance, at)) return null;
+        if (!cannotEvade && EvadesLocked(player, hitChance, Math.Max(now, player.LastEvasionAt))) return null;
         int blockChance = PlayerBlockChanceAgainst(player, monster, stats, map, now, spell: false, projectile: false,
             attackHit: true);
         if (!DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
                 player.Pools.AttackBlockLucky, player.Pools.AttackBlockUnlucky)) return 100;
-        return PlayerDamageTaken.BlockedPct(type, stats.GetValueOrDefault);
+        return PlayerDamageTaken.BlockedPct(type, stats);
     }
 
     static void ApplyMonsterReflectToPlayerLocked(Player player, uint enemyId, SpawnedMonster monster,
