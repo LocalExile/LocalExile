@@ -16,7 +16,6 @@ public static class DoedreCurseZones
 {
     const string ArenaMiddle = "Metadata/Monsters/Maligaro/MaligaroArenaMiddle";
     const string ArtRoot = "Metadata/Effects/Spells/monsters_effects/aura/curse_aura_zone/";
-    const string ArtMeshRoot = "Art/Models/Effects/monster_effects/aura/curse_aura_zones/";
 
     // The ring meshes' BoundingBox half-extent (vulnerabilityzone.sm and its siblings): 638.421 world units.
     const double ArtWorldRadius = 638.421;
@@ -104,13 +103,15 @@ public static class DoedreCurseZones
             if (IsMonsterRunner(player))
                 await state.Step(player, AreaTime(player));
         }
-        finally { state.Gate.Release(); }
+        finally { state.Exit(); }
     }
 
     public static async Task Leaving(Player player)
     {
-        if (States.TryGetValue(player.Instance, out var state))
-            await state.Release(player);
+        if (!States.TryGetValue(player.Instance, out var state)) return;
+        await state.Gate.WaitAsync();
+        try { await state.Release(player); }
+        finally { state.Exit(); }
     }
 
     public static IDisposable CleanupOnUnload() => new Cleanup();
@@ -130,14 +131,16 @@ public static class DoedreCurseZones
         readonly HashSet<Player> cursed = [];
         (int X, int Y)[]? centres;
         Player? owner;
+        InstanceState? stoppedInstance;
         double nextCheck;
-        bool stopped, ended;
+        bool stopped, ended, cleaned;
 
         public async Task Step(Player runner, double now)
         {
             if (stopped || ended) return;
             owner = runner;
-            var entry = runner.Area.Monsters.FirstOrDefault(p => Bosses.Contains(p.Value.Variety?.Id));
+            // A Twinned map holds two: the zones last while either lives.
+            var entry = runner.Area.Monsters.FirstOrDefault(p => Bosses.Contains(p.Value.Variety?.Id) && Alive(p.Value));
             if (entry.Value is not { } boss || !Alive(boss))
             {
                 ended = true;
@@ -176,6 +179,8 @@ public static class DoedreCurseZones
                     if (able && Distance(at, centres[i]) <= zone.Radius)
                     {
                         any = true;
+                        // Tracked before the await, so a release in between finds every held curse.
+                        cursed.Add(p);
                         await HoldPlayerDebuff(p, holders[i], zone.BuffRow, entry.Key, zone.Stats);
                     }
                     else if (cursed.Contains(p))
@@ -199,9 +204,27 @@ public static class DoedreCurseZones
                 await ReleasePlayerDebuff(p, holder);
         }
 
+        // A hot reload stops the zones: at once when no step runs, else when the running step lets go of the gate.
         public void Stop(InstanceState instance)
         {
             stopped = true;
+            stoppedInstance = instance;
+            if (!Gate.Wait(0)) return;
+            Exit();
+        }
+
+        public void Exit()
+        {
+            if (stopped && !cleaned && stoppedInstance is { } instance)
+            {
+                cleaned = true;
+                Clean(instance);
+            }
+            Gate.Release();
+        }
+
+        void Clean(InstanceState instance)
+        {
             foreach (var p in cursed.ToArray())
                 foreach (var holder in holders)
                     _ = ReleasePlayerDebuff(p, holder);
