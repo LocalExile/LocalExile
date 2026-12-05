@@ -76,6 +76,8 @@ public static partial class Game
                 });
                 return;
             }
+            var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggered);
+            sacrifice.AddedChaos(() => session.Enqueue(() => SendPlayerMana(player, "Lightning Warp sacrifice")));
             long due = Math.Max(session.Runtime.Now, session.LastWarpTime) + ProjectileRuntime.Time(delay);
             session.WarpCount++;
             session.LastWarpTime = due;
@@ -87,7 +89,6 @@ public static partial class Game
                 session.Enqueue(async () =>
                 {
                     if (await CommitTravelLanding(player, landing, SourceCurrent) is not { } departure) return;
-                    var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggered);
                     Task Hit((int X, int Y) at) => AreaSkillHit(player, gem.Id, gem, at, at,
                         immediate: true, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: SourceCurrent);
                     await Hit(departure);
