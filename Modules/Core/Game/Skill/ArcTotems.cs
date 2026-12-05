@@ -180,6 +180,11 @@ public static partial class Game
         var poison = SupportedPoison(player, skillId, spell: true, caster, capturedInputs: inputs);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         var penetration = Penetration.Of(caster, Stats, false, skill.Stats);
+        if (!totem)
+        {
+            penetration = WithPlacedPenetration(penetration, caster, skill.Stats, mine);
+            poison = poison with { PlacedChance = Get(Stat.TrapsAndMinesPctChanceToPoison) };
+        }
         var resistance = HitResistMods(caster, skill.Stats);
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: true,
             elementalSkill: IsElementalSkill(player, skill.Effect));
@@ -211,9 +216,7 @@ public static partial class Game
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
-            var cull = totem
-                ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
-                : new Cull(0, 0, CannotKill: cannotKill);
+            var cull = Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill };
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, skillId, effect, ownerStats, crit) is { } overload)
                 session.Packet(overload);
