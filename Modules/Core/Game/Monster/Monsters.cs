@@ -1393,16 +1393,37 @@ public static partial class Game
             List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? decoyChasers = null;
             var bandit = BanditChoices.In(player);
             bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
+            (int X, int Y)? banditLeaderAnchor = null;
+            if (bandit is not null)
+                foreach (var bm in player.Area.Monsters.Values)
+                    if (bm.Hostile && !bm.Dead && bm.Life > 0 && bm.Variety?.Id == bandit.Variety)
+                    {
+                        banditLeaderAnchor = bm.SpawnAnchor;
+                        break;
+                    }
             // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
             // gets no order (below), and one that targets another player acts on that player's pass. The query is a
             // Euclid radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
             foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
             {
-                if (bandit is not null && m.Variety?.Id == bandit.Variety && m.Hostile)
+                if (bandit is not null && m.Hostile)
                 {
-                    m.EntranceGrace = banditHeld && !m.Aggro
-                        && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
-                    if (m.EntranceGrace) continue;
+                    if (m.Variety?.Id == bandit.Variety)
+                    {
+                        m.EntranceGrace = banditHeld && !m.Aggro
+                            && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
+                        if (m.EntranceGrace) continue;
+                    }
+                    else if (banditLeaderAnchor is { } campCenter && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
+                    {
+                        if (banditHeld)
+                        {
+                            m.EntranceGrace = true;
+                            m.Aggro = false;
+                            continue;
+                        }
+                        if (m.EntranceGrace) m.EntranceGrace = false;
+                    }
                 }
                 // Out of the wake zone the client's copy stands frozen (07 §3); the server's stands too (KeepWakeZone
                 // ended its walk) and gets no order until it is back, or the return's 0x128 would put the copy wherever
