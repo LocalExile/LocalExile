@@ -162,6 +162,45 @@ static class PortalsFeature
             activate.Target, activate.Index, $"0x00d8 activate the map device (target 0x{activate.Target:x4}, index {activate.Index})",
             allowCampaign: true);
 
+    /// <summary>Returns a button label (e.g. <c>"Open: Incandescent Invitation"</c>) when the player is at a Map Device
+    /// and has a standalone non-Atlas invitation, boss key, Reliquary Key, or fragment set sitting in its slots (including
+    /// the scarab/fragment slots); null otherwise.</summary>
+    internal static string? OpenableNonAtlasLabel(Player player)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return null;
+        if (MapDeviceHere(player) is null) return null;
+        var all = ItemsOf(player).Items(PlayerInventories.MapDevice);
+        if (all.Count == 0) return null;
+        var nonMapNonScarab = new List<(InventoryItem Item, ItemCatalog.BaseType Type)>();
+        var rows = new List<int>();
+        foreach (var it in all)
+        {
+            if (Items.ByHash(it.Item.TypeHash) is not { } bt) continue;
+            bool isMap = bt.Class is MapDevice.MapClass or MapDevice.MapKeyClass
+                || bt.Components.Contains("Map") || bt.Components.Contains("MapKey");
+            if (isMap || MapDevice.IsScarab(it.Item.TypeHash)) continue;
+            nonMapNonScarab.Add((it, bt));
+            rows.Add(bt.Row);
+        }
+        if (rows.Count == 0 || !MapDevices.OpensWithoutMap(rows)) return null;
+        if (nonMapNonScarab.Count == 1)
+            return $"Open: {nonMapNonScarab[0].Type.Name}";
+        var slots = nonMapNonScarab.Select(e => new MapDevice.Slot(e.Item.Item.TypeHash, e.Type.Class, e.Type.Name,
+            e.Type.Row, e.Item.Item.Mods, e.Item.Item.Quality)
+        {
+            AlternateQualityType = e.Item.Item.AlternateQualityType,
+            Components = e.Type.Components,
+            Rarity = e.Item.Item.Rarity,
+            Corrupted = e.Item.Item.Corrupted,
+            BaseId = e.Type.Id,
+            NameWords = e.Item.Item.NameWords,
+            SourceItem = e.Item.Item,
+        }).ToArray();
+        if (MapDevices.Check(slots, CharacterName(player), Items.Mods, out _, campaign: false, player: player) is { } opening)
+            return $"Open: {opening.Area.Name}";
+        return "Open Map (/open)";
+    }
+
     /// <summary>Chat command <c>/open [map | &lt;item name&gt;]</c> / <c>/openmap</c>: activates items currently in the Map
     /// Device slots (including non-Atlas invitations, boss tokens like The Black Barya, Reliquary Keys, or fragment sets
     /// placed in the scarab/fragment slots that the 3.29 Atlas Map Device UI will not activate), or a named recipe item

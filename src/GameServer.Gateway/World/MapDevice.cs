@@ -70,6 +70,45 @@ public sealed class MapDevice
 
     static HashSet<uint>? _mavenInvitationHashes;
     static HashSet<uint>? _recipeItemHashes;
+    static HashSet<uint>? _openCommandItemHashes;
+
+    /// <summary>Wire-only hover note shown on non-Atlas Map Device invitations, boss keys, Reliquary Keys, and boss
+    /// fragment sets so players know they can be opened via the Open Map button or <c>/open</c>.</summary>
+    public const string OpenCommandHint = "Non-Atlas area: place in Map Device (any slot) and click Open Map or type /open";
+
+    /// <summary>Whether <paramref name="typeHash"/> belongs to a standalone non-Atlas MapDeviceRecipes set (excluding
+    /// Maligaro's Map and single Sacrifice/Mortal map-modifier fragments).</summary>
+    public static bool IsOpenCommandItem(uint typeHash)
+    {
+        if (typeHash == 0) return false;
+        var hashes = _openCommandItemHashes ??= LoadOpenCommandHashes();
+        return hashes.Contains(typeHash);
+    }
+
+    /// <summary>Wire-only hover note for <see cref="Item.DefaultNoteForType"/>.</summary>
+    public static string? DefaultHoverNote(uint typeHash) => IsOpenCommandItem(typeHash) ? OpenCommandHint : null;
+
+    static HashSet<uint> LoadOpenCommandHashes()
+    {
+        var hashes = new HashSet<uint>();
+        if (!ClientTables.Has("BaseItemTypes") || !ClientTables.Has("MapDeviceRecipes")) return hashes;
+        var baseItems = ClientTables.Table("BaseItemTypes");
+        int baseCount = baseItems.Count;
+        foreach (var row in ClientTables.Table("MapDeviceRecipes"))
+        {
+            if ((row.IntOrNull("WorldArea") ?? 0) <= 0) continue;
+            if (row.BoolOrNull("__col11") == true) continue; // single-fragment map modifiers (Sacrifice/Mortal)
+            if (string.Equals(row.Text("Id"), "MaligaroMap", StringComparison.Ordinal)) continue;
+            foreach (int itemRow in row.Ints("RecipeItems"))
+            {
+                if (itemRow < 0 || itemRow >= baseCount) continue;
+                var bt = baseItems[itemRow];
+                if (bt.Text("Id") is { Length: > 0 } id && !id.StartsWith("Metadata/Items/Weapons/", StringComparison.Ordinal))
+                    hashes.Add(InstanceEntities.ObjectTypeHash(id));
+            }
+        }
+        return hashes;
+    }
 
     /// <summary>Whether <paramref name="typeHash"/> is one of the Maven invitations (MapDeviceRecipes <c>MavenFight</c>
     /// / <c>MavenFights.BaseItemType</c>, including QuestItem invitations <c>MavenMapAtlas1..4</c>).</summary>
