@@ -168,7 +168,7 @@ public static partial class Game
 
         var rng = AreaRng(player);
         var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
-            elementalSkill: IsElementalSkill(player, gem.Effect));
+            elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
         var mods = HitResistMods(playerStats, gem.Stats);
         var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
@@ -185,7 +185,7 @@ public static partial class Game
 
             bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
             var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: true, now, mods,
+                hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls), critical: critical, attack: true, now, mods,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
             int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);

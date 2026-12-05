@@ -1086,7 +1086,13 @@ public static partial class Game
         string? area = SharedHideout(player)?.Area;
         if (string.IsNullOrWhiteSpace(area))
             area = CharacterSaves.Load(CharacterName(player))?.SelectedHideout;
-        return HideoutCatalog.ByAreaId(area);
+        var hideout = HideoutCatalog.ByAreaId(area);
+        // A hideout the player no longer owns (GameEvents.OwnedHideouts) gives way to the default, else the first owned one.
+        if (hideout is null || !GameEvents.OwnedHideouts.Any) return hideout;
+        var owned = GameEvents.HideoutsOwnedBy(player, AccountSelectableHideoutRows(player));
+        if (owned.Contains((byte)hideout.Row)) return hideout;
+        return HideoutCatalog.Default is { } d && owned.Contains((byte)d.Row) ? d
+            : HideoutCatalog.Hideouts.FirstOrDefault(h => owned.Contains((byte)h.Row)) ?? HideoutCatalog.Default;
     }
 
     public static HideoutScene? HideoutFurniture(Player player) => player.Furniture ??=
@@ -1114,9 +1120,10 @@ public static partial class Game
         }
         var hideout = HideoutCatalog.Hideouts.FirstOrDefault(h => h.Row == selected.Row);
         if (hideout is null) return;
-        if (!AccountCanSelectHideout(player, hideout))
+        if (!AccountCanSelectHideout(player, hideout)
+            || (GameEvents.OwnedHideouts.Any && !GameEvents.HideoutsOwnedBy(player, AccountSelectableHideoutRows(player)).Contains((byte)hideout.Row)))
         {
-            Console.WriteLine($"[gateway] {CharacterName(player)} select hideout row {hideout.Row} ({hideout.AreaId}) refused: not unlocked");
+            Console.WriteLine($"[gateway] {CharacterName(player)} select hideout row {hideout.Row} ({hideout.AreaId}) refused: not unlocked or owned");
             if (player.Commands is not null)
                 await player.Commands.Reply("You have not unlocked that Hideout.");
             return;

@@ -79,6 +79,7 @@ public sealed record MonsterKitSkill(int Effect, MonsterAttack Attack, double Co
     /// <summary>A trigger on damage taken: the damage its user takes before it is cast (0: no trigger, a skill the kit
     /// picks).</summary>
     public int TriggerThreshold { get; init; }
+    public bool TriggerTracksDot { get; init; }
     /// <summary>Whether this kit skill is a boss teleport (<c>BossMoves.IsTeleport</c>).</summary>
     public bool IsTeleport { get; init; }
     /// <summary>Whether one cast of this kit skill fires a barrage of shots (<c>BossMoves.BarrageOf</c>).</summary>
@@ -94,7 +95,12 @@ public sealed record MonsterKitSkill(int Effect, MonsterAttack Attack, double Co
 /// none), how long the impact art stays, and whether the strike also calls down every other marker of the same skill
 /// its owner has out (Storm Call's).</summary>
 public sealed record MonsterDelayedStrike(double Seconds, string? MarkerArt, string? ImpactArt, double ImpactSeconds,
-    bool StrikesTogether);
+    bool StrikesTogether)
+{
+    public double PulseSeconds { get; init; }
+    public double PulseRadius { get; init; }
+    public double TargetRadius { get; init; }
+}
 
 /// <summary>Objects a monster's skill leaves in the area: its thrown traps (Game.MonsterTraps).</summary>
 public sealed class MonsterPlacedObjects
@@ -112,7 +118,10 @@ public sealed class MonsterPlacedObjects
 
     /// <summary>A delayed strike's marker: its object, its owner, the skill (Effect) and the hit it lands, where and when.</summary>
     public sealed record Marker(uint Id, uint Owner, SpawnedMonster Monster, int Effect, MonsterAttack Payload,
-        MonsterDelayedStrike Strike, (int X, int Y) At, double StrikeAt);
+        MonsterDelayedStrike Strike, (int X, int Y) At, double StrikeAt)
+    {
+        public double NextPulseAt { get; set; }
+    }
     /// <summary>A ground a monster's skill left (Game.HostileGrounds): its object, its owner, the BuffDefinitions row it
     /// keeps on the player standing in it with that buff's stats, where it lies, how far it reaches (cells), when it ends
     /// (area time), and whether the skill or a separate object draws it.</summary>
@@ -200,6 +209,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
+    /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
+    public DamageType? OnlyDamageType { get; init; }
     /// <summary>The skill's own poison chance (%) and duration (seconds), applied on an unblocked hit beside the monster's
     /// mods (an essence boulder whose skill carries 100% poison). Zero: the skill adds none.</summary>
     public bool AlwaysBleedsOnHit { get; init; }
@@ -207,6 +218,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public double PoisonSeconds { get; init; }
     public CorruptedBloodOnHit? CorruptedBlood { get; init; }
     public bool Ranged { get; init; }
+    public double StunDurationIncrease { get; init; }
     /// <summary>When and from where a projectile skill releases its shot; null: half the attack time, 1.5 cells ahead at
     /// the default height (no rig data for the variety).</summary>
     public MonsterRelease? Release { get; init; }
@@ -228,6 +240,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>A skill whose area lands later than its cast (Storm Call): the action sets a marker at its aim, and the
     /// marker strikes with this attack's area when its time is up (Game.MonsterMarkers). Null for any other skill.</summary>
     public MonsterDelayedStrike? Strike { get; init; }
+    public MonsterDelayedStrike? Aftershock { get; init; }
+    public double AftershockDamageFactor { get; init; } = 1;
     /// <summary>How many times one use hits (Double Strike's 1 + base_skill_number_of_additional_hits, Dual Strike's two
     /// when dual wielding): each after the first lands on the clip's next contact frame, and one whose clip has no such
     /// frame does not land.</summary>
@@ -307,9 +321,12 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// with a combo parent.</summary>
     public IReadOnlyList<MonsterComboControl>? ComboControls { get; init; }
 
+    /// <summary>A melee skill whose action begins where the monster stands, such as a forward slam.</summary>
+    public bool StationaryAttack { get; init; }
+
     /// <summary>Plays where the actor stands. A plain melee attack instead walks the monster up (07 §5).</summary>
     public bool Stationary { get; init; }
-    public bool InPlace => Stationary || Ranged || Spell || Scripted || Use is not null || ComboSteps is { Count: > 0 };
+    public bool InPlace => Stationary || StationaryAttack || Ranged || Spell || Scripted || Use is not null || ComboSteps is { Count: > 0 };
 
     /// <summary>The skill's stats. A melee attack keeps the client's pathing step: the action walks the monster up to its
     /// target and waits there until S→C 0x1ac starts the swing (07 §5). Anything else plays where it stands.</summary>
@@ -653,6 +670,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int? SwingGeneration;
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
+    public DamageType? LastWildStrikeElement;
+    public DamageType? LastElementalHitElement;
     // A known ordinary melee clip's contact and recovery, measured before action speed. The generation prevents
     // a later ailment update from retiming a canceled swing or a different action's busy period.
     public (int Generation, ActionTimeClock Clock, double Contact, double Duration, double Tail)? MeleeClock;
@@ -877,6 +896,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A Devour-supported killing blow recovered its life/mana: the kill consumes the corpse and removes its object.
     // Set by the hit, read by the kill.
     public bool DevourCorpse;
+    public int DevourSoulChancePerPower;
     // Soul credit alone is idempotent; this does not alter existing XP, loot, quest or charge policy.
     public bool SoulKillProcessed;
     public double NextLifeThresholdSoulAt = double.NegativeInfinity;
@@ -1000,6 +1020,8 @@ public sealed record BladefallTrarthusState(ushort CostBuff, ushort BladesBuff, 
 {
     public double NextVolley;
     public int CostPerMinute;
+    public int? ManaCostPctPerMinute;
+    public int ShownManaCostPerMinute;
     public bool PaysLife, OutOfLife;
     public double LifeCostCarry;
     public bool Ended;
@@ -1666,6 +1688,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The last qualified item percentage. The qualification stage supplies this neutral value.</summary>
     public int QualifiedItemLifeReservationPercent { get; set; }
     public int TemporarySkillLifeReserved { get; set; }
+    public int DissolutionLifeReserved { get; set; }
     public uint PlayerReservedLife
     {
         get
@@ -1687,7 +1710,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             int itemPercent = QualifiedItemLifeReservationPercent;
             int additionalSkillReserved = (int)Math.Clamp(
                 (long)global::PetrifiedBlood.RequiredLife(Pools, PetrifiedBlood)
-                + PlacedSkills.Reserved(Pools, Placed.All.Values, true) + TemporarySkillLifeReserved,
+                + PlacedSkills.Reserved(Pools, Placed.All.Values, true) + TemporarySkillLifeReserved + DissolutionLifeReserved,
                 0, int.MaxValue);
             return LifeReservation.Of(Pools, itemPercent, Auras.Values, additionalSkillReserved);
         }
@@ -1708,6 +1731,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             {
                 LastLifeEndedAt = Frames.Now(this);
                 TemporarySkillLifeReserved = 0;
+                DissolutionLifeReserved = 0;
                 // Vaal souls are kept on death (poewiki "Vaal skill"); only the use in flight and prevention end.
                 VaalPreventionUntil = 0; VaalUseState = null;
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();

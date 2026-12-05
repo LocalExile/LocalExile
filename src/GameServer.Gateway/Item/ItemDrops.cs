@@ -1459,8 +1459,14 @@ public sealed class ItemDrops
                 return new(nightmare, nightmareType);
             }
         }
-        if (maps.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type
-            || (mapTier <= 0 && monsterLevel < type.DropLevel)) return null;
+        return MapAtTier(tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign: mapTier <= 0);
+    }
+
+    public Drop? MapAtTier(int tier, int monsterLevel, MonsterRarity monster, Random rng, int increasedRarity,
+        bool corruptEightMods, bool fromCampaign = false)
+    {
+        if (maps?.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type
+            || (fromCampaign && monsterLevel < type.DropLevel)) return null;
         var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(monsterLevel + ItemLevelBonus(monster), 1, 100) };
         if (corruptEightMods)
         {
@@ -1890,6 +1896,44 @@ public sealed class ItemDrops
             pick -= w;
         }
         return bases[^1];
+    }
+
+    static readonly string[] EldritchArmourClasses = ["Body Armour", "Helmet", "Gloves", "Boots"];
+
+    /// <summary>Rolls a rare armour piece (Helmet/Body Armour/Gloves/Boots) using normal equipment drop-pool eligibility,
+    /// level-weighted base selection, natural quality, and normal drop sockets and links.</summary>
+    public Drop? RollRareArmour(int monsterLevel, MonsterRarity rarity, Random rng, bool inMap = true, DropContext? context = null)
+    {
+        var state = CurrentState();
+        int level = Math.Clamp(monsterLevel, 1, 100);
+        int itemLevel = Math.Clamp(level + ItemLevelBonus(rarity), 1, 100);
+        var pools = state.Pools.Equipment;
+        var eligibleSlots = new List<string>(EldritchArmourClasses.Length);
+        for (int i = 0; i < EldritchArmourClasses.Length; i++)
+        {
+            string cls = EldritchArmourClasses[i];
+            if (pools.TryGetValue(cls, out var list)
+                && list.Any(t => t.Type.Supported && t.Type.CanBeMirrored && t.Type.DropLevel <= level && (inMap || !t.Atlas)))
+                eligibleSlots.Add(cls);
+        }
+        if (eligibleSlots.Count == 0) return null;
+        string chosenClass = eligibleSlots[rng.Next(eligibleSlots.Count)];
+        var bases = pools[chosenClass]
+            .Where(t => t.Type.Supported && t.Type.CanBeMirrored && t.Type.DropLevel <= level && (inMap || !t.Atlas))
+            .Select(t => t.Type)
+            .ToList();
+        if (bases.Count == 0) return null;
+        var type = PickLevelWeighted(bases, level, rng);
+        var (sockets, links) = catalog.DropSockets(type, itemLevel, rng);
+        byte quality = RollNaturalQuality(type, rng);
+        var item = ItemCatalog.Create(type, sockets, links, random: rng) with
+        {
+            ItemLevel = (byte)itemLevel,
+            Quality = quality,
+        };
+        if (rolls is not null)
+            item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
+        return new Drop(item, type);
     }
 
     /// <summary>A base type as a monster of this level and rarity drops it: its sockets, and for equipment, jewels and

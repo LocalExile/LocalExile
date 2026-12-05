@@ -525,30 +525,106 @@ public static partial class Game
     public static ushort? AdornedModHash => Items.Mods.ById("CorruptedMagicJewelModEffectUnique__1")?.Hash;
 
     /// <summary>The total increased effect The Adorned gives to corrupted magic jewels in passive tree sockets.</summary>
-    public static int AdornedPercent(IEnumerable<InventoryItem> treeJewels)
+    public static int AdornedPercent(IEnumerable<InventoryItem> treeJewels) =>
+        AdornedPercent(treeJewels, Items.Mods);
+
+    /// <summary>The total increased effect The Adorned gives to corrupted magic jewels in passive tree sockets.</summary>
+    public static int AdornedPercent(IEnumerable<InventoryItem> treeJewels, ModCatalog mods)
     {
-        ushort? adorned = AdornedModHash;
-        int total = 0;
+        const uint modEffectStat = Stat.LocalUniqueJewelPassiveJewelSocketModEffectPlusPctWithCorruptedMagicJewelSocketed;
+        ushort? adorned = mods.ById("CorruptedMagicJewelModEffectUnique__1")?.Hash;
+        long total = 0;
         foreach (var jewel in treeJewels)
         {
             if (jewel.Item.Rarity != ItemRarity.Unique) continue;
-            foreach (var mod in jewel.Item.Mods)
-                if (adorned is ushort hash && mod.Hash == hash && mod.Values.Count > 0) total += mod.Values[0];
+            foreach (var mod in ItemModStats.AllMods(jewel.Item))
+            {
+                if (mods.ByHash(mod.Hash) is { } row)
+                {
+                    int count = Math.Min(row.Stats.Count, mod.Values.Count);
+                    for (int s = 0; s < count; s++)
+                        if (row.Stats[s].Id == modEffectStat)
+                            total += mod.Values[s];
+                }
+                else if (adorned is ushort hash && mod.Hash == hash && mod.Values.Count > 0)
+                {
+                    total += mod.Values[0];
+                }
+            }
         }
-        return total;
+        return (int)Math.Clamp(total, int.MinValue, int.MaxValue);
     }
 
+    static bool IsClusterJewelType(ItemCatalog.BaseType type) =>
+        type.Id.StartsWith("Metadata/Items/Jewels/JewelPassiveTreeExpansion", StringComparison.Ordinal);
+
     /// <summary>A corrupted magic jewel's mods scaled by The Adorned's increased effect. Non-magic, uncorrupted and
-    /// other jewels are unchanged; the scaling is the game's increased-effect multiplication on each integer value.</summary>
-    public static Item AdornedJewel(Item item, int percent)
+    /// non-jewel items are unchanged; ordinary and Abyss jewels scale implicit and explicit modifiers, while cluster
+    /// jewels scale implicit modifiers only. Each integer value is multiplied and truncated toward zero.</summary>
+    public static Item AdornedJewel(Item item, int percent) =>
+        AdornedJewel(item, percent, Items);
+
+    /// <summary>A corrupted magic jewel's mods scaled by The Adorned's increased effect using <paramref name="catalog"/>.</summary>
+    public static Item AdornedJewel(Item item, int percent, ItemCatalog? catalog)
     {
-        if (percent == 0 || item.Rarity != ItemRarity.Magic || !item.Corrupted) return item;
+        if (percent == 0 || item.Rarity != ItemRarity.Magic || !item.Corrupted || item.Mods.Count == 0) return item;
+        bool scaleExplicit;
+        if (catalog is not null && catalog.ByHash(item.TypeHash) is { } type)
+        {
+            if (type.Class is not ("Jewel" or "AbyssJewel")) return item;
+            scaleExplicit = !IsClusterJewelType(type);
+        }
+        else
+        {
+            scaleExplicit = true;
+        }
         // One scaled copy per jewel and percentage: the stat sources' cache compares worn items by reference (and then
         // their mod lists), so a new copy at every build missed it each time.
         if (AdornedJewels.TryGetValue(item, out var kept) && kept.Percent == percent) return kept.Item;
-        var scaled = ScaledModifiers(item, percent);
+        bool Scales(ModSection section) => section == ModSection.Implicit || (scaleExplicit && section == ModSection.Explicit);
+        bool anyScalable = false;
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (Scales(item.Mods[i].Section) && item.Mods[i].Values.Count > 0) { anyScalable = true; break; }
+        if (!anyScalable) return item;
+        var mods = new ItemMod[item.Mods.Count];
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var mod = item.Mods[i];
+            if (!Scales(mod.Section) || mod.Values.Count == 0) { mods[i] = mod; continue; }
+            var values = new int[mod.Values.Count];
+            for (int v = 0; v < mod.Values.Count; v++)
+                values[v] = (int)Math.Clamp((long)mod.Values[v] * Math.Max(0, 100 + percent) / 100, int.MinValue, int.MaxValue);
+            mods[i] = mod with { Values = values };
+        }
+        var scaled = item with { Mods = mods };
         AdornedJewels.AddOrUpdate(item, new(percent, scaled));
         return scaled;
+    }
+
+    static readonly RuleTable<Item, Item> ClusterImplicitViews = new();
+
+    /// <summary>Whether <paramref name="item"/> carries any <see cref="ModSection.Implicit"/> modifier.</summary>
+    public static bool HasImplicitMods(Item item)
+    {
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (item.Mods[i].Section == ModSection.Implicit) return true;
+        return false;
+    }
+
+    /// <summary>Implicit-only item view of a socketed cluster jewel (with corrupted-magic implicits scaled by The Adorned),
+    /// keeping cluster explicit modifiers out of <see cref="ItemModStats.Global"/> so they stay unscaled in
+    /// <see cref="ClusterJewelStats"/>. Reference-cached for <c>StatSourcesKey</c> reuse.</summary>
+    public static Item AdornedClusterImplicitJewel(Item item, int percent, ItemCatalog? catalog)
+    {
+        var source = AdornedJewel(item, percent, catalog);
+        if (ClusterImplicitViews.TryGetValue(source, out var cached)) return cached;
+        var implicits = new List<ItemMod>(source.Mods.Count);
+        for (int i = 0; i < source.Mods.Count; i++)
+            if (source.Mods[i].Section == ModSection.Implicit)
+                implicits.Add(source.Mods[i]);
+        var view = source with { Mods = [.. implicits], OriginalItem = item };
+        ClusterImplicitViews.AddOrUpdate(source, view);
+        return view;
     }
 
     /// <summary>Every modifier of one item raised by an increased-modifier-effect percentage, in every list (implicit,
@@ -607,7 +683,7 @@ public static partial class Game
             if (charmType.Class != "AnimalCharm") return "only a Wildwood charm goes in a charm socket";
             if (!player.Character.Passives.Contains(charmNode) && !player.Character.DescendancyNodes.Contains(charmNode))
                 return "the charm socket is not allocated";
-            int charmNeeds = ItemModStats.LevelRequirement(item, charmType.DropLevel, ItemsFor(player).Mods);
+            int charmNeeds = SentLevelRequirement(item, charmType.DropLevel, ItemsFor(player).Mods);
             return player.Pools.Level < charmNeeds
                 ? $"{charmType.Name} requires level {charmNeeds} (character is {player.Pools.Level})" : null;
         }
@@ -698,7 +774,7 @@ public static partial class Game
                 return $"only {limit} {limited.Name} can be socketed";
         }
         if (!JewelFitsCell(x, item)) return $"{type.Name} does not fit this socket";
-        int needs = ItemModStats.LevelRequirement(item, type.DropLevel, ItemsFor(player).Mods);
+        int needs = SentLevelRequirement(item, type.DropLevel, ItemsFor(player).Mods);
         return player.Pools.Level < needs ? $"{type.Name} requires level {needs} (character is {player.Pools.Level})" : null;
     }
 
@@ -914,9 +990,7 @@ public static partial class Game
         bool canRecover, copyLife;
         FlaskRecovery.Use r;
         ResourceEffectsState recoveryOwner;
-        int adjacentEffect = AdjacentTinctureFlaskEffect(player, (byte)slot, Get, AreaTime(player));
-        Func<uint, int> flaskCharacter = adjacentEffect == 0 ? Get
-            : stat => stat == Stat.FlaskEffectPlusPct ? Get(stat) + adjacentEffect : Get(stat);
+        var flaskCharacter = WithFlaskSlotEffect(player, (byte)slot, flask.Item, Get);
         double finalMultiplier = MapFlaskEffectMultiplier(player);
         recoveryOwner = ResourceEffectsOf(player);
         r = FlaskRecovery.For(use, flask.Item, local,
@@ -1252,9 +1326,17 @@ public static partial class Game
         return AutoEquipRequirementsMetLocked(player, catalog, item, type) ? target : null;
     }
 
+    /// <summary>The level requirement the client was sent with the item: its recorded one, else
+    /// <see cref="Item.LevelRequirementOf"/> (which a mod may wrap to waive it), so server-side checks stay in step with
+    /// the byte sent to the client.</summary>
+    internal static int SentLevelRequirement(Item item, int dropLevel, ModCatalog mods) =>
+        item.RequiredLevel ?? (Item.LevelRequirementOf is { } sent ? sent(item) : ItemModStats.LevelRequirement(item, dropLevel, mods));
+
     static bool AutoEquipRequirementsMetLocked(Player player, ItemCatalog catalog, Item item, ItemCatalog.BaseType type)
     {
-        int reqLevel = ItemModStats.LevelRequirement(item, type.DropLevel, catalog.Mods);
+        if (IncompatibleWithChaosInoculation(item, catalog.Mods) && PlayerStat(player, Stat.KeystoneChaosInoculation) != 0)
+            return false;
+        int reqLevel = SentLevelRequirement(item, type.DropLevel, catalog.Mods);
         var (rawStr, rawDex, rawInt) = ItemModStats.AttributeRequirements(catalog, item, type);
         int reqPct = AttributeRequirementsPct(player);
         int reqStr = ScaledRequirement(rawStr, reqPct);
@@ -1265,7 +1347,7 @@ public static partial class Game
         foreach (var socket in item.Sockets)
         {
             if (socket is { Colour: SocketColour.Abyss, Gem: { } jewel } && catalog.ByHash(jewel.TypeHash) is { Class: "AbyssJewel" } eye)
-                reqLevel = Math.Max(reqLevel, ItemModStats.LevelRequirement(jewel, eye.DropLevel, catalog.Mods));
+                reqLevel = Math.Max(reqLevel, SentLevelRequirement(jewel, eye.DropLevel, catalog.Mods));
             else if (socket.Gem is { } gem)
             {
                 if (catalog.ByHash(gem.TypeHash) is { } gemBase && !LeagueFor(player).Rules.AllowsGemBase(gemBase.Id))
@@ -2234,6 +2316,8 @@ public static partial class Game
         if (targetTab is null && targetRow == PlayerInventories.Flask)
             await ReconcileTincturesAfterFlaskBarChange(player);
         await CheckCraftingAchievements(player, type!.Id, target.Item, identified.Item);
+        if (type.Id == CurrencyEffects.ChromaticOrb)
+            await AdvanceAchievementCounter(player, "DeepwaterCraftingChromatic1_1");
         if (type.Id == CurrencyEffects.FacetorsLens)
             await CheckGemLevelAchievements(player, identified.Item, ItemsFor(player).GemLevel(identified.Item));
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} ({used.Id}) on item {target.Id}: " + (type.Id == CurrencyEffects.SacredOrb ? $"defence base roll {target.Item.DefenceBaseRoll} -> {identified.Item.DefenceBaseRoll}"
@@ -2440,6 +2524,7 @@ public static partial class Game
         {
             await SendPassiveJewelStats(player);
             if (spentClusterRemoval) await SendPassives(player);
+            await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
     }
@@ -2566,6 +2651,7 @@ public static partial class Game
         {
             await SendPassiveJewelStats(player);
             if (spentClusterRemoval) await SendPassives(player);
+            await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
     }

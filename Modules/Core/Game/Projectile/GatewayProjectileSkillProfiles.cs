@@ -39,6 +39,7 @@ public static class GatewayProjectileSkillProfiles
     internal static bool UnearthEffect(string? effect) => effect is "Unearth" or "UnearthRoyale";
     public static bool IsFireball(string metadata) => metadata.Contains("Fireball", StringComparison.Ordinal);
     internal static bool IsBlazingSalvo(string? effect) => effect is "BlazingSalvo" or "BlazingSalvoRoyale";
+    internal static bool IsSpark(string? effect) => effect is "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark";
     internal static bool IsSelfThrownSpectralWeapon(string? effect) =>
         effect is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowRoyale";
     internal static bool IsSpectralThrowTrap(string? effect) => effect == "SpectralThrowAltY";
@@ -127,7 +128,7 @@ public static class GatewayProjectileSkillProfiles
         // Wiki Spark: a set of sparks forgets the enemies it hit every 0.66 seconds, so one cast can hit a target again.
         // The transfigured and Vaal versions share the rule.
         // Their wander is the client's own legs (SparkLegs, set at release from the use's sequence).
-        else if (effect is "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark")
+        else if (IsSpark(effect))
             p = p with { HitRule = new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(0.66)) };
         // Spark behaviour variation 4 selects tornado art and forgets contacts every 100 ms (native action).
         // An official server contact trace remains separate from this client-side repeat policy.
@@ -260,6 +261,12 @@ public static class GatewayProjectileSkillProfiles
             "BlazingSalvo" or "BlazingSalvoRoyale" => get(Stat.BlazingSalvoNumberOfAdditionalProjectiles),
             "ForbiddenRite" or "ForbiddenRiteAltX" => get(Stat.ForbiddenRiteNumberOfAdditionalProjectiles),
             "SoulrendAltY" => Math.Max(0, get(Stat.BaseNumberOfProjectilesInSpiralNova) - 1),
+            // The Split Arrow helmet enchant is a named active-skill input: the ordinary and Vaal gems add arrows;
+            // Split Arrow of Splitting converts the same count into split targets through the pass below.
+            "SplitArrow" or "SplitArrowAltX" or "SplitArrowAltY" or "VaalSplitArrow"
+                => get(Stat.SplitArrowNumOfAdditionalProjectiles),
+            "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark"
+                => get(Stat.SparkNumOfAdditionalProjectiles),
             _ => 0
         };
         int pierce = IsIceShot(effect) ? get(Stat.IceShotPiercePlus) : 0;
@@ -287,7 +294,8 @@ public static class GatewayProjectileSkillProfiles
             };
         if (IsMoltenStrike(effect, isVariantOf))
         {
-            bool groundChains = get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) != 0;
+            bool groundChains = get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) != 0
+                && get(Stat.KeystoneBarbedTips) == 0;
             int groundChainCount = groundChains ? Math.Max(0, p.Chain + get(Stat.MoltenStrikeChainCountPlus)) : 0;
             p = p with
             {
@@ -304,7 +312,7 @@ public static class GatewayProjectileSkillProfiles
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Its chains bounce on the ground instead of seeking another monster.
         if (IsRollingMagma(effect, isVariantOf))
-            p = p with { GroundChains = p.Chain, Chain = 0 };
+            p = p with { GroundChains = p.CannotChain ? 0 : p.Chain, Chain = 0 };
         if (effect == "HolyFlameTotemAltX" && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Spectral Throw pierces every enemy and flies back to the thrower, hitting again on the way back.
@@ -425,7 +433,7 @@ public static class GatewayProjectileSkillProfiles
         {
             // Client +0x330 bit 0x4: the ordinary primary arrow pierces before its terminal child group. The negative
             // sentinel is the runtime's never-decrementing pierce and the panel's virtual_always_pierce.
-            Pierce = -1, CannotPierce = false,
+            Pierce = parent.CannotPierce ? 0 : -1,
             // The client draws its own primary arrow; a server object would be a second arrow from the bow contact.
             HideVisual = true,
             EndEmission = new(child, Radial: true, BaseDirection: TornadoShotBaseDirection)

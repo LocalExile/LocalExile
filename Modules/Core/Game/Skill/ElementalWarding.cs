@@ -165,7 +165,7 @@ public static partial class Game
                     continue;
                 bool critical = RollCriticalStrike(player, 500, gem.Stats, attack: false, criticalRoll, playerStats);
                 var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                    packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: false, now, mods,
+                    hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls), critical: critical, attack: false, now, mods,
                     PenetrationAgainst(player, id, now, penetration),
                     hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: true, now, damage, takenRules);

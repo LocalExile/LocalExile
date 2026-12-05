@@ -222,13 +222,20 @@ public sealed class SkillStatsDeltaTests
 
         bool IsWhole(byte[][] batches) => batches.Length > 0 && (batches[0][0] << 8 | batches[0][1]) == 0x02bc;
 
-        // (a) A held guard: a value-only change takes the whole list, not a 0x1b4.
-        Game.TriggeredGuards.AddOrUpdate(player, new Game.TriggeredGuard(player.ProjectileEpoch, Game.CombatLifetime));
+        // (a) A held guard: a value-only change takes the whole list, not a 0x1b4; once ended, 0x1b4 resumes.
+        var guard = new Game.TriggeredGuard(player.ProjectileEpoch, Game.CombatLifetime);
+        Game.TriggeredGuards.AddOrUpdate(player, guard);
         try
         {
             fixture.Overrides[reduction] = 10;
             Assert.True(IsWhole(Game.PlayerSkillsBatchesIfChanged(player, fixture.Skills(), out bool heldWhole)));
             Assert.True(heldWhole);
+            guard.Ended = true;
+            fixture.Overrides[reduction] = 12;
+            var afterEnd = Game.PlayerSkillsBatchesIfChanged(player, fixture.Skills(), out bool afterEndWhole);
+            Assert.False(afterEndWhole);
+            Assert.NotEmpty(afterEnd);
+            Assert.False(IsWhole(afterEnd));
         }
         finally { Game.TriggeredGuards.Remove(player); }
 

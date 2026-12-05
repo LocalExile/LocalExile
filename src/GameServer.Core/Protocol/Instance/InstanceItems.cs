@@ -348,16 +348,18 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     break;
                 }
                 case "Quality": w.U8(AlternateQualityType is null ? Quality : (byte)0); break; // 0x1424b5720
+                // Imprint (0x1424aefb0): u8 flags (bit 0: an imprinted item payload follows).
+                // A Bestiary Imprint keeps its beast in ImprintedItem; other imprints keep the original item.
+                case "Imprint":
+                    w.U8((byte)((ImprintedItem ?? OriginalItem) is null ? 0 : 1));
+                    if ((ImprintedItem ?? OriginalItem) is { } imprinted) w.Bytes(imprinted.Payload());
+                    break;
                 // The transformed original uses an unframed ordinary item payload.
                 case "Transformed":
                     if (OriginalItem is { } original) w.Bytes(original.Payload());
                     else w.U32(0);
                     break;
                 case "CapturedMonster": w.U16(CapturedVariety); break;
-                case "Imprint":
-                    if (ImprintedItem is { } imprinted) w.U8(1).Bytes(imprinted.Payload());
-                    else w.U8(0);
-                    break;
                 case "Charges": w.CompactI(Charges); break;           // 0x1424a3f80: signed compact (0x141e4c7e0)
                 // Tincture slot 5 (0x1424a38f0) consumes one boolean at +0x20 (1 active in belt, 0 inactive/stored).
                 case "Tincture": w.U8((byte)(TinctureActive ? 1 : 0)); break;

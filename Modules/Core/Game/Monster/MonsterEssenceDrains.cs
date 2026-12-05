@@ -22,12 +22,16 @@ static partial class Game
     /// apply to its damage over time), essence_drain_damage_+%, the supports' more multipliers and the damage over time
     /// multipliers. Duration: base_skill_effect_duration with skill effect duration and siphon_duration_+%. Leech:
     /// siphon_life_leech_from_damage_permyriad. Of Desperation also loses Life and Energy Shield as its debuff deals damage.</summary>
-    internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect)
+    internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect,
+        SupportedGem? capturedSkill = null, IReadOnlyDictionary<uint, int>? actualCaster = null, bool? placedMine = null,
+        bool fromTotem = false)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (id is not ("EssenceDrain" or "EssenceDrainAltX" or "EssenceDrainAltY" or "EssenceDrainRoyale")) return null;
-        var own = SupportedSkill(player, skillId).Stats;
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = actualCaster ?? CharacterPlayerStats(player);
+        var damageContext = new SkillDamageContext(SkillHitKind.Spell, playerStats);
+        if (damageContext.Suppressed) return null;
+        var own = (capturedSkill ?? SupportedSkill(player, skillId)).Stats;
         var merged = MergeSkillStats(playerStats, own);
         int Get(uint k) => merged.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
@@ -39,13 +43,23 @@ static partial class Game
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.EssenceDrainDamagePlusPct);
         double more = EssenceDrainSupportMore.Aggregate(1.0, (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
+        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+            more *= PlayerHitDamage.SpellDamageMore(Player, DamageTypeHistory.Chaos);
+        if (placedMine is { } mine)
+        {
+            increased += Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
+                + (double)Get(Stat.TrapOrMineDamagePlusPct);
+            more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0);
+        }
+        if (fromTotem) increased += Get(Stat.TotemDamagePlusPct);
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
             * GhorrDotMore(player, skillId) * DamageStats.SkillDotMore(DamageType.Chaos, Get);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own)
             * Math.Max(0, 1 + Get(Stat.SiphonDurationPlusPct) / 100.0);
-        return new(dps, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
+        var damage = damageContext.OverTime(new(DamageType.Chaos, dps, seconds));
+        return new(damage.DamagePerSecond, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
         {
             Loot = KillLootSupport.Read(own),
             CanSpread = id != "EssenceDrainAltY",

@@ -303,3 +303,47 @@ counts; Ember-specific reward and behaviour scripts are separate from this count
 Pandemonium rolls per non-unique population pack and replaces the entire selected pack with one supported standalone
 Atlas boss. Existing uniques remain in their packs; ordinary instance population retains the replacements and final
 map-boss modifiers apply. The selection pool is the existing supported standalone pool, not every Atlas boss script.
+
+## Miscellaneous scarab encounters
+
+Adversaries adds the fragment's four packs per scarab using the instance's ordinary weighted pack pool, with a pair
+of rare members of the same variety and the same rolled affixes/name in each pack. The native `MonsterTagMirrored`
+modifier identifies these rares. Pack size scales the original pack before its rare is copied. Shared rolls are
+retained for distant members before reveal and for living members across reentry; both rares use ordinary drops.
+Additional-pack provenance excludes these scarab packs from Calcification and Allflame substitution. Failed pair
+placement removes the incomplete pack and tries another centre. Existing terrain/clearance limits still bound counts.
+
+Legacy Hunted Traitors has an explicit missing-provider diagnostic with its actual item and stats. Its native pack
+uses team 15, so ordinary hostile copies do not reproduce it. The scarab stopped dropping in 3.28; old item rows remain.
+
+## Resplendent Tempests
+
+The Radiant Storms scarab periodically creates the native yellow TempestStorm object. Contacts apply the separate
+`uber_uber_rarity_storm_player` and `uber_uber_rarity_storm_monster` templates from `BuffTemplates`, using
+`BuffDefinitions` 445. The player receives rarity and toughness, with zero item quantity; the monster receives
+league rarity/quantity and toughness. These are the current client values rather than the pre-3.26 player quantity
+bonus. Player toughness feeds the existing final damage-taken pass; monster toughness and loot use their normal paths.
+Sources refresh without stacking and clear on expiration, player death/departure and module unload.
+
+Placement near active players, a four-second cadence, two-second warning, ten-cell contact radius and twenty-second
+linear decay are replica calibration. Exported buff values establish the amplitudes; they do not establish the retail
+placement or decay schedule. The opening log states this boundary. Tempests pause with the world clock and share one
+controller across the party; late entrants see retained objects rather than creating another storm sequence.
+
+## Wildwood Wisp empowerment
+
+`AzmeriWoodsDustType`, the three `AzmeriDust*` monster mods and their visual templates define the colour-specific
+stats. Scarab amounts feed a deterministic per-pack roll, also used for late monsters. Both positive and unsuccessful
+evaluations persist with the monster's modifier state, so movement and reentry do not roll again. Existing empowered
+or dust-immune monsters retain their own state. The native visual buff overrides identify the colours to each viewer.
+
+Each scarab rolls each colour independently and can grant 2000 of all three colours to one monster.
+Toughness is 0.04 per wisp and changes damage taken. [Community observations](https://www.poewiki.net/wiki/Scarab_of_Wisps#Mechanics)
+
+The replica uses a 25% chance per colour. Other coefficients also use replica balance. Per 1000 wisps, Vivid adds 10%
+attack/cast/movement speed and 25% league quantity; Wild adds 10% more area and 50% league rarity, plus one projectile
+per 2000; Primal adds 50% more critical chance, 25 critical multiplier and a 5% extra currency chance per non-gold drop.
+Common damage/experience stay at the exported zero values. The client's dynamic mod rows contain stat keys and zero
+runtime values, so these non-toughness coefficients are not presented as exported retail values. Opening logs say so.
+Primal rewards use the existing level-aware currency pool and its weights. Colour speed and native more area/critical
+chance enter existing monster-kit inputs once; ordinary drop, co-op and retained-monster paths own the results.

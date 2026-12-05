@@ -56,6 +56,7 @@ public static class ClientPackets
         V(InstanceWaypoints.VisitMenagerieId, InstanceWaypoints.VisitHideoutLength),
         V(InstanceSocial.PartyInviteId, InstanceSocial.PartyInviteLength),
         V(InstanceSocial.PartyKickId, InstanceSocial.PartyInviteLength),
+        V(InstanceSocial.PartyPromoteId, InstanceSocial.PartyInviteLength),
         V(InstanceSocial.PartyTravelId, InstanceSocial.PartyInviteLength),
         V(InstanceTransfer.LeaveAreaAckId, InstanceTransfer.LeaveAreaAckLength),
         V(InstanceSocial.FriendAddId, InstanceSocial.FriendAddLength),

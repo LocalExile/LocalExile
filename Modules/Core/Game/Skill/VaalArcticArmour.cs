@@ -70,12 +70,14 @@ public static partial class Game
         ClearAmbush(player);
         ClearConvergence(player);
         ClearRetributionConflux(player);
+        ClearShapersPresence(player);
         ClearSteelworm(player);
         ClearWildSavagery(player);
         ClearInnervation(player);
         ClearShadeForm(player);
         ClearElementalWarding(player);
         ClearThirstForBlood(player);
+        DissolutionOfTheFlesh.Reset(player);
         ClearCraftedAspects(player);
         ClearPetrificationStatue(player);
         ClearItemWalkTriggers(player);
@@ -103,6 +105,7 @@ public static partial class Game
                 }
             foreach (var (player, _) in ConvergenceWindows) ClearConvergence(player);
             foreach (var (player, _) in RetributionConflux) ClearRetributionConflux(player);
+            foreach (var (player, _) in ShapersPresenceWindows) ClearShapersPresence(player);
             foreach (var (player, _) in AmbushBuffs) ClearAmbush(player);
             ClearAllSteelworms();
             foreach (var (player, _) in WildSavagery) ClearWildSavagery(player);
@@ -110,6 +113,7 @@ public static partial class Game
             foreach (var (player, _) in ShadeFormStates) ClearShadeForm(player);
             ClearAllElementalWarding();
             ClearAllThirstForBlood();
+            DissolutionOfTheFlesh.ResetAll();
             ClearAllGlimpseOfEternity();
             ClearAllCraftedAspects();
             ClearAllPetrificationStatues();

@@ -19,6 +19,15 @@ using static Program;
 /// </summary>
 public static partial class MonsterSkills
 {
+    const int HailrakeArcticArmour = 2337;
+    const int FleshrendRaiseZombie = 679, FleshrendMassRaiseWindup = 8067;
+    internal const int FleshrendRaisePayload = 9668;
+    const double FleshrendMassRaiseRadius = 22;
+    static readonly SkillCatalog.MonsterSummonInfo FleshrendZombie = new(2246, 1, 0, true, 0, 0);
+
+    // 8067 is the cast. Its ExecuteGEAL child (9668) triggers the same RaiseZombie on selected corpses.
+    internal static bool IsFleshrendRaise(int effect) => effect is FleshrendRaiseZombie or FleshrendMassRaiseWindup;
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterSkillsData()
     {
@@ -29,6 +38,7 @@ public static partial class MonsterSkills
 
     /// <summary>How long a buff or curse lasts when its skill names no duration.</summary>
     const double SelfSeconds = 4, CurseSeconds = 8;
+    const double ThornsAllyReach = 45;
 
     /// <summary>How far a travel skill reaches and the nearest the player must be for it (cells, ours): within the
     /// nearer, the monster walks or swings.</summary>
@@ -72,6 +82,10 @@ public static partial class MonsterSkills
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
         if (TemporaryExileAura(effect) || effect == ProximityShieldEffect) return MonsterSkillShape.Self;
+        if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
+        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
+            return MonsterSkillShape.Self;
+        if (effect == HailrakeArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
         if (effect is 6193 or 6824) return MonsterSkillShape.Self;
@@ -82,7 +96,7 @@ public static partial class MonsterSkills
         // raises a minion from it is no hit (the server raises none).
         if (IsCorpseSkill(effect))
             return skills.HasType(effect, "Minion") ? null : skills.IsTravel(effect) ? MonsterSkillShape.Travel : MonsterSkillShape.Corpse;
-        if (skills.HasType(effect, "Hex")) return MonsterSkillShape.Curse;
+        if (skills.HasType(effect, "Hex") || MonsterMark(effect) != 0) return MonsterSkillShape.Curse;
         // A travel that summons or channels plays as no simple move (Blink Arrow's clone, Charged Dash's hold).
         if (skills.IsTravel(effect) && !skills.IsChannelled(effect) && !skills.HasType(effect, "Minion")) return MonsterSkillShape.Travel;
         // A boss's own teleport and a monster-only movement skill carry it the same way (BossMoves).
@@ -99,6 +113,13 @@ public static partial class MonsterSkills
     {
         if (TargetDebuffOf(skills.EffectId(effect)) is { } targetDebuff) return targetDebuff;
         if (ShapeOf(skills, effect) is not { } shape) return null;
+        if (IsFleshrendRaise(effect))
+        {
+            var raise = GolemData.Skill(skills, FleshrendRaiseZombie, level).Stats;
+            int cap = raise.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed);
+            return new(shape, 0, 0, raise, OnCorpse: true, Radius: FleshrendMassRaiseRadius,
+                Corpses: effect == FleshrendMassRaiseWindup ? cap : 1);
+        }
         var (stats, seconds) = StatsOf(skills, effect, level);
         if (effect == 6193 && stats.Remove(Stat.RestoreSkillLifeRegenerationRatePerMinutePct, out int regen))
             stats[Stat.LifeRegenerationRatePerMinutePct] = regen;
@@ -133,9 +154,13 @@ public static partial class MonsterSkills
             stats[Stat.PhysicalImmunity] = 1;
             return new(shape, row, seconds is > 0 ? seconds.Value : SelfSeconds, stats);
         }
+        if (MonsterMark(effect) is > 0 and var markRow) row = markRow;
+        if (AllyThornsRow(effect) is > 0 and var thornsRow) row = thornsRow;
+        if (effect == IceElementalColdThorns) row = ColdThornsBuffRow;
+        if (effect == HailrakeArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
         return shape switch
         {
-            MonsterSkillShape.Travel => new(shape, 0, 0, stats, TravelMinRange),
+            MonsterSkillShape.Travel => new(shape, 0, seconds ?? 0, stats, TravelMinRange),
             MonsterSkillShape.Curse => new(shape, row, seconds ?? CurseSeconds, stats),
             _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats)
             {
@@ -158,6 +183,8 @@ public static partial class MonsterSkills
             ? new(MonsterSkillShape.TargetDebuff, row, spec.Seconds, new Dictionary<uint, int> { [spec.StatId] = spec.Value })
             : null;
     }
+    internal static ushort MonsterMark(int effect) => effect switch { 1181 => 74, 1216 => 78, _ => 0 };
+    internal static ushort AllyThornsRow(int effect) => effect switch { 2442 => 192, 2443 => 898, _ => 0 };
 
     // ---- Corpses --------------------------------------------------------------------------------------------------------
 
@@ -167,6 +194,9 @@ public static partial class MonsterSkills
     /// <summary>A skill that targets a corpse (ActiveSkills ActiveSkillTargetTypes 6: Detonate Dead, Raise Zombie,
     /// Volatile Dead, Cremation, Bodyswap). Without one it does nothing in the client.</summary>
     public static bool IsCorpseSkill(int effect) => CorpseSkills.Contains(effect);
+
+    // ExileCorpseWarp has both corpse and living-enemy target types.
+    const int ExileCorpseWarp = 8874;
 
     static HashSet<int> CorpseSkills = default!;
 
@@ -219,17 +249,18 @@ public static partial class MonsterSkills
         var here = m.Walk.Position(now);
         var playerAt = player.Walk.Position(now);
         double near = Dist(here, playerAt);
+        bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
-            if (!IsCorpse(corpse)) continue;
+            if (raises ? !FleshrendCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
                 ? fromMonster <= a.Range && fromPlayer < near - use.MinRange / 2
-                : fromMonster <= a.Range && fromPlayer <= use.Reach;
+                : fromMonster <= a.Range && (raises || fromPlayer <= use.Reach);
             if (!fits || fromPlayer >= bestDistance) continue;
             (best, bestDistance) = ((id, corpse, at), fromPlayer);
         }
@@ -247,7 +278,10 @@ public static partial class MonsterSkills
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
-        && (a.Use is not { OnCorpse: true } || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
+        && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
+        && (a.Effect is not int effect || AllyThornsRow(effect) == 0 || ThornsAlly(player, id, m.Walk.Position(now), now) != 0)
+        && (a.Effect is not int raise || !IsFleshrendRaise(raise)
+            || a.Use is { } corpseUse && FleshrendCanRaise(player, id, corpseUse, cachedAreaLists))
         && (a.Summon is not { Limit: > 0 } summon
             || Game.ResolveMonsterSummon(player, m, summon) is var resolved
                 && Game.LivingSummonsLocked(player, id, resolved, cachedAreaLists) < resolved.Limit)
@@ -271,6 +305,52 @@ public static partial class MonsterSkills
             bestDistance = distance;
         }
         return best;
+    }
+
+    static bool FleshrendCorpse(SpawnedMonster corpse) =>
+        IsCorpse(corpse) && corpse.Hostile && corpse.OwnerId is null && !corpse.Ailments.Shattered;
+
+    static bool FleshrendCanRaise(Player player, uint id, MonsterSkillUse use, bool cachedAreaLists = false) =>
+        use.Stats.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed) > 0
+        && LivingSummonsLocked(player, id, FleshrendZombie, cachedAreaLists) < use.Stats.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed);
+
+    static async Task FleshrendRaise(Player player, uint id, SpawnedMonster caster, int action, uint corpseId, MonsterSkillUse use)
+    {
+        if (Monsters.Find(FleshrendZombie.Variety.ToString()) is not { Supported: true } zombie
+            || !player.Area.Monsters.TryGetValue(corpseId, out var first) || !FleshrendCorpse(first)) return;
+
+        double now = AreaTime(player);
+        var centre = first.Walk.Position(now);
+        var bodies = player.Area.Monsters.Where(entry => FleshrendCorpse(entry.Value))
+            .Select(entry => (entry.Key, Corpse: entry.Value, At: entry.Value.Walk.Position(now)))
+            .Where(body => body.Key == corpseId || Dist(body.At, centre) <= use.Radius)
+            .OrderBy(body => body.Key == corpseId ? 0 : 1)
+            .ThenBy(body => Dist(body.At, centre)).ThenBy(body => body.Key).Take(use.Corpses).ToArray();
+        var modifiers = MonsterModSet.None with
+        {
+            Effects = MonsterModEffects.None
+                .Plus(MonsterModCatalog.EncounterLifeStat, use.Stats.GetValueOrDefault(Stat.ActiveSkillMinionLifePlusPctFinal))
+                .Plus(Stat.MonsterRarityDamagePlusPctFinal, use.Stats.GetValueOrDefault(Stat.ActiveSkillMinionDamagePlusPctFinal)),
+        };
+        (uint, int)[] size = [(Stat.BaseActorScalePlusPct, use.Stats.GetValueOrDefault(Stat.BaseActorScalePlusPct))];
+        bool Current() => MonsterActionCurrent(player, id, caster, action);
+        foreach (var (bodyId, corpse, at) in bodies)
+        {
+            if (!Current() || !FleshrendCanRaise(player, id, use)) break;
+            uint spawned = await SpawnMonster(player, zombie, caster.Level, MonsterRarity.Normal, at.X, at.Y,
+                unrisen: false, extraStats: size, extraMods: modifiers, ownedCurrent: Current,
+                extraKit: BossKits.SummonKit(player, zombie, caster.Level),
+                ownedAdmission: () => Current() && FleshrendCanRaise(player, id, use)
+                    && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse) && FleshrendCorpse(corpse),
+                owned: (_, raised) =>
+                {
+                    RegisterMonsterSummonLocked(raised, id, caster, FleshrendZombie);
+                    corpse.CorpseConsumed = true;
+                    player.Area.Monsters.Remove(bodyId);
+                });
+            if (spawned != 0)
+                await SendWorldRemoval(player, bodyId, $"0x02bd corpse 0x{bodyId:x} raised by 0x{id:x}");
+        }
     }
 
     static bool HasAnyMonsterCharge(SpawnedMonster m)
@@ -418,6 +498,7 @@ public static partial class MonsterSkills
     /// "new_arctic_armour" for Arctic Armour); 0 when there is none.</summary>
     static ushort BuffRowOf(string effectId, MonsterSkillShape? shape)
     {
+        if (effectId == "ExilePhysicalDamageAura") return AuraCatalog.PrideBuffRow;
         string family = Family(effectId);
         if (AuraCatalog.Supported(family)) return AuraCatalog.BuffRow(family);
         string snake = Snake(family);
@@ -466,18 +547,17 @@ public static partial class MonsterSkills
     {
         // The skill goes on its cooldown here too: its order may come from a walk-up the kit's choice did not consume.
         BossKits.Consume(m, a, AreaTime(player));
-        if (use.OnCorpse)
-        {
-            await OnCorpse(player, id, m, action, a, use);
-            return;
-        }
+        bool corpseWarp = a.Effect == ExileCorpseWarp;
+        if (use.OnCorpse && (await OnCorpse(player, id, m, action, a, use) || !corpseWarp)) return;
         int chargePct = use.Shape == MonsterSkillShape.Travel ? use.Stats.GetValueOrDefault(ChargeStat) : 0;
         bool isShieldCharge = use.Shape == MonsterSkillShape.Travel
             && (chargePct > 0 || use.Stats.GetValueOrDefault(Stat.ShieldChargeExtraDistance) > 0
                 || (a.Effect is int ce && SkillCatalog.ActionTypeId(ce) is "ShieldCharge" or "NewShieldCharge" or "NewNewShieldCharge"));
         if (isShieldCharge)
         {
-            await Charge(player, id, m, action, a, chargePct > 0 ? chargePct : 75);
+            int throughDistance = use.Stats.GetValueOrDefault(Stat.ShieldChargeContinuePastTarget) != 0
+                ? Math.Max(1, use.Stats.GetValueOrDefault(Stat.ShieldChargeExtraDistance)) : 0;
+            await Charge(player, id, m, action, a, chargePct > 0 ? chargePct : 75, throughDistance, use.Stats);
             return;
         }
         string? effectId = a.Effect is int effectRow && use.Shape == MonsterSkillShape.Travel
@@ -488,6 +568,7 @@ public static partial class MonsterSkills
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
         (uint Id, SpawnedMonster Monster)? recipient = null;
+        bool allyThorns = a.Effect is int thornsEffect && AllyThornsRow(thornsEffect) != 0;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
@@ -546,9 +627,17 @@ public static partial class MonsterSkills
             else if (isDash) m.Walk.Slide(target.X, target.Y, seconds, startedAt);
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             uint? targetObject = recipient?.Id
-                ?? (use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.TargetDebuff ? player.Id : (uint?)null);
+                ?? (use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.TargetDebuff || corpseWarp ? player.Id : (uint?)null);
             // FireShield reads the target's Life component at contact even when the caster shields itself.
-            if (use.Shape == MonsterSkillShape.Self && (use.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0
+            if (allyThorns)
+            {
+                uint allyId = ThornsAlly(player, id, from, startedAt);
+                if (allyId == 0 || !player.Area.Monsters.TryGetValue(allyId, out var ally)) return null;
+                target = ally.Walk.Position(startedAt);
+                recipient = (allyId, ally);
+                targetObject = allyId;
+            }
+            else if (use.Shape == MonsterSkillShape.Self && (use.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0
                 || a.Effect is int effect && SkillCatalog.ActionTypeId(effect) is "FireShield" or "RalakeshBlessing"))
                 targetObject = id;
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
@@ -565,9 +654,24 @@ public static partial class MonsterSkills
                     break;
                 }
                 if (effectId == "FemaleCannibalBossFlameDash") await LayMonsterFlameDashGround(player, id, m, a.Effect!.Value, from, target);
+                await PlaceWhirlingTrail(player, id, from, target, use.Stats, use.Seconds);
                 if (!a.Damage.IsZero)
                 {
-                    if (a.AreaRadius > 0)
+                    if (corpseWarp)
+                    {
+                        await HitFrom(player, id, m, action, seq, a, from, use.Reach);
+                        await HitFrom(player, id, m, action, seq, a, target, use.Reach);
+                    }
+                    else if (a.Effect == 351) // KitavaDemonWhirlingBlades
+                    {
+                        double radius = (a.AreaRadius > 0 ? a.AreaRadius : 5) * m.Effects.AreaScaleFactor;
+                        var instance = player.Instance;
+                        var victims = player.Frames.Players().Where(p => p.PlayerLife > 0
+                            && ReferenceEquals(p.Instance, instance)).ToArray();
+                        foreach (var victim in victims)
+                            await MonsterAreaHit(victim, id, m, a with { Use = null }, action, target, radius, seq, pathFrom: from);
+                    }
+                    else if (a.AreaRadius > 0)
                         await MonsterAreaHit(player, id, m, a with { Use = null }, action, target, a.AreaRadius * m.Effects.AreaScaleFactor, seq);
                     else
                         await MonsterContact(player, id, m, action, seq, a with { Range = LandingRadius, Use = null });
@@ -580,7 +684,7 @@ public static partial class MonsterSkills
                 if (recipient is { } selected)
                 {
                     if (!selected.Monster.Dead && selected.Monster.Life > 0 && MonsterPresent(player, selected.Id, selected.Monster))
-                        await BuffSelf(player, selected.Id, selected.Monster, use);
+                        ApplyBuff(player, selected.Id, selected.Monster, id, use, a.Effect);
                 }
                 else if (a.Effect == 4885)
                     await AbyssalCry(player, id, m, use);
@@ -602,7 +706,7 @@ public static partial class MonsterSkills
                 {
                     if (use.SelfEnduranceCharges > 0 && MonsterPresent(player, id, m) && !m.Dead && m.Life > 0)
                         GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Endurance, AreaTime(player), use.SelfEnduranceCharges);
-                    await BuffSelf(player, id, m, use);
+                    ApplyBuff(player, id, m, id, use, a.Effect);
                 }
                 break;
             case MonsterSkillShape.Curse:
@@ -660,6 +764,42 @@ public static partial class MonsterSkills
         }
     }
 
+    internal static async Task PlaceWhirlingTrail(Player player, uint id, (int X, int Y) from, (int X, int Y) to,
+        IReadOnlyDictionary<uint, int> stats, double seconds)
+    {
+        if (from == to) return;
+        int fire = stats.GetValueOrDefault(Stat.WhirlingBladesBaseGroundFireDamageToDealPerMinute);
+        int chaos = stats.GetValueOrDefault(Stat.WhirlingBladesBaseGroundChaosDamageToDealPerMinute);
+        if (seconds <= 0 || fire <= 0 && chaos <= 0) return;
+        var instance = player.Instance;
+        if (fire > 0 && GroundKindOf("Fire", stats.GetValueOrDefault(Stat.GroundFireArtVariation)) is { } burning)
+            await Place(burning, Stat.BaseFireDamageTakenPerMinute, fire);
+        if (chaos > 0 && GroundKindOf("CausticCloud", stats.GetValueOrDefault(Stat.GroundCausticArtVariation)) is { } caustic)
+            await Place(caustic, Stat.BaseChaosDamageTakenPerMinute, chaos);
+
+        async Task Place(GroundKind kind, uint damageStat, int damage)
+        {
+            var groundStats = new Dictionary<uint, int> { [damageStat] = damage };
+            foreach (var peer in player.Frames.Players())
+                if (ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea)
+                    await PlaceHostileGround(peer, id, kind, groundStats, from, kind.ArtCells, seconds, trailEnd: to);
+        }
+    }
+
+    static uint ThornsAlly(Player player, uint caster, (int X, int Y) from, double now)
+    {
+        uint closest = 0;
+        double closestDistance = ThornsAllyReach;
+        foreach (var (id, ally) in player.Area.MonstersNear(from, ThornsAllyReach))
+        {
+            if (id == caster || !ally.Hostile || ally.Dead || ally.Life == 0) continue;
+            double distance = Dist(from, ally.Walk.Position(now));
+            if (distance > closestDistance || (distance == closestDistance && closest != 0 && id >= closest)) continue;
+            (closest, closestDistance) = (id, distance);
+        }
+        return closest;
+    }
+
     static void RallyAllies(Player player, uint id, SpawnedMonster caster, ChargeType type, int count, double radius)
     {
         if (player.Closed || player.LeavingArea || caster.Dead || caster.Life == 0 || !caster.Hostile) return;
@@ -695,26 +835,32 @@ public static partial class MonsterSkills
 
     /// <summary>A corpse skill: the action aimed at the corpse (its object as the target), then at its contact the corpse
     /// taken. Bodyswap carries the monster onto it and explodes around it; a spell hits from each corpse it took, an
-    /// explosion at once, an orb or a geyser's projectile when it has flown to the player, a geyser once per burst.</summary>
-    static async Task OnCorpse(Player player, uint id,
+    /// explosion at once, a flying orb's hit or a geyser's projectile volleys.</summary>
+    static async Task<bool> OnCorpse(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack a, MonsterSkillUse use)
     {
         double startedAt = 0, seconds = a.Seconds;
         ushort seq = player.NextActionSequence();
         uint corpseId = 0;
-        (int X, int Y) corpseAt = default;
+        (int X, int Y) corpseAt = default, origin = default;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             if (CorpseFor(player, m, a, AreaTime(player)) is not { } corpse) return null;
             if (MonsterSwingOrderLocked(player, m, a, action, false, seconds, AreaTime(player), seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
+            origin = order.From;
             (corpseId, corpseAt) = (corpse.Id, corpse.At);
             return InstanceProtocol.ActionStarted(id, order.From.X, order.From.Y, corpseAt.X, corpseAt.Y, a.SkillId, seq,
-                player.MonsterOrderFlags, targetObjectId: corpseId);
-        }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4} on a corpse, {seconds:0.00} s")) return;
-        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * (StanceContact(player, m, a, seq) ?? .6))) return;
+                player.MonsterOrderFlags, targetObjectId: a.Effect == FleshrendMassRaiseWindup ? 0u : corpseId);
+        }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4} on a corpse, {seconds:0.00} s")) return false;
+        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * (StanceContact(player, m, a, seq) ?? .6))) return true;
+        if (a.Effect is int effect && IsFleshrendRaise(effect))
+        {
+            await FleshrendRaise(player, id, m, action, corpseId, use);
+            return true;
+        }
         var corpses = await Consume(player, corpseId, use);
-        if (corpses.Count == 0) return;
+        if (corpses.Count == 0) return true;
         byte casterLevel = (byte)Math.Clamp((int)m.Level, 1, 100);
         var skills = SkillsFor(player);
         bool hasCorpseLife = a.Effect is int ceEffect && HasCorpseExplosionLifeDamage(skills, ceEffect, casterLevel);
@@ -729,15 +875,25 @@ public static partial class MonsterSkills
         {
             m.Walk.Teleport(corpseAt.X, corpseAt.Y, AreaTime(player));
             var travelHit = AttackForCorpse(corpses[0].MaxLife);
-            if (!travelHit.Damage.IsZero) await HitFrom(player, id, m, action, seq, travelHit, corpseAt, use.Reach);
-            return;
+            if (!travelHit.Damage.IsZero)
+            {
+                if (a.Effect == ExileCorpseWarp) await HitFrom(player, id, m, action, seq, travelHit, origin, use.Reach);
+                await HitFrom(player, id, m, action, seq, travelHit, corpseAt, use.Reach);
+            }
+            return true;
         }
-        if (a.Damage.IsZero && !hasCorpseLife) return;
+        if (a.Damage.IsZero && !hasCorpseLife) return true;
+        if (a.Effect == KirmesCremation)
+        {
+            using (ProjectileMutation(player))
+                ProjectilesFor(player).ReleaseMonsterCremation(id, m, a, corpses[0].At, action, seq);
+            return true;
+        }
         bool shots = use.Reach > use.Radius;
         for (int pulse = 0; pulse < use.Pulses; pulse++)
         {
             if (pulse > 0) await AreaDelay(player, use.PulseSeconds);
-            if (player.Closed || m.Dead) return;
+            if (player.Closed || m.Dead) return true;
             foreach (var (from, maxLife) in corpses)
             {
                 var hitAttack = AttackForCorpse(maxLife);
@@ -754,6 +910,7 @@ public static partial class MonsterSkills
                 });
             }
         }
+        return true;
     }
 
     /// <summary>The stat that makes a travel a charge: its user's movement speed while it runs (Shield Charge's).</summary>
@@ -770,7 +927,7 @@ public static partial class MonsterSkills
     /// The skill's movement bonus goes to the client as the monster's movement_velocity_+% (0xf5) while it runs, the
     /// server's walk charges at the same speed (PlayerWalk.Charge), and the hit lands where and when the walk arrives.</summary>
     static async Task Charge(Player player, uint id,
-        SpawnedMonster m, int action, MonsterAttack a, int bonusPct)
+        SpawnedMonster m, int action, MonsterAttack a, int bonusPct, int throughDistance, IReadOnlyDictionary<uint, int> stats)
     {
         int ownPct = m.Mods.Effects.MovementPct;
         double walkSpeed, chargeSpeed;
@@ -784,7 +941,10 @@ public static partial class MonsterSkills
             if (MonsterSwingOrderLocked(player, m, a, action, false, a.Seconds, AreaTime(player), seq) is not { } order) return null;
             (startedAt, seq) = (order.StartedAt, order.Sequence);
             from = order.From;
-            if (Landing(player, m, from, order.Player) is not { } chargeTarget) return null;
+            var landing = throughDistance > 0
+                ? ChargeThroughLanding(player, m, from, order.Player, throughDistance)
+                : Landing(player, m, from, order.Player);
+            if (landing is not { } chargeTarget) return null;
             target = chargeTarget;
             // The client drops a charge whose straight line meets terrain: its monster stays where it stands, so there is
             // no charge to send (sync trace 2026-11-17: Jonah Unchained stood still on five lines past a pillar that the
@@ -823,7 +983,36 @@ public static partial class MonsterSkills
         if (!player.Closed && !m.Dead)
             SetStats(player, id, [(Stat.MovementVelocityPlusPct, ownPct)]);
         if (arrived && !a.Damage.IsZero)
-            await MonsterContact(player, id, m, action, seq, a with { Range = ChargeEndRadius, Use = null });
+        {
+            double fraction = Math.Clamp(Dist(from, m.Walk.Position(AreaTime(player))) / ChargeDistance, 0, 1);
+            double more = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ShieldChargeDamagePlusPctMaximum) * fraction / 100);
+            await MonsterContact(player, id, m, action, seq, a with
+            {
+                Range = ChargeEndRadius,
+                Use = null,
+                Damage = a.Damage.Scale(more),
+                StunDurationIncrease = stats.GetValueOrDefault(Stat.ShieldChargeStunDurationPlusPctMaximum) * fraction,
+            });
+        }
+    }
+
+    static (int X, int Y)? ChargeThroughLanding(Player player, SpawnedMonster m,
+        (int X, int Y) from, (int X, int Y) aimed, int extra)
+    {
+        double distance = Dist(from, aimed);
+        if (distance < 1) return Landing(player, m, from, aimed);
+        double scale = Math.Min(ChargeDistance, distance + extra) / distance;
+        var end = (from.X + (int)Math.Round((aimed.X - from.X) * scale),
+            from.Y + (int)Math.Round((aimed.Y - from.Y) * scale));
+        int size = Math.Max(0, LivingCollision.Size(m));
+        var last = from;
+        foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(from, end))
+        {
+            if (cell == from) continue;
+            if (player.Barrier.Contains(cell) || !player.Layout.WalkableFor(cell.X, cell.Y, size)) break;
+            last = cell;
+        }
+        return last == from ? null : last;
     }
 
     /// <summary>Where a travel lands: short of the player on the line from the monster, on a walkable cell outside
@@ -843,31 +1032,101 @@ public static partial class MonsterSkills
         return null;
     }
 
-    sealed class Buffs { public readonly List<(ushort Buff, IReadOnlyDictionary<uint, int> Stats, double Until)> Active = []; }
+    sealed class Buffs
+    {
+        public readonly List<(ushort Buff, IReadOnlyDictionary<uint, int> Stats, double Until, int? Effect)> Active = [];
+        public (int X, int Y) TrailAt;
+        public double TrailUntil;
+        public double TrailSeconds;
+    }
     static readonly ConditionalWeakTable<SpawnedMonster, Buffs> MonsterBuffs = new();
 
-    static async Task BuffSelf(Player player, uint id, SpawnedMonster m, MonsterSkillUse use)
+    const double ArcticTrailRadius = 5;
+    static readonly IReadOnlyDictionary<uint, int> ArcticTrailStats = new Dictionary<uint, int>
+    {
+        [Stat.ActionSpeedMinusPctFromChill] = 10,
+    };
+
+    internal static double SampleArcticTrail(SpawnedMonster monster, (int X, int Y) at, double now)
+    {
+        if (monster.BuffStats is not { Count: > 0 } || !monster.Hostile || !monster.Walk.Moving(now)
+            || !MonsterBuffs.TryGetValue(monster, out var buffs)
+            || now >= buffs.TrailUntil || Dist(at, buffs.TrailAt) < ArcticTrailRadius)
+            return 0;
+        buffs.TrailAt = at;
+        return buffs.TrailSeconds;
+    }
+
+    internal static Task PlaceArcticTrail(Player player, uint owner, (int X, int Y) at, double seconds) =>
+        GroundKindOf("Ice", variation: 6) is { } ice
+            ? PlaceHostileGround(player, owner, ice, ArcticTrailStats, at, ArcticTrailRadius, seconds)
+            : Task.CompletedTask;
+
+    const uint PhaseRunMeleeStat = Stat.PhaseRunMeleePhysicalDamagePlusPctFinal;
+
+    static int PhaseRunMeleeSource(SpawnedMonster monster, double now, out Buffs? buffs)
+    {
+        buffs = null;
+        return monster.BuffStats?.GetValueOrDefault(PhaseRunMeleeStat) is > 0
+            && MonsterBuffs.TryGetValue(monster, out buffs)
+            ? buffs.Active.FindLastIndex(b => now < b.Until && b.Stats.GetValueOrDefault(PhaseRunMeleeStat) > 0)
+            : -1;
+    }
+
+    internal static int PhaseRunMeleeBonus(SpawnedMonster monster, double now)
+    {
+        int source = PhaseRunMeleeSource(monster, now, out var buffs);
+        return source < 0 ? 0 : buffs!.Active[source].Stats[PhaseRunMeleeStat];
+    }
+
+    internal static void ConsumePhaseRunMeleeLocked(Player player, uint id, SpawnedMonster monster, double now)
+    {
+        int source = PhaseRunMeleeSource(monster, now, out var buffs);
+        if (source < 0 || buffs is null) return;
+        var phase = buffs.Active[source];
+        buffs.Active.RemoveAt(source);
+        monster.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
+        if (BuffRows.GetValueOrDefault("phase_run") is > 0 and var row)
+            player.Area.Buffs.Clear(id, row, id, tag: phase.Buff);
+    }
+
+    internal static IReadOnlyDictionary<uint, int>? ActiveSkillBuff(SpawnedMonster monster, int effect, double now)
+    {
+        if (!MonsterBuffs.TryGetValue(monster, out var buffs)) return null;
+        for (int i = buffs.Active.Count - 1; i >= 0; i--)
+            if (buffs.Active[i] is var buff && buff.Effect == effect && now < buff.Until)
+                return buff.Stats;
+        return null;
+    }
+
+    static void ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
     {
         var buffs = MonsterBuffs.GetValue(m, _ => new());
         ushort buff;
         double until;
         buff = player.NextBuff++;
         until = AreaTime(player) + use.Seconds;
-        buffs.Active.Add((buff, use.Stats, until));
+        buffs.Active.Add((buff, use.Stats, until, effect));
+        if (effect == HailrakeArcticArmour)
+        {
+            buffs.TrailAt = m.Walk.Position(AreaTime(player));
+            buffs.TrailUntil = until;
+            buffs.TrailSeconds = use.Seconds;
+        }
         m.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
         // Each use is a buff of its own (its tag), with its countdown and any definition-required tail/behaviour data.
         if (use.BuffRow > 0)
-            player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, id, use.Stats, use.Seconds, tag: buff));
-        _ = EndBuff(player, id, m, use, buffs, buff, player.Layout);
+            player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, caster, use.Stats, use.Seconds, tag: buff));
+        _ = EndBuff(player, id, m, caster, use, buffs, buff, player.Layout);
     }
 
-    static async Task EndBuff(Player player, uint id, SpawnedMonster m, MonsterSkillUse use, Buffs buffs, ushort buff, object area)
+    static async Task EndBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, Buffs buffs, ushort buff, object area)
     {
         await AreaDelay(player, use.Seconds);
         buffs.Active.RemoveAll(b => b.Buff == buff);
         m.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
         if (use.BuffRow > 0 && !player.Closed && !m.Dead && ReferenceEquals(area, player.Layout))
-            player.Area.Buffs.Clear(id, use.BuffRow, id, tag: buff);
+            player.Area.Buffs.Clear(id, use.BuffRow, caster, tag: buff);
     }
 
     static Dictionary<uint, int> Sum(IEnumerable<IReadOnlyDictionary<uint, int>> all)

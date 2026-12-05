@@ -107,10 +107,17 @@ public static partial class Game
     /// kill/flask state and therefore remains true when either of those ends.</summary>
     public static bool HasOnslaught(Player player) => HasIndependentOnslaught(player) || ChargeOnslaughtActive(player);
 
+    static bool HasMagebloodExtraBuff(Player player)
+    {
+        foreach (var b in player.MagebloodBuffs.Values)
+            if (b.Extra is not null) return true;
+        return false;
+    }
+
     public static bool HasIndependentOnslaught(Player player)
     {
         return player.UtilityFlaskEffects.ShowsOnslaught
-            || player.MagebloodBuffs.Values.Any(b => b.Extra is not null)
+            || HasMagebloodExtraBuff(player)
             || KillOnslaughtActiveLocked(player)
             || CatOnslaughtActiveLocked(player)
             || DancingDervishManifested(player)

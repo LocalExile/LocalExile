@@ -212,6 +212,7 @@ public static partial class Game
         var own = SkillsFor(player).EffectStats(effect, level).ToDictionary(s => s.Item1, s => s.Item2);
         if (SpiritChieftains.LeadershipOf(own) is not { } leadership
             || SingleUseCooldown.ForSkill(SkillsFor(player), Stats, effect, level, stats, own) is not { } plan) return false;
+        if (leadership.Minion is not null && !CanHaveMinion(stats, OwnedMinionFamily.Other)) return false;
         int Player(uint key) => stats.GetValueOrDefault(key);
         int Own(uint key) => own.GetValueOrDefault(key);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own, minion: true);
@@ -235,6 +236,7 @@ public static partial class Game
     {
         if (player.PlayerLife > 0 && player.SpiritChieftains.Active(AreaTime(player)) is { } buff)
         {
+            if (!CanHaveMinion(stats, OwnedMinionFamily.Other)) return;
             StatsChangeIn(buff.Until - AreaTime(player));
             foreach (var (key, value) in buff.Stats)
                 stats[key] = (int)Math.Clamp((long)stats.GetValueOrDefault(key) + value, int.MinValue, int.MaxValue);
@@ -248,7 +250,7 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
         var spirits = player.SpiritChieftains;
         double now = AreaTime(player);
-        var active = player.PlayerLife > 0 ? spirits.Active(now) : null;
+        var active = player.PlayerLife > 0 && CanHaveOtherMinions(player) ? spirits.Active(now) : null;
         if (ReferenceEquals(active, spirits.Sent)) return null;
         var bytes = new List<byte>();
         if (spirits.Sent is { } old) player.Area.Buffs.Clear(player.Id, old.Row, player.Id);

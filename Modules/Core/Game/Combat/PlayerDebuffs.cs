@@ -261,6 +261,7 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
         double now = AreaTime(player);
+        if (row == 207 && DynamicScalingStats.UnaffectedByDesecratedGround(player)) return;
         if (FlaskMovementImmune(player, row, now)
             || row == MaimedBuffRow && PlayerAvoidsMaim(PlayerStatValues(player).GetValueOrDefault, AreaRng(player)))
             return;
@@ -484,6 +485,8 @@ public static partial class Game
         if (gone is null && !areaChanged && !selfCursesChanged && !scaledCursesChanged) return;
         await EndPlayerDebuffs(player, set, gone ?? (IReadOnlyList<PlayerDebuff>)[]);
     }
+
+    static bool IsGluttonyOfElementsActive(Player player) => HasGluttonyAura(player);
 
     static bool FlaskMovementImmune(Player player, ushort row, double now) =>
         (row is MaimedBuffRow or HinderedBuffRow) && DebuffsOf.TryGetValue(player, out var set)

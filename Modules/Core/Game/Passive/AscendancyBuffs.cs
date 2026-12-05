@@ -29,6 +29,21 @@ public static partial class Game
     public const ushort GaleForceBuffRow = 1095;
     public const ushort MasterOfMetalBuffRow = 1251;
     public const ushort ReplenishingPresenceBuffRow = 1565;
+    public const ushort FanaticChargeBuffRow = 1700;
+    public const ushort FanaticismBuffRow = 1719;
+    public const ushort SpiritInfusionBuffRow = 2797;
+    // The stat is named gain_fanaticism_for_4_seconds_..., but its 3.29 description (stat_descriptions 6877) says 5 seconds.
+    public const double FanaticismDurationSeconds = 5.0;
+    public const double FanaticChargeDurationSeconds = 4.0;
+    public const double FanaticChargeIntervalSeconds = 1.0;
+    public const int FanaticismBonusValue = 75;
+    public const int SpiritInfusionMaxStacks = 10;
+    public const double SpiritInfusionDecayDelaySeconds = 4.0;
+    public const double SpiritInfusionDecayIntervalSeconds = 0.5;
+    public const int SpiritInfusionEsDelayPerStack = 15;
+    public const int SpiritInfusionDamagePerStack = 5;
+    public const int SpiritInfusionManaCostPerStack = 10;
+    public const string HallowingFlameConsumedEvent = "hallowing_flame_consumed_by_ally";
 
     public const string HeartstopperTemplate = "TricksterAlternatingLessDamageTaken";
     public const string FrigidWakeFreezeTemplate = "OccultistFreezeNearbyChilledEnemies";
@@ -95,6 +110,22 @@ public static partial class Game
         public bool LastRamakoActive;
         public bool LastSettlingAshActive;
         public int LastGaleForceStatCount;
+        public int FanaticCharges;
+        public double FanaticLastAttackAt = double.NegativeInfinity;
+        public double FanaticNextChargeAt = double.NegativeInfinity;
+        public double FanaticChargeUntil = double.NegativeInfinity;
+        public double FanaticismUntil = double.NegativeInfinity;
+        public int FanaticShownCharges;
+        public double FanaticShownUntil = double.NegativeInfinity;
+        public bool FanaticismShown;
+        public double FanaticismShownUntil = double.NegativeInfinity;
+        public bool LastFanaticismActive;
+        public int SpiritInfusionStacks;
+        public double SpiritInfusionNextGainAt = double.NegativeInfinity;
+        public double SpiritInfusionLastGainAt = double.NegativeInfinity;
+        public double SpiritInfusionNextDecayAt = double.NegativeInfinity;
+        public int SpiritInfusionShownStacks;
+        public int LastSpiritInfusionStatStacks;
 
         public int PruneGaleForce(double now)
         {
@@ -160,7 +191,7 @@ public static partial class Game
         [
             IncomingResourceDefences.HandOverHitMoreStat(Stat.TricksterHitDamageTakenPlusPctFinal),
             IncomingResourceDefences.HandOverOverTimeMoreStat(Stat.TricksterDamageOverTimeTakenPlusPctFinal),
-            IncomingResourceDefences.HandOverFinalTaken([WindWardDamageTakenFinalStat]),
+            IncomingResourceDefences.HandOverFinalTaken([WindWardDamageTakenFinalStat, Stat.MarauderHiddenAscendancyDamageTakenPlusPctFinal]),
             GameEvents.PlayerStatSources.Add(owner, WithAscendancyBuffStats),
             GameEvents.AreaTick.Add(owner, GameEvents.Always(TickAscendancyBuffs)),
             GameEvents.SkillCast.Add(owner, (player, _, _, _, _) =>
@@ -207,9 +238,12 @@ public static partial class Game
         var c = player.Character;
         if (c.ClusterPassives.Count > 0) return true;
         bool hardMode = LeagueFor(player).HardMode;
-        return PassiveBuffAuras.AnyFor(c.Passives, hardMode)
+        if (PassiveBuffAuras.AnyFor(c.Passives, hardMode)
             || PassiveBuffAuras.AnyFor(c.MainAscendancy.Allocated, hardMode)
-            || PassiveBuffAuras.AnyFor(c.DescendancyNodes, hardMode);
+            || PassiveBuffAuras.AnyFor(c.DescendancyNodes, hardMode))
+            return true;
+        return ForbiddenPassives.GrantedFor(player) is ushort fg
+            && PassiveBuffAuras.AnyFor((IReadOnlyList<ushort>)[fg], hardMode);
     }
 
     static bool AnyPeerHasRelevantPassiveBuffs(Player player)
@@ -226,7 +260,10 @@ public static partial class Game
         var c = player.Character;
         bool hardMode = LeagueFor(player).HardMode;
         var clusterNodes = AllocatedClusterNotableGraphIds(player);
-        return PassiveBuffAuras.For(c.Passives, c.MainAscendancy.Allocated, c.DescendancyNodes, clusterNodes, hardMode);
+        IReadOnlyList<ushort> ascendancy = ForbiddenPassives.GrantedFor(player) is ushort fg
+            ? [.. c.MainAscendancy.Allocated, fg]
+            : c.MainAscendancy.Allocated;
+        return PassiveBuffAuras.For(c.Passives, ascendancy, c.DescendancyNodes, clusterNodes, hardMode);
     }
 
     static bool IsSharedAllyAura(PassiveBuffAuras.Aura aura) =>
@@ -264,6 +301,112 @@ public static partial class Game
     }
 
     // ---- Deadeye Gale Force & Wind Ward + Champion Low-Life Adrenaline hooks ----
+
+    static int _ascendancyEventRulesInstalled;
+
+    /// <summary>Registers the ascendancy rules that ride on shared calculations (Spirit Infusion's spell hit more, the
+    /// Ranger ailment multiplier). Idempotent and safe to call from both <c>GameModule.Load</c> and unit tests.</summary>
+    public static IDisposable InstallAscendancyEventRules()
+    {
+        if (Interlocked.Exchange(ref _ascendancyEventRulesInstalled, 1) != 0) return NoopDisposable.Instance;
+        const string owner = "Game";
+        var spellHit = GameEvents.SpellHit.Add(owner, SpiritInfusionSpellHit);
+        var derived = GameEvents.DerivedStats.Add(owner, NonDamagingAilmentDerivedStats);
+        return new AscendancyEventRules(spellHit, derived);
+    }
+
+    sealed class AscendancyEventRules(IDisposable spellHit, IDisposable derived) : IDisposable
+    {
+        int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            spellHit.Dispose();
+            derived.Dispose();
+            Interlocked.Exchange(ref _ascendancyEventRulesInstalled, 0);
+        }
+    }
+
+    /// <summary>Occultist Unhallowed Rite: Spirit Infusion's more damage for a channelling spell's hit (GameEvents.SpellHit).</summary>
+    internal static DamagePacket SpiritInfusionSpellHit(DamagePacket hit, Func<uint, int> get, IReadOnlySet<int> skillTypes) =>
+        get(Stat.ChannellingSpellDamagePlusPctFinalFromSpiritInfusion) is int more and not 0 && skillTypes.Contains(47)
+            ? hit.Scale(Math.Max(0, 1 + more / 100.0)) : hit;
+
+    /// <summary>GameEvents.DerivedStats: Fury of Nature's hidden Ranger stat ("more effect of Non-Damaging Elemental
+    /// Ailments"; every non-damaging ailment is elemental) feeds the generic final multiplier the ailment calculations read.</summary>
+    internal static void NonDamagingAilmentDerivedStats(Player player, StatMap stats)
+    {
+        if (stats.GetValueOrDefault(Stat.RangerHiddenAscendancyNonDamagingElementalAilmentEffectPlusPctFinal) is not (not 0 and int ranger))
+            return;
+        stats[Stat.VirtualNonDamagingAilmentEffectPlusPctFinal] = ActorScale.Saturate(
+            (long)stats.GetValueOrDefault(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal) + ranger);
+    }
+
+    /// <summary>Records an attack for Inquisitor Instruments of Zeal (Fanaticism).</summary>
+    public static void RecordFanaticismAttack(Player player, double now)
+    {
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        var cached = player.StatSourcesCache?.Sources;
+        if (cached is not null && cached.GetValueOrDefault(Stat.MaximumFanaticismCharges) <= 0
+            && cached.GetValueOrDefault(Stat.GainXFanaticChargesEverySecondIfHaveAttackedInPastSecond) <= 0)
+            return;
+        var state = AscendancyBuffStates.GetOrCreateValue(player);
+        state.FanaticLastAttackAt = now;
+        if (!double.IsFinite(state.FanaticNextChargeAt))
+            state.FanaticNextChargeAt = now;
+    }
+
+    static bool HasFanaticismSource([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] IReadOnlyDictionary<uint, int>? sources) =>
+        sources is not null
+        && sources.GetValueOrDefault(Stat.MaximumFanaticismCharges) > 0
+        && sources.GetValueOrDefault(Stat.GainXFanaticChargesEverySecondIfHaveAttackedInPastSecond) > 0;
+
+    static void PresentFanaticismLocked(Player player, AscendancyBuffState state, double now)
+    {
+        bool active = player.PlayerLife > 0 && now < state.FanaticismUntil;
+        int charges = player.PlayerLife > 0 && now < state.FanaticChargeUntil ? state.FanaticCharges : 0;
+        double fanaticismUntil = active ? state.FanaticismUntil : double.NegativeInfinity;
+        if (active != state.FanaticismShown || fanaticismUntil != state.FanaticismShownUntil)
+        {
+            state.FanaticismShown = active;
+            state.FanaticismShownUntil = fanaticismUntil;
+            if (active)
+                player.Area.Buffs.Set(player.Id, new(FanaticismBuffRow, player.Id,
+                    U68: Buff.Seconds(Math.Max(0.001, state.FanaticismUntil - now)),
+                    Values: [(uint)FanaticismBonusValue, (uint)FanaticismBonusValue, unchecked((uint)-FanaticismBonusValue)]));
+            else
+                player.Area.Buffs.Clear(player.Id, FanaticismBuffRow, player.Id);
+        }
+        double chargeUntil = charges > 0 ? state.FanaticChargeUntil : double.NegativeInfinity;
+        if (charges != state.FanaticShownCharges || chargeUntil != state.FanaticShownUntil)
+        {
+            state.FanaticShownCharges = charges;
+            state.FanaticShownUntil = chargeUntil;
+            if (charges > 0)
+                player.Area.Buffs.Set(player.Id, new(FanaticChargeBuffRow, player.Id,
+                    U68: Buff.Seconds(Math.Max(0.001, chargeUntil - now)), Stacks: (ushort)charges));
+            else
+                player.Area.Buffs.Clear(player.Id, FanaticChargeBuffRow, player.Id);
+        }
+    }
+
+    static void PresentSpiritInfusionLocked(Player player, AscendancyBuffState state)
+    {
+        int stacks = player.PlayerLife > 0 ? state.SpiritInfusionStacks : 0;
+        if (stacks == state.SpiritInfusionShownStacks) return;
+        state.SpiritInfusionShownStacks = stacks;
+        if (stacks > 0)
+            player.Area.Buffs.Set(player.Id, new(SpiritInfusionBuffRow, player.Id,
+                Stacks: (ushort)stacks,
+                Values: [
+                    (uint)(SpiritInfusionEsDelayPerStack * stacks),
+                    (uint)(SpiritInfusionDamagePerStack * stacks),
+                    (uint)(SpiritInfusionManaCostPerStack * stacks),
+                ]));
+        else
+            player.Area.Buffs.Clear(player.Id, SpiritInfusionBuffRow, player.Id);
+    }
 
     /// <summary>Records one skill use for Deadeye Gathering Winds / Wind Ward (adds a 4-second Gale Force stack,
     /// capped at 10 independent stacks; an 11th replaces the earliest-expiring stack).</summary>
@@ -415,6 +558,9 @@ public static partial class Game
                         if (tree.Find(nodeId) is { } node)
                             foreach (var (k, v) in node.Stats)
                                 if (k == Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently && v > armour) armour = v;
+                    if (ForbiddenPassives.GrantedFor(source) is ushort fg && tree.Find(fg) is { } fnode)
+                        foreach (var (k, v) in fnode.Stats)
+                            if (k == Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently && v > armour) armour = v;
                 }
                 if (armour > 0) impaledArmour = Math.Max(impaledArmour, armour);
             }
@@ -460,21 +606,52 @@ public static partial class Game
         bool hasSelf = HasRelevantPassiveBuffs(player);
         bool hasState = AscendancyBuffStates.TryGetValue(player, out var state);
         bool hasSelfArmour = sources.GetValueOrDefault(Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently) > 0;
+        int hallowingPerStack = sources.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsLightningDamagePerHallowingFlameConsumedByAllyUpTo80Pct);
         double vaalTailwindUntil = VaalTailwindUntil(player);
-        if (!hasSelf && !hasState && !hasSelfArmour && vaalTailwindUntil == 0 && !AnyPeerHasRelevantPassiveBuffs(player))
+        if (!hasSelf && !hasState && !hasSelfArmour && hallowingPerStack <= 0 && vaalTailwindUntil == 0 && !AnyPeerHasRelevantPassiveBuffs(player))
             return sources;
         double now = AreaTime(player);
         var heartstopper = hasSelf ? HeartstopperPhaseAt(player, now) : null;
         var allyAuras = CollectAllyPassiveAuras(player, now, sources);
         int galeStacks = hasState ? state!.PruneGaleForce(now) : 0;
+        bool fanaticismActive = hasState && now < state!.FanaticismUntil;
+        int spiritStacks = hasState ? state!.SpiritInfusionStacks : 0;
+        long hallowingConsumed = hallowingPerStack > 0 ? player.RecentEvents.Amount(HallowingFlameConsumedEvent, now) : 0;
 
         if (vaalTailwindUntil > 0) StatsChangeAt(vaalTailwindUntil, () => ResourceEffectsTime(player));
         bool needsTailwind = (allyAuras.HasTailwind || vaalTailwindUntil > 0) && sources.GetValueOrDefault(Stat.HasTailwind) == 0;
-        bool needsChange = heartstopper.HasValue || needsTailwind || galeStacks > 0
+        bool needsChange = heartstopper.HasValue || needsTailwind || galeStacks > 0 || fanaticismActive
+            || spiritStacks > 0 || hallowingConsumed > 0
             || allyAuras.ImpaleMaxPhys > 0 || allyAuras.ReplenishingLifeRegenPerMin > 0 || allyAuras.ImpaledArmour > 0;
         if (!needsChange) return sources;
 
         var merged = new Dictionary<uint, int>(sources);
+        if (fanaticismActive)
+        {
+            merged[Stat.FanaticismHandCastSpeedPlusPctFinal] = ActorScale.Saturate(
+                (long)merged.GetValueOrDefault(Stat.FanaticismHandCastSpeedPlusPctFinal) + FanaticismBonusValue);
+            merged[Stat.FanaticismHandCastAreaOfEffectPlusPct] = ActorScale.Saturate(
+                (long)merged.GetValueOrDefault(Stat.FanaticismHandCastAreaOfEffectPlusPct) + FanaticismBonusValue);
+            merged[Stat.FanaticismHandCastManaCostPlusPct] = ActorScale.Saturate(
+                (long)merged.GetValueOrDefault(Stat.FanaticismHandCastManaCostPlusPct) - FanaticismBonusValue);
+        }
+        if (spiritStacks > 0)
+        {
+            merged[Stat.EnergyShieldDelayMinusPct] = ActorScale.Saturate(
+                (long)merged.GetValueOrDefault(Stat.EnergyShieldDelayMinusPct) + (long)spiritStacks * SpiritInfusionEsDelayPerStack);
+            merged[Stat.ChannellingSpellDamagePlusPctFinalFromSpiritInfusion] = ActorScale.Saturate(
+                (long)merged.GetValueOrDefault(Stat.ChannellingSpellDamagePlusPctFinalFromSpiritInfusion) + (long)spiritStacks * SpiritInfusionDamagePerStack);
+            merged[Stat.ChannellingSpellManaCostPlusPctFinalFromSpiritInfusion] = ActorScale.Saturate(
+                (long)merged.GetValueOrDefault(Stat.ChannellingSpellManaCostPlusPctFinalFromSpiritInfusion) + (long)spiritStacks * SpiritInfusionManaCostPerStack);
+        }
+        if (hallowingConsumed > 0)
+        {
+            int extraLightning = (int)Math.Min(80L, hallowingConsumed * hallowingPerStack);
+            if (extraLightning > 0)
+                merged[Stat.PhysicalDamagePctToAddAsLightning] = ActorScale.Saturate(
+                    (long)merged.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsLightning) + extraLightning);
+            merged[Stat.HallowingFlameConsumedByAllyRecently] = (int)Math.Min(int.MaxValue, hallowingConsumed);
+        }
         if (heartstopper is var (hitPhase, _, hitPct, dotPct))
         {
             uint key = hitPhase ? Stat.TricksterHitDamageTakenPlusPctFinal : Stat.TricksterDamageOverTimeTakenPlusPctFinal;
@@ -588,7 +765,9 @@ public static partial class Game
         || HasStatTailwindActive(player)
         || (AscendancyBuffStates.TryGetValue(player, out var twState) && twState.ShownTailwind)
         || (player.PlayerLife > 0 && player.StatSourcesCache?.Sources is { } cached
-            && cached.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline) > 0)
+            && (cached.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline) > 0
+                || cached.GetValueOrDefault(Stat.GainSpiritInfusionEveryXMsWhileChannellingSpells) > 0
+                || HasFanaticismSource(cached)))
         || AnyPeerHasRelevantPassiveBuffs(player);
 
     /// <summary>Steps all stateful Ascendancy &amp; Cluster passive buffs for <paramref name="player"/> at area time
@@ -712,9 +891,106 @@ public static partial class Game
         if (ashActive != state.LastSettlingAshActive) { state.LastSettlingAshActive = ashActive; nearbyDirty = true; }
 
         // 6. Champion First to Strike, Last to Fall low-life Adrenaline (catches DoTs / reservations / life costs).
-        if (player.PlayerLife > 0 && player.StatSourcesCache?.Sources is { } cachedStats
+        var cachedStats = player.StatSourcesCache?.Sources;
+        if (player.PlayerLife > 0 && cachedStats is not null
             && cachedStats.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline) > 0)
             CheckLowLifeAdrenalineLocked(player, now, cachedStats);
+
+        // 7. Inquisitor Instruments of Zeal (Fanatic Charges -> 5s Fanaticism).
+        if (player.PlayerLife == 0)
+        {
+            state.FanaticCharges = 0;
+            state.FanaticChargeUntil = double.NegativeInfinity;
+            state.FanaticismUntil = double.NegativeInfinity;
+        }
+        else if (HasFanaticismSource(cachedStats))
+        {
+            int maxCharges = Math.Max(1, cachedStats!.GetValueOrDefault(Stat.MaximumFanaticismCharges));
+            int gainPerSec = Math.Max(0, cachedStats.GetValueOrDefault(Stat.GainXFanaticChargesEverySecondIfHaveAttackedInPastSecond));
+            // Charges keep coming while Fanaticism lasts (stat_descriptions 6962); reaching the maximum again restarts its
+            // five seconds (6877) after losing the charges (8285).
+            if (state.FanaticCharges > 0 && now >= state.FanaticChargeUntil)
+            {
+                state.FanaticCharges = 0;
+                state.FanaticChargeUntil = double.NegativeInfinity;
+            }
+            if (gainPerSec > 0 && now - state.FanaticLastAttackAt <= FanaticChargeIntervalSeconds
+                && now >= state.FanaticNextChargeAt)
+            {
+                state.FanaticNextChargeAt = now + FanaticChargeIntervalSeconds;
+                state.FanaticCharges = Math.Min(maxCharges, state.FanaticCharges + gainPerSec);
+                state.FanaticChargeUntil = now + FanaticChargeDurationSeconds;
+                if (state.FanaticCharges >= maxCharges)
+                {
+                    if (cachedStats.GetValueOrDefault(Stat.LoseAllFanaticChargesOnReachingMaximumFanaticCharges) != 0)
+                    {
+                        state.FanaticCharges = 0;
+                        state.FanaticChargeUntil = double.NegativeInfinity;
+                    }
+                    if (cachedStats.GetValueOrDefault(Stat.GainFanaticismFor4SecondsOnReachingMaximumFanaticCharges) != 0)
+                        state.FanaticismUntil = now + FanaticismDurationSeconds;
+                }
+            }
+        }
+        bool fanaticismActiveNow = player.PlayerLife > 0 && now < state.FanaticismUntil;
+        PresentFanaticismLocked(player, state, now);
+        if (fanaticismActiveNow != state.LastFanaticismActive)
+        {
+            state.LastFanaticismActive = fanaticismActiveNow;
+            statsDirty = true;
+        }
+
+        // 9. Occultist Unhallowed Rite (Spirit Infusion gain while channelling a spell, 4s delay then 0.5s decay).
+        if (player.PlayerLife == 0)
+        {
+            state.SpiritInfusionStacks = 0;
+            state.SpiritInfusionNextGainAt = double.NegativeInfinity;
+            state.SpiritInfusionLastGainAt = double.NegativeInfinity;
+            state.SpiritInfusionNextDecayAt = double.NegativeInfinity;
+        }
+        else
+        {
+            int intervalMs = (cachedStats ?? CharacterPlayerStats(player)).GetValueOrDefault(Stat.GainSpiritInfusionEveryXMsWhileChannellingSpells);
+            bool channellingSpell = intervalMs > 0 && player.PaidChannel is { } ch && PaidChannelCurrent(player, ch)
+                && SkillsFor(player).IsSpell(ch.Effect);
+            if (channellingSpell)
+            {
+                double step = intervalMs / 1000.0;
+                if (!double.IsFinite(state.SpiritInfusionNextGainAt))
+                    state.SpiritInfusionNextGainAt = now + step;
+                while (now >= state.SpiritInfusionNextGainAt)
+                {
+                    state.SpiritInfusionNextGainAt += step;
+                    if (state.SpiritInfusionStacks < SpiritInfusionMaxStacks)
+                        state.SpiritInfusionStacks++;
+                    state.SpiritInfusionLastGainAt = now;
+                    state.SpiritInfusionNextDecayAt = double.NegativeInfinity;
+                }
+            }
+            else
+            {
+                state.SpiritInfusionNextGainAt = double.NegativeInfinity;
+            }
+            if (state.SpiritInfusionStacks > 0 && now >= state.SpiritInfusionLastGainAt + SpiritInfusionDecayDelaySeconds)
+            {
+                if (!double.IsFinite(state.SpiritInfusionNextDecayAt))
+                    state.SpiritInfusionNextDecayAt = state.SpiritInfusionLastGainAt
+                        + SpiritInfusionDecayDelaySeconds + SpiritInfusionDecayIntervalSeconds;
+                while (state.SpiritInfusionStacks > 0 && now >= state.SpiritInfusionNextDecayAt)
+                {
+                    state.SpiritInfusionStacks--;
+                    state.SpiritInfusionNextDecayAt += SpiritInfusionDecayIntervalSeconds;
+                }
+                if (state.SpiritInfusionStacks == 0)
+                    state.SpiritInfusionNextDecayAt = double.NegativeInfinity;
+            }
+        }
+        PresentSpiritInfusionLocked(player, state);
+        if (state.SpiritInfusionStacks != state.LastSpiritInfusionStatStacks)
+        {
+            state.LastSpiritInfusionStatStacks = state.SpiritInfusionStacks;
+            statsDirty = true;
+        }
 
         if (statsDirty)
         {
@@ -756,6 +1032,9 @@ public static partial class Game
         if (state.ShownTailwind) player.Area.Buffs.Clear(player.Id, TailwindBuffRow, player.Id);
         if (state.ShownMasterOfMetal) player.Area.Buffs.Clear(player.Id, MasterOfMetalBuffRow, player.Id);
         if (state.ShownReplenishingPresence) player.Area.Buffs.Clear(player.Id, ReplenishingPresenceBuffRow, player.Id);
+        if (state.FanaticShownCharges > 0) player.Area.Buffs.Clear(player.Id, FanaticChargeBuffRow, player.Id);
+        if (state.FanaticismShown) player.Area.Buffs.Clear(player.Id, FanaticismBuffRow, player.Id);
+        if (state.SpiritInfusionShownStacks > 0) player.Area.Buffs.Clear(player.Id, SpiritInfusionBuffRow, player.Id);
         AscendancyBuffStates.Remove(player);
     }
 }

@@ -254,21 +254,29 @@ public static class Flasks
 
         /// <summary>Advances recovery and reports each consumed effect's exact end, including the time it spent queued.</summary>
         public (double Life, double Mana, List<Effect> Ended) Advance(double from, double to,
-            Action<Effect, double>? continuousStep, Action<Effect, double>? completedAt)
+            Action<Effect, double>? continuousStep, Action<Effect, double>? completedAt) =>
+            Advance(from, to, continuousStep, completedAt, null);
+
+        public (double Life, double Mana, List<Effect> Ended) Advance(double from, double to,
+            Action<Effect, double>? continuousStep, Action<Effect, double>? completedAt, UtilityFlasks.Effects? manaRestrictions)
         {
             double life = 0, mana = 0;
             List<Effect> ended = [];
             void Run(Running r, double started, double seconds)
             {
                 life += r.Effect.LifePerSecond * seconds;
-                mana += r.Effect.ManaPerSecond * seconds;
+                double end = started + seconds;
+                double manaSeconds = r.Effect.ManaPerSecond > 0
+                    ? manaRestrictions?.ManaRecoverySeconds(started, end) ?? seconds : seconds;
+                mana += r.Effect.ManaPerSecond * manaSeconds;
                 continuousStep?.Invoke(r.Effect, seconds);
                 r.Remaining -= seconds;
                 if (r.Remaining > Done) return;
-                mana += r.Effect.ManaAtEnd;
+                if (r.Effect.ManaAtEnd <= 0 || manaRestrictions?.ManaRecoveryAllowedAt(end) != false)
+                    mana += r.Effect.ManaAtEnd;
                 _running.Remove(r);
                 ended.Add(r.Effect);
-                completedAt?.Invoke(r.Effect, started + seconds);
+                completedAt?.Invoke(r.Effect, end);
             }
             return Changing(() =>
             {

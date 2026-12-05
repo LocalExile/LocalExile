@@ -21,7 +21,7 @@ public static partial class Game
     {
         detonate = false;
         if (!SentSkillLists.TryGetValue(player, out var sent)) return null;                 // 1
-        if (TriggeredGuards.TryGetValue(player, out _)) return null;                         // 5
+        if (TriggeredGuards.TryGetValue(player, out var heldGuard) && !heldGuard.Ended) return null; // 5
         foreach (var cooldown in player.SingleUseCooldowns.Values)
             if (cooldown.NeedsNativeRefresh) return null;                                    // 6
         detonate = CanDetonateMines(player);

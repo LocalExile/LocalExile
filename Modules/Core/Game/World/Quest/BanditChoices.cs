@@ -45,26 +45,16 @@ public static class BanditChoices
 
     sealed record VoteBroadcast(Bandit Bandit, bool IsSolo, VoteParticipant[] Participants, Player[] Recipients);
 
-    sealed class PartyMembersRegistration(Func<Player, IReadOnlyList<Player>> provider) : IDisposable
-    {
-        public void Dispose() => Interlocked.CompareExchange(ref partyMembersProvider, null, provider);
-    }
-
     // VoteGate guards ActiveVotes and every PartyVote's fields; never nest it with QuestGate.
     static readonly object VoteGate = new();
     static readonly RuleTable<InstanceState, PartyVote> ActiveVotes = new();
-    static volatile Func<Player, IReadOnlyList<Player>>? partyMembersProvider;
 
     public static readonly IReadOnlyList<Bandit> All = [Kraityn, Alira, Oak];
 
     /// <summary>Registers a provider returning human party members for a player (including members outside the bandit
     /// area, who appear as <see cref="InstanceNpcs.VoteStateWaitingToEnterArea"/> until they enter). Dispose the
     /// returned handle when the registering module unloads.</summary>
-    public static IDisposable RegisterPartyMembers(Func<Player, IReadOnlyList<Player>> provider)
-    {
-        partyMembersProvider = provider;
-        return new PartyMembersRegistration(provider);
-    }
+    public static IDisposable RegisterPartyMembers(Func<Player, IReadOnlyList<Player>> provider) => Game.RegisterPartyMembers(provider);
 
     public static string AmuletId(Bandit bandit) => AmuletPath + bandit.Amulet;
 
@@ -783,9 +773,8 @@ public static class BanditChoices
     {
         if (!session.Participants.Any(p => p.State == InstanceNpcs.VoteStateWaitingToEnterArea)) return;
         var anchor = CollectRecipientsLocked(session, instance, exclude: exclude).FirstOrDefault();
-        if (partyMembersProvider is { } provider && anchor is not null)
+        if (anchor is not null && HumanPartyMembers(anchor) is { } members)
         {
-            var members = provider(anchor);
             var liveParty = new HashSet<string>(
                 members.Where(m => m.HasClient && !m.Closed && !ReferenceEquals(m, exclude)).Select(CharacterName),
                 StringComparer.OrdinalIgnoreCase);
@@ -838,9 +827,9 @@ public static class BanditChoices
 
     static List<Player> WaitingPartyMembers(Player player, InstanceState instance, HashSet<string> inAreaNames, Bandit bandit)
     {
-        if (partyMembersProvider is not { } provider) return [];
+        if (HumanPartyMembers(player) is not { } members) return [];
         List<Player> waiting = [];
-        foreach (var member in provider(player)
+        foreach (var member in members
             .Where(m => m.HasClient && !m.Closed && !ReferenceEquals(m.Instance, instance))
             .OrderBy(CharacterName, StringComparer.OrdinalIgnoreCase))
         {

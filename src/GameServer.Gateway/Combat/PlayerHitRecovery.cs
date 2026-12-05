@@ -43,6 +43,7 @@ public sealed class PlayerHitRecovery
             || hit.Suppressed && get(Stat.CannotBeStunnedBySuppressedSpellDamage) != 0
             || hit.OnlyPhysical && get(Stat.CannotBeStunnedByHitsOfOnlyPhysicalDamage) != 0
             || hit.Blocked && get(Stat.CannotBeStunnedByBlockedHits) != 0
+            || hit.HasCurrentEnergyShield && get(Stat.OccultistImmuneToStunWhileHasEnergyShield) != 0
             // Unwavering Stance: "Cannot be Stunned".
             || get(Stat.KeystoneUnwaveringStance) != 0
             || get(Stat.MaximumLifeIsOne) != 0
@@ -90,7 +91,8 @@ public sealed class PlayerHitRecovery
                 or Stat.CannotBeStunnedBySpells or Stat.CannotBeStunnedBySuppressedSpellDamage or Stat.CannotBeStunnedByBlockedHits
                 or Stat.CannotBeStunnedWhileLeeching or Stat.CannotBeStunnedWith25Rage
                 or Stat.CannotBeStunnedWhileNoGemsInHelmet
-                or Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds)
+                or Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds
+                or Stat.CannotBeStunnedWhileAtMaxEnduranceCharges)
         || name.StartsWith("base_cannot_be_stunned_", StringComparison.Ordinal)
         || name.Contains("avoid_stun", StringComparison.Ordinal)
             && id is not (Stat.AvoidStunPct or Stat.BaseAvoidStunPct or Stat.AvoidStun35PctPerActiveHerald)
@@ -101,17 +103,17 @@ public sealed class PlayerHitRecovery
         || name.StartsWith("stun_recovery_+%_", StringComparison.Ordinal) && !ChargeEffects.Expands(id)
         || name.StartsWith("skill_cannot_be_stunned", StringComparison.Ordinal)
         || id is Stat.StunThresholdPlus or Stat.StunThresholdIncreasedByOvercappedFireResistance
-            or Stat.LocalFlaskStunRecoveryPlusPctWhileHealing or Stat.BlockAndStunPlusPctRecoveryPerFortification;
+            or Stat.LocalFlaskStunRecoveryPlusPctWhileHealing;
 
     public static float Duration(Func<uint, int> get, double actionSpeed = 1) =>
         Duration(get, actionSpeed, melee: true);
 
-    public static float Duration(Func<uint, int> get, double actionSpeed, bool melee)
+    public static float Duration(Func<uint, int> get, double actionSpeed, bool melee, double stunDurationIncrease = 0)
     {
         int stunRecovery = get(Stat.StunRecoveryPlusPct);
         if (stunRecovery == 0) stunRecovery = get(Stat.BaseStunRecoveryPlusPct);
         double recovery = 1 + stunRecovery / 100.0;
-        double duration = 1 + get(Stat.StunDurationOnSelfPlusPct) / 100.0;
+        double duration = 1 + (get(Stat.StunDurationOnSelfPlusPct) + stunDurationIncrease) / 100.0;
         if (recovery <= 0 || duration <= 0 || !double.IsFinite(actionSpeed) || actionSpeed <= 0) return 0;
         // Action speed also scales the recovery animation; stun_recovery_+% is the separate, additive stun stat.
         // Monster.ot adds 20% more melee stun duration (object_inherent_melee_hit_stun_duration_+%_final = 20).

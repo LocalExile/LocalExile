@@ -58,9 +58,10 @@ public static partial class Game
         int Local(uint name) => local?.GetValueOrDefault(name) ?? 0;
         // The fixed chances are 1 on their mods: "25% chance to cause Bleeding on Hit" is local_chance_to_bleed_on_hit_25%.
         long projectile = projectileAttack
-            ? (long)get(Stat.ProjectileAttacksChanceToBleedOnHitPctIfYouHaveBeastMinion)
-              + (get(Stat.KeystoneBarbedTips) != 0 ? 100 : 0) : 0;
-        long chance = get(Stat.GlobalBleedOnHit) != 0 || Local(Stat.LocalBleedOnHit) != 0 ? 100
+            ? get(Stat.ProjectileAttacksChanceToBleedOnHitPctIfYouHaveBeastMinion) : 0;
+        bool guaranteed = get(Stat.GlobalBleedOnHit) != 0 || Local(Stat.LocalBleedOnHit) != 0
+            || projectileAttack && get(Stat.KeystoneBarbedTips) != 0;
+        long chance = guaranteed ? 100
             : (long)get(Stat.BleedOnHitWithAttacksPct) + Local(Stat.LocalChanceToBleedOnHitPct)
                 + 25L * Local(Stat.LocalChanceToBleedOnHit25Pct) + 50L * Local(Stat.LocalChanceToBleedOnHit50Pct)
                 + (melee ? get(Stat.BleedOnMeleeAttackChancePct) : 0) + (bow ? get(Stat.BleedOnBowAttackChancePct) : 0)
@@ -145,24 +146,37 @@ public static partial class Game
     static bool CanAggravateBleed(MonsterIgnites.Settings settings) =>
         settings.Aggravate > 0 || settings.CriticalAggravate > 0 || settings.AggravateOlderThanMs > 0;
 
+    static int BleedAggravationFromCurse(SpawnedMonster target, double now) =>
+        ProjectileCurseStat(target, Stat.EnemyAggravateBleedingOnAttackHitChancePctAgainstSelf, now);
+
+    static bool CanAggravateBleed(MonsterIgnites.Settings settings, SpawnedMonster target, double now, bool attackHit = true) =>
+        CanAggravateBleed(settings) || attackHit && BleedAggravationFromCurse(target, now) > 0;
+
     public static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false, bool physicalHit = true) =>
         BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true, physicalHit: physicalHit);
 
     internal static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool physicalHit, bool attackHit) =>
+        BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true,
+            physicalHit: physicalHit, attackHit: attackHit);
+
+    internal static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool physicalHit = true, bool exerted = false)
+        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
         if (settings.NeverFromCrit) critical = false;
         SettleBleeding(target, now);
-        if (target.Bleeds.Burning
-            && RandomRolls.Chance(critical ? settings.CriticalAggravate : settings.Aggravate, 100, player.IgniteRandom))
-            target.Bleeds.Aggravate();
         if (target.Bleeds.Burning)
+        {
+            int aggravate = ActorScale.Saturate((long)(critical ? settings.CriticalAggravate : settings.Aggravate)
+                + (attackHit ? BleedAggravationFromCurse(target, now) : 0));
+            if (RandomRolls.Chance(aggravate, 100, player.IgniteRandom)) target.Bleeds.Aggravate();
             MasteryMechanics.ApplyMasteryBleedAggravateLocked(target, settings, exerted, playerStats, skillStats, now, player.IgniteRandom);
+        }
         if (!physicalHit || settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
             || (critical ? settings.CriticalMax : settings.Max) <= 0) return null;
         long extraChance = 0;
@@ -244,9 +258,9 @@ public static partial class Game
     static void BleedOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool physicalHit = true) =>
+        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false) =>
         QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
-            playerStats, skillStats, cursedBeforeHit, physicalHit),
+            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit),
             BleedingLog(id, target, critical, now));
 
     /// <summary>A bleeding monster's mitigation: its physical damage over time taken (resistance, damage taken, Pride;
