@@ -12,6 +12,8 @@ public sealed class MonsterPoisons
         rate = Math.Max(.25, rate);
         for (int i = 0; i < active.Count; i++)
             active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until, now, expiryRate, rate) };
+        if (lifeRegenerationBlocks is { Count: > 0 } blocks && blocks[^1].Until > now)
+            blocks[^1] = (blocks[^1].From, RecipientEffectTime.RetimedDeadline(blocks[^1].Until, now, expiryRate, rate));
         expiryRate = rate;
     }
     /// <param name="WeaponChance">The attacking weapon's own local_poison_on_hit_% ("X% chance to Poison on Hit" on
@@ -25,10 +27,12 @@ public sealed class MonsterPoisons
         // Perfect Agony: "Non-Critical Strikes cannot inflict Ailments".
         bool OnlyFromCrit = false)
     {
+        public bool MeleeAttack { get; init; }
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         public bool AllDamageWithWeapon { get; init; }
         public int WeaponCriticalChance { get; init; }
+        public int WeaponQuadrupleDamageChance { get; init; }
         public bool AllDamageWithTriggeredSpell { get; init; }
         public bool TriggeredSpellPoisonsOnHit { get; init; }
         public int AdditionalWithWeapon { get; init; }
@@ -56,6 +60,7 @@ public sealed class MonsterPoisons
             {
                 AllDamageWithWeapon = local?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) is not (null or 0),
                 WeaponCriticalChance = local?.GetValueOrDefault(Stat.LocalPoisonOnCriticalStrikeChancePct) ?? 0,
+                WeaponQuadrupleDamageChance = local?.GetValueOrDefault(Stat.LocalChanceForPoisonDamagePlus300PctFinalInflictedWithWeapon) ?? 0,
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
             };
         }
@@ -127,8 +132,23 @@ public sealed class MonsterPoisons
         return count;
     }
 
+    public bool HasPoisonFrom(Player owner, double now)
+    {
+        foreach (var poison in active)
+            if (poison.SourceIsPlayer && ReferenceEquals(poison.Owner, owner) && poison.From <= now && now < poison.Until) return true;
+        return false;
+    }
+
     public double TotalDps(double now) =>
         active.Where(p => p.From <= now && now < p.Until).Sum(p => p.DamagePerSecond);
+
+    public bool AddWithSource(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner,
+        bool sourceIsPlayer, bool preventsLifeRegeneration)
+    {
+        if (!Add(now, perSecond, seconds, loot, owner, preventsLifeRegeneration)) return false;
+        if (!sourceIsPlayer) active[^1] = active[^1] with { SourceIsPlayer = false };
+        return true;
+    }
 
     public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random)
     {
