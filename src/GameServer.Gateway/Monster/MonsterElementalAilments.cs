@@ -659,7 +659,7 @@ public sealed class MonsterElementalAilments
 
     // "Shock/Chill/Freeze Enemies as though dealing X% more Damage" (PoB CalcOffence: the ailment's damage times each
     // <Ailment>AsThoughDealing more): the damage the magnitude or the freeze duration reads, not the hit's, nor the chance.
-    // Weapon-local, per-hand and skill-named ones (Manabond, Stormbind, graft skills) are not read.
+    // Weapon-local shock input is supplied by the contact's weapon. Skill-named instances have their own inputs.
     static readonly Dictionary<Kind, uint[]> AsThoughStats = new()
     {
         [Kind.Chill] = [Stat.ActiveSkillChillAsThoughDamagePlusPctFinal, Stat.UniqueQuiverChillAsThoughDamagePlusPctFinal,
@@ -667,7 +667,8 @@ public sealed class MonsterElementalAilments
         [Kind.Freeze] = [Stat.FreezeAsThoughDealtDamagePlusPct, Stat.HelmetModFreezeAsThoughDamagePlusPctFinal,
             Stat.IceNovaFreezeAsThoughDamagePlusPctFinal, Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal],
         [Kind.Shock] = [Stat.SupportPureShockShockAsThoughDamagePlusPctFinal, Stat.ActiveSkillShockAsThoughDamagePlusPctFinal,
-            Stat.HelmetModShockAsThoughDamagePlusPctFinal, Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal],
+            Stat.HelmetModShockAsThoughDamagePlusPctFinal, Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal,
+            Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal],
     };
 
     static double AsThough(Kind kind, Func<uint, int> attacker) =>
