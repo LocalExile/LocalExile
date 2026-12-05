@@ -81,7 +81,7 @@ public static class ItemMoves
     /// stash id. Null with the reason (nothing changes): the tab doesn't hold it, or it is full.
     /// </summary>
     public static Transfer? InventoryToStash(AccountStash stash, PlayerInventories items, int tab,
-        uint itemId, Func<Item, PlayerInventories.Shape?> shapeOf, out string why)
+        uint itemId, Func<Item, PlayerInventories.Shape?> shapeOf, out string why, bool allowCraftingSlot = false)
     {
         string reason = "";
         var result = Saves.Atomically(() =>
@@ -96,7 +96,22 @@ public static class ItemMoves
             if (tab < 0) { reason = "the item has no collection slot"; return null; }
             // The client drops a map on the map tab itself, and the map tab holds nothing directly: its page does (#477).
             tab = stash.MapDestination(tab, item.Item, shapeOf);
-            if (!stash.Holds(tab, item.Item)) { reason = $"the {stash.TypeOf(tab)} tab doesn't hold that item"; return null; }
+            if (!stash.Holds(tab, item.Item))
+            {
+                // Direct Ctrl-click (C→S 0x00e0) into a special tab with a crafting/any-item slot (Currency/Essence
+                // CraftingSlot, Blight CraftingItem, Delve/Ultimatum GenericSlot*) places the item into the first empty
+                // crafting slot when the tab doesn't otherwise hold that item type.
+                if (allowCraftingSlot && stash.FreeAnySlot(tab, item.Item) is { } craftingCell)
+                {
+                    var removedForCraft = items.Remove(from, itemId)!;
+                    if (stash.Place(tab, craftingCell.X, craftingCell.Y, removedForCraft, shapeOf, out reason) is not var (craftPlaced, _))
+                        throw new InvalidOperationException($"stash tab {tab} refused item {itemId} at crafting slot ({craftingCell.X}, {craftingCell.Y}): {reason}");
+                    stash.SetLastTab(tab);
+                    return new Transfer(from, itemId, null, tab, [], [craftPlaced], [], []);
+                }
+                reason = $"the {stash.TypeOf(tab)} tab doesn't hold that item";
+                return null;
+            }
             if (shape.MaxStack > 1 || item.Item.Components.Contains("Stack"))
             {
                 if (stash.AddStacked(tab, item.Item, shapeOf, out reason) is not { } stacked) return null;

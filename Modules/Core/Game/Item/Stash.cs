@@ -645,20 +645,20 @@ public static partial class Game
         {
             uint[] ids = [clicked.Id, .. items.Items(row).Where(i => i.Item.TypeHash == clicked.Item.TypeHash && i.Id != clicked.Id).Select(i => i.Id)];
             foreach (uint id in ids)
-                await TryCtrlClickToStash(player, tab, id, $"{why} Ctrl + right click, all {ids.Length} stacks");
+                await TryCtrlClickToStash(player, tab, id, $"{why} Ctrl + right click, all {ids.Length} stacks", allowCraftingSlot: true);
             return;
         }
-        await TryCtrlClickToStash(player, tab, itemId, why);
+        await TryCtrlClickToStash(player, tab, itemId, why, allowCraftingSlot: true);
     }
 
     public static Task CtrlClickToStash(Player player, int tab, uint itemId, string why) =>
-        TryCtrlClickToStash(player, tab, itemId, why);
+        TryCtrlClickToStash(player, tab, itemId, why, allowCraftingSlot: true);
 
-    static async Task<ItemMoves.Transfer?> TryCtrlClickToStash(Player player, int tab, uint itemId, string why)
+    static async Task<ItemMoves.Transfer?> TryCtrlClickToStash(Player player, int tab, uint itemId, string why, bool allowCraftingSlot = false)
     {
         var stash = StashOf(player);
         var items = ItemsOf(player);
-        var moved = ItemMoves.InventoryToStash(stash, items, tab, itemId, ShapeOf, out string refused);
+        var moved = ItemMoves.InventoryToStash(stash, items, tab, itemId, ShapeOf, out string refused, allowCraftingSlot);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= {why}: move item {itemId} to stash tab {tab}" + (moved is null ? $": refused ({refused})" : ""));
         if (moved is not null) await SendTransfer(player, items, stash, moved, tabFirst: false);
         return moved;
