@@ -207,6 +207,8 @@ public sealed class Act11ZanaEagonAtlasTests
             GameEvents.ResolveMapOpening(openReq);
             Assert.NotNull(openReq.Opening);
             Assert.Equal(discovered.AreaId, openReq.Opening.Area.Id);
+            Assert.False(openReq.Opening.Area.UsesAtlas);
+            Assert.Equal(83, openReq.Opening.Area.Level);
             Assert.NotNull(openReq.ConsumeSlots);
             Assert.Empty(openReq.ConsumeSlots);
         }

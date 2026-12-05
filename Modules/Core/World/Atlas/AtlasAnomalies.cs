@@ -33,6 +33,12 @@ public static class AtlasAnomalies
     public const string UntaintedParadiseArea = "MapWorldsTropicalIslandUnique";
     public const string OvergrownGroveArea = "HarvestLeagueMemoryLine";
 
+    /// <summary>The Anomalies that stay re-openable after entering, until their reward is taken (AtlasNode rows 166 River's
+    /// End, 171-173 Forgotten Shrine: Nameless Seer / Vaal Trader; 167 Manor Foyer: Perandus; 170 Gambling District:
+    /// Ventor's Strongbox). Every other Anomaly is removed from the Atlas on entry.</summary>
+    static readonly HashSet<string> RewardAreas = new(StringComparer.OrdinalIgnoreCase)
+        { NamelessSeerArea, VaalTraderArea, PerandusArea, VentorsStrongboxArea };
+
     const string SelectedTargetKey = "atlas.selectedTarget";
 
     public sealed record AnomalyDef(
@@ -262,7 +268,8 @@ public static class AtlasAnomalies
         var area = new MapDevice.MapArea(anomaly.AreaHash16, anomaly.AreaId, anomaly.AreaName, 16)
         {
             Level = anomaly.AreaLevel,
-            UsesAtlas = true,
+            // No Atlas passive tree; the recipe mods are the only ones (the device's fragments are not applied).
+            UsesAtlas = false,
         };
         request.Opening = new MapDevice.Opening(area, mods)
         {
@@ -311,6 +318,9 @@ public static class AtlasAnomalies
         state.Spawned = true;
         state.AnomalyLqf = ResolveInstanceAnomalyLqf(player);
         state.AnomalyId = _byLqf.GetValueOrDefault(state.AnomalyLqf)?.Id ?? "";
+        // Entering removes the Anomaly, except those with a reward still to take (consumed when it is taken).
+        if (state.AnomalyLqf > 0 && !RewardAreas.Contains(player.Layout.Id))
+            await ConsumeAnomaly(player, state.AnomalyLqf);
 
         var (ex, ey) = player.Layout.Near((player.Layout.SpawnX + 18, player.Layout.SpawnY));
         switch (player.Layout.Id)
