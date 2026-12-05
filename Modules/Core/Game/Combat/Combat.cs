@@ -85,7 +85,8 @@ public static partial class Game
     static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
         AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats, bool ownerAttack)
     {
-        if (profile.CannotBeEvaded || profile.AlwaysHitsBurningEnemies && BurningTarget(player, target, at)) return 100;
+        if (profile.CannotBeEvaded || profile.AlwaysHitsBurningEnemies && BurningTarget(player, target, at)
+            || TauntPreventsAttackEvasion(player, target, at)) return 100;
         int evasion = EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Variety, target.Level) ?? 0,
             at, ownerAttack ? player : null);
         evasion = MonsterBlindRating(player, id, target, evasion, at, playerStats);
@@ -2306,6 +2307,9 @@ public static partial class Game
             AbortStartedChannel(player, channelGeneration);
             return false;
         }
+        using var celestialAttack = !locationInstant && gem.Name is not null && placedAdmission is null
+            && channelGeneration is null && SkillsFor(player).IsAttack(gem.Effect) && !SkillsFor(player).IsChannelled(gem.Effect)
+            && !IsTotemSkill(player, skillId) ? BeginCelestialAttack(player, skillId) : null;
         if (!locationInstant && gem.Name is not null && placedAdmission is null)
         {
             if (RecordAcceptedGemUse(player, gem.Effect, to, manualSkill: skillId) is { } origin)
@@ -3258,7 +3262,7 @@ public static partial class Game
                 _ = RunShieldChargeHits(player, token, charged, skillId, sequence, chargeAction, cooldownUse, cryExerted, criticalRoll, rallyingDamage);
             }
             if (onShieldChargeReady is null) StartCharge();
-            else onShieldChargeReady(StartCharge);
+            else onShieldChargeReady(WrapCelestialAttackScheduled(StartCharge));
             return Task.CompletedTask;
         }
         if (IsWhirlingBlades(effectId))
@@ -5696,8 +5700,10 @@ public static partial class Game
                         hasElusiveCrit = skillStats.GetValueOrDefault(global::Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) != 0;
                         cachedElusiveActive = hasElusiveCrit && ElusiveFactor(player) > 0;
                         baseSourceMultiplier = ActorScale.Saturate((long)sweepMultiplier + (attack && retainedAttack is null ? criticalRoll.AmbushCritMultiplier : 0));
-                        cullNormal = Cull.Of(playerStats, skillStats, critical: false, spell).WithWeapon(weaponLocal);
-                        cullCritical = Cull.Of(playerStats, skillStats, critical: true, spell).WithWeapon(weaponLocal);
+                        isMeleeDamage = capturedInputs.Melee;
+                        bool bowAttack = attack && sweepWeaponClass == "Bow";
+                        cullNormal = Cull.Of(playerStats, skillStats, critical: false, spell, weaponHit: weaponAttack && !spell, bowAttack).WithWeapon(weaponLocal);
+                        cullCritical = Cull.Of(playerStats, skillStats, critical: true, spell, weaponHit: weaponAttack && !spell, bowAttack).WithWeapon(weaponLocal);
                         sweepKillLoot = KillLootSupport.Read(skillStats);
                         sweepBlind = WithWeaponHandBlind(
                             BlindHitInput.Capture(playerStats, skillStats, weaponLocal).WithWeapon(offHandLocal),

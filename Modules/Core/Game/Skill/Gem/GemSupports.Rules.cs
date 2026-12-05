@@ -1447,6 +1447,9 @@ public static partial class Game
                 (long)stats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamage) + (long)communionMaximum * permanentMinions);
         }
         bool secondary = plan.Kind == SkillHitKind.Secondary;
+        if (attack && !secondary && !totem && !placed.Trap && !placed.Mine
+            && CelestialAttackCold(player, skillId) is > 0 and var attackCold)
+            AddCelestialAttackCold(stats, attackCold);
         var attackWeapon = attack ? weapon ?? WeaponFor(player) : null;
         var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
         double addedDamageEffectiveness = attackWeapon is not null && !secondary ? coefficients.Added / 10000d

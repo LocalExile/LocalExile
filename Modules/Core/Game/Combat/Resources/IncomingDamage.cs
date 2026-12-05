@@ -459,20 +459,7 @@ public static partial class Game
         int physicalEligible = physical - (int)((long)physical * bypass / 100);
         int physicalAbsorbed = Math.Min(physicalEligible, nonChaosAbsorbed);
         if (!wasBroken && player.Ward.Broken)
-        {
-            WardShatterOnBreakLocked(player, wardBefore, now);
-            RecordWardBreakTriggers(player, now, attacker);
-            int adrenalineMs = Get(WardBreakEffects.AdrenalineSource);
-            if (adrenalineMs > 0 && !AlreadyHasAdrenaline(player, now, stats)
-                && player.WardBreak.GrantAdrenaline(now, adrenalineMs))
-            {
-                OnAdrenalineGainedLocked(player, now, stats);
-                player.Pools = PoolsFor(player, player.Pools.Level);
-                player.ApplyMovementSpeed();
-            }
-            EndOnWardBreakLocked(player, now);
-            GrantWardBreakResourcesLocked(player, stats);
-        }
+            OnPlayerWardBrokenLocked(player, wardBefore, now, stats, attacker);
         return (physical - physicalAbsorbed, Math.Max(0, other - (nonChaosAbsorbed - physicalAbsorbed)),
             Math.Max(0, chaos - (absorbed - nonChaosAbsorbed)));
     }

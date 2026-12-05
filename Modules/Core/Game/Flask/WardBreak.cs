@@ -96,6 +96,23 @@ public static partial class Game
             : Task.CompletedTask);
     }
 
+    static void OnPlayerWardBrokenLocked(Player player, uint wardBefore, double now,
+        IReadOnlyDictionary<uint, int> stats, uint attacker = 0)
+    {
+        WardShatterOnBreakLocked(player, wardBefore, now);
+        RecordWardBreakTriggers(player, now, attacker);
+        int adrenalineMs = stats.GetValueOrDefault(WardBreakEffects.AdrenalineSource);
+        if (adrenalineMs > 0 && !AlreadyHasAdrenaline(player, now, stats)
+            && player.WardBreak.GrantAdrenaline(now, adrenalineMs))
+        {
+            OnAdrenalineGainedLocked(player, now, stats);
+            player.Pools = PoolsFor(player, player.Pools.Level);
+            player.ApplyMovementSpeed();
+        }
+        EndOnWardBreakLocked(player, now);
+        GrantWardBreakResourcesLocked(player, stats);
+    }
+
     public static bool PlayerAlwaysHits(Player player) => Stat.GlobalAlwaysHit is var key
         && CharacterPlayerStats(player).GetValueOrDefault(key) != 0;
 

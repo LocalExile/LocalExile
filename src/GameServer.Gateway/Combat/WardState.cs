@@ -60,12 +60,16 @@ public sealed class WardState
         if (amount <= 0 || Broken || Maximum == 0) return Math.Max(0, amount);
         int bypass = (int)((long)amount * Math.Clamp(get(Stat.BaseDamageBypassWardPct), 0, 100) / 100);
         int absorbed = (int)Math.Min(Maximum, (uint)(amount - bypass));
-        if (absorbed > 0 && get(Stat.WardDoesNotBreak) == 0)
-        {
-            Broken = true;
-            RestoresAt = now + Delay(get);
-            Changed?.Invoke();
-        }
+        if (absorbed > 0) TryBreak(now, get);
         return amount - absorbed;
+    }
+
+    public bool TryBreak(double now, Func<uint, int> get)
+    {
+        if (Current == 0 || get(Stat.WardDoesNotBreak) != 0) return false;
+        Broken = true;
+        RestoresAt = now + Delay(get);
+        Changed?.Invoke();
+        return true;
     }
 }
