@@ -333,8 +333,12 @@ public static partial class Game
     public static IReadOnlyDictionary<uint, int>? WithStrikeFortifySkillStat(IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skillStats, bool strike)
     {
-        if (!strike || GolemStat(playerStats, Stat.StrikeSkillsFortifyOnHit) == 0
-            || (skillStats is not null && GolemStat(skillStats, FortificationSession.OnMeleeHit) != 0))
+        return WithFortifySkillStat(skillStats, strike && GolemStat(playerStats, Stat.StrikeSkillsFortifyOnHit) != 0);
+    }
+
+    static IReadOnlyDictionary<uint, int>? WithFortifySkillStat(IReadOnlyDictionary<uint, int>? skillStats, bool fortifies)
+    {
+        if (!fortifies || (skillStats is not null && GolemStat(skillStats, FortificationSession.OnMeleeHit) != 0))
             return skillStats;
         var copy = skillStats is not null ? new Dictionary<uint, int>(skillStats) : new Dictionary<uint, int>();
         copy[FortificationSession.OnMeleeHit] = 1;
@@ -348,6 +352,15 @@ public static partial class Game
             loseChance = (playerStats ?? player.StatSourcesCache?.Sources)?.GetValueOrDefault(key) ?? 0;
         if (loseChance > 0 && RandomRolls.Chance(loseChance, 100, AreaRng(player)))
             ChargesOf(player).Spend(ChargeType.Endurance);
+    }
+
+    static double TakeFortificationExpiryLifeLocked(Player player, IReadOnlyDictionary<uint, int> stats, Func<uint, int> get)
+    {
+        double now = AreaTime(player);
+        if (get(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) > 0)
+            EvaluateFortificationLocked(player, now, stats);
+        double recovered = FortificationOf(player).TakeExpiryRecovery(now);
+        return LifeRecovery.NonLeechBlocked(get) ? 0 : recovered;
     }
 
     static bool FortificationPresentationDirtyLocked(Player player, FortificationSession session, double now)

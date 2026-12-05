@@ -59,15 +59,29 @@ public static partial class Game
             if (name is var key) stats[key] = amount;
     }
 
-    // Called only at an accepted melee damage commit, before any notification can yield to another action/area.
     public static bool FortificationOnHitLocked(Player player, SpawnedMonster target, decimal rawDamage,
+        bool melee, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill = null,
+        Random? random = null, bool movement = false) =>
+        FortificationOnDamageLocked(player, target, rawDamage, melee, playerStats, skill, random, movement);
+
+    // Called only at an accepted melee damage commit, before any notification can yield to another action/area.
+    static bool FortificationOnDamageLocked(Player player, SpawnedMonster target, decimal rawDamage,
         bool melee, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill = null, Random? random = null,
-        bool movement = false)
+        bool movement = false, bool retaliation = false, string? weaponClass = null, string? secondWeaponClass = null)
     {
         if (!melee || !target.Hostile || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
+        int overlordSeconds = playerStats.GetValueOrDefault(Stat.GainFortifyForXSecondsOnMeleeHitWithMaceSceptreStaff);
+        bool overlord = overlordSeconds > 0 && (WeaponTypeDamage.FamilyOf(weaponClass) is "mace" or "staff"
+            || WeaponTypeDamage.FamilyOf(secondWeaponClass) is "mace" or "staff");
         int Get(uint key)
         {
             long value = (long)playerStats.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0);
+            if (retaliation && key == FortificationSession.OnMeleeHit
+                && (playerStats.GetValueOrDefault(Stat.RetaliationSkillsFortifyOnMeleeHit) != 0
+                    || skill?.GetValueOrDefault(Stat.RetaliationSkillsFortifyOnMeleeHit) is not (null or 0)))
+                return 1;
+            if (overlord && key == FortificationSession.DirectMeleeHitDurationMilliseconds)
+                value = Math.Max(value, 1000L * overlordSeconds);
             // "Melee Movement Skills have #% chance to Fortify on Hit".
             if (movement && key == FortificationSession.ChanceOnMeleeHit)
                 value += playerStats.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct);
@@ -81,6 +95,22 @@ public static partial class Game
         if (gained && !wasFortified && session.Value.Current > 0)
             EnsureFortificationPools(player);
         return gained;
+    }
+
+    static void FortificationOnMeleeKillLocked(Player player, SpawnedMonster target,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill)
+    {
+        if (target.Life != 0 || !target.Hostile || target.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)
+            || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
+        int Get(uint key) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
+        int count = Get(Stat.GainXFortificationOnKillingRareOrUniqueMonster);
+        if (count <= 0) return;
+        var session = FortificationOf(player);
+        double now = AreaTime(player);
+        bool wasFortified = session.Read(now).Current > 0;
+        if (!session.GrantFromMeleeKill(now, count, Get)) return;
+        if (!wasFortified && session.Value.Current > 0) EnsureFortificationPools(player);
+        AfterFortificationGainLocked(player, playerStats);
     }
 
     /// <summary>A successful melee stun (HitReaction.TryFlinch): roll the character's chance to Fortify and grant the
@@ -127,6 +157,41 @@ public static partial class Game
             ? (PanelStats.LifeRegenerationBlocked(get) || !EnergyShield.ConversionAllowed(get) ? 0 : EnergyShield.RegenerationMultiplier(get))
             : PanelStats.LifeRegenerationMultiplier(get);
         FortificationOf(player).ConfigureRecovery(AreaTime(player), pool, false, multiplier);
+    }
+
+    const int TheVigilAllyRadius = 40;
+
+    static void ShareVigilantFortificationAfterHitLocked(Player player, string? effect, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (effect is not ("VigilantStrike" or "VigilantStrikeAltX" or "VigilantStrikeAltY")) return;
+        int seconds = stats.GetValueOrDefault(Stat.VigilantStrikeAppliesToNearbyAlliesForXSeconds);
+        if (seconds > 0)
+            ShareVigilantFortification(player, AreaTime(player), FortificationOf(player).State.LatestHitGrant, seconds);
+    }
+
+    static void ShareVigilantFortification(Player player, double now, int count, double seconds)
+    {
+        if (player.Instance is not { } instance || PvpAreaIds.Contains(player.Layout.Id)) return;
+        var at = player.Walk.Position(now);
+        foreach (var peer in instance.PlayersExcept(player.Id))
+        {
+            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0
+                || !ReferenceEquals(peer.Instance, instance) || Dist(at, peer.Walk.Position(AreaTime(peer))) > TheVigilAllyRadius)
+                continue;
+            peer.KillShares.Enqueue(_ =>
+            {
+                using (ProjectileMutation(peer))
+                {
+                    if (!peer.Closed && !peer.LeavingArea && peer.PlayerLife > 0 && ReferenceEquals(peer.Instance, instance)
+                        && FortificationOf(peer).GrantShared(AreaTime(peer), count, seconds))
+                    {
+                        EnsureFortificationPools(peer);
+                        AfterFortificationGainLocked(peer);
+                    }
+                }
+                return Task.CompletedTask;
+            });
+        }
     }
 
     public static void CarryFortification(Player player, uint ticket)
