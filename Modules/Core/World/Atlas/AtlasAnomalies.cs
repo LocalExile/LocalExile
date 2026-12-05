@@ -12,7 +12,7 @@ namespace GameServer.Modules.Atlas;
 /// the encounter NPCs and objects (Cadiro, Ipaatiki Vaal Priestess, Nameless Seer, Ventor's Strongbox, Reflecting Mist,
 /// Vaal Unique Sacrifice, Untainted Paradise, Overgrown Grove).
 /// </summary>
-public static class AtlasAnomalies
+public static partial class AtlasAnomalies
 {
     /// <summary><c>LQF 1884 RandomContentAnomalyEncountered</c>: unlocks Kirac <c>NPCTalk 2325</c> ("Anomalies").</summary>
     public const int LqfAnomalyEncountered = 1884;
@@ -157,6 +157,9 @@ public static class AtlasAnomalies
         GameEvents.PlayerEntered.Add(owner, OnPlayerEntered);
         GameEvents.ObjectUse.Add(owner, OnObjectUse);
         GameEvents.NpcOption.Add(owner, OnNpcOption);
+        GameEvents.NpcDialogueClosing.Add(owner, ClearOfferWindow);
+        GameEvents.Packet(InstanceNpcs.BuyId).Add(owner, HandleOfferBuy);
+        GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(owner, HandleOfferCtrlBuy);
         GameEvents.MonsterKilled.Add(owner, kill => OnMonsterKilled(kill.Player));
         GameEvents.Kill.Add(owner, kill =>
         {
@@ -467,23 +470,17 @@ public static class AtlasAnomalies
         if (string.Equals(option.Category, "ChooseOneUnique", StringComparison.OrdinalIgnoreCase)
             || option.Row is 3526 or 3529 or 3530)
         {
+            if (!state.Cleared)
+            {
+                // The free unique is picked in the NPC's vendor window; the Anomaly is consumed when one is taken.
+                await OpenOfferAsync(player, state, twiceCorrupted: player.Layout.Id == VaalTraderArea);
+                return true;
+            }
             if (player.TalkingTo != 0)
             {
                 player.TalkingTo = 0;
                 player.InNpcTalk = false;
                 await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue");
-            }
-            if (!state.Cleared)
-            {
-                state.Cleared = true;
-                bool corrupted = player.Layout.Id == VaalTraderArea;
-                await TransitionAnomalyDealerAsync(player, corrupted ? VaalUniqueDealerPath : NamelessSeerPath);
-                var (px, py) = player.Walk.Position(AreaTime(player));
-                await DropAnomalyReward(player, px, py, corrupted: corrupted, mirrored: false, count: 1);
-                await ClearInstanceAnomaly(player, state);
-                await PlayerOf(player).Tell(corrupted
-                    ? "Ipaatiki grants you a corrupted Vaal gift."
-                    : "The Nameless Seer grants you a gift.");
             }
             return true;
         }

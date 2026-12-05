@@ -222,5 +222,19 @@ public sealed class Act11ZanaEagonAtlasTests
         Assert.True(await AtlasAnomalies.ConsumeAnomaly(player, discovered.UnlockLqf));
         Assert.DoesNotContain(discovered.UnlockLqf, player.Character.LeagueQuestFlags);
         Assert.Contains(AtlasAnomalies.LqfAnomalyEncountered, player.Character.LeagueQuestFlags);
+
+        // The Nameless Seer's selection: three different drop-enabled uniques; Ipaatiki's: twice corrupted ones (two
+        // corruption implicits, never bricked to a rare).
+        var seerOffer = AtlasAnomalies.RollOffer(player, twiceCorrupted: false, new Random(3));
+        Assert.Equal(AtlasAnomalies.OfferSize, seerOffer.Count);
+        Assert.All(seerOffer, i => Assert.Equal(ItemRarity.Unique, i.Rarity));
+        var vaalOffer = AtlasAnomalies.RollOffer(player, twiceCorrupted: true, new Random(3));
+        Assert.Equal(AtlasAnomalies.OfferSize, vaalOffer.Count);
+        Assert.All(vaalOffer, i =>
+        {
+            Assert.Equal(ItemRarity.Unique, i.Rarity);
+            Assert.True(i.Corrupted);
+            Assert.True(i.Mods.Count(m => m.Section == ModSection.Implicit) >= 1);
+        });
     }
 }

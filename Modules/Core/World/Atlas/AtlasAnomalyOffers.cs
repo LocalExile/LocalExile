@@ -1,0 +1,201 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
+using static Program;
+
+namespace GameServer.Modules.Atlas;
+
+/// <summary>
+/// The free unique of the Nameless Seer (River's End) and of Ipaatiki (Forgotten Shrine, twice corrupted): the NPC "will
+/// always offer one free unique item from a random selection" (poewiki, R7.2), not influenced by item rarity or quantity.
+/// The selection is shown in the native vendor window (the Expedition vendors' path: a tab with no prices, bought with
+/// C→S 0x88/0x8a); taking one item consumes the Anomaly, closing the window keeps it (the selection is saved per Anomaly
+/// on the account, so it is the same on the next visit).
+/// </summary>
+public static partial class AtlasAnomalies
+{
+    /// <summary>Selection size: not stated by the wiki (local policy, unknown-source).</summary>
+    public const int OfferSize = 3;
+    /// <summary>The unique pool's item level: the Anomaly areas are level 83, so uniques that drop at 83.</summary>
+    const int OfferLevel = 83;
+    const uint OfferTabId = NpcShops.FirstTabId + 0x30;
+    const string OfferKeyPrefix = "atlas.anomalyOffer.";
+
+    static readonly JsonSerializerOptions OfferJson = new(JsonSerializerDefaults.Web)
+        { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+
+    sealed class ActiveOffer(InstanceState instance, uint npcObject, bool corrupted, Dictionary<uint, InventoryItem> offers)
+    {
+        public readonly SemaphoreSlim Gate = new(1, 1);
+        public InstanceState Instance { get; } = instance;
+        public uint NpcObject { get; } = npcObject;
+        public bool Corrupted { get; } = corrupted;
+        public Dictionary<uint, InventoryItem> Offers { get; } = offers;
+        public uint Revision;
+    }
+
+    static readonly ConditionalWeakTable<Player, StrongBox<ActiveOffer?>> ActiveOffers = new();
+
+    static bool OfferWindowOpen(Player player) =>
+        ActiveOffers.TryGetValue(player, out var box) && box.Value is { } active
+        && ReferenceEquals(active.Instance, player.Instance)
+        && !player.Closed && !player.LeavingArea && player.Shop is null && !player.StashOpen && !player.GuildStashOpen;
+
+    static Task ClearOfferWindow(Player player)
+    {
+        if (ActiveOffers.TryGetValue(player, out var box)) box.Value = null;
+        return Task.CompletedTask;
+    }
+
+    static string OfferKey(int lqf) => OfferKeyPrefix + lqf;
+
+    /// <summary>Rolls <see cref="OfferSize"/> different uniques: drop-enabled at level <see cref="OfferLevel"/> (the drop
+    /// roller's eligibility and weights, with the area's IIQ/IIR not applied: nothing here reads them), each twice
+    /// corrupted for Ipaatiki (<see cref="VaalCorruption.CorruptTwice"/>, estimated). Unique jewels, flasks and maps cannot
+    /// take the corruption and are not offered by Ipaatiki.</summary>
+    internal static List<Item> RollOffer(Player player, bool twiceCorrupted, Random rng)
+    {
+        var catalog = ItemsFor(player);
+        var uniques = UniquesFor(player);
+        var drops = DropsFor(player);
+        var league = LeagueFor(player);
+        var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
+        var pool = uniques.All.Where(d => drops.IsDropEligibleUnique(d, OfferLevel, context)
+            && catalog.Find(d.BaseTypeId) is { Supported: true } type
+            && (!twiceCorrupted || type.CanBeCorrupted && type.CanBeMirrored && type.Class is not ("Jewel" or "AbyssJewel")
+                && type.Components.Contains("Mods") && !type.Components.Contains("Flask"))).ToList();
+        var result = new List<Item>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int attempt = 0; attempt < 80 && result.Count < OfferSize && pool.Count > 0; attempt++)
+        {
+            var def = drops.PickUnique(pool, rng, OfferLevel, context) ?? pool[rng.Next(pool.Count)];
+            if (names.Contains(def.Name) || uniques.Create(def, rng) is not { } item) continue;
+            item = item with { Identified = true };
+            if (twiceCorrupted)
+            {
+                if (VaalCorruption.CorruptTwice(catalog, RollsFor(player), item, rng) is not { } corrupted) continue;
+                item = corrupted;
+            }
+            names.Add(def.Name);
+            result.Add(item);
+        }
+        return result;
+    }
+
+    /// <summary>The Anomaly's saved selection, or a new one (saved). A selection the game data can no longer read is
+    /// rolled again.</summary>
+    static List<Item> LoadOrRollOffer(Player player, int lqf, bool twiceCorrupted)
+    {
+        var stash = PersonalStashOf(player);
+        var catalog = ItemsFor(player);
+        if (stash.ModuleData(OfferKey(lqf)) is { Length: > 0 } saved)
+        {
+            try
+            {
+                var read = JsonSerializer.Deserialize<List<CharacterSaves.SavedItem>>(saved, OfferJson)!
+                    .Select(s => CharacterSaves.FromSaved(s, catalog)).ToList();
+                if (read.Count > 0) return read;
+            }
+            catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or OverflowException) { }
+        }
+        var rolled = RollOffer(player, twiceCorrupted, Random.Shared);
+        if (rolled.Count > 0)
+            stash.ChangeModuleData(OfferKey(lqf), _ => JsonSerializer.Serialize(
+                rolled.Select(i => CharacterSaves.ToSaved(i, catalog.Mods)).ToList(), OfferJson));
+        return rolled;
+    }
+
+    /// <summary>Opens the NPC's selection as a vendor window (S→C 0x00c0 + 0x008c) while the dialogue is open.</summary>
+    static async Task OpenOfferAsync(Player player, EncounterState state, bool twiceCorrupted)
+    {
+        var offered = LoadOrRollOffer(player, state.AnomalyLqf, twiceCorrupted);
+        if (offered.Count == 0 || player.Instance is not { } instance || player.TalkingTo == 0)
+        {
+            await PlayerOf(player).Tell("There is nothing on offer.");
+            return;
+        }
+        var items = ItemsOf(player);
+        var arranged = QuestRewardCatalog.Arrange(offered.Select(i => (items.NewItemId(), i)), ItemsFor(player));
+        var npcObject = player.TalkingTo;
+        ActiveOffers.GetOrCreateValue(player).Value = new ActiveOffer(instance, npcObject, twiceCorrupted,
+            arranged.ToDictionary(i => i.Id));
+        player.Shop = null;
+        player.BenchOpen = false;
+        player.ModuleWindow = null;
+        string title = twiceCorrupted ? "Ipaatiki's Gift" : "The Nameless Seer's Gift";
+        await Send(player, InstanceInventories.AddInventory(OfferTabId, NpcShops.Tab, NpcShops.Manager, arranged),
+            $"0x00c0 Anomaly offer tab {OfferTabId} ({title}): {arranged.Count} item(s)");
+        player.InNpcTalk = false;
+        await Send(player, InstanceNpcs.Dialogue(npcObject, 0, false, [OfferTabId], [new InstanceNpcs.Choice(0, title)]),
+            $"0x008c open {title}");
+    }
+
+    static async Task<bool> HandleOfferBuy(Player player, byte[] bytes)
+    {
+        if (!OfferWindowOpen(player)) return false;
+        if (InstanceNpcs.BuyLength(bytes) is null) return true;
+        await TakeOfferAsync(player, InstanceNpcs.ReadBuy(bytes).ItemId);
+        return true;
+    }
+
+    static async Task<bool> HandleOfferCtrlBuy(Player player, byte[] bytes)
+    {
+        if (!OfferWindowOpen(player)) return false;
+        if (InstanceNpcs.CtrlBuyLength(bytes) is null) return true;
+        await TakeOfferAsync(player, InstanceNpcs.ReadCtrlBuy(bytes).ItemId);
+        return true;
+    }
+
+    /// <summary>Gives the chosen item (main inventory, else the expanded one), removes the others, ends the dialogue and
+    /// consumes the Anomaly.</summary>
+    static async Task TakeOfferAsync(Player player, uint offerId)
+    {
+        if (!ActiveOffers.TryGetValue(player, out var box) || box.Value is not { } active
+            || player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)) return;
+        await active.Gate.WaitAsync();
+        try
+        {
+            if (!ReferenceEquals(box.Value, active) || state.Cleared || !active.Offers.TryGetValue(offerId, out var offer)) return;
+            var items = ItemsOf(player);
+            var item = offer.Item with { Price = [] };
+            var shape = ShapeOf(item) ?? new(1, 1, "");
+            byte row = PlayerInventories.MainInventory;
+            InventoryItem? placed = null;
+            Saves.Atomically(() =>
+            {
+                var cell = items.FreeCell(row, shape.Width, shape.Height, ShapeOf);
+                if (cell is null && ExpandedInventoryGranted(player))
+                {
+                    row = PlayerInventories.ExpandedInventory;
+                    cell = items.FreeCell(row, shape.Width, shape.Height, ShapeOf);
+                }
+                if (cell is { } at) placed = items.Add(row, at.X, at.Y, item);
+            });
+            if (placed is null)
+            {
+                await Send(player, InstanceChat.ChatLine("Not enough room in your inventory for this item."),
+                    "0x0017 Anomaly offer inventory full");
+                return;
+            }
+            box.Value = null;
+            state.Cleared = true;
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [placed]),
+                $"0x00bf Anomaly offer item {placed.Id} into row {row} at ({placed.X}, {placed.Y})");
+            await Send(player, InstanceItems.InventoryChange(OfferTabId, ++active.Revision, [.. active.Offers.Keys], [], NpcShops.Manager),
+                "0x00bf Anomaly offer: the other items removed");
+            PersonalStashOf(player).ChangeModuleData(OfferKey(state.AnomalyLqf), _ => "");
+            await TransitionAnomalyDealerAsync(player, active.Corrupted ? VaalUniqueDealerPath : NamelessSeerPath);
+            if (player.TalkingTo != 0)
+            {
+                player.TalkingTo = 0;
+                player.InNpcTalk = false;
+                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue after the gift");
+            }
+            await ClearInstanceAnomaly(player, state);
+            await PlayerOf(player).Tell(active.Corrupted ? "Ipaatiki grants you a twice corrupted Vaal gift." : "The Nameless Seer grants you a gift.");
+        }
+        finally { active.Gate.Release(); }
+    }
+}
