@@ -330,24 +330,26 @@ public static partial class MapStrongboxes
     /// <summary>A spell hit on the players within the radius, through the player's own defences (as a shrine's spell).</summary>
     static async Task HitPlayers(Player source, (int X, int Y) at, double radius, DamageType type, DamagePacket packet)
     {
-        var instance = source.Instance;
         foreach (var player in PlayersNear(source, at, radius).ToArray())
+            await HitPlayer(source.Instance, player, type, packet);
+    }
+
+    static async Task HitPlayer(InstanceState? instance, Player player, DamageType type, DamagePacket packet)
+    {
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
+        int amount = (int)Math.Clamp(packet.Roll(AreaRng(player)).MinTotal, 0, int.MaxValue);
+        if (amount <= 0 || player.Immune || InGracePeriod(player) || !TrySyntheticEnemyHit(player, type, amount, block: true, spell: true, suppress: true, out var hit)) return;
+        if (hit.Damage > 0)
         {
-            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) continue;
-            int amount = (int)Math.Clamp(packet.Roll(AreaRng(player)).MinTotal, 0, int.MaxValue);
-            if (amount <= 0 || player.Immune || InGracePeriod(player) || !TrySyntheticEnemyHit(player, type, amount, block: true, spell: true, suppress: true, out var hit)) continue;
-            if (hit.Damage > 0)
-            {
-                var stats = CharacterPlayerStats(player);
-                ApplyPlayerAilmentsLocked(player, DamagePacket.Of(type, amount, amount), hit.Taken,
-                    false, hit.Blocked, AreaTime(player), stats);
-            }
-            await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife), "strongbox daemon hit");
-            await SendPlayerEnergyShield(player);
-            if (hit.Mana != hit.ManaBefore) await SendPlayerMana(player, "strongbox daemon mana");
-            if (player.PlayerLife > 0) await SendRage(player);
-            if (player.PlayerLife == 0) await PlayerDied(player, "death from a strongbox daemon");
+            var stats = CharacterPlayerStats(player);
+            ApplyPlayerAilmentsLocked(player, DamagePacket.Of(type, amount, amount), hit.Taken,
+                false, hit.Blocked, AreaTime(player), stats);
         }
+        await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife), "strongbox daemon hit");
+        await SendPlayerEnergyShield(player);
+        if (hit.Mana != hit.ManaBefore) await SendPlayerMana(player, "strongbox daemon mana");
+        if (player.PlayerLife > 0) await SendRage(player);
+        if (player.PlayerLife == 0) await PlayerDied(player, "death from a strongbox daemon");
     }
 
     static void Ailment(Player source, (int X, int Y) at, double radius, PlayerElementalAilments.Kind kind, double magnitude, double seconds)

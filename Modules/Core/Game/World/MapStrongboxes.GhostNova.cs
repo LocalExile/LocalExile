@@ -9,37 +9,53 @@ public static partial class MapStrongboxes
     /// <summary>ESTIMATED: how far a ghost nova projectile flies and how wide it hits (cells); the client gives neither.</summary>
     const double GhostNovaReach = 40, GhostNovaWidth = 3;
 
-    /// <summary>One cast of the Final Gasp ghost's nova (<see cref="MapFinalGasp"/>): daemon 6705 shows skill GE 2797 at
-    /// <paramref name="at"/>, and after its cast time the 8 projectile lines hit the players on them with the skill's
-    /// physical damage; the daemon then goes. The projectiles themselves are drawn by the client from the skill.</summary>
-    internal static async Task CastGhostNova(Player player, (int X, int Y) at)
+    /// <summary>A ghost nova between its two halves: the daemon shown while the cast winds up, and when the hit lands.</summary>
+    internal sealed record GhostNovaCast(uint Shown, SpawnedMonster Daemon, (int X, int Y) At, DamagePacket Packet, double HitAt);
+
+    /// <summary>Starts one cast of the Final Gasp ghost's nova (<see cref="MapFinalGasp"/>): daemon 6705 shows skill GE 2797 at
+    /// <paramref name="at"/>. The owner calls <see cref="FinishGhostNova"/> at <see cref="GhostNovaCast.HitAt"/> (the area's
+    /// time), so no task waits on the clock. Null when the skill or daemon is missing.</summary>
+    internal static async Task<GhostNovaCast?> BeginGhostNova(Player player, (int X, int Y) at, double now)
     {
-        var instance = player.Instance;
-        var area = player.Area;
-        uint shown = 0;
-        SpawnedMonster? daemon = null;
-        bool Current() => shown != 0 && daemon is not null && ReferenceEquals(area.Monsters.GetValueOrDefault(shown), daemon);
         try
         {
             var catalog = SkillsFor(player);
             int row = catalog.EffectRow(GhostNovaSkill);
-            if (row < 0 || Monsters.Find(GhostNovaDaemon) is not { Supported: true } variety) return;
+            if (row < 0 || Monsters.Find(GhostNovaDaemon) is not { Supported: true } variety) return null;
             var packet = BossKits.AttackFor(player, variety, (byte)Math.Clamp(AreaLevel(player), 1, 100), row, 0x4000).Damage;
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
-            shown = await Show(player, GhostNovaDaemon, row, at);
-            if (shown == 0) return;
-            daemon = area.Monsters.GetValueOrDefault(shown);
-            if (daemon is null) return;
-            await AreaDelay(player, cast);
-            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance) || !Current()) return;
-            await EndAction(player, shown);
-            if (packet.IsZero) return;
-            foreach (var target in PlayersNear(player, at, GhostNovaReach).ToArray())
+            uint shown = await Show(player, GhostNovaDaemon, row, at);
+            if (shown == 0 || player.Area.Monsters.GetValueOrDefault(shown) is not { } daemon) return null;
+            return new(shown, daemon, at, packet, now + cast);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[map-content] final gasp nova failed: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Ends a cast: with <paramref name="hit"/> the 8 projectile lines hit the players on them (each player once) with
+    /// the skill's physical damage; the daemon then goes either way. <paramref name="player"/> is any live player of the area.</summary>
+    internal static async Task FinishGhostNova(Player player, GhostNovaCast cast, bool hit)
+    {
+        var area = player.Area;
+        bool Current() => ReferenceEquals(area.Monsters.GetValueOrDefault(cast.Shown), cast.Daemon);
+        try
+        {
+            if (hit && Current())
             {
-                var pos = target.Walk.Position(AreaTime(target));
-                double dx = pos.X - at.X, dy = pos.Y - at.Y;
-                if (!OnGhostNovaLine(dx, dy)) continue;
-                await HitPlayers(player, pos, 1, DamageType.Physical, packet);
+                await EndAction(player, cast.Shown);
+                if (!cast.Packet.IsZero)
+                {
+                    var hurt = new List<Player>();
+                    foreach (var target in PlayersNear(player, cast.At, GhostNovaReach))
+                    {
+                        var pos = target.Walk.Position(AreaTime(target));
+                        if (OnGhostNovaLine(pos.X - cast.At.X, pos.Y - cast.At.Y)) hurt.Add(target);
+                    }
+                    foreach (var target in hurt) await HitPlayer(player.Instance, target, DamageType.Physical, cast.Packet);
+                }
             }
         }
         catch (Exception ex)
@@ -48,7 +64,7 @@ public static partial class MapStrongboxes
         }
         finally
         {
-            try { if (Current() && !player.Closed && !player.LeavingArea) RemoveDaemon(player, shown); }
+            try { if (Current()) RemoveDaemon(player, cast.Shown); }
             catch (Exception ex) { Console.WriteLine($"[map-content] final gasp nova cleanup failed: {ex.GetType().Name}: {ex.Message}"); }
         }
     }

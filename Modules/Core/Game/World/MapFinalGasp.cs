@@ -6,10 +6,12 @@ using static Game;
 /// 5000, 1940 corpse_cannot_be_destroyed, 1941 cannot_be_dominated), buff 1053 godmode_ghost (damage immune, cannot die, hidden
 /// monster), daemon variety 6705 GodmodeGhostNovaDaemon with GrantedEffects 2797 GodmodeGhostProjectileBlack (8 projectiles,
 /// cast 1200 ms, cooldown 1500 ms).
-/// A rare spawned in such a map is armed (<see cref="SpawnedMonster.OnFirstLethal"/>): the first lethal hit of any kind leaves it
-/// at 1 life, makes it damage-immune with buff 1053 for the window while a daemon casts the nova every 1.5 s, then the monster
-/// dies once through the ordinary kill path (loot, experience, kill counters, on-death mods), credited to the player who struck
-/// the lethal hit. Nothing here runs on a hit except the one null check in <c>TakeDamageLocked</c>.
+/// A rare spawned in such a map is armed (<see cref="SpawnedMonster.OnFirstLethal"/>, with its own area and instance kept at
+/// spawn): the first lethal hit of any kind leaves it at 1 life, damage-immune and held, with buff 1053 for the window. The
+/// area tick (monster runner) casts the nova every 1.5 s and, at the deadline, kills it through the same kill commit a lethal
+/// hit reaches (<see cref="Game.CaptureLethalStateLocked"/>, then life 0 and MonsterKilled), once, credited to the last hitter.
+/// Every other exit (no runner, area end, unload) releases the ghost, so the next hit kills it normally.
+/// Nothing here runs on a hit except the one null check in <c>TakeDamageLocked</c>.
 /// ESTIMATED: the buff's own stats (the client table gives none), the AI cadence beyond the 1.5 s cooldown, the nova's reach
 /// and the width of a projectile (the ghost's skill is drawn by the client, the hit is the server's).</summary>
 public static class MapFinalGasp
@@ -18,84 +20,165 @@ public static class MapFinalGasp
     public const ushort GhostBuffRow = 1053;
     /// <summary>The window, seconds: mod 33251's retaliation_godmode_ghost_duration_ms (5000).</summary>
     public const double WindowSeconds = 5;
+    // GE 2797: cooldown 1500 ms, cast 1200 ms.
+    const double NovaCycle = 1.5, NovaCast = 1.2;
+
+    sealed class State(GameArea area, InstanceState? instance, uint id)
+    {
+        public readonly GameArea Area = area;
+        public readonly InstanceState? Instance = instance;
+        public readonly uint Id = id;
+        public bool Ghost, ByMinion, Fresh;
+        public double Deadline, NextNova;
+        public uint KillerId;
+        public MapStrongboxes.GhostNovaCast? Cast;
+    }
+
+    // Every armed rare and every ghost, by monster; the ghosts of an area also sit in a short list the tick walks.
+    static readonly RuleTable<SpawnedMonster, State> States = new();
+    static readonly RuleTable<GameArea, List<SpawnedMonster>> Ghosts = new();
 
     /// <summary>Whether a rare spawned for this player's map carries Final Gasp. Decided once at spawn.</summary>
     public static bool Applies(Player player, MonsterRarity rarity, bool friendly, bool scripted) =>
         rarity == MonsterRarity.Rare && !friendly && !scripted
         && MapModsOf(player)?.Get(Stat.MapRareMonstersHaveFinalGasp) > 0;
 
-    /// <summary>Arms the rare: its first lethal hit starts the ghost window.</summary>
-    public static void Arm(Player player, uint id, SpawnedMonster monster) =>
-        monster.OnFirstLethal = target => Begin(player, id, target);
+    /// <summary>Arms the rare (before it is added to the area): its first lethal hit starts the ghost window. The area and
+    /// instance are the rare's own, taken now.</summary>
+    public static void Arm(Player player, uint id, SpawnedMonster monster)
+    {
+        States.AddOrUpdate(monster, new State(player.Area, player.Instance, id));
+        monster.OnFirstLethal = Begin;
+    }
+
+    public static Func<Player, double, Task>? ForArea(Player player) =>
+        MapModsOf(player)?.Get(Stat.MapRareMonstersHaveFinalGasp) > 0 ? Tick : null;
+
+    public static Task Leaving(Player player)
+    {
+        if (!Ghosts.TryGetValue(player.Area, out var list)) return Task.CompletedTask;
+        lock (list) if (list.Count == 0) return Task.CompletedTask;
+        if (player.Instance?.PlayersExcept(player.Id).Any(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, player.Area)) == true)
+            return Task.CompletedTask;
+        SpawnedMonster[] all;
+        lock (list) all = [.. list];
+        foreach (var m in all) if (States.TryGetValue(m, out var s)) Release(m, s);
+        return Task.CompletedTask;
+    }
+
+    public static IDisposable CleanupOnUnload() => new Cleanup();
+    sealed class Cleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var (m, s) in States.ToArray())
+            {
+                m.OnFirstLethal = null;
+                if (s.Ghost) Release(m, s);
+            }
+        }
+    }
+
+    /// <summary>A minion's, totem's or trap's lethal hit (<c>OwnedKillLocked</c> with 1 life left) is the one that started the
+    /// window: the real death is then not the player's own hit.</summary>
+    internal static void MarkOwned(SpawnedMonster m)
+    {
+        if (States.TryGetValue(m, out var s) && s.Fresh) { s.ByMinion = true; s.Fresh = false; }
+    }
 
     // In the area's frame, under the hit's lock: the monster is at 1 life already.
-    static void Begin(Player spawner, uint id, SpawnedMonster m)
+    static void Begin(SpawnedMonster m)
     {
-        var instance = spawner.Instance;
-        var area = spawner.Area;
-        var killer = m.LastHitBy is { Closed: false, LeavingArea: false } by && ReferenceEquals(by.Instance, instance) ? by : spawner;
-        double now = AreaTime(killer);
+        if (!States.TryGetValue(m, out var s)) return;
+        var area = s.Area;
+        double now = area.Time;
+        s.KillerId = m.LastHitBy is { Closed: false, LeavingArea: false } by && ReferenceEquals(by.Area, area) ? by.Id : 0;
+        s.ByMinion = false;
+        s.Fresh = true;
+        s.Ghost = true;
+        s.Deadline = now + WindowSeconds;
+        s.NextNova = now;
         m.DamageImmune = true;
-        m.Aggro = false;
-        m.BusyUntil = now + WindowSeconds;
+        var at = m.Walk.Position(now);
+        m.Walk.Order(at.X, at.Y, now);
+        m.LastTarget = null;
+        m.BusyUntil = double.PositiveInfinity;
         m.ActionGeneration++;
-        area.Buffs.Set(id, new Buff(GhostBuffRow, killer.Id, U68: Buff.Seconds(WindowSeconds)));
-        Console.WriteLine($"[map-content] final gasp: {m.Label} 0x{id:x} becomes a ghost for {WindowSeconds:0.#} s (killer {CharacterName(killer)})");
-        _ = AreaFrames.Start(() => Run(spawner, killer, id, m, instance, area));
+        area.Buffs.Set(s.Id, new Buff(GhostBuffRow, s.KillerId, U68: Buff.Seconds(WindowSeconds)));
+        var list = Ghosts.GetValue(area, _ => []);
+        lock (list) list.Add(m);
+        Console.WriteLine($"[map-content] final gasp: {m.Label} 0x{s.Id:x} becomes a ghost for {WindowSeconds:0.#} s");
     }
 
-    static async Task Run(Player spawner, Player killer, uint id, SpawnedMonster m, InstanceState? instance, GameArea area)
+    // The ghost ends without its death: the next hit kills it like any monster. Sync, safe from any thread of the frame.
+    static void Release(SpawnedMonster m, State s, bool log = true)
     {
-        try
+        if (!s.Ghost) return;
+        s.Ghost = false;
+        m.DamageImmune = false;
+        m.BusyUntil = s.Area.Time;
+        s.Area.Buffs.ClearRow(s.Id, GhostBuffRow);
+        if (Ghosts.TryGetValue(s.Area, out var list)) lock (list) list.Remove(m);
+        States.Remove(m);
+        if (log) Console.WriteLine($"[map-content] final gasp: {m.Label} 0x{s.Id:x} released without dying");
+    }
+
+    static async Task Tick(Player player, double seconds)
+    {
+        var area = player.Area;
+        if (!Ghosts.TryGetValue(area, out var list)) return;
+        SpawnedMonster[] ghosts;
+        lock (list) { if (list.Count == 0) return; ghosts = [.. list]; }
+        if (!IsMonsterRunner(player) || player.Paused || player.Closed || player.LeavingArea) return;
+        double now = area.Time;
+        foreach (var m in ghosts)
         {
-            Player? Runner()
+            if (!States.TryGetValue(m, out var s) || !s.Ghost) { lock (list) list.Remove(m); continue; }
+            s.Fresh = false;
+            if (m.Dead || !ReferenceEquals(area.Monsters.GetValueOrDefault(s.Id), m))
             {
-                if (!CurrentGameWork) return null;
-                bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, area);
-                if (Here(killer)) return killer;
-                if (Here(spawner)) return spawner;
-                return instance is null ? null : instance.PlayersExcept(0).FirstOrDefault(Here);
+                if (s.Cast is { } stale) { s.Cast = null; await MapStrongboxes.FinishGhostNova(player, stale, hit: false); }
+                Release(m, s);
+                continue;
             }
-            bool Present() => !m.Dead && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m);
-            double elapsed = 0;
-            const double cast = 1.2, cycle = 1.5;
-            while (elapsed + cast <= WindowSeconds)
+            if (s.Cast is { } cast && now >= cast.HitAt)
             {
-                if (Runner() is not { } caster || !Present()) return;
-                var at = m.Walk.Position(AreaTime(caster));
-                await MapStrongboxes.CastGhostNova(caster, at);
-                elapsed += cycle;
-                if (Runner() is not { } waiter) return;
-                await AreaDelay(waiter, cycle - cast);
+                s.Cast = null;
+                await MapStrongboxes.FinishGhostNova(player, cast, hit: true);
             }
-            if (Runner() is not { } last) return;
-            if (elapsed < WindowSeconds) await AreaDelay(last, WindowSeconds - elapsed);
-            if (Runner() is not { } finisher || !Present()) return;
-            await Die(finisher, id, m);
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[map-content] final gasp failed: {ex.GetType().Name}: {ex.Message}");
+            if (now >= s.Deadline) { await Die(player, m, s); continue; }
+            if (s.Cast is null && now >= s.NextNova && now + NovaCast <= s.Deadline)
+            {
+                s.NextNova = now + NovaCycle;
+                s.Cast = await MapStrongboxes.BeginGhostNova(player, m.Walk.Position(now), now);
+            }
         }
     }
 
-    // The real death: the buff ends and the monster is killed through the ordinary path, once.
-    static async Task Die(Player runner, uint id, SpawnedMonster m)
+    // The real death: the same commit a lethal hit reaches (lethal state captured, life 0, MonsterKilled), once.
+    static async Task Die(Player runner, SpawnedMonster m, State s)
     {
-        using (ProjectileMutation(runner))
+        var area = s.Area;
+        if (s.Cast is { } pending) { s.Cast = null; await MapStrongboxes.FinishGhostNova(runner, pending, hit: false); }
+        var killer = runner;
+        if (s.KillerId != 0 && s.KillerId != runner.Id)
+            foreach (var p in runner.Instance?.PlayersExcept(0) ?? [])
+                if (p.Id == s.KillerId && !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area)) { killer = p; break; }
+        using (ProjectileMutation(killer))
         {
-            if (!CurrentGameWork || m.Dead || runner.Area.Monsters.GetValueOrDefault(id) != m) return;
-            m.DamageImmune = false;
-            runner.Area.Buffs.ClearRow(id, GhostBuffRow);
+            if (!CurrentGameWork || m.Dead || area.Monsters.GetValueOrDefault(s.Id) != m) { Release(m, s); return; }
+            Release(m, s, log: false);
+            if (s.ByMinion) OwnedKillLocked(m, 0);
+            CaptureLethalStateLocked(killer, m);
             m.Life = 0;
             m.Aggro = false;
             m.Dead = true;
             m.ActionGeneration++;
-            CleanupDeadMonsterLocked(runner.Area, id, m);
-            CollectVaalSoulAtDeathLocked(runner, m);
+            CleanupDeadMonsterLocked(area, s.Id, m);
+            CollectVaalSoulAtDeathLocked(killer, m);
         }
-        SetStats(runner, id, [(Stat.HideMiniLifeBar, 1)]);
-        await SendWorldRecord(runner, id, InstanceProtocol.LifeUpdate(id, 0), $"0x01b1 monster 0x{id:x} ({m.Label}) final gasp ends");
-        await MonsterKilled(runner, id, m, byHit: false);
+        SetStats(killer, s.Id, [(Stat.HideMiniLifeBar, 1)]);
+        await SendWorldRecord(killer, s.Id, InstanceProtocol.LifeUpdate(s.Id, 0), $"0x01b1 monster 0x{s.Id:x} ({m.Label}) final gasp ends");
+        await MonsterKilled(killer, s.Id, m, byMinion: s.ByMinion, byHit: false, skillStats: null, meleeKill: false);
     }
 }
