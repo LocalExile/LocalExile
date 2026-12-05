@@ -143,6 +143,8 @@ public class VendorItemLevelTests : IDisposable
         var rotated=Open(92);
         Assert.Empty(first.Finite.Values.Intersect(rotated.Finite.Values));
         var allNew=Open(94); Assert.Empty(first.Finite.Values.Intersect(allNew.Finite.Values));
+        // Another test may have unloaded the module that owns the provider (TestEnvironment registers it once).
+        VendorStock.Provide("Vendors",KiracStock.Kind,new KiracStock());
         VendorStock.Window Kirac(string character) => VendorStock.Open(character,"Standard","Metadata/NPC/Epilogue/KiracHideout",91,
             catalog,rolls,skills,[],items.NewItemId,LeagueRules.Standard,false,notes,random:new Random(2),account:stash);
         var kirac=Kirac(name);
@@ -170,6 +172,11 @@ public class VendorItemLevelTests : IDisposable
             }
         }
         AssertMapPrices(kirac);
+        // Ruthless keeps the native hard-mode map rows (ItemCostPerLevel.CostHardmode: the same Gold per tier, its own extras).
+        var ruthless=VendorStock.Open(name,"Ruthless","Metadata/NPC/Epilogue/KiracHideout",91,catalog,rolls,skills,[],items.NewItemId,
+            LeagueRules.Standard,true,notes,random:new Random(2),account:stash);
+        Assert.All(ruthless.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"),
+            i=>Assert.Equal(KiracStock.GoldPrice[0],Assert.Single(i.Item.Price,p=>p.TypeHash==goldHash).Amount));
         Assert.Equal(1000,KiracTiers.For(stash).ShopRerollCost);
         Assert.Equal(kirac.Finite.Values.Order(),Kirac("AnotherCharacter").Finite.Values.Order());
         Assert.True(KiracProgress.Complete(stash,"MapWorldsBeach",1));

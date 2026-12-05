@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 
@@ -26,9 +27,23 @@ public static class VendorStock
         /// <summary>Sort key of a good in the window.</summary>
         int Order(Item item, ItemCatalog items);
     }
-    public sealed record GenerateContext(ItemCatalog Items, ItemRolls Rolls, VendorPrices Price, Random Random);
-    /// <summary>The providers by <see cref="VendorProfile"/> kind. A module sets its own when it loads.</summary>
-    public static readonly Dictionary<string, IProvider> Providers = new(StringComparer.Ordinal);
+    public sealed record GenerateContext(ItemCatalog Items, ItemRolls Rolls, VendorPrices Price, Random Random, bool HardMode = false);
+    static ImmutableDictionary<string, IProvider> _providers = ImmutableDictionary<string, IProvider>.Empty.WithComparers(StringComparer.Ordinal);
+    /// <summary>The providers by <see cref="VendorProfile"/> kind.</summary>
+    public static IReadOnlyDictionary<string, IProvider> Providers => _providers;
+
+    /// <summary>Registers the provider of a vendor profile kind (replacing one of the same kind), removed when disposed or when
+    /// <paramref name="owner"/> unloads via <see cref="GameEventOwners"/>.</summary>
+    public static IDisposable Provide(string owner, string kind, IProvider provider)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentException.ThrowIfNullOrWhiteSpace(kind);
+        ArgumentNullException.ThrowIfNull(provider);
+        ImmutableInterlocked.Update(ref _providers, d => d.SetItem(kind, provider));
+        return GameEventOwners.Own(owner, new Undo(() =>
+            ImmutableInterlocked.Update(ref _providers, d => d.TryGetValue(kind, out var p) && ReferenceEquals(p, provider) ? d.Remove(kind) : d)));
+    }
+    sealed class Undo(Action undo) : IDisposable { public void Dispose() => undo(); }
 
     public static string Key(string npc, string league) => "vendors.stock." + league + "." +
         (VendorCatalog.Default.Find(npc) is { } p && Providers.ContainsKey(p.Kind) ? p.Kind : npc);
@@ -114,7 +129,7 @@ public static class VendorStock
         var candidatesByRarity = new Dictionary<ItemRarity,ItemCatalog.BaseType[][]>();
         Item? Generate(int slot)
         {
-            if (provider is not null) return provider.Generate(slot, offeredTier, new(items, rolls, price, random));
+            if (provider is not null) return provider.Generate(slot, offeredTier, new(items, rolls, price, random, hardMode));
             int roll = random.Next(100);
             var rarity = roll < 2 ? ItemRarity.Rare : roll < 32 ? ItemRarity.Magic : ItemRarity.Normal;
             ItemCatalog.BaseType? type;

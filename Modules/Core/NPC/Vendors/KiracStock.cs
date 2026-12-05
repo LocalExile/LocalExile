@@ -26,20 +26,27 @@ public sealed class KiracStock : VendorStock.IProvider
             return scarab is { Supported:true } && chaos is not null
                 ? ItemCatalog.Create(scarab) with { Price = [(chaos.Hash,4)] } : null;
         }
-        // 3.28-3.29: normal, magic unidentified, rare unidentified, rare corrupted (high tiers) and Shaper/Elder influenced maps.
         int roll = random.Next(100);
         int offered = slot < tier ? slot + 1 : random.Next(1, tier + 1);
+        if (context.HardMode)
+        {
+            // Ruthless keeps the client's hard-mode map prices (MapPurchaseCosts.CostHardmode).
+            var hardRarity = roll < 2 ? ItemRarity.Rare : roll < 32 ? ItemRarity.Magic : ItemRarity.Normal;
+            return VendorStock.Finish(context, items.Find($"{Maps}{offered}"), hardRarity, 82);
+        }
+        // ESTIMATED (local guesses, not 3.28-3.29 data): the weights normal 68 / magic unidentified 26 / rare unidentified 4 /
+        // rare corrupted 2, corrupted rares only from map tier 11 (lower tiers roll an unidentified rare instead) and selling them
+        // identified. Shaper/Elder influenced maps are not offered: the map influence implicits are not modelled.
+        bool corrupted = roll < 2 && offered >= 11;
         var rarity = roll < 6 ? ItemRarity.Rare : roll < 32 ? ItemRarity.Magic : ItemRarity.Normal;
-        var influence = roll < 2 ? (random.Next(2) == 0 ? ItemInfluence.Shaper : ItemInfluence.Elder) : ItemInfluence.None;
-        bool corrupted = rarity == ItemRarity.Rare && influence == ItemInfluence.None && offered >= 11 && random.Next(2) == 0;
         var type = items.Find($"{Maps}{offered}");
-        if (VendorStock.Build(context, type, rarity, 82, influence) is not { } map) return null;
+        if (VendorStock.Build(context, type, rarity, 82) is not { } map) return null;
         if (rarity == ItemRarity.Magic) map = map with { Identified = false };
         if (corrupted) map = map with { Corrupted = true, Identified = true };
         var gold = items.Find(ItemDrops.GoldId);
         if (gold is null) return null;
         var price = new List<(uint, uint)> { (gold.Hash, GoldPrice[offered - 1]) };
-        // Magic unidentified costs a Scroll of Wisdom more, rare unidentified, rare corrupted and influenced two Orbs of Chance.
+        // Magic unidentified costs a Scroll of Wisdom more, rare unidentified and rare corrupted two Orbs of Chance.
         string? extra = rarity == ItemRarity.Magic ? "Scroll of Wisdom" : rarity == ItemRarity.Rare ? "Orb of Chance" : null;
         if (extra is not null && items.Find(extra) is { } currency)
             price.Add((currency.Hash, rarity == ItemRarity.Magic ? 1u : 2u));
