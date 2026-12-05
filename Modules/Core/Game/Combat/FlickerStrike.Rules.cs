@@ -51,7 +51,43 @@ public static partial class Game
             monsters.Add((id, m.Walk.Position(now), Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127), m.Hostile));
         }
         if (FlickerStrike.Pick(monsters, playerAt, aim, range, clicked) is not { } pick) return null;
-        return (pick.Id, pick.At, MovementLanding(player, effect, playerAt, pick.At));
+        int size = monsters.First(m => m.Item1 == pick.Id).Item3;
+        var floor = player.Layout.Walkable;
+        var barrier = player.Barrier;
+        return (pick.Id, pick.At, FlickerLanding(floor is null ? (_, _) => true : (x, y) => floor(x, y) && !barrier.Contains((x, y)),
+            playerAt, pick.At, Math.Max(0, size) + LivingCollision.PlayerSize));
+    }
+
+    /// <summary>Where Flicker Strike lands the player beside its target (11-skills.md §9a: not on the client, a local
+    /// rule; no line of sight needed since 3.15.0): on the line from the target back to where the player stood,
+    /// <paramref name="contact"/> cells (the two sizes) from the target; when that cell is not walkable, the walkable cell
+    /// of that ring nearest to it, else the walkable cell nearest the target. Never inside a wall: with no walkable cell
+    /// within reach the player stays where it stood.</summary>
+    public static (int X, int Y) FlickerLanding(Func<int, int, bool> walkable, (int X, int Y) from, (int X, int Y) target,
+        int contact)
+    {
+        double dx = from.X - target.X, dy = from.Y - target.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < 0.5) (dx, dy, length) = (1, 0, 1);
+        (int X, int Y) ideal = ((int)Math.Round(target.X + dx / length * contact), (int)Math.Round(target.Y + dy / length * contact));
+        if (walkable(ideal.X, ideal.Y)) return ideal;
+        static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
+        // The ring of that radius first, then outward rings around the target: the first ring with a walkable cell
+        // gives the one nearest the ideal point.
+        const int reach = 30;
+        for (int radius = contact; radius <= contact + reach; radius++)
+        {
+            (int X, int Y)? best = null;
+            double bestDistance = double.MaxValue;
+            for (int x = target.X - radius; x <= target.X + radius; x++)
+                for (int y = target.Y - radius; y <= target.Y + radius; y++)
+                {
+                    if ((int)Math.Round(Distance((x, y), target)) != radius || !walkable(x, y)) continue;
+                    double d = Distance((x, y), ideal);
+                    if (d < bestDistance) (best, bestDistance) = ((x, y), d);
+                }
+            if (best is { } cell) return cell;
+        }
+        return from;
     }
 
     // A Flicker Strike use refused for want of a monster in range (the client sent it for one it had not yet seen die):

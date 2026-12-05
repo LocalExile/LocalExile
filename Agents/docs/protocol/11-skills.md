@@ -1863,7 +1863,10 @@ the player less its size is within 40 cells × (1 + `flicker_strike_teleport_ran
 `apply_cut_debuff_on_hit`), else the hostile monster in range nearest the aimed point (`0x141a60180`), else none and
 it strikes in place. A predictive client's 0x1ab echo snaps only at 92+ cells, so the Gateway sends S→C 0x1b7 to
 the landing (`FlickerStrike`); the action still keeps the use's sequence for the camera's smoothing (+0x11d0).
-Where GGG lands the player beside the target is not on the client; the Gateway uses the target's cell.
+Where GGG lands the player beside the target is not on the client (nor published); the Gateway's local rule
+(`FlickerLanding`): the cell on the line from the target back to where the player stood, the two sizes (monster
+ObjectSize − 1 plus the player's) from the target; if it is not walkable, the walkable cell of that ring nearest to it,
+else the nearest walkable on the rings further out; never inside a wall or the target, no line of sight needed (3.15.0).
 Its buff (BuffDefinitions 1344 `flicker_strike_speed_boost`, `base_movement_velocity_+%`) is the server's too:
 each use gives it for the skill's duration, and its bonus is in the movement speed the Gateway sends; increased buff
 effect does not scale it yet.
