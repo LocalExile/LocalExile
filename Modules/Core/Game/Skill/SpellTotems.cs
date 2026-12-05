@@ -29,7 +29,12 @@ public static partial class Game
     public static bool SpellTotemEffect(Player player, int effect) => SkillsFor(player).IsSpell(effect)
         && !SkillsFor(player).IsAttack(effect) && (!SkillsFor(player).IsTravel(effect)
             || SkillsFor(player).EffectId(effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect)
-        && (SkillsFor(player).EffectId(effect) == WitherEffect || IsWinterOrb(effect) || Supports.Of(effect)?.Types.Contains(47) != true)
+        && (SkillsFor(player).EffectId(effect) == WitherEffect || IsWinterOrb(effect)
+            || IsLightningTendrils(SkillsFor(player).EffectId(effect)) || IsDivineIre(player, effect)
+            || IsIncinerate(SkillsFor(player).EffectId(effect))
+            || IsFlameblastGem(SkillsFor(player).EffectId(effect))
+            || IsStormBurstTotem(SkillsFor(player).EffectId(effect))
+            || Supports.Of(effect)?.Types.Contains(47) != true)
         && (TotemSummon(player, effect) is not null || GolemData.Find(SkillsFor(player).EffectId(effect)) is not null
             || SkillsFor(player).EffectId(effect) is BloodOfferingEffect or CorpseBodyswapEffect or BodyswapSacrificeEffect or WitherEffect or ForceWallEffect or FlameWallEffect
             || CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
@@ -45,6 +50,10 @@ public static partial class Game
                 || IsPurifyingFlame(SkillsFor(player).EffectId(effect)) || IsWaveOfConviction(SkillsFor(player).EffectId(effect))
                 || IsGroundBladeBlast(SkillsFor(player).EffectId(effect)) || IsBladeBlastOfUnloading(SkillsFor(player).EffectId(effect))
                 || IsBladeVortex(SkillsFor(player).EffectId(effect)) || IsWinterOrb(effect)
+                || IsLightningTendrils(SkillsFor(player).EffectId(effect)) || IsDivineIre(player, effect)
+                || IsIncinerate(SkillsFor(player).EffectId(effect))
+                || IsFlameblastGem(SkillsFor(player).EffectId(effect))
+                || IsStormBurstTotem(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) is VaalBladeVortexEffect or VaalReapEffect
                 || IsCracklingLance(SkillsFor(player).EffectId(effect)) || IsHexblastEffect(SkillsFor(player).EffectId(effect))
                 || IsStormCall(SkillsFor(player).EffectId(effect))
@@ -199,13 +208,49 @@ public static partial class Game
     static (int X, int Y) NonZeroTotemAim((int X, int Y) origin, (int X, int Y) aim) =>
         aim == origin ? (origin.X + 1, origin.Y) : aim;
 
-    static void StopTotemChannel(TotemState.Totem totem, WorldRecordBuilder bytes)
+    static void StopTotemChannel(Player player, TotemState.Totem totem, WorldRecordBuilder bytes)
     {
         if (TotemChannels.TryGetValue(totem, out var channel) && channel.Active)
         {
             channel.Active = false;
             bytes.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, channel.Sequence));
+            if (channel.StageStat != 0)
+                bytes.World(totem.Id, InstanceEntities.StatsUpdate(totem.Id, [(channel.StageStat, 0)]));
+            if (channel.StageBuff != 0)
+                player.Area.Buffs.Clear(totem.Id, channel.StageBuff, totem.Id);
+            if (channel.StormBurst is { } burst)
+            {
+                channel.StormBurst = null;
+                ProjectileSession.ClearStormBurstOrbs(burst);
+            }
         }
+    }
+
+    static bool AdvanceAimedTotemChannel(Player player, TotemState.Totem totem, WorldRecordBuilder bytes,
+        double now, double interval, (int X, int Y) aim, out TotemChannel channel)
+    {
+        channel = TotemChannels.GetValue(totem, static _ => new());
+        totem.NextCast = now + interval;
+        if (!channel.Active)
+        {
+            channel.Active = true;
+            channel.Sequence = ++totem.Sequence;
+            channel.StartedAt = now;
+            channel.Pulses = 0;
+            channel.StartingStages = 0;
+            channel.Aim = aim;
+            channel.StageStat = 0;
+            channel.StageBuff = 0;
+            bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, aim.X, aim.Y,
+                0x4000, channel.Sequence, player.MonsterOrderFlags));
+            return false;
+        }
+        if (channel.Aim != aim)
+        {
+            channel.Aim = aim;
+            bytes.World(totem.Id, InstanceProtocol.ActionTarget(totem.Id, channel.Sequence, aim.X, aim.Y));
+        }
+        return true;
     }
 
     static (uint Id, SpawnedMonster? Monster, (int X, int Y) Pos) PickSpellTotemTarget(
@@ -300,7 +345,7 @@ public static partial class Game
             {
                 totem.DiedAt = now;
                 player.RemoveBlocker(totem.Id);
-                StopTotemChannel(totem, bytes);
+                StopTotemChannel(player, totem, bytes);
                 TotemChannels.Remove(totem);
                 RetireWinterOrbTotem(player, totem);
                 player.ProjectileRuntime?.RetireTotemStormCall(totem);
@@ -428,7 +473,7 @@ public static partial class Game
             if ((formation is null && target.Monster is null && summon is null && golem is null)
                 || TotemCastSeconds(player, totem.SkillId) is not double seconds)
             {
-                if (nativeChannel) StopTotemChannel(totem, bytes);
+                if (nativeChannel) StopTotemChannel(player, totem, bytes);
                 continue;
             }
             var aim = formation?.At ?? (nova || target.Monster is null ? totem.At : target.Pos);
@@ -456,7 +501,7 @@ public static partial class Game
                 totem.Cooldown ??= new(now, cooldown.RecoveryRate);
                 if (!totem.Cooldown.TryUse(now, cooldown))
                 {
-                    if (nativeChannel) StopTotemChannel(totem, bytes);
+                    if (nativeChannel) StopTotemChannel(player, totem, bytes);
                     continue;
                 }
             }
