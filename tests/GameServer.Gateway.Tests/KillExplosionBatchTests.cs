@@ -26,6 +26,7 @@ public sealed class KillExplosionBatchTests
                 [Stat.BaseSkillAreaOfEffectPlusPct] = 200,
                 [Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillChancePct] = 100,
                 [Stat.ExplodeEnemiesFor10PctLifeAsFireOnKillChancePct] = 100,
+                [Stat.AttacksChanceToBlindOnHitPct] = 100,
             };
             using (GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
             {
@@ -47,12 +48,17 @@ public sealed class KillExplosionBatchTests
                 Assert.True(await Game.ExplodeOnKill(player, 0xA001, corpse, (110, 100)));
                 Assert.Equal(10_000u - 1500u, near.Life);
                 Assert.Equal(10_000u, outside.Life);
+                Assert.False(Game.Blinded(player, 0xA002));
             }
 
             // 2) Inpulsa: shocked enemy explodes for 10% lightning without shocking neighbors.
             using (GameEvents.PlayerStatSources.Add("Game", (owner, v) =>
             {
-                if (ReferenceEquals(owner, player)) v[Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage] = 10;
+                if (ReferenceEquals(owner, player))
+                {
+                    v[Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage] = 10;
+                    v[Stat.GlobalChanceToBlindOnHitPct] = 100;
+                }
                 return v;
             }))
             {
@@ -64,6 +70,7 @@ public sealed class KillExplosionBatchTests
                 Assert.True(await Game.ExplodeOnKill(player, 0xC001, shockedCorpse, (110, 100)));
                 Assert.Equal(9900u, target.Life);
                 Assert.False(target.Ailments.ShockedAtDeath(Game.AreaTime(player)));
+                Assert.True(Game.Blinded(player, 0xC002));
             }
 
             // 3) Hinekora: 500% fire damage on both direct kills and totem-only kills.

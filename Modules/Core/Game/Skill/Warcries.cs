@@ -525,7 +525,7 @@ public static partial class Game
         var conversion = DamageStats.Conversion(stats, Stats, attack: null);
         var rolls = CorpseExplosionRolls(stats);
         var leech = SecondaryHitLeechSources(stats);
-        var blind = BlindHitInput.Capture(stats);
+        var blind = BlindHitInput.CaptureSecondary(stats);
         DamagePacket Resolve(DamagePacket basis) =>
             PlayerHitDamage.Resolve(basis, Get, conversion, spell: false, area: true, secondary: true);
         var penetration = Penetration.Of(stats, Stats, attack: false);

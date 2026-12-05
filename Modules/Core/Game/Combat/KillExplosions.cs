@@ -201,7 +201,7 @@ public static partial class Game
         var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
         var rng = AreaRng(player);
         var rolls = source is null ? default : HitRollsFor(source.Caster).ForSkill(source.Skill.GetValueOrDefault, spell: false);
-        var blind = source is null ? default : BlindHitInput.Capture(source.Caster, source.Skill);
+        var blind = source is null ? default : BlindHitInput.CaptureSecondary(source.Caster, source.Skill);
         foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
         {
             if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > radius)
@@ -423,7 +423,7 @@ public static partial class Game
         double damageFactor = hitRolls.DamageFactor;
         var cull = Cull.Of(playerStats, null, critical: false, spell: false, weaponHit: false);
         var leech = SecondaryHitLeechSources(playerStats);
-        var blind = BlindHitInput.Capture(playerStats);
+        var blind = BlindHitInput.CaptureSecondary(playerStats);
         var poisonBasis = DamagePacket.Empty;
         void AddPoisonBase(DamageType type, long pct)
         {
