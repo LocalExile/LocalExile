@@ -1231,9 +1231,6 @@ public sealed class ItemDrops
     public const string DivineVesselId = PantheonCatalog.CurrencyDivineVesselId;
     public const int DivineVesselDropLevel = 68;
 
-    /// <summary>Retail Divine Vessel drop roll at monster level 68+ (or inside Atlas maps), scaled by monster rarity
-    /// and item quantity via <c>drop_divine_vessel_chance_pct</c> (normalized so Unique = 1.0x base, Rare = 0.25x,
-    /// Magic = 0.08x, Normal = 0.025x -> ~0.06 vessels per unjuiced T16 map).</summary>
     static readonly LootConstant VesselScaleNormal = new("drop_engine.divine_vessel.rarity_scale.normal", 0.025);
     static readonly LootConstant VesselScaleMagic = new("drop_engine.divine_vessel.rarity_scale.magic", 0.08);
     static readonly LootConstant VesselScaleRare = new("drop_engine.divine_vessel.rarity_scale.rare", 0.25);
@@ -1246,6 +1243,9 @@ public sealed class ItemDrops
     static readonly LootConstant TierSpreadMinus2 = new("drop_engine.map_tier_spread.minus2_pct", 11);
     static readonly LootConstant TierSpreadMinus3 = new("drop_engine.map_tier_spread.minus3_pct", 5);
 
+    /// <summary>Retail Divine Vessel drop roll at monster level 68+ (or inside Atlas maps), scaled by monster rarity
+    /// and item quantity via <c>drop_divine_vessel_chance_pct</c> (normalized so Unique = 1.0x base, Rare = 0.25x,
+    /// Magic = 0.08x, Normal = 0.025x -> ~0.06 vessels per unjuiced T16 map).</summary>
     public Drop? DivineVessel(int monsterLevel, MonsterRarity rarity, double quantityMultiplier, Random rng)
     {
         double baseChance = SystemSettings.Default.DropDivineVesselChancePct / 100.0;
@@ -2630,14 +2630,15 @@ public sealed class ItemDrops
         return null;
     }
 
+    static readonly LootConstant RecoveryFlaskDensity = new("drop_engine.unique_density.recovery_flask", 0.12);
+    static readonly LootConstant UtilityFlaskDensity = new("drop_engine.unique_density.utility_flask", 0.28);
+    static readonly LootConstant TinctureDensity = new("drop_engine.unique_density.tincture", 0.12);
+
     /// <summary>Rolls a drop-eligible unique from the matching category pool (Equipment, Recovery Flask, Utility Flask,
     /// Tincture, or Jewel) weighted purely by calibrated unique tier weights — eliminating normal/rare base-level decay
     /// distortion against low-level chase bases (e.g. Heavy Belt, Leather Belt, Simple Robe). Sub-pools with tiny unique
     /// counts (Recovery/Utility Flasks, Tinctures) apply density normalization so flasks and tinctures match retail
     /// share (~2–3% of total uniques instead of ~14%).</summary>
-    static readonly LootConstant RecoveryFlaskDensity = new("drop_engine.unique_density.recovery_flask", 0.12);
-    static readonly LootConstant UtilityFlaskDensity = new("drop_engine.unique_density.utility_flask", 0.28);
-    static readonly LootConstant TinctureDensity = new("drop_engine.unique_density.tincture", 0.12);
 
     Drop? UniqueFromCategory(PoolState state, ItemCatalog.BaseType rolledType, int monsterLevel, int itemLevel, bool inMap,
         Random rng, in DropContext context, Func<ItemCatalog.BaseType, bool>? acceptsBase = null)

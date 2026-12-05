@@ -1040,11 +1040,11 @@ public static class EldritchAltars
             return;
         }
 
-        if (_scarabDropStatToItems.TryGetValue(statId, out string[]? matching) && matching.Length > 0)
+        if (_scarabDropStatToItems.TryGetValue(statId, out string[]? matching) && matching.Length > 0
+            && _scarabDropStatFilters.TryGetValue(statId, out var filter))
         {
             var mapMods = global::Game.MapModsOf(roll.Player);
             if (global::Game.ScarabsDisabled(mapMods)) return;
-            var filter = _scarabDropStatFilters[statId];
             for (int i = 0; i < count; i++)
             {
                 if (drops.ScarabByFilter(rng, roll.Monster.Level, filter, mapMods) is { } scarab)

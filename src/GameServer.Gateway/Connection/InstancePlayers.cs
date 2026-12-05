@@ -258,8 +258,8 @@ public sealed partial class Player
     /// <summary>The id of the party counted in <see cref="PartySize"/> (0: none, or a size set without a party roster), so
     /// the party bonus can tell which peers in an area are party members.</summary>
     public volatile uint PartyId;
-    /// <summary>The party's item allocation mode (0 free for all, 1 short, 2 permanent) and level scaling, as the
-    /// roster last published them to this member (C→S 0x99 sets them); read by the loot rules that allocate drops.</summary>
+    /// <summary>The party's item allocation mode (0 free for all, 1 short, 2 permanent), as the roster last published it
+    /// to this member (C→S 0x99 sets it); read by the loot rules that allocate drops.</summary>
     public volatile byte PartyAllocationMode;
     public readonly Dictionary<(uint Peer, ushort Skill), AuraCatalog.Aura> ReceivedAuras = [];
     /// <summary>The open player trade (Program.Social), and the player this one asked to trade with (its PeerId).</summary>
