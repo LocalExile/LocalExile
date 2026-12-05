@@ -1642,7 +1642,8 @@ public static partial class Game
                 rolled = rolled.Scale(Math.Max(0, 1 + GolemStat(placed.Own, Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
             DamagePacket mitigated;
             int damage;
-            bool critical = Critical(id, m, out bool twiceCritical);
+            bool twiceCritical = false;
+                    bool critical = m.Effects[Stat.NeverTakeCriticalStrike] == 0 && Critical(id, m, out twiceCritical);
             rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, owner, placed.Own).ApplyDamageMultiplier(rolled, AreaRng(player));
             HitTakenRules takenRules;
             if (resolveHit)
