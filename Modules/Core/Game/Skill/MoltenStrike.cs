@@ -455,7 +455,8 @@ public static partial class Game
                     SupportedCriticalChance(player, skillId, hand, moltenOffCrit, extraIncrease: 0, extraBaseCrit: exertedBaseCrit),
                     SupportedCriticalChanceVsBlinded(player, skillId, release: false, moltenSwingCrit, extraIncrease: 0, extraBaseCrit: exertedBaseCrit),
                     SupportedCriticalChanceVsGround(player, skillId, release: false, moltenSwingCrit, extraIncrease: 0, extraBaseCrit: exertedBaseCrit));
-                bool critical = RollCriticalStrike(player, criticalChance, skillStats, attack: true, skillRoll: criticalRoll, playerStats: playerStats)
+                bool critical = m.Effects[global::Stat.NeverTakeCriticalStrike] == 0
+                    && RollCriticalStrike(player, criticalChance, skillStats, attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                     && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                 rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
                 int sourceMultiplier = CriticalMultiplierWithWeapon(

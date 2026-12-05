@@ -379,7 +379,7 @@ public static partial class Game
         WarcryReleased(player, at, radius, epoch, "");
 
     static async Task WarcryReleased(Player player,
-        (int X, int Y) at, int radius, int epoch, string effectId)
+        (int X, int Y) at, int radius, int epoch, string effectId, IReadOnlyDictionary<uint, int>? own = null)
     {
         List<Player>? onslaught = null;
         Dictionary<uint, int> stats;
@@ -442,10 +442,7 @@ public static partial class Game
                 }
             if (stats.GetValueOrDefault(Stat.WarcryPhysicalDamageReductionRatingPlusPctPer5PowerFor8Seconds) is int armour and > 0)
             {
-                int allies = effectId == "RallyingCry" ? (player.Instance?.PlayersExcept(player.Id) ?? [])
-                    .Count(ally => !ally.LeavingArea && ally.PlayerLife > 0 && Dist(ally.Walk.Position(now), at) <= radius) : 0;
-                int totems = effectId == "RallyingCry" ? NearbyRallyingTotems(player, at, radius) : 0;
-                int power = WarcryPowerAt(player, at, radius, now, effectId, stats, allies, totems);
+                int power = Power();
                 int increase = (int)Math.Min(100L, (long)(power / 5) * armour);
                 if (increase > 0)
                 {
