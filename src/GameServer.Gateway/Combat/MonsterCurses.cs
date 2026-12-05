@@ -171,16 +171,6 @@ public sealed class MonsterCurses(Action? changed = null)
         return until;
     }
 
-    public double LifeRegenerationFactor(double now)
-    {
-        if (!hasRegenerationReduction) return 1;
-        int reduction = 0;
-        foreach (var curse in Applications)
-            if (curse.Applied <= now && now < curse.Until)
-                reduction = Math.Min(reduction, curse.LifeRegenerationPct);
-        return Math.Max(0, 1 + reduction / 100d);
-    }
-
     public int DamageTaken(double now)
     {
         if (!hasCursedDamageTaken) return 0;
