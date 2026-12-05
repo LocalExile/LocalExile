@@ -181,6 +181,8 @@ public sealed class AtlasModule : IModule
             bossFights.DeferMavenHubSpawn = true;
             module.Lifetime.Own(new DeferCrucibleScope());
         }
+        GameEvents.MapOpening.Add(module.Manifest.Id, MapTierGate.Check);
+        // First, so the gate sees the area the player's map was meant for, before Twist of Fate swaps it.
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnMapOpening);
         MemoryTears.Register(module.Manifest.Id);
         AstrolabesAndVaults.Register(module.Manifest.Id);
@@ -190,7 +192,6 @@ public sealed class AtlasModule : IModule
         module.Lifetime.Own(new FoilRewardTables());
         VoidbornReliquary.Register(module.Manifest.Id);
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
-        GameEvents.MapOpening.Add(module.Manifest.Id, MapTierGate.Check);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
