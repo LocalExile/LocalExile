@@ -129,7 +129,8 @@ public static class ItemModStats
                 // A mod that displays an aura for other creatures ("Nearby Enemies have 50% increased Fire and Cold
                 // Resistances") carries that aura's stats in the same row; they belong to the nearby enemies or allies,
                 // never to the wearer (Eye of Malice, The Admiral). No seeded unique mixes one with self stats.
-                if (row.Stats.Any(IsOthersAura)) continue;
+                bool othersAura = row.Stats.Any(IsOthersAura);
+                if (othersAura && !local) continue;
                 long percent = EffectPercent(mod, row, effect);
                 // An Eldritch presence marker qualifies the whole mod. Local sums are cached without a wearer.
                 if (!local && RequiresCelestialPresence(row, mod) && !CelestialBossInPresence(subject)) continue;
@@ -227,6 +228,11 @@ public static class ItemModStats
         && !StatConditions.SourceLocalCondition(id)
         && (id.Contains("nearby", StringComparison.OrdinalIgnoreCase)
             || id.EndsWith("_debuff", StringComparison.OrdinalIgnoreCase));
+
+    static bool IsHelmetEnemyAuraDisplay(uint id) => id is
+        Stat.LocalDisplayNearbyEnemyPhysicalDamageTakenPlusPct or Stat.LocalDisplayNearbyEnemyElementalDamageTakenPlusPct
+        or Stat.LocalDisplayNearbyEnemyFireDamageResistancePct or Stat.LocalDisplayNearbyEnemyColdDamageResistancePct
+        or Stat.LocalDisplayNearbyEnemyLightningDamageResistancePct or Stat.LocalDisplayNearbyEnemyChaosDamageResistancePct;
 
     static bool IsEffectStat(uint id) => id is ExplicitEffect or PrefixEffect or SuffixEffect or UnveiledEffect;
 

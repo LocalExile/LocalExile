@@ -33,7 +33,7 @@ public static partial class Game
         int taunted = 0;
         foreach (var m in player.Area.Monsters.Values)
         {
-            if (Dist(m.Walk.Position(now), at) > radius || !ApplyPlayerTauntLocked(player, m, now, seconds)) continue;
+            if (Dist(m.Walk.Position(now), at) > radius || !ApplyPlayerTauntLocked(player, m, now, seconds, fromWarcry)) continue;
             taunted++;
             if (fromWarcry) MarkWarcryTaunted(m, player.Id, m.TauntedUntil);
             if (intimidate) ApplyIntimidateLocked(m, now, m.TauntedUntil, stunDurationPct);
@@ -41,7 +41,7 @@ public static partial class Game
         return taunted;
     }
 
-    static bool ApplyPlayerTauntLocked(Player player, SpawnedMonster target, double now, double seconds)
+    static bool ApplyPlayerTauntLocked(Player player, SpawnedMonster target, double now, double seconds, bool fromWarcry = false)
     {
         if (player.PlayerLife == 0 || seconds <= 0 || target.Dead || target.Life == 0 || !target.Hostile
             || target.Effects[Stat.CannotBeTaunted] != 0) return false;
@@ -52,7 +52,7 @@ public static partial class Game
         target.TauntingPlayerId = player.Id;
         target.TakenFromPlayer = target.TakenFromPlayer with
         {
-            All = ActorScale.Saturate((long)player.EnemyDebuffs.TauntedDamageTakenPct
+            All = ActorScale.Saturate((long)TauntedDamageTaken(player, target, now, fromWarcry)
                 + ConsecratedEnemyDamageTaken(player, target.ObjectId))
         };
         target.PresentationChanged?.Invoke();
@@ -102,8 +102,12 @@ public static partial class Game
                 U68: Buff.Seconds((target.TauntedUntil - now) * target.RecipientDebuffRate)));
             counts[0]++;
         }
-        return taunter.EnemyDebuffs.TauntedDamageTakenPct;
+        return TauntedDamageTaken(taunter, target, now);
     }
+
+    static int TauntedDamageTaken(Player taunter, SpawnedMonster target, double now, bool fromWarcry = false) => ActorScale.Saturate(
+        (long)taunter.EnemyDebuffs.TauntedDamageTakenPct + (fromWarcry || WasWarcryTaunted(target, taunter.Id, now)
+            ? StatSourceValues(taunter).GetValueOrDefault(Stat.TauntedEnemiesByWarcryDamageTakenPlusPct) : 0));
 
     /// <summary>This player's Yoke of Suffering value on a monster, as their enemy-debuff step sets it (0 while they do
     /// not wear it, are dead or the monster is not a living enemy): only their own entry changes.</summary>
@@ -482,6 +486,7 @@ public static partial class Game
         int championTauntRadius = current.Where(a => a.Template == ChampionNearbyTauntedTemplate && a.Radius > 0)
             .Select(a => a.Radius).DefaultIfEmpty().Max();
         var playerStats = CharacterPlayerStats(player);
+        if (player.PlayerLife > 0 && !InTown(player)) AddHelmetEnemyAuras(player, auras);
         // The influenced blind and unique intimidate BuffTemplates use 35 and 25 cells respectively;
         // Rage Mastery's nearby_enemies_are_intimidated_while_you_have_rage uses 60 cells (6 metres).
         if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0)
@@ -498,6 +503,9 @@ public static partial class Game
         int crushRage = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreCrushedWhileYouHaveXRage);
         if (alive && crushRage > 0 && playerStats.GetValueOrDefault(Stat.CurrentRage) >= crushRage)
             auras.Add(new(0, "EnemiesCrushedWithRage", CrushedBuffRow, 30, [3], []));
+        if (player.PlayerLife > 0 && !InTown(player)
+            && EquippedBlindingAuraRadius(player, playerStats) is > 0 and var coronaRadius)
+            blindRadius = Math.Max(blindRadius ?? 0, coronaRadius);
         bool statNearbyChill = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreChilled) != 0
             || playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesAreChilled) != 0;
         int chillRadius = Math.Max(statNearbyChill ? 30 : 0, passiveChillRadius);
@@ -909,7 +917,7 @@ public static partial class Game
                 m.MarkSource(player.Id, ImpurityMark(aura.Definition)!, until);
             foreach (var (sKey, sVal) in aura.Stats)
             {
-                if (sKey == elementalKey)
+                if (sKey == elementalKey && aura.Row != HelmetElementalTakenTemplate)
                 {
                     elemental += sVal;
                     continue;
