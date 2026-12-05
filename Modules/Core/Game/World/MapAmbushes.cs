@@ -119,7 +119,9 @@ public static class MapAmbushes
             {
                 foreach (var player in present)
                 {
-                    if (player.PlayerLife == 0 || !player.Connection.PlayerSent) continue;
+                    if (!player.Connection.PlayerSent) continue;
+                    // A dead player's timer waits, so a resurrection does not meet an orb at once.
+                    if (player.PlayerLife == 0) { due[(stat, player)] = now + variation.IntervalSeconds; continue; }
                     if (!due.TryGetValue((stat, player), out var at)) { due[(stat, player)] = now + variation.IntervalSeconds; continue; }
                     if (now < at) continue;
                     due[(stat, player)] = now + variation.IntervalSeconds;
@@ -181,23 +183,14 @@ public static class MapAmbushes
     {
         const double Life = 15;
         static double Dist((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
-        sealed class Orb(uint id, (int X, int Y) at, double ends) { public uint Id = id; public (int X, int Y) At = at; public readonly double Ends = ends; public double NextMove; }
+        sealed class Orb(uint id, (int X, int Y) at, double ends) { public readonly uint Id = id; public (int X, int Y) At = at; public readonly double Ends = ends; public double NextMove; }
         readonly List<Orb> orbs = [];
+        // Players this ambush drowned, so Release only runs for them and creates no effect state for the rest.
+        readonly HashSet<Player> drowned = [];
 
         static byte[] Create(uint id, (int X, int Y) at) => InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
             new EffectObject(at.X, at.Y, EaterOfWorldsFight.DrownArt) { Scale = DrownOrbs.Scale }.Blob());
-
-        async Task<bool> Show(Field field, Player runner, Orb orb)
-        {
-            orb.Id = field.Instance.World.TakeObjectId();
-            field.Shown.Add(orb.Id);
-            var bytes = Create(orb.Id, orb.At);
-            if (!await SendWorldCreate(runner, orb.Id, () => bytes, "Drowning Orb", still: () => field.Current, wake: true))
-            { field.Shown.Remove(orb.Id); return false; }
-            foreach (var player in field.Present) Scenes(player).Add(orb.Id);
-            return true;
-        }
 
         async Task Hide(Field field, Player runner, uint id)
         {
@@ -208,27 +201,36 @@ public static class MapAmbushes
 
         public async Task Spawn(Field field, Variation variation, Player runner, (int X, int Y) at, double now)
         {
-            var orb = new Orb(0, at, now + Life) { NextMove = now + DrownOrbs.ChaseInterval };
-            if (await Show(field, runner, orb)) orbs.Add(orb);
+            uint id = field.Instance.World.TakeObjectId();
+            var bytes = Create(id, at);
+            field.Shown.Add(id);
+            if (!await SendWorldCreate(runner, id, () => bytes, "Drowning Orb", still: () => field.Current, wake: true))
+            { field.Shown.Remove(id); return; }
+            foreach (var player in field.Present) Scenes(player).Add(id);
+            orbs.Add(new Orb(id, at, now + Life) { NextMove = now + DrownOrbs.ChaseInterval });
         }
 
         public async Task Step(Field field, Player runner, IReadOnlyList<Player> present, double now)
         {
             for (int i = orbs.Count - 1; i >= 0 && field.Current; i--)
             {
+                if (i >= orbs.Count) continue; // A deferred unload cleared the list during an await.
                 var orb = orbs[i];
-                if (orb.Ends <= now) { orbs.RemoveAt(i); await Hide(field, runner, orb.Id); continue; }
+                if (orb.Ends <= now) { orbs.Remove(orb); await Hide(field, runner, orb.Id); continue; }
                 if (now < orb.NextMove) continue;
                 orb.NextMove = now + DrownOrbs.ChaseInterval;
                 Player? target = null; double best = double.MaxValue;
                 foreach (var p in present)
                     if (p.PlayerLife > 0 && Dist(orb.At, p.Walk.Position(now)) is var d && d < best) { best = d; target = p; }
                 if (target is null) continue;
-                orb.At = DrownOrbs.Chase(runner, orb.At, target.Walk.Position(now));
-                uint old = orb.Id;
-                await Hide(field, runner, old);
-                if (field.Current && !await Show(field, runner, orb)) orbs.RemoveAt(i);
+                var to = DrownOrbs.Chase(runner, orb.At, target.Walk.Position(now));
+                if (to == orb.At) continue;
+                orb.At = to;
+                // One glide per step on the same object: no re-create, so no monster recount per step.
+                await SendWorldRecord(runner, orb.Id, InstanceProtocol.MoveTo(orb.Id, to.X, to.Y,
+                    (float)DrownOrbs.ChaseInterval, InstanceProtocol.FollowTerrain), null);
             }
+            if (drowned.Count > 0) drowned.RemoveWhere(p => !present.Contains(p));
             foreach (var peer in present)
             {
                 Orb? touching = null;
@@ -237,15 +239,16 @@ public static class MapAmbushes
                     var at = peer.Walk.Position(now);
                     foreach (var orb in orbs) if (DrownOrbs.Touches(at, orb.At)) { touching = orb; break; }
                 }
-                if (touching is not null) await DrownOrbs.Touch(peer, touching.Id);
-                else await DrownOrbs.Release(peer);
+                // A fixed source (the player), not the orb id, so contacts never stack buff instances.
+                if (touching is not null) { await DrownOrbs.Touch(peer, peer.Id); drowned.Add(peer); }
+                else if (drowned.Remove(peer)) await DrownOrbs.Release(peer);
             }
         }
 
         public void Retire(Field field, GameArea world)
         {
             foreach (var orb in orbs) world.Delta.RemoveSharedObject(orb.Id, InstanceProtocol.RemoveObject(orb.Id), "Ambush module unloaded");
-            orbs.Clear();
+            orbs.Clear(); drowned.Clear();
         }
     }
 }
