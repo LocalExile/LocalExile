@@ -256,10 +256,11 @@ public static partial class Game
             }
         }
 
-        bool stealthGrantQualified = CatQualifiedEquipmentValue(player, qualifiedSources, CatStealthCharges) > 0;
-        bool agilityGrantQualified = CatQualifiedEquipmentValue(player, qualifiedSources, CatAgilityCharges) > 0;
-        bool onslaughtQualified = CatQualifiedEquipmentValue(player, qualifiedSources, CatOnslaught) > 0;
-        bool phasingQualified = CatQualifiedEquipmentValue(player, qualifiedSources, CatStealthPhasing) > 0;
+        var catItems = CatQualifiedEquipment(player, qualifiedSources);
+        bool stealthGrantQualified = catItems.StealthCharges > 0;
+        bool agilityGrantQualified = catItems.AgilityCharges > 0;
+        bool onslaughtQualified = catItems.Onslaught > 0;
+        bool phasingQualified = catItems.Phasing > 0;
         bool wasStealthGrantQualified = state.CatStealthGrantQualified;
         bool wasAgilityGrantQualified = state.CatAgilityGrantQualified;
         double previousStealthQualifiedSince = state.CatStealthGrantQualifiedSince;
@@ -330,13 +331,25 @@ public static partial class Game
         return changed;
     }
 
-    static int CatQualifiedEquipmentValue(Player player, StatSourcesResult? sources, uint stat)
+    // The Aspect of the Cat item stats of the worn, active items, summed once per item-stat lookup result (it holds the
+    // items and their inactive set) and mod revision: the cat's reconcile reads them on every reservation tick, and
+    // summing every mod of the equipment four times a tick was 14% of a fighting Gateway's CPU (2026-12-05).
+    sealed record CatEquipment(long ModRevision, int StealthCharges, int AgilityCharges, int Onslaught, int Phasing);
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StatSourcesResult, CatEquipment> CatEquipmentBySources = new();
+
+    static CatEquipment CatQualifiedEquipment(Player player, StatSourcesResult? sources)
     {
-        if (!(stat is var key)) return 0;
-                sources ??= player.StatSourcesCache;
-        if (sources is null) return 0;
+        sources ??= player.StatSourcesCache;
+        var mods = ItemsFor(player).Mods;
+        long revision = mods.Revision;
+        if (sources is null) return new(revision, 0, 0, 0, 0);
+        if (CatEquipmentBySources.TryGetValue(sources, out var known) && known.ModRevision == revision) return known;
         var active = sources.Worn.Where(w => !sources.Inactive.Contains(w.Id)).Select(w => w.Item);
-        return ItemModStats.Sum(active, ItemsFor(player).Mods).GetValueOrDefault(stat);
+        var sum = ItemModStats.Sum(active, mods);
+        var summed = new CatEquipment(revision, sum.GetValueOrDefault(CatStealthCharges), sum.GetValueOrDefault(CatAgilityCharges),
+            sum.GetValueOrDefault(CatOnslaught), sum.GetValueOrDefault(CatStealthPhasing));
+        CatEquipmentBySources.AddOrUpdate(sources, summed);
+        return summed;
     }
 
     static void GrantCatChargesLocked(Player player, double entryAt, double now,
