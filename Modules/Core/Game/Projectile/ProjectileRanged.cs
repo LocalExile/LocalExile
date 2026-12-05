@@ -75,7 +75,11 @@ public static partial class Game
         // the server sends the object.
         bool clientDrawn = player.Connection.ClientDrawnShot == projectileId;
         var character = CharacterPlayerStats(player);
-        int Get(uint key) => character.GetValueOrDefault(key);
+        int celestialCold = CelestialAttackCold(player, SkillCatalog.FirstSkillId);
+        var shotCharacter = distiller.PhysicalAsChaosPct != 0 || celestialCold != 0 || distiller.AilmentDotMultiplierPlus != 0
+            ? WithDefaultAttackDamageBonuses(character, 0, distiller.PhysicalAsChaosPct, celestialCold, distiller.AilmentDotMultiplierPlus)
+            : character;
+        int Get(uint key) => shotCharacter.GetValueOrDefault(key);
         int RawCritical(uint name) => IsCriticalProhibition(name) ? 0 : Get(name);
         int effect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var weapon = WeaponProfileFor(player, activeSet: true);
@@ -89,9 +93,6 @@ public static partial class Game
             : HandAttackCriticalChance(player, hand, character, 0, extraIncreasedCrit: distiller.CriticalChancePct);
         var ownStats = SkillsFor(player).EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2);
         if (distiller.Any) AddMasterDistillerStats(ownStats, distiller);
-        var shotCharacter = distiller.PhysicalAsChaosPct != 0
-            ? WithDefaultAttackDamageBonuses(character, 0, distiller.PhysicalAsChaosPct)
-            : character;
         var impale = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon);
         var captured = OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
             handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base);
