@@ -90,12 +90,13 @@ public static partial class MapStrongboxes
         or "ChestSummonSandstormDaemon";
 
     const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
+    const int ElderNovaFullRadius = 22;
     const string ElderNovaSkill = "ElderExpandingNovaUnstableDaemonSmall";
 
     /// <summary>The one-shot nova of "of Decaying" (UseSkillOnceDaemon, as the box daemons): daemon 6390 shows skill 9069 at
     /// the death spot, and after its 1 s cast hits the players in its radius with physical damage, then goes. Client rows:
     /// GrantedEffects 9069, StatSet 9054 (constants active_skill_area_of_effect_radius_+%_final -50, effectiveness 5.1 /
-    /// 0.052 per level, level 1 needs 82). No base radius stat exists, so the radius is <see cref="DefaultRadius"/> halved
+    /// 0.052 per level, level 1 needs 82). No base radius stat exists, so the radius is the full Elder nova's 22 cells (ElderFight) halved
     /// (estimated).</summary>
     internal static async Task CastElderNova(Player player, (int X, int Y) at)
     {
@@ -111,7 +112,7 @@ public static partial class MapStrongboxes
             if (Here(player)) return player;
             return frames.Players().FirstOrDefault(m => Here(m) && m.Connection.PlayerSent);
         }
-        bool Current() => shown != 0 && ReferenceEquals(area.Monsters.GetValueOrDefault(shown), daemon);
+        bool Current() => shown != 0 && daemon is not null && ReferenceEquals(area.Monsters.GetValueOrDefault(shown), daemon);
         try
         {
             var catalog = SkillsFor(player);
@@ -122,22 +123,29 @@ public static partial class MapStrongboxes
             if (packet.IsZero) packet = Packet(native.Stats, "secondary");
             packet = packet.Scale(native.Multiplier);
             int Get(string name) => Stats.Key(name) is uint key ? native.Stats.GetValueOrDefault(key) : 0;
-            int radius = Get("active_skill_base_area_of_effect_radius") is int r and > 0 ? r : DefaultRadius;
-            radius = (int)Math.Round(radius * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
+            // The full Elder nova (GE 9066) is estimated at 22 cells (ElderFight.cs); this skill's -50% final radius gives 11.
+            int radius = (int)Math.Round(ElderNovaFullRadius * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
             shown = await Show(player, ElderNovaDaemon, row, at);
             if (shown == 0) return;
             daemon = area.Monsters.GetValueOrDefault(shown);
-            await Task.Delay(TimeSpan.FromSeconds(cast));
+            if (daemon is null) return;
+            await AreaDelay(player, cast);
             if (Runner() is not { } runner || !Current()) return;
             await EndAction(runner, shown);
+            int hit = PlayersNear(runner, at, radius).Count();
             await HitPlayers(runner, at, radius, DamageType.Physical, packet);
-            await Task.Delay(TimeSpan.FromSeconds(1));
+            Console.WriteLine($"[map-content] elder nova on death at {at.X},{at.Y}: level {AreaLevel(player)}, radius {radius}, players hit {hit}");
+            if (Runner() is { } waiter) await AreaDelay(waiter, 1);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[map-content] elder nova failed: {ex.GetType().Name}: {ex.Message}");
+        }
         finally
         {
-            if (Current() && Runner() is { } cleanup) RemoveDaemon(cleanup, shown);
+            try { if (Current() && Runner() is { } cleanup) RemoveDaemon(cleanup, shown); }
+            catch (Exception ex) { Console.WriteLine($"[map-content] elder nova cleanup failed: {ex.GetType().Name}: {ex.Message}"); }
         }
     }
 
