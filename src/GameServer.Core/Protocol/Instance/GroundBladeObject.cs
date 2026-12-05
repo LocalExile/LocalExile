@@ -33,6 +33,9 @@ public sealed record GroundBladeObject(int GridX, int GridY, float Rotation, uin
         return w.ToArray();
     }
 
-    /// <summary>The 0x2bc data that sets the blade's Animated back to the type's own model once it has fallen.</summary>
-    public static byte[] Landed() => [0];
+    /// <summary>The 0x2bc data that switches the blade's Animated component once it has fallen: [0] reverts to the
+    /// object type's default model, while a non-null <paramref name="miscAnimatedRow"/> keeps the matching cosmetic
+    /// silent blade model (flags 0x03 = bit0 | bit1, MiscAnimated row, without replaying the fall animation).</summary>
+    public static byte[] Landed(uint? miscAnimatedRow = null) =>
+        miscAnimatedRow is uint row ? new BlobWriter().U8(0x03).U32(row).ToArray() : [0];
 }

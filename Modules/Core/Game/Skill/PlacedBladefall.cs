@@ -54,6 +54,10 @@ public static partial class Game
             direction = direction.Length > 0 ? direction.Unit : new(1, 0);
             long start = Runtime.Now;
             float angle = (float)Math.Atan2(direction.X, -direction.Y);
+            int variation = SkillArtVariation(Player, GemSkillEffects(Player).FirstOrDefault(g => g.Id == skill).Gem);
+            string volleyArt = Art.Animated("bladefall", variation) ?? Art.Animated("bladefall_lite", variation) ?? BladefallVolleyArt;
+            var groundBladeRows = variation != 0 ? Art.MiscAnimatedRows("bladefall_ground_blade", variation) : [];
+            var rng = AreaRng(Player);
             for (int i = 0; i < volleys; i++)
             {
                 int volley = i;
@@ -65,13 +69,16 @@ public static partial class Game
                     if (!Active || !current()) return;
                     // The Volleys variant grows after each impact. The widening coefficient is a server estimate.
                     int volleyRadius = expanding ? (int)Math.Round(radius * SkillArea.RadiusMultiplier(8 * volley)) : radius;
-                    Effect(centre.X, centre.Y, BladefallVolleyArt, ProjectileRuntime.Time(.5), volleyRadius);
+                    Effect(centre.X, centre.Y, volleyArt, ProjectileRuntime.Time(.5), volleyRadius);
                     hit(centre, volleyRadius, ProjectileWorldTime(Player), Math.Max(0, 1 + (double)stageMore * volley / 100),
                         ActorScale.Saturate((long)stageCriticalIncrease * volley));
                     if (bladeEvery <= 0 || (volley + 1) % bladeEvery != 0 || lifetime <= 0
                         || !Player.Layout.WalkableFor(centre.X, centre.Y, 0)) return;
                     var blades = placedBladefallBlades ??= new(0, 0, skill) { Ended = true };
-                    LeaveProjectileBlade(blades, centre, angle, 1, limit, due + ProjectileRuntime.Time(lifetime));
+                    uint? customBladeRow = groundBladeRows.Count > 0
+                        ? (uint)groundBladeRows[groundBladeRows.Count == 1 ? 0 : rng.Next(groundBladeRows.Count)]
+                        : null;
+                    LeaveProjectileBlade(blades, centre, angle, 1, limit, due + ProjectileRuntime.Time(lifetime), customBladeRow);
                 });
             }
         }

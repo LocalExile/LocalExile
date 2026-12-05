@@ -43,9 +43,13 @@ public static partial class Game
         }
 
         void LeaveProjectileBlade(BladefallTrarthusState state, (int X, int Y) at, float rotation,
-            int bladeType, int maximum, long expires)
+            int bladeType, int maximum, long expires, uint? bladeRowOverride = null)
         {
-            if (maximum <= 0 || Art.MiscAnimatedRow("BladefallGroundBlade") is not int art) return;
+            if (maximum <= 0) return;
+            uint art;
+            if (bladeRowOverride is uint custom) art = custom;
+            else if (Art.MiscAnimatedRow("BladefallGroundBlade") is int defaultArt) art = (uint)defaultArt;
+            else return;
             if (state.Blades.Count == 0 && !Player.LingeringBladeSources.Contains(state))
                 Player.LingeringBladeSources.Add(state);
             while (state.Blades.Count >= maximum)
@@ -56,10 +60,10 @@ public static partial class Game
             }
             uint id = Player.TakeObjectId();
             state.Blades.Add((id, at, 0, expires / (double)ProjectileRuntime.QuantaPerSecond));
-            var blade = new GroundBladeObject(at.X, at.Y, rotation, (uint)art, bladeType);
+            var blade = new GroundBladeObject(at.X, at.Y, rotation, art, bladeType);
             Player.TrackProjectileObject(id);
             Create(id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BladefallVolleys.GroundBlade), blade.Blob()));
-            World(id, InstanceEntities.ComponentUpdate(id, GroundBladeObject.AnimatedIndex, GroundBladeObject.Landed()));
+            World(id, InstanceEntities.ComponentUpdate(id, GroundBladeObject.AnimatedIndex, GroundBladeObject.Landed(bladeRowOverride)));
             Runtime.Schedule(expires, () =>
             {
                 if (state.Blades.RemoveAll(entry => entry.Id == id) > 0)
