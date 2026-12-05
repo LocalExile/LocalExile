@@ -73,8 +73,8 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 
 - Focused host tests: pass guard, bind-before-step, register/replace in place, one live object across
   passes, stop/clear.
-- Full suites on the merged head (`c23dcebab`): Release build; Data 47/47; Core 568/568; Gateway
-  **1484 passed, 1 skipped, 0 failed** (1485); `mod-compat` 9 published mods, 0 missing.
+- Full suites on the merged head (`d8f9073fc`): Release build; Data 47/47; Core 568/568; Gateway
+  **1486 passed, 1 skipped, 0 failed** (1487); `mod-compat` 9 published mods, 0 missing.
 - `PerfBench boss` (The Shaper, `MapWorldsShapersRealm`, seed 1, fixed adds; 75% intermission warmed,
   50% measured): host pass **0.029 ms average / 0.816 ms peak**, area frame 0.559/2.503 ms against
   the 4 ms per-area-frame budget; executor invariant `ok`; phases 2. `PerfBench busy` **185.933
@@ -91,7 +91,7 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   Gemling's deferred kill hook: `/kill near 50` produced `3 fallen -> 4 survivors healed -> Tier 2`
   and the Tier 2 casts, so the host applied the deaths on its next step.
 - Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
-  instance; the Vastiri mummy `Use` wave was not repeated; the Stage 5 one-hit King run skipped the
+  instance; the Vastiri mummy `Use` wave was not repeated; the one-hit King run skipped the
   92/73/55 rituals.
 - Pre-existing issues found live, not caused by this refactor: `Act6To8Driver.CastAction` orders a
   zero-length walk, so a boss can look like it runs in place while casting; and a boss bar may not
@@ -100,9 +100,9 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 
 ## Rollback
 
-Revert stages in reverse order: 6 (contract), 5 (King), 4 (Act 6-10 batches), 3 (Atlas), 2
-(Gruthkul model), 1 (host). Each stage is independently revertible and leaves the game playable.
-Keep the ownership commits separate while a staged rollback is still possible.
+Revert by ownership layer: the contract/host, the King, the Act 6-10 families, Atlas, the Gruthkul
+model. Each layer is independently revertible and leaves the game playable; keep the ownership
+commits separate while a layered rollback is still possible.
 
 ## Follow-ups
 
