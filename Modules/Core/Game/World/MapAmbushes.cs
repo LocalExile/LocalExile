@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 using static Game;
 
@@ -7,8 +8,8 @@ using static Game;
 /// switches it on, the seconds between ambushes (<c>__col2</c>), the min/max spawn distance from the player
 /// (<c>__col4</c>/<c>__col5</c>) and the monsters per ambush (<c>__col6</c>); these meanings are estimated from all 22
 /// rows, not confirmed in the client. Each live player in the map gets its own timer and the ambush spawns near that
-/// player. Only the kinds registered in <see cref="Kinds"/> run (Drowning Orbs, row 17; Marked Ground, row 20); adding
-/// Sawblades (row 16) is one line there plus its behaviour. Nothing runs outside a map (towns and hideouts have no map mods).</summary>
+/// player. Only the kinds registered in <see cref="Kinds"/> run (Bloodstained Sawblades, row 16; Drowning Orbs, row 17;
+/// Marked Ground, row 20); a new kind is one line there plus its behaviour. Nothing runs outside a map (towns and hideouts have no map mods).</summary>
 public static class MapAmbushes
 {
     public const string Content = "MapAmbushes";
@@ -17,6 +18,7 @@ public static class MapAmbushes
     /// its Stat column (a stats row index, so id - 1), never by a hard-coded row number.</summary>
     static readonly (uint MapStat, Func<IAmbush> Create)[] Kinds =
     [
+        (Stat.MapUberSawbladesAmbush, () => new Sawblades()),
         (Stat.MapUberDrowningOrbAmbush, () => new DrowningOrbs()),
         (Stat.MapPlayerPeriodicallyAffectedByRandomMarks, () => new MarkedGround()),
     ];
@@ -176,6 +178,146 @@ public static class MapAmbushes
                 if (!player.Closed) _ = DrownOrbs.Release(player);
             }
             Shown.Clear(); active.Clear(); due.Clear(); players.Clear();
+        }
+    }
+
+    /// <summary>Bloodstained Sawblades (row 16, daemon 9212 UltimatumDaemonSawbladeUberMaps): the daemon's skill GE 8642 is a
+    /// <c>move_daemon</c> whose MoveDaemon row 94 names 3 blades (variety 4885, GE 11919 geometry hit and GE 5757 blood
+    /// ground). As in Ultimatum rank 4 (<see cref="SawBlades"/>) the blades are the monsters: each is spawned near the
+    /// ambush point, flies past the nearest player at speed 40, hits along its path with one stack of Corrupted Blood and
+    /// leaves blood ground (3.5 s, physical degeneration) that hurts whoever stands in it. The invisible emitter daemon
+    /// itself is not spawned (it has no art; its cast is the blades). The blades are left out of the remaining-monsters
+    /// count and cannot be damaged. Estimated, not decoded: the flight shape (MoveDaemon row 94's <c>__col2..__col12</c>
+    /// are unread, Ultimatum's flight is reused) and the blade life (8 s, Ultimatum's). Corrupted Blood is 200 per stack
+    /// (the daemon's base file, R3.7; Ultimatum's blade uses 66): it is in no client table.</summary>
+    sealed class Sawblades : IAmbush
+    {
+        const double Life = 8;
+        const int BloodPerStack = 200;
+        sealed class Blade(uint id, SpawnedMonster body, double ends)
+        { public readonly uint Id = id; public readonly SpawnedMonster Body = body; public readonly double Ends = ends; public double Next; public bool Started; }
+
+        readonly List<Blade> blades = [];
+        readonly List<BladeGround> grounds = [];
+        readonly Dictionary<Player, ArenaHazards.Exposure> exposures = [];
+        MonsterCatalog.Variety? blade;
+        int count;
+        bool resolved;
+        Random? rng;
+
+        static Func<Player, byte> level = player =>
+            (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+
+        // The blade variety and count from the daemon's move_daemon skill (as the Ultimatum tables read it).
+        bool Resolve(Variation variation)
+        {
+            if (resolved) return blade is not null;
+            resolved = true;
+            if (Monsters.All[variation.Monsters[0]] is not { Supported: true, GrantedEffects: [var emitter, ..] }) return false;
+            int behaviour = ClientTables.Table("GrantedEffects")[emitter].Int("SkillID");
+            var moving = ClientTables.Table("MoveDaemon").FirstOrDefault(r => r.Int("__col0") == behaviour);
+            if (moving.IntOrNull("MonsterVarietiesKeys") is not int child
+                || Monsters.All[child] is not { Supported: true, GrantedEffects.Count: >= 2 } found) return false;
+            count = Math.Clamp(moving.Int("__col1"), 1, 8);
+            blade = found;
+            return true;
+        }
+
+        static double Dist((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+
+        public async Task Spawn(Field field, Variation variation, Player runner, (int X, int Y) at, double now)
+        {
+            if (!Resolve(variation)) return;
+            rng ??= new(unchecked((int)runner.Seed ^ 0x53415742));
+            byte areaLevel = level(runner);
+            var skills = blade!.GrantedEffects!.Select((effect, i) => new MonsterKitSkill(effect,
+                BossKits.AttackFor(runner, blade, areaLevel, effect, (ushort)(0x4000 + i)) with
+                { NoContact = true, Damage = DamagePacket.Empty, Effect = effect }, 0)).ToArray();
+            double turn = rng.NextDouble() * Math.Tau;
+            for (int n = 0; n < count && field.Current; n++)
+            {
+                double angle = turn + n * Math.Tau / count;
+                var where = runner.Layout.Near((at.X + (int)Math.Round(Math.Cos(angle) * 3), at.Y + (int)Math.Round(Math.Sin(angle) * 3)));
+                uint id = await SpawnMonster(runner, blade, areaLevel, MonsterRarity.Normal, where.X, where.Y,
+                    extraKit: skills, instanceOwned: true, scripted: true, nonBlocking: true,
+                    owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; body.ExcludedFromRemaining = true; body.Attack = skills.FirstOrDefault()?.Attack; },
+                    ownedCurrent: () => field.Current);
+                if (id == 0 || !field.Current || !runner.Area.Monsters.TryGetValue(id, out var spawned)) continue;
+                blades.Add(new Blade(id, spawned, now + Life) { Next = now });
+            }
+        }
+
+        async Task Remove(Player runner, Blade b)
+        {
+            blades.Remove(b);
+            b.Body.Dead = true; b.Body.Life = 0; b.Body.ActionGeneration++;
+            runner.Area.Monsters.Remove(b.Id); runner.Instance.World.MonsterOrigins.TryRemove(b.Id, out _);
+            runner.Area.MonstersVersion++;
+            await SendWorldRemoval(runner, b.Id, "Sawblade expired");
+        }
+
+        public async Task Step(Field field, Player runner, IReadOnlyList<Player> present, double now)
+        {
+            if (blades.Count == 0 && grounds.Count == 0) { if (exposures.Count > 0) exposures.Clear(); return; }
+            byte areaLevel = level(runner);
+            for (int i = blades.Count - 1; i >= 0 && field.Current; i--)
+            {
+                if (i >= blades.Count) continue; // A deferred unload cleared the list during an await.
+                var b = blades[i];
+                if (b.Ends <= now) { await Remove(runner, b); continue; }
+                if (now < b.Next) continue;
+                var here = b.Body.Walk.Position(now);
+                Player? target = null; double best = double.MaxValue;
+                foreach (var p in present)
+                    if (p.PlayerLife > 0 && p.Connection.PlayerSent && !InGracePeriod(p) && Dist(here, p.Walk.Position(now)) is var d && d < best) { best = d; target = p; }
+                if (target is null) continue;
+                bool started = b.Started;
+                if (!started) await SawBlades.Launch(runner, b.Id, b.Body, here, target.Walk.Position(now), now, "Sawblade flight");
+                var previous = await SawBlades.Sweep(runner, b.Id, b.Body, blade!, areaLevel, BloodPerStack, started, here, now, present,
+                    () => field.Current && !b.Body.Dead);
+                if (!field.Current) return;
+                await SawBlades.Trail(runner, b.Body, areaLevel, grounds, previous, here, now, "Sawblade blood ground", g =>
+                {
+                    field.Shown.Add(g.Art);
+                    foreach (var player in field.Present) Scenes(player).Add(g.Art);
+                });
+                b.Started = true; b.Next = now + SawBlades.StepSeconds;
+            }
+            for (int i = grounds.Count - 1; i >= 0 && field.Current; i--)
+            {
+                if (i >= grounds.Count) continue;
+                var ground = grounds[i];
+                if (now < ground.Until) continue;
+                grounds.RemoveAt(i);
+                field.Shown.Remove(ground.Art);
+                foreach (var player in field.Present) Scenes(player).Remove(ground.Art);
+                await SendWorldRemoval(runner, ground.Art, "Sawblade blood expired");
+            }
+            if (grounds.Count == 0) { exposures.Clear(); return; }
+            foreach (var peer in present)
+            {
+                if (!peer.Connection.PlayerSent || !field.Current) continue;
+                if (!exposures.TryGetValue(peer, out var exposure)) exposures[peer] = exposure = new();
+                await ArenaHazards.Ground(peer, exposure, now, (position, _) =>
+                {
+                    double physical = SawBlades.BloodAt(grounds, position);
+                    return DamagePacket.Of(DamageType.Physical, physical, physical);
+                }, () => field.Current && grounds.Count > 0);
+            }
+        }
+
+        public void Leave(Player player) => exposures.Remove(player);
+
+        public void Retire(Field field, GameArea world)
+        {
+            foreach (var b in blades)
+            {
+                b.Body.Dead = true; b.Body.Life = 0; b.Body.ActionGeneration++;
+                world.Monsters.Remove(b.Id); field.Instance.World.MonsterOrigins.TryRemove(b.Id, out _);
+                world.Delta.RemoveSharedObject(b.Id, InstanceProtocol.RemoveObject(b.Id), "Ambush module unloaded");
+            }
+            foreach (var ground in grounds) world.Delta.RemoveSharedObject(ground.Art, InstanceProtocol.RemoveObject(ground.Art), "Ambush module unloaded");
+            blades.Clear(); grounds.Clear(); exposures.Clear();
         }
     }
 

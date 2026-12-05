@@ -180,6 +180,13 @@ public class AtlasBossSkillTests
         Assert.Equal((20, 12d, 10, 10, 1), (marks!.Row, marks.IntervalSeconds, marks.MinDistance, marks.MaxDistance, marks.Count));
         Assert.Equal([3017], marks.Monsters);
         Assert.True(monsters.Find("Metadata/Monsters/Daemon/UberMapModMarkCurseDaemon_")!.StateMachine!.IndexOf("mark") >= 0);
+        // Bloodstained Sawblades is the third kind: stat 19969 finds row 16 (12 s, 10 units, one daemon 9212) whose move_daemon
+        // skill (MoveDaemon row 94) leads to blade variety 4885 with the geometry hit 11919 and the blood ground 5757.
+        var saws = MapAmbushes.VariationOf(Stat.MapUberSawbladesAmbush);
+        Assert.NotNull(saws);
+        Assert.Equal((16, 12d, 10, 10, 1), (saws!.Row, saws.IntervalSeconds, saws.MinDistance, saws.MaxDistance, saws.Count));
+        Assert.Equal([9212], saws.Monsters);
+        Assert.Equal([11919, 5757], monsters.Find("Metadata/Monsters/MoveDaemon/MoveDaemonSawbladeBloodGroundUberMaps")!.GrantedEffects);
         // Final Gasp's ghost nova daemon (variety 6705) carries GrantedEffects 2797 and is a supported actor.
         Assert.True(monsters.Find("Metadata/Monsters/Daemon/GodmodeGhostNovaDaemon") is { Supported: true });
     }
