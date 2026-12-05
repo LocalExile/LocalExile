@@ -1853,6 +1853,8 @@ public static partial class Game
         var slots = EquippedArmourDefences(player, EquipmentInput).ToArray();
         var shieldDefence = slots.FirstOrDefault(d => d.Row == PlayerInventories.Offhand1).Defence;
         decimal extraShieldArmour = EquipmentInput(Stat.ArmourFromShieldDoubled) == 0 ? 0 : shieldDefence.Armour;
+        decimal armourFromShieldEvasion = Math.Truncate(shieldDefence.Evasion / 5)
+            * EquipmentInput(Stat.PhysicalDamageReductionRatingPer5EvasionOnShield);
         var bodyDefence = slots.FirstOrDefault(d => d.Row == PlayerInventories.BodyArmour).Defence;
         var helmet = slots.FirstOrDefault(d => d.Row == PlayerInventories.Helmet).Defence;
         var gloves = slots.FirstOrDefault(d => d.Row == PlayerInventories.Gloves).Defence;
@@ -1890,7 +1892,7 @@ public static partial class Game
             shieldDefence.Armour, shieldDefence.EnergyShield, EquipmentInput);
         bonus = bonus with
         {
-            Armour = bonus.Armour + gear.Armour + extraShieldArmour,
+            Armour = bonus.Armour + gear.Armour + extraShieldArmour + armourFromShieldEvasion,
             Evasion = bonus.Evasion + gear.Evasion
                 + helmet.EnergyShield * EquipmentInput(Stat.EvasionRatingPlusPer1HelmetEnergyShield)
                 + shieldEvasionBonus,
@@ -2585,8 +2587,10 @@ public static partial class Game
             NoDexterityEvasion: Get(Stat.KeystoneMagebane) != 0
                 || Get(Stat.GainNoInherentEvasionRatingPlusPctFromDexterity) != 0,
             SpellSuppressionPerFifteenDexterity: Get(Stat.KeystoneMagebane) != 0 ? 1 : 0,
-            Armour: Get(Stat.BasePhysicalDamageReductionRating), ArmourPct: armourPct,
-            Evasion: Get(Stat.BaseEvasionRating), EvasionPct: evasionPct,
+            Armour: ActorScale.Saturate((long)Get(Stat.BasePhysicalDamageReductionRating)
+                + Get(Stat.BasePhysicalDamageReductionAndEvasionRating)), ArmourPct: armourPct,
+            Evasion: ActorScale.Saturate((long)Get(Stat.BaseEvasionRating)
+                + Get(Stat.BasePhysicalDamageReductionAndEvasionRating)), EvasionPct: evasionPct,
             EvasionWhileMovingPct: Get(Stat.EvasionRatingPlusPctWhileMoving),
             EvasionPctPerTenIntelligence: Get(AttributeDefenceSources.EvasionPerTenIntelligence)
                 + Get(AttributeDefenceSources.MasteryEvasionPerTenIntelligence),
