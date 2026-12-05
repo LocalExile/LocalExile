@@ -111,7 +111,7 @@ public sealed class NpcConversationTests
         var seen = new List<string>();
         bool answers = true;
         using var subscription = GameEvents.NpcOption.Add("Game", option => { seen.Add(option.Category); return Task.FromResult(answers); });
-        async Task<byte[]?> Click(ushort flags, NpcCatalog.Npc? npc = null)
+        async Task<byte[]?> Click(ushort flags, NpcCatalog.Npc? npc = null, uint talkingTo = 0x300)
         {
             using var wire = new Wire();
             var player = wire.Player;
@@ -119,7 +119,7 @@ public sealed class NpcConversationTests
             lock (player.Npcs) player.Npcs[0x300] = new SpawnedNpc(npc ?? kirac, x, y);
             await Game.OnUseObject(player,
                 new InstanceTransfer.UseSkillOnObject(0x300, 0x266, 1, flags), player.Clock.Elapsed.TotalSeconds);
-            Assert.Equal(0x300u, player.TalkingTo);
+            Assert.Equal(talkingTo, player.TalkingTo);
             return wire.Sent(InstanceNpcs.Talk(0x300).Length);
         }
         byte[] options = InstanceNpcs.Talk(0x300);
@@ -135,10 +135,9 @@ public sealed class NpcConversationTests
         // An option nothing answers (a league without its module) falls back to the list.
         answers = false;
         Assert.Equal(options, await Click(0x0408 | InstanceTransfer.CtrlFlag));
-        // So does a row whose script would only end a talk that never began: Einhar's View Bestiary names a screen of a
-        // system the server does not have.
+        // Einhar's View Bestiary opens the Bestiary book (BestiaryScreen) and ends the talk (FinishNPCChat).
         var einhar = Game.Npcs.Find("Metadata/NPC/League/Bestiary/EinharHideout")!;
-        Assert.Equal(options, await Click(0x0408 | InstanceTransfer.CtrlFlag, einhar));
+        Assert.Equal(InstanceNpcs.Talk(0), await Click(0x0408 | InstanceTransfer.CtrlFlag, einhar, talkingTo: 0));
 
         // Eagon has nine Ctrl-click rows in the owner's hideout. Only the fourth matches this memory-line state.
         using var eagonWire = new Wire();

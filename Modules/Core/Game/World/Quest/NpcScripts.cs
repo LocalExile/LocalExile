@@ -20,6 +20,9 @@ public static partial class Game
         ["CharacterPassiveTreeScreen"] = InstanceNpcs.PassiveTreeUi,
         ["HideoutSelectionWindow"] = InstanceNpcs.HideoutSelectionUi,
         ["DelveMapScreen"] = 0x1c,
+        // Einhar's "View Bestiary" (NPCTalk 1561, 1573, 1594, 1608, 1862): the Bestiary book; it asks for the beasts itself
+        // (C→S 0x21e, answered by the Bestiary module).
+        ["BestiaryScreen"] = 0x15,
         ["KalguurRecombinatorWindow"] = InstanceVillage.RecombinatorWindowUi,
         ["KalguurRecruitmentWindow"] = InstanceVillage.RecruitmentWindowUi,
         ["KalguurTownMapWindow"] = InstanceVillage.TownMapWindowUi,

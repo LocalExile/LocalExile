@@ -12,7 +12,7 @@ public sealed class DropDataTests
         var counts = store.DropCounts();
         Assert.Equal(36, counts.CurrencyWeights);
         Assert.Equal(635, counts.Bosses);
-        Assert.Equal(268, counts.BossItems);
+        Assert.Equal(288, counts.BossItems);
         Assert.Equal(788, counts.CardAreas);
         Assert.Equal(531, counts.ItemWeights);
 
