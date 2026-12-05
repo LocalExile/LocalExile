@@ -760,6 +760,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Siege Ballista of Trarthus places a formation within the active totem limit. Each totem fires once at the placement
   aim and then expires.
 - Shockwave Totem of Authority centres each nova on its owner's position when the cast releases.
+  With `nova_spells_cast_at_target_location` (Astral Projector, Devout of Lunaris), Shockwave Totem's nova goes off on
+  its target's position at the cast's start.
   A lockstep non-spell totem placement's hold takes the client's own Move, as GGG's servers do.
   A Focused Ballista totem fires only when due with an owner attack it has not spent.
 - Searing Bond totems burn enemies along their links, and Searing Bond of Detonation leaves a timed area burn at cap.

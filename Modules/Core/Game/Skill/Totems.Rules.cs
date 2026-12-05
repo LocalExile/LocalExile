@@ -992,11 +992,18 @@ public static partial class Game
         if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
         var session = ProjectilesFor(player);
         bool ownerCentred = SkillsFor(player).EffectId(totem.EffectRow) == "ShockwaveTotemAltX";
-        var aim = ownerCentred ? player.Walk.Position(now) : totem.At;
+        // Shockwave Totem is a self-targeted Nova spell (ActiveSkillTargetTypes [4,20,22], Nova), so with the owner's
+        // nova_spells_cast_at_target_location (Astral Projector, Devout of Lunaris) the shockwave goes off on the totem's
+        // target, fixed where it stood at the cast's start, as the client draws it from the proxy's
+        // virtual_self_targeted_skills_target_location_instead (TotemProxy). The Authority variant stays on its owner.
+        var target = !ownerCentred && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0
+            ? PickSpellTotemTarget(player, totem, range, now, preferSight: false) : default;
+        var aim = ownerCentred ? player.Walk.Position(now) : target.Monster is not null ? target.Pos : totem.At;
         ushort sequence = ++totem.Sequence;
         strike.NextCast = now + seconds;
         bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, aim.X, aim.Y,
-            strike.GrantedId, sequence, player.MonsterOrderFlags, targetObjectId: ownerCentred ? player.Id : null));
+            strike.GrantedId, sequence, player.MonsterOrderFlags,
+            targetObjectId: ownerCentred ? player.Id : target.Monster is not null ? target.Id : null));
         var lifetime = CombatLifetime;
         session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(strike.NextCast)), () =>
         {
@@ -1004,7 +1011,7 @@ public static partial class Game
             if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && !player.Closed && totem.Alive(at))
             {
                 using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
-                var centre = ownerCentred ? player.Walk.Position(at) : totem.At;
+                var centre = ownerCentred ? player.Walk.Position(at) : aim;
                 TotemNovaLocked(player, session, totem, centre, strike.Radius, sequence);
             }
         });
