@@ -13,8 +13,8 @@ public static partial class Game
     /// (<see cref="AreaPopulation.ForInstance"/>). Everything that picks a monster out of "the area's packs" asks here
     /// rather than reading <c>Packs.For(...).Scattered</c>, so the scattered monsters, a strongbox's guards and summons,
     /// an Essence's monster and the like draw from the one set: on a map whose signature list is one single-entry pack
-    /// (Forbidden Woods: Vendigo) they were otherwise all that one variety. A pure function of (area, area hash, seed),
-    /// so no two callers can disagree; kept for the instance, as the pool is walked once per draw.
+    /// (Forbidden Woods: Vendigo) they were otherwise all that one variety. A pure function of (area, area hash, seed,
+    /// extra pack kinds), so no two callers can disagree; kept for the instance, as the pool is walked once per draw.
     /// Null for an area the pack catalog does not know.</summary>
     public static PackCatalog.AreaPacks? InstancePacks(Player player)
     {

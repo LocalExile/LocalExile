@@ -25,7 +25,7 @@ public static class MapStatMonsters
     static IReadOnlyList<Inhabitants> extraPacks = [];
     static IReadOnlyList<PackCatalog.Pack> t17Packs = [];
     static IReadOnlyList<int> atlasBosses = [];
-    const string UnstableTentacleFiend = "Metadata/Monsters/LightningOrb/ElderTentacleFiendUberMaps";
+    internal const string UnstableTentacleFiend = "Metadata/Monsters/LightningOrb/ElderTentacleFiendUberMaps";
     static readonly int[] StandaloneSynthesisGuardians = [7583, 7587, 7591, 7595];
     /// <summary>MonsterPacks 3146 <c>UberMapModLabyrinthTotems</c> (boss-only, no entries) names six pop-up totems; stage A uses the
     /// three without the proximity shield (4781, 4782, 4786), one totem per pack.</summary>

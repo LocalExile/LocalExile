@@ -89,6 +89,58 @@ public static partial class MapStrongboxes
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
         or "ChestSummonSandstormDaemon";
 
+    const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
+    const string ElderNovaSkill = "ElderExpandingNovaUnstableDaemonSmall";
+
+    /// <summary>The one-shot nova of "of Decaying" (UseSkillOnceDaemon, as the box daemons): daemon 6390 shows skill 9069 at
+    /// the death spot, and after its 1 s cast hits the players in its radius with physical damage, then goes. Client rows:
+    /// GrantedEffects 9069, StatSet 9054 (constants active_skill_area_of_effect_radius_+%_final -50, effectiveness 5.1 /
+    /// 0.052 per level, level 1 needs 82). No base radius stat exists, so the radius is <see cref="DefaultRadius"/> halved
+    /// (estimated).</summary>
+    internal static async Task CastElderNova(Player player, (int X, int Y) at)
+    {
+        var instance = player.Instance;
+        var area = player.Area;
+        var frames = player.Frames;
+        uint shown = 0;
+        SpawnedMonster? daemon = null;
+        Player? Runner()
+        {
+            if (!CurrentGameWork) return null;
+            bool Here(Player m) => !m.Closed && !m.LeavingArea && ReferenceEquals(m.Instance, instance) && ReferenceEquals(m.Area, area);
+            if (Here(player)) return player;
+            return frames.Players().FirstOrDefault(m => Here(m) && m.Connection.PlayerSent);
+        }
+        bool Current() => shown != 0 && ReferenceEquals(area.Monsters.GetValueOrDefault(shown), daemon);
+        try
+        {
+            var catalog = SkillsFor(player);
+            int row = catalog.EffectRow(ElderNovaSkill);
+            if (row < 0) return;
+            var native = GolemData.Skill(catalog, row, AreaLevel(player));
+            var packet = Packet(native.Stats, "spell");
+            if (packet.IsZero) packet = Packet(native.Stats, "secondary");
+            packet = packet.Scale(native.Multiplier);
+            int Get(string name) => Stats.Key(name) is uint key ? native.Stats.GetValueOrDefault(key) : 0;
+            int radius = Get("active_skill_base_area_of_effect_radius") is int r and > 0 ? r : DefaultRadius;
+            radius = (int)Math.Round(radius * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
+            double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
+            shown = await Show(player, ElderNovaDaemon, row, at);
+            if (shown == 0) return;
+            daemon = area.Monsters.GetValueOrDefault(shown);
+            await Task.Delay(TimeSpan.FromSeconds(cast));
+            if (Runner() is not { } runner || !Current()) return;
+            await EndAction(runner, shown);
+            await HitPlayers(runner, at, radius, DamageType.Physical, packet);
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        finally
+        {
+            if (Current() && Runner() is { } cleanup) RemoveDaemon(cleanup, shown);
+        }
+    }
+
     static async Task Run(Player player, Area area, Box box, string mod, string daemon, string skill, int seed)
     {
         bool storm = skill is "ChestFirestorm" or "ChestLightningStorm";
