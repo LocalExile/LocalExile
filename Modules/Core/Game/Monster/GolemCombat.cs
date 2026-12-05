@@ -349,10 +349,19 @@ public static partial class Game
         var m = g.Monster;
         if (ability.Effect == ElementalHitCloneShot)
         {
-            var last = g.LastPrismaticElement;
-            int roll = AreaRng(player).Next(last is null ? 3 : 2) + (int)DamageType.Lightning;
-            if (last is { } previous && roll >= (int)previous) roll++;
-            var element = (DamageType)roll;
+            var owner = CharacterPlayerStats(player);
+            Span<DamageType> allowed = stackalloc DamageType[3];
+            int count = 0;
+            for (int i = 0; i < PrismaticBurstElements.Length; i++)
+                if (owner.GetValueOrDefault(ElementalHitBans[i]) == 0)
+                    allowed[count++] = PrismaticBurstElements[i];
+            if (count == 0) return;
+            if (count > 1 && allowed[..count].IndexOf(g.LastPrismaticElement ?? DamageType.Physical) is >= 0 and var previous)
+            {
+                allowed[previous] = allowed[count - 1];
+                count--;
+            }
+            var element = allowed[AreaRng(player).Next(count)];
             ability = GolemAbilities(player, m.Variety!, m.Level, g, g.Player, prismatic: element)
                 .Single(a => a.Effect == ElementalHitCloneShot);
             g.LastPrismaticElement = element;
