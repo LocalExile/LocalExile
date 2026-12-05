@@ -328,28 +328,37 @@ public static partial class Game
             AddZoneStat(stats, Stat.SpellAdditionalCriticalStrikeChancePermyriad, (long)shield.CritPerStage * shield.Stages);
             StatsChangeIn(shield.Until - now);
         }
-        AddSigilLightning(area, here, now, stats);
+        AddSigilBuff(area, here, now, stats, player);
         return stats;
     }
 
-    static void AddMinionSigilLightning(Player player, (int X, int Y) here, double now, Dictionary<uint, int> stats)
+    static void AddMinionSigilBuff(Player player, (int X, int Y) here, double now, Dictionary<uint, int> stats)
     {
-        if (TryZoneSpellArea(player, out var area)) AddSigilLightning(area, here, now, stats);
+        if (TryZoneSpellArea(player, out var area)) AddSigilBuff(area, here, now, stats, recipient: null);
     }
 
-    static void AddSigilLightning(ZoneSpellArea area, (int X, int Y) here, double now, Dictionary<uint, int> stats)
+    static void AddSigilBuff(ZoneSpellArea area, (int X, int Y) here, double now,
+        Dictionary<uint, int> stats, Player? recipient)
+    {
+        if (BestSigilAt(area, here, now, recipient) is not { } best) return;
+        AddZoneStat(stats, Stat.GlobalMinimumAddedLightningDamage, (long)best.LightningMin * best.Stages);
+        AddZoneStat(stats, Stat.GlobalMaximumAddedLightningDamage, (long)best.LightningMax * best.Stages);
+
+        StatsChangeIn(best.Until - now);
+    }
+
+    static SigilZone? BestSigilAt(ZoneSpellArea area, (int X, int Y) here, double now, Player? recipient)
     {
         SigilZone? best = null;
         foreach (var sigil in area.Sigils.Values)
         {
             if (!sigil.Active(now) || !sigil.Contains(here)) continue;
-            if (best is null || (long)sigil.LightningMax * sigil.Stages > (long)best.LightningMax * best.Stages)
+
+            long lightning = (long)sigil.LightningMax * sigil.Stages;
+            if (best is null || lightning > (long)best.LightningMax * best.Stages)
                 best = sigil;
         }
-        if (best is null) return;
-        AddZoneStat(stats, Stat.GlobalMinimumAddedLightningDamage, (long)best.LightningMin * best.Stages);
-        AddZoneStat(stats, Stat.GlobalMaximumAddedLightningDamage, (long)best.LightningMax * best.Stages);
-        StatsChangeIn(best.Until - now);
+        return best;
     }
 
     static void AddZoneStat(Dictionary<uint, int> stats, uint key, long value)
