@@ -76,16 +76,26 @@ public static partial class Game
                 && !settings.PhysicalDamageCanChill && Get(Stat.AllDamageTakenCanChill) == 0) return;
         // Ailment damage is a separate ordinary roll from the pre-hit range. Hit luck and the hit's critical
         // multiplier cannot alter its distribution; non-damaging ailments still use the actual mitigated hit.
+        bool blocksIgniteFromSource = Get(Stat.CannotBeIgnitedByIgnitedEnemies) != 0
+            && source is uint igniteSource && player.Area.Monsters.TryGetValue(igniteSource, out var ignitedEnemy)
+            && ignitedEnemy.Ignites.IgnitedAt(now);
+        if (blocksIgniteFromSource) settings = settings with { NeverIgnite = true };
         var ailmentBase = DamagePacket.Empty;
-        if (critical || settings.IgniteChance > 0)
+        if (!settings.NeverIgnite && (critical || settings.IgniteChance > 0))
         {
-            if (settings.AllDamageCanIgnite) ailmentBase = baseHit.Roll(player.IncomingHitRandom);
-            else
+            bool rollIgniteDamage = settings.IgniteChance > 0
+                || Get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
+            if (rollIgniteDamage)
             {
-                int fire = baseHit[DamageType.Fire].Roll(player.IncomingHitRandom);
-                ailmentBase = DamagePacket.Of(DamageType.Fire, fire, fire);
+                if (settings.AllDamageCanIgnite) ailmentBase = baseHit.Roll(player.IncomingHitRandom);
+                else
+                {
+                    int fire = baseHit[DamageType.Fire].Roll(player.IncomingHitRandom);
+                    ailmentBase = DamagePacket.Of(DamageType.Fire, fire, fire);
+                }
             }
         }
+
         double durationFactor = LetheShadeAilmentDuration(Get);
         var defences = PlayerElementalDefencesAt(player, now, Get);
         int reflectChance = Get(Stat.ReflectNonDamagingAilmentsPctChance);
