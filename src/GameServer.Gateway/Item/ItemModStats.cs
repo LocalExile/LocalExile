@@ -131,14 +131,9 @@ public static class ItemModStats
                 // never to the wearer (Eye of Malice, The Admiral). No seeded unique mixes one with self stats.
                 if (row.Stats.Any(IsOthersAura)) continue;
                 long percent = EffectPercent(mod, row, effect);
-                // Eldritch "while a Pinnacle Boss is in your Presence": a mod carrying the condition stat only
-                // reaches the character while a Pinnacle Boss is in presence. The condition stat itself is local,
-                // so it never reaches this global sum; the gate is on the mod, decided here — the one place every
-                // global effect stat of the mod passes through. Its predicate is the client's PinnacleAtlasBoss
-                // marker mod on the monster's variety (Game.CelestialBossInPresenceLocked). A subject that does
-                // not answer presence leaves the mod as before. Local sums are not gated: Local() caches per item
-                // and takes no subject.
+                // An Eldritch presence marker qualifies the whole mod. Local sums are cached without a wearer.
                 if (!local && RequiresCelestialPresence(row, mod) && !CelestialBossInPresence(subject)) continue;
+                if (!local && !UniqueEnemyAllowsMod(row, mod, subject.Flags)) continue;
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
                     if (row.Stats[s].Local == local
                         || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
@@ -217,6 +212,15 @@ public static class ItemModStats
     /// <summary>Whether the subject says a Pinnacle Boss is in presence; true when the subject does not answer it.</summary>
     static bool CelestialBossInPresence(StatConditions.Subject subject) =>
         subject.Flags is null || !subject.Flags.TryGetValue(StatConditions.CelestialBossInPresence, out bool present) || present;
+
+    static bool UniqueEnemyAllowsMod(ModCatalog.Mod row, ItemMod mod, IReadOnlyDictionary<string, bool>? flags)
+    {
+        if (flags is null || !flags.TryGetValue(StatConditions.UniqueEnemyInPresence, out bool present) || present)
+            return true;
+        for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
+            if (row.Stats[s].Id == Stat.LocalInfluenceModRequiresUniqueMonsterPresence && mod.Values[s] != 0) return false;
+        return true;
+    }
 
     /// <summary>The game's increased-effect multiplication on one integer value, rounded down like the Adorned's
     /// jewel effect (Items.AdornedJewel).</summary>

@@ -351,6 +351,15 @@ public static partial class Game
         return false;
     }
 
+    static bool WornHasPresenceMod(Player player, IEnumerable<Item> activeItems, uint marker)
+    {
+        var mods = ItemsFor(player).Mods;
+        foreach (var item in activeItems)
+            if (ItemModStats.LocalValue(item, mods, marker) != 0)
+                return true;
+        return false;
+    }
+
     static bool IsConditionalPoolStat(uint id, string name) =>
         StatConditions.Of(name, default) != StatConditions.State.None
         || StatConditions.IsActiveNonVaalSkillMinionCoefficient(name)
@@ -505,6 +514,7 @@ public static partial class Game
                 state.HasConditionalPools = current.HasConditionalPassives
                     || state.HasConditionalWorn
                     || current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
+                    || current.Key.Flags?.ContainsKey(StatConditions.UniqueEnemyInPresence) == true
                     || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0;
             }
             else if (HasAnyBeastCompanionState(player))
@@ -520,7 +530,7 @@ public static partial class Game
         // ReferenceEquals(before, current) alone cannot tell a poison change apart: a cache hit returns
         // the same result object, so the poison count has to be checked against the pools' own record.
         if (current is null || !providersChanged && ReferenceEquals(before, current) && sameElusive && sameOnslaughtEffect
-            && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion) return false;
+            && samePoison && sameStationaryArmour && sameTotemCritical && sameZoneCritical && sameChargeAndChannellingBlock && sameAugyreCriticalWindow && sameBastion) return false;
         state.Applied = current;
         state.AppliedElusive = elusive;
         state.AppliedOnslaughtEffect = onslaughtEffect;

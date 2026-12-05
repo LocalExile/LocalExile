@@ -28,6 +28,7 @@ public static class StatConditions
     /// monster's variety). Absent from a subject, the mod counts as before; present and false, its effect stats
     /// do not count.</summary>
     public const string CelestialBossInPresence = "_while_celestial_boss_in_presence";
+    public const string UniqueEnemyInPresence = "_while_unique_enemy_in_presence";
 
 
     /// <summary>What the server can say about a stat's condition.</summary>
