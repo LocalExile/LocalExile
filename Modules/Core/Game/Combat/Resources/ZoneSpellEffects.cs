@@ -397,7 +397,10 @@ public static partial class Game
     static bool HasFrostShieldZones(Player player) =>
         TryZoneSpellArea(player, out var area) && area.Shields.Count > 0;
 
-    static int AbsorbFrostShield(Player player, (int X, int Y) here, (int X, int Y) enemy, int damage, double now)
+    static int AbsorbFrostShield(Player player, (int X, int Y) here, (int X, int Y) enemy, int damage, double now) =>
+        (int)AbsorbFrostShield(player, here, enemy, (long)damage, now);
+
+    static long AbsorbFrostShield(Player player, (int X, int Y) here, (int X, int Y) enemy, long damage, double now)
     {
         if (damage <= 0 || !TryZoneSpellArea(player, out var area) || area.Shields.Count == 0) return damage;
         FrostShieldZone? best = null;
@@ -405,8 +408,9 @@ public static partial class Game
         foreach (var shield in area.Shields.Values)
         {
             if (!shield.Active(now) || shield.Life <= 0 || !shield.Contains(here)) continue;
-            int percent = shield.Contains(enemy) ? shield.InsideAbsorb : shield.OutsideAbsorb;
-            int share = (int)Math.Min(shield.Life, (long)damage * Math.Clamp(percent, 0, 100) / 100);
+            int percent = Math.Clamp(shield.Contains(enemy) ? shield.InsideAbsorb : shield.OutsideAbsorb, 0, 100);
+            long shareOfHit = damage / 100 * percent + damage % 100 * percent / 100;
+            int share = (int)Math.Min(shield.Life, shareOfHit);
             if (share > absorb) { best = shield; absorb = share; }
         }
         if (best is null) return damage;
