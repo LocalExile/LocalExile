@@ -416,7 +416,7 @@ public static partial class Game
         if (totalFirePercent > 0)
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Fire, totalFirePercent, playerStats, conversion));
         var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
-        var cull = Cull.Of(playerStats, null, critical: false, spell: false);
+        var cull = Cull.Of(playerStats, null, critical: false, spell: false, weaponHit: false);
         var leech = SecondaryHitLeechSources(playerStats);
         var blind = BlindHitInput.Capture(playerStats);
         var poisonBasis = DamagePacket.Empty;
@@ -475,7 +475,7 @@ public static partial class Game
             int bypass = MonsterHitChaosDamage(m, mitigated, false, now, damage, taken);
             void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
                 MonsterTakenComponents(m, mitigated, spell: false, now, taken), damage, leech!, id);
-            if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at, cull: cull,
+            if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at, playerStats: playerStats, cull: cull,
                 onAccepted: leech is null ? null : LeechFromExplosion) is not { } hit) continue;
             if (damage > 0)
             {

@@ -31,6 +31,9 @@ public sealed class HitAndKillRecoveryTests
         var spells = With(("spells_have_culling_strike", 1));
         Assert.Equal(0, Game.Cull.Of(spells, null, critical: false, spell: false).Threshold);
         Assert.Equal(10, Game.Cull.Of(spells, null, critical: false, spell: true).Threshold);
+        var tincture = With(("culling_strike_with_tinctured_weapons", 1), ("tincture_applied", 1));
+        Assert.Equal(10, Game.Cull.Of(tincture, null, critical: false, spell: false).Threshold);
+        Assert.Equal(0, Game.Cull.Of(tincture, null, critical: false, spell: false, weaponHit: false).Threshold);
         Assert.Equal(20, Game.Cull.Of(With(("kill_enemy_on_hit_if_under_20%_life", 1)),
             With(("kill_enemy_on_hit_if_under_10%_life", 1)), false, false).Threshold);
 

@@ -574,8 +574,8 @@ public static partial class Game
                     int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage, taken);
                     void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
                         MonsterTakenComponents(m, resisted, spell: false, now, taken), damage, leech!, targetId);
-                    var cull = Cull.Of(stats, null, critical, spell: false);
-                    if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, cull: cull, critical: critical,
+                    var cull = Cull.Of(stats, null, critical, spell: false, weaponHit: false);
+                    if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: stats, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromExplosion) is not { } applied) continue;
                     if (applied.Life > 0 && damage > 0)
                     {
