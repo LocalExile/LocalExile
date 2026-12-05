@@ -803,7 +803,13 @@ public sealed class ItemRolls
             allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
-        var added = Pick(allowed, rng);
+        return AddExplicit(item, Pick(allowed, rng), rng);
+    }
+
+    /// <summary>The item with <paramref name="added"/> rolled as one more explicit, in its place on the tooltip (prefixes
+    /// before suffixes, never before the fractured mods). No cap or family check: the caller decides it fits.</summary>
+    public Item AddExplicit(Item item, ModCatalog.Mod added, Random rng)
+    {
         // Prefixes before suffixes, as Roll orders them.
         var mods = item.Mods.ToList();
         int at = added.GenerationType == Prefix

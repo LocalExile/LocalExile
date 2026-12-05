@@ -81,6 +81,11 @@ public static class InstanceWaypoints
     /// 21-hideouts.md §4.</summary>
     public const byte MapDeviceUi = 5;
 
+    /// <summary>S→C 0x7b kind 7: the Labyrinth Divine Font (<c>LabyrinthCraftingWindow</c> in the screen table at
+    /// 0x142fd89f0; instance +0x18f8, the u32s unused). S→C 0x0246 only fills its options (instance +0xd898) and
+    /// does not open it.</summary>
+    public const byte LabyrinthCraftingUi = 7;
+
     /// <summary>S→C 0x7b kind 0x2b: HideoutMapDeviceScreen, the Atlas map device with the four starting nodes
     /// (C→S 0x00e7 picks one). 21-hideouts.md §4.</summary>
     public const byte HideoutMapDeviceUi = 0x2b;
