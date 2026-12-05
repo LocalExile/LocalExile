@@ -1201,8 +1201,8 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             var st = AtlasBosses.EffectsOf(peer);
             st.OnSearingRune = false;
             st.SearingRuneUntil = 0;
-            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow);
-            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow);
+            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow, id);
+            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow, id);
             await RefreshPlayerStats(peer);
         }
     }

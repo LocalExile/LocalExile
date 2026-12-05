@@ -183,6 +183,7 @@ static class AtlasBosses
     internal const int FearFissureSlamEffect = 12648;
     internal const int FearLeapEffect = 10577;
     internal const int FearLeapAttackEffect = 7644;
+    internal const int FearAimBeamEffect = 8354;
     internal const int FearGigaBeamEffect = 12663;
     internal const int FearBeamBarrageEffect = 4587;
     internal const int FearOrbShatterEffect = 7662;
@@ -898,7 +899,7 @@ static class AtlasBosses
         foreach (ushort row in new[] { ZanaBubbleBuffRow, HungerDrowningRow, BlackStarSunlightRow, BlackStarMoonlightRow,
             MavenPunishmentRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow, EaterDrowningRow,
             EaterLivewireRow, EaterLaserRow, DreadTraumaRow, NeglectBeamDebuffRow, FearBeamDebuffRow, FearOrbFireRow })
-            player.Area.Buffs.Clear(player.Id, row);
+            player.Area.Buffs.ClearRow(player.Id, row);
     }
 
     /// <summary>Runs the fight of every pinnacle and memory boss in this connection's instance.</summary>
