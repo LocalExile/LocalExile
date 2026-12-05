@@ -57,7 +57,7 @@ static class LegionRewards
     static int StackMin => (int)_StackMin.Value;
     static readonly LootConstant _StackMax = new("legion.reward.stack_max", 3);
     static int StackMax => (int)_StackMax.Value;
-    static readonly LootConstant _MapChanceFactor = new("legion.reward.map_chance_factor", 20);
+    static readonly LootConstant _MapChanceFactor = new("legion.reward.map_chance_factor", 1000);
     static int MapChanceFactor => (int)_MapChanceFactor.Value;
     static readonly LootConstant _EquipmentRewardRarity = new("legion.reward.equipment_rarity_pct", 400);
     static int EquipmentRewardRarity => (int)_EquipmentRewardRarity.Value;
