@@ -225,9 +225,9 @@ public static partial class Game
         // are from MonsterTypes.
         var variety = Monsters.Find(totem.VarietyId);
         if (sigil != 1) rolled = rolled.Scale(sigil);
-        int eleResBonus = TotemElementalResistanceBonus(CharacterPlayerStats(player));
-        var auras = decoy && rolled.Components.Any(component => DamageTypes.IsElemental(component.Type))
-            ? DecoyResistanceAuras(player, totem.At, now) : null;
+        bool elementalHit = !rolled[DamageType.Fire].IsZero || !rolled[DamageType.Cold].IsZero || !rolled[DamageType.Lightning].IsZero;
+        int eleResBonus = elementalHit ? TotemElementalResistanceBonus(CharacterPlayerStats(player)) : 0;
+        var auras = decoy && elementalHit ? DecoyResistanceAuras(player, totem.At, now) : null;
         var resisted = rolled.Select((type, range) =>
         {
             if (range.IsZero) return range;
