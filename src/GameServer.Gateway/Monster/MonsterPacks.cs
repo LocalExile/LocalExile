@@ -548,9 +548,12 @@ public static class AreaPopulation
     public readonly record struct PackScale(double Size = 1, int ExtraNormal = 0, int ExtraMagic = 0, int ExtraRare = 0,
         int RareIncrease = 0, int MagicIncrease = 0)
     {
+        public int AreaCardPacks { get; init; }
         public Func<PackCatalog.Pack, double>? AdditionalSize { get; init; }
         /// <summary>Additional pack-size factor for Magic packs (e.g. Scarab of Monstrous Lineage, 1.4 = +40%).</summary>
         public double MagicPackSize { get; init; } = 1;
+
+        public int UpgradeToMagic { get; init; }
 
         public double SizeOf(PackCatalog.Pack pack, double basis) =>
             Math.Max(.01, (basis > 0 ? basis : 1) + (AdditionalSize?.Invoke(pack) ?? 0));
@@ -888,9 +891,9 @@ public static class AreaPopulation
                         : PickPack(choices.Select(p => (p, request.Weights.GetValueOrDefault(p.Row))).Where(p => p.Item2 > 0).ToList(), rng);
                     int before = spawns.Count;
                     int packId = nextPackId++;
-                    AddPack(spawns, taken, ReachableMember, c, pack,
-                        request.MirrorRare ? MonsterRarity.Rare : RollRarity(rng.Next(100), mapArea), true, rng, spawnable,
-                        packSize: request.Size, packId: packId);
+                    var rarity = request.MirrorRare ? MonsterRarity.Rare : RollRarity(rng.Next(100), mapArea);
+                    double sizeForRarity = rarity == MonsterRarity.Magic ? Math.Max(.01, request.Size * scale.MagicPackSize) : request.Size;
+                    AddPack(spawns, taken, ReachableMember, c, pack, rarity, true, rng, spawnable, packSize: sizeForRarity, packId: packId);
                     if (spawns.Count == before) continue;
                     if (request.MirrorRare)
                     {

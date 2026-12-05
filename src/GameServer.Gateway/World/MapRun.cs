@@ -104,7 +104,9 @@ public sealed class MapMods
     public AreaPopulation.PackScale Packs =>
         new(PackSizeFactor, ExtraNormalPacks, ExtraMagicPacks, ExtraRarePacks, RarePackIncrease, MagicPackIncrease)
         {
+            AreaCardPacks = Math.Clamp(PacksDropCards, 0, ExtraMagicPacks),
             MagicPackSize = MagicPackSizeFactor,
+            UpgradeToMagic = Get(Stat.MapUpgradeXPacksToMagic),
         };
 
     /// <summary>Folded into a spawned monster's life and hit (maximum_life_+% / damage_+%).</summary>
