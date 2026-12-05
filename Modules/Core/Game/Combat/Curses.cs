@@ -759,11 +759,22 @@ public static partial class Game
         return changed;
     }
 
+    static void PresentMaledictionLocked(Player player, uint id, SpawnedMonster m, double now)
+    {
+        const ushort maledictionRow = 1091;
+        if (!m.Dead && m.Life > 0 && ((m.HasCurses && m.Curses.Malediction(now)) || m.Ignites.HasMalediction(now)))
+            player.Area.Buffs.Keep(id, new(maledictionRow, id));
+        else if (player.Area.Buffs.Has(id, maledictionRow, id))
+            player.Area.Buffs.Clear(id, maledictionRow, id);
+    }
+
     // One monster's curses: a mark ends with its monster or caster, a curse aura's with its zone (inAura), and what
     // changed is shown.
     static void StepCursesLocked(Player player, CurseAura[] auras, IReadOnlyDictionary<uint, int>? playerStats, uint id, SpawnedMonster m,
         double now, Func<ushort, bool> inAura)
     {
+        bool AuraActive(ushort skill) => auras.Any(a => a.Aura.SkillId == skill && inAura(skill));
+
         bool hasCurses = m.HasCurses;
         if (hasCurses || auras.Length > 0)
         {
@@ -774,7 +785,7 @@ public static partial class Game
                     && (dead && !c.RemainsOnDeath || c.Caster == player.Id && player.PlayerLife == 0)).ToArray())
                     m.Curses.Remove(curse.Caster, curse.Effect);
                 foreach (var curse in m.Curses.All.Values.Where(c => c.Caster == player.Id && c.Aura).ToArray())
-                    if (player.PlayerLife == 0 || dead || !auras.Any(a => a.Aura.SkillId == curse.Skill && inAura(a.Aura.SkillId)))
+                    if (player.PlayerLife == 0 || dead || !AuraActive(curse.Skill))
                         m.Curses.Remove(curse.Caster, curse.Effect);
             }
             if (auras.Length > 0 && player.PlayerLife > 0 && !InTown(player))
@@ -813,14 +824,8 @@ public static partial class Game
                 ReleaseEndedDoomBlastsLocked(player, m, now);
             }
         }
-        const ushort maledictionRow = 1091;
-        if (m.HasCurses || player.Area.Buffs.Has(id, maledictionRow, id) || m.Ignites.HasMalediction(now))
-        {
-            if (!m.Dead && m.Life > 0 && ((m.HasCurses && m.Curses.Malediction(now)) || m.Ignites.HasMalediction(now)))
-                player.Area.Buffs.Keep(id, new(maledictionRow, id));
-            else if (player.Area.Buffs.Has(id, maledictionRow, id))
-                player.Area.Buffs.Clear(id, maledictionRow, id);
-        }
+        PresentMaledictionLocked(player, id, m, now);
+
         bool anyActiveCurse = m.HasCurses && m.Curses.All.Count > 0;
         double slow = !anyActiveCurse ? 0
             : m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique

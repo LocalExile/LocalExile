@@ -272,7 +272,8 @@ public static partial class Game
 
         internal void PlaceDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
             double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null,
-            double linger = 0, KillLootSupport? loot = null)
+            double linger = 0, KillLootSupport? loot = null,
+            bool desecrated = false)
         {
             if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null) return;
             Visual? visual = null;
@@ -299,6 +300,7 @@ public static partial class Game
                 }, wake: true);
             }
             AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
+                desecrated: desecrated,
                 linger: ProjectileRuntime.Time(linger), loot: loot);
         }
 

@@ -47,7 +47,9 @@ public static partial class Game
             long interval = ProjectileRuntime.Time(hex.Stats.GetValueOrDefault(Stat.HexZoneTriggerHextoadEveryXMs) / 1000d);
             var ground = new CursedGround(Player.Area, Player.TakeObjectId(), skill, hex, effect, source, stats,
                 centre, radius, at + ProjectileRuntime.Time(duration), toad, interval)
-                { NextToad = interval > 0 ? at + interval : long.MaxValue };
+            {
+                NextToad = interval > 0 ? at + interval : long.MaxValue,
+            };
             cursedGround = ground;
             if (interval > 0)
             {
