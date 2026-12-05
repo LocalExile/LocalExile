@@ -137,20 +137,17 @@ public static partial class Game
         int clusterBudget = ClusterNodeBudget(player);
         player.Character.ClusterPassives = clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : [];
         player.Character.Experience = save?.Experience ?? CharacterStats.ExperienceFor(level);
-        int socketedBefore = ItemsOf(player).Items(PlayerInventories.PassiveJewels).Count;
         TrimPassives(player, level);
-        // A socket given up above (level trim, an old Passage socket) returned its jewel: a cluster jewel that left keeps
-        // none of its passives (listing them for a slot without a graph breaks the client), the others what fits. Saved,
-        // like the jewel's move, or the next load would bring them back.
-        if (ItemsOf(player).Items(PlayerInventories.PassiveJewels).Count < socketedBefore)
+        // Only the passives the socketed cluster jewels still have, as far as they have room (listing ids for a slot
+        // without a graph breaks the client). Every load, not only when a socket given up above (level trim, an old
+        // Passage socket) returned its jewel: that jewel's move is saved first, so a stop before the ids are saved would
+        // otherwise keep them for good. The saved list is filtered before the budget cuts it (another jewel's ids must
+        // not lose their place to stale ones), and saved when it changes, or the next load would bring them back.
+        if (save?.ClusterPassives is { Count: > 0 } saved)
         {
-            HashSet<ushort> kept = [.. player.Character.ClusterPassives
-                .Where(id => ClusterNodeExists(player, id)).Take(ClusterNodeBudget(player))];
-            if (!kept.SetEquals(player.Character.ClusterPassives))
-            {
-                CharacterSaves.SetClusterPassives(CharacterName(player), kept);
-                player.Character.ClusterPassives = kept;
-            }
+            HashSet<ushort> kept = [.. saved.Where(id => ClusterNodeExists(player, id)).Take(ClusterNodeBudget(player))];
+            if (!kept.SetEquals(saved)) CharacterSaves.SetClusterPassives(CharacterName(player), kept);
+            player.Character.ClusterPassives = kept;
         }
         player.Character.MasteryEffects = (save?.MasteryEffects ?? []).Where(kv => player.Character.Passives.Contains(kv.Key)
             && PassivesFor(player).FindEffect(kv.Value) is { } effect && PassivesFor(player).IsEffectFor(kv.Key, effect))
