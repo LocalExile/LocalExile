@@ -139,7 +139,8 @@ public static partial class Game
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 lowLife: FlaskRecovery.LowLife(t.Life, t.MaxLife), fullLife: m.Life >= m.MaxLife, lifetap: false,
                 poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: 0);
-            critical = GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
+            critical = t.Effects[Stat.NeverTakeCriticalStrike] == 0
+                && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
                 additionalIncrease: MinionPowerChargeCritIncrease * powerCharges,
                 additionalChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(t, now));
             double crit = critical && !t.Effects.NoExtraCriticalDamage ? 1.3
