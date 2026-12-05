@@ -166,9 +166,13 @@ public static partial class Game
         PlayerGrantsNearbyChargesLocked(player, kill: true, now);
     }
 
+    const string KilledShockedEnemyRecently = "killed_shocked_enemy";
+
     static void RecordPlayerMonsterKill(Player player, SpawnedMonster monster, double now)
     {
         player.RecentEvents.RecordAmount(StatConditions.KilledEnemy, now);
+        if (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now))
+            player.RecentEvents.RecordAmount(KilledShockedEnemyRecently, now);
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
         GrantEnemiesKillBuffsLocked(player, monster, now);

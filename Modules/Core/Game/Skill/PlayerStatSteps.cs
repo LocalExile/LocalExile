@@ -119,6 +119,14 @@ public static partial class Game
             if (perFreshShock > 0)
                 AddTo(stats, Stat.BurnDamagePlusPct, Math.Min(120L,
                     Math.Min(120L, player.RecentEvents.Amount(ShockedUnshockedEnemy, now)) * perFreshShock));
+            int minimumPerShockedKill = GetIn(stats, Stat.MinimumAddedLightningDamagePerShockedEnemyKilledRecently);
+            int maximumPerShockedKill = GetIn(stats, Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently);
+            if (minimumPerShockedKill != 0 || maximumPerShockedKill != 0)
+            {
+                long recentShockedKills = player.RecentEvents.Amount(KilledShockedEnemyRecently, now);
+                AddTo(stats, Stat.GlobalMinimumAddedLightningDamage, recentShockedKills * minimumPerShockedKill);
+                AddTo(stats, Stat.GlobalMaximumAddedLightningDamage, recentShockedKills * maximumPerShockedKill);
+            }
             if (GetIn(stats, Stat.ChaosDamagePlusPctPer100MaxManaUpTo80) is int chaosPerMana and not 0)
                 AddTo(stats, Stat.ChaosDamagePlusPct, Math.Min(80L, (player.Pools.Mana / 100L) * chaosPerMana));
             if (GetIn(stats, Stat.AdditiveArmourModifiersApplyToEnergyShieldRechargeRateAtPctValue) is int rechargeShare and not 0)
