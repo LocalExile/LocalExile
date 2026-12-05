@@ -164,6 +164,8 @@ public static class DamageStats
     [
         (DamageType.Lightning, Stat.SpellMinimumAddedLightningDamagePer10Intelligence,
             Stat.SpellMaximumAddedLightningDamagePer10Intelligence, Stat.Intelligence, 10),
+        (DamageType.Physical, Stat.SpellMinimumAddedPhysicalDamagePer3Levels,
+            Stat.SpellMaximumAddedPhysicalDamagePer3Levels, Stat.Level, 3),
     ];
 
     public static DamageRange AttributeAdded(Func<uint, int> get, DamageType type) => AttributeAdded(get, type, spell: false);
