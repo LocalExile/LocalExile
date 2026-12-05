@@ -386,6 +386,8 @@ public static class StatConditions
         {
             "attack_skills_damage_+%" => "attack_damage_+%",
             "resist_all_elements_+%" => "base_resist_all_elements_%",
+            "resist_all_elements_%" when statId == "resist_all_elements_%_with_200_or_more_strength"
+                => "base_resist_all_elements_%",
             "evasion_+%" => "evasion_rating_+%",
             // The tree spells the global one without "global" on its conditional rows (Staff Mastery's "30% increased
             // Defences while wielding a Staff"); the pools read global_defences_+% for armour, evasion, ES and ward.
@@ -1129,7 +1131,7 @@ public static class StatConditions
     }
 
     static readonly System.Text.RegularExpressions.Regex ThresholdId =
-        new(@"_(?:if_you_have|while(?:_you_have)?)_at_least_(?<n>\d+)_(?<attr>maximum_energy_shield|strength|dexterity|intelligence|rage|mana|life)(?=$|_final$|_\+%$|_%$)", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_(?:(?:if_you_have|while(?:_you_have)?|with)_at_least_(?<n>\d+)_(?<attr>maximum_energy_shield|strength|dexterity|intelligence|str|dex|int|rage|mana|life)|with_(?<n>\d+)_or_more_(?<attr>strength|dexterity|intelligence))(?=$|_final$|_\+%$|_%$)", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     static readonly System.Text.RegularExpressions.Regex ResourceDifferenceId =
         new(@"_while_max_(?<left>life|mana|energy_shield)_(?<right>life|mana|energy_shield)_within_(?<n>\d+)$", System.Text.RegularExpressions.RegexOptions.Compiled);
