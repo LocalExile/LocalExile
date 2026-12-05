@@ -33,14 +33,8 @@ public static partial class Game
 
     static readonly RuleTable<Player, PlayerGraspingVines> PlayerVines = new();
 
-    static int PlayerGraspingVineStacks(Player player)
-    {
-        int stacks = PlayerVines.TryGetValue(player, out var boots) && boots.Current(player) ? boots.Stacks : 0;
-        return Math.Min(PlayerGraspingVineLimit, stacks);
-    }
-
-    static int PlayerGraspingVinesMovementPct(Player player) =>
-        -PlayerGraspingVineStacks(player) * PlayerGraspingVineSlowPct;
+    static int PlayerGraspingVineStacks(Player player) =>
+        PlayerVines.TryGetValue(player, out var vines) && vines.Current(player) ? vines.Stacks : 0;
 
     static void GainPlayerGraspingVinesLocked(Player player, double now, int amount)
     {

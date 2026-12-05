@@ -17,12 +17,13 @@ public static partial class Game
 
     // A kill with none of these effects costs the same single stat read as Adrenaline alone.
     // Refresh after a grant so a later effect still sees any newly active conditional stats.
-    static bool GrantKillBuffsLocked(Player player, SpawnedMonster monster, bool meleeKill, double now, Random random)
+    static bool GrantKillBuffsLocked(Player player, SpawnedMonster monster, bool meleeKill, double now, Random random,
+        IReadOnlyDictionary<uint, int>? skillStats)
     {
         if (player.PlayerLife == 0 || player.RageRetired) return false;
         var stats = PlayerStatValues(player);
         if (ArcaneSurgeOnKillLocked(player, now, random, stats)) stats = PlayerStatValues(player);
-        if (FortificationOnMeleeKillLocked(player, monster, meleeKill, now, stats)) stats = PlayerStatValues(player);
+        if (FortificationOnMeleeKillLocked(player, monster, meleeKill, now, stats, skillStats)) stats = PlayerStatValues(player);
         return AdrenalineOnKillLocked(player, now, stats);
     }
 
@@ -56,18 +57,22 @@ public static partial class Game
 
     /// <summary>Grants explicit Fortification stacks on melee kill against a Rare or Unique monster.</summary>
     public static bool FortificationOnMeleeKillLocked(Player player, SpawnedMonster killed, bool meleeKill,
-        double now, IReadOnlyDictionary<uint, int>? stats = null)
+        double now, IReadOnlyDictionary<uint, int>? stats = null) =>
+        FortificationOnMeleeKillLocked(player, killed, meleeKill, now, stats, skillStats: null);
+
+    static bool FortificationOnMeleeKillLocked(Player player, SpawnedMonster killed, bool meleeKill, double now,
+        IReadOnlyDictionary<uint, int>? stats, IReadOnlyDictionary<uint, int>? skillStats)
     {
         if (!meleeKill || player.PlayerLife == 0 || player.RageRetired
             || killed.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return false;
         var resolved = stats ?? PlayerStatValues(player);
-        int count = resolved.GetValueOrDefault(Stat.GainXFortificationOnKillingRareOrUniqueMonster);
-        if (count <= 0 || resolved.GetValueOrDefault(FortificationSession.CannotGain) != 0) return false;
+        int Get(uint key) => ActorScale.Saturate((long)resolved.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0));
+        int count = Get(Stat.GainXFortificationOnKillingRareOrUniqueMonster);
+        if (count <= 0 || Get(FortificationSession.CannotGain) != 0) return false;
         var session = FortificationOf(player);
-        session.Observe(now, resolved.GetValueOrDefault);
-        if (!session.State.GrantExplicitStacks(now, count, resolved.GetValueOrDefault(FortificationState.DurationStat)))
-            return false;
-        session.Read(now);
+        bool wasFortified = session.Read(now).Current > 0;
+        if (!session.GrantFromMeleeKill(now, count, Get)) return false;
+        if (!wasFortified && session.Value.Current > 0) EnsureFortificationPools(player);
         AfterFortificationGainLocked(player, resolved);
         return true;
     }
