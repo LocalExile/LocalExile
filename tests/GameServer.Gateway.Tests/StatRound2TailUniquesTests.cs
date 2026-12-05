@@ -31,6 +31,25 @@ public sealed class StatRound2TailUniquesTests
         MantraTracksBuffChangesInTheStatFrame();
     }
 
+    [Fact]
+    public void Defiled_Forces_refreshes_an_existing_ignite_when_directly_cursing()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        player.Clock.Stop();
+        ushort skill = Assert.Single(fixture.Equip(("Elemental Weakness", 20)));
+        var curse = Game.SupportedSkill(player, skill);
+        var monster = new SpawnedMonster("curse target", new(110, 100, 0), 0, 0, 100_000) { Hostile = true };
+        double now = Game.AreaTime(player);
+        var defiledForces = new Dictionary<uint, int> { [Stat.RefreshDurationOfShockChillIgniteOnEnemyWhenCursingEnemy] = 1 };
+
+        Assert.True(monster.Ignites.Add(now, 100, 4));
+        Assert.True(Game.ApplyCurseLocked(player, monster, skill, now + 3, aura: false, captured: curse, sources: defiledForces));
+        Assert.True(monster.Ignites.IgnitedAt(now + 5));
+        Assert.False(monster.Ignites.IgnitedAt(now + 7.1));
+    }
+
+
     static void MantraTracksBuffChangesInTheStatFrame()
     {
         using var fixture = new TriggeredSummonTests.Fixture();

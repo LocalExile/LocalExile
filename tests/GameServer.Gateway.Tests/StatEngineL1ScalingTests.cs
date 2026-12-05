@@ -67,6 +67,37 @@ public sealed class StatEngineL1ScalingTests
         AssertDynamicScalingHotPathsZeroAllocation();
     }
 
+    [Fact]
+    public void Tyrant_crown_uses_the_strongest_equipped_or_received_bonus_per_stat()
+    {
+        using var fixture = new MinionUtilityTests.Fixture();
+        var player = fixture.Player;
+        uint fire = Stat.GlobalMinimumAddedFireDamage;
+        uint cold = Stat.GlobalMinimumAddedColdDamage;
+        var crownMod = MakeMod(
+            FindModWithStats(Stat.LocalGrantsAuraMinimumAddedFireDamagePerRedSocket, Stat.LocalGrantsAuraMaximumAddedFireDamagePerRedSocket),
+            (Stat.LocalGrantsAuraMinimumAddedFireDamagePerRedSocket, 64),
+            (Stat.LocalGrantsAuraMaximumAddedFireDamagePerRedSocket, 96));
+        var crown = SocketedItem("Magistrate Crown", [new(SocketColour.Red)], crownMod);
+        Game.ItemsOf(player).Put(PlayerInventories.Helmet, new(805, 0, 0, crown));
+        player.MarkStatsDirty(StatInput.Items);
+        Assert.Equal(64, Game.PlayerStat(player, fire));
+
+        const ushort auraId = ushort.MaxValue - 1;
+        var ally = new AuraCatalog.Aura(auraId, -1, AuraCatalog.TyrantCrownAlly, "Crown of the Tyrant",
+            0, 0, 0, 0, SkillStats: [(fire, 64), (cold, 56)], ExternalEffectPct: 0);
+        player.ReceivedAuras[(player.Id + 1, auraId)] = ally;
+        Game.MarkPlayerStats(player, PlayerStatStep.Auras);
+        Assert.Equal(64, Game.PlayerStat(player, fire));
+        Assert.Equal(56, Game.PlayerStat(player, cold));
+
+        player.ReceivedAuras[(player.Id + 2, auraId)] = ally with { SkillStats = [(fire, 80), (cold, 40)] };
+        Game.MarkPlayerStats(player, PlayerStatStep.Auras);
+        Assert.Equal(80, Game.PlayerStat(player, fire));
+        Assert.Equal(56, Game.PlayerStat(player, cold));
+    }
+
+
     static async Task AssertDynamicScalingSocketsInfluencesCorpsesCursesAndPools()
     {
         // 1. Table-driven per-socket-colour scaling via ItemModStats.Global (The Pariah, Prismatic Eclipse, Scaeva, Crown of the Tyrant).
