@@ -174,9 +174,7 @@ public sealed partial class MercenaryModule
                 Team = MercenaryWire.AlliedTeam,
                 StateMachine = hired,
                 MercenaryBuild = build.Hash16,
-                HasDialogue = true,
                 NpcFlags = 0,
-                InteractionFlags = 1,
             });
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var monster)) return;
 
@@ -185,7 +183,6 @@ public sealed partial class MercenaryModule
         monster.IsAlliedCompanion = true;
         monster.IsPermanentCompanion = merc.IsPermanent;
         monster.Aggro = true;
-        RegisterLoadoutNpc(player, id, key, kind, at);
         RecordEntitySync(player, id, looks, computed.ClientStats, monster.Life);
         RecordPlayerSnapshot(player);
 
@@ -244,10 +241,7 @@ public sealed partial class MercenaryModule
             ClearCompanionSelfBuffs(player, comp);
             if (player.Companion?.EntityId == entityId)
                 player.Companion = null;
-            if (loadoutNpcs.TryGetValue(player, out var map))
-                lock (map) map.Remove(entityId);
             RemoveEntitySync(player, entityId);
-            lock (player.Npcs) player.Npcs.Remove(entityId);
             player.Area.Monsters.Remove(entityId);
             player.Instance?.World.Area.Monsters.Remove(entityId);
             player.MinionOrigins.TryRemove(entityId, out _);
@@ -302,7 +296,6 @@ public sealed partial class MercenaryModule
                 player.Area.Monsters.Remove(comp.EntityId);
                 player.Instance?.World.Area.Monsters.Remove(comp.EntityId);
                 player.MinionOrigins.TryRemove(comp.EntityId, out _);
-                lock (player.Npcs) player.Npcs.Remove(comp.EntityId);
             }
             if (loadoutNpcs.TryGetValue(player, out var map))
             {
@@ -1737,10 +1730,21 @@ public sealed partial class MercenaryModule
         comp.PendingAttack = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
             travelLanding, sequence);
 
-        player.Minions.OutputQueue.Add(new(
-            InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
-                attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: actionTargetId),
-            null, comp.EntityId, m, WorldId: comp.EntityId));
+        // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
+        // ordered: 0x1ab followed by the same tick's 0x1ac, as MinionAttacks.MinionSwing and Monsters.PlanMonsterAi
+        // send it. Without the 0x1ac the client keeps the action in its walk-to-target state (the aim is the target's
+        // cell, not the actor's) and never plays the swing, while the server's contact still lands on its own clock:
+        // the Mercenary walked into packs and they died with no attack animation.
+        // A melee strike counts even when the tables flag it RangedAttack (Frost Blades: MonsterAttack.InPlace is true,
+        // yet the client's IceStrike action still walks to the target), so the test is IsMelee, not !InPlace.
+        bool walksToTarget = attack.Use is null && actionTargetId is not null
+            && (SkillsFor(player).IsMelee(skill.Effect) || !attack.InPlace);
+        var action = walksToTarget
+            ? InstanceProtocol.ActionStartedNow(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
+                attack.SkillId, sequence, player.MonsterOrderFlags, actionTargetId!.Value)
+            : InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
+                attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: actionTargetId);
+        player.Minions.OutputQueue.Add(new(action, null, comp.EntityId, m, WorldId: comp.EntityId));
     }
 
     bool CommitCompanionSkillLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now,
@@ -2545,9 +2549,6 @@ public sealed partial class MercenaryModule
 
         if (player.Companion?.EntityId == comp.EntityId)
             player.Companion = null;
-        if (loadoutNpcs.TryGetValue(player, out var map))
-            lock (map) map.Remove(comp.EntityId);
-        lock (player.Npcs) player.Npcs.Remove(comp.EntityId);
 
         byte key = comp.Mercenary.Key;
         MutateRoster(player, r =>

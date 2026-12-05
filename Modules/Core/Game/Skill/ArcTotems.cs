@@ -183,6 +183,11 @@ public static partial class Game
         var poison = SupportedPoison(player, skillId, spell: true, caster, capturedInputs: inputs);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         var penetration = Penetration.Of(caster, Stats, false, skill.Stats);
+        if (!totem)
+        {
+            penetration = WithPlacedPenetration(penetration, caster, skill.Stats, mine);
+            poison = poison with { PlacedChance = Get(Stat.TrapsAndMinesPctChanceToPoison) };
+        }
         var resistance = HitResistMods(caster, skill.Stats);
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: true,
             elementalSkill: IsElementalSkill(player, skill.Effect));
@@ -195,6 +200,7 @@ public static partial class Game
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
             if (m.Invulnerable || MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats)) return;
             double more = damageMore * Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
+            uint lifeBefore = m.Life;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var contactHit = addedPhysical.IsZero ? hit : damageContext.Hit(
                 SupportedHitFrom(inputs, suppress: false, addedPhysical: addedPhysical));
@@ -213,9 +219,7 @@ public static partial class Game
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
-            var cull = totem
-                ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
-                : new Cull(0, 0, CannotKill: cannotKill);
+            var cull = Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill };
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, skillId, effect, ownerStats, crit) is { } overload)
                 session.Packet(overload);
@@ -244,8 +248,10 @@ public static partial class Game
             }
             if (totem) TotemKillLocked(m, accepted.Life);
             else OwnedKillLocked(m, accepted.Life);
+            var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false,
+                spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null };
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, totem ? "Arc totem" : "placed Arc", playerKill: false,
-                skill: skill.Stats);
+                stun: stun, skill: skill.Stats);
         }
 
         if (effect == ArcSurgingEffect)
@@ -288,12 +294,12 @@ public static partial class Game
     static void ArcChainTargets(Player player, uint first, (int X, int Y) origin, double now, int range, int chains,
         bool canOscillate, Action<uint, int, (int X, int Y)> land)
     {
-        var mainTargets = new HashSet<uint>();
+        var mainTargets = canOscillate ? null : new HashSet<uint>();
         uint current = first, previous = 0;
         for (int remaining = chains; ; remaining--)
         {
             var at = player.Area.Monsters[current].Walk.Position(now);
-            mainTargets.Add(current);
+            mainTargets?.Add(current);
             land(current, remaining, origin);
             if (remaining == 0) break;
             var nearby = player.Area.MonstersNear(at, range).Where(p => p.Key != current && (canOscillate || p.Key != previous)
@@ -302,7 +308,7 @@ public static partial class Game
                 .Where(p => p.Distance <= range).OrderBy(p => p.Distance).ThenBy(p => p.Id).ToList();
             if (nearby.Count == 0) break;
             uint next = nearby[0].Id;
-            if (nearby.Skip(1).FirstOrDefault(p => !mainTargets.Contains(p.Id)) is { Id: > 0 } secondary)
+            if (nearby.Skip(1).FirstOrDefault(p => mainTargets?.Contains(p.Id) != true) is { Id: > 0 } secondary)
                 land(secondary.Id, remaining - 1, at);
             origin = at;
             previous = current;

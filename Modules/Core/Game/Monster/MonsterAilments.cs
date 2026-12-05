@@ -6,6 +6,12 @@ using Kind = MonsterElementalAilments.Kind;
 // inflicted by every outgoing hit, shock as increased damage taken, chill and freeze in the monster AI, and their buffs.
 public static partial class Game
 {
+    // Raw monster effects omit the combined chance already included in player and minion panel totals.
+    static int MonsterHitAilmentStat(MonsterModEffects effects, uint stat) =>
+        stat is Stat.ChanceToFreezePct or Stat.ChanceToShockPct
+            ? ActorScale.Saturate((long)effects[stat] + effects[Stat.ChanceToFreezeShockIgnitePct])
+            : effects[stat];
+
     static int UnappliedAilmentDurationPct(Player? player, string recentEvent, Func<uint, int> get)
     {
         int bonus = get(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently);
@@ -548,11 +554,12 @@ public static partial class Game
         List<MonsterElementalAilments.Effect>? reflected = null, MonsterPoisons.Settings poison = default,
         ushort sourceSkill = 0, BlindHitInput blind = default, (int X, int Y)? hitOrigin = null,
         bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true,
-        SkillPoisonStats poisonSkill = default, bool? ownHit = null, bool playerAilmentOwned = true, DecayContact decay = default) =>
+        SkillPoisonStats poisonSkill = default, bool? ownHit = null, bool playerAilmentOwned = true, DecayContact decay = default,
+        bool fleeFromHitOrigin = false) =>
         AilmentsOnHitLocked(player, targetId, m, mitigated, spell, critical, criticalMultiplier, playerStats, skill,
             now, random, attackGains, false, 0, reflected, poison, sourceSkill, blind, hitOrigin, playerHit,
             attackerSize, attackerHasReversedStat, sourceEffect: sourceEffect, ownHit: ownHit, poisonSkill: poisonSkill,
-            playerAilmentOwned: playerAilmentOwned, decay: decay);
+            playerAilmentOwned: playerAilmentOwned, decay: decay, fleeFromHitOrigin: fleeFromHitOrigin);
 
     static bool AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
@@ -564,7 +571,8 @@ public static partial class Game
         SkillPoisonStats poisonSkill = default, bool kineticismKnockback = false, bool meleeSplashHit = false,
         int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
-        bool meleeStrike = false, bool weaponAllDamageChills = false)
+        bool meleeStrike = false, bool fleeFromHitOrigin = false, bool defaultWeaponAttack = false,
+        bool weaponAllDamageChills = false)
     {
         bool owned = ownHit ?? playerHit;
         if (owned && !spell && m.Hostile && skill is not null

@@ -1,48 +1,68 @@
+using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
 namespace GameServer.Gateway.Tests;
 
 [Collection("Gateway")]
 public sealed class SkillExecutionRegressionTests
 {
-    public enum SkillCase { TotemAndSummon, ItemTriggersAndVaal, MovementAndDebuffs, AffixesAndMirages }
-    public enum CombatCase { SpellReplayAndContacts, ResourcesAndStatuses, MonsterEffects, CursesAndCorpses }
-
-    [Theory]
-    [InlineData(SkillCase.TotemAndSummon)]
-    [InlineData(SkillCase.ItemTriggersAndVaal)]
-    [InlineData(SkillCase.MovementAndDebuffs)]
-    [InlineData(SkillCase.AffixesAndMirages)]
-    public Task Skill_sources_admit_and_execute_their_effects(SkillCase scenario) => scenario switch
+    [Fact]
+    public async Task Focus_increases_maximum_fortification_while_active()
     {
-        SkillCase.TotemAndSummon => Batch28TriggersTotemsAndSkillsTests.Batch28_earthbreaker_abberath_item_totem_scaling_and_mixed_golem_cap_work(),
-        SkillCase.ItemTriggersAndVaal => Batch28TriggersTotemsAndSkillsTests.Batch28_molten_burst_vaal_flameblast_vaal_blight_and_channelled_totems_work(),
-        SkillCase.MovementAndDebuffs => Batch29SkillsAndProxiesTests.Atomic_frostblink_gate_phase_run_timing_per_source_debuffs_ground_loot_and_placeholder_gem_filtering(),
-        SkillCase.AffixesAndMirages => Batch29SkillsAndProxiesTests.Focus_affixes_volatile_dead_and_stormbind_totems_and_vaal_ice_shot_mirages(),
-        _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
-    };
-
-    [Theory]
-    [InlineData(CombatCase.SpellReplayAndContacts)]
-    [InlineData(CombatCase.ResourcesAndStatuses)]
-    [InlineData(CombatCase.MonsterEffects)]
-    [InlineData(CombatCase.CursesAndCorpses)]
-    public async Task Combat_effects_follow_their_source_and_target_state(CombatCase scenario)
-    {
-        switch (scenario)
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        player.ProjectileRuntime = fixture.Session;
+        var mod = Program.Items.Mods.ById("JunMaster2FortifyEffectWhileFocused2")!;
+        var helmet = ItemCatalog.Create(Program.Items.Find("Iron Hat")!) with
         {
-            case CombatCase.SpellReplayAndContacts:
-                await Batch30SuspendLeechAndSkillsTests.Suspend_in_time_flame_dash_segment_hexblast_priority_and_spell_cascade_waves();
-                break;
-            case CombatCase.ResourcesAndStatuses:
-                Batch30SuspendLeechAndSkillsTests.Triumvirate_roll_pool_leech_display_floor_alchemists_mark_area_reset_and_shocked_kill_support();
-                break;
-            case CombatCase.MonsterEffects:
-                Batch31MercenaryDeliriumAndParityTests.Affliction_split_demons_and_geometry_trigger_child_subskills_resolve_from_client_tables();
-                break;
-            case CombatCase.CursesAndCorpses:
-                await Batch31MercenaryDeliriumAndParityTests.Cursed_ground_impending_doom_and_bodyswap_corpse_explosion_parity();
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(scenario));
+            Rarity = ItemRarity.Rare,
+            Identified = true,
+            Mods = [new ItemMod(ModSection.Explicit, mod.Hash, mod.Stats.Select(s => s.Min).ToArray())],
+        };
+        Game.ItemsOf(player).Add(PlayerInventories.Helmet, 0, 0, helmet);
+        Game.RecomputePoolsAndSpeed(player);
+        var skill = Game.GemSkillEffects(player).Single(g => g.Name == "Focus");
+        int before = Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.BaseMaxFortification);
+        await Game.UseInstantSkill(player, skill.Id, 0, (100, 100));
+        Game.RecomputePoolsAndSpeed(player);
+        Assert.Equal(before + 6, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.BaseMaxFortification));
+    }
+
+    [Fact]
+    public void Scorching_ray_totems_track_stages_independently()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        var session = fixture.Session;
+        player.ProjectileRuntime = session;
+        ushort skillId = fixture.Equip(("Scorching Ray", 20), ("Spell Totem Support", 20)).First();
+        var skill = Game.SupportedSkill(player, skillId);
+        var gem = Game.GemSkillEffects(player).Single(g => g.Id == skillId);
+        double now = Game.AreaTime(player);
+        var origin = player.Walk.Position(now);
+        var target = (X: origin.X + 12, origin.Y);
+        const uint targetId = 9602;
+        player.Area.Monsters[targetId] = new SpawnedMonster("ray-target", new(target.X, target.Y, 0), 0, 0, 50_000)
+        {
+            ObjectId = targetId, Hostile = true, Life = 50_000,
+        };
+
+        TotemState.Totem Place(uint id)
+        {
+            var totem = new TotemState.Totem(id, skillId, origin, 100, now + 100, null)
+            {
+                Effect = skill.Effect, SourceGem = gem.Gem, SourceHost = skill.Host, SourceItem = skill.SourceGem,
+                NextCast = now,
+            };
+            player.Totems.Place(totem, 2, now);
+            return totem;
         }
+        var first = Place(8101);
+        var second = Place(8102);
+        Game.TickSpellTotemsLocked(player, []);
+        Assert.True(first.NextCast > now && second.NextCast > now);
+        session.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(Math.Max(first.NextCast, second.NextCast))) + 1);
+        Assert.Equal((ushort)1, player.Area.Buffs.Get(targetId, 762, player.Id)?.Stacks);
     }
 }

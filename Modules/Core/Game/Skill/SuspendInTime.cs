@@ -12,10 +12,10 @@ public static partial class Game
 
     static SuspendInTimeSource? SuspendInTimeGrant(Player player)
     {
-        var worn = AllWornGrantedSkillsOf(player).Where(g => g.EffectId == SuspendInTimeEffect)
+        var worn = AllWornGrantedSkillsOf(player).Where(g => g.EffectId == SuspendInTimeEffect && !IsInactive(player, g.Host))
             .OrderByDescending(g => g.Level).FirstOrDefault();
         if (worn.Host != 0) return new(worn.Effect, worn.Level, worn.Host, 0);
-        var passive = PassiveSkillGrants(player, player.Character.MainAscendancy.Allocated)
+        var passive = PassiveSkillGrants(player, [.. player.Character.MainAscendancy.Allocated, .. ForbiddenPassives.GrantedArrayFor(player)])
             .FirstOrDefault(g => g.EffectId == SuspendInTimeEffect);
         return passive.Node != 0 ? new(passive.Effect, passive.Level, 0, passive.Node) : null;
     }

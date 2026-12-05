@@ -37,7 +37,7 @@ public static partial class Game
         }
         if (IsScorchingRay(effectId))
         {
-            PulseTotemScorchingRayLocked(player, totem, effect, own, caster, aim, progress.Pulse, now);
+            PulseTotemScorchingRayLocked(player, totem, own, caster, aim, now);
             return;
         }
         if (IsFlameblast(effectId))
@@ -203,25 +203,15 @@ public static partial class Game
             var state = BlightOn(player.Area, id, monster, now);
             state.Accrue(monster, now);
             double rate = Math.Max(.25, monster.RecipientDebuffRate);
-            if (state.Layers.Count == 0 && state.HinderUntil <= now && slow > 0 && hinder > 0
-                && monster.Effects[Stat.ImmuneToHinder] == 0 && monster.Effects[Stat.YouCannotBeHindered] == 0)
-            {
-                state.Slow = Math.Clamp((int)Math.Round(slow * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
-                if (state.Slow > 0)
-                {
-                    state.HinderFrom = now;
-                    state.HinderUntil = now + hinder / rate;
-                    state.Regeneration = regeneration;
-                    monster.PresentationChanged?.Invoke();
-                }
-            }
+            if (state.Layers.Count == 0 && state.HinderUntil <= now)
+                ApplyBlightHinderLocked(monster, state, slow, hinder / rate, regeneration, Get(Stat.HinderEnemyChaosDamageTakenPlusPct), now);
             state.Add(new(cast, now + seconds / rate));
             PresentBlight(player.Area, id, state);
         }
     }
 
-    static void PulseTotemScorchingRayLocked(Player player, TotemState.Totem totem, int effect,
-        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, int pulse, double now)
+    static void PulseTotemScorchingRayLocked(Player player, TotemState.Totem totem,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now)
     {
         var stats = MergeSkillStats(caster, own);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
@@ -253,11 +243,7 @@ public static partial class Game
         var (sin, cos) = Math.SinCos(angle);
         var middle = (origin.X + cos * length / 2, origin.Y + sin * length / 2);
         var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
-        var beam = new RayBeam(player, null!, 0, angle, now)
-        {
-            Pulse = pulse, Length = length, Dps = dps, Duration = duration,
-            Maximum = maximum, ExtraStage = extraStage, Exposure = exposure,
-        };
+        var source = new RaySource(player, totem.Id);
 
         foreach (var (id, target) in player.Area.MonstersNear(middle, length / 2 + RayHalfWidth))
         {
@@ -272,11 +258,9 @@ public static partial class Game
             area.Targets[id] = target;
             var burn = ScorchingRayBurns.GetValue(target, _ => new(now));
             burn.Accrue(target, now);
-            if (!burn.Marks.TryGetValue(player, out var mark))
-                burn.Marks[player] = mark = new(beam);
+            if (!burn.Marks.TryGetValue(source, out var mark))
+                burn.Marks[source] = mark = new();
             if (mark.Until <= now) mark.Stages = 0;
-            mark.Beam = beam;
-            mark.Pulse = pulse;
             mark.Stages = Math.Min(maximum, mark.Stages + 1);
             if (mark.Stages == maximum && exposure < 0 && target.Effects[Stat.ImmuneToExposure] == 0)
                 Expose(target, 0, exposure, now);
