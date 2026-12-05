@@ -46,3 +46,4 @@ Exact correspondence to the official game is not claimed by the source.
 - Both items must be magic or rare, modifiable (not corrupted, mirrored or unmodifiable), not synthesised or fractured
   and without an Eldritch implicit: the influenced Exalted Orbs' rules for an influenced item.
 - A Hinekora's Lock on the target decides the draw by its seed and is spent with the orb; there is no preview.
+- A donor with a gem or jewel socketed is refused: what the game does with them is not known.

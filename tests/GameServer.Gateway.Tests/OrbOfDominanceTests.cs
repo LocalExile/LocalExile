@@ -131,11 +131,12 @@ public class OrbOfDominanceTests
         }
 
         // Refused, with no orb spent and both items as they were: the same influence, an only pair of one family, a donor
-        // with two influences, a corrupted target, and another item class.
+        // with two influences or a gem socketed, a corrupted target, and another item class.
         foreach (var (donor, target) in new[]
         {
             (hunter, hunter), (BodyArmour(ItemInfluence.Hunter, HunterPhysAsChaos), crusader),
             (hunter with { Influences = ItemInfluence.Hunter | ItemInfluence.Warlord }, crusader),
+            (hunter with { Sockets = [new(SocketColour.Red, ItemCatalog.Create(Program.Items.FindGem("Ice Shot")!.Value.Type))] }, crusader),
             (hunter, crusader with { Corrupted = true }),
             (hunter, crusader with { TypeHash = Program.Items.Find("Metadata/Items/Rings/Ring1")!.Hash }),
         })

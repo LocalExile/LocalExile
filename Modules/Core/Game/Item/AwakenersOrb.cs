@@ -48,7 +48,15 @@ public static partial class Game
                 return;
             }
         }
-        if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is { } objection)
+        // The donor is destroyed: a gem or jewel in its sockets would go with it, and what the game does with them is not
+        // known (neither the client nor Craft of Exile says), so such a donor is refused (a local rule).
+        if (donor.Item.Sockets.Any(s => s.Gem is not null))
+        {
+            Refused($"item {donor.Id} has something socketed");
+            return;
+        }
+        if ((GameEvents.FirstCurrencyRefusal(player, donor.Item, used.Item.TypeHash)
+            ?? GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash)) is { } objection)
         {
             Refused(objection);
             return;
