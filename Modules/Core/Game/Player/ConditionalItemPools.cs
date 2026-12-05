@@ -68,6 +68,7 @@ public static partial class Game
             ["_while_es_full"] = alive && player.EnergyShield.Full,
             ["_on_full_energy_shield"] = alive && player.EnergyShield.Full,
             ["_while_no_energy_shield"] = player.EnergyShield.Current == 0,
+            [UsedLifeFlaskInPastTenSeconds] = alive && player.RecentEvents.Happened(UsedLifeFlaskInPastTenSeconds, now),
             [HaveEnergyShieldCondition] = alive && player.EnergyShield.Current > 0,
             [RecentEnergyShieldRechargeCondition] = alive && now - player.EnergyShield.LastRechargeStartedAt is >= 0 and < 2,
             ["_while_moving"] = moving, ["_while_stationary"] = !moving, ["_while_not_moving"] = !moving,
@@ -114,6 +115,7 @@ public static partial class Game
         flags["_while_using_flask"] = flags["_during_flask_effect"] = flags[StatConditions.DuringAnyFlaskEffect] = flask;
         flags["_if_affected_by_no_flasks"] = !flask;
         flags["_while_affected_by_a_mana_flask"] = alive && player.FlaskEffects.AnyMana;
+        flags["_while_under_effect_of_life_or_mana_flask"] = alive && player.FlaskEffects.Any;
         // The raw gear snapshot already collected above retains each nearby modifier under its original id.
         if (lowLifeSources.ContainsKey(Stat.AttackSpeedPlusPctIfRareOrUniqueEnemyNearby)
             || lowLifeSources.ContainsKey(Stat.CriticalStrikeMultiplierPlusIfRareOrUniqueEnemyNearby)
@@ -410,6 +412,13 @@ public static partial class Game
 
     // A changed condition must reach the final pools as well as the raw stat dictionary. Compare effective sources:
     // another hit can extend the same four-second window without requiring another pool build.
+    static int ChannellingAttackBlock(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
+    {
+        int block = sources?.GetValueOrDefault(Stat.ChanceToBlockAttacksPctWhileChannelling) ?? 0;
+        return block != 0 && player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now)
+            ? block : 0;
+    }
+
     public static bool EnsureConditionalItemPools(Player player)
     {
         var state = ConditionalItemPools.GetOrCreateValue(player);

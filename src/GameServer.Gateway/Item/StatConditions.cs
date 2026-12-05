@@ -161,7 +161,7 @@ public static class StatConditions
         "_while_leeching_energy_shield", "_while_leeching",
         "_while_at_maximum_endurance_charges", "_while_at_maximum_frenzy_charges", "_while_at_maximum_power_charges",
         "_while_using_flask", "_during_flask_effect", DuringAnyFlaskEffect, "_if_affected_by_no_flasks",
-        "_while_affected_by_a_mana_flask",
+        "_while_affected_by_a_mana_flask", "_while_under_effect_of_life_or_mana_flask",
         "_while_bleeding", "_while_poisoned", "_while_burning", "_while_on_consecrated_ground",
         "_while_no_gems_in_body_armour", "_while_no_gems_in_boots", "_while_no_gems_in_gloves", "_while_no_gems_in_helmet",
         "_if_rare_or_unique_enemy_nearby",
