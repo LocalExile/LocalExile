@@ -37,5 +37,12 @@ public sealed class AreaStatTerrainTests
         var sure = Roll(area with { Stats = new Dictionary<int, int> { [13838] = 60 } }, 1);
         Assert.Contains(sure.Features, f => f.Name == ExtraTerrainFeatures.VaalSideArea);
         Assert.Equal(1, sure.Draws);
+
+        // HardMode (0x1d's world +0xd7): the rolls read the HardMode row (+0x23e, a sure trial here) and the side area is
+        // never rolled, not even forced by 5945: no draw at all.
+        var hard = area with { HardMode = true, HardModeLeagueChance = at => at == 108 ? 100 : 0 };
+        var ruthless = Roll(hard with { Stats = new Dictionary<int, int> { [5945] = 1 } }, 1);
+        Assert.Equal([new ExtraTerrainFeatures.Feature("LabyrinthTrial", 1)], ruthless.Features);
+        Assert.Equal(0, ruthless.Draws);
     }
 }

@@ -7,7 +7,9 @@ How many of a league mechanic an area gets, and where the server places it. Code
 ## The roll (client `0x141ea8800` → `0x141ea8cb0`)
 
 The area's WorldAreas row points to two WorldAreaLeagueChances rows: `LeagueChance1` (+0x22a) and `LeagueChance2` (+0x23e,
-used when world +0xd7 is set; the second rows are the `*HardMode` ones, so presumably Ruthless: not checked).
+the `*HardMode` rows, used when world +0xd7 is set: 0x1d's HardMode flag, which the server sends in Ruthless leagues,
+[03](../protocol/03-area-and-world.md) §1). The server's own rolls take the same row (`alternate`,
+`AreaInfo.HardMode`).
 `0x141ea8800` reads each CoreLeagues row's chance from that row by byte offset (a 30-entry jump table at `0x141ea8ac4`):
 
 | CoreLeagues | Chance | Repeat | | CoreLeagues | Chance | Repeat |

@@ -16,9 +16,21 @@ one immutable in-memory snapshot. No drop roll queries SQLite.
 
 ## Tables
 
-The schema is `sql/base/world/` (`drop_currency_weights`, `drop_currency_sources`, `drop_bosses`,
-`drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_item_weights`); each row keeps its `source`,
-`confidence` (`verified`, `estimated`, `unknown`) and notes beside the value.
+The base schema is `sql/base/world/` (`drop_currency_weights`, `drop_currency_sources`, `drop_bosses`,
+`drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_item_weights`), extended by world updates in
+`sql/updates/pending_world/` (`drop_boss_pools`, `drop_reward_pools`, `unique_drop_levels`); each row keeps its
+`source`, `confidence` (`verified`, `estimated`, `unknown`) and notes beside the value.
+
+Every loot data row has `source` and `confidence` (`unique_weights`, `unique_weight_overrides`, `valdo_box_outcomes` and
+`drop_bosses` got both, `drop_card_areas`, `drop_reward_pools` and `unique_drop_levels` got `confidence`, in
+`pending_world/7_loot_row_metadata.sql`). `verified` needs a source anyone can check; weights derived from the client's
+disenchant values or calibrated by tier are `estimated`; a row with no recorded origin is `unknown`.
+
+`drop_reward_pools.entry_kind` (`pending_world/9_u_reward_pool_entry_kind.sql`) says how a pool's `entry_id` resolves: `item` (an item id, the default), `unique` (a unique name) or `opaque` (the reader's own key, such as a category or tier label; the start-up audit skips it).
+
+Retired content stays as `enabled = 0` (`drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_boss_pools`,
+`drop_reward_pools`, the currency and item-weight tables; the loaders skip those rows) and is not deleted, so the row and
+its source remain. DELETE is only for duplicates and broken rows.
 
 The penalty constants are ordinary `system_settings` rows, not a table:
 
@@ -30,17 +42,23 @@ drop_penalty_character_level_cap = 68
 
 ## Content
 
-The rows are world.db's first drop update (`sql/updates/world/*_drop_tables.sql`), written once from the former code
-seed; nothing is read from the docs:
+The initial rows live in `sql/updates/world/*_drop_tables.sql`, extended by `sql/updates/pending_world/`
+(files `1` to `9_x` of the loot parity work: tables, unique tiers, currency sources, cards, boss pools, reward pools,
+`loot_constants`, and the corrections in `9_w_` and `9_x_`); nothing is read from the docs.
+The counts below are the rows of a world.db built from `sql/` (base, then the update files, then the pending files):
 
 | Table | Rows |
 |---|---|
-| `drop_currency_weights` | `ItemDrops.Currency` (24 rows) and 12 more core orbs from `currency_drop_gaps` (estimated), each with its `BaseItemTypes.DropLevel` |
-| `drop_bosses` | `WorldAreas.Bosses_MonsterVarietiesKeys` (630 distinct boss ids), plus the three Tier 4 Sacred Grove bosses, which drop the Sacred Blossom, and Oshabi (634 rows); the category comes from the area's `IsUniqueMapArea`/`IsMapArea`/`IsLabyrinthArea`/`IsLabyrinthBossArea` flags, else `campaign` (act > 0) or `other` |
+| `drop_currency_weights` | 36 rows (34 enabled core orbs recalibrated to PoE 3.28/3.29 ratios; Engineer's/Harbinger's disabled; Ruthless scaling via `ruthless_currency_weights` reward pool), each with its `BaseItemTypes.DropLevel` |
+| `drop_currency_sources` | 437 rows (416 enabled; retired Atlas Scouting Reports, Harbinger Shards, and Tainted Blessing disabled) (the drop engine rolls only the `core`/`GlobalRare` rows today; the rest are an estimated catalogue: their drop source and level come from poewiki 3.29, their weights are server estimates) covering 5 `core`/`GlobalRare` per-kill rare drops (`Valdo's Puzzle Box`, `Voidborn Reliquary Key`, `Reflecting Mist`, `Forbidden Tome`, `Scrying Orb`) plus boss, league, atlas, vendor, and future currency/fragment families (Blight Oils, Incursion Vials, Maven Chisels, Uber Reliquary Keys, Betrayal Allflames, Expedition Artifacts, Ritual, Delirium, Harvest, Settlers/Runegrafts, Originator Memory Orbs, Mirage/Faridun, Abyss Pinnacle Keys, Invitations) |
+| `drop_bosses` | `WorldAreas.Bosses_MonsterVarietiesKeys` (630 distinct boss ids), plus the three Tier 4 Sacred Grove bosses, which drop the Sacred Blossom, and Oshabi (635 rows, plus 24 league variants that had drop rows: 659); each row has a `pool_policy` (`per_boss`, `pinnacle`, `campaign`, `unique_map`, `global`; see [boss-drops](../game/boss-drops.md) section 1); the category comes from the area's `IsUniqueMapArea`/`IsMapArea`/`IsLabyrinthArea`/`IsLabyrinthBossArea` flags, else `campaign` (act > 0) or `other` |
 | `drop_boss_items` | 268 rows across 55 bosses: pinnacle/endgame boss unique pools (PoEDB/PoEwiki), Shaper/Elder/Conqueror/Memory/T17 fragments, boss-only currency, King in the Mists exact chances, Tier 4 Sacred Grove Sacred Blossom, Oshabi, and Breach bosses |
-| `drop_card_areas` | 788 area/card pairs (campaign + PoEDB map areas) |
-| `drop_card_sources` | the boss cards in `drop_boss_items` (currently The Endless Darkness) |
-| `drop_item_weights` | 531 rows: 422 cards and 109 scarabs from the poedata.dev MLE calculations (cards 3.27.0, scarabs 3.28.0) |
+| `drop_boss_pools` | 713 rows across 105 endgame, pinnacle, league, and future bosses (Atziri/Uber, Shaper/Uber, Elder/Uber Elder, Sirus/Uber, Maven/Uber, Exarch/Uber, Eater/Uber, Black Star, Infinite Hunger, Conquerors, Shaper/Elder Guardians, T17 Nightmare bosses, Breachlords, Delve Aul/Kurgal/Ahuatotli, Bestiary Farrul/Craiceann/Fenumus/Saqawal, Synthesis Venarius & Synthetes, Vaal Omnitect, Kosis/Omniphobia, Expedition Vorana/Medved/Uhtred/Olroth, Abyssal Liches, Incarnations of Fear/Dread/Neglect + Uber, Harvest Oshabi & T4, King in the Mists, Catarina, Lycia, Trialmaster, Heist contract bosses, Izaro) split into `guaranteed_unique`, `uber_unique`, `guaranteed_fragment`, `uber_fragment`, `independent`, `guaranteed_currency`, and `uber_independent` groups |
+| `drop_reward_pools` | 501 rows across 31 pools: `ruthless_currency_weights` (29), `legion_reward_icons` (16), `legion_incubators` (33), `ritual_unique_tier_price` (6), `ritual_omens` (16), `ritual_bases` (27), `ritual_favour_currency` (19), `blight_oils` (17), `blight_chest_categories` (18), `blight_chest_categories_hardmode` (8), `delve_resonators` (8), `beyond_tainted_currency` (10), `incursion_vials` (9), `betrayal_allflames` (8), `maven_chisels` (5), `uber_reliquary_keys` (10), `karui_tattoos` (100), `delirium_cluster_jewels` (3), `heist_contracts` (9), `heist_blueprints` (9), `heist_rogue_gear` (57), `sanctum_relics` (10), `expedition_artifacts` (17), `atlas_memories_and_idols` (10), `mirage_astrolabes` (11), `abyss_pinnacle_keys` (4), `maven_and_eldritch_invitations` (7), `mercenary_rucksack` (21), `settlers_admiral_uniques` (1), `settlers_bandit_lord_uniques` (2), and `settlers_black_knight_uniques` (1) |
+| `drop_card_areas` | 788 area/card pairs (campaign and Atlas maps, with `Maelström of Chaos` UTF-8 fixed) |
+| `drop_card_sources` | 88 area-restricted (`House of Mirrors` in `MapAtziri2` / `The Alluring Abyss`, Hall of Grandmasters, Cortex, Crimson Temple/Township), league-exclusive, and boss-only divination card source rows |
+| `drop_item_weights` | 844 rows (817 enabled; retired cards, 15 retired Charged/Enriched/Pure Breachstones, and 4 duplicate/retired Delirium Orbs marked `enabled = 0`) across all 9 categories |
+| `unique_drop_levels` | 1,379 per-unique minimum drop levels derived from `VillageUniqueDisenchantValues` (`Value = TierCoeff * 1.03^(eff_dl - 1)`), alongside 636 locked `encounter_only` exclusives (`corrupted = 1` uniques excluded from global drops in `ItemDrops.BuildUniqueIndex` so Vaal Orb corrupted jewels remain craftable) and 0 Ruthless inversions across all `unique_weight_overrides` |
 
 `chance` is `NULL` when GGG does not publish per-item probabilities. For
 `item_kind = 'unique'` rows in `drop_boss_items`, `chance IS NULL` (with
@@ -78,45 +96,83 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
 
 - Load the tables once into immutable dictionaries on
   `DropDataProvider.Snapshot`: `CurrencyWeights`, `CurrencySources`, `Bosses`,
-  `BossItems`, `CardAreas`, `CardSources`, `ItemWeights`. Swap the snapshot
-  reference; a roll reads it, never SQLite.
+  `BossItems`, `BossPools`, `RewardPools`, `UniqueDropLevels`, `CardAreas`,
+  `CardSources`, `ItemWeights`. Swap the snapshot reference; a roll reads it,
+  never SQLite.
 - `ItemDrops.Build` takes the currency pool from `CurrencyWeights` when it is
   non-empty and enabled/positive, and otherwise from the compiled
   `ItemDrops.Currency` table. The client's `BaseItemTypes.DropLevel` still gates
-  the roll: `drop_currency_weights.drop_level` mirrors the source and is what a
-  boss/league source layer will use.
-- `ItemDrops.Card` and `ItemDrops.Scarab` pick by `ItemWeights` when the category
-  has enabled rows covering the monster's `DropLevel`, and are uniform over the
-  client's cards/scarabs otherwise. A map kill also rolls the base chances
-  `drop_card_chance_pct` (0.5) and `drop_scarab_chance_pct` (0.2) per kill,
-  scaled by item quantity; both are our own numbers (`system_settings`). The map
-  device's card/scarab stats stay separate.
+  the roll; `ItemDrops.CurrencyDrop` exposes the same pool (with optional scroll
+  exclusion and full-stack support) to league and encounter modules, while
+  `drop_currency_weights.drop_level` mirrors the source for boss/league layers.
+- `ItemDrops.Card` excludes disabled cards (`enabled = 0`) and boss-only cards
+  (`source_kind = 'boss'`) from both map and unscoped rolls, and filters map and
+  campaign pools by area, map tier and `DropLevel`. `ItemDrops.Scarab` and
+  `ItemDrops.ScarabByFilter` pick by active MLE `ItemWeights` (all 130 active
+  3.29 scarabs, never retired tiers), and `ItemDrops.RewardPoolDrop` rolls
+  weighted league pools (`ritual_omens`, `beyond_tainted_currency`, `blight_oils`,
+  `delve_resonators`) directly from `drop_reward_pools`.
+  A map kill also rolls `drop_card_chance_pct` (0.5) and `drop_scarab_chance_pct`
+  (0.2) per kill scaled by item quantity.
+- Unique drops pick from pre-indexed category pools (`EquipmentPool`,
+  `RecoveryFlaskPool`, `UtilityFlaskPool`, `TincturePool`, `JewelPool`,
+  `MapPool`, `AllDroppable`) weighted directly by calibrated tier weights and
+  gated by `unique_drop_levels` and `encounter_only = 0`, removing base-level
+  decay distortion while preserving exact-base selection for custom overlay
+  bases.
 - `KillRewards` calls `ItemDrops.EncounterJewels` and `ItemDrops.BossDrops` on
   unique boss kills (skipping `BossDrops` for bosses owned by dedicated module
   drop handlers: `KingInMists`, `Sirus` when active, and `LeagueHarvest` /
-  Oshabi). In `ItemDrops.BossDrops`:
-  - `item_kind = 'unique'` rows with `chance IS NULL` and `override_chance IS NULL`
-    form the boss's guaranteed-1-unique pool, picking one unidentified unique
-    weighted by `unique_weights` (`StockUniqueWeight`, 0.05 floor). Rows with an
-    explicit `chance` or `override_chance` are skipped here so `EncounterJewels`
-    or dedicated handlers never double-roll them.
-  - Non-unique rows (`other`, `currency`, `gem`, `card`) roll by
-    `override_chance ?? chance`. Mutually-exclusive `other` fragment pools (2+
-    fractional rows whose chances sum to `0.95..1.05`, e.g. Shaper/Elder Uber
-    fragments and T17 Uber fragments) select exactly one fragment per kill; all
-    other rows roll independently.
-  - The Harvest module reads its own `drop_boss_items` rows: the Sacred Blossom
-    chance and Oshabi's rows. Under Oshabi, the `unique` rows are the shares of
-    one guaranteed unique and the other rows roll independently.
-  - The generic monster drop roll remains alongside boss drops as the baseline
-    pool for ordinary monsters and non-exclusive boss loot.
-- A bad row fails the load with a line naming the table, key and value. Accept
-  nothing silently: non-finite or negative weights, `chance` outside 0..1,
-  duplicate keys and a confidence outside the three values are errors.
-- `drop_currency_sources` is the boss/league/atlas layer and has no rows yet.
-  A boss-only currency must not be added to `drop_currency_weights` without a
-  `core` source; the core table is only the global monster pool.
+  Oshabi). `ItemDrops.BossDrops` evaluates explicit normal/uber `drop_boss_pools`
+  groups when present (`areaLevel >= 85` or `MapAtziri2`), and falls back to
+  `drop_boss_items` (guaranteed-1-unique pool for `chance IS NULL` rows plus
+  independent/mutually-exclusive fragment rolls) for all remaining bosses.
+- `LootModifiers` separates Player IIQ/IIR (including Item Quantity/Rarity
+  Support folded before diminishing returns, monster kills only; the curves are
+  fits of a 2,500-kill study, forum thread 1210745: quantity (1 + 4.5q)^0.25,
+  rarity (1 + 3r)^(1/3)), Area IIQ/IIR
+  (linear, monsters/maps/chests/strongboxes; respects `Stats.IsScalable = 0`
+  and `BaseItemTypes.IgnoreQuantBonus`), Party (per extra living player in the
+  same instance, within 220 cells of the kill: +23% for armour, jewellery and
+  gems, +53% in Ruthless, from `GameConstants`, only for the items the client's
+  party tooltip lists (`PartyModifierInfoHoverLootNoArgs`: armour, jewellery,
+  currency, gold, gems, uniques; weapons, flasks, jewels, cards, scarabs and the
+  rest drop at the solo rate); +100% currency and gold, 3.26.0 patch notes, never
+  for `IgnoreQuantBonus` items (Cartographer's Chisel, Orb of Horizons);
+  +50% uniques per extra player in total, from the poewiki Partying table's quantity × rarity equivalents;
+  a mercenary is not a party member, 3.29.0 patch notes; never maps,
+  Cartographer's/Diviner's strongboxes or fixed league chests), Monster IIQ/IIR
+  (a rare monster's extra affixes beyond two: `MonsterModSet.AffixCount`), and
+  the over-level drop penalty (currency and divination cards only). A monster's
+  own quantity (×7 magic, ×15 rare, ×29.5 unique) sets how many items it rolls;
+  of those, items without rarity (currency, gems, cards, scarabs) drop at 50%
+  from magic and 20% from rare and unique monsters (pre-3.30 rule,
+  `ItemDrops.NoRarityDropShare`). Map drops additionally apply monster-rarity
+  tier caps (+0/+1/+2) and, in Ruthless, twice the map modifiers' quantity as
+  increased map chance (Announcing Ruthless); completed Atlas bonus objectives
+  give +1% map item quantity per 4 (`AtlasProgress.ApplyCompletionQuantity`).
+- A bad row fails the load with one message naming the table, key and value
+  (`DropDataValidation`): non-finite or negative weights, a chance outside 0..1,
+  a `confidence` outside the three values, a drop level outside 1..100 (0 = any
+  level is allowed in `drop_card_sources`) and duplicate keys. At startup the
+  server stops; on `/reload` the previous snapshot stays.
+- An id the catalogues do not know is not an error: `ItemDrops` skips the row and
+  logs `[drops] <table>: <n> row(s) skipped (unknown or unsupported id): ...`
+  once per data revision, and a card or scarab roll no published weight covers
+  (or a currency table with no usable row) logs once per level band before it
+  rolls the substitute pool.
+- A boss-only or league-only currency stays in `drop_currency_sources` and is not
+  added to `drop_currency_weights` without a `core` source.
 
+
+## loot_constants
+
+Loot numbers that were literals in module code, one row each with its `source` and `confidence`
+(`verified`, `estimated`, `unknown`). Keys are `<area>.<thing>`, lowercase and dotted (for example
+`boss_first_kill.act.rares`). Rows load and validate with the drop tables (finite value, known confidence, non-empty
+source). Read them with `LootConstants.Get(key, fallback)`, or a `LootConstant` handle on a hot path (it re-reads only
+when the drop data revision changes). A missing key returns the fallback and logs
+`[drops] loot_constants: missing key <key>, using <fallback>` once per data revision.
 
 ## Future mapping work
 
@@ -126,7 +182,8 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   BaseItemTypes Id for currency/gems/cards; the loader must resolve both.
 - Two of the 111 poedata scarab weights name scarabs the 3.29 client no longer
   has (Abyss Scarab of Edifice, Abyss Scarab of Profound Depth); they are skipped,
-  leaving 109.
+  leaving 109 poedata scarabs plus 21 remaining active 3.29 scarabs calibrated onto
+  the same normalized scale (130 active total).
 - The 430 map bosses and 140 unique-map bosses still need their own unique pools;
   the 108 rows here are the major bosses and the known extras.
 - Exact per-item unique weights inside guaranteed boss pools need community

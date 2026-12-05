@@ -158,6 +158,11 @@ public static class AreaLayouts
         IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates) =>
         ServerLevels.PlayableSeed(IdOf(hash), seed, areaLevel, stats, category, pluginStates);
 
+    /// <inheritdoc cref="ServerLevels.PlayableSeed(string, uint, int, IReadOnlyDictionary{uint, int}?, int, IReadOnlyList{ValueTuple{ushort, byte[]}}?, bool)"/>
+    public static uint PlayableSeed(ushort hash, uint seed, int areaLevel, IReadOnlyDictionary<uint, int>? stats, int category,
+        IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates, bool hardMode) =>
+        ServerLevels.PlayableSeed(IdOf(hash), seed, areaLevel, stats, category, pluginStates, hardMode);
+
     public static AreaLayout For(ushort hash, uint seed)
     {
         var hideout = HideoutCatalog.ByArea(hash);

@@ -238,6 +238,13 @@ public static partial class MapBeyond
             + (isBoss ? AreaStat(player, Stat.MapBeyondBossTaintedCurrencyQuantityPlusPct) : 0);
         double taintedFactor = Math.Max(0, 100 + taintedInc) / 100.0;
         var items = ItemsFor(player);
+        var beyondDrops = DropsFor(player);
+        string? PickBeyondTainted()
+        {
+            if (beyondDrops.RewardPoolDrop("beyond_tainted_currency", level, rng) is { } pooled) return pooled.Type.Id;
+            LootConstants.RewardPool("beyond_tainted_currency"); // logs [drops] once when the pool is missing, then the code fallback
+            return BeyondCatalog.PickTainted(items, level, rng);
+        }
         if (isBoss)
         {
             // shortcut: server estimate — poewiki confirms Beyond bosses guarantee multiple Tainted currency drops,
@@ -246,7 +253,7 @@ public static partial class MapBeyond
             int rolls = (int)expected + (rng.NextDouble() < expected - (int)expected ? 1 : 0);
             if (taintedFactor > 0) rolls = Math.Max(1, rolls);
             for (int i = 0; i < rolls; i++)
-                if (BeyondCatalog.PickTainted(items, level, rng) is { } tainted)
+                if (PickBeyondTainted() is { } tainted)
                     drop.Stacks.Add((tainted, 1));
         }
         else
@@ -261,18 +268,21 @@ public static partial class MapBeyond
             double chance = baseChance * taintedFactor;
             int rolls = (int)(chance / 100.0) + (rng.NextDouble() * 100.0 < chance % 100.0 ? 1 : 0);
             for (int i = 0; i < rolls; i++)
-                if (BeyondCatalog.PickTainted(items, level, rng) is { } tainted)
+                if (PickBeyondTainted() is { } tainted)
                     drop.Stacks.Add((tainted, 1));
         }
 
         // Faction Atlas notable / Idol drop bonuses (Swarming Hive, Voracious Throng, Pale Clarion).
         // shortcut: server estimates for each faction's base divination-card / unique / basic-currency roll chances
         // (retail scales the underlying monster drop tables by the *_+%_final stat without published base rates).
+        double dropPenalty = ItemDrops.DropPenaltyMultiplier(player.Pools.Level, level);
         int faction = BeyondCatalog.FactionOfVariety(drop.Monster.VarietyId);
         if (faction == 0 && AreaStat(player, Stat.MapBeyondDivinationCardQuantityPlusPctFinalFromDemonFaction) is int cardPct and > 0)
         {
             double baseCard = isBoss ? 35.0 : drop.Monster.Rarity switch { MonsterRarity.Rare => 12.0, MonsterRarity.Magic => 6.0, _ => 3.0 };
-            if (rng.NextDouble() * 100.0 < baseCard * cardPct / 100.0 && DropsFor(player).Card(rng, level) is { } card)
+            var mapRun = MapRunOf(player);
+            if (rng.NextDouble() * 100.0 < baseCard * cardPct / 100.0 * dropPenalty
+                && DropsFor(player).Card(rng, level, mapRun?.Area.DivinationCardArea ?? player.Layout.Id, mapRun?.Area.Tier ?? 0) is { } card)
                 drop.Made.Add(card.Item);
         }
         else if (faction == 1 && AreaStat(player, Stat.MapBeyondUniqueItemQuantityPlusPctFinalFromFleshFaction) is int uniquePct and > 0)
@@ -284,10 +294,10 @@ public static partial class MapBeyond
         else if (faction == 2 && AreaStat(player, Stat.MapBeyondBasicCurrencyQuantityPlusPctFinalFromPaleFaction) is int curPct and > 0)
         {
             double baseCur = isBoss ? 100.0 : drop.Monster.Rarity switch { MonsterRarity.Rare => 40.0, MonsterRarity.Magic => 20.0, _ => 10.0 };
-            double chance = baseCur * curPct / 100.0;
+            double chance = baseCur * curPct / 100.0 * dropPenalty;
             int rolls = (int)(chance / 100.0) + (rng.NextDouble() * 100.0 < chance % 100.0 ? 1 : 0);
             for (int i = 0; i < rolls; i++)
-                if (PickBasicCurrency(items, level, rng) is { } cur)
+                if (PickBasicCurrency(player, level, rng) is { } cur)
                     drop.Stacks.Add((cur, 1));
         }
 
@@ -296,35 +306,16 @@ public static partial class MapBeyond
             && AreaStat(player, Stat.MapRareBeyondMonstersDropXAdditionalCurrencyItems) is int extraCur and > 0)
         {
             for (int i = 0; i < extraCur; i++)
-                if (PickBasicCurrency(items, level, rng) is { } cur)
+                if ((dropPenalty >= 1.0 || rng.NextDouble() < dropPenalty) && PickBasicCurrency(player, level, rng) is { } cur)
                     drop.Stacks.Add((cur, 1));
         }
     }
 
-    static Item? RollUnique(Player player, int level, Random rng)
-    {
-        var catalog = ItemsFor(player);
-        var uniques = UniquesFor(player);
-        var pool = uniques.All.Where(u => !u.EncounterOnly && catalog.Find(u.BaseTypeId) is { } t
-            && t.DropLevel <= level && ItemDrops.Droppable(t)).ToArray();
-        if (DropsFor(player).PickUnique(pool, rng) is not { } def || uniques.Create(def, rng) is not { } item) return null;
-        return item with { Identified = false };
-    }
+    static Item? RollUnique(Player player, int level, Random rng) =>
+        DropsFor(player).UniqueDrop(level, rng, itemLevel: level, inMap: level >= 68)?.Item;
 
-    static string? PickBasicCurrency(ItemCatalog items, int level, Random rng)
-    {
-        double total = 0;
-        for (int i = 0; i < ItemDrops.Currency.Length; i++)
-            if (items.Find(ItemDrops.Currency[i].Id) is { Supported: true } t && t.DropLevel <= level)
-                total += ItemDrops.Currency[i].Weight;
-        if (total <= 0) return null;
-        double roll = rng.NextDouble() * total;
-        for (int i = 0; i < ItemDrops.Currency.Length; i++)
-            if (items.Find(ItemDrops.Currency[i].Id) is { Supported: true } t && t.DropLevel <= level
-                && (roll -= ItemDrops.Currency[i].Weight) < 0)
-                return ItemDrops.Currency[i].Id;
-        return null;
-    }
+    static string? PickBasicCurrency(Player player, int level, Random rng) =>
+        DropsFor(player).CurrencyDrop(level, rng, excludeScrolls: true)?.Type.Id;
 
     /// <summary>GameEvents.Experience: <c>map_beyond_monster_experience_+%</c> on Beyond kills.</summary>
     public static void Experience(ExperienceGain gain)
