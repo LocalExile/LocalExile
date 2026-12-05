@@ -253,7 +253,8 @@ public static partial class Game
     public static (bool Intimidate, bool Unnerve) HitDebuffRolls(Func<uint, int> get, bool spell, bool critical, Random random)
     {
         bool intimidate = spell && critical && get(Stat.SpellsInflictIntimidateOnCrit) != 0
-            || RandomRolls.Chance(get(Stat.ChanceToIntimidateOnHitPct) + (spell ? 0 : get(Stat.AttacksIntimidateOnHitPct)), 100, random);
+            || RandomRolls.Chance(ActorScale.Saturate((long)get(Stat.ChanceToIntimidateOnHitPct)
+                + (spell ? 0 : (long)get(Stat.AttacksIntimidateOnHitPct) + get(Stat.LocalChanceToIntimidateOnHitPct))), 100, random);
         bool unnerve = !spell && critical && get(Stat.AttacksInflictUnnerveOnCrit) != 0
             || RandomRolls.Chance(get(Stat.ChanceToUnnerveOnHitPct) + (spell ? get(Stat.ChanceToUnnerveOnHitWithSpellsPct) : 0), 100, random);
         return (intimidate, unnerve);
