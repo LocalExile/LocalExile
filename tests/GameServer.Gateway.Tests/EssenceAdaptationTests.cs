@@ -45,6 +45,10 @@ public sealed class EssenceAdaptationTests
                     Assert.DoesNotContain(request.UnhandledContent, s => s.Contains("not implemented"));
                     var cells = MapStrongboxes.Positions(layout, seed ^ 0x45535345, 2, preferAmbushPoints: false).ToArray();
                     Assert.Equal(2, cells.Length);
+                    // Cells already taken stay 30 cells clear; an empty avoid list leaves the positions as they were.
+                    Assert.Equal(cells, MapStrongboxes.Positions(layout, seed ^ 0x45535345, 2, preferAmbushPoints: false, []));
+                    Assert.All(MapStrongboxes.Positions(layout, seed ^ 0x45535345, 2, preferAmbushPoints: false, cells),
+                        c => Assert.All(cells, taken => Assert.True(MapSulphite.Distance(c, taken) >= 30)));
                     // Crystal Resonance can repeat an essence. Its common bonuses repeat; its daemon does not.
                     Assert.True(await MapEssences.SpawnAt(owner.Player, cells[0].X, cells[0].Y, [essence.Row, essence.Row]));
                     var anger = MapEssenceCatalog.All.Single(e => e.Type == 5 && e.Tier == 5);

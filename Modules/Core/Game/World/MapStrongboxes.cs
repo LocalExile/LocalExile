@@ -152,16 +152,21 @@ public static partial class MapStrongboxes
         return StrongboxCatalog.Roll(level, hardMode, mods, random);
     }
 
-    public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count) =>
-        Positions(layout, seed, count, preferAmbushPoints: true);
+    public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count,
+        IReadOnlyList<(int X, int Y)>? avoid = null) =>
+        Positions(layout, seed, count, preferAmbushPoints: true, avoid);
 
-    public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count, bool preferAmbushPoints)
+    /// <param name="avoid">Cells already taken (planned boxes): a new cell keeps the same 30-cell spacing from them as from
+    /// its own picks. Empty or null leaves the positions unchanged.</param>
+    public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count, bool preferAmbushPoints,
+        IReadOnlyList<(int X, int Y)>? avoid = null)
     {
         if (count <= 0 || layout.Walkable is not { } walk) return [];
         var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walk, (layout.SpawnX, layout.SpawnY));
         if (reach is null) return [];
         var random = new Random(unchecked((int)(seed ^ 0x414d4255)));
         var result = new List<(int X, int Y)>();
+        bool Apart((int X, int Y) p) => avoid is null || avoid.All(other => MapSulphite.Distance(p, other) >= 30);
         // Prefer authored .arm AmbushPoint / AmbushPointSmall markers when present in the generated layout.
         if (preferAmbushPoints && layout.Level?.RoomObjects is { Count: > 0 } roomObjects)
         {
@@ -187,7 +192,7 @@ public static partial class MapStrongboxes
             foreach (var p in markers)
             {
                 if (result.Count >= count) break;
-                if (result.All(other => MapSulphite.Distance(p, other) >= 30)) result.Add(p);
+                if (result.All(other => MapSulphite.Distance(p, other) >= 30) && Apart(p)) result.Add(p);
             }
             if (result.Count >= count) return result;
         }
@@ -206,7 +211,7 @@ public static partial class MapStrongboxes
         foreach (var p in candidates)
         {
             if (result.Count >= count) break;
-            if (result.All(other => MapSulphite.Distance(p, other) >= 30)) result.Add(p);
+            if (result.All(other => MapSulphite.Distance(p, other) >= 30) && Apart(p)) result.Add(p);
         }
         return result;
     }
@@ -353,7 +358,7 @@ public static partial class MapStrongboxes
         bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
         var catalog = ItemsFor(player).Mods;
         double unique = UniqueChance * Math.Max(0, 100 + mods.Get(Stat.MapStrongboxesChanceToBeUniquePlusPct)) / 100.0;
-        foreach (var (x, y) in Positions(player.Layout, player.Seed, count))
+        foreach (var (x, y) in Positions(player.Layout, player.Seed, count, boxes.Select(b => (b.X, b.Y)).ToList()))
         {
             // map_area_contains_unique_strongbox: the area's first box is unique.
             bool forced = boxes.Count == firstRandom && mods.Get(Stat.MapAreaContainsUniqueStrongbox) != 0;
@@ -395,9 +400,12 @@ public static partial class MapStrongboxes
 
     /// <summary>Plans the map's guarded Vaal Vessels (Chests 2337, Strongboxes row 31; the Vaal Temple's implicit 13962
     /// <c>map_vaal_temple_spawn_additional_vaal_vessels</c> = 10): one box per stat point, placed on walkable cells apart
-    /// from the Ambush roll (the vessel's own SpawnWeight is 0). The box's own mods 7970 (the guards, three monsters) and
-    /// 13163 (<c>dropped_items_are_corrupted</c>) come with its type, so the box is corrupted. Positions, the
-    /// additive count and the normal rarity are ESTIMATED (no source for the placement).</summary>
+    /// from the Ambush roll (the vessel's own SpawnWeight is 0), 30 cells clear of the boxes already planned. The box's own
+    /// mods 7970 (the guards: three normal packs; its Vaal side-area boss, 15761, is not summoned) and 13163
+    /// (<c>dropped_items_are_corrupted</c>) come with its type, so the box is corrupted. A Rollable type (the Exquisite
+    /// vessel, Strongboxes row 32) also rolls a rarity and explicit mods (ChestSupporterVaal*, Mods 36630-36636, weight
+    /// only on tag 1074 vaal_empowered); stat 19385 also comes from Valdo's supporter Mods 36637 (value 10). Positions,
+    /// the additive count and using the regular strongbox rarity roll are ESTIMATED.</summary>
     static void PlanVaalVessels(Player player, List<Box> boxes, string chestId, uint stat, uint salt)
     {
         int count = AreaMods(player).Get(stat);
@@ -407,9 +415,20 @@ public static partial class MapStrongboxes
             Console.WriteLine($"[map-content] vaal vessels area={player.Layout.Id}: {chestId} is not a strongbox the server can create");
             return;
         }
-        var spots = Positions(player.Layout, player.Seed ^ salt, count, preferAmbushPoints: false);
+        var spots = Positions(player.Layout, player.Seed ^ salt, count, preferAmbushPoints: false, boxes.Select(b => (b.X, b.Y)).ToList());
+        var type = StrongboxCatalog.Find(chestId)!;
+        var random = new Random(unchecked((int)(player.Seed ^ salt)));
+        var mods = AreaMods(player);
+        int level = AreaLevel(player);
         foreach (var (x, y) in spots)
-            boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, x, y, chestId) { Corrupted = true });
+        {
+            byte rarity = type.Rollable ? StrongboxMods.RollRarity(mods, random) : (byte)0;
+            boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, x, y, chestId)
+            {
+                Corrupted = true, Rarity = rarity,
+                Mods = Kept(StrongboxMods.Roll(ItemsFor(player).Mods, type, rarity, level, mods, random)),
+            });
+        }
         Console.WriteLine($"[map-content] vaal vessels area={player.Layout.Id} {chestId}: stat {stat} = {count} → placed {spots.Count}");
     }
 
