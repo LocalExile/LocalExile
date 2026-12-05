@@ -8,6 +8,40 @@ namespace GameServer.Modules.Deepwater;
 // at every later entry, placements from the client's ruleset actions, light and drowning each tick (DeepwaterLight).
 public sealed partial class DeepwaterModule
 {
+    static async Task PlaceChartGrounds(Player player, DeepwaterRun run)
+    {
+        var random = new Random(unchecked((int)player.Seed ^ 0x44574744));
+        var variants = new (string Kind, uint Magnitude, uint Applied)[]
+        {
+            ("Ice", Stat.MapGroundIceBaseMagnitude, Stat.ActionSpeedMinusPctFromChill),
+            ("Lightning", Stat.MapGroundLightningBaseMagnitude, Stat.BaseDamageTakenPlusPctFromShock),
+        };
+        foreach (var cell in run.Board.Cells)
+        {
+            var stats = run.Plan?.Effective(cell.Index);
+            int Read(uint stat) => stats?.GetValueOrDefault(stat) ?? MapModsOf(player)?.Get(stat) ?? 0;
+            int density = Read(Stat.MapGroundEffectPatchesPer100Tiles);
+            int radius = Read(Stat.MapGroundEffectRadius);
+            if (density <= 0 || radius <= 0) continue;
+            const int cellsPerTile = 23;
+            int spacing = Math.Max(cellsPerTile, (int)Math.Round(cellsPerTile * Math.Sqrt(100d / density)));
+            foreach (var (kind, magnitudeStat, appliedStat) in variants)
+            {
+                int magnitude = Read(magnitudeStat);
+                if (magnitude <= 0 || GroundKindOf(kind) is not { } ground) continue;
+                var applied = new Dictionary<uint, int> { [appliedStat] = magnitude };
+                for (int y = cell.Y0; y < cell.Y1; y += spacing)
+                    for (int x = cell.X0; x < cell.X1; x += spacing)
+                    {
+                        var at = (X: random.Next(x, Math.Min(x + spacing, cell.X1)),
+                            Y: random.Next(y, Math.Min(y + spacing, cell.Y1)));
+                        if (player.Layout.WalkableFor(at.X, at.Y, 0))
+                            await PlaceHostileGround(player, 0, ground, applied, at, radius, float.MaxValue);
+                    }
+            }
+        }
+    }
+
     DeepwaterRun? RunOf(Player player) =>
         player.Instance is { } instance && _runs.TryGetValue(instance, out var run) && DeepwaterGrid.IsEncounter(PlayerOf(player).AreaId) ? run : null;
 
@@ -104,6 +138,7 @@ public sealed partial class DeepwaterModule
                 await MapStrongboxes.SpawnAt(player, pendingStrongboxes, new Random(unchecked((int)(player.Seed ^ 0x44575342))));
             if (pendingMonoliths is { Count: > 0 })
                 await MapEssences.SpawnMonolithsAt(player, pendingMonoliths, new Random(unchecked((int)(player.Seed ^ 0x44574553))));
+            await PlaceChartGrounds(player, run);
             // The first tick of a member who is in the area (the steps wait for PlayerSent) starts the first lantern's wait.
             var run0 = run;
             run.After(0, ticking =>
