@@ -115,6 +115,8 @@ public static partial class Game
             EndMinionRecoveryFlasksLocked(player, g, effect => effect.EndsWhenFull(lifeFull: true, manaFull: true));
         GolemDotsLocked(player, g, oldLastStep, now);
         if (m.Dead || m.Life == 0 || MinionInstabilityLocked(player, g, now)) return;
+        if (g.Definition.Kind == "AnimatedGuardian" && !m.Ailments.Idle)
+            PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
         _ = MinionFortificationAt(player, g, now);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true);
         if (convertedRegen > 0) g.ShieldPool.Gain(convertedRegen);
@@ -998,6 +1000,10 @@ public static partial class Game
         var hitPacket = MinionHitAgainst(a, profile, target, now);
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
+        var random = AreaRng(player);
+        if (projectile && MonsterAvoidsProjectile(target, random)) return false;
+        if (!a.Attack.Spell && !a.Attack.Secondary)
+            TryConsumeHallowingFlameLocked(player, target, ref rolled, now, isMinion: true);
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
         bool ignoreElemental = g.Shield > 0
             && g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0;
@@ -1011,8 +1017,6 @@ public static partial class Game
                 || GolemStat(a.Stats, Stat.CannotPenetrateOrIgnoreElementalResistances) != 0 ? 1 : 0);
         resistanceMods = ImpurityHitMods(target, now, resistanceMods);
         var strike = new HitResistances.Strike(Critical: critical, Attack: !a.Attack.Spell);
-        var random = AreaRng(player);
-        if (projectile && MonsterAvoidsProjectile(target, random)) return false;
         int inversionChance = GolemStat(supported.Stats, Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)
             + GolemStat(a.Stats, Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance);
         bool invert = inversionChance > 0 && rolled.Components.Any(component =>
@@ -1116,6 +1120,7 @@ public static partial class Game
             HitDebuffsOnHitLocked(target, Golem, a.Attack.Spell, critical, now, AreaRng(player));
             TemporalChainsOnSuccessfulHitLocked(player, target, now, effects.Stats,
                 Golem(Stat.CurseOnHitPctTemporalChains), random, g.Id);
+            if (g.Definition.Kind == "AnimatedGuardian") ItemHexesOnHitLocked(player, target, effects.Stats, now, g.Id);
             WitherOnHitLocked(target, Golem, now, random);
             if (g.Definition.Kind == VoidSpawnFamily
                 && RandomRolls.Chance(GolemStat(g.Own, Stat.VoidSpawnWitheredOnHitChancePct), 100, random))
@@ -1197,6 +1202,14 @@ public static partial class Game
     internal static void MinionHitChargesLocked(Player owner, GolemState.Golem fighter, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> skillStats, bool critical, bool killed, double now, Random random)
     {
+        if (fighter.Definition.Kind == "AnimatedGuardian" && target.Hostile)
+        {
+            var effects = fighter.Monster.Effects;
+            if (critical && effects[Stat.GainPowerChargePerEnemyYouCrit] != 0)
+                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
+            if (RandomRolls.Chance(effects[Stat.AddPowerChargeOnSkillHitPct], 100, random))
+                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
+        }
         if (!ItemEffectRules.Enabled)
         {
             if (critical && RandomRolls.Chance(GolemStat(skillStats, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))

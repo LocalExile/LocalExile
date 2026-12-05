@@ -8,6 +8,15 @@ public static partial class Game
     public const uint TinctureDamageVsLowLife = Stat.TincturedWeaponDamagePlusPctVsEnemiesThatAreOnLowLife;
     public static bool EnemyOnLowLife(SpawnedMonster target) => target.Hostile && MonsterOnLowLife(target);
 
+    static HitRollModifiers WithAilmentDoubleDamage(HitRollModifiers rolls, uint source, SpawnedMonster target,
+        double at, IReadOnlyDictionary<uint, int> stats)
+    {
+        int perAilment = stats.GetValueOrDefault(Stat.AilmentTypesApplyEnemyChanceToDealDoubleDamagePctAgainstSelf);
+        if (perAilment == 0 || rolls.DoubleDamageChance >= 100) return rolls;
+        return rolls with { DoubleDamageChance = ActorScale.Saturate((long)rolls.DoubleDamageChance
+            + (long)perAilment * AilmentTypesInflicted(target, source, at)) };
+    }
+
     // Use the target's life before this contact for both damage and the shared critical roll.
     readonly record struct DualStrikeBonuses(int DamagePct, int CriticalPct)
     {
@@ -262,7 +271,7 @@ public static partial class Game
 
     static bool HasDamageAilment(SpawnedMonster target, double at)
     {
-        for (var type = AilmentType.Ignite; type <= AilmentType.Poison; type++)
+        for (var type = AilmentType.Ignite; type <= AilmentType.Sap; type++)
             if (AilmentOn(target, type, at)) return true;
         return false;
     }

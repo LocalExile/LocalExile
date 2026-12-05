@@ -92,9 +92,11 @@ public static partial class Game
             recoveryGet, player.Pools.Life, player.Pools.EnergyShield,
             LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name)));
         uint recoveryMargin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute / 60);
+        var pools = player.Pools;
+        int evasion = PlayerEvasion(player, stats);
         return new()
         {
-            Stats = stats, Pools = player.Pools with { Evasion = PlayerEvasion(player, stats) },
+            Stats = stats, Pools = evasion == pools.Evasion ? pools : pools with { Evasion = evasion },
             Skills = SkillsFor(player), Items = ItemsFor(player), ClassRow = player.Character.ClassRow,
             MainRow = mainRow, OffRow = offRow,
             MainInactive = [.. mainRow.Select(i => IsInactive(player, i.Id))], OffInactive = [.. offRow.Select(i => IsInactive(player, i.Id))],
@@ -151,7 +153,8 @@ public static partial class Game
                 offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
                 offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" })
                 .Concat(PanelStats.FromPools(Get, pools))
-                .Concat(PanelStats.Defence(Get, pools, Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level)))
+                .Concat(PanelStats.Defence(Get, pools, pools.ArmourAt(inputs.Moving),
+                    Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level)))
                 .Concat(PanelStats.Recovery(PanelStats.WhileMoving(Get, inputs.Moving), pools.Life, pools.Mana,
                     LifeRegenerationKeystoneFactor(Get), pools.EnergyShield))
                 // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the

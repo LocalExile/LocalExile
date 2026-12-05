@@ -72,8 +72,6 @@ public static partial class Game
             Stat.RecoverPctMaximumLifeWhenCursingNonCursedEnemy, Stat.RecoverPctMaximumManaWhenCursingNonCursedEnemy,
         })
             caster.Remove(name);
-        // Arcane Surge is a buff on the owner, not on his totems: its more Spell Damage stays his.
-        if (ArcaneSurgeSpellMore is var arcane) caster.Remove(arcane);
         // "Gain Arcane Surge when you deal a Critical Strike": the owner's critical strikes, not his totems'.
         caster.Remove(Stat.GainArcaneSurgeOnCritPctChance);
         // "Curse Enemies with <Hex> on Hit" is the owner's hits too.
@@ -94,7 +92,6 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         // is_totem describes the placement skill. The proxy casts the underlying spell with its support penalty.
         int Read(uint name) => name == Stat.IsTotem ? 0 : Get(name);
-        // The owner's Arcane Surge cast speed is his buff's, not the totem's.
         var owner = CharacterPlayerStats(player);
         int speed = FinalCastSpeedPct(Read, player,
             CastSpeedPct(owner) - GolemStat(owner, Stat.ArcaneSurgeCastSpeedPlusPct)

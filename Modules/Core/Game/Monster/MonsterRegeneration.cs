@@ -8,6 +8,7 @@ using GameServer.Core.Protocol.Instance;
 public static class MonsterRegeneration
 {
     const int EveryFrames = 15;
+    const int RecoveryMasteryRadius = 60;
     internal static double IntervalSeconds => EveryFrames * Program.FrameMs / 1000d;
 
     public static void Start(GameArea area, Player player, object source)
@@ -21,9 +22,18 @@ public static class MonsterRegeneration
             last = now;
             if (seconds <= 0) return;
             var living = a.SyncLivingMonsters();
+            var players = frames.Players();
             if (living.Count > 0)
             {
-                Game.RegenerateMonstersLocked(living, seconds, now);
+                List<((int X, int Y) At, int Pct)>? recoveryMasteries = null;
+                foreach (var member in players)
+                {
+                    if (member.PlayerLife == 0 || member.Closed || member.LeavingArea) continue;
+                    int mastery = Game.PlayerStat(member, Stat.LifeMasteryNearbyEnemyLifeRegenerationRatePlusPct);
+                    if (mastery < 0) (recoveryMasteries ??= []).Add((member.Walk.Position(now), mastery));
+                }
+                Game.RegenerateMonstersLocked(living, seconds, now, nearbyRegeneration:
+                    recoveryMasteries is null ? null : NearbyPct);
                 for (int i = 0; i < living.Count; i++)
                 {
                     var (id, m) = living[i];
@@ -31,8 +41,22 @@ public static class MonsterRegeneration
                     Game.StepMonsterWardLocked(a, id, m, now);
                 }
                 Game.StepMonsterChargesLocked(a, living, now, frames.Rng);
+
+                int NearbyPct(SpawnedMonster monster)
+                {
+                    if (!monster.Hostile) return 0;
+                    var target = monster.Walk.Position(now);
+                    int strongest = 0;
+                    foreach (var (at, pct) in recoveryMasteries!)
+                    {
+                        long dx = target.X - at.X, dy = target.Y - at.Y;
+                        if (pct < strongest && dx * dx + dy * dy <= RecoveryMasteryRadius * RecoveryMasteryRadius)
+                            strongest = pct;
+                    }
+                    return strongest;
+                }
             }
-            Game.StepMonsterAurasLocked(a, frames, living, seconds, now);
+            Game.StepMonsterAurasForPlayersLocked(a, players, living, seconds, now);
         }, every: EveryFrames, source: source);
     }
 

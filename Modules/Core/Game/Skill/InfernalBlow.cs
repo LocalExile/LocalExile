@@ -12,7 +12,8 @@ public static partial class Game
 
     sealed record InfernalBlowUse(ushort SkillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem,
-        SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, RuthlessUse Ruthless, int Repeat, bool Exerted);
+        SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, RuthlessUse Ruthless, int Repeat, bool Exerted, bool OwnerContact = true,
+        RetainedAreaAttack? MirageAttack = null);
 
     sealed class ImmolationChargeAdmission
     {
@@ -127,7 +128,7 @@ public static partial class Game
             if (current != target && (!death || current is not null || !target.CorpseConsumed)) return;
         }
         double now = ProjectileWorldTime(player);
-        var from = player.Walk.Position(now);
+        var from = use.MirageAttack?.ProxyActor?.At ?? player.Walk.Position(now);
         var at = mark.Target?.Walk.Position(now) ?? from;
         var stats = use.Source.Stats;
         int percent = stats.GetValueOrDefault(Stat.InfernalBlowExplosionDamagePctOfTotalPerStack)
@@ -139,7 +140,7 @@ public static partial class Game
             var hit = AreaSkillHitForUse(use.Ruthless, player, use.SkillId, use.Gem, from, at,
                 immediate: true, sequence: use.Sequence, melee: false, damageMore: (double)percent * mark.Charges / 100,
                 criticalRoll: use.Critical, repeat: use.Repeat, radiusOverride: radius, scheduledSession: session,
-                cryExerted: use.Exerted, infernalBlast: use);
+                cryExerted: use.Exerted, infernalBlast: use, retainedAttack: use.MirageAttack);
             if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Infernal Blow explosion must not yield.");
             hit.GetAwaiter().GetResult();
         }
@@ -164,10 +165,22 @@ public static partial class Game
         double raw = (corpse.MaxLifeWithoutParty ?? corpse.MaxLife) * (double)percent / 100;
         var conversion = DamageStats.Conversion(stats, Stats, attack: null);
         var supports = use.Source.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value));
-        DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, ExplosionStat, conversion,
-            spell: false, area: true, secondary: true, supportModifiers: supports);
-        ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, DamagePacket.Of(DamageType.Fire, raw, raw), Resolve,
-            Penetration.Of(stats, Stats, attack: false), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow");
+        DamagePacket Resolve(DamagePacket basis)
+        {
+            var hit = PlayerHitDamage.Resolve(basis, ExplosionStat, conversion,
+                spell: false, area: true, secondary: true, supportModifiers: supports);
+            return use.MirageAttack is { } source ? hit.Scale(source.HitMore) : hit;
+        }
+        var basis = DamagePacket.Of(DamageType.Fire, raw, raw);
+        var ailmentRows = AilmentPanelStats.Ignite(new("secondary", Spell: false), basis, conversion, Get, 0);
+        var ignite = WithIgniteSpread(IgniteSettingsFrom(ailmentRows, "secondary", Get), stats, own, false, "secondary");
+        if (use.MirageAttack is { } mirage)
+            ignite = RepeatAilment(ignite, mirage.AilmentMore);
+        bool ownerContact = use.OwnerContact && use.MirageAttack is null;
+        ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, basis, Resolve, stats,
+            Penetration.Of(stats, Stats, attack: false, own), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow",
+            source: new(use.Gem.Effect, stats, own, ownerContact), cull: Cull.Of(null, own, critical: false, spell: false),
+            leech: ownerContact ? SecondaryHitLeechSources(stats, own) : null, ignite: ignite, playerOwned: ownerContact);
     }
 
     public sealed partial class ProjectileSession

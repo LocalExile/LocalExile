@@ -477,7 +477,7 @@ public static partial class Game
                 var random = AreaRng(player);
                 foreach (var (_, enemy) in player.Area.MonstersNear(at, knockbackRadius).ToArray())
                     if (!enemy.Invulnerable && !enemy.WorldHidden && Dist(enemy.Walk.Position(now), at) <= knockbackRadius)
-                        KnockbackOnHitLocked(player, enemy, stats, null, now, random, origin: at, guaranteed: true, nativeHit: false);
+                        KnockbackOnHitLocked(player, enemy, stats, null, now, random, origin: at, guaranteed: true, presentNativeHit: false);
             }
             bool givesAlliesOnslaught = stats.GetValueOrDefault(Stat.YouAndNearbyAllysGainOnslaughtFor4SecondsOnWarcry) != 0;
             const double nearbyOnslaught = 4;

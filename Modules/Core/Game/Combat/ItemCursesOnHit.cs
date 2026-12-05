@@ -25,8 +25,7 @@ public static partial class Game
             && (wasUncursed ?? (!target.HasCurses || !target.Curses.HasActive(now)))
             && RandomRolls.Chance(enfeebleChance, 100, random ?? AreaRng(player)))
             ApplyItemCurseLocked(player, target, "Enfeeble", 1, now, hitStats);
-        foreach (var (stat, effect) in ItemCurseOnHitStats)
-            ApplyItemCurseLocked(player, target, effect, hitStats.GetValueOrDefault(stat), now, hitStats);
+        ItemHexesOnHitLocked(player, target, hitStats, now);
         if (hitStats.GetValueOrDefault(Stat.CurseOnHitPctFlammability) is > 0 and var flammabilityChance
             && RandomRolls.Chance(flammabilityChance, 100, random ?? AreaRng(player)))
             ApplyItemCurseLocked(player, target, "Flammability", 1, now, hitStats);
@@ -98,6 +97,20 @@ public static partial class Game
         foreach (var hex in hexes)
             if (RandomRolls.Chance(hex.Chance, 100, random))
                 ApplyCurseLocked(player, target, hex.Skill, now, aura: false, hex.Gem, hitStats);
+    }
+
+    static void ItemHexesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> stats,
+        double now, uint? casterId = null)
+    {
+        foreach (var (stat, effect) in ItemCurseOnHitStats)
+        {
+            int level = stats.GetValueOrDefault(stat);
+            if (level <= 0) continue;
+            if (target.HasCurses && target.Curses.All.TryGetValue((casterId ?? player.Id, effect), out var held)
+                && now < held.Until && now - held.Applied < 1) continue;
+            var curse = ItemCurseStats(SkillsFor(player), effect, level);
+            if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, casterId: casterId);
+        }
     }
 
     static void TryDeathmarkedLocked(Player player, SpawnedMonster target, double now, IReadOnlyDictionary<uint, int> stats) =>

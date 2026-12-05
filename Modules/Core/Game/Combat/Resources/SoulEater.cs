@@ -49,7 +49,7 @@ public static partial class Game
         || SoulEaterStatPresent(stats) && AnyFlaskEffect(player);
 
     public static bool SoulEaterActive(Player player, IReadOnlyDictionary<uint, int> stats) =>
-        NearbySoulsActive(player, stats) || SoulEaterHitCooldownMs(stats) > 0
+        TimedNearbySoulsActive(player) || DevouredSoulsActive(player) || NearbySoulsActive(player, stats) || SoulEaterHitCooldownMs(stats) > 0
         || stats.GetValueOrDefault(Stat.EatSoulAfterHex90PctCurseExpire) > 0 || HasWeaponSoulEaterOnKill(player);
 
     static bool HasWeaponSoulEaterOnKill(Player player)
@@ -59,6 +59,16 @@ public static partial class Game
                 && ItemModStats.LocalValue(main.Item, mods, Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) > 0)
             || (ActiveOffHand(player) is { } off
                 && ItemModStats.LocalValue(off.Item, mods, Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) > 0);
+    }
+
+    static bool DevouredSoulsActive(Player player) => player.SoulEater.DevourFed && SoulEaterStacks(player) > 0;
+
+    static bool TimedNearbySoulsActive(Player player)
+    {
+        double remaining = player.SoulEater.NearbyUntil - AreaTime(player);
+        if (remaining <= 0) return false;
+        StatsChangeIn(remaining);
+        return true;
     }
 
     /// <summary>The buff's attack speed part, added to the final main-hand value without rebuilding the pools.</summary>
@@ -83,7 +93,7 @@ public static partial class Game
     {
         bool flask = NearbySoulsActive(player, stats);
         int hitCooldown = SoulEaterHitCooldownMs(stats);
-        bool active = flask || hitCooldown > 0 || stats.GetValueOrDefault(Stat.EatSoulAfterHex90PctCurseExpire) > 0
+        bool active = TimedNearbySoulsActive(player) || DevouredSoulsActive(player) || flask || hitCooldown > 0 || stats.GetValueOrDefault(Stat.EatSoulAfterHex90PctCurseExpire) > 0
             || HasWeaponSoulEaterOnKill(player);
         player.SoulEater.Enabled = active;
         player.SoulEater.FlaskFed = flask;
@@ -115,9 +125,9 @@ public static partial class Game
     /// when the source is active and the player is near. Soul Ascension's hit source does not feed on kills.</summary>
     public static void SoulEaterSoul(Player player, uint id, (int X, int Y) at)
     {
-        if (!player.SoulEater.FlaskFed) return;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         double now = AreaTime(player);
+        if (!player.SoulEater.FlaskFed && player.SoulEater.NearbyUntil <= now) return;
         if (Dist(at, player.Walk.Position(now)) > SoulEaterRadius) return;
         player.SoulEater.Soul(now);
         QueueSoul(player, id, at);

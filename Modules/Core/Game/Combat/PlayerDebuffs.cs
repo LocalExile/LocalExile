@@ -493,6 +493,8 @@ public static partial class Game
         await EndPlayerDebuffs(player, set, gone ?? (IReadOnlyList<PlayerDebuff>)[]);
     }
 
+    static bool IsGluttonyOfElementsActive(Player player) => HasGluttonyAura(player);
+
     static bool FlaskMovementImmune(Player player, ushort row, double now) =>
         (row is MaimedBuffRow or HinderedBuffRow) && DebuffsOf.TryGetValue(player, out var set)
             && ReferenceEquals(set.Area, player.Layout)

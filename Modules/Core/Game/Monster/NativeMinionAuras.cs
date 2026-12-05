@@ -8,10 +8,13 @@ public static partial class Game
         public PlayerMinions.Aura[] Auras = [];
         public double Until = double.PositiveInfinity;
         public Dictionary<byte, Item>? GuardianItems;
+        public int EnemyCurseEffect;
     }
 
     static readonly RuleTable<GolemState.Golem, NativeMinionAuraState> NativeMinionAuraStates = new();
-    static (int LeerCast, int DyingBreath) GuardianItemAuraRadii = (75, 75);
+    const ushort DyingBreathCurseBuff = 291;
+    const string DyingBreathCurseSource = "dying_breath_curse_aura";
+    static (int LeerCast, int DyingBreath, int DyingBreathCurse) GuardianItemAuraRadii = (75, 75, 75);
 
     static void LoadGuardianItemAuraRadii()
     {
@@ -22,7 +25,8 @@ public static partial class Game
                 if (row.Text("Id") == id && row.Int("AuraRadius") is > 0 and var radius) return radius;
             return 75;
         }
-        GuardianItemAuraRadii = (Radius("DamageAuraUniqueHelmetDexInt2"), Radius("UndyingBreathDamageAuraUniqueStaff5"));
+        GuardianItemAuraRadii = (Radius("DamageAuraUniqueHelmetDexInt2"), Radius("UndyingBreathDamageAuraUniqueStaff5"),
+            Radius("UndyingBreathCurseAuraUniqueStaff5"));
     }
 
     static bool SpectreAuraEffect(int effect) => effect is 1962 or 2001 or 2022 or 2034;
@@ -86,6 +90,10 @@ public static partial class Game
         if (source.Kind == "AnimatedGuardian") SyncGuardianItemAuras(player, fighter);
         if (!NativeMinionAuraStates.TryGetValue(fighter, out var state)) return;
         SyncSharedMinionAuras(player, source, state.Auras, now, state.Until);
+        if (source.Kind == "AnimatedGuardian"
+            && SharedMinionAuraEmitters.TryGetValue(player.Area, out var emitters)
+            && emitters.TryGetValue(source.Id, out var emitter))
+            SyncGuardianCurseAura(emitter, state.EnemyCurseEffect, now);
     }
 
     static void SyncGuardianItemAuras(Player player, GolemState.Golem guardian)
@@ -96,10 +104,41 @@ public static partial class Game
         var local = ItemModStats.Sum(guardian.Equipment.Values, ItemsFor(player).Mods, local: true);
         int leer = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPct);
         int dyingBreath = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPctAlliesOnly);
+        state.EnemyCurseEffect = GolemStat(local, Stat.LocalDisplayAuraCurseEffectOnSelfPlusPct);
         var auras = new List<PlayerMinions.Aura>(2);
         if (leer > 0) auras.Add(NativeMinionAura("LeerCast", 221, GuardianItemAuraRadii.LeerCast, [(Stat.DamagePlusPct, leer)]));
         if (dyingBreath > 0)
             auras.Add(NativeMinionAura("DyingBreath", 292, GuardianItemAuraRadii.DyingBreath, [(Stat.DamagePlusPct, dyingBreath)]) with { AffectsSource = false });
         state.Auras = [.. auras];
     }
+
+    static void SyncGuardianCurseAura(MinionAuraEmitter emitter, int effect, double now)
+    {
+        var (owner, source, _) = emitter;
+        int radius = (int)Math.Round(GuardianItemAuraRadii.DyingBreathCurse * emitter.RadiusScale);
+        bool strengthChanged = emitter.EnemyCurseEffect != effect;
+        if (!strengthChanged && (effect == 0 || emitter.EnemyCurseRadius == radius)) return;
+        emitter.EnemyCurseEffect = effect;
+        emitter.EnemyCurseRadius = radius;
+        void Refresh(EntityId id)
+        {
+            if (owner.Area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
+            int value = InZone(owner, source.Id, ZoneKind.MinionEnemyAura, DyingBreathCurseBuff, id.Value)
+                ? emitter.EnemyCurseEffect : 0;
+            target.SetSourceValue(source.Id, DyingBreathCurseSource, value);
+            if (value > 0) owner.Area.Buffs.Set(id.Value, BuffRows.Spec(DyingBreathCurseBuff, source.Id, null, null));
+            else owner.Area.Buffs.Clear(id.Value, DyingBreathCurseBuff, source.Id);
+            if (!target.HasCurses) return;
+            target.Curses.SetReceivedCurseEffect(DyingBreathCurseEffect(target));
+            target.PresentationChanged?.Invoke();
+        }
+        SyncZones(owner, source.Id, ZoneKind.MinionEnemyAura,
+            effect > 0 ? [(DyingBreathCurseBuff, radius, source.Monster.Walk.Position(now))] : [],
+            new(ReachesHostileMonsters(owner, body: false), new(source.Id), Refresh));
+        if (strengthChanged && effect > 0)
+            foreach (var id in ZoneMembers(owner, source.Id, ZoneKind.MinionEnemyAura, DyingBreathCurseBuff)) Refresh(id);
+    }
+
+    static int DyingBreathCurseEffect(SpawnedMonster monster) => !monster.HasSourceValues ? 0
+        : monster.SourceValues(DyingBreathCurseSource).Select(source => source.Value).DefaultIfEmpty().Max();
 }

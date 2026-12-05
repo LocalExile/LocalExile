@@ -214,21 +214,28 @@ public static partial class Game
     /// (<c>drop_card_chance_pct</c>, <c>drop_scarab_chance_pct</c>, ItemDrops.Roll): a factor f adds the base chance
     /// × (f − 1) per kill. A mod's factors per card, scarab and currency (<see cref="DropWeights.Item"/>) weigh the picks;
     /// a currency kind factor of 0 leaves the extra currency out.</summary>
+    internal static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
+        DropWeights? weights = null, DropContext? context = null) =>
+        ExtraDropsFromMap(player, monsterLevel, rarity, rng,
+            rarity == MonsterRarity.Magic && MapModsOf(player) is { PacksDropCards: > 0 }, weights, context);
+
     static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, SpawnedMonster monster, Random rng,
-        DropWeights? weights = null, DropContext? context = null)
+        string cardAreaId, DropWeights? weights = null, DropContext? context = null) =>
+        ExtraDropsFromMap(player, monster.Level, monster.Rarity, rng, monster.DropsAreaCard, weights, context, cardAreaId);
+
+    static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
+        bool dropsAreaCard, DropWeights? weights, DropContext? context, string? cardAreaId = null)
     {
         if (MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
         var league = LeagueFor(player);
-        int monsterLevel = monster.Level;
-        var rarity = monster.Rarity;
+        var map = MapRunOf(player);
+        cardAreaId ??= AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mods, rng);
         var ctx = context ?? DropContext.MapCurrency(rarity, areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-        var area = MapRunOf(player)?.Area;
-        ItemDrops.Drop? RollCard() => area is null
-            ? drops.Card(rng, monsterLevel, weights, ctx)
-            : drops.Card(rng, monsterLevel, area.DivinationCardArea ?? area.Id, area.Tier, weights, ctx,
-                area.SecondaryDivinationCardArea);
-        if (monster.DropsAreaCard && RollCard() is { } packCard)
+        var cardCtx = ctx with { AreaId = cardAreaId };
+        ItemDrops.Drop? RollCard() => drops.Card(rng, monsterLevel, cardAreaId, map?.Area.Tier ?? 0,
+            weights, cardCtx, map?.Area.SecondaryDivinationCardArea);
+        if (dropsAreaCard && RollCard() is { } packCard)
             yield return packCard;
         double card = MapDropFactor(mods, Stat.MapDivinationCardDropChancePlusPct, Stat.MapDivinationCardDropChancePlusPctFinalFromQuality,
             Stat.MapDivinationCardDropChancePlusPctFinalFromFaridunWish);

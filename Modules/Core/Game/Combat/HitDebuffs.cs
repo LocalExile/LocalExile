@@ -402,16 +402,17 @@ public static partial class Game
     static double IntimidateOutgoingFactor(SpawnedMonster monster, double now) =>
         IntimidateDamageReduction.TryGetValue(monster, out var effect) ? 1 - effect.Strongest(now) / 100d : 1;
 
-    static void ApplyHinderLocked(SpawnedMonster monster, double now, bool fromTotem = false, int regeneration = 0,
-        int chaosTaken = 0)
+    internal static void ApplyHinderLocked(SpawnedMonster monster, double now, bool fromTotem = false, int regeneration = 0,
+        double seconds = HinderSeconds, int chaosTaken = 0)
     {
-        if (monster.Effects[Stat.YouCannotBeHindered] != 0 || monster.Effects[Stat.ImmuneToHinder] != 0) return;
-        if (fromTotem) monster.TotemHinderedUntil = Math.Max(monster.TotemHinderedUntil, now + HinderSeconds);
-        else monster.HinderedUntil = Math.Max(monster.HinderedUntil, now + HinderSeconds);
+        if (monster.Effects[Stat.YouCannotBeHindered] != 0 || monster.Effects[Stat.ImmuneToHinder] != 0 || seconds <= 0) return;
+        double until = now + seconds;
+        if (fromTotem) monster.TotemHinderedUntil = Math.Max(monster.TotemHinderedUntil, until);
+        else monster.HinderedUntil = Math.Max(monster.HinderedUntil, until);
         if (regeneration < 0)
-            HinderRegeneration.GetOrCreateValue(monster).Add(now, now + HinderSeconds, 0 - Math.Max(-100, regeneration));
+            HinderRegeneration.GetOrCreateValue(monster).Add(now, until, 0 - Math.Max(-100, regeneration));
         if (chaosTaken > 0)
-            RecordHinderChaosTakenLocked(monster, now, HinderSeconds, chaosTaken);
+            RecordHinderChaosTakenLocked(monster, now, seconds, chaosTaken);
         monster.PresentationChanged?.Invoke();
     }
 

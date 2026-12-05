@@ -26,7 +26,7 @@ public static partial class Game
             // Refresh lazy aura/Fortification pools before reading ANY final defence at the accepted contact.
             var stats = CharacterPlayerStats(player);
             if (spell && DodgesSpellHit(player)) return false;
-            GainLifeBeforeEnemyHitLocked(player, stats);
+            GainLifeBeforeEnemyHitLocked(player, stats, now);
             uint manaBefore = player.PlayerMana;
             GainManaBeforeEnemyHitLocked(player, stats);
             // The order a monster's hit takes (Monsters.cs): damage taken as shifts the packet, each type taken is avoided
@@ -97,7 +97,7 @@ public static partial class Game
             player.PlayerLife = (uint)Math.Max(0, (long)lifeBefore - lifeDamage);
             if (dealt > 0 && player.PlayerLife > 0) LeechOnHitTakenLocked(player, dealt, now, stats);
             TrimLeechLocked(player);
-            RecordIncomingHitLocked(player, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell);
+            RecordIncomingHitLocked(player, stats, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell);
             RecentHitLifeLossOnHitLocked(player, now);
             UnhingedHitRecoveryLocked(player, now, stats);
             RageWhenHitLocked(player);

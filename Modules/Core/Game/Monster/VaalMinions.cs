@@ -39,10 +39,15 @@ public static partial class Game
         string cap = absolution ? "absolution_sentinels" : "dominated_monsters";
         limit = ApplyDarkMonarchLimit(Math.Clamp(limit + PlayerStat(Stat.Of("base_max_number_of_vaal_" + cap))
             + PlayerStat(Stat.Of("max_number_of_vaal_" + cap)), 0, 200), PlayerStat, family);
-        var living = player.Summons.Fighters.Values.Where(g => !g.Monster.Dead && g.Monster.Life > 0 && SameSummonGem(player,g,gem)).ToArray();
+        var living = player.Summons.Fighters.Values.Where(g => !g.Monster.Dead && g.Monster.Life > 0);
         var ascended = living.Where(g => g.Definition.Kind == family).ToArray();
-        return (living.OrderByDescending(g => g.Id == target).FirstOrDefault(g => absolution ? g.Definition.Kind == regular : g.Definition.Kind.StartsWith(regular,StringComparison.Ordinal)),
-            ascended.Length >= limit ? ascended.MinBy(g => player.Summons.Until[g.Id]) : null, family,limit);
+        // The ascended limit belongs to the character; an unascended body still comes from this gem.
+        if (ascended.Length >= limit)
+            return (null, ascended.MinBy(g => player.Summons.Until.GetValueOrDefault(g.Id, double.PositiveInfinity)), family, limit);
+        var body = living.Where(g => absolution ? g.Definition.Kind == regular
+                : g.Definition.Kind.StartsWith(regular, StringComparison.Ordinal))
+            .OrderByDescending(g => g.Id == target).FirstOrDefault(g => SameSummonGem(player, g, gem));
+        return (body, null, family, limit);
     }
 
     static bool VaalMinionAvailable(Player player, ushort source)

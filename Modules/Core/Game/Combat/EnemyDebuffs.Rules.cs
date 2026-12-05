@@ -49,7 +49,11 @@ public static partial class Game
         ClearWarcryTaunted(target);
         target.TauntedUntil = now + seconds / target.RecipientDebuffRate;
         target.TauntingPlayerId = player.Id;
-        target.TakenFromPlayer = target.TakenFromPlayer with { All = player.EnemyDebuffs.TauntedDamageTakenPct };
+        target.TakenFromPlayer = target.TakenFromPlayer with
+        {
+            All = ActorScale.Saturate((long)player.EnemyDebuffs.TauntedDamageTakenPct
+                + ConsecratedEnemyDamageTaken(player, target.ObjectId))
+        };
         target.PresentationChanged?.Invoke();
         var stats = StatSourceValues(player);
         int life = stats.GetValueOrDefault(Stat.LifeGainedOnTauntingEnemy);
@@ -149,6 +153,13 @@ public static partial class Game
             for (int i = 0; i < ExposureTypes.Length; i++)
                 if (SetNearbyExposure(m, i, player.Id, 0, out _))
                     PresentElementExposureLocked(player.Area, m.ObjectId, m, i, now);
+            if (m is { Hostile: true, Dead: false, Life: > 0 })
+            {
+                int tauntedTaken = m.TauntingPlayerId is uint taunterId && m.TauntedUntil > now
+                    && TauntingPlayer(player, taunterId) is { } taunter ? taunter.EnemyDebuffs.TauntedDamageTakenPct : 0;
+                m.TakenFromPlayer.All = ActorScale.Saturate((long)tauntedTaken
+                    + ConsecratedEnemyDamageTaken(player, m.ObjectId, excluding: player));
+            }
         }
     }
 
@@ -673,11 +684,11 @@ public static partial class Game
                 Resistance(player, GameServer.Core.World.DamageType.Lightning),
                 MaxResistance(player, GameServer.Core.World.DamageType.Lightning))
             : null;
-        var cursedCorpses = alive && StatOf(playerStats, CursedCorpseBlast) > 0 ? OwnCursedCorpses(player, now).ToArray() : [];
-        if (cursedCorpses.Length > 0 || steps.HadCursedCorpses)
+        var cursedCorpses = alive ? OwnCursedCorpses(player, now, StatOf(playerStats, CursedCorpseBlast)) : [];
+        if (cursedCorpses.Count > 0 || steps.HadCursedCorpses)
             SyncZones(player, player.Id, ZoneKind.CursedCorpses, cursedCorpses.Select(c => (c.Id, KillExplosionRadius, c.At)),
                 new(ReachesHostileMonsters(player, body: false), Changed: id => MonsterDebuffsChanged(player, id.Value)));
-        steps.HadCursedCorpses = cursedCorpses.Length > 0;
+        steps.HadCursedCorpses = cursedCorpses.Count > 0;
         var aegis = PhysicalAegisStatus(player, now);
         int aegisReach = alive && aegis.Active && PhysicalAegisHasBlind(player, aegis) ? PhysicalAegisRadius(player, aegis) : 0;
         bool trackPresence = alive
@@ -762,7 +773,7 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated,
             .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
-            .. AnointPassives.GrantedFor(player)];
+            .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         bool hardMode = LeagueFor(player).HardMode;
         // Outside the lock: the first call loads the aura table from PassiveSkills.
         var all = PassiveBuffAuras.EnemyAurasFor(nodes, hardMode, EnemyAuraActs);
@@ -772,7 +783,7 @@ public static partial class Game
             now = AreaTime(player);
             ushort[] currentNodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated,
                 .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
-                .. AnointPassives.GrantedFor(player)];
+                .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
             bool currentHardMode = LeagueFor(player).HardMode;
             var current = nodes.SequenceEqual(currentNodes) && hardMode == currentHardMode ? all
                 : PassiveBuffAuras.EnemyAurasFor(currentNodes, currentHardMode, EnemyAuraActs);
@@ -1012,6 +1023,11 @@ public static partial class Game
         m.StepPresence(player.Id, now, scope.TrackPresence && living
             && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone));
         KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);
+        // Ground coverage belongs to the area. An unrelated player refreshing their own debuffs cannot remove it.
+        if (!living && m is { Hostile: true, Dead: false, Life: > 0 })
+            consecrated = ConsecratedEnemyDamageTaken(player, id);
+        m.TakenFromPlayer.All = ActorScale.Saturate((long)tauntedTaken + consecrated);
+
         int nearbyTotems = 0;
         if (living)
             foreach (var totem in scope.SurveillanceTotems)

@@ -128,7 +128,7 @@ public static partial class Game
                     ref leech.LifeInstantCarry, minimum: 1);
                 leech.InstantLifeChanged |= before != player.PlayerLife;
             }
-            if (manaGained > 0)
+            if (manaGained > 0 && !ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
             {
                 // Carry and client update follow the same rule as recovery on kill, including a gain up to full Mana.
                 var leech = LeechOf(player);
@@ -160,10 +160,6 @@ public static partial class Game
         foreach (var other in player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
             if (other.PlayerLife > 0 && other.Instance == player.Instance
                 && InfernalLegionFields.TryGetValue(other, out var otherField) && otherField.Burning.Contains(m)) return true;
-        if (player.RighteousFire is not { } rf || rf.Auras.Count == 0) return false;
-        if (m.ObjectId != 0 && rf.Auras.ContainsKey(m.ObjectId)) return true;
-        foreach (var id in rf.Auras.Keys)
-            if (player.Area.Monsters.TryGetValue(id, out var target) && ReferenceEquals(target, m)) return true;
-        return false;
+        return DamageAuraBurning(player.Area, m, now);
     }
 }

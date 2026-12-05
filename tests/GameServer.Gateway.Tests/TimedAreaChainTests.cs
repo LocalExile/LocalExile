@@ -5,7 +5,13 @@ namespace GameServer.Gateway.Tests;
 public sealed class TimedAreaChainTests
 {
     [Fact]
-    public async Task Orb_of_Storms_chains_after_its_native_split()
+    public async Task Timed_area_spells_chain_beyond_their_first_split_or_beam()
+    {
+        await Orb_of_Storms_chains_after_its_native_split();
+        await Galvanic_Field_chains_past_the_first_beams_radius();
+    }
+
+    static async Task Orb_of_Storms_chains_after_its_native_split()
     {
         foreach (var (linked, intermediary) in new[] { (false, true), (true, false), (true, true) })
         {
@@ -32,8 +38,7 @@ public sealed class TimedAreaChainTests
         }
     }
 
-    [Fact]
-    public async Task Galvanic_Field_chains_past_the_first_beams_radius()
+    static async Task Galvanic_Field_chains_past_the_first_beams_radius()
     {
         foreach (bool linked in new[] { false, true })
         {

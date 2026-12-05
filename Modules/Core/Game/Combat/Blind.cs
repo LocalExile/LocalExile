@@ -459,6 +459,10 @@ public static partial class Game
         return (int)Math.Clamp(result, 0, 10000);
     }
 
+    static int EnemyCriticalBaseBonus(Player player, uint target) =>
+        player.Area.Monsters.GetValueOrDefault(target) is { } m
+            ? m.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(m, ProjectileWorldTime(player)) : 0;
+
     // The default attack's (and an ordinary bow's) chance against a Blinded target: the main hand's base with the pooled
     // attack increases and the vs-Blinded one, as Pools.AttackCriticalStrikeChance is built. A release keeps the
     // unprohibited chance, as the bow's ordinary one; the roll checks the prohibitions.

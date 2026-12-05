@@ -8,6 +8,7 @@ public sealed class SkillCriticalRoll(int extraRolls)
 {
     int? value;
     internal bool Forced { get; init; }
+    int? bifurcatedValue;
     internal bool AmbushExerted { get; private set; }
     internal int AmbushBaseCrit { get; private set; }
     internal int AmbushCritMultiplier { get; private set; }
@@ -22,13 +23,16 @@ public sealed class SkillCriticalRoll(int extraRolls)
 
     public bool Check(int chancePerMyriad, Random random)
     {
-        if (chancePerMyriad <= 0) return false;
-        if (value is null)
-        {
-            int first = random.Next(10_000);
-            value = extraRolls == 0 ? first : extraRolls > 0
-                ? Math.Min(first, random.Next(10_000)) : Math.Max(first, random.Next(10_000));
-        }
-        return value.Value < Math.Min(chancePerMyriad, 10_000);
+        return chancePerMyriad > 0 && (value ??= Draw(random)) < Math.Min(chancePerMyriad, 10_000);
+    }
+
+    public bool CheckSecond(int chancePerMyriad, Random random) =>
+        chancePerMyriad > 0 && (bifurcatedValue ??= Draw(random)) < Math.Min(chancePerMyriad, 10_000);
+
+    int Draw(Random random)
+    {
+        int first = random.Next(10_000);
+        return extraRolls == 0 ? first : extraRolls > 0
+            ? Math.Min(first, random.Next(10_000)) : Math.Max(first, random.Next(10_000));
     }
 }

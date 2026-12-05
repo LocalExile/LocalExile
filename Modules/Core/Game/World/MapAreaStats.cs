@@ -148,7 +148,8 @@ public static partial class Game
         Dictionary<uint, int> stats;
         if (request.Map is { Atlas: true } map)
         {
-            var (atlas, families, preset) = LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed);
+            var (atlas, families, preset, nodes) = LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed);
+            GameHooks.RunMapAtlas(request.League, map, nodes, atlas);
             int spawnEnvoy = ResolveMapEnvoyStat(request.League, map);
             stats = ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy);
         }
@@ -165,11 +166,18 @@ public static partial class Game
     public static IReadOnlyDictionary<uint, int>? MapAreaDisplayStats(AreaStatsRequest request)
     {
         if (request.Map is not { } map) return new Dictionary<uint, int>();
-        var atlas = map.Atlas ? LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed).Atlas : new Dictionary<uint, int>();
+        Dictionary<uint, int> atlas;
+        if (map.Atlas)
+        {
+            var loaded = LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed);
+            GameHooks.RunMapAtlas(request.League, map, loaded.Nodes, loaded.Atlas);
+            atlas = loaded.Atlas;
+        }
+        else atlas = new Dictionary<uint, int>();
         return ComposeMapDisplayStats(map.Mods, atlas);
     }
 
-    static (Dictionary<uint, int> Atlas, HashSet<string> Families, int Preset) LoadMapAtlas(string? league, string owner,
+    static (Dictionary<uint, int> Atlas, HashSet<string> Families, int Preset, IReadOnlyList<AtlasPassives.Node> Nodes) LoadMapAtlas(string? league, string owner,
         MapMods mods, uint instanceSeed)
     {
         // The atlas: the active preset's nodes (HardMode vectors in a HardMode league), composed by the tree's rules.
@@ -220,7 +228,7 @@ public static partial class Game
             atlas = global::AtlasStats.Compose(nodes, allocatedNotableCount);
         }
         var families = nodes.Select(global::AtlasStats.Family).Where(f => f.Length > 0).ToHashSet(StringComparer.Ordinal);
-        return (atlas, families, preset);
+        return (atlas, families, preset, nodes);
     }
 
     static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add)
