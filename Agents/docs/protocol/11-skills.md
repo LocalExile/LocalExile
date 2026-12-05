@@ -1867,9 +1867,11 @@ Where GGG lands the player beside the target is not on the client (nor published
 (`FlickerLanding`): the cell on the line from the target back to where the player stood, the monster's body size plus
 the player's plus one from the target in Chebyshev distance (just clear of the body, as the client's own blocking
 test); if it does not fit, the fitting cell of that square ring nearest to the line, else of the rings further out.
-A cell fits when the player can stand there clear of objects and with an open line to the target, so the strike
-connects. The pick itself has no line-of-sight test (`0x141a5fa50`); a closed door or quest wall between the player
-and the target stops the trip short of it, as for the other movement skills. Not checked live.
+A cell fits when the player can stand there clear of objects, reached without crossing a door wall, with the line to
+the target open up to its body as the strike's own reach test wants (`ClientPathfinder.InReach`); with no such cell
+the nearest one the player can stand on, else the player stays. The pick itself has no line-of-sight test
+(`0x141a5fa50`); a closed door or quest wall between the player and the target stops the trip short of it, as for the
+other movement skills. Not checked live.
 Its buff (BuffDefinitions 1344 `flicker_strike_speed_boost`, `base_movement_velocity_+%`) is the server's too:
 each use gives it for the skill's duration, and its bonus is in the movement speed the Gateway sends; increased buff
 effect does not scale it yet.

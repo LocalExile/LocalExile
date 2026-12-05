@@ -24,12 +24,12 @@ public sealed class FlickerStrikeTests
 
         // It lands beside the target on the side the player came from, just clear of its body in Chebyshev distance (the
         // client's blocking test), diagonally too; a cell that does not fit moves to the nearest one of that square ring,
-        // and with the whole ring unfit to the nearest on the next; with none at all the player stays.
+        // and with the whole ring unfit to the nearest on the next; none at all is null.
         Assert.Equal((128, 100), Game.FlickerLanding((_, _) => true, (100, 100), (130, 100), 2));
         Assert.Equal((131, 100), Game.FlickerLanding((_, _) => true, (130, 100), (130, 100), 1));
         Assert.Equal((117, 117), Game.FlickerLanding((_, _) => true, (100, 100), (120, 120), 3));
         Assert.Equal((129, 98), Game.FlickerLanding((x, y) => x != 128, (100, 100), (130, 100), 2));
         Assert.Equal((127, 98), Game.FlickerLanding((x, y) => Math.Abs(x - 130) + Math.Abs(y - 100) > 4, (100, 100), (130, 100), 2));
-        Assert.Equal((100, 100), Game.FlickerLanding((_, _) => false, (100, 100), (130, 100), 2));
+        Assert.Null(Game.FlickerLanding((_, _) => false, (100, 100), (130, 100), 2));
     }
 }

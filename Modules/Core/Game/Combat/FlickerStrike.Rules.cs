@@ -53,9 +53,15 @@ public static partial class Game
         }
         if (FlickerStrike.Pick(monsters, playerAt, aim, range, clicked) is not { } pick) return null;
         var wall = player.SightBarrier;
+        bool Walled((int X, int Y) a, (int X, int Y) b)
+        {
+            if (wall.Count == 0) return false;
+            foreach (var cell in ClientPathfinder.Line(a, b))
+                if (wall.Contains(cell)) return true;
+            return false;
+        }
         // A closed door or quest wall on the way stops the trip as it stops other movement skills (11-skills.md §9a).
-        foreach (var cell in ClientPathfinder.Line(playerAt, pick.At))
-            if (wall.Contains(cell)) return (pick.Id, pick.At, MovementLanding(player, effect, playerAt, pick.At));
+        if (Walled(playerAt, pick.At)) return (pick.Id, pick.At, MovementLanding(player, effect, playerAt, pick.At));
         int size = player.Area.Monsters.TryGetValue(pick.Id, out var target) ? Math.Max(0, LivingCollision.Size(target)) : 0;
         var layout = player.Layout;
         var floor = layout.Walkable;
@@ -63,25 +69,27 @@ public static partial class Game
         var barrier = player.Barrier;
         var blockers = player.PlayerStationaryBlockers;
         const int threshold = LivingCollision.PlayerSize + 1;
-        // A landing the player can stand on, clear of objects, with an open line to the target for the strike.
-        bool fits(int x, int y)
-        {
-            if (floor is not null && (!floor(x, y) || barrier.Contains((x, y)))) return false;
-            if (ClientPathfinder.ObjectBlocks(blockers, x, y, threshold, threshold + 3)) return false;
-            if (sight is not null && ClientPathfinder.LineBelow((x, y), pick.At, sight, 1)) return false;
-            foreach (var cell in ClientPathfinder.Line((x, y), pick.At))
-                if (wall.Contains(cell)) return false;
-            return true;
-        }
-        return (pick.Id, pick.At, FlickerLanding(fits, playerAt, pick.At, size + threshold));
+        // The projectile grid with the door walls closed: the strike's own reach test (ClientPathfinder.InReach, open up to
+        // the target's body) on it.
+        Func<int, int, int>? line = wall.Count == 0 ? sight
+            : sight is null ? (cx, cy) => wall.Contains((cx, cy)) ? 0 : 1
+            : (cx, cy) => wall.Contains((cx, cy)) ? 0 : sight(cx, cy);
+        // A landing the player can stand on, clear of objects, reached without crossing a door wall.
+        bool stands(int x, int y) => (floor is null || floor(x, y) && !barrier.Contains((x, y)))
+            && !ClientPathfinder.ObjectBlocks(blockers, x, y, threshold, threshold + 3) && !Walled(playerAt, (x, y));
+        // Best with nothing between it and the target's body; else anywhere beside it.
+        var landing = FlickerLanding((x, y) => stands(x, y) && ClientPathfinder.InReach((x, y), pick.At, 0, 1000, size, line, 1),
+                playerAt, pick.At, size + threshold)
+            ?? FlickerLanding(stands, playerAt, pick.At, size + threshold) ?? playerAt;
+        return (pick.Id, pick.At, landing);
     }
 
     /// <summary>Where Flicker Strike lands the player beside its target (11-skills.md §9a: not on the client, a local
     /// rule): on the line from the target back to where the player stood, <paramref name="contact"/> cells from the
     /// target in Chebyshev distance (the client keeps a mover out of a body when the distance less the body's size is
     /// below the mover's size + 1, ClientPathfinder.ObjectBlocks); when that cell does not fit, the fitting cell of that
-    /// square ring nearest to the line, then of the rings further out, up to 30 more. With none the player stays.</summary>
-    public static (int X, int Y) FlickerLanding(Func<int, int, bool> fits, (int X, int Y) from, (int X, int Y) target,
+    /// square ring nearest to the line, then of the rings further out, up to 30 more; null when none fits.</summary>
+    public static (int X, int Y)? FlickerLanding(Func<int, int, bool> fits, (int X, int Y) from, (int X, int Y) target,
         int contact)
     {
         contact = Math.Max(1, contact);
@@ -115,7 +123,7 @@ public static partial class Game
             }
             if (best is { } cell) return cell;
         }
-        return from;
+        return null;
     }
 
     // A Flicker Strike use refused for want of a monster in range (the client sent it for one it had not yet seen die):
