@@ -65,8 +65,11 @@ of 10 to twice the skill's radius from the geyser; it does not aim at anyone. It
 
 ## Ultimatum
 
-The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, selecting the Vaal kill,
-survival, altar defence or stone-circle row using the four objective chance stats.
+The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, or rolls one where random league
+content may spawn. Row 24 is "not rolled", so the chance is Expedition's: WorldAreaLeagueChances +0x74 (8 in a map
+area; the Ruthless row in a HardMode league), the map's league stats, then `map_ultimatum_encounter_additional_chance_%`,
+`map_ultimatum_encounter_chance_+%` and `map_disable_ultimatum_from_chance`. The trial uses the Vaal kill, survival, altar
+defence or stone-circle row, picked by the four objective chance stats.
 The Trialmaster, altar and runes have scoped connection views; trial progress, spawned actors and banked rewards belong to the instance.
 The NPC's native `in_area` state shows choices, hides him during combat and restores him at the result.
 Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
