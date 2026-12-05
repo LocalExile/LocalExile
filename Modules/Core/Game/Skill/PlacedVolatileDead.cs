@@ -24,10 +24,10 @@ public static partial class Game
         }
 
         internal void ReleaseVolatileDead(ushort skill, (int X, int Y) aim, double now, Func<bool> current,
-            Action<(int X, int Y), int, double> hit, PlacedAreaHit? placement = null, double more = 1)
+            Action<(int X, int Y), int, double> hit, PlacedAreaHit? placement = null, double more = 1, bool totem = false)
         {
             var supported = SupportedSkill(Player, skill);
-            var caster = CharacterPlayerStats(Player);
+            var caster = totem ? TotemCasterStats(CharacterPlayerStats(Player)) : CharacterPlayerStats(Player);
             var own = placement?.Device.Own ?? supported.Stats;
             int Own(uint key) => own.GetValueOrDefault(key);
             int Source(uint key) => caster.GetValueOrDefault(key);
@@ -47,9 +47,9 @@ public static partial class Game
             foreach (var (id, corpse) in PlacedSpellCorpses(aim, PlacedCorpseSearchRadius, now).Take(corpses).ToArray())
             {
                 var at = corpse.Walk.Position(now);
-                ConsumeSpellCorpse(id, corpse, now, playerConsumes: placement is null);
+                ConsumeSpellCorpse(id, corpse, now, playerConsumes: placement is null && !totem);
                 Effect(at.X, at.Y, DetonateDeadArt, ProjectileRuntime.Time(.5), corpseRadius);
-                ApplyCorpseExplosion(skill, corpse.MaxLife, at, corpseRadius, now, placement, more);
+                ApplyCorpseExplosion(skill, corpse.MaxLife, at, corpseRadius, now, placement, more, totem: totem);
                 ReleaseVolatileOrb(at, orbRadius, limit, speed, current, hit, fuse);
             }
         }

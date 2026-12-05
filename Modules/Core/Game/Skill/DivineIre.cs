@@ -164,41 +164,46 @@ public static partial class Game
         if (gem.Name is null) return;
         var stats = channel.Gem.Stats;
         var caster = CharacterPlayerStats(player);
+        double more = DivineIreFocusedMore(channel, now, pact);
+        var critical = CaptureSkillCriticalRoll(player, channel.Skill);
+        DivineIreReleaseShape(player, gem.Effect, stats, caster, origin, direction, channel.Stages, channel.BeamOnly,
+            (radius, hits, ailments, shape) =>
+            {
+                var contact = AreaSkillHitForUse(null, player, channel.Skill, gem, origin, origin, immediate: true,
+                    sequence: channel.Sequence, criticalRoll: critical, radiusOverride: radius, nearbyOnly: true,
+                    scheduledSession: session, triggeredCurrent: () => DivineIreLive(player, channel),
+                    hitAndAilmentMore: more, hitMore: hits, ailmentMore: ailments,
+                    targetFilter: (id, at) => shape(at) && DivineIreVisible(player, origin, at)
+                        && player.Area.Monsters.TryGetValue(id, out var monster) && !monster.WorldHidden);
+                if (!contact.IsCompleted) throw new InvalidOperationException("Divine Ire release contact must not yield.");
+                contact.GetAwaiter().GetResult();
+            });
+    }
+
+    static void DivineIreReleaseShape(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int> caster, (int X, int Y) origin, ProjectileVector direction, int stages, bool beamOnly,
+        Action<int, double, double, Func<(int X, int Y), bool>> contact)
+    {
         int Get(uint key) => stats.GetValueOrDefault(key) + caster.GetValueOrDefault(key);
         double halfWidth = Math.Max(0, (DivineIreBaseBeamWidth + Get(Stat.DivineTempestBeamWidthPlus))
             * (1 + Get(Stat.DivineTempestBeamWidthPlusPct) / 100d) / 2);
         bool beam = Get(Stat.DivineTempestNoBeam) == 0;
-        int extra = channel.Stages - 1;
-        double more = DivineIreFocusedMore(channel, now, pact);
+        int extra = stages - 1;
         double hit = Math.Max(0, 1 + extra * Get(Stat.DivineTempestHitDamagePlusPctFinalPerStage) / 100d);
         double ailment = Math.Max(0, 1 + extra * Get(Stat.DivineTempestAilmentDamagePlusPctFinalPerStage) / 100d);
-        var critical = CaptureSkillCriticalRoll(player, channel.Skill);
-
-        if (beam) Contact(DivineIreBeamLength + (int)Math.Ceiling(halfWidth), hit, ailment, InBeam);
-        if (!channel.BeamOnly)
+        if (beam) contact(DivineIreBeamLength + (int)Math.Ceiling(halfWidth), hit, ailment, InBeam);
+        if (!beamOnly)
         {
-            int radius = SkillRadius(player, DivineIreBaseRadius, stats, spell: true, gem.Effect);
-            Contact(radius, beam ? 1 : hit, beam ? 1 : ailment, at => !beam || !InBeam(at));
+            int radius = SkillRadius(player, DivineIreBaseRadius, stats, spell: true, effect, caster);
+            contact(radius, beam ? 1 : hit, beam ? 1 : ailment, at => !beam || !InBeam(at));
         }
 
         bool InBeam((int X, int Y) at)
         {
             var offset = ProjectileSession.Vector(at) - ProjectileSession.Vector(origin);
             double along = offset.Dot(direction);
-            return along > 0 && along <= DivineIreBeamLength
+            return along >= 0 && along <= DivineIreBeamLength
                 && Math.Abs(offset.X * direction.Y - offset.Y * direction.X) <= halfWidth;
-        }
-
-        void Contact(int radius, double hits, double ailments, Func<(int X, int Y), bool> shape)
-        {
-            var contact = AreaSkillHitForUse(null, player, channel.Skill, gem, origin, origin, immediate: true,
-                sequence: channel.Sequence, criticalRoll: critical, radiusOverride: radius, nearbyOnly: true,
-                scheduledSession: session, triggeredCurrent: () => DivineIreLive(player, channel),
-                hitAndAilmentMore: more, hitMore: hits, ailmentMore: ailments,
-                targetFilter: (id, at) => shape(at) && DivineIreVisible(player, origin, at)
-                    && player.Area.Monsters.TryGetValue(id, out var monster) && !monster.WorldHidden);
-            if (!contact.IsCompleted) throw new InvalidOperationException("Divine Ire release contact must not yield.");
-            contact.GetAwaiter().GetResult();
         }
     }
 }

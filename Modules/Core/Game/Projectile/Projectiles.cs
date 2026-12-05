@@ -473,6 +473,7 @@ public static partial class Game
             ClearThunderstorms();
             ClearStormbindRunes();
             ClearFusillades();
+            ClearSuspendedMirages();
             ClearConflagration();
             ClearExplosiveFuses();
             RetireBannerLocked(Player);
@@ -488,6 +489,7 @@ public static partial class Game
             ClearKineticAnomalies();
             while (somaticShells is { Count: > 0 }) RemoveSomaticShell(somaticShells[^1]);
             EndAllMirages(retire: true);
+            EndVaalIceShotMirages();
             EndSacredWisps(retire: true);
             if (ShaperMemories.TryGetValue(Player, out var memory)) memory.RemoveActor?.Invoke(true);
             lock (flaskBarGate)

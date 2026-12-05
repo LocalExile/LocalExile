@@ -54,6 +54,16 @@ public sealed class AnimationContacts
 
     private readonly Dictionary<string, ActorAnimations> _byAo;
 
+    public AnimationClip? RunClip(string animatedObject, WeaponProfile weapon)
+    {
+        if (!_byAo.TryGetValue(animatedObject, out var actor)) return null;
+        string suffix = WeaponSuffix(weapon) ?? "unarmed";
+        if (weapon.Shield && actor.AllClips.TryGetValue($"run_{suffix}_shield", out var shield)) return shield;
+        if (weapon.DualWield && actor.AllClips.TryGetValue($"run_{suffix}_{suffix}", out var dual)) return dual;
+        return actor.AllClips.TryGetValue($"run_{suffix}", out var run) || actor.AllClips.TryGetValue("run_unarmed", out run)
+            ? run : null;
+    }
+
     /// <summary>The rigs in client.db.</summary>
     public AnimationContacts() : this(ClientTables.TableOrNull) { }
 

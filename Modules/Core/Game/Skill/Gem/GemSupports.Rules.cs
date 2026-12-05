@@ -69,8 +69,9 @@ public static partial class Game
                     or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
-                    or StalkingPustuleEffect
+                    or StalkingPustuleEffect or TriggeredMoltenStrikeEffect
                     or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect or TriggeredIntimidatingCryEffect
+                    or "RepeatingShockwave"
                 || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null
                 || IsGloveEnchantEffect(g.EffectId) || IsItemElementalTriggerEffect(g.EffectId)
                 || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
@@ -89,8 +90,8 @@ public static partial class Game
                     or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
-                    or StalkingPustuleEffect
-                    or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect
+                    or StalkingPustuleEffect or TriggeredMoltenStrikeEffect
+                    or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect or "RepeatingShockwave"
                     or "DoryanisTouch" or ApproachingFlamesEffect or BloodSacramentEffect or DeathWishEffect or ThirstForBloodEffect
                     or "ScorchingRayDivineUnique"
                     or "BearTrap" or "WintertideBrand" or "DecoyTotem" or "Smite" or "Frostblink" or CallOfSteelEffect or PenanceMarkEffect or PacifyEffect
@@ -173,9 +174,10 @@ public static partial class Game
         foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId
             && GemSupports.LinkGroup(host, p.Socket) == group && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
             if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
+                && IsPlayableGemVariant(type, gem, p.Gem.GemVariant)
                 && LeagueFor(player).Rules.AllowsGemBase(type.Id))
             {
-                var variant = gem.Variant(p.Gem.GemVariant);
+                var variant = gem.Variants[p.Gem.GemVariant];
                 if (gem.IsSupport)
                     foreach (int effect in new[] { variant.Effect, variant.Effect2 }
                         .Where(e => e >= 0 && LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(e))))
@@ -273,6 +275,19 @@ public static partial class Game
     /// The one ordered source list used by Actor publication, id assignment, support resolution, admission and restore:
     /// socketed gems, worn-item grants, then passive grants.
     /// </summary>
+    // Filter out [DNT]/WIP/hidden placeholder gem variants and out-of-range variant indices restored from saves,
+    // while keeping every creatable variant and valid Awakened/Exceptional gems.
+    internal static bool IsPlayableGemVariant(ItemCatalog.BaseType type, ItemCatalog.GemType gem, int variantIndex)
+    {
+        if (variantIndex < 0 || variantIndex >= gem.Variants.Count) return false;
+        var variant = gem.Variants[variantIndex];
+        if (variant.Creatable) return true;
+        return gem.IsAwakened
+            && !type.Name.StartsWith('[')
+            && !type.Name.StartsWith("WIP", StringComparison.OrdinalIgnoreCase)
+            && !variant.Name.StartsWith("[DNT]", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static IReadOnlyList<PlayerSkillSource> PlayerSkillSourcesAt(string? character,
         IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlySet<uint>? inactive, LeagueRuntime league,
         IReadOnlyList<PassiveGrantedSkills.Grant> granted, IReadOnlyList<WornGrantedSkills.Grant> worn)
@@ -281,7 +296,10 @@ public static partial class Game
         var catalog = league.HardMode ? HardModeItems : Items;
         var skills = league.HardMode ? HardModeSkills : Skills;
         var gems = GemRequirementSnapshot.PlacesIn(equipment)
-            .Where(p => catalog.ByHash(p.Gem.TypeHash) is not { } type ? !league.HardMode : league.Rules.AllowsGemBase(type.Id))
+            .Where(p => catalog.ByHash(p.Gem.TypeHash) is not { } type
+                ? !league.HardMode
+                : league.Rules.AllowsGemBase(type.Id)
+                    && (catalog.Gem(type) is not { } gemType || IsPlayableGemVariant(type, gemType, p.Gem.GemVariant)))
             .SelectMany(p => catalog.GemEffects(p.Gem)
                 .Where(effect => league.Rules.AllowsGemEffect(skills.EffectId(effect)))
                 .Select(effect => (Place: p, Effect: effect))).ToList();
@@ -338,9 +356,10 @@ public static partial class Game
         // Supports socketed in the granting host apply without link groups; an item-granted active is not a gem link.
         foreach (var place in GemRequirementSnapshot.PlacesIn(equipment).Where(p => p.ItemId == grant.Host
             && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
-            if (ItemsFor(player).ByHash(place.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { IsSupport: true } gem)
+            if (ItemsFor(player).ByHash(place.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { IsSupport: true } gem
+                && IsPlayableGemVariant(type, gem, place.Gem.GemVariant))
             {
-                var variant = gem.Variant(place.Gem.GemVariant);
+                var variant = gem.Variants[place.Gem.GemVariant];
                 foreach (int effect in new[] { variant.Effect, variant.Effect2 }.Where(e => e >= 0))
                     candidates.Add(new(effect, EffectiveGemLevel(player, place.Gem, LocalBonus(place.Socket, place.Gem).Level),
                         Quality(place.Socket, place.Gem), place.Socket));
@@ -476,12 +495,13 @@ public static partial class Game
             return result;
         var local = ItemModStats.Local(offhand.Item, ItemsFor(player).Mods);
         foreach (var p in places.Where(p => p.ItemId == offhand.Id && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
-            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { IsSupport: true } gem)
+            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { IsSupport: true } gem
+                && IsPlayableGemVariant(type, gem, p.Gem.GemVariant))
             {
                 var bonus = SocketedGemBonuses.For(offhand.Item, p.Socket, p.Gem, ItemsFor(player), SkillsFor(player), local, player.Pools.Level);
                 int quality = p.Gem.Quality + bonus.Quality
                     + (gem.Colour is >= 1 and <= 3 && (int)offhand.Item.Sockets[p.Socket].Colour == gem.Colour ? 10 : 0);
-                var variant = gem.Variant(p.Gem.GemVariant);
+                var variant = gem.Variants[p.Gem.GemVariant];
                 foreach (int effect in new[] { variant.Effect, variant.Effect2 }.Where(e => e >= 0))
                     result.Add(new(effect, EffectiveGemLevel(player, p.Gem, bonus.Level), quality, OffhandSocketBase + p.Socket));
             }
@@ -1135,7 +1155,8 @@ public static partial class Game
             // Pulverise: "15% less Attack Speed".
             * Math.Max(.01, 1 + Get(Stat.SupportPulveriseAttackSpeedPlusPctFinal) / 100.0)
             // Vicious Projectiles: "10% less Attack Speed".
-            * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0);
+            * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0)
+            * (proxy ? Math.Max(.01, 1 + Get(Stat.Of("support_ancestor_slam_totem_attack_speed_+%_final")) / 100.0) : 1.0);
         if (unarmedMelee)
             more *= UnarmedMeleeAttackSpeedMultiplier(Get);
         if (proxy)
@@ -1541,6 +1562,10 @@ public static partial class Game
             raw = raw.Add(BladeBlastDaggerDamage(player, daggerGain).Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
         if (molten && projectile && Get(Stat.ActiveSkillHitAilmentDamageWithProjectilePlusPctFinal) is int projFinal and not 0)
             raw = raw.Scale(Math.Max(0, 1 + projFinal / 100.0));
+        if (totem && Get(Stat.SupportTotemDamagePlusPctFinal) is int supportTotemMore and not 0)
+            raw = raw.Scale(Math.Max(0, 1 + supportTotemMore / 100d));
+        if (totem && Get(Stat.Of("support_ancestor_slam_totem_damage_+%_final")) is int earthbreakerMore and not 0)
+            raw = raw.Scale(Math.Max(0, 1 + earthbreakerMore / 100d));
         if (totem && Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem) is int totemMore and not 0)
             raw = raw.Scale(Math.Max(0, 1 + totemMore * (double)TotemAllowance(player, gem.Effect, own: gem.Stats, stats) / 100));
         // Phase Run's damage buff: more physical damage for the player's own melee attacks (a totem's are not its own).
