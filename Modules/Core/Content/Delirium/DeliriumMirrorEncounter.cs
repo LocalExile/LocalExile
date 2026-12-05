@@ -1085,7 +1085,7 @@ public sealed class DeliriumMirrorEncounter
         }
         int clusterChance = stats.GetValueOrDefault(Stat.MapDeliriumMonsterClusterJewelDropChancePermyriad);
         if (clusters.Length > 0 && clusterChance > 0
-            && drop.Player.Area.Monsters.TryGetValue(drop.Monster.ObjectId, out var monster)
+            && drop.SourceMonster is { } monster
             && _spawnedByMirror.TryGetValue(monster, out _)
             && RandomRolls.Chance(clusterChance, 10_000, rng))
             drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);

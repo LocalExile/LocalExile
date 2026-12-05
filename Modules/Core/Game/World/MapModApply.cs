@@ -220,17 +220,17 @@ public static partial class Game
             rarity == MonsterRarity.Magic && MapModsOf(player) is { PacksDropCards: > 0 }, weights, context);
 
     static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, SpawnedMonster monster, Random rng,
-        string cardAreaId, DropWeights? weights = null, DropContext? context = null) =>
-        ExtraDropsFromMap(player, monster.Level, monster.Rarity, rng, monster.DropsAreaCard, weights, context, cardAreaId);
+        DropWeights? weights = null, DropContext? context = null) =>
+        ExtraDropsFromMap(player, monster.Level, monster.Rarity, rng, monster.DropsAreaCard, weights, context);
 
     static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
-        bool dropsAreaCard, DropWeights? weights, DropContext? context, string? cardAreaId = null)
+        bool dropsAreaCard, DropWeights? weights, DropContext? context)
     {
         if (MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
         var league = LeagueFor(player);
         var map = MapRunOf(player);
-        cardAreaId ??= AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mods, rng);
+        string cardAreaId = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mods, rng);
         var ctx = context ?? DropContext.MapCurrency(rarity, areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         var cardCtx = ctx with { AreaId = cardAreaId };
         ItemDrops.Drop? RollCard() => drops.Card(rng, monsterLevel, cardAreaId, map?.Area.Tier ?? 0,
