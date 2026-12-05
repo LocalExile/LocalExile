@@ -96,14 +96,6 @@ public sealed class GemSupports
             && char.IsAsciiDigit(name[marker + fixedMarker.Length]));
     }
 
-    /// <summary>The primary support that an IndexableSupportGems index names.</summary>
-    public int? RandomSupportEffect(int index) =>
-        _indexable.Effects(index) is [var primary, ..] ? primary : null;
-
-    /// <summary>The primary support that an IndexableNonActiveSupportGems index names.</summary>
-    public int? NonActiveSupportEffect(int index) =>
-        _nonActiveIndexable.Effects(index) is [var primary, ..] ? primary : null;
-
     /// <summary>All support effects named by an IndexableNonActiveSupportGems index.</summary>
     public IReadOnlyList<int> NonActiveSupportEffects(int index) => _nonActiveIndexable.Effects(index);
 

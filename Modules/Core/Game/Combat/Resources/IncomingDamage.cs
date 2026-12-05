@@ -218,12 +218,6 @@ public static partial class Game
         physical = IncomingResourceDefences.Taken(physical, Get, less);
         other = IncomingResourceDefences.Taken(other, Get, less);
         chaos = IncomingResourceDefences.Taken(chaos, Get, less);
-        if (Get(Stat.KeystoneVeteransAwareness) != 0 && VeteranGuardRecentlyLost(player, at))
-        {
-            physical = ActorScale.Saturate((long)physical * 120 / 100);
-            other = ActorScale.Saturate((long)other * 120 / 100);
-            chaos = ActorScale.Saturate((long)chaos * 120 / 100);
-        }
         // Doppelgänger Guise's sane conditional final is component-specific and follows ordinary increased Damage Taken.
         // Apply it before every resource pool so it is not repeated between mitigation and allocation.
         physical = ApplyUnhingedTaken(physical, DamageType.Physical, Get);

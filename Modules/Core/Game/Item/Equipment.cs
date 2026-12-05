@@ -309,10 +309,13 @@ public static partial class Game
             t.IsFossil)
         {
             UsesBothHands = UsesBothHandSlots(i, Items.Mods),
-            RequiresCorruptedGems = i.Rarity == ItemRarity.Unique
-                && ItemModStats.LocalValue(i, Items.Mods, Stat.LocalCanOnlySocketCorruptedGems) != 0,
+            RequiresCorruptedGems = RequiresCorruptedSocketedGems(i),
         }
         : null;
+
+    static bool RequiresCorruptedSocketedGems(Item item) =>
+        item.Rarity == ItemRarity.Unique
+        && ItemModStats.LocalValue(item, Items.Mods, Stat.LocalCanOnlySocketCorruptedGems) != 0;
 
     static bool UsesBothHandSlots(Item item, ModCatalog mods)
     {

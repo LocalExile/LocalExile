@@ -177,7 +177,8 @@ public sealed class StatRound2KeystonesAscendancyTests
         var guard = Game.TriggeredGuards.GetValue(player, _ => new(player.ProjectileEpoch, Game.CombatLifetime));
         guard.Effect = "QuickGuard";
         guard.Until = 25.0;
-        var guardActive = Game.WithKeystoneMechanicStats(player, veteransStats, 21.0);
+        var guardActive = Game.WithKeystoneMechanicStats(player,
+            Game.WithTriggeredGuard(player, new(veteransStats)), 21.0);
         Assert.Equal(10, guardActive.GetValueOrDefault(Stat.BaseResistAllElementsPct));
         Assert.Equal(10, guardActive.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct));
         Assert.Equal(20, ChargeEffects.Reduction(guardActive.GetValueOrDefault).Physical);
@@ -187,6 +188,10 @@ public sealed class StatRound2KeystonesAscendancyTests
         Assert.Equal(0, guardExpired.GetValueOrDefault(Stat.BaseResistAllElementsPct));
         Assert.Equal(20, guardExpired.GetValueOrDefault(Game.VeteransAwarenessDamageTakenFinalStat));
         Assert.Equal(1200, IncomingResourceDefences.Taken(1000, guardExpired.GetValueOrDefault));
+        double guardDamageCarry = 0;
+        Assert.Equal(120, IncomingResourceDefences.TakenOverTime(100, guardExpired.GetValueOrDefault, ref guardDamageCarry));
+        Assert.Equal(120, Game.DamagePlayerHitTyped(player, 100, 0, 0, 26.0, guardExpired,
+            DamagePacket.Of(DamageType.Physical, 100, 100)));
 
         var guardAfter4s = Game.WithKeystoneMechanicStats(player, veteransStats, 29.5);
         Assert.Equal(0, guardAfter4s.GetValueOrDefault(Game.VeteransAwarenessDamageTakenFinalStat));

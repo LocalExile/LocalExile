@@ -172,9 +172,11 @@ public static partial class Game
     {
         bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
         var skills = SkillsFor(player);
-        var own = player.PlayerLife == 0 || InTown(player) ? [] : player.Auras.Values
+        bool active = player.PlayerLife > 0 && !InTown(player);
+        int sharedEffect = active && player.Auras.Count > 0 ? SharedSkillAuraEffect(player) : 0;
+        var own = !active ? [] : player.Auras.Values
             .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
-            .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)SharedSkillAuraEffect(player)
+            .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)sharedEffect
                 + a.SupportEffectPct + ownEffect) });
         var directAvian = SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
             .Select(a => a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownEffect) });
