@@ -65,6 +65,7 @@ public static class CharacterStats
         public int ArmourAt(bool moving) => moving ? ArmourWhileMoving ?? Armour : Armour;
         // Calculated zero attributes are valid; legacy partial pool records may still need class defaults.
         public bool AttributesResolved { get; init; }
+        public int AdditiveMaximumManaPct { get; init; }
         public bool IgnoreAttributeRequirements { get; init; }
         public bool FixedMovementVelocity { get; init; }
         public bool EvasionBasedOnWard { get; init; }
