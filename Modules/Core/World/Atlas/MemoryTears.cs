@@ -32,6 +32,13 @@ public static class MemoryTears
     const ushort RedRoseDebuff = 2555, BlueRoseDebuff = 2556;
     const int RoseMovePercent = 30, RoseDamageTakenPercent = 30;
     static readonly object RoseDebuffOwner = new();
+    /// <summary>Who carries a rose's debuff now: a module unload takes it off them (the area's stat buffs are the
+    /// framework's and outlive this module's owner object).</summary>
+    static readonly ConcurrentDictionary<Player, byte> RoseDebuffed = new();
+    /// <summary>One rose step at a time per instance: a step awaits its sends, and two players' steps interleaved over
+    /// the instance's shared rose state.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<InstanceState, SemaphoreSlim> RoseGates = new();
+    static SemaphoreSlim RoseGate(InstanceState instance) => RoseGates.GetValue(instance, _ => new SemaphoreSlim(1, 1));
     public const string EagonWildPath = "Metadata/NPC/Epilogue/EagonWild";
     public const string EagonFragmentedMemoryPath = "Metadata/NPC/Epilogue/EagonFragmentedMemory";
     public const string ZanaFragmentedMemoryPath = "Metadata/NPC/Epilogue/ZanaFragmentedMemory";
@@ -176,6 +183,9 @@ public static class MemoryTears
     /// and the boss's knockdown line as the second rose is returned).</summary>
     public static string DreadRosePhase(int phase) => Quests.InstanceFlag($"IncarnationOfDread-Roses-{phase}");
     public static string DreadRosesReturned(int phase) => Quests.InstanceFlag($"IncarnationOfDread-RosesReturned-{phase}");
+    /// <summary>Set by the fight when portal phase <paramref name="phase"/> ends without both roses (aborted, or its time
+    /// ran out): the phase's roses, flags and debuffs go.</summary>
+    public static string DreadRosesEnded(int phase) => Quests.InstanceFlag($"IncarnationOfDread-RosesEnded-{phase}");
 
     /// <summary>The uber Incarnation's ContentState entries (its fight, Game module, writes them: the same strings): a
     /// phase whose roses its lesser Incarnations carry (none grows on its own), where each fell ("x,y": its rose grows
@@ -350,6 +360,7 @@ public static class MemoryTears
             player.Layout.Id is MomentOfReverenceArea or "MapWorldsMemoryBoss3_Uber"
                 ? (p, _) => TickColourfulRoses(p)
                 : null);
+        GameEvents.PlayerLeaving.Add(owner, (player, _) => ReleaseRoses(player, leaving: true));
         GameEvents.RulesetEvent.Add(owner, OnRulesetEvent);
         GameEvents.NpcOptionPicked.Add(owner, OnNpcOptionPicked);
     }
@@ -936,8 +947,9 @@ public static class MemoryTears
             .Where(f => ClientHasQuestFlag(player, f)).ToList();
         if (clear.Count > 0) await SetQuestFlags(player, clear, on: false);
         ClearRoseDebuff(player);
-        if (!ClientHasQuestFlag(player, QfMemoryBossCollectBothRoses))
-            await SetQuestFlags(player, [QfMemoryBossCollectBothRoses]);
+        foreach (var peer in RoseParty(player))
+            if (!ClientHasQuestFlag(peer, QfMemoryBossCollectBothRoses))
+                await SetQuestFlags(peer, [QfMemoryBossCollectBothRoses]);
 
         // A rose phase takes the random rose away (and its debuff).
         if (instance is not null) await DropStrayRose(player, StrayRoses.GetOrCreateValue(instance));
@@ -1012,14 +1024,90 @@ public static class MemoryTears
 
     static void RemoveRoseAfter(Player player, uint id)
     {
-        if (id == 0) return;
+        if (id == 0 || player.Instance is not { } instance) return;
         global::Game.SendAfter(player, RoseRemoveAfter, () =>
         {
-            if (player.Instance is { } instance)
-                instance.ContentState.AddOrUpdate(RoseObjectsKey, "", (_, list) =>
-                    string.Join(',', list.Split(',').Where(part => part != $"{id}")));
-            return global::Game.SendWorldRemoval(player, id, $"0x02bd Rose 0x{id:x} returned");
+            // Whoever is still there removes it: the one who returned it may have left meanwhile.
+            if (global::Game.LiveAreaPlayer(player, instance) is not { } live) return Task.CompletedTask;
+            instance.ContentState.AddOrUpdate(RoseObjectsKey, "", (_, list) =>
+                string.Join(',', list.Split(',').Where(part => part != $"{id}")));
+            return global::Game.SendWorldRemoval(live, id, $"0x02bd Rose 0x{id:x} returned");
         });
+    }
+
+    /// <summary>Everyone the roses' quest belongs to: the live players of <paramref name="player"/>'s instance, and it.</summary>
+    static IEnumerable<Player> RoseParty(Player player)
+    {
+        var peers = player.Instance?.PlayersExcept(player.Id).Where(p => !p.Closed && !p.LeavingArea) ?? [];
+        return player.Closed || player.LeavingArea ? peers : peers.Prepend(player);
+    }
+
+    /// <summary>A module unload takes the rose debuffs off whoever carries one.</summary>
+    public static IDisposable CleanupOnUnload() => new RoseCleanup();
+
+    sealed class RoseCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var player in RoseDebuffed.Keys.ToArray())
+                if (!player.Closed) ClearRoseDebuff(player);
+            RoseDebuffed.Clear();
+        }
+    }
+
+    /// <summary>A rose bearer who leaves or dies lets it go: the rose stands where it grew, to be picked up again, its
+    /// debuff goes, and a player who stays loses the held flag.</summary>
+    static async Task ReleaseRoses(Player player, bool leaving)
+    {
+        ClearRoseDebuff(player);
+        if (player.Instance is not { } instance) return;
+        var gate = RoseGate(instance);
+        await gate.WaitAsync();
+        try
+        {
+            var others = instance.PlayersExcept(player.Id).Where(p => !p.Closed && !p.LeavingArea).ToArray();
+            var sender = others.FirstOrDefault() ?? (leaving ? null : player);
+            if (StrayRoses.TryGetValue(instance, out var stray) && stray.HeldBy == player.Id)
+            {
+                stray.HeldBy = 0;
+                if (sender is not null && stray.Id != 0) await ShowRoseAgain(sender, stray.Id, stray.Blue);
+            }
+            if (Roses(instance) is not { Initialized: true } state) return;
+            foreach (bool blue in new[] { true, false })
+            {
+                if (!ClientHasQuestFlag(player, blue ? QfBlueRoseHeld : QfRedRoseHeld)
+                    || (blue ? state.BlueReturned : state.RedReturned)) continue;
+                if (blue) state.BlueCollected = false; else state.RedCollected = false;
+                if (sender is not null) await ShowRoseAgain(sender, blue ? state.BlueRoseId : state.RedRoseId, blue);
+                if (!leaving) await SetQuestFlags(player, [blue ? QfBlueRoseHeld : QfRedRoseHeld], on: false);
+            }
+            if (sender is not null) SaveRoses(sender, state);
+        }
+        finally { gate.Release(); }
+    }
+
+    static async Task ShowRoseAgain(Player player, uint id, bool blue)
+    {
+        if (id == 0) return;
+        await UpdateRoseState(player, id, blue ? CollectableBlueRosePath : CollectableRedRosePath, delete: 0, collected: 0);
+        await PlayRoseClip(player, id, RoseIdleClip);
+    }
+
+    /// <summary>A portal phase that ended without both roses (aborted, or out of time): its roses go, and every player's
+    /// rose flags and debuffs with them.</summary>
+    static async Task EndRosePhase(Player player, InstanceState instance, ColourfulRosesState state)
+    {
+        await ClearRoseObjects(player);
+        state.BlueRoseId = state.RedRoseId = 0;
+        state.BlueReturned = state.RedReturned = true;
+        SaveRoses(player, state);
+        foreach (var peer in RoseParty(player))
+        {
+            ClearRoseDebuff(peer);
+            var clear = new[] { QfBlueRoseHeld, QfRedRoseHeld, QfMemoryBossCollectBothRoses }
+                .Where(f => ClientHasQuestFlag(peer, f)).ToList();
+            if (clear.Count > 0) await SetQuestFlags(peer, clear, on: false);
+        }
     }
 
     static async Task GrowRose(Player player, uint id)
@@ -1034,7 +1122,21 @@ public static class MemoryTears
 
     static async Task TickColourfulRoses(Player player)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Instance is not { } instance) return;
+        if (player.Closed || player.LeavingArea || player.Instance is not { } instance) return;
+        if (player.PlayerLife == 0)
+        {
+            // A bearer who died drops the rose.
+            if (RoseDebuffed.ContainsKey(player)) await ReleaseRoses(player, leaving: false);
+            return;
+        }
+        var gate = RoseGate(instance);
+        await gate.WaitAsync();
+        try { await TickColourfulRosesLocked(player, instance); }
+        finally { gate.Release(); }
+    }
+
+    static async Task TickColourfulRosesLocked(Player player, InstanceState instance)
+    {
         var (px, py) = player.Walk.Position(AreaTime(player));
         bool holdingStray = await TickStrayRose(player, instance, px, py);
         // The roses and the quest come with the Incarnation's portal phases, a new pair each phase.
@@ -1044,6 +1146,7 @@ public static class MemoryTears
         if (Roses(instance) is not { Initialized: true } state || state.Phase != phase)
             state = await InitColourfulRoses(player, phase);
         if (state.BlueReturned && state.RedReturned) return;
+        if (instance.HasState(DreadRosesEnded(phase))) { await EndRosePhase(player, instance, state); return; }
         if (UberPhase(player, phase)) await GrowDroppedRoses(player, state);
         if (holdingStray) return;
 
@@ -1203,8 +1306,10 @@ public static class MemoryTears
         SaveRoses(player, state);
         if (state.BlueReturned && state.RedReturned)
         {
-            if (ClientHasQuestFlag(player, QfMemoryBossCollectBothRoses))
-                await SetQuestFlags(player, [QfMemoryBossCollectBothRoses], on: false);
+            // The quest is the whole party's: it goes for everyone in the instance.
+            foreach (var peer in RoseParty(player))
+                if (ClientHasQuestFlag(peer, QfMemoryBossCollectBothRoses))
+                    await SetQuestFlags(peer, [QfMemoryBossCollectBothRoses], on: false);
             player.Instance?.SetState(DreadRosesReturned(state.Phase));
         }
         return true;
@@ -1221,6 +1326,7 @@ public static class MemoryTears
         };
         player.Area.Buffs.Set(player.Id, BuffRows.Spec(blue ? BlueRoseDebuff : RedRoseDebuff, player.Id, stats));
         player.Area.SetStatBuff(new EntityId(player.Id), RoseDebuffOwner, stats);
+        RoseDebuffed[player] = 0;
     }
 
     static void ClearRoseDebuff(Player player)
@@ -1228,6 +1334,7 @@ public static class MemoryTears
         player.Area.Buffs.Clear(player.Id, RedRoseDebuff, player.Id);
         player.Area.Buffs.Clear(player.Id, BlueRoseDebuff, player.Id);
         player.Area.RemoveStatBuff(new EntityId(player.Id), RoseDebuffOwner);
+        RoseDebuffed.TryRemove(player, out _);
     }
 
     static async Task UpdateRoseState(Player player, uint roseId, string path, int delete, int collected)
