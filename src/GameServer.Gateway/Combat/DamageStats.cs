@@ -97,11 +97,17 @@ public static class DamageStats
         + SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false)
         + AttackStrengthBonus(get, melee, projectile, type == DamageType.Physical, wieldingWand, retaliation);
 
-    /// <summary>Strength's damage bonus as PoB's actor.strDmgBonus does it: floor(Strength / 5), 0 with
-    /// gain_no_inherent_bonus_from_strength.</summary>
-    public static double StrengthDamageBonus(Func<uint, int> get) =>
-        get(Stat.GainNoInherentBonusFromStrength) != 0 ? 0
-            : Math.Max(0L, (long)get(Stat.Strength) + get(Stat.MeleeDamageBonusAttributesFromJewels)) / 5;
+    /// <summary>Inherent Strength damage before its attack and Iron Will eligibility checks.</summary>
+    public static double StrengthDamageBonus(Func<uint, int> get)
+    {
+        if (get(Stat.GainNoInherentBonusFromStrength) != 0) return 0;
+        long strength = Math.Max(0L, (long)get(Stat.Strength) + get(Stat.MeleeDamageBonusAttributesFromJewels));
+        return InherentStrengthDamage(strength,
+            get(Stat.StrengthDamageBonusGrantsMeleePhysicalDamagePlus3PctPer10StrengthInstead) != 0);
+    }
+
+    internal static long InherentStrengthDamage(long strength, bool ironFortress) =>
+        ironFortress ? strength / 10 * 3 : strength / 5;
 
     /// <summary>"Attack skills have added lightning damage equal to % of maximum mana" (Stats.dat row 11881, client key
     /// 11882): PassiveSkills.dat graph id 22720, Whisperer "we know all", grants row 11881 with the value 6.</summary>
