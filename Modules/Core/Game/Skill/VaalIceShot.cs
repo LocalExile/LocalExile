@@ -22,7 +22,6 @@ public static partial class Game
             public readonly ushort Skill = skill;
             public readonly SupportedGem Source = source;
             public readonly long Expires = expires;
-            public readonly List<(int X, int Y)> Origins = [];
             public readonly List<uint> Actors = [];
         }
         SharpshooterSquad? sharpshooters;
@@ -36,7 +35,7 @@ public static partial class Game
             var playerStats = CharacterPlayerStats(Player);
             int count = Own(Stat.MaximumNumberOfVaalIceShotMirages);
             double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
-                key => playerStats.GetValueOrDefault(key), Own);
+                key => playerStats.GetValueOrDefault(key), Own, DurationKinds(Player, source.Effect));
             if (count <= 0 || seconds <= 0) return;
             var squad = new SharpshooterSquad(skillId, source, Runtime.Now + ProjectileRuntime.Time(seconds));
             sharpshooters = squad;
@@ -48,7 +47,6 @@ public static partial class Game
                 double offset = count == 1 ? 0 : (i / (double)(count - 1) - .5) * SharpshooterArcDegrees * Math.PI / 180;
                 (int X, int Y) at = ((int)Math.Round(player.X + Math.Cos(behind + offset) * SharpshooterDistance),
                     (int)Math.Round(player.Y + Math.Sin(behind + offset) * SharpshooterDistance));
-                squad.Origins.Add(at);
                 squad.Actors.Add(0);
                 int index = i;
                 SpawnPlayerMirage(skillId, source, attached: false, () => at, () => Active && sharpshooters == squad,
@@ -56,6 +54,9 @@ public static partial class Game
             }
             Runtime.Schedule(squad.Expires, () => { if (sharpshooters == squad) EndSharpshooters(); });
         }
+
+        // The player's death ends the squad (called from the death cleanup).
+        internal void EndSharpshootersOnDeath() => EndSharpshooters();
 
         // Called at the contact of each of the player's own (non-Vaal) Ice Shot releases.
         internal void SharpshootersFire((int X, int Y) aim)
@@ -73,18 +74,24 @@ public static partial class Game
             var stats = new Dictionary<uint, int>(squad.Source.Stats) { [Stat.ModifiersToProjectileCountDoNotApply] = 1 };
             var captured = squad.Source with { Stats = stats };
             long stagger = ProjectileRuntime.Time(Math.Max(0, squad.Source.Stats.GetValueOrDefault(Stat.VaalIceShotMinionDelayAttackMs)) / 1000d);
-            for (int i = 0; i < squad.Origins.Count; i++)
+            for (int i = 0; i < squad.Actors.Count; i++)
             {
                 int index = i;
                 Runtime.Schedule(Runtime.Now + i * stagger, () =>
                 {
-                    if (sharpshooters != squad || Runtime.Now >= squad.Expires || Player.PlayerLife == 0) return;
-                    var from = squad.Origins[index];
+                    if (sharpshooters != squad) return;
+                    if (Runtime.Now >= squad.Expires || Player.PlayerLife == 0)
+                    {
+                        EndSharpshooters();
+                        return;
+                    }
+                    // A mirage fires from where it stands: the spawn moves a point in a wall onto walkable floor.
                     uint actor = squad.Actors[index];
-                    if (actor != 0)
-                        WorldRecords(actor, () => sharpshooters == squad
-                            ? [InstanceProtocol.ActionStarted(actor, from.X, from.Y, aim.X, aim.Y, squad.Skill, 0xffff, 0x0408),
-                                InstanceProtocol.ActionEnded(actor)] : null);
+                    if (actor == 0 || !Player.Area.Monsters.TryGetValue(actor, out var mirage)) return;
+                    var from = mirage.Walk.Position(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
+                    WorldRecords(actor, () => sharpshooters == squad
+                        ? [InstanceProtocol.ActionStarted(actor, from.X, from.Y, aim.X, aim.Y, squad.Skill, 0xffff, 0x0408),
+                            InstanceProtocol.ActionEnded(actor)] : null);
                     var crit = CaptureSkillCriticalRoll(Player, squad.Skill);
                     var use = CaptureGemProjectile(Player, this, squad.Skill, gem, aim, crit, from: from,
                         capturedSkill: captured, fromMirage: true);
