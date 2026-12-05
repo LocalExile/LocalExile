@@ -269,7 +269,7 @@ public sealed class MonsterPoisons
                 strongest = poison;
         }
         return strongest is { } best && first is { } source
-            ? new(at, remaining, (best.DamagePerSecond, best.Until), count, new(source.From, source.Loot), best.Owner) : null;
+            ? new(at, remaining, (best.DamagePerSecond, best.Until), count, new(source.From, source.Loot), source.Owner) : null;
     }
 
     /// <summary>The highest damage stack still running at <paramref name="now"/>, or the one the death that cleared the

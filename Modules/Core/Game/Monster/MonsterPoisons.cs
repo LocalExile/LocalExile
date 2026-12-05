@@ -143,7 +143,7 @@ public static partial class Game
         int extraFromChance = additionalAllowed
             && RandomRolls.Chance(Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
         if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
-            ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), playerOwned ? player : null)) return false;
+            ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), player)) return false;
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
@@ -207,7 +207,7 @@ public static partial class Game
     {
         var active = player.Area.ActivePoisonMonsters;
         if (active.Count == 0) return;
-        var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage)>();
+        var hits = new List<(uint Id, SpawnedMonster M, uint Life, Player? PoisonOwner)>();
         using (ProjectileMutation(player))
         {
             if (player.Closed || player.LeavingArea || active.Count == 0) return;
@@ -236,20 +236,22 @@ public static partial class Game
                     int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: true, AreaTime(player));
                     bool stageStarts = false;
                     var source = m.Poisons.LethalPoisonOwner;
-                    var credited = source is { Closed: false, LeavingArea: false }
-                        && ReferenceEquals(source.Instance, player.Instance) ? source : player;
-                    if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(credited, m, lifeDamage, poisonDeath: true);
+                    var credited = source is null ? player : DotOwner(player, source);
+                    if (lifeDamage > 0)
+                        (m.Life, stageStarts) = credited is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
+                            : TakeOwnerDamageLocked(credited, m, lifeDamage, poisonDeath: true);
                     m.Aggro = m.Life > 0;
                     if (m.Life == 0)
                     {
+                        if (credited is null) CaptureLootAilmentsAtDeath(m, now);
                         m.Dead = true;
                         CleanupDeadMonsterLocked(player.Area, id, m);
                         if (source is not null) m.LastHitBy = credited;
-                        CollectVaalSoulAtDeathLocked(credited, m);
+                        if (credited is not null) CollectVaalSoulAtDeathLocked(credited, m);
                         m.Poisons.ClearAtDeath(now, poisonDeath: true);
                         RecordDegenLoot(player.Area, m, m.Poisons.DeathLootAt ?? now, m.Poisons.DeathLoot);
                     }
-                    hits.Add((id, m, m.Life, damage));
+                    hits.Add((id, m, m.Life, source));
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }
                 if (m.Dead || m.Life == 0 || !m.Poisons.Poisoned)
@@ -265,7 +267,7 @@ public static partial class Game
             }
             if (done is not null) foreach (uint id in done) active.Remove(id);
         }
-        foreach (var (id, m, life, damage) in hits)
+        foreach (var (id, m, life, source) in hits)
         {
             if (life == 0)
                 SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
@@ -275,7 +277,12 @@ public static partial class Game
                     $"0x01b1 monster 0x{id:x} ({m.Label}) died of poison");
             else
                 Note(life == 0 ? $"0x01b1 monster 0x{id:x} ({m.Label}) died of poison" : null);
-            if (life == 0) await DotKilled(player, id, m);
+            if (life == 0)
+            {
+                if (source is not null && DotOwner(player, source) is null)
+                    await MonsterKilled(player, id, m, byMinion: true, byHit: false);
+                else await DotKilled(player, id, m);
+            }
         }
     }
 }
