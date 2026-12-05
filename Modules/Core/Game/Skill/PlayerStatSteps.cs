@@ -417,6 +417,8 @@ public static partial class Game
             int block = Math.Clamp(player.Pools.BlockChance, 0, player.Pools.BlockChanceMax);
             if (GetIn(stats, Stat.DamagePlusPctPer1PctBlockChance) is int perBlock and not 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)perBlock * block);
+            if (GetIn(stats, Stat.SpellDamagePlusPctPer5PctBlockChance) is int spellPerBlock and not 0)
+                AddTo(stats, Stat.SpellDamagePlusPct, (long)spellPerBlock * (block / 5));
             if (GetIn(stats, Stat.CriticalStrikeMultiplierPlusPer1PctBlockChance) is int critPerBlock and not 0)
                 AddTo(stats, Stat.BaseCriticalStrikeMultiplierPlus, (long)critPerBlock * block);
         });

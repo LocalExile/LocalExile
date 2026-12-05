@@ -961,6 +961,9 @@ public static partial class Game
     {
         double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         double until = now + seconds;
+        magnitude += (long)(Math.Max(0, player.Pools.BlockChance) / 2)
+            * playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPctPer2PctAttackBlockChance);
+        pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.NumberOfAdditionalHallowingFlameAllowed));
 
         var list = HallowingFlameStacks.GetOrCreateValue(m);
