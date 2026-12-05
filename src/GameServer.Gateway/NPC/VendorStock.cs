@@ -12,12 +12,59 @@ public static class VendorStock
     /// <paramref name="Labelled"/>: development tabs added after them need their names sent.</summary>
     public sealed record Window(List<NpcShops.ShopTab> Tabs, string Key, Dictionary<uint, Guid> Finite, bool Labelled = false);
 
+    /// <summary>Builds the stock of a vendor profile kind in place of the generic equipment stock; a module registers one per
+    /// kind (<see cref="Providers"/>). Its stock is kept per account and league, not per character, and its entries stay until the
+    /// provider's <see cref="Stamp"/> rises.</summary>
+    public interface IProvider
+    {
+        int Slots { get; }
+        /// <summary>The account's progress stamp; the stock is rebuilt when it rises above the saved one.</summary>
+        int Stamp(AccountStash account);
+        Item? Generate(int slot, int stamp, GenerateContext context);
+        /// <summary>Goods always on offer next to the generated slots (not finite).</summary>
+        IEnumerable<Item> Offers(ItemCatalog items, VendorPrices price, LeagueRules rules);
+        /// <summary>Sort key of a good in the window.</summary>
+        int Order(Item item, ItemCatalog items);
+    }
+    public sealed record GenerateContext(ItemCatalog Items, ItemRolls Rolls, VendorPrices Price, Random Random);
+    /// <summary>The providers by <see cref="VendorProfile"/> kind. A module sets its own when it loads.</summary>
+    public static readonly Dictionary<string, IProvider> Providers = new(StringComparer.Ordinal);
+
     public static string Key(string npc, string league) => "vendors.stock." + league + "." +
-        (VendorCatalog.Default.Find(npc) is { Kind: "Kirac" } ? "Kirac" : npc);
+        (VendorCatalog.Default.Find(npc) is { } p && Providers.ContainsKey(p.Kind) ? p.Kind : npc);
+
+    static bool IsAccountKey(string key) => Providers.Keys.Any(k => key.EndsWith("." + k, StringComparison.Ordinal));
+
+    /// <summary>Rolls an item's mods, sockets and links on a base, then prices it: the tail every generated offer shares.</summary>
+    public static Item? Finish(GenerateContext ctx, ItemCatalog.BaseType? type, ItemRarity rarity, int itemLevel)
+    {
+        var (items, rolls, price, random) = (ctx.Items, ctx.Rolls, ctx.Price, ctx.Random);
+        if (type is not { Supported: true }) return null;
+        var item = ItemCatalog.Create(type, random: random) with { ItemLevel = (byte)itemLevel,
+            Quality = type.Components.Contains("Quality") && random.Next(10) == 0 ? (byte)random.Next(1,21) : (byte)0 };
+        item = rolls.Roll(item, rarity, random);
+        int max = CurrencyEffects.MaximumSockets(item, type);
+        if (max > 0)
+        {
+            int capacity = CurrencyEffects.SocketCapacity(item, type);
+            var choices = (capacity == 4
+                ? new[] { (Count: 1, Weight: 100), (Count: 2, Weight: 90), (Count: 3, Weight: 80), (Count: 4, Weight: 30) }
+                : new[] { (Count: 1, Weight: 50), (Count: 2, Weight: 120), (Count: 3, Weight: 100),
+                    (Count: 4, Weight: 30), (Count: 5, Weight: 5), (Count: 6, Weight: 1) }).Where(c => c.Count <= max).ToArray();
+            int draw = random.Next(choices.Sum(c => c.Weight)), sockets = 1;
+            foreach (var c in choices) { draw -= c.Weight; if (draw < 0) { sockets = c.Count; break; } }
+            var links = ItemCatalog.RollSocketLinks(sockets, random);
+            item = item with { Sockets = [.. Enumerable.Range(0, sockets).Select(_ => new ItemSocket(
+                SocketColours.Roll(items.Requirements(type), itemLevel, item.Quality, random)))], Links = links };
+        }
+        // Rare stock was unidentified in the capture; keep its rolled affixes in the saved server item.
+        if (rarity == ItemRarity.Rare) item = item with { Identified = false };
+        return price.Price(item);
+    }
 
     public static bool Consume(string character, string key, Guid token, AccountStash? account = null) => Saves.Atomically(() =>
     {
-        bool shared = key.EndsWith(".Kirac",StringComparison.Ordinal) && account is not null;
+        bool shared = IsAccountKey(key) && account is not null;
         var json = shared ? account!.ModuleData(key) : CharacterSaves.ModuleData(character, key);
         if (json is null) return false;
         var state = JsonSerializer.Deserialize<State>(json)!;
@@ -38,9 +85,10 @@ public static class VendorStock
         if (profile is null) return new([], "", []);
         var price = VendorPrices.For(items, hardMode);
         string key = Key(npc, league);
-        bool shared = profile.Kind == "Kirac" && account is not null;
-        int offeredTier = shared ? KiracProgress.For(account).Tier : 1;
-        int count = profile.Kind switch { "Weapons" => 60, "Magic" => 40, "Kirac" => 18, _ => 0 };
+        Providers.TryGetValue(profile.Kind, out var provider);
+        bool shared = provider is not null && account is not null;
+        int offeredTier = shared ? provider!.Stamp(account!) : 1;
+        int count = provider?.Slots ?? profile.Kind switch { "Weapons" => 60, "Magic" => 40, _ => 0 };
         bool Eligible(ItemCatalog.BaseType t) => t.Supported && t.DropLevel > 0
             && t.Components.Contains("Mods") && !rules.ShopExcludedClasses.Contains(t.Class)
             && !t.Name.StartsWith('[') && !t.Id.Contains("Royale") && t.ModDomain == 1;
@@ -60,25 +108,11 @@ public static class VendorStock
         var candidatesByRarity = new Dictionary<ItemRarity,ItemCatalog.BaseType[][]>();
         Item? Generate(int slot)
         {
-            if (profile.Kind == "Kirac" && slot == 17)
-            {
-                var scarab = items.Find("Metadata/Items/Scarabs/ScarabSettlers1");
-                var chaos = items.Find("Chaos Orb");
-                return scarab is { Supported:true } && chaos is not null
-                    ? ItemCatalog.Create(scarab) with { Price = [(chaos.Hash,4)] } : null;
-            }
+            if (provider is not null) return provider.Generate(slot, offeredTier, new(items, rolls, price, random));
             int roll = random.Next(100);
             var rarity = roll < 2 ? ItemRarity.Rare : roll < 32 ? ItemRarity.Magic : ItemRarity.Normal;
             ItemCatalog.BaseType? type;
             int itemLevel;
-            if (profile.Kind == "Kirac")
-            {
-                int maxTier = offeredTier;
-                int tier = slot < maxTier ? slot + 1 : random.Next(1, maxTier + 1);
-                type = items.Find($"Metadata/Items/Maps/MapKeyTier{tier}");
-                itemLevel = 82;
-            }
-            else
             {
                 itemLevel = Math.Max(1, Math.Min(level, profile.TownLevel) + 2 - (int)rarity);
                 if (!candidatesByRarity.TryGetValue(rarity,out var candidates))
@@ -97,40 +131,20 @@ public static class VendorStock
                 if (type.Components.Contains("Flask") && rarity == ItemRarity.Rare) rarity = ItemRarity.Magic;
                 itemLevel = Math.Max(1, Math.Min(level, profile.TownLevel) + 2 - (int)rarity);
             }
-            if (type is not { Supported: true }) return null;
-            var item = ItemCatalog.Create(type, random: random) with { ItemLevel = (byte)itemLevel,
-                Quality = type.Components.Contains("Quality") && random.Next(10) == 0 ? (byte)random.Next(1,21) : (byte)0 };
-            item = rolls.Roll(item, rarity, random);
-            int max = CurrencyEffects.MaximumSockets(item, type);
-            if (max > 0)
-            {
-                int capacity = CurrencyEffects.SocketCapacity(item, type);
-                var choices = (capacity == 4
-                    ? new[] { (Count: 1, Weight: 100), (Count: 2, Weight: 90), (Count: 3, Weight: 80), (Count: 4, Weight: 30) }
-                    : new[] { (Count: 1, Weight: 50), (Count: 2, Weight: 120), (Count: 3, Weight: 100),
-                        (Count: 4, Weight: 30), (Count: 5, Weight: 5), (Count: 6, Weight: 1) }).Where(c => c.Count <= max).ToArray();
-                int draw = random.Next(choices.Sum(c => c.Weight)), sockets = 1;
-                foreach (var c in choices) { draw -= c.Weight; if (draw < 0) { sockets = c.Count; break; } }
-                var links = ItemCatalog.RollSocketLinks(sockets, random);
-                item = item with { Sockets = [.. Enumerable.Range(0, sockets).Select(_ => new ItemSocket(
-                    SocketColours.Roll(items.Requirements(type), itemLevel, item.Quality, random)))], Links = links };
-            }
-            // Rare stock was unidentified in the capture; keep its rolled affixes in the saved server item.
-            if (rarity == ItemRarity.Rare) item = item with { Identified = false };
-            return price.Price(item);
+            return Finish(new(items, rolls, price, random), type, rarity, itemLevel);
         }
 
         var state = Saves.Atomically(() =>
         {
             var json = shared ? account!.ModuleData(key) : CharacterSaves.ModuleData(character, key);
             var old = json is null ? null : JsonSerializer.Deserialize<State>(json);
-            refreshKirac |= profile.Kind == "Kirac" && old is not null && offeredTier > old.OfferedTier;
+            refreshKirac |= provider is not null && old is not null && offeredTier > old.OfferedTier;
             var entries = old is null || refreshKirac ? new List<Entry>() : new List<Entry>(old.Entries);
             bool changed = old is null || refreshKirac;
             int refreshLevels = SystemSettings.Default.VendorRefreshLevels;
             for (int i = 0; i < count; i++)
             {
-                if (i < entries.Count && (profile.Kind == "Kirac" || entries[i].RefreshAt > level)) continue;
+                if (i < entries.Count && (provider is not null || entries[i].RefreshAt > level)) continue;
                 if (Generate(i) is not { } item) { notes.Add($"No priced generated offer for {npc} slot {i}"); continue; }
                 int next = refreshLevels <= 1
                     ? level + 1
@@ -169,7 +183,8 @@ public static class VendorStock
                     : new[] { "Orb of Alchemy", "Orb of Chance", "Orb of Regret", "Orb of Transmutation", "Orb of Alteration", "Orb of Scouring", "Orb of Augmentation", "Portal Scroll", "Orb of Fusing", "Jeweller's Orb", "Chromatic Orb", "Glassblower's Bauble" }) Supply(name);
             }
         }
-        if (profile.Kind == "Kirac") Supply("Orb of Unmaking");
+        if (provider is not null)
+            foreach (var offer in provider.Offers(items, price, rules)) goods.Add((offer, null));
         var tabs = new List<NpcShops.ShopTab>();
         var finite = new Dictionary<uint, Guid>();
         void Pack(string name, IEnumerable<(Item Item, Guid? Token)> source, bool columns = false)
@@ -197,18 +212,8 @@ public static class VendorStock
             }
             if (page.Count > 0) Flush();
         }
-        if (profile.Kind == "Kirac")
-        {
-            int Order(Item item)
-            {
-                string id = items.ByHash(item.TypeHash)!.Id;
-                if (id == "Metadata/Items/Scarabs/ScarabSettlers1") return 1;
-                const string maps = "Metadata/Items/Maps/MapKeyTier";
-                return id.StartsWith(maps, StringComparison.Ordinal) && int.TryParse(id[maps.Length..], out int tier)
-                    ? tier + 1 : 0;
-            }
-            Pack("Goods", goods.OrderBy(g => Order(g.Item)), columns:true);
-        }
+        if (provider is not null)
+            Pack("Goods", goods.OrderBy(g => provider.Order(g.Item, items)), columns:true);
         else
             Pack("Goods", goods.OrderBy(g => g.Token is null ? 1 : 0)
                 .ThenByDescending(g => items.ByHash(g.Item.TypeHash)!.Width)

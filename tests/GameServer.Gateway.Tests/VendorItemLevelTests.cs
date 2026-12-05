@@ -157,18 +157,18 @@ public class VendorItemLevelTests : IDisposable
         }
         Assert.All(kirac.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"),
             i=>Assert.Equal("Metadata/Items/Maps/MapKeyTier1",catalog.ByHash(i.Item.TypeHash)!.Id));
-        Assert.Equal(1000,KiracProgress.For(stash).ShopRerollCost);
+        Assert.Equal(1000,KiracTiers.For(stash).ShopRerollCost);
         Assert.Equal(kirac.Finite.Values.Order(),Kirac("AnotherCharacter").Finite.Values.Order());
         Assert.True(KiracProgress.Complete(stash,"MapWorldsBeach",1));
         Assert.False(KiracProgress.Complete(stash,"MapWorldsBeach",5));
         Assert.Equal("5",stash.ModuleData("vendors.highestTier"));
-        Assert.Equal(2,KiracProgress.For(stash).Tier);
-        Assert.Equal(1500,KiracProgress.For(stash).ShopRerollCost);
+        Assert.Equal(2,KiracTiers.For(stash).Tier);
+        Assert.Equal(1500,KiracTiers.For(stash).ShopRerollCost);
         Assert.Empty(kirac.Finite.Values.Intersect(Kirac(name).Finite.Values));
         Assert.True(KiracProgress.Complete(stash,"MapWorldsStrand",2));
-        Assert.Equal(2,KiracProgress.For(stash).Tier);
+        Assert.Equal(2,KiracTiers.For(stash).Tier);
         Assert.True(KiracProgress.Complete(stash,"MapWorldsDunes",2));
-        Assert.Equal(3,KiracProgress.For(stash).Tier);
+        Assert.Equal(3,KiracTiers.For(stash).Tier);
         AccountStash.Forget(name); stash=AccountStash.For(name,catalog);
         Assert.Equal(3,KiracProgress.Completed(stash).Count);
         Assert.Equal("5",stash.ModuleData("vendors.highestTier"));

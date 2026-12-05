@@ -17,6 +17,8 @@ public sealed class VendorsModule : IModule
     {
         global::VendorsRules.LoadRulesNpcsData();
         global::Gambling.LoadGameData();
+        KiracTiers.LoadGameData();
+        VendorStock.Providers[KiracStock.Kind] = new KiracStock();
         // Every gem stock a league of the normal data set can ask for, with and without the support gem rewards (the
         // HardMode ones are built with that data set: Game.LoadHardModeData).
         foreach (bool supports in new[] { true, false })
