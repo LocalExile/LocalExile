@@ -36,7 +36,9 @@ public static partial class Game
 
     public static Dictionary<uint, int> WithFortification(Player player, Dictionary<uint, int> sources)
     {
-        int Get(uint key) => sources.GetValueOrDefault(key);
+        // Focus reaches the sources with the area's stat buffs, which CharacterStatSources adds after this step: ask the
+        // Focus state itself so the focused maximum (max_fortification_while_focused_+1_per_5) is observed.
+        int Get(uint key) => key == Stat.HasFocus && FocusActive(player) ? 1 : sources.GetValueOrDefault(key);
         var session = FortificationOf(player);
         if (player.PlayerLife == 0 && session.Value.Uncapped > 0) session.Clear();
         var value = session.Observe(AreaTime(player), Get);

@@ -697,6 +697,12 @@ public static class GameEvents
         foreach (var (owner, run) in AreaGenerated.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(AreaGenerated), () => run(player));
     }
 
+    public static async Task RunCurrencyUsed(Player player, Item currency, uint inventoryId, Item before, Item after)
+    {
+        foreach (var (owner, run) in CurrencyUsed.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(CurrencyUsed), () => run(player, currency, inventoryId, before, after));
+    }
+
     public static async Task RunPlayerEntered(Player player)
     {
         foreach (var (owner, run) in PlayerEntered.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(PlayerEntered), () => run(player));
@@ -1099,6 +1105,14 @@ public static class GameEvents
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
+    /// <summary>Whether an inventory row keeps the items the server put there (a window's server-filled slot): true
+    /// refuses the transfers out of it that are not a pick, which the row's own pick hook cannot see (Ctrl+click into
+    /// the stash, a vendor sell offer, a trade offer). What may go into a row is <see cref="InventoryRefusal"/>.</summary>
+    public static readonly GameEvent<Func<Player, byte, bool>> RowHoldsItems = new();
+    /// <summary>A currency item was used on an item and both were saved (C→S 0x71 / 0x72): the currency as it was, the
+    /// inventory id it was used from, and the target before and after. Not run for a Mirror of Kalandra (the target stays
+    /// as it was; the copy goes to the cursor) or for a currency that destroyed its target.</summary>
+    public static readonly GameEvent<Func<Player, Item, uint, Item, Item, Task>> CurrencyUsed = new();
     /// <summary>Optional <c>Mods</c>-component wire extension for an item (flag-only bits, bit-6 bytes before
     /// <c>RelicStyle</c>, and bit-7 bytes between <c>MagicProperties</c> and <c>MemoryStrands</c>). Filtered by the
     /// active league (<see cref="GameArea.Current"/> / <see cref="Program.ViewOf"/> / <see cref="Program.ActingPlayer"/>;
@@ -1482,6 +1496,19 @@ public static class GameEvents
     public static async Task<bool> AnyItemUse(Player player, byte row, InventoryItem item, ItemCatalog.BaseType type)
     {
         foreach (var run in ItemUse.For(player)) if (await run(player, row, item, type)) return true;
+        return false;
+    }
+
+    /// <summary>Whether a subscriber of <see cref="RowHoldsItems"/> keeps this row's items in place.</summary>
+    public static bool HoldsItems(Player player, byte row)
+    {
+        if (!RowHoldsItems.Any) return false;
+        foreach (var (owner, run) in RowHoldsItems.Subscribers(player))
+        {
+            bool held = false;
+            GameEventOwners.Guard(owner, nameof(RowHoldsItems), () => held = run(player, row));
+            if (held) return true;
+        }
         return false;
     }
 

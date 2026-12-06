@@ -787,7 +787,9 @@ if ($servers -contains 'Gateway') {
     while (-not ((Test-Path $gatewayLog) -and (Select-String -Path $gatewayLog -Pattern '\[gateway\] listening on' -Quiet))) {
         if ((Get-Date) -gt $deadline) { throw 'the Gateway did not start (logs\live-gateway.log, logs\live-gateway.err)' }
         $err = Join-Path $out 'live-gateway.err'
-        if ((Test-Path $err) -and (Get-Item $err).Length -gt 0) { throw "the Gateway failed to start (logs\live-gateway.err):`n$(Get-Content $err -Raw)" }
+        # The client.db updater writes its own lines there ("[sql] client: 1 file(s) applied"): not a failure.
+        $errors = if (Test-Path $err) { @(Get-Content $err | Where-Object { $_ -and $_ -notmatch '^\[sql\] ' }) } else { @() }
+        if ($errors.Count -gt 0) { throw "the Gateway failed to start (logs\live-gateway.err):`n$(Get-Content $err -Raw)" }
         Report-Wait 'the Gateway' $waitStart $gatewayLog
         Start-Sleep -Milliseconds 500
     }

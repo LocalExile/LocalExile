@@ -254,6 +254,18 @@ static class VendorsFeature
             return;
         }
         var candidate = items.Items(row).FirstOrDefault(i => i.Id == itemId);
+        // A socketed passive jewel leaves only through the pick-up or a swap (Items.cs: PickUpItem, HeldOntoItem,
+        // PlaceItem), which check the tree it holds up.
+        if (candidate is not null && row == PlayerInventories.PassiveJewels)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is socketed in the passive tree");
+            return;
+        }
+        if (candidate is not null && GameEvents.HoldsItems(player, row))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: row {row} keeps item {itemId}");
+            return;
+        }
         if (candidate is not null && IsQuestItem(player, candidate.Item))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is a quest item");

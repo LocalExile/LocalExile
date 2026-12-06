@@ -52,10 +52,14 @@ why `RingRadii` returns 960-1320, 1320-1680, 1680-2040, 2040-2400 and 2400-2880.
 
 For stat effects, the same node exclusions as the timeless radius apply: class starts, jewel sockets, ascendancy nodes,
 masteries, proxy/expansion nodes and cluster-jewel passives are not ordinary passive-tree nodes for this purpose. The
-socket itself is excluded. The allocation bypass may target any ordinary passive node in the disc/ring, including jewel
-sockets, notables and keystones, but not starts, ascendancy, masteries, proxy/expansion or cluster nodes. A passive
+socket itself is excluded. The allocation bypass may target any ordinary passive node in the disc/ring, notables and
+keystones included, but not jewel sockets, starts, ascendancy, masteries, proxy/expansion or cluster nodes (poewiki
+"Jewel", "Intuitive Leap", "Thread of Hope", "Impossible Escape": no Passage jewel enables a jewel socket). A passive
 conquered by a timeless jewel cannot be modified by another jewel; the client enforces this and Path of Building's
-radius functions skip `node.conqueredBy` nodes, so the radius layer must do the same.
+radius functions skip `node.conqueredBy` nodes, so the radius layer must do the same. Anoint-only passives
+(`PassiveSkills.IsAnointmentOnly`: Blight's 29 special notables and Worship the Blightheart) sit in a hidden graph
+group inside the tree's area but are not on the drawn tree; no radius counts them (poewiki "Jewel"), so
+`PassiveTree` gives them no position and no radius query or bypass returns them.
 
 **Allocated vs unallocated.** Most radius jewels only change the stats of **allocated** passives. Three mechanics also
 read **unallocated** nodes:
@@ -283,9 +287,9 @@ jewel's disc/ring stand without a path to the class start. Thread of Hope select
 server's `OrdinaryPassiveRules` allows a bypass node that is not otherwise connected, but it does **not** make that
 node a bridge: its neighbours are only reachable when the bypass node is itself adjacent to the normal connected
 component (Path of Building's dependency model, and the PoEDB Intuitive Leap restriction). The bypass map records the
-provider socket(s), and a bypass node is only honoured when one provider socket is itself connected to the tree. Thread
-of Hope follows the wiki and does not enable jewel sockets in its ring; Intuitive Leap does. The bypass set is rebuilt
-from the candidate allocation, and taking the jewel out is refused while a passive still depends on it.
+provider socket(s), and a bypass node is only honoured when one provider socket is itself connected to the tree. No
+Passage jewel enables a jewel socket (Thread of Hope, Intuitive Leap and Impossible Escape alike). The bypass set is
+rebuilt from the candidate allocation, and taking the jewel out is refused while a passive still depends on it.
 `PassiveTree.NodesInRing` uses the client's inclusive-inner/inclusive-outer check.
 
 **Unnatural Instinct** (Viridian, Small, limit 1) zeroes allocated small passives in radius and grants the stats of
@@ -324,14 +328,14 @@ and the display base radius 800; the effect uses Path of Building 3_16's Small r
 Items made before the graph-id fix store the row and are migrated when the save loads.
 
 Rule: the jewel socket must be allocated and connected, and the chosen keystone must be allocated. Every ordinary
-passive within **960** of that keystone is a bypass node with the jewel socket as provider; the keystone itself is
-excluded. The server refuses taking the jewel out or swapping it while one of those nodes remains. Live: Versatile
-Combatant (row 2444, graph 50679) showed the client's ring; node 29547 (Life Leech, 293 units from the keystone) was
-accepted without a path, and the pickup was refused until 29547 was refunded. Supreme Ego (row 2312, graph 49639)
-showed no ring while the keystone was unallocated; after allocating it the ring appeared and Dire Torment (9015) next
-to it was accepted. Replenishing Remedies (50690, 953.7 units from Supreme Ego) is inside the client's ring and is now
-accepted by the server too. The command warns when the chosen keystone is not allocated. The items and nodes were then
-removed.
+passive within **960** of that keystone (jewel sockets excluded) is a bypass node with the jewel socket as provider; the
+keystone itself is excluded. The server refuses taking the jewel out or swapping it while one of those nodes remains.
+Live: Versatile Combatant (row 2444, graph 50679) showed the client's ring; node 29547 (Life Leech, 293 units from the
+keystone) was accepted without a path, and the pickup was refused until 29547 was refunded. Supreme Ego (row 2312, graph
+49639) showed no ring while the keystone was unallocated; after allocating it the ring appeared and Dire Torment (9015)
+next to it was accepted. Replenishing Remedies (50690, 953.7 units from Supreme Ego) is inside the client's ring and is
+now accepted by the server too. The command warns when the chosen keystone is not allocated. The items and nodes were
+then removed.
 
 ## Mechanism groups
 
@@ -500,8 +504,8 @@ Large Ring and Massive Ring (Uber); `RingRadii` maps the selected `local_jewel_v
 (ring size `JewelRingRadiusValuesUnique__1`/`__2`, donut allocation `AllocateDisconnectedPassivesDonutUnique__1`, and
 `AllResistancesUnique__6`) are **explicit**, matching retail: there is no `local_jewel_effect_base_radius` stat to draw
 a filled disc, Divine Orbs reroll Variable rings (1-4) while keeping Massive (5), and Vaal Orbs / The Gulf add corrupted
-implicits without replacing the ring. Following the wiki, Thread of Hope does not enable jewel sockets in the ring (Intuitive Leap
-does). Implemented with the same removal refusal as Intuitive Leap.
+implicits without replacing the ring. Following the wiki, Thread of Hope does not enable jewel sockets in the ring (no
+Passage jewel does). Implemented with the same removal refusal as Intuitive Leap.
 
 **Unnatural Instinct** (Viridian, Small, limit 1): allocated small passives in radius grant nothing; unallocated small
 passives in radius grant all their bonuses. This is not an allocation bypass; it swaps which small passives contribute.

@@ -76,7 +76,13 @@ public static partial class Game
         public bool Building;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
+        /// <summary>The build's own-aura restriction (OwnAuraRestrictionValue): every gem's record publishes the same
+        /// value, and each read summed the item-stat sources again (2026-12-05: 7% of a fighting Gateway's CPU).</summary>
+        public int? OwnAuraRestriction;
     }
+
+    static int BuildOwnAuraRestriction(Player player) => BuildScopeOf(player) is { Building: true } build
+        ? build.OwnAuraRestriction ??= OwnAuraRestrictionValue(player) : OwnAuraRestrictionValue(player);
 
     public static readonly AsyncLocal<SkillBuildScope?> StatsScope = new();
 
@@ -197,8 +203,9 @@ public static partial class Game
         {
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
+            // Undeniable's off-hand accuracy too, as the default attack's timing (DefaultAttackSeconds) counts it.
             int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-                stats, weapon.IncreasedAttackSpeed(stats));
+                stats, weapon.IncreasedAttackSpeed(stats), AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
             list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
             AddHand(offHit, "off_hand");
             // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
@@ -490,6 +497,13 @@ public static partial class Game
                 if (SkillsFor(player).CooldownGroup(effect, level) is 1 or 11 && Stat.SkillCooldownGroupOverride is var group)
                     stats[group] = cooldown.SharedGroup ?? 36;
                 if (Stat.VirtualTotalCooldownCount is var countKey) stats[countKey] = cooldown.Uses;
+                // The client takes a skill's cooldown time from the record's GEPL time or this stat on the skill, and the
+                // network record runs no calculator: the Reliquarian's Al Dhih ("Warcry Skills' Cooldown Time is 4
+                // seconds", a player stat) reaches a warcry only through it. Without it the client kept the gem's 6.67 s
+                // and sent no use before then (live 2026-12-05), though the server allowed one after 4 s.
+                if (skills.IsWarcry(effect) && (GolemStat(playerStats, Stat.WarcrySkillsCooldownIs4Seconds) != 0
+                    || GolemStat(own, Stat.WarcrySkillsCooldownIs4Seconds) != 0))
+                    stats[Stat.SkillCooldownIs4Seconds] = 1;
             }
             int additionalAttackMs = SkillsFor(player).IsAttack(effect) ? SkillAttackTiming.AdditionalMilliseconds(stats) : 0;
             SkillAttackTiming.Apply(SkillsFor(player), effect, level, stats);
@@ -861,7 +875,7 @@ public static partial class Game
             if (Stat.SkillShowAverageDamageInsteadOfDps is var showAverage)
                 stats[showAverage] = Get(Stat.BaseSkillShowAverageDamageInsteadOfDps) != 0 ? 1 : 0;
             stats[OwnAuraRestriction.BaseAura] = own.GetValueOrDefault(OwnAuraRestriction.BaseAura);
-            OwnAuraRestriction.PublishSkill(stats, OwnAuraRestrictionValue(player));
+            OwnAuraRestriction.PublishSkill(stats, BuildOwnAuraRestriction(player));
             if (OwnAuraRestriction.IsAura(stats) && SublimeDisables(player, effect, playerStats))
                 stats[OwnAuraRestriction.SkillDisabled] = 1;
             // Published like the own-aura reason (never zero over another); the client also derives it (FUN_1428d6330).
@@ -1738,7 +1752,7 @@ public static partial class Game
                 AscendancyPolicies.RequireCurrentSelection(player.Character.MainAscendancy.Selection, save.MainAscendancy?.Selection);
                 ValidateSavedProgress(player, save);
                 var ascendancy = save.MainAscendancy ?? new();
-                var nodes = new List<ushort>(save.Passives ?? []);
+                var nodes = new List<ushort>(SavedOrdinaryPassives(player, save.Passives ?? [], ascendancy, log: false));
                 ushort extra = save.ExtraPassivePoints ?? 0, refunds = save.RefundPoints ?? 0;
                 int points = Progression.PassivePoints(level) + extra + QuestStaticRewards.Default.PassivePoints(save.QuestFlags ?? []) + Game.AscendancyRules.OrdinaryPointsGranted(
                     (byte)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId, ascendancy);

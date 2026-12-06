@@ -1283,6 +1283,12 @@ public static partial class Game
             if (shot.ShatteringSteelAmmoHitBonus > 0)
                 more *= 1 + shot.ShatteringSteelAmmoHitBonus * Math.Clamp((70 - contact.Projectile.Distance) / 60, 0, 1);
             var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
+            // The Reliquarian's Gloomfang: "Projectiles that have Chained gain {0}% of Non-Chaos Damage as extra Chaos
+            // Damage". Local simplification: the share of this contact's resolved non-chaos damage, so a chaos-only
+            // modifier does not scale the gained part (the shot's packet is resolved once at release).
+            if (contact.Projectile.CompletedChains > 0
+                && player.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) is > 0 and var chainedChaosPct)
+                baseHit = WithChainedChaosGain(baseHit, chainedChaosPct / 100.0);
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Hit(baseHit).Scale(more * chainsMore);
             var hitRolls = HitRollsFor(player);
             var damageRoll = WithExertedAttackRollModifiers((hitRolls.WithoutDamageScaling())
@@ -2026,6 +2032,15 @@ public static partial class Game
     static readonly PlayerStatStep[] ProjectileClockSteps = [PlayerStatStep.PanelDefaults, PlayerStatStep.VaalPrevention, PlayerStatStep.Rage, PlayerStatStep.Rampage, PlayerStatStep.Resonance];
 
     public static void AdvanceProjectiles(Player player) => player.ProjectileRuntime?.Advance();
+
+    // Each non-chaos type adds its share as chaos; the share gained from physical keeps its physical origin.
+    static DamagePacket WithChainedChaosGain(DamagePacket hit, double share)
+    {
+        var physical = hit[DamageType.Physical].Scale(share);
+        var elemental = hit[DamageType.Fire].Scale(share).Add(hit[DamageType.Cold].Scale(share))
+            .Add(hit[DamageType.Lightning].Scale(share));
+        return hit.Add(DamageType.Chaos, physical, physicalOrigin: true).Add(DamageType.Chaos, elemental);
+    }
 
     // Advance and replace actor motion/life in one step of the area's frame: the runtime is advanced to now before the
     // change, so the pump cannot read the replacement as past movement.

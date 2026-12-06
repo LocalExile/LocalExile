@@ -2279,6 +2279,7 @@ public static partial class Game
             recoveryGeneration = vaalUse!.RecoveryGeneration;
             if (Current()) RecordSpellWindup();
             await PublishVaalUse(player, vaalUse);
+            if (Current() && OnslaughtOnVaalUse(player)) await SendKillOnslaught(player);
         }
         if (!Current() || gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null)
         {
