@@ -1468,6 +1468,14 @@ public static partial class Game
             if (shot.ActualCaster is null && hit.Value.Life == 0) DevourOnKill(Player, target, shot.SkillStats);
             if (shot.MirageSource is not null && target.Hostile && contact.Projectile.Use.Emitter.Id == Player.Id)
                 MirageOnArrowHit(shot);
+            void TinctureOnWeaponHitLocked(Player owner, IReadOnlyDictionary<uint, int> stats, SpawnedMonster enemy,
+                uint enemyLifeBefore, double hitAt, Random? rng, bool? meleeWeapon = null)
+            {
+                if (ownHit && !immune && shot.WeaponAttack)
+                    Game.TinctureOnWeaponHitLocked(owner, stats, enemy, enemyLifeBefore, hitAt, rng,
+                        meleeWeapon ?? (WeaponIdentity.OneHandMelee(shot.WeaponClass) || IsTwoHandMeleeClass(shot.WeaponClass)));
+            }
+
             if (!immune && target.Hostile && contact.Projectile.Use.Emitter.Id == Player.Id
                 && shot.ActualCaster is null && !shot.Spell && !shot.FromTrapOrMine && !shot.FromTotem
                 && shot.SkillStats.GetValueOrDefault(Stat.SummonSacredWispsOnHit) > 0)
