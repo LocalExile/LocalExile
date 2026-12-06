@@ -261,6 +261,11 @@ static class VendorsFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is socketed in the passive tree");
             return;
         }
+        if (candidate is not null && GameEvents.HoldsItems(player, row))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: row {row} keeps item {itemId}");
+            return;
+        }
         if (candidate is not null && IsQuestItem(player, candidate.Item))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is a quest item");

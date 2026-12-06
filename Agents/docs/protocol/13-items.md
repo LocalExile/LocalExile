@@ -1259,7 +1259,9 @@ The Corruption Altar in The Vaal Ruins (`CorruptionDevice`, room `corruption_alt
 kind 0x1a; first u32 0 picks its text, 1 the Temple's): it has no slot, only a button that shows while the inventory
 named by the second u32 holds exactly one item and uses that item as currency, so the server keeps one
 `CurrencyIncursionCorrupt1` (Action `corrupt_item`) in row 71 and the client sends an ordinary 0x71 from it. The use
-sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off. The Temple's Altar of Corruption is the
+sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off. The Corrupt never leaves row 71 (no pick,
+place, Ctrl+click, sell or trade offer: `GameEvents.RowHoldsItems`), and a Corrupt is refused anywhere else or once the
+flag is set (`GameEvents.CurrencyRefusal`). The Temple's Altar of Corruption is the
 same window with 1 and one `CurrencyIncursionCorrupt2` (`incursion_corrupt`), its gem altar `IncursionGemWindow` (kind
 0x1b, the second u32 the inventory) with `CurrencyIncursionCorruptGem`; their rules are `VaalCorruption.DoubleCorrupt`
 (Craft of Exile's `locus` and GGG's Corruption Chamber announcement, 2018: two corrupted implicits, an influenced rare

@@ -1073,6 +1073,10 @@ public static class GameEvents
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
+    /// <summary>Whether an inventory row keeps the items the server put there (a window's server-filled slot): true
+    /// refuses the transfers that are not a pick or a place, which the row's own pick and place hooks cannot see
+    /// (Ctrl+click into the stash, a vendor sell offer, a trade offer, a reward put into the row).</summary>
+    public static readonly GameEvent<Func<Player, byte, bool>> RowHoldsItems = new();
     /// <summary>A currency item was used on an item and both were saved (C→S 0x71 / 0x72): the currency as it was, the
     /// inventory id it was used from, and the target before and after. Not run for a Mirror of Kalandra (the target stays
     /// as it was; the copy goes to the cursor) or for a currency that destroyed its target.</summary>
@@ -1460,6 +1464,19 @@ public static class GameEvents
     public static async Task<bool> AnyItemUse(Player player, byte row, InventoryItem item, ItemCatalog.BaseType type)
     {
         foreach (var run in ItemUse.For(player)) if (await run(player, row, item, type)) return true;
+        return false;
+    }
+
+    /// <summary>Whether a subscriber of <see cref="RowHoldsItems"/> keeps this row's items in place.</summary>
+    public static bool HoldsItems(Player player, byte row)
+    {
+        if (!RowHoldsItems.Any) return false;
+        foreach (var (owner, run) in RowHoldsItems.Subscribers(player))
+        {
+            bool held = false;
+            GameEventOwners.Guard(owner, nameof(RowHoldsItems), () => held = run(player, row));
+            if (held) return true;
+        }
         return false;
     }
 

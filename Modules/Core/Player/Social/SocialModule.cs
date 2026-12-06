@@ -430,6 +430,7 @@ static class SocialFeature
         // A socketed passive jewel leaves only through the pick-up or a swap (Items.cs: PickUpItem, HeldOntoItem,
         // PlaceItem), which check the tree it holds up.
         if (row == PlayerInventories.PassiveJewels) { Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer refused: item {itemId} is socketed in the passive tree"); return; }
+        if (row is byte heldRow && GameEvents.HoldsItems(player, heldRow)) { Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer refused: row {heldRow} keeps item {itemId}"); return; }
         (byte X, byte Y)? cell = x is byte cx && y is byte cy && cx != 0xff ? (cx, cy) : null;
         if (cell is null)
         {

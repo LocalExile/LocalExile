@@ -20,6 +20,17 @@ static partial class QuestobjectsRules
         GameEvents.InventoryPick.Add(owner, (_, pick) => Task.FromResult(pick.InventoryId == altar));
         GameEvents.InventoryPlace.Add(owner, (_, place) => Task.FromResult(place.InventoryId == altar));
         GameEvents.InventoryItemAction.Add(owner, (_, action) => Task.FromResult(action.InventoryId == altar));
+        // Nor can it leave by a Ctrl+click into the stash, a sell or trade offer or a reward put into the row.
+        GameEvents.RowHoldsItems.Add(owner, (_, row) => row == CorruptionAltarRow);
+        // The Corrupt works only from the altar's window, once per character: one that left the row anyway, or a second
+        // use after the flag, is refused before anything is spent.
+        GameEvents.CurrencyRefusal.Add(owner, (player, _, currency) =>
+        {
+            if (ItemsFor(player).ByHash(currency)?.Id != AltarCorrupt) return null;
+            if (ClientHasQuestFlag(player, CorruptionAltarUsed)) return "the Corruption Altar was already used";
+            return ItemsOf(player).Items(CorruptionAltarRow).Any(i => i.Item.TypeHash == currency)
+                ? null : "a Corrupt is used only from the Corruption Altar";
+        });
         // The flag is a save after the use's own: a server failure between the two leaves the altar to give a Corrupt again.
         GameEvents.CurrencyUsed.Add(owner, async (player, currency, inventoryId, _, _) =>
         {
