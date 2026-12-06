@@ -11,7 +11,7 @@ sealed class AiTickBudget
     bool over;
 
     /// <summary>The planning budget for one area frame.</summary>
-    public double Milliseconds { get; init; } = 4.0;
+    public double Milliseconds { get; init; } = AiTimingOptions.BudgetedTickMilliseconds;
 
     /// <summary>Ticks since creation that planned at least one monster and then deferred the rest.</summary>
     public long Overruns { get; private set; }

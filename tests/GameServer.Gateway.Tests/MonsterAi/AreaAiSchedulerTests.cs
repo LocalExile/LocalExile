@@ -171,22 +171,71 @@ public sealed class AreaAiSchedulerTests
     public void Lod_engaged_keeps_the_step_cadence()
     {
         var brain = new MonsterBrain { Aggro = true };
-        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500));
+        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500, AiTimingOptions.Budgeted));
 
         brain.Aggro = false;
         brain.ForceState(MonsterState.Chase, 0);
-        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500));
+        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500, AiTimingOptions.Budgeted));
     }
 
     [Fact]
     public void Lod_idle_thinks_slower_with_distance()
     {
         var brain = new MonsterBrain();
-        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 10));
-        Assert.Equal(MonsterAiThink.MidSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.NearCells));
-        Assert.Equal(MonsterAiThink.MidSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.MidCells));
-        Assert.Equal(MonsterAiThink.FarSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.MidCells + 1));
-        Assert.Equal(MonsterAiThink.FarSeconds, MonsterAiThink.Interval(brain, double.PositiveInfinity));
+        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 10, AiTimingOptions.Budgeted));
+        Assert.Equal(MonsterAiThink.MidSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.NearCells, AiTimingOptions.Budgeted));
+        Assert.Equal(MonsterAiThink.MidSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.MidCells, AiTimingOptions.Budgeted));
+        Assert.Equal(MonsterAiThink.FarSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.MidCells + 1, AiTimingOptions.Budgeted));
+        Assert.Equal(MonsterAiThink.FarSeconds, MonsterAiThink.Interval(brain, double.PositiveInfinity, AiTimingOptions.Budgeted));
+    }
+
+    [Fact]
+    public void Base_timing_thinks_every_step_at_every_distance()
+    {
+        var brain = new MonsterBrain();
+        double[] distances = [0, 10, MonsterAiThink.NearCells, MonsterAiThink.MidCells, MonsterAiThink.MidCells + 1, double.PositiveInfinity];
+        foreach (double cells in distances)
+            Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, cells, AiTimingOptions.Base));
+
+        brain.Aggro = true;
+        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500, AiTimingOptions.Base));
+
+        brain.Aggro = false;
+        brain.ForceState(MonsterState.Chase, 0);
+        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500, AiTimingOptions.Base));
+    }
+
+    [Fact]
+    public void Base_timing_leaves_the_plan_and_path_budgets_unlimited()
+    {
+        Assert.False(AiTimingOptions.Base.LevelOfDetail);
+        Assert.True(double.IsPositiveInfinity(AiTimingOptions.Base.TickMilliseconds));
+        Assert.Equal(int.MaxValue, AiTimingOptions.Base.PathsPerFrame);
+        Assert.True(AiTimingOptions.Budgeted.LevelOfDetail);
+        Assert.Equal(4.0, AiTimingOptions.Budgeted.TickMilliseconds);
+        Assert.Equal(32, AiTimingOptions.Budgeted.PathsPerFrame);
+
+        var budget = new AiTickBudget { Milliseconds = AiTimingOptions.Base.TickMilliseconds };
+        budget.Begin();
+        for (int i = 0; i < 100; i++) Assert.True(budget.Allow());
+        budget.End();
+        Assert.Equal(0, budget.Overruns);
+
+        var paths = new PathRequestQueue { PerFrame = AiTimingOptions.Base.PathsPerFrame };
+        paths.Begin();
+        for (int i = 0; i < 100; i++) Assert.True(paths.TryTake());
+        paths.End();
+        Assert.Equal(0, paths.Deferred);
+    }
+
+    [Fact]
+    public void Cadence_takes_its_path_cap_from_the_timing_it_is_created_with()
+    {
+        // The parameterless constructor keeps the budgeted default the existing tests exercise; only an area's runtime
+        // takes the module's mode.
+        Assert.Equal(AiTimingOptions.BudgetedPathsPerFrame, new MonsterAiCadence().Paths.PerFrame);
+        Assert.Equal(AiTimingOptions.BudgetedPathsPerFrame, new MonsterAiCadence(AiTimingOptions.Budgeted).Paths.PerFrame);
+        Assert.Equal(int.MaxValue, new MonsterAiCadence(AiTimingOptions.Base).Paths.PerFrame);
     }
 
     [Fact]

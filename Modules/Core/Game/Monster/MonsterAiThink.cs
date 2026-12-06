@@ -10,9 +10,10 @@ static class MonsterAiThink
     public const double MidSeconds = 0.25;
     public const double FarSeconds = 0.5;
 
-    public static double Interval(MonsterBrain brain, double nearestPlayerCells)
+    public static double Interval(MonsterBrain brain, double nearestPlayerCells, AiTimingOptions timing)
     {
-        if (brain.Aggro || brain.State is not MonsterState.Idle) return MonsterAiCadence.StepSeconds;
+        // Base keeps the legacy cadence: LOD is off and every brain thinks each step, whatever its distance.
+        if (!timing.LevelOfDetail || brain.Aggro || brain.State is not MonsterState.Idle) return MonsterAiCadence.StepSeconds;
         if (double.IsPositiveInfinity(nearestPlayerCells) || nearestPlayerCells > MidCells) return FarSeconds;
         if (nearestPlayerCells >= NearCells) return MidSeconds;
         return MonsterAiCadence.StepSeconds;

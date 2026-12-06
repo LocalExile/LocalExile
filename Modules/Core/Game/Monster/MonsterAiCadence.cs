@@ -28,9 +28,16 @@ public sealed class MonsterAiCadence
     double nextStep = double.NegativeInfinity;
     bool running;
 
-    /// <summary>The frame's AI path admission (Stage 8 LOD). Untouched by the legacy per-player path, where it stays
-    /// open because <see cref="PathRequestQueue.Begin"/> is never called.</summary>
-    public readonly PathRequestQueue Paths = new();
+    /// <summary>The frame's AI path admission. Its cap comes from the area's timing snapshot when the cadence is created;
+    /// the legacy per-player path never calls <see cref="PathRequestQueue.Begin"/>, where it stays open.</summary>
+    internal readonly PathRequestQueue Paths;
+
+    /// <summary>The test and legacy default: Budgeted admissions (32 paths a frame). Areas take the module's mode from
+    /// their area runtime instead, so a running area never changes its cap.</summary>
+    public MonsterAiCadence() : this(AiTimingOptions.Budgeted) { }
+
+    /// <summary>An area's cadence under its captured timing mode: Base admits every path, Budgeted caps the frame.</summary>
+    internal MonsterAiCadence(AiTimingOptions timing) => Paths = new() { PerFrame = timing.PathsPerFrame };
 
     // Avoid losing an entire decision step to the binary rounding of a deadline such as 0.1 + 0.2.
     public static bool Due(double now, double deadline) => now + 1e-9 >= deadline;

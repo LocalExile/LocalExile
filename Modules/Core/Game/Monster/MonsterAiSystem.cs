@@ -14,12 +14,21 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static partial class Game
 {
-    // The area-owned pass: one AI cadence, one budget, and one serialized send per area.
+    // The area-owned pass: one timing snapshot, one cadence, one budget, and one serialized send per area.
     internal sealed class AreaAiRuntime
     {
-        public readonly MonsterAiCadence Cadence = new();
-        public readonly AiTickBudget Budget = new();
+        /// <summary>This area's immutable timing snapshot, taken when the runtime was created.</summary>
+        public readonly AiTimingOptions Timing;
+        public readonly MonsterAiCadence Cadence;
+        public readonly AiTickBudget Budget;
         public Task Pass = Task.CompletedTask;
+
+        public AreaAiRuntime()
+        {
+            Timing = AiTiming;
+            Cadence = new(Timing);
+            Budget = new() { Milliseconds = Timing.TickMilliseconds };
+        }
     }
     static readonly RuleTable<GameArea, AreaAiRuntime> AreaRuntimes = new();
     // One scheduler and one executor per area.
@@ -87,13 +96,15 @@ public static partial class Game
     {
         var frames = player.Frames;
         var monsters = player.Area.Monsters;
+        // The area's timing snapshot: a settings reload reaches areas created after it, not this one.
+        var timing = RuntimeFor(area).Timing;
         area.Events.On<StatBuffsChanged>(e => SyncMonsterAreaStatBuffs(area, monsters, frames, e.Entity), source);
         area.Systems.Add("monster scheduler", AreaPhase.Ai, a =>
         {
             var scheduler = SchedulerFor(a);
             var players = frames.Players();
             scheduler.Tick(a.Time, (brain, now) =>
-                brain.NextThinkAt = now + MonsterAiThink.Interval(brain, NearestPlayerCells(scheduler, brain, players, now)));
+                brain.NextThinkAt = now + MonsterAiThink.Interval(brain, NearestPlayerCells(scheduler, brain, players, now), timing));
             if (a.Frame % 600 == 0) TraceOwnership(a);
         }, order: -1, source: source);
         area.Systems.Add("monster ai", AreaPhase.Ai, a => AreaMonsterAiNext(a, frames), source: source);

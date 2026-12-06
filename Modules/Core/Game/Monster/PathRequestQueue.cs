@@ -2,13 +2,13 @@
 /// and walk snapshots need the result in the same pass; a worker queue would delay the order a frame or more. This queue
 /// therefore budgets the synchronous searches: a request over the frame's cap is deferred, not dropped, and the monster
 /// asks again on its next think.</summary>
-public sealed class PathRequestQueue
+internal sealed class PathRequestQueue
 {
     int served;
     bool started;
 
     /// <summary>How many AI path requests may be served in one area frame.</summary>
-    public int PerFrame { get; init; } = 32;
+    public int PerFrame { get; init; } = AiTimingOptions.BudgetedPathsPerFrame;
 
     /// <summary>Requests refused this frame and left for the next one (cumulative).</summary>
     public long Deferred { get; private set; }

@@ -168,6 +168,9 @@ public sealed class GameModule : IModule, IDisposable
         GameData.Validating.Add(module.Manifest.Id, ItemEffectRules.Validate);
         LoadData();
         Rules.CombatLifetime = module.Lifetime;
+        // Read once, before any area system starts: areas created from now on take this mode, and running areas keep
+        // the snapshot they started with (AiTimingOptions).
+        Rules.SetAiTimingMode(module.Settings<Rules.AiTimingSettings>().AiTimingMode);
         // The game's systems in each area's own world (GameArea).
         AreaSetup.Load(module);
         module.Lifetime.Own(Rules.CleanupEncounters());
