@@ -60,8 +60,9 @@ public static partial class Game
                 AddItemConversions(peer, peer.Walk.Position(now));
 
         int ignited = m.Ignites.ActivePhysicalConversion(now);
-        if (stat is not null && m.Ignites.HasActiveIgniteFrom(player.Id, now))
-            ignited = Math.Max(ignited, stat(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
+        int ownIgniteConversion = stat?.Invoke(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire) ?? 0;
+        if (ownIgniteConversion > ignited && m.Ignites.HasActiveIgniteFrom(player.Id, now))
+            ignited = ownIgniteConversion;
         if (ignited > 0 || beltConversion > 0)
         {
             const uint fire = Stat.BasePhysicalDamagePctToConvertToFire;

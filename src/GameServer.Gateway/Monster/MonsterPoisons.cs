@@ -227,7 +227,10 @@ public sealed class MonsterPoisons
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot) =>
         Add(now, perSecond, seconds, loot, null);
 
-    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner = null, bool preventsLifeRegeneration = false)
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner) =>
+        Add(now, perSecond, seconds, loot, owner, preventsLifeRegeneration: false);
+
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner, bool preventsLifeRegeneration)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;

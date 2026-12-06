@@ -145,6 +145,7 @@ public sealed class MonsterIgnites
         int DamageTakenPct, Player? Owner)
     {
         public bool Malediction { get; init; }
+        public uint? IgniteOwnerId { get; init; }
     }
 
     public bool HasMalediction(double now)
@@ -338,8 +339,13 @@ public sealed class MonsterIgnites
     public bool Burning => active.Count > 0;
     public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
 
-    public bool HasActiveIgniteFrom(uint owner, double now) =>
-        active.Any(ignite => ignite.OwnerId == owner && ignite.From <= now && now < ignite.Until);
+    public bool HasActiveIgniteFrom(uint owner, double now)
+    {
+        if (owner == 0) return false;
+        foreach (var ignite in active)
+            if (ignite.OwnerId == owner && ignite.From <= now && now < ignite.Until) return true;
+        return false;
+    }
 
     int spreadPhysicalConversion;
 
@@ -442,7 +448,12 @@ public sealed class MonsterIgnites
         TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out perSecond, spreadOwner, physicalConversion, false);
 
     public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
-        int damageTakenPct, out double perSecond, Player? spreadOwner, int physicalConversion, bool malediction)
+        int damageTakenPct, out double perSecond, Player? spreadOwner, int physicalConversion, bool malediction) =>
+        TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out perSecond,
+            spreadOwner, physicalConversion, malediction, spreadOwner?.Id ?? 0);
+
+    public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
+        int damageTakenPct, out double perSecond, Player? spreadOwner, int physicalConversion, bool malediction, uint igniteOwnerId)
     {
         perSecond = 0;
         if (settings.NeverFromCrit) critical = false;
@@ -453,7 +464,7 @@ public sealed class MonsterIgnites
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
         return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
-            settings.Stacks, settings.Loot, spreadOwner, physicalConversion, malediction: malediction);
+            settings.Stacks, settings.Loot, spreadOwner, physicalConversion, malediction: malediction, igniteOwnerId: igniteOwnerId);
     }
 
     /// <summary>An ignite already worked out (its chance rolled, its damage and duration final). True when added.</summary>
@@ -484,7 +495,7 @@ public sealed class MonsterIgnites
 
     bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit,
         KillLootSupport loot = default, Player? spreadOwner = null, int physicalConversion = 0,
-        Player? equivalentIgniteOwner = null, bool malediction = false)
+        Player? equivalentIgniteOwner = null, bool malediction = false, uint? igniteOwnerId = null)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
@@ -493,7 +504,7 @@ public sealed class MonsterIgnites
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
             SpreadOwner: radius > 0 ? spreadOwner : null, PhysicalConversion: physicalConversion,
-            EquivalentIgniteOwner: equivalentIgniteOwner, OwnerId: (equivalentIgniteOwner ?? spreadOwner)?.Id ?? 0)
+            EquivalentIgniteOwner: equivalentIgniteOwner, OwnerId: igniteOwnerId ?? (equivalentIgniteOwner ?? spreadOwner)?.Id ?? 0)
             { Malediction = malediction });
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
@@ -623,7 +634,11 @@ public sealed class MonsterIgnites
     {
         foreach (var i in active.Count > 0 ? active : corpse)
             if (i.Spread > 0 && !i.Proliferated && i.From <= now && now < i.Until)
-                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner) { Malediction = i.Malediction };
+                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
+                {
+                    Malediction = i.Malediction,
+                    IgniteOwnerId = i.OwnerId,
+                };
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -638,20 +653,21 @@ public sealed class MonsterIgnites
 
     public bool ApplySpread(SpreadingIgnite? source, double now)
     {
+        uint igniteOwnerId = source?.IgniteOwnerId ?? source?.Owner?.Id ?? 0;
         int at = active.FindIndex(i => i.Proliferated && i.Until > now);
         if (at >= 0)
         {
             var current = active[at];
             if (source is { } same && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
                 && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
-                && same.Malediction == current.Malediction)
+                && same.Malediction == current.Malediction && igniteOwnerId == current.OwnerId)
                 return false;
             active[at] = current with { Until = now };
         }
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
         active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId, Loot: s.Loot,
-            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner, OwnerId: s.Owner?.Id ?? 0)
+            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner, OwnerId: igniteOwnerId)
             { Malediction = s.Malediction });
         return true;
     }

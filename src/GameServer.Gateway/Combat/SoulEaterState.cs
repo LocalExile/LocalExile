@@ -76,7 +76,9 @@ public sealed class SoulEaterState(bool nonPlayer)
     }
 
     /// <summary>Eats the given number of souls, capped, and restarts the Recently window even at the cap.</summary>
-    public int Soul(double now, int count = 1) => GainSouls(now, count);
+    public int Soul(double now) => GainSouls(now, 1);
+
+    public int Soul(double now, int count) => GainSouls(now, count);
 
     public int GainSouls(double now, int count)
     {

@@ -513,7 +513,6 @@ public sealed partial class UltimatumModule : IModule
             for (int i = 0; i < mod.Stats.Count && i < rolled.Values.Count; i++)
             {
                 uint stat = mod.Stats[i].Id;
-                if (stat == Stat.ResistAllPct) stat = Stat.BaseResistAllElementsPct;
                 stats[stat] = stats.GetValueOrDefault(stat) + rolled.Values[i];
             }
         }

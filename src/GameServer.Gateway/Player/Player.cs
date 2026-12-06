@@ -720,7 +720,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // hindered enemies have 30% reduced movement speed (Game.HinderSeconds and the walk factor).
     public double HinderedUntil = double.NegativeInfinity, HinderShownUntil;
     public double TotemHinderedUntil = double.NegativeInfinity;
-    public List<(double Until, int Pct)>? VariableHinders;
+    public List<(double Until, int Pct)>? WitherHinders;
     public ushort HinderBuff;
     // Knocked back by a hit (Game.KnockbackOnHitLocked): the cell the AI tick presents with a Teleport, null when none.
     public (int X, int Y)? KnockbackPending;
@@ -743,8 +743,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public readonly double[] ExposureUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     public readonly double[] ExposureShownUntil = new double[3];
     public readonly ushort[] ExposureBuff = new ushort[3];
-    public readonly record struct WitherStack(double Until, double Pct, uint? Source, int Resistances);
-    public readonly List<WitherStack> Withered = [];
+    public readonly List<(double Until, double Pct, uint? Source)> Withered = [];
     public int WitherShownStacks;
     public double WitherShownUntil;
     public uint WitherShownTotal;

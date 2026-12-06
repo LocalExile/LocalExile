@@ -159,8 +159,9 @@ public static partial class Game
                 yield return enemy;
     }
 
-    sealed class VinktarShock
+    sealed class VinktarShock(GameArea area)
     {
+        public GameArea Area { get; } = area;
         public HashSet<SpawnedMonster> Covered = [];
         public HashSet<SpawnedMonster> Current = [];
     }
@@ -170,10 +171,16 @@ public static partial class Game
     {
         const MonsterElementalAilments.Kind shock = MonsterElementalAilments.Kind.Shock;
         double remaining = Math.Min(ends - now, 0.25);
-        if (!VinktarShocks.TryGetValue(player, out var state))
+        var area = player.Area;
+        if (VinktarShocks.TryGetValue(player, out var state) && !ReferenceEquals(state.Area, area))
+        {
+            VinktarShocks.Remove(player);
+            state = null;
+        }
+        if (state is null)
         {
             if (remaining <= 0) return;
-            state = VinktarShocks.GetOrCreateValue(player);
+            state = VinktarShocks.GetValue(player, static owner => new(owner.Area));
         }
 
         ulong source = (1UL << 61) | player.Id;
@@ -203,6 +210,31 @@ public static partial class Game
         (state.Covered, state.Current) = (state.Current, state.Covered);
         state.Current.Clear();
         if (remaining <= 0) VinktarShocks.Remove(player);
+    }
+
+    internal static Task ClearDepartingCombatState(Player player, string _)
+    {
+        if (!RetaliationStates.TryGetValue(player, out _) && !VinktarShocks.TryGetValue(player, out _))
+            return Task.CompletedTask;
+
+        var frames = player.Frames;
+        if (frames.Area?.Owned != true) return frames.Run(Clear);
+        Clear();
+        return Task.CompletedTask;
+
+        void Clear()
+        {
+            if (!ReferenceEquals(frames, player.Frames)) return;
+            if (RetaliationStates.Remove(player)) MarkPlayerStats(player, PlayerStatStep.Sources);
+            if (!VinktarShocks.TryGetValue(player, out var state)) return;
+            if (!ReferenceEquals(state.Area, frames.Area) || !state.Area.Owned)
+            {
+                VinktarShocks.Remove(player);
+                return;
+            }
+            double now = AreaTime(player);
+            UpdateVinktarShockLocked(player, now, now);
+        }
     }
 
     static void RefreshVinktarShockLocked(Player player, double now)

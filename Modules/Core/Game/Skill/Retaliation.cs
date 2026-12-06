@@ -22,8 +22,9 @@ public static partial class Game
         _ => null,
     };
 
-    sealed class RetaliationState
+    sealed class RetaliationState(GameArea area)
     {
+        public GameArea Area { get; } = area;
         public int EnemyHits;
         public int AcceptedUseModuloFour;
         public int IntervalMilliseconds;
@@ -33,17 +34,28 @@ public static partial class Game
 
     static readonly RuleTable<Player, RetaliationState> RetaliationStates = new();
 
+    static RetaliationState? CurrentRetaliationState(Player player)
+    {
+        if (!RetaliationStates.TryGetValue(player, out var state)) return null;
+        if (ReferenceEquals(state.Area, player.Area)) return state;
+        RetaliationStates.Remove(player);
+        return null;
+    }
+
+    static RetaliationState GetRetaliationState(Player player) =>
+        CurrentRetaliationState(player) ?? RetaliationStates.GetValue(player, static owner => new(owner.Area));
+
     static void RetaliationOnHitLocked(Player player, bool enemy, bool blocked, double now, bool arsenal)
     {
         if (player.PlayerLife == 0) return;
         if (!arsenal)
         {
-            if (RetaliationStates.TryGetValue(player, out var previous)) previous.EnemyHits = 0;
+            if (CurrentRetaliationState(player) is { } previous) previous.EnemyHits = 0;
             if (blocked) OpenRetaliationWindows(player, blocked: true, now);
             return;
         }
         if (!enemy) return;
-        var state = RetaliationStates.GetOrCreateValue(player);
+        var state = GetRetaliationState(player);
         if (++state.EnemyHits < 6) return;
         state.EnemyHits = 0;
         OpenRetaliationWindows(player, blocked: true, now);
@@ -54,10 +66,10 @@ public static partial class Game
         int interval = get(Stat.KeystoneRetaliationHits) != 0 ? 0 : get(Stat.RetaliationSkillsBecomeUsableEveryXMs);
         if (interval <= 0)
         {
-            if (RetaliationStates.TryGetValue(player, out var previous)) previous.IntervalMilliseconds = 0;
+            if (CurrentRetaliationState(player) is { } previous) previous.IntervalMilliseconds = 0;
             return;
         }
-        var state = RetaliationStates.GetOrCreateValue(player);
+        var state = GetRetaliationState(player);
         double seconds = interval / 1000d;
         if (state.IntervalMilliseconds != interval)
         {
@@ -72,7 +84,7 @@ public static partial class Game
     static bool RecordRetaliationUseLocked(Player player, int effect, double now)
     {
         player.RecentEvents.Record(StatConditions.UsedRetaliation, now);
-        var state = RetaliationStates.GetOrCreateValue(player);
+        var state = GetRetaliationState(player);
         state.Used[effect] = now;
         state.AcceptedUseModuloFour = (state.AcceptedUseModuloFour + 1) % 4;
         var stats = PlayerStatValues(player);
@@ -113,7 +125,7 @@ public static partial class Game
     {
         int perSkill = stats.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds);
         if (perSkill == 0 && stats.GetValueOrDefault(Stat.TrackNumberOfRetaliationSkillsUsedInPast10Seconds) == 0) return;
-        if (player.PlayerLife == 0 || !RetaliationStates.TryGetValue(player, out var state)) return;
+        if (player.PlayerLife == 0 || CurrentRetaliationState(player) is not { } state) return;
         double now = AreaTime(player), next = double.PositiveInfinity;
         int count = 0;
         foreach (double used in state.Used.Values)

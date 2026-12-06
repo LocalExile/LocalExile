@@ -897,10 +897,10 @@ public static partial class Game
         Timed(ref m.MaimedUntil, ref m.MaimShownUntil, ref m.MaimBuff, MaimedBuffRow, null);
         double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil), BlightHinder(m, now).Until);
         hinderUntil = Math.Max(hinderUntil, CurseHinder(m, now).Until);
-        if (m.VariableHinders is { } variableHinders)
+        if (m.WitherHinders is { } variableHinders)
         {
             variableHinders.RemoveAll(h => !living || h.Until <= now);
-            if (variableHinders.Count == 0) m.VariableHinders = null;
+            if (variableHinders.Count == 0) m.WitherHinders = null;
             else hinderUntil = Math.Max(hinderUntil, variableHinders.Max(h => h.Until));
         }
         if (!Timed(ref hinderUntil, ref m.HinderShownUntil, ref m.HinderBuff, HinderedBuffRow, null))
@@ -917,7 +917,11 @@ public static partial class Game
         if (m.Withered.Count > 0)
         {
             if (witherTarget) PruneTimedWitherLocked(m, now);
-            else m.Withered.Clear();
+            else
+            {
+                m.Withered.Clear();
+                TimedWitherResistances.Remove(m);
+            }
         }
         var (stacks, witheredPct, witheredUntil, _, _) = witherTarget ? ReadWithered(m, now) : default;
         uint witheredTotal = (uint)Math.Clamp(Math.Round(witheredPct), 0, uint.MaxValue);
@@ -1040,7 +1044,7 @@ public static partial class Game
         Next(m.TauntedUntil); Next(m.IntimidatedUntil); Next(m.UnnervedUntil); Next(m.CrushedUntil);
         Next(m.MaimedUntil); Next(m.HinderedUntil); Next(m.TotemHinderedUntil);
         Next(BlightHinder(m, now).Until);
-        if (m.VariableHinders is { } hinders)
+        if (m.WitherHinders is { } hinders)
             foreach (var hinder in hinders) Next(hinder.Until);
         Next(m.CoveredInAshUntil); Next(m.DebilitatedUntil);
         Next(m.CoveredInFrostUntil);

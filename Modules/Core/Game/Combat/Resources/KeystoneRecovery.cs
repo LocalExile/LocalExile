@@ -29,12 +29,35 @@ public static partial class Game
             player.Pools = PoolsFor(player, player.Pools.Level);
     }
 
+    static readonly RuleTable<Player, Action> EverlastingSacrificeCallbacks = new();
+
+    internal sealed class EverlastingSacrificeCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var (player, callback) in EverlastingSacrificeCallbacks)
+            {
+                var shield = player.EnergyShield;
+                lock (shield)
+                    if (ReferenceEquals(shield.RecoveryReachedFull, callback)) shield.RecoveryReachedFull = null;
+            }
+        }
+    }
+
     static void ApplyRecoveryKeystoneStats(Player player, Dictionary<uint, int> stats)
     {
+        var shield = player.EnergyShield;
         if (stats.GetValueOrDefault(Stat.KeystoneEverlastingSacrifice) != 0)
-            player.EnergyShield.RecoveryReachedFull ??= () => SacrificeFullShield(player);
-        else
-            player.EnergyShield.RecoveryReachedFull = null;
+        {
+            var callback = EverlastingSacrificeCallbacks.GetValue(player, static owner => () => SacrificeFullShield(owner));
+            lock (shield)
+                if (CombatLifetime is not { IsActive: false }) shield.RecoveryReachedFull = callback;
+        }
+        else if (EverlastingSacrificeCallbacks.TryGetValue(player, out var callback))
+        {
+            lock (shield)
+                if (ReferenceEquals(shield.RecoveryReachedFull, callback)) shield.RecoveryReachedFull = null;
+        }
         if (ActiveEverlastingSacrifice(player) is { } sacrifice)
         {
             StatsChangeAt(sacrifice.Until, () => ProjectileWorldTime(player));
@@ -55,7 +78,7 @@ public static partial class Game
 
     static void SacrificeFullShield(Player player)
     {
-        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.Paused
+        if (CombatLifetime is { IsActive: false } || player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.Paused
             || player.Frames.Area is not { } area) return;
         player.EnergyShield.Empty();
         EverlastingSacrifices.AddOrUpdate(player, new(area, ProjectileWorldTime(player) + EverlastingSacrificeSeconds));

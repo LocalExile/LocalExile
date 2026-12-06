@@ -425,7 +425,7 @@ public static partial class Game
         if (pct == 0) return;
 
         double until = now + seconds;
-        var hinders = monster.VariableHinders ??= [];
+        var hinders = monster.WitherHinders ??= [];
         int same = hinders.FindIndex(h => h.Pct == pct);
         if (same < 0) hinders.Add((until, pct));
         else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
@@ -452,7 +452,7 @@ public static partial class Game
     internal static int VariableHinder(SpawnedMonster monster, double now)
     {
         int strongest = 0;
-        if (monster.VariableHinders is { } hinders)
+        if (monster.WitherHinders is { } hinders)
             foreach (var (until, pct) in hinders)
                 if (until > now) strongest = Math.Max(strongest, pct);
         return strongest;
@@ -752,6 +752,45 @@ public static partial class Game
     sealed record WitherExpiryFloor(double Until);
     static readonly RuleTable<SpawnedMonster, WitherExpiryFloor> WitherExpiryFloors = new();
 
+    // Keep the original public tuple list. A parallel list is needed only for resistance-bearing stacks.
+    readonly record struct WitherResistance((double Until, double Pct, uint? Source) Stack, int Percent);
+    static readonly RuleTable<SpawnedMonster, List<WitherResistance>> TimedWitherResistances = new();
+
+    static List<WitherResistance>? CurrentWitherResistances(SpawnedMonster m)
+    {
+        if (!TimedWitherResistances.TryGetValue(m, out var state)) return null;
+        // A mod can edit the public list directly. Keep its stacks and their original damage-taken behavior.
+        if (state.Count == m.Withered.Count)
+        {
+            int i = 0;
+            while (i < state.Count && state[i].Stack.Equals(m.Withered[i])) i++;
+            if (i == state.Count) return state;
+        }
+
+        var matching = new List<WitherResistance>(m.Withered.Count);
+        foreach (var stack in m.Withered)
+        {
+            int index = state.FindIndex(wither => wither.Stack.Equals(stack));
+            matching.Add(index >= 0 ? state[index] : new(stack, 0));
+            if (index >= 0) state.RemoveAt(index);
+        }
+        if (!matching.Exists(static wither => wither.Percent != 0))
+        {
+            TimedWitherResistances.Remove(m);
+            return null;
+        }
+        TimedWitherResistances.AddOrUpdate(m, matching);
+        return matching;
+    }
+
+    static void ExtendTimedWitherStack(SpawnedMonster m, int index, double seconds, List<WitherResistance>? resistances)
+    {
+        var stack = m.Withered[index];
+        stack.Until += seconds;
+        m.Withered[index] = stack;
+        if (resistances is not null) resistances[index] = resistances[index] with { Stack = stack };
+    }
+
     static double ActiveWitherExpiryFloor(SpawnedMonster m, double now) =>
         WitherExpiryFloors.TryGetValue(m, out var floor) && floor.Until > now && m.Ignites.IgnitedAt(now) ? floor.Until : 0;
 
@@ -765,8 +804,18 @@ public static partial class Game
 
     static void PruneTimedWitherLocked(SpawnedMonster m, double now)
     {
-        if (m.Withered.Count > 0 && ActiveWitherExpiryFloor(m, now) == 0)
-            m.Withered.RemoveAll(s => s.Until <= now);
+        if (m.Withered.Count == 0)
+        {
+            TimedWitherResistances.Remove(m);
+            return;
+        }
+        if (ActiveWitherExpiryFloor(m, now) != 0) return;
+        if (CurrentWitherResistances(m) is { } resistances)
+        {
+            resistances.RemoveAll(wither => wither.Stack.Until <= now);
+            if (!resistances.Exists(static wither => wither.Percent != 0)) TimedWitherResistances.Remove(m);
+        }
+        m.Withered.RemoveAll(s => s.Until <= now);
     }
 
     // Adds <paramref name="stacks"/> Withered stacks with already-scaled duration <paramref name="seconds"/>
@@ -789,10 +838,23 @@ public static partial class Game
         PruneTimedWitherLocked(m, now);
         if (random is not null && RandomRolls.Chance(get(Stat.ApplyMaximumWitherStacksPctChanceWhenYouApplyWithered), 100, random))
             stacks = Math.Max(stacks, WitheredMaxStacks - m.Withered.Count);
+        var timedResistances = CurrentWitherResistances(m);
+        if (timedResistances is null && resistances != 0)
+        {
+            timedResistances = TimedWitherResistances.GetOrCreateValue(m);
+            foreach (var existing in m.Withered) timedResistances.Add(new(existing, 0));
+        }
         for (int i = 0; i < stacks; i++)
         {
-            if (m.Withered.Count >= WitheredMaxStacks) m.Withered.Remove(m.Withered.MinBy(s => s.Until));
-            m.Withered.Add(new(now + seconds, pct, source, resistances));
+            if (m.Withered.Count >= WitheredMaxStacks)
+            {
+                int index = m.Withered.IndexOf(m.Withered.MinBy(s => s.Until));
+                timedResistances?.RemoveAt(index);
+                m.Withered.RemoveAt(index);
+            }
+            var stack = (now + seconds, pct, source);
+            m.Withered.Add(stack);
+            timedResistances?.Add(new(stack, resistances));
         }
         m.PresentationChanged?.Invoke();
     }
@@ -822,13 +884,15 @@ public static partial class Game
         int count = 0, own = 0, resistances = 0;
         double taken = 0, latest = 0;
         double expiryFloor = m.Withered.Count > 0 ? ActiveWitherExpiryFloor(m, now) : 0;
-        foreach (var (until, pct, owner, resistancePct) in m.Withered)
+        var timedResistances = CurrentWitherResistances(m);
+        for (int i = 0; i < m.Withered.Count; i++)
         {
+            var (until, pct, owner) = m.Withered[i];
             double expiry = Math.Max(until, expiryFloor);
             if (expiry <= now) continue;
             count++;
             if (source is uint id && owner == id) own++;
-            resistances = Math.Min(resistances, resistancePct);
+            if (timedResistances is not null) resistances = Math.Min(resistances, timedResistances[i].Percent);
             taken += pct;
             latest = Math.Max(latest, expiry);
         }

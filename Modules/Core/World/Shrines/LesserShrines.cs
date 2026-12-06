@@ -13,6 +13,7 @@ public sealed class LesserShrineTrigger
     public string Source { get; private set; } = "";
     double remaining, updatedAt, recoverySeconds, activeUntil;
     public double ReadyAt => remaining <= 0 ? updatedAt : Math.Max(updatedAt, activeUntil) + remaining * recoverySeconds;
+    internal bool Ready => Source.Length != 0 && remaining <= 1e-9;
 
     void Settle(double now)
     {
@@ -43,7 +44,7 @@ public sealed class LesserShrineTrigger
     public bool TryUse(double now, double cooldown)
     {
         Observe(Source, now, cooldown);
-        if (Source.Length == 0 || remaining > 1e-9) return false;
+        if (!Ready) return false;
         remaining = 1;
         return true;
     }
@@ -179,14 +180,9 @@ public static class LesserShrines
         lock (state)
         {
             Observe(state, player, grant, cooldown);
-            if (grant is null || !state.Trigger.TryUse(AreaTime(player), cooldown)) return;
-            QueueShrine(kill, state, grant);
+            if (grant is null || !state.Trigger.Ready) return;
         }
-    }
-
-    static void QueueShrine(KillContext kill, State state, Grant grant)
-    {
-        var player = kill.Player;
+        var clock = player.Clock;
         var skills = SkillsFor(player);
         var stats = skills.EffectStats(grant.Effect, grant.Level).ToDictionary(s => s.Item1, s => s.Item2);
         var playerStats = PlayerStatValues(player);
@@ -195,15 +191,21 @@ public static class LesserShrines
             name => playerStats.GetValueOrDefault(name), Own);
         var choices = ShrineCatalog.All.Where(s => s.Lesser && !s.PvPOnly).ToArray();
         if (seconds <= 0 || choices.Length == 0) return;
-        // This request is committed synchronously with the kill, including atomic projectile kills.
-        // The tick publishes it through the same instance gate as generated shrines and claims.
-        var request = new Request(kill.At, seconds, choices[AreaRng(player).Next(choices.Length)].Id, player.Clock);
-        if (skills.CooldownPausesWhileActive(grant.Effect))
+        bool pausesCooldown = skills.CooldownPausesWhileActive(grant.Effect);
+        lock (state)
         {
-            state.ActiveRequest = request;
-            state.Trigger.SetActiveUntil(AreaTime(player) + seconds);
+            double now = AreaTime(player);
+            if (!ReferenceEquals(state.Clock, clock) || !ReferenceEquals(player.Clock, clock)
+                || state.Trigger.Source != grant.Source || !state.Trigger.TryUse(now, cooldown)) return;
+            // The tick publishes this request through the same instance gate as generated shrines and claims.
+            var request = new Request(kill.At, seconds, choices[AreaRng(player).Next(choices.Length)].Id, clock);
+            if (pausesCooldown)
+            {
+                state.ActiveRequest = request;
+                state.Trigger.SetActiveUntil(now + seconds);
+            }
+            Pending.GetOrCreateValue(player).Add(request);
         }
-        Pending.GetOrCreateValue(player).Add(request);
     }
 
     public static async Task Tick(Player player)
