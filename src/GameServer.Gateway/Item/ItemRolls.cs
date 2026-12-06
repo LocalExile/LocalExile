@@ -492,14 +492,70 @@ public sealed class ItemRolls
         return item with { Mods = kept };
     }
 
-    /// <summary>Orb of Chance, the documented LocalExile rule: a modifiable normal non-magic-only item (weapon, armour,
-    /// jewellery, jewel, map, etc. — excluding flasks and tinctures) becomes rare (30%, 4-6 affixes and a rare name) or
-    /// magic (2-4 affixes, at most two of each side). Refused targets return null before rolling or spending, including
-    /// missing/empty pools.</summary>
-    public Item? Chance(Item item, Random random)
+    const double BaseChanceUniqueRate = 0.02;
+    const double MaxChanceUniqueRate = 0.25;
+    UniqueCatalog? _uniques;
+
+    /// <summary>Wires the startup-loaded <see cref="UniqueCatalog"/> used by <see cref="Chance"/>.</summary>
+    public void AttachUniques(UniqueCatalog uniques) => _uniques = uniques;
+
+    Item? TryChanceUnique(Item item, ItemCatalog.BaseType type, Random random, UniqueCatalog? uniques, bool hardMode)
+    {
+        var catalogUniques = uniques ?? _uniques ?? (ReferenceEquals(catalog, Program.Items) ? Program.UniqueItems : null);
+        if (catalogUniques is null) return null;
+        var byBase = catalogUniques.ForBaseType(type.Id);
+        if (byBase.Count == 0) return null;
+        var weights = UniqueWeightProvider.Default;
+        List<(UniqueCatalog.Definition Definition, double Weight)>? candidates = null;
+        double totalWeight = 0;
+        for (int i = 0; i < byBase.Count; i++)
+        {
+            var def = byBase[i];
+            if (def.EncounterOnly || def.Corrupted || def.Mirrored
+                || def.Name.StartsWith("Replica ", StringComparison.Ordinal))
+                continue;
+            double weight = catalogUniques.OverlayWeight(def.Name, hardMode)
+                ?? (weights.HasTable ? weights.Weight(def.Name, ruthless: hardMode) : 0);
+            if (weight <= 0) continue;
+            (candidates ??= []).Add((def, weight));
+            totalWeight += weight;
+        }
+        if (candidates is null || totalWeight <= 0) return null;
+        double uniqueChance = Math.Min(MaxChanceUniqueRate, totalWeight * BaseChanceUniqueRate);
+        if (random.NextDouble() >= uniqueChance) return null;
+        double pick = random.NextDouble() * totalWeight;
+        var chosen = candidates[^1].Definition;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            if (pick < candidates[i].Weight) { chosen = candidates[i].Definition; break; }
+            pick -= candidates[i].Weight;
+        }
+        if (catalogUniques.Create(chosen, random) is not { } created) return null;
+        var result = created with
+        {
+            ItemLevel = item.ItemLevel,
+            Quality = item.Quality,
+            Sockets = item.Sockets,
+            Links = item.Links,
+            Influences = item.Influences,
+            Identified = true,
+            SkinTransferSource = item.SkinTransferSource,
+        };
+        return item.Sockets.Any(s => s.Gem is not null)
+            ? result
+            : UniqueCatalog.WithUniqueSockets(result, type, catalog, random, fixedOnly: true);
+    }
+
+    /// <summary>Orb of Chance: a modifiable normal non-magic-only item (weapon, armour, jewellery, jewel, map, etc. —
+    /// excluding flasks and tinctures) can upgrade to an eligible world.db unique on the same base weighted by
+    /// <c>unique_weights</c> (excluding encounter-only, corrupted, mirrored, and Replica uniques), otherwise rare
+    /// (30%, 4-6 affixes and a rare name) or magic (2-4 affixes, at most two of each side). Refused targets return
+    /// null before rolling or spending, including missing/empty pools.</summary>
+    public Item? Chance(Item item, Random random, UniqueCatalog? uniques = null, bool hardMode = false)
     {
         if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) ||
             !TryModifiable(item, out var type) || Pool(type, item).Count == 0) return null;
+        if (TryChanceUnique(item, type, random, uniques, hardMode) is { } unique) return unique;
         return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random)
             : Roll(item, ItemRarity.Magic, random, (random.Next(2, 5), 2))) with { Identified = true };
     }

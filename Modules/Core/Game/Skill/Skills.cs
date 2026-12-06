@@ -76,6 +76,12 @@ public static partial class Game
         public bool Building;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
+        internal PlayerInventories? GemsItems;
+        internal long GemsItemChanges;
+        internal IReadOnlySet<uint>? GemsInactive;
+        internal int GemsPassivesCount;
+        internal int GemsAscendancyCount;
+        internal int GemsDescendancyCount;
     }
 
     public static readonly AsyncLocal<SkillBuildScope?> StatsScope = new();
@@ -1655,11 +1661,34 @@ public static partial class Game
     // (EquipmentStatSources), so it grants nothing here; a use that still arrives is refused (GemDisabled).
     public static IEnumerable<(ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)> GemSkillEffects(Player player)
     {
-        if (BuildScopeOf(player) is not { Building: true } && CurrentActiveSkills(player) is { } current) return current.Gems;
+        var scope = BuildScopeOf(player);
+        if (scope is not { Building: true } && CurrentActiveSkills(player) is { } current) return current.Gems;
         string name = CharacterName(player);
-        var equipment = ItemsOf(player).EquipmentSnapshot();
-        return GemSkillEffectsAt(name, equipment, InactiveItems.GetValueOrDefault(name), LeagueFor(player),
+        var items = ItemsOf(player);
+        var inactive = InactiveItems.GetValueOrDefault(name);
+        if (scope is { Building: false, Gems: { } scoped }
+            && ReferenceEquals(scope.GemsItems, items) && scope.GemsItemChanges == items.Changes
+            && ReferenceEquals(scope.GemsInactive, inactive)
+            && scope.GemsPassivesCount == player.Character.Passives.Count
+            && scope.GemsAscendancyCount == player.Character.MainAscendancy.Allocated.Count
+            && scope.GemsDescendancyCount == player.Character.DescendancyNodes.Count)
+            return scoped;
+        var equipment = items.EquipmentSnapshot();
+        var effects = GemSkillEffectsAt(name, equipment, inactive, LeagueFor(player),
             GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment));
+        if (scope is { Building: false })
+        {
+            var cached = effects.ToArray();
+            scope.GemsItems = items;
+            scope.GemsItemChanges = items.Changes;
+            scope.GemsInactive = inactive;
+            scope.GemsPassivesCount = player.Character.Passives.Count;
+            scope.GemsAscendancyCount = player.Character.MainAscendancy.Allocated.Count;
+            scope.GemsDescendancyCount = player.Character.DescendancyNodes.Count;
+            scope.Gems = cached;
+            return cached;
+        }
+        return effects;
     }
 
     // Worn-item grants follow socketed gems; passive grants (GrantedSkillsOf) follow those. Gem 0 marks both virtual

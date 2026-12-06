@@ -82,7 +82,16 @@ public static partial class Game
         var facts = ChargeHitFacts(player, m, now);
         ChargesOf(player).Enqueue(new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
             skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
-            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned) { NoArmour = facts.NoArmour, NoEvasion = facts.NoEvasion });
+            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned)
+        {
+            NoArmour = facts.NoArmour,
+            NoEvasion = facts.NoEvasion,
+            Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
+            Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+            Shocked = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
+            Cursed = m.HasCurses && m.Curses.HasActive(now),
+            Taunted = m.TauntedUntil > now,
+        });
         CurseCharges(player, m, death: false, now);
         PlayerGrantsNearbyChargesLocked(player, kill: false, now);
     }
@@ -154,7 +163,15 @@ public static partial class Game
         if (player.TinctureEffects.BurnStacks > 0) TinctureOnKillLocked(player, CharacterPlayerStats(player));
         TryGainElusiveLocked(player, critical: false, kill: true, now);
         Func<uint, int>? skill = skillStats is { Count: > 0 } own ? key => own.GetValueOrDefault(key) : null;
-        ChargesOf(player).Enqueue(new ChargeEvent.Kill(m.Rarity, frozen, poisons, skill));
+        ChargesOf(player).Enqueue(new ChargeEvent.Kill(m.Rarity, frozen, poisons, skill)
+        {
+            Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
+            Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+            Shocked = m.Ailments.ShockedAtDeath(now),
+            Cursed = m.CursedAtDeath,
+            WitherStacks = m.WitherStacksAtDeath,
+            Taunted = m.TauntedUntil > now,
+        });
         // Only an existing projectile session can hold Cold Snap grounds; a kill never starts one.
         if (player.ProjectileRuntime is { Active: true } projectiles) projectiles.ColdSnapFrenzyOnKill(m, now);
         SpiritChargeOnKill(player, AreaTime(player));
@@ -595,10 +612,11 @@ public static partial class Game
                     session.State.SetExpiryRate(now, RecipientEffectTime.Rate(3,
                         name => name is var k ? recipient.GetValueOrDefault(k) : 0));
                 }
-                step = session.Step(now, stats, () => weapon, alive: player.PlayerLife > 0, moving: player.Walk.Moving(now),
+                step = session.StepWithActiveRules(now, stats, () => weapon, alive: player.PlayerLife > 0, moving: player.Walk.Moving(now),
                     inTown: InTown(player), AreaRng(player),
                     mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)),
-                    channelling: player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now));
+                    channelling: player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now),
+                    activeRules: PlayerActiveEffectRulesOf(player));
                 presentationPending = ChargePresentationPending(session);
                 ChargeSideEffectsLocked(player, session, now);
                 var refresh = ChargePoolRefreshes.GetOrCreateValue(player);

@@ -46,7 +46,8 @@ public static class StatConditions
         NotModelled,
     }
 
-    /// <summary>Whether a state means the stat's value counts.</summary>
+    /// <summary>Whether a state means the stat's value counts (existing callers and tests rely on
+    /// <see cref="State.NotModelled"/> counting when no live subject or dedicated consumer decides the condition).</summary>
     public static bool Counts(State state) => state is State.None or State.Holds or State.NotModelled;
 
     /// <summary>The weapon/shield condition of <see cref="Of"/>, as a suffix in the stat id.</summary>
@@ -185,6 +186,8 @@ public static class StatConditions
         // The item mods spell the same life/mana states with "when" rather than "while" (Lioneye's Paws, Daresso's
         // Salute, Infernal Mantle); ConditionalItemPools publishes both keys for the same state.
         "_when_on_full_life", "_when_on_low_life", "_when_not_on_low_life", "_when_on_full_mana", "_when_on_low_mana",
+        "_while_you_have_energy_shield", "_while_you_have_arcane_surge", "_while_at_max_rage",
+        "_while_tincture_active", "_while_unencumbered", "_while_wielding_two_different_weapon_types",
     ];
 
     const string MagicRingCondition = "_if_magic_ring_equipped";
@@ -268,6 +271,12 @@ public static class StatConditions
         if (property.Success)
         {
             string prefix = statId[..property.Index];
+            return PlainOf(prefix) ?? prefix;
+        }
+        var socketColor = SocketColorConditionId.Match(statId);
+        if (socketColor.Success)
+        {
+            string prefix = statId[..socketColor.Index];
             return PlainOf(prefix) ?? prefix;
         }
         var ring = RingConditionId.Match(statId);
@@ -515,6 +524,9 @@ public static class StatConditions
             "unaffected_by_enfeeble" => "virtual_unaffected_by_enfeeble",
             "unaffected_by_flammability" => "virtual_unaffected_by_flammability",
             "unaffected_by_frostbite" => "virtual_unaffected_by_frostbite",
+            "damage_over_time_taken_+%" => "degen_effect_+%",
+            "maximum_total_life_recovery_per_second_from_leech_+%" => "maximum_life_leech_rate_+%",
+            "regenerate_x_mana_per_minute" => "base_mana_regeneration_rate_per_minute",
             _ => plain,
         };
         return exists(plain) ? plain : null;
@@ -561,6 +573,8 @@ public static class StatConditions
             return [.. new[] { "unaffected_by_ignite", "unaffected_by_shock" }.Where(exists)];
         if (plainName == "immune_to_freeze_and_chill")
             return [.. new[] { "base_immune_to_freeze", "base_immune_to_chill" }.Where(exists)];
+        if (plainName == "immune_to_elemental_ailments")
+            return [.. new[] { "base_immune_to_freeze", "base_immune_to_chill", "base_immune_to_ignite", "base_immune_to_shock" }.Where(exists)];
         if (plainName == "cannot_be_chilled_or_frozen")
             return [.. new[] { "base_cannot_be_chilled", "base_cannot_be_frozen" }.Where(exists)];
         if (plainName == "cannot_be_shocked_or_ignited")
@@ -777,10 +791,20 @@ public static class StatConditions
             return subject => And(Of(prefix, subject), valid && subject.Value?.Invoke(propertyKey) is int actual
                 ? actual >= minimum ? State.Holds : State.Fails : State.NotModelled);
         }
+        var socketColor = SocketColorConditionId.Match(statId);
+        if (socketColor.Success)
+        {
+            string prefix = statId[..socketColor.Index];
+            string socketKey = $"socket_{socketColor.Groups["slot"].Value}_{socketColor.Groups["c1"].Value}_and_{socketColor.Groups["c2"].Value}";
+            return subject => And(Of(prefix, subject), subject.Value?.Invoke(socketKey) is int matched
+                ? matched != 0 ? State.Holds : State.Fails
+                : subject.Flags is { } sFlags && sFlags.TryGetValue(socketColor.Value, out bool flagActive)
+                    ? flagActive ? State.Holds : State.Fails : State.NotModelled);
+        }
         var ring = RingConditionId.Match(statId);
         if (ring.Success)
         {
-            string ringKey = ring.Value[4..]; // Drop _if_; the source-aware value reader owns slot relationships.
+            string ringKey = ring.Value.StartsWith("_while_", StringComparison.Ordinal) ? ring.Value[7..] : ring.Value[4..];
             string prefix = statId[..ring.Index];
             return subject => And(Of(prefix, subject), subject.Value?.Invoke(ringKey) is int value
                 ? value != 0 ? State.Holds : State.Fails : State.NotModelled);
@@ -1003,8 +1027,11 @@ public static class StatConditions
     static readonly System.Text.RegularExpressions.Regex AttributeComparisonId =
         new(@"_if_(?<left>strength|dexterity|intelligence)_(?<op>higher|lower|equal)_than_(?<right>strength|dexterity|intelligence)$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
+    static readonly System.Text.RegularExpressions.Regex SocketColorConditionId =
+        new(@"_if_(?<c1>red|green|blue|white)_and_(?<c2>red|green|blue|white)_socket_on_(?<slot>staff|main_hand_weapon|off_hand_weapon|body_armour|helmet|gloves|boots)$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     static readonly System.Text.RegularExpressions.Regex RingConditionId =
-        new(@"_if_(?:other_ring_is_(?:shaper|elder)_item|(?:left|right)_ring_is_magic_item)$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"(?:_if_(?:other_ring_is_(?:shaper|elder)_item|(?:left|right)_ring_is_magic_item|in_(?:left|right)_ring_slot)|_while_in_(?:left|right)_ring_slot)$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     // These table-local values describe a relationship to the source, then project onto the recipient's stats.
     public static bool SourceLocalCondition(string id) => id is "spell_chance_to_shock_frozen_enemies_%"
@@ -1112,7 +1139,7 @@ public static class StatConditions
     }
 
     static readonly System.Text.RegularExpressions.Regex ThresholdId =
-        new(@"_(?:if_you_have|while(?:_you_have)?)_at_least_(?<n>\d+)_(?<attr>maximum_energy_shield|strength|dexterity|intelligence|rage|mana|life)(?=$|_final$|_\+%$|_%$)", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_(?:if_you_have|while(?:_you_have)?)_at_least_(?<n>\d+)_(?<attr>maximum_energy_shield|maximum_life|maximum_mana|strength|dexterity|intelligence|fortification|rage|mana|life)(?=$|_final$|_\+%$|_%$)", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     static readonly System.Text.RegularExpressions.Regex ResourceDifferenceId =
         new(@"_while_max_(?<left>life|mana|energy_shield)_(?<right>life|mana|energy_shield)_within_(?<n>\d+)$", System.Text.RegularExpressions.RegexOptions.Compiled);
@@ -1129,7 +1156,8 @@ public static class StatConditions
         attribute = m.Groups["attr"].Value switch
         {
             "strength" => "strength", "dexterity" => "dexterity", "intelligence" => "intelligence",
-            "rage" => "rage", "mana" => "mana", "life" => "life",
+            "fortification" => "fortification",
+            "rage" => "rage", "mana" or "maximum_mana" => "mana", "life" or "maximum_life" => "life",
             "maximum_energy_shield" => "energy_shield",
             _ => "",
         };

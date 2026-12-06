@@ -14,8 +14,9 @@ essence upgrading remain separate features.
 
 ### Items: mods, rarity, using flasks and currency
 
-- Future item triggers can reuse the [world rule sources, events, conditions and actions](../docs/dev/combat-effect-rules.md) introduced for
-  Onslaught, granted marks and Svalinn. Additional actions need combat support and behavior checks.
+- Future item triggers can reuse the [world rule engine](../docs/dev/combat-effect-rules.md) built for kill/block
+  recovery and losses, on-block buffs/debuffs, Onslaught, nearby-enemy kill buffs, granted marks and Svalinn.
+  Additional actions need combat support and behavior checks.
 
 - **Jeweller's Orb:** initial local 0x71/Shift 0x72 implementation rerolls counts, colours and links with class and
   item-level caps; the live-found refusal at the item-level cap is fixed (only base capacity blocks use), verified
@@ -69,8 +70,9 @@ essence upgrading remain separate features.
   Vaal Orb implements the 3.29 retail outcome tables across gems, equipment (normal through unique), maps/MapKeys,
   jewels (standard, Abyss, Cluster) and flasks in `Modules/Core/Game/Item/VaalCorruption.cs`; fresh real-client
   verification remains pending. See [the notes](../docs/re/vaal-coe.md).
-  Chance's local 30/70 rule has validated admission; CoE beta has no Chance handler, so official unique/rarity
-  outcomes remain separate. See [the boundary](../docs/re/chance-coe.md).
+  Chance rolls `world.db` `unique_items`/`unique_weights` with validated admission.
+  CoE beta has no Chance handler, so official live rarity rates remain separate.
+  See [the boundary](../docs/re/chance-coe.md).
   Annulment's removal rule has validated admission and CoE metamod/rarity checks; recheck it natively. See
   [the evidence](../docs/re/annulment-coe.md).
   The four Eldritch Ichors and Embers add tiered Eater/Exarch implicits and have CoE base/tier checks. The Orb of
