@@ -335,9 +335,15 @@ public static partial class Game
             var target = formation is null
                 ? PickSpellTotemTarget(player, totem, Math.Max(range, movement?.AggroRange ?? 0), now, preferSight)
                 : default;
+            // A self-targeted Nova (Ice Nova [4], its Deep Freeze variant) goes off around the totem, or on its target with
+            // the owner's nova_spells_cast_at_target_location (Astral Projector), which TotemProxy also gives the client;
+            // a walking crab then casts from its totem range instead of closing to the nova's radius.
+            bool projectedNova = nova && !daggerDetonation && effect != TrarthanBargain
+                && SkillsFor(player).IsSelfTargeted(gem.Effect) && SkillsFor(player).IsNova(gem.Effect)
+                && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0;
             if (movement is not null && target.Monster is not null)
             {
-                if (nova && !daggerDetonation)
+                if (nova && !daggerDetonation && !projectedNova)
                     range = Math.Min(range, SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
                 int reach = Math.Max(1, (int)range);
                 int tolerance = preferSight ? 0 : -1;
@@ -367,11 +373,7 @@ public static partial class Game
                 if (nativeChannel) StopTotemChannel(totem, bytes);
                 continue;
             }
-            // A self-targeted Nova (Ice Nova [4], its Deep Freeze variant) goes off around the totem, or on its target with
-            // the owner's nova_spells_cast_at_target_location (Astral Projector), which TotemProxy also gives the client.
-            bool novaAtTarget = nova && !daggerDetonation && effect != TrarthanBargain && target.Monster is not null
-                && SkillsFor(player).IsSelfTargeted(gem.Effect) && SkillsFor(player).IsNova(gem.Effect)
-                && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0;
+            bool novaAtTarget = projectedNova && target.Monster is not null;
             var aim = formation?.At ?? (novaAtTarget ? target.Pos : nova || target.Monster is null ? totem.At : target.Pos);
             if (daggerDetonation && target.Monster is not null)
                 aim = SpellCentre(player, gem.Effect, totem.At, target.Pos);
