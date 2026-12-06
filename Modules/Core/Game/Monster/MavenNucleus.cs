@@ -44,12 +44,9 @@ public static partial class Game
         }
 
         /// <summary>Nucleus's .ot starts <c>emerged</c> at 0: without flipping it the brain never draws.</summary>
-        public static StateMachineData? StartStates(MonsterCatalog.Variety variety)
-        {
-            var states = variety.StateMachine;
-            if (states is null) return null;
-            return variety.Id == Nucleus ? states.Set("emerged", 1) : states;
-        }
+        /// <para>Null for every other variety, so the later start-state providers and the visibility defaults still run.</para>
+        public static StateMachineData? StartStates(MonsterCatalog.Variety variety) =>
+            variety.Id == Nucleus ? variety.StateMachine?.Set("emerged", 1) : null;
 
         /// <summary>The first granted effect the AI can actually use: skip teleports, daemons and the memory game, then
         /// prefer a projectile the server can fly.</summary>
