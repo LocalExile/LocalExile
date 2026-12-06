@@ -57,6 +57,10 @@ public static partial class Game
     public const double PlacedArmSeconds = .5;
     const double TrapRearmSeconds = .4;
     public const double PlacedThrowMaxRange = 70;
+    // MinionType.dat rows for the client's top-left deployed-object HUD counter (Actor 0x0100, 0x142199c20).
+    const ushort TrapMinionType = 6;
+    const ushort MineMinionType = 12;
+    static ushort PlacedMinionType(bool mine) => mine ? MineMinionType : TrapMinionType;
 
     /// <summary>A trap's or mine's lifetime after landing: base_trap_duration (else 4 s) or base_mine_duration (else 5 s)
     /// with trap_duration_+% or mine_duration_+%.</summary>
@@ -682,11 +686,12 @@ public static partial class Game
                 ClampReservedResources(player);
                 PlacedResourcesLocked(player, bytes);
                 bool detonation = CanDetonateMines(player);
-                if (detonation != player.Placed.DetonationPublished)
-                {
-                    bytes.World(player.Id, InstanceEntities.PlayerSkillsChange(player.Id, [], [], canDetonateMines: detonation));
-                    player.Placed.DetonationPublished = detonation;
-                }
+                var rosterAdded = new MinionOwnershipChange[born.Count];
+                ushort minionType = PlacedMinionType(admission.Mine);
+                for (int i = 0; i < born.Count; i++)
+                    rosterAdded[i] = new(born[i].Id, admission.Skill, minionType);
+                bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, rosterAdded, detonation));
+                player.Placed.DetonationPublished = detonation;
                 accepted = true;
                 return bytes.Build();
             }
@@ -708,13 +713,17 @@ public static partial class Game
         player.Area.Buffs.Clear(placed.Id, TrarthanRuin, placed.Id);
         if (!player.Placed.Grounds.Any(g => g.Object == placed.Id))
             bytes.Remove(placed.Id);
+        bool detonation = CanDetonateMines(player);
+        bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id,
+            [new(placed.Id, 0, PlacedMinionType(placed.Mine))], detonation));
+        player.Placed.DetonationPublished = detonation;
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
     }
 
     // A trap or mine that has gone off stays for its activation to play, then is removed (0.6 s, a local value):
     // removed in the packet that started the action, it vanished without showing it.
-    static void RetirePlacedLocked(Player player, PlacedSkills.Placed placed, double now)
+    static void RetirePlacedLocked(Player player, PlacedSkills.Placed placed, double now, WorldRecordBuilder bytes)
     {
         if (!player.Placed.All.Remove(placed.Id)) return;
         RemoveEnemyMineAura(player.Area, placed.Id);
@@ -729,6 +738,10 @@ public static partial class Game
             displaySeconds += Math.Max(SeismicFirstWaveSeconds, seismic.Seconds) + SeismicFissureSeconds;
         if (IsSiphoningTrap(SkillsFor(player).EffectId(placed.Effect))) displaySeconds += placed.EffectDurationSeconds;
         if (!player.Placed.Grounds.Any(g => g.Object == placed.Id)) player.Placed.Leaving.Add((placed.Id, now + displaySeconds));
+        bool detonation = CanDetonateMines(player);
+        bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id,
+            [new(placed.Id, 0, PlacedMinionType(placed.Mine))], detonation));
+        player.Placed.DetonationPublished = detonation;
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
     }
@@ -2030,7 +2043,7 @@ public static partial class Game
                             Console.WriteLine($"[gateway] trap 0x{placed.Id:x} rearming at t={armedAt:0.000} "
                                 + $"after trigger at t={now:0.000}");
                     }
-                    else RetirePlacedLocked(player, placed, now);
+                    else RetirePlacedLocked(player, placed, now, bytes);
                 }
                 foreach (var leaving in player.Placed.Leaving.Where(l => now >= l.At || player.PlayerLife == 0).ToArray())
                 {

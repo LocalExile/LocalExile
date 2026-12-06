@@ -2984,7 +2984,9 @@ active-mine stat. Every Actor refresh must retain it. Official live captures sho
 the same packet as `BeThrown`, landing `Teleport` (`0x1b7`) arrives ~0.2 s after `BeThrown` (at `hit_ground`), and mines
 can detonate immediately mid-air at their interpolated flight position. Server-side `DetonateMines` admission gates on
 `CanDetonateMines` so empty presses do not emit a rejected `0x1ce`, and Skitterbots wait for landing and yield to mines
-already scheduled for player detonation.
+already scheduled for player detonation. Placed traps and mines also publish incremental `PlayerMinionsChange` roster
+entries (`Actor` flag `0x0100`, `MinionType` rows `6` `TrapMinion` and `12` `RemoteMineMinion`) on spawn and remove them
+on retirement or removal so the top-left HUD counter tracks live undetonated counts.
 A throw takes the trap or mine throwing time (0.6 s and 0.3 s over throwing speed), not the spell's cast time.
 With the button held, the 3.29.3c client sent its next use about 0.39 s after the last (live 2026-11-17, Fireball with
 Trap Support). Under a 0.75 s cast-time wait every held throw but the last was dropped after its cost was paid, so a
