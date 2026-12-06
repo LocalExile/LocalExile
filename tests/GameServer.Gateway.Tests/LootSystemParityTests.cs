@@ -65,8 +65,10 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             var um = drops.UniqueMapDrop(83, rng);
             Assert.NotNull(um);
             Assert.Equal(ItemRarity.Unique, um.Item.Rarity);
-            Assert.DoesNotContain(um.Item.CustomName ?? um.Type.Name, excludedUniqueMaps);
-            seenUniqueMaps.Add(um.Item.CustomName ?? um.Type.Name);
+            // A unique map is on its 3.29 base (the tier-1 key): its name is the unique's, not the base's.
+            string name = uniques.NameOf(um.Item) ?? um.Item.CustomName ?? um.Type.Name;
+            Assert.DoesNotContain(name, excludedUniqueMaps);
+            seenUniqueMaps.Add(name);
         }
         Assert.True(seenUniqueMaps.Count >= 5, $"Expected diverse core UniqueMapDrop pool, got {seenUniqueMaps.Count}");
         // Unique drops roll natural sockets (not fixed 2L!), and Ancient Orb (Reforge) enforces itemLevel drop gates.

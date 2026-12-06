@@ -153,10 +153,11 @@ public static partial class Game
             GameHooks.RunMapAtlas(request.League, map, nodes, atlas);
             int spawnEnvoy = ResolveMapEnvoyStat(request.League, map);
             stats = ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy);
-            AddSynthesisExtraMods(stats, map.Area.Level, request.Seed);
         }
         else
             stats = ComposeMapAreaStats(request.Map?.Mods, 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
+        // Any map's Synthesis extra mods, as MapAreaDisplayStats shows them, Atlas run or not.
+        if (request.Map is { } anyMap) AddSynthesisExtraMods(stats, anyMap.Area.Level, request.Seed);
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
             foreach (var (key, value) in rules)
                 stats[key] = Math.Max(value, stats.GetValueOrDefault(key));

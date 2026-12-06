@@ -208,3 +208,7 @@ INSERT INTO unique_item_mods VALUES ('Replica Poorjoy''s Asylum','Metadata/Items
 INSERT INTO unique_item_mods VALUES ('Replica Poorjoy''s Asylum','Metadata/Items/Maps/MapKeyTier1',0,7,'UniqueMapBossDropsExtraItemsOfClass');
 INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('The Tower of Ordeals','Metadata/Items/Maps/MapWorldsTrialmaster',83,1,0);
 INSERT INTO unique_item_identities VALUES ('The Tower of Ordeals','Metadata/Items/Maps/MapWorldsTrialmaster','UniqueMap26');
+-- unique_weights holds the placeholder ruthless_weight 1.0 for the unique maps, above their standard weight; Ruthless
+-- never drops a unique more often than Standard, so it is capped at the standard weight (no Ruthless source known).
+UPDATE unique_weights SET ruthless_weight = weight
+WHERE ruthless_weight > weight AND name IN (SELECT name FROM unique_items WHERE base_type LIKE 'Metadata/Items/Maps/%');

@@ -499,6 +499,12 @@ public sealed partial class UniqueCatalog
         !mod.RangeOverridden(stat) && definition.Ranges?.FirstOrDefault(range => range.Mod == mod.Id && range.Stat == stat
             && range.Implicit == (section == ModSection.Implicit)) is { } own ? (own.Min, own.Max) : null;
 
+    /// <summary>The name of the unique an item is (a unique map on any tier key too); null for any other item.</summary>
+    public string? NameOf(Item item) =>
+        item.Rarity == ItemRarity.Unique && All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } baseType
+            && (baseType.Hash == item.TypeHash || SameMapKeyClass(baseType, item.TypeHash))
+            && Identity(d, baseType) is { } id && item.NameWords.Contains(id.Word)) is { } definition ? definition.Name : null;
+
     /// <summary>The rolls of the unique an item is, for currency that rerolls its values; null for any other item.</summary>
     public StatRoll? RollsOf(Item item) =>
         item.Rarity == ItemRarity.Unique && All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } baseType

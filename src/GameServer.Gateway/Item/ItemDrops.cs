@@ -2026,8 +2026,9 @@ public sealed class ItemDrops
                 : item with { Corrupted = true };
         }
         else if (!fromCampaign && rng.NextDouble() < Math.Min(0.05, UniqueMapChance * Math.Max(0, 100 + increasedRarity) / 100.0)
-            && UniqueMap(type, monsterLevel, item.ItemLevel, rng) is { } uniqueMap)
-            return uniqueMap;
+            && UniqueMapDrop(monsterLevel, rng, item.ItemLevel) is { } uniqueMap)
+            // On the tier the map drop rolled: unique maps drop at varied tiers and play at their key's.
+            return uniqueMap with { Item = uniqueMap.Item with { TypeHash = type.Hash }, Type = type };
         else if (rolls is not null)
         {
             double iirFactor = Math.Max(0, 100 + increasedRarity) / 100.0;
@@ -2045,19 +2046,6 @@ public sealed class ItemDrops
     /// <summary>Chance that an Atlas map drop is a unique map instead (before increased rarity): our own rate, about one
     /// in 150 map drops, until the game's is known.</summary>
     const double UniqueMapChance = 0.0067;
-
-    /// <summary>A droppable unique map (the drop-enabled 3.29 ones, catalogued on the tier-1 map key) legal at this level,
-    /// picked by <c>unique_weights</c> and put on <paramref name="tierKey"/>, the tier the map drop rolled (unique maps drop
-    /// at varied tiers); null when none is.</summary>
-    Drop? UniqueMap(ItemCatalog.BaseType tierKey, int monsterLevel, int itemLevel, Random rng)
-    {
-        const string UniqueMapBase = "Metadata/Items/Maps/MapKeyTier1";
-        if (catalog.ById(UniqueMapBase) is not { Supported: true } type) return null;
-        var state = CurrentState();
-        var ctx = NormalizeContext(null, DropSourceMask.MonsterKill);
-        return Unique(state, type, monsterLevel, itemLevel, rng, in ctx) is { } item
-            ? new(item with { TypeHash = tierKey.Hash }, tierKey) : null;
-    }
 
     // Exceptional support gems (Empower, Enhance, Enlighten) drop in a separate rare sub-roll (0.15% of gem drops at L38+);
     // ultra-rare drop-only active gems (Portal) roll in their own 0.05% tier rather than uniformly.
@@ -2739,7 +2727,13 @@ public sealed class ItemDrops
                     pick -= e.Weight;
                 }
                 if (chosen is not null)
-                    return new Drop(chosen.Stock.Item with { ItemLevel = (byte)ilvl, Identified = false }, chosen.Stock.Type);
+                {
+                    // The catalogue's unique map carries its fixed mods (world.db unique_items); the stock entry is the
+                    // bare identity, for a map the catalogue does not list.
+                    var made = uniques?.NamedMap(chosen.Stock.Name, rng) ?? chosen.Stock.Item;
+                    var madeType = catalog.ByHash(made.TypeHash) ?? chosen.Stock.Type;
+                    return new Drop(made with { ItemLevel = (byte)ilvl, Identified = false }, madeType);
+                }
             }
         }
         if (index.MapPool.Length == 0) return null;

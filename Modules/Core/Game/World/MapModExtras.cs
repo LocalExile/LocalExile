@@ -107,8 +107,15 @@ public static partial class Game
         finally { state.Gate.Release(); }
     }
 
+    // The ground objects laid, kept on the instance (which outlives a module reload, unlike MapExtras and HostileGrounds).
+    const string GroundsKey = "MapModExtras.grounds";
+
     static async Task LayMapGroundPatches(Player player, MapMods mods)
     {
+        // After a module reload the old patches still show but no longer act: take them away, then lay them again.
+        if (player.Instance.ContentState.TryRemove(GroundsKey, out var old))
+            foreach (var text in old.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                if (uint.TryParse(text, out uint stale)) await SendWorldRemoval(player, stale, "map ground patch: reload");
         int per100 = mods.Get(Stat.MapGroundEffectPatchesPer100Tiles);
         int radius = mods.Get(Stat.MapGroundEffectRadius);
         if (per100 <= 0 || radius <= 0 || player.Layout.Walkable is not { } walk) return;
@@ -117,12 +124,13 @@ public static partial class Game
         int desecration = mods.Get(Stat.MapBaseGroundDesecrationDamageToDealPerMinute);
         int chill = Program.Stats.Key("map_ground_ice_base_magnitude") is uint iceKey ? mods.Get(iceKey) : 0;
         if (chill == 0 && mods.Get(Stat.MapGroundIce) > 0) chill = 10;
-        (GroundKind Kind, Dictionary<uint, int> Stats)? ground =
-            fire > 0 && GroundKindOf("Fire") is { } fireKind ? (fireKind, new() { [Stat.BaseFireDamageTakenPerMinute] = fire })
-            : desecration > 0 && GroundKindOf("Desecration") is { } desecrated ? (desecrated, new() { [Stat.BaseChaosDamageTakenPerMinute] = desecration })
-            : chill > 0 && GroundKindOf("Ice") is { } ice ? (ice, new() { [Stat.ActionSpeedMinusPctFromChill] = chill })
-            : null;
-        if (ground is not { } g) return;
+        // Every kind the map names: a map with more than one lays them in turn.
+        var kinds = new List<(GroundKind Kind, Dictionary<uint, int> Stats)>();
+        if (fire > 0 && GroundKindOf("Fire") is { } fireKind) kinds.Add((fireKind, new() { [Stat.BaseFireDamageTakenPerMinute] = fire }));
+        if (desecration > 0 && GroundKindOf("Desecration") is { } desecrated)
+            kinds.Add((desecrated, new() { [Stat.BaseChaosDamageTakenPerMinute] = desecration }));
+        if (chill > 0 && GroundKindOf("Ice") is { } ice) kinds.Add((ice, new() { [Stat.ActionSpeedMinusPctFromChill] = chill }));
+        if (kinds.Count == 0) return;
         int w = player.Layout.GridW, h = player.Layout.GridH;
         var arrival = (X: player.Layout.SpawnX, Y: player.Layout.SpawnY);
         var cells = new List<(int X, int Y)>();
@@ -138,28 +146,34 @@ public static partial class Game
         if (count <= 0) return;
         var rng = new Random(unchecked((int)player.Seed ^ 0x6a3d));
         var placed = new List<(int X, int Y)>();
+        var grounds = HostileGrounds.GetOrCreateValue(player.Area);
+        var before = grounds.Keys.ToHashSet();
         for (int tries = 0; placed.Count < count && tries < count * 20; tries++)
         {
             var at = cells[rng.Next(cells.Count)];
             if (placed.Any(p => Dist(p, at) < radius * 2)) continue;
+            var (kind, stats) = kinds[placed.Count % kinds.Count];
             placed.Add(at);
-            await PlaceHostileGround(player, 0, g.Kind, g.Stats, at, radius, 86400);
+            await PlaceHostileGround(player, 0, kind, stats, at, radius, 86400);
         }
-        Console.WriteLine($"[gateway] {player.Layout.Id}: map ground patches: {placed.Count} {g.Kind.Type} (radius {radius})");
+        player.Instance.ContentState[GroundsKey] = string.Join(',', grounds.Keys.Where(id => !before.Contains(id)));
+        Console.WriteLine($"[gateway] {player.Layout.Id}: map ground patches: {placed.Count} of " +
+            $"{string.Join("/", kinds.Select(k => k.Kind.Type))} (radius {radius})");
     }
 
     /// <summary>Restless dead: an undead monster that fell in a map with the stat stands up once, X seconds later.</summary>
-    public static Task MapRestlessDead(MonsterKill kill)
+    /// (GameEvents.Kill: whoever killed it, the player or their totem, trap, mine or minion.)
+    public static void MapRestlessDead(KillContext kill)
     {
         var player = kill.Player;
+        var m = kill.Monster;
         if (MapModsOf(player) is not { } mods
             || mods.Get(Stat.MapUndeadMonstersGetUpAfterXSeconds) is not (> 0 and var seconds)
-            || !player.Area.Monsters.TryGetValue(kill.Monster.ObjectId, out var m) || m.Variety is not { } variety
-            || !MonsterModRolls.HasVarietyTag(variety.Row, "undead") || m.Rarity == MonsterRarity.Unique) return Task.CompletedTask;
+            || m.Variety is not { } variety || m.TemporarilyAllied
+            || !MonsterModRolls.HasVarietyTag(variety.Row, "undead") || m.Rarity == MonsterRarity.Unique) return;
         var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
-        lock (state.Risen) if (state.Risen.Remove(kill.Monster.ObjectId)) return Task.CompletedTask;
-        lock (state.Rising) state.Rising.Add((AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, (kill.Monster.X, kill.Monster.Y), m.Mods));
-        return Task.CompletedTask;
+        lock (state.Risen) if (state.Risen.Remove(m.ObjectId)) return;
+        lock (state.Rising) state.Rising.Add((AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods));
     }
 
     // "Monsters' Melee Attacks apply random Hexes on Hit" (Maelstrom of Chaos): the curses the maps' own player hexes use,
@@ -241,8 +255,10 @@ public static partial class Game
     {
         var player = kill.Player;
         var m = kill.Monster;
-        if (!kill.PlayerKill || m.Rarity != MonsterRarity.Rare || m.TemporarilyAllied || MapModsOf(player) is not { } mods || !IsSynthesised(m)) return;
-        if (RandomRolls.Chance(SynthesisedStat(mods, m, "gives_mods_to_killer_chance_%"), 100, Random.Shared) && m.Mods.Affixes.Any())
+        if (m.Rarity != MonsterRarity.Rare || m.TemporarilyAllied || MapModsOf(player) is not { } mods || !IsSynthesised(m)) return;
+        // The mods go to a killer: the player, or what the player owns (its totem, trap, mine or minion) on the player's behalf.
+        if (KilledByPlayerOrOwned(kill) && player.PlayerLife > 0
+            && RandomRolls.Chance(SynthesisedStat(mods, m, "gives_mods_to_killer_chance_%"), 100, Random.Shared) && m.Mods.Affixes.Any())
             player.StolenMods.Steal(m.Mods, ItemsFor(player).Mods, AreaTime(player), 20);
         if (RandomRolls.Chance(SynthesisedStat(mods, m, "resurrect_as_ally_chance_%"), 100, Random.Shared) && m.Variety is { } variety)
         {

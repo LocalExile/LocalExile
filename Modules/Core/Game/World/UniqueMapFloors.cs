@@ -88,12 +88,16 @@ public static class UniqueMapFloors
 
     public static bool Handles(string areaId) => areaId is CowardsTrial or ObasTrove;
 
-    static Floor[] FloorsOf(Player player)
-    {
-        var forward = player.Layout.AreaTransitions
+    // The floors' ways on: the area's local transitions that carry a player forward, in X order.
+    static List<(uint Id, AreaTransitionObject Transition)> ForwardExits(Player player) =>
+        [.. player.Layout.AreaTransitions
             .Where(t => t.Transition.DestinationHash16 == player.Layout.Hash && t.Transition.TeleportTo is { } to
                 && to.X - t.Transition.GridX > 100)
-            .OrderBy(t => t.Transition.GridX).ToList();
+            .OrderBy(t => t.Transition.GridX)];
+
+    static Floor[] FloorsOf(Player player)
+    {
+        var forward = ForwardExits(player);
         var floors = new List<Floor>();
         double from = 0;
         for (int i = 0; i < forward.Count; i++)
@@ -107,25 +111,27 @@ public static class UniqueMapFloors
         return [.. floors];
     }
 
-    /// <summary>Whether a floor's way on stands: shown once the floor is clear; null for any other transition.</summary>
+    /// <summary>Whether a floor's way on stands: shown once the floor is clear; null for any other transition. Read from
+    /// the layout and the instance's cleared flags, not the tick's run, so the area entry never shows a locked way on
+    /// (before the first tick, or after a module reload).</summary>
     public static bool? GateShown(Player player, uint id)
     {
-        if (!Handles(player.Layout.Id) || player.Instance is null || !Runs.TryGetValue(player.Instance, out var run)) return null;
-        foreach (var floor in run.Floors)
-            if (floor.ExitId == id) return floor.Cleared;
-        return null;
+        if (!Handles(player.Layout.Id) || player.Instance is null) return null;
+        int floor = ForwardExits(player).FindIndex(e => e.Id == id);
+        // The entrance (floor 0) holds no monsters: its way on stands from the start.
+        return floor < 0 ? null : floor == 0 || player.Instance.HasState(ClearedFlag(floor));
     }
 
     public static async Task Tick(Player player)
     {
         if (!Handles(player.Layout.Id) || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed
             || player.LeavingArea || player.Paused || MapRunOf(player) is null) return;
-        bool created = !Runs.TryGetValue(player.Instance, out _);
         var run = Runs.GetValue(player.Instance, _ => new Run());
         await run.Gate.WaitAsync();
         try
         {
-            if (created || run.Floors.Length == 0)
+            // Under the gate: in a party, only the first tick lays the floors out.
+            if (run.Floors.Length == 0)
             {
                 run.Floors = FloorsOf(player);
                 // The entrance holds no monsters: its way on stands from the start. A floor cleared before a module
@@ -321,6 +327,7 @@ public static class UniqueMapFloors
             p.PlayerLife = 0;
             p.EnergyShield.Empty();
             await SendWorldRecord(p, p.Id, InstanceProtocol.LifeUpdate(p.Id, 0, p.PlayerReservedLife), "player life 0 (Oba's corruption)");
+            await SendPlayerEnergyShield(p);
             await PlayerDied(p, "consumed by Oba's corruption");
         }
     }

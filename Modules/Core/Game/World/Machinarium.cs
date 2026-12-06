@@ -454,11 +454,19 @@ public static class Machinarium
     static readonly string[] AddedDamage = ["", "AddedFireDamageUnique__2", "AddedColdDamageUnique__2", "AddedLightningDamageUnique__2_"];
     static readonly string[] Bases = ["", "Metadata/Items/Armours/Boots/BootsStr11", "Metadata/Items/Armours/Boots/BootsDex11", "Metadata/Items/Armours/Boots/BootsInt11"];
 
-    public static async Task OnMonsterKilled(MonsterKill kill)
+    /// <summary>GameEvents.Kill, whoever killed The Apex Assembly (the player or their totem, trap, mine or minion): its
+    /// Delusion drops after the kill's commit.</summary>
+    public static void OnKill(KillContext kill)
     {
         var player = kill.Player;
-        if (player.Layout.Id != Area || kill.Monster.VarietyId != Boss || player.Instance is null
+        if (player.Layout.Id != Area || kill.VarietyId != Boss || player.Instance is null
             || !Runs.TryGetValue(player.Instance, out var run)) return;
+        var at = kill.At;
+        kill.Later(() => DropDelusion(player, run, at));
+    }
+
+    static async Task DropDelusion(Player player, Run run, (int X, int Y) at)
+    {
         await run.Gate.WaitAsync();
         try
         {
@@ -471,7 +479,8 @@ public static class Machinarium
             string[] chosen = [Purities[slam], AddedDamage[laser]];
             var mods = definition.Mods.Where(m => !Purities.Contains(m) && !AddedDamage.Contains(m)).ToArray();
             if (Uniques.Create(definition with { Variants = null, Mods = [.. chosen, .. mods] }, rng) is not { } item) return;
-            var spot = CampaignBossHelpers.WalkableNear(player, (kill.Monster.X, kill.Monster.Y));
+            if (player.Instance is null) return;
+            var spot = CampaignBossHelpers.WalkableNear(player, at);
             var ground = new WorldItemObject(spot.X, spot.Y, item);
             uint gid = player.Instance.Ground.Add(ground, player, shared: true);
             await SendWorldCreate(player, gid, () => InstanceEntities.CreateObject(gid,

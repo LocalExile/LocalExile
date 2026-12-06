@@ -124,12 +124,15 @@ public sealed class AtlasModule : IModule
                 // A map completed before: the client announces any 0x1a4 after the area entry as "{0} (Complete)"
                 // (ClientStrings AtlasMapCompleteNotification, Agents/docs/re/013-atlas-progress.md section 3), so the
                 // corner shows every run's completion; the node is already in both sets.
-                else if (again)
-                    await Send(peer, AtlasProgress.NodeMessage(node, bonus: alreadyBonus, witnessed: false,
-                        tangleCount: tangle, cleansingCount: cleansing),
-                        $"0x01a4 Atlas map completed again: {node.Name} ({node.Id}) by {description}");
-                else if (bonus)
-                    await AtlasFeature.Refresh(peer);
+                else
+                {
+                    if (again)
+                        await Send(peer, AtlasProgress.NodeMessage(node, bonus: alreadyBonus, witnessed: false,
+                            tangleCount: tangle, cleansingCount: cleansing),
+                            $"0x01a4 Atlas map completed again: {node.Name} ({node.Id}) by {description}");
+                    // A bonus objective done on a later run still refreshes the Atlas, repeat completion or not.
+                    if (bonus) await AtlasFeature.Refresh(peer);
+                }
                 if (bonus) await PublishBonusPoints(peer, modPeer, earned, "Atlas bonus objective completed");
                 else if (completed) await AtlasFeature.SyncTreeFlags(peer);
                 await MemoryTears.OnMapCompleted(peer, node);

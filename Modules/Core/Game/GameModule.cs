@@ -333,9 +333,9 @@ public sealed class GameModule : IModule, IDisposable
         global::Machinarium.Register(id);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Machinarium.Area, global::Machinarium.Tick));
         GameEvents.ObjectUse.Add(id, global::Machinarium.Use);
-        GameEvents.MonsterKilled.Add(id, global::Machinarium.OnMonsterKilled);
+        GameEvents.Kill.Add(id, global::Machinarium.OnKill);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Game.MapModExtrasTick(player)));
-        GameEvents.MonsterKilled.Add(id, global::Game.MapRestlessDead);
+        GameEvents.Kill.Add(id, global::Game.MapRestlessDead);
         GameEvents.MonsterHitTaken.Add(id, global::Game.MapRandomCurseOnHit);
         GameEvents.Kill.Add(id, global::Game.MapSynthesisKill);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::AtlasBosses.Tick(player)));

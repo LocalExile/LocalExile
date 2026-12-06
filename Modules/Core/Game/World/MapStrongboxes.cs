@@ -334,8 +334,12 @@ public static partial class MapStrongboxes
 
     public static async Task Enter(Player player)
     {
-        if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null
-            || (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)) return;
+        if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null) return;
+        // Boxes the area already keeps (a map's own, placed by SpawnAt: Oba's treasure room) are shown to every
+        // newcomer, re-entrant and, after a module reload, again from the instance's save, even where nothing rolls.
+        bool rolls = AllowsRandomLeagueEncounters(player) || AreaMods(player).Get(CountStat) > 0;
+        bool kept = player.Instance.ContentState.ContainsKey(SaveKey);
+        if (!rolls && !kept) return;
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
@@ -443,6 +447,8 @@ public static partial class MapStrongboxes
         if (!replace && shown.Contains(box.Id)) return;
         if (StrongboxCatalog.Find(box.Type) is not { } type) return;
         var area = Areas.GetOrCreateValue(player.Instance);
+        // After a module reload Shown is empty, but the area still holds the box it created: keep that one.
+        if (!area.Shown.ContainsKey(box.Id) && player.Area.Objects.Has(box.Id)) area.Shown[box.Id] = box;
         if (!area.Shown.TryGetValue(box.Id, out var was) || !ReferenceEquals(was, box))
         {
             if (was is not null)
