@@ -776,6 +776,7 @@ public static partial class Game
                 PhaseRunOnSkillUse(player, admission.Skill);
                 WitheringStepOnSkillUse(player, admission.Skill);
                 RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
+                TryTriggerShadeFormOnChestSkillUse(player, admission.Skill, now);
                 player.Placed.Dirty = true;
                 player.Minions.StatRevision++;
                 ClampReservedResources(player);
