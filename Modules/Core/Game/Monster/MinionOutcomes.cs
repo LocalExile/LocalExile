@@ -214,10 +214,12 @@ public static partial class Game
         if (!MonsterGivesNoRewards(monster) && player.PlayerLife > 0 && Dist(at, player.Walk.Position(now)) <= ExperienceRange)
             (xp, gemXp) = ComputeKillExperience(player, monster, variety, modMonster, PartyExperienceShareOf(partyShares, player));
         var gemRows = new List<(byte Row, uint[] Items)>();
+        // Stamped before the commit: a resend or socket change that can already see this kill's experience moves it.
+        long gemLayout = ItemsOf(player).GemLayout;
         var (gemPackets, leveled) = CommitGemExperience(player, gemXp, gemRows);
         if (gemRows.Count > 0)
             state.OutputQueue.Add(new(gemPackets.SingleOrDefault() ?? [], "gem experience", Kind: PlayerMinions.OutputKind.GemInventory,
-                GemRows: gemRows, GemLayout: ItemsOf(player).GemLayout));
+                GemRows: gemRows, GemLayout: gemLayout));
         if (leveled) state.StatRevision++;
         if (QuestsOf(player).LevelAfterKill(player.Layout.Id, variety.Id) is int required and > 1 && required <= CharacterStats.LevelStarts.Count)
             xp = (uint)Math.Max(xp, Math.Max(0L, (long)CharacterStats.LevelStarts[required - 1] - player.Character.Experience));

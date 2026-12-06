@@ -37,8 +37,14 @@ public static partial class Game
             if (PlayerInventories.Row(group.Key) is byte row)
             {
                 var ids = group.Select(i => i.Item).Distinct().ToArray();
-                await Send(player, InstanceItems.InventoryChange(group.Key, items.NextRevision(row), ids,
-                    items.Items(row).Where(i => ids.Contains(i.Id)).ToArray()), "skin transfer: reconcile refused pick");
+                var resent = items.Items(row).Where(i => ids.Contains(i.Id)).ToArray();
+                var packet = InstanceItems.InventoryChange(group.Key, items.NextRevision(row), ids, resent);
+                await Send(player, [], "skin transfer: reconcile refused pick", atGate: () =>
+                {
+                    // Socketed gems go out with their experience: a queued 0x00c3 would count it twice.
+                    if (resent.Any(i => i.Item.Sockets.Any(s => s.Gem is not null))) items.GemRowsResent();
+                    return packet;
+                });
             }
     }
 

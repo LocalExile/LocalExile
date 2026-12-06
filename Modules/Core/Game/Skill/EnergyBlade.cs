@@ -162,6 +162,8 @@ public static partial class Game
                 bytes.AddRange(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row),
                     [original.Id], [EnergyBladeItem(player, row, original)]));
             }
+            // The weapons go out with their gems' experience: a queued 0x00c3 would count it twice.
+            if (bytes.Count > 0) items.GemRowsResent();
             return bytes.ToArray();
         });
     }
