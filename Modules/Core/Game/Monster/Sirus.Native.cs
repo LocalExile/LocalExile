@@ -57,19 +57,11 @@ static partial class Sirus
         };
     }
 
-    // The monster set, not the throne or the invulnerable projection, owns the encounter reward.
-    internal static IEnumerable<ItemDrops.Drop> Rewards(Player c, SpawnedMonster m)
-    {
-        if (c.Layout.Id != Area || m.Variety?.Id != Body || !m.Dead || m.LifePhases?.Completed != 3
-            || !c.Instance.SetState(Flag("Rewards"))) yield break;
-        // Server weights are deliberately explicit: GGG does not publish the unique drop weights.
-        int roll = AreaRng(c).Next(100);
-        string name = roll < 40 ? "Hands of the High Templar" : roll < 75 ? "Crown of the Inward Eye"
-            : roll < 95 ? "The Burden of Truth" : "Thread of Hope";
-        var unique = UniquesFor(c).Find(name);
-        if (unique is not null && UniquesFor(c).Create(unique, AreaRng(c)) is { } item && ItemsFor(c).ByHash(item.TypeHash) is { } type)
-            yield return new(item with { ItemLevel = m.Level }, type);
-        foreach (var (query, chance) in new[] { ("Awakener's Orb", 15), ("Orb of Dominance", 10), ("A Fate Worse Than Death", 4) })
-            if (AreaRng(c).Next(100) < chance && ModDrop(c, query, m.Level) is { } drop) yield return drop;
-    }
+    // The monster set, not the throne or the invulnerable projection, owns the encounter reward. The loot itself is
+    // rolled from world.db drop_boss_pools by KillRewards (normal or uber group), like every other pinnacle boss.
+    internal static bool OwnsKill(Player c, MonsterCatalog.Variety? v) => c.Layout.Id == Area && v?.Id == Body;
+
+    // True once per instance, on the death that completes the last life phase.
+    internal static bool ClaimRewards(Player c, SpawnedMonster m) =>
+        OwnsKill(c, m.Variety) && m.Dead && m.LifePhases?.Completed == 3 && c.Instance.SetState(Flag("Rewards"));
 }
