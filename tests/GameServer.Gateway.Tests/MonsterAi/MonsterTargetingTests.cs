@@ -164,7 +164,7 @@ public sealed class MonsterTargetingTests
     [InlineData(100, true)]
     [InlineData(120, true)]
     [InlineData(121, false)]
-    public void Nearest_selector_uses_twice_the_aggro_range_for_a_live_chase(double distance, bool accepted)
+    public void Nearest_selector_uses_the_leash_range_for_a_non_live_chase(double distance, bool accepted)
     {
         var layout = Layout();
         var player = PlayerAt(layout, 100, 100, "player", 0x200);
@@ -174,6 +174,46 @@ public sealed class MonsterTargetingTests
             new MonsterTargetContext(player, 1, monster, (100, 100), distance, 0));
 
         Assert.Equal(accepted, decision == TargetDecision.Accept);
+    }
+
+    [Fact]
+    public void Nearest_selector_uses_the_base_notice_and_leash_ranges_for_a_real_min_agro_range()
+    {
+        var layout = Layout();
+        var variety = new MonsterCatalog.Variety(1, "min-max", "min-max", "", null, null, AggroRange: 200)
+        {
+            MinAgroRange = 100,
+        };
+        var incumbent = PlayerAt(layout, 250, 100, "incumbent");
+        var candidate = PlayerAt(layout, 100, 100, "candidate");
+
+        // A non-aggro monster gives up past MonsterNoticeRange (100), not AggroRange (200).
+        var idle = new SpawnedMonster("idle", new PlayerWalk(100, 100, 8), 200, 2, 100)
+        {
+            Aggro = false,
+            Target = incumbent,
+            Variety = variety,
+        };
+        var giveUp = Game.NearestTargetSelector.Instance.Evaluate(
+            new MonsterTargetContext(incumbent, 1, idle, (100, 100), 150, 0));
+
+        Assert.Equal(TargetDecision.Accept, giveUp);
+        Assert.Null(idle.Target);
+
+        // A chase without a live incumbent reaches MonsterLeashRange (AggroRange 200 here), not twice it.
+        var chasing = new SpawnedMonster("chasing", new PlayerWalk(100, 100, 8), 200, 2, 100)
+        {
+            Aggro = true,
+            Variety = variety,
+        };
+        var far = Game.NearestTargetSelector.Instance.Evaluate(
+            new MonsterTargetContext(candidate, 1, chasing, (100, 100), 201, 0));
+        Assert.Equal(TargetDecision.Pass, far);
+
+        var near = Game.NearestTargetSelector.Instance.Evaluate(
+            new MonsterTargetContext(candidate, 1, chasing, (100, 100), 200, 0));
+        Assert.Equal(TargetDecision.Accept, near);
+        Assert.Same(candidate, chasing.Target);
     }
 
     [Fact]
@@ -213,6 +253,36 @@ public sealed class MonsterTargetingTests
 
         Assert.Equal(TargetDecision.Reject, decision);
         Assert.Null(monster.Target);
+    }
+
+    [Fact]
+    public void Taunt_selector_passes_when_the_taunter_is_in_grace()
+    {
+        using var harness = new MonsterAiHarness();
+        var layout = Layout();
+        var instance = new InstanceState();
+        var owner = PlayerAt(layout, 100, 100, "owner", 0x101, instance);
+        var other = PlayerAt(layout, 100, 100, "other", 0x102, instance);
+        double now = Game.AreaTime(owner);
+        owner.EntryProtection.Start(now + 1000, owner.Walk.Position(now), GracePeriod.BuffRow,
+            town: false, hideout: false);
+        var monster = new SpawnedMonster("taunted", new PlayerWalk(100, 100, 8), 60, 2, 100)
+        {
+            Aggro = true,
+            TauntedUntil = now + 10,
+            TauntingPlayerId = owner.Id,
+        };
+        var context = new MonsterTargetContext(other, 1, monster, (100, 100), 10, now);
+
+        var taunt = Game.TauntTargetSelector.Instance.Evaluate(context);
+
+        Assert.Equal(TargetDecision.Pass, taunt);
+        Assert.Null(monster.Target);
+
+        // The pass reaches the nearest rule instead of stopping at the foreign-owner reject.
+        var chain = Game.DefaultTargetSelector.Evaluate(context);
+        Assert.Equal(TargetDecision.Accept, chain);
+        Assert.Same(other, monster.Target);
     }
 
     [Fact]

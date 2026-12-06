@@ -101,9 +101,11 @@ public static partial class Game
             var taunter = source == context.Player.Id ? context.Player : context.Player.Instance.Player(source);
             if (taunter is null || !TargetLive(taunter, context.Player) || !ReferenceEquals(taunter.Area, context.Player.Area))
                 return TargetDecision.Pass;
+            // A taunter in entry grace is ignored as the base rule did: its claim does not own the monster, so another
+            // player's pass may still reach the nearest rule. Check this before the foreign-owner reject.
+            if (InGracePeriod(taunter)) return TargetDecision.Pass;
             // Another live player's taunt owns the monster: do not fall through to the nearest rule.
             if (!ReferenceEquals(taunter, context.Player)) return TargetDecision.Reject;
-            if (InGracePeriod(taunter)) return TargetDecision.Pass;
             ChangeTarget(context.Monster, context.Player, context.Now, forceReset: true, context.MonsterId);
             return TargetDecision.Accept;
         }
@@ -143,12 +145,14 @@ public static partial class Game
             // The incumbent keeps the pass even past its reach: the leash phase needs it to give up and walk home.
             if (live && ReferenceEquals(incumbentTarget, context.Player))
             {
-                if (!context.Monster.Aggro && candidate.Distance > context.Monster.AggroRange)
+                if (!context.Monster.Aggro && candidate.Distance > Math.Max(1, MonsterNoticeRange(context.Monster)))
                     context.Monster.Target = null; // gave up: free for whoever comes
                 return TargetDecision.Accept;
             }
-            double reach = Math.Max(1, context.Monster.AggroRange)
-                * (context.Monster.Aggro && !live ? 2 : 1);
+            // The base rule's reach: a non-aggro monster notices at MinAgroRange; a chase reaches AggroRange while its
+            // target lives and MonsterLeashRange (AggroRange with a real MinAgroRange, else twice it) once it does not.
+            double reach = !context.Monster.Aggro ? Math.Max(1, MonsterNoticeRange(context.Monster))
+                : Math.Max(1, live ? context.Monster.AggroRange : MonsterLeashRange(context.Monster));
             if (candidate.Distance > reach) return TargetDecision.Pass;
             if (live && incumbentTarget is { } incumbent)
             {
