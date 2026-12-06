@@ -172,10 +172,10 @@ public static class VaalCorruption
 
     /// <summary>The Djinn-Touched Vaal Orb (poewiki, 3.29 behaviour; its Twice Corrupted state is 3.30's): a unique
     /// weapon, armour, jewellery, quiver or jewel, corrupted or not, is corrupted with one outcome (weights above): no
-    /// change; one random socket to a random non-white colour; a corrupted implicit, up to two implicits and two corrupted
-    /// ones (an item with two has one replaced at random; one with only its base's implicit may keep it); or bricked into a
-    /// rare of the base with six affixes, rerolled sockets and links, the unique's art, its implicits (two at most) and a
-    /// corrupted one when it had none. Null when refused.</summary>
+    /// change; one random empty socket to a random non-white colour; a corrupted implicit, up to two implicits and two
+    /// corrupted ones (an item with two has one replaced at random; one with only its base's implicit may keep it); or
+    /// bricked into a rare of the base with six affixes, rerolled sockets and links, the unique's art, its implicits (two
+    /// at most) and a corrupted one when it had none. Null when refused.</summary>
     public static Item? DjinnCorrupt(ItemCatalog catalog, ItemRolls rolls, Item item, Random random)
     {
         if (item.Rarity != ItemRarity.Unique || item.Mirrored || item.Vestigial || !item.Identified
@@ -187,8 +187,9 @@ public static class VaalCorruption
         if ((roll -= DjinnNoChangeWeight) < 0) return item with { Corrupted = true };
         if ((roll -= DjinnSocketWeight) < 0)
         {
+            // A socket holding a gem keeps its colour, as every Vaal socket outcome leaves socketed gems where they are.
             var colourable = Enumerable.Range(0, item.Sockets.Count)
-                .Where(i => item.Sockets[i].Colour != SocketColour.Abyss).ToList();
+                .Where(i => item.Sockets[i].Colour != SocketColour.Abyss && item.Sockets[i].Gem is null).ToList();
             if (colourable.Count == 0) return item with { Corrupted = true };
             var sockets = item.Sockets.ToArray();
             int at = colourable[random.Next(colourable.Count)];
