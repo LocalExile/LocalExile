@@ -1022,8 +1022,11 @@ public static partial class Game
                 if (player.TinctureEffects.AnyEffective)
                     TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player),
                         meleeWeapon: weapon.Melee && weapon.ItemClass is not null);
-                if (m.Hostile && !m.Invulnerable)
-                    ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical, WeaponReflectedPhysical(weapon.LocalSources));
+                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical);
+
+                void ReflectAttackSelfHitLocked(Player owner, IReadOnlyDictionary<uint, int> stats, double time,
+                    IReadOnlyDictionary<uint, int>? attackStats, bool wasCritical) =>
+                    Game.ReflectAttackSelfHitLocked(owner, stats, time, attackStats, wasCritical, WeaponReflectedPhysical(weapon.LocalSources));
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
             primaryCharged = true;
