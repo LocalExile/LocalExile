@@ -1772,20 +1772,9 @@ public sealed class ItemDrops
             if (row.ItemKind == "unique")
             {
                 if (uniques is null || uniques.Find(row.ItemId) is not { } def || def.Name != row.ItemId) continue;
-                // Explicit chance on EncounterOnly uniques is rolled by EncounterJewels; non-EncounterOnly explicit
-                // chance uniques roll here only when the boss has no drop_boss_pools unique group.
-                if (row.OverrideChance is not null || row.Chance is not null)
-                {
-                    if (!def.EncounterOnly && !hasPoolUniques && (row.OverrideChance ?? row.Chance) is (> 0 and <= 1 and var uChance)
-                        && random.NextDouble() < uChance)
-                    {
-                        int bonus = def.EncounterItemLevelBonus ?? ItemLevelBonus(MonsterRarity.Unique);
-                        byte uqLevel = (byte)Math.Clamp(monsterLevel + (long)bonus, 1, 100);
-                        if (uniques.Create(def with { ItemLevel = uqLevel }, random) is { } item && catalog.ByHash(item.TypeHash) is { } uType)
-                            result.Add(new(item with { Identified = false }, uType));
-                    }
-                    continue;
-                }
+                // Explicit chance or override rows are handled by EncounterJewels or dedicated module handlers (the
+                // Incarnations' AtlasBosses.Drops picks their guaranteed unique from the shares).
+                if (row.OverrideChance is not null || row.Chance is not null) continue;
                 if (hasPoolUniques) continue;
                 double weight = Math.Max(0.05, StockUniqueWeight(def.Name));
                 (uniquePool ??= []).Add((def, weight));
