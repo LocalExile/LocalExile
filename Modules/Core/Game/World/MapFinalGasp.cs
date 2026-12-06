@@ -11,7 +11,8 @@ using static Game;
 /// area tick (monster runner) casts the nova every 1.5 s and, at the deadline, kills it through the same kill commit a lethal
 /// hit reaches (<see cref="Game.CaptureLethalStateLocked"/>, then life 0 and MonsterKilled), once, credited to the last hitter.
 /// Every other exit (no runner, area end, unload) releases the ghost, so the next hit kills it normally.
-/// Nothing here runs on a hit except the one null check in <c>TakeDamageLocked</c>.
+/// Nothing here runs on a hit except the one null check in <c>TakeDamageLocked</c> (and, on an immune monster, the check
+/// that keeps the killer to the call that started the window).
 /// ESTIMATED: the buff's own stats (the client table gives none), the AI cadence beyond the 1.5 s cooldown, the nova's reach
 /// and the width of a projectile (the ghost's skill is drawn by the client, the hit is the server's).</summary>
 public static class MapFinalGasp
@@ -87,17 +88,30 @@ public static class MapFinalGasp
         }
     }
 
-    /// <summary>A minion's, totem's or trap's lethal hit (<c>OwnedKillLocked</c> with 1 life left) is the one that started the
-    /// window: the real death is then not the player's own hit.</summary>
-    /// <summary>The owner whose damage (a DoT, an aura, a minion's fire) left a fresh ghost at 1 life: credited with its death.</summary>
-    internal static void NoteOwner(Player owner, SpawnedMonster m)
+    // The rare whose window the damage call running on this thread has just started: Begin runs inside that call
+    // (TakeDamageLocked), and the caller's owner and minion marks follow at once under the same lock. A later call on the
+    // ghost (immune, so it also returns 1 life) clears it first (Settled), so only the starting call names the killer.
+    [ThreadStatic] static SpawnedMonster? starting;
+
+    /// <summary>A damage call reached the ghost after its window began (TakeDamageLocked's immune branch): it is not the
+    /// one that started it.</summary>
+    internal static void Settled(SpawnedMonster m)
     {
-        if (States.TryGetValue(m, out var s) && s.Fresh && ReferenceEquals(owner.Area, s.Area)) s.KillerId = owner.Id;
+        if (ReferenceEquals(starting, m)) starting = null;
     }
 
+    /// <summary>The owner whose damage (a DoT, an aura, a minion's fire) started the ghost: credited with its death.</summary>
+    internal static void NoteOwner(Player owner, SpawnedMonster m)
+    {
+        if (ReferenceEquals(starting, m) && States.TryGetValue(m, out var s) && s.Fresh && ReferenceEquals(owner.Area, s.Area))
+            s.KillerId = owner.Id;
+    }
+
+    /// <summary>A minion's, totem's or trap's lethal hit (<c>OwnedKillLocked</c> with 1 life left) is the one that started the
+    /// window: the real death is then not the player's own hit.</summary>
     internal static void MarkOwned(SpawnedMonster m)
     {
-        if (States.TryGetValue(m, out var s) && s.Fresh) { s.ByMinion = true; s.Fresh = false; }
+        if (ReferenceEquals(starting, m) && States.TryGetValue(m, out var s) && s.Fresh) { s.ByMinion = true; s.Fresh = false; }
     }
 
     // In the area's frame, under the hit's lock: the monster is at 1 life already.
@@ -109,6 +123,7 @@ public static class MapFinalGasp
         s.KillerId = m.LastHitBy is { Closed: false, LeavingArea: false } by && ReferenceEquals(by.Area, area) ? by.Id : 0;
         s.ByMinion = false;
         s.Fresh = true;
+        starting = m;
         s.Ghost = true;
         s.Deadline = now + WindowSeconds;
         s.NextNova = now;
@@ -140,6 +155,7 @@ public static class MapFinalGasp
     {
         if (!s.Ghost) return;
         s.Ghost = false;
+        Settled(m);
         m.DamageImmune = false;
         m.BusyUntil = s.Area.Time;
         s.Area.Buffs.ClearRow(s.Id, GhostBuffRow);

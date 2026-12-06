@@ -6843,7 +6843,12 @@ public static partial class Game
         // the maze/treant phase before the treant form takes over; a burst cannot skip it. Its floor is 50% life (the
         // phase 2 trigger), while the treant's emergence grace refuses all damage. A Mystic Fetish is immune until the
         // King's ritual reaches it.
-        if (m.Invulnerable) return (m.Life, false);
+        if (m.Invulnerable)
+        {
+            // A Final Gasp ghost hit again: this call did not start its window, so it does not name the killer.
+            MapFinalGasp.Settled(m);
+            return (m.Life, false);
+        }
         // An earlier aura tick cannot keep an ally alive after the totem dies or the ally leaves its range.
         if (m.Life > 0 && damage >= m.Life && area is not null && UndyingTotemProtectsLocked(area, m))
             damage = (int)(m.Life - 1);
