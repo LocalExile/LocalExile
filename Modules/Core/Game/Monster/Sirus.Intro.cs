@@ -5,6 +5,9 @@ using static Program;
 static partial class Sirus
 {
     const string Kirac = "Metadata/Monsters/Masters/KiracOrionThroneRoom", Zana = "Metadata/Monsters/Masters/ZanaOrionThroneRoom";
+    /// <summary>Whether the 58 s laboratory confrontation plays. It is a staging scene, not part of the fight, and it
+    /// costs a minute before anything can be tested, so it is skipped by default; `Sirus_SkipIntro=0` restores it.</summary>
+    internal static readonly bool SkipIntro = Environment.GetEnvironmentVariable("Sirus_SkipIntro") != "0";
     internal sealed partial class Fight
     {
         uint introSirus, kirac, zana;
@@ -40,9 +43,14 @@ static partial class Sirus
         }
         async Task Intro(Player c, Player target, double now)
         {
-            if (scene.Trigger is not { } trigger)
+            // The 58 s laboratory confrontation (Kirac, Zana, the six portals) is a staging scene, not part
+            // of the fight, so it is skipped by default and the fight starts on the arena floor as if it had finished.
+            // `Sirus_SkipIntro=0` plays it.
+            if (SkipIntro || scene.Trigger is not { } trigger)
             {
-                c.Instance.SetState(Flag("IntroDone")); stage = 2; return;
+                c.Instance.SetState(Flag("IntroDone")); stage = 2;
+                if (SkipIntro) Console.WriteLine("[Sirus] intro skipped (Sirus_SkipIntro)");
+                return;
             }
             if (stage == 0)
             {

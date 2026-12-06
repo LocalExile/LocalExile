@@ -40,7 +40,7 @@ public class AtlasBossSkillTests
             Assert.True(AtlasBosses.IsBoss(sirus));
             Assert.False(AtlasBosses.MeleeLike(sirus!));
             Assert.Equal(AtlasBosses.SirusBeamBlastEffect, AtlasBosses.BasicEffect(sirus!));
-            foreach (int effect in AtlasBosses.SirusEffects) Assert.Contains(effect, sirus!.GrantedEffects!);
+            foreach (int effect in AtlasBosses.EffectsFor(sirus!)) Assert.Contains(effect, sirus!.GrantedEffects!);
         }
         // AtlasExilesBoss5 is a phased arena (MapBossFights): WorldAreas lists the throne row first and the walking row as
         // the held-back last boss, so a freshly opened arena contains only the throne — it has to be Sirus too, or the
@@ -77,8 +77,9 @@ public class AtlasBossSkillTests
         foreach (ushort id in ids)
             Assert.True(id >= 0x4000, $"skill id 0x{id:x4} is in the player's range");
         Assert.Equal(ids.Count, ids.Distinct().Count());
-        // The families are what keeps them apart: the Shaper and the Elder stand in one arena together.
-        Assert.All(AtlasBosses.SirusEffects, e => Assert.InRange(AtlasBosses.Skill(sirus, e), 0x4020, 0x403f));
+        // The families are what keeps them apart: the Shaper and the Elder stand in one arena together. Sirus sits above
+        // them all because his own list is 36 effects long and the client registers those at 0x4000 + index itself.
+        Assert.All(AtlasBosses.EffectsFor(sirus), e => Assert.InRange(AtlasBosses.Skill(sirus, e), 0x4200, 0x42ff));
     }
 
     [Fact]

@@ -38,7 +38,7 @@ static partial class Sirus
         uint id, throne, apparition;
         bool initialized, stopped;
         int stage, introBeat, rotation;
-        double deadline, ready, nextApparition, introAt;
+        double deadline, ready, nextApparition, introAt, outsideSince, stormPulseAt;
         // 0 entrance, 1 dialogue, 2 throne, 3 descend, 4 combat, 5 ascend, 6 storm intermission, 7 death, 8 won.
         internal int Stage => stage;
         internal int Round => body?.LifePhases?.Completed ?? 0;
@@ -120,7 +120,7 @@ static partial class Sirus
         async Task<uint> Actor(Player c, string type, (int X, int Y) at, bool rewards = false)
         {
             if (Monsters.Find(type) is not { Supported: true } v || v.Id != type) throw new InvalidOperationException("Unsupported Sirus actor: " + type);
-            return await SpawnMonster(c, v, 84, MonsterRarity.Unique, at.X, at.Y,
+            return await SpawnMonster(c, v, (byte)LevelFor(c), MonsterRarity.Unique, at.X, at.Y,
                 rotation: 3 * MathF.PI / 2, scripted: true, owned: (_, m) => { m.NoRewards = !rewards; m.EntranceGrace = true; });
         }
         async Task Initialize(Player c, double now)
@@ -203,6 +203,13 @@ static partial class Sirus
             if (stage == 4)
             {
                 if (body.LifePhases!.Begin(body.Life, body.MaxLife)) { await Ascend(c, now); return; }
+                // The safe zone is the ring the client draws at `Orion_Arena.ao` (radius 70 cells here).
+                // Standing outside it is a storm trigger of its own on the wiki, and it does not advance a
+                // phase: he ascends, drops a storm, and comes back down into the same round.
+                if (Distance(player, Position(now)) > 70) outsideSince = outsideSince == 0 ? now : outsideSince;
+                else outsideSince = 0;
+                if (outsideSince != 0 && now - outsideSince > 12)
+                { outsideSince = 0; await Ascend(c, now); return; }
                 if (Distance(player, Position(now)) > 140) return;
                 await Combat(target, now);
                 if (Round < 3 && now >= nextApparition) { await ApparitionAttack(target, now); nextApparition = now + 9; }
@@ -223,11 +230,11 @@ static partial class Sirus
             await Basic(c, id, final ? "ChangeToStance2" : "Emerge", now, final ? 4 : 2);
             await Basic(c, throne, "Emerge", now, 2);
             if (Round > 0 || final) await Voice(final ? (ushort)5696 : Round == 0 ? (ushort)5692 : (ushort)5694);
-            await ClearNearbyStorms(c, Position(now), 70);
+            await PushStormsOut(c, Position(now), 70);
         }
         async Task Ascend(Player c, double now)
         {
-            CancelCombat(); body!.EntranceGrace = true; body.LifePhases!.DamageTakenPercent = 100;
+            CancelCombat(); body!.EntranceGrace = true; body.LifePhases!.DamageTakenPercent = BaselineDamage(c);
             await Bar(c, false); await ClearTemporary(c);
             var at = Position(now);
             await Teleport(c, throne, at, now); await Teleport(c, apparition, at, now);
@@ -243,6 +250,7 @@ static partial class Sirus
                 foreach (var fx in visuals)
                 {
                     p.RemoveBlocker(fx.Id);
+                    if (p.DoorBarriers.Remove(fx.Id)) p.UpdateBarrier();
                     if (!p.Closed && !p.LeavingArea)
                         p.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(fx.Id), null, WorldId: fx.Id, RemovesObject: true));
                 }

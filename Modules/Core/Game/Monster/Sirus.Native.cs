@@ -16,10 +16,30 @@ static partial class Sirus
     internal static LifePhaseGate? Phases(MonsterCatalog.Variety v) => v.Id == Body ? new([75, 50, 25]) : null;
     internal static StateMachineData? StartStates(MonsterCatalog.Variety v) => !IsActor(v) ? null
         : v.StateMachine?.Set("boss_life_bar", 0).Set("disable_life_bar", 1);
-    static readonly int[] BodyEffects = [7008, 7012, 10948, 10949, 6809, 8098, 7019, 7020, 7021, 7022, 7023,
-        7024, 7025, 7026, 7027, 7028, 7029, 7030, 7031, 9851, 10147, 8100, 10950, 10951, 10952, 10953,
-        10973, 9690, 10141, 10945, 8099, 10991];
-    static readonly int[] ApparitionEffects = [10967, 10968, 10969, 10954, 9849, 7032, 7033, 9685, 9687, 10956, 10946, 6832, 3629];
+    /// <summary>Area level 85 is Uber Sirus (five Awakening Fragments; the level-84 crest fight is the ordinary one).
+    /// The client's own level-85 rows are the Uber twins: `7013`/`7014` for the spam beam, `8101` for the clone beam,
+    /// `10974` for the beam bomb, and `10970`-`10972` for the apparition's sweep.</summary>
+    internal static bool Uber(Player c) => LevelFor(c) >= 85;
+    internal static int LevelFor(Player c) => ServerLevels.AreaLevel(c.Layout.Id) >= 85 ? 85 : 84;
+    /// <summary>Uber Sirus takes 70% less damage (the area modifier the five Awakening Fragments set), so his
+    /// undamaged baseline is 30 rather than 100.</summary>
+    internal static int BaselineDamage(Player c) => Uber(c) ? 30 : 100;
+    static int Pick(Player c, int normal, int uber) => Uber(c) ? uber : normal;
+    /// <summary>Testing aid: `Sirus_TestSkill=<kind>` makes the controller cast only that one skill.
+    /// 0 beam, 1 teleport / DIE, 2 meteor maze, 3 corridor, 4 rotating beams, 5 clone circle; -1 = full rotation.
+    /// `Sirus_TestApparition=<kind>` does the same for the apparition: 0 sweep, 1 geysers, 2 meteor shower.</summary>
+    internal static readonly int TestSkill = int.TryParse(Environment.GetEnvironmentVariable("Sirus_TestSkill"), out int test) ? test : -1;
+    internal static readonly int TestApparition = int.TryParse(Environment.GetEnvironmentVariable("Sirus_TestApparition"), out int testApp) ? testApp : -1;
+    // The client's `GrantedEffectsKeys` order, which is also the order the wire skill id counts in:
+    // `Skill` is `0x4000 + index`, so a missing entry shifts every later skill onto the wrong one. The list was cut to
+    // 32 here, which dropped the four Uber twins (`8101`, `10974`, `7013`, `7014`) that the controller itself casts at
+    // area level 85 — `Array.IndexOf` returned -1 for them and the action went out as 0x3fff, in the player's gem
+    // range. `AtlasBosses.SirusEffects` is the same list and is what `SkillsFor` sends; this aliases it so the two
+    // cannot drift apart again.
+    static int[] BodyEffects => AtlasBosses.SirusEffects;
+    // The apparition's own 18 entries: the 13 this carried skipped the first five, so every id it sent was five off.
+    static readonly int[] ApparitionEffects = [5905, 10945, 10967, 10968, 10969, 10954, 9849, 7032, 7033,
+        9685, 9687, 10956, 10946, 6832, 10970, 10971, 10972, 3629];
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int, byte), (int Level, Dictionary<uint, int> Stats, double Multiplier, int Crit)>> Native = new();
     static (int Level, Dictionary<uint, int> Stats, double Multiplier, int Crit) Data(Player c, int effect, byte level) =>
         Native.GetValue(Game.SkillsFor(c), _ => new()).GetOrAdd((effect, level), p => GolemData.Skill(Game.SkillsFor(c), p.Item1, p.Item2));

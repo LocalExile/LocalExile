@@ -310,6 +310,11 @@ static class AtlasBosses
     internal const string ZanaElderChannelArt = "Metadata/Effects/Environment/AOW/Elder/ZanaChannel/rig.ao";
 
     const string SirusArt = "Metadata/Effects/Spells/monsters_effects/atlasexiles/orion/";
+    /// <summary>The arena's own ring art (`orion_arena.ao`), drawn around him while the storm holds.</summary>
+    internal const string SirusArenaArt = SirusArt + "orion_arena.ao";
+    /// <summary>`ExitHere.ao`: the marker at the meteor maze's gap. It has no skin mesh (only an `axisboxes.pet`), so it
+    /// is a marker rather than the flare the player sees; the visible gate is `maze_warp.ao`.</summary>
+    internal const string SirusMazeExitArt = SirusArt + "exithere.ao";
     internal const string SirusBeamBlastArt = SirusArt + "spam_beam.ao";
     internal const string SirusCorridorArt = SirusArt + "corridor_nuke.ao";
     internal const string SirusNukeBeamArt = SirusArt + "nuke_beam_blast.ao";
@@ -444,9 +449,14 @@ static class AtlasBosses
         FlickerSlamEffect, RetreatEffect, BulletHellEffect];
     internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SlammingTentaclesEffect,
         ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect];
-    internal static readonly int[] SirusEffects = [SirusBeamBlastEffect, SirusCorridorBlastEffect, SirusCircleMazeEffect,
-        SirusCircleMaze2Effect, SirusCircleMaze3Effect, SirusCircleMaze4Effect, SirusCircleMaze5Effect, SirusMultiBeamEffect,
-        SirusMultiBeam2Effect, SirusCloneBeamEffect, SirusMeteorEffect, SirusMeteorGroundEffect, SirusBeamBombEffect];
+    /// <summary>The client's `MonsterVarieties` 8376 `GrantedEffectsKeys`, in order. The wire skill id is
+    /// `0x4000 + index` and the client resolves an action's skill by that id, so this list has to be the client's
+    /// list exactly: one missing entry shifts every later skill onto the wrong one and the client plays a
+    /// different `.act` entry (or none) than the controller meant. `Sirus.Native.BodyEffects` aliases it so the two
+    /// cannot drift apart again.</summary>
+    internal static readonly int[] SirusEffects = [7008, 7012, 10948, 10949, 6809, 8098, 7019, 7020, 7021, 7022,
+        7023, 7024, 7025, 7026, 7027, 7028, 7029, 7030, 7031, 9851, 10147, 8100, 10950, 10951, 10952, 10953,
+        10973, 9690, 10141, 10945, 8099, 10991, 8101, 10974, 7013, 7014];
     internal static readonly int[] HungerEffects = [UniqueMeleeEffect, HungerSlamCastEffect, HungerSlamEffect,
         HungerVomitChannelEffect, HungerVomitMortarEffect, HungerDrillChargeEffect, HungerStompEffect, HungerSumoSlamEffect, HungerGooEruptionEffect];
     internal static readonly int[] BlackStarEffects = [UniqueMeleeEffect, BlackStarSpawnCasterEffect, BlackStarSpawnMeleeEffect,
@@ -509,8 +519,16 @@ static class AtlasBosses
         FragDreadDelayedBlastEffect, FragDreadDivineChargeEffect, FragDreadBallLightningEffect, FragDreadOffsetProjEffect,
         FragDreadDivineCallEffect, FragDreadDivineBeamEffect, FragDreadKillZoneEffect];
 
+    /// <summary>The kit one Sirus row plays. The body and the Gauntlet twin grant the whole list; the two standalone rows
+    /// grant it minus the base meteor maze (they carry the 2/3-circle rows only) and append two effects of their own, so
+    /// the kit has to be the row's own granted effects in the list's order rather than the list itself. The throne grants
+    /// nothing and plays the controller's kit, which is why it keeps the whole list instead of an empty one.</summary>
+    static int[] SirusKit(MonsterCatalog.Variety variety) =>
+        IsSirusSeated(variety) ? SirusEffects
+        : [.. SirusEffects.Where(effect => variety.GrantedEffects?.Contains(effect) == true)];
+
     internal static int[] EffectsFor(MonsterCatalog.Variety variety) =>
-        IsSirus(variety) ? SirusEffects
+        IsSirus(variety) ? SirusKit(variety)
         : IsElder(variety) ? ElderEffects
         : IsShaper(variety) ? ShaperEffects
         : IsInfiniteHunger(variety) ? HungerEffects
@@ -531,7 +549,7 @@ static class AtlasBosses
     internal static ushort SkillBaseFor(MonsterCatalog.Variety variety) =>
         IsShaper(variety) ? (ushort)0x4000
         : IsElder(variety) ? (ushort)0x4010
-        : IsSirus(variety) ? (ushort)0x4020
+        : IsSirus(variety) ? (ushort)0x4200
         : IsInfiniteHunger(variety) ? (ushort)0x4040
         : IsBlackStar(variety) ? (ushort)0x4050
         : IsEaterOfWorlds(variety) ? (ushort)0x4060
