@@ -111,7 +111,7 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key and the base MinAgroRange targeting, plus
   coverage of `RetireMonsters`, one-context-per-encounter and busy-pass/budget deferral; `mod-compat` 9 published
   mods, 0 missing. `PerfBench boss`: host pass
-  **0.021-0.023 ms average / 0.52-0.725 ms peak**; `planner` **681.948-708.545 us/step and
+  **0.021-0.024 ms average / 0.52-0.725 ms peak**; `planner` **681.948-708.545 us/step and
   80.086-80.089 KB/step**; `busy` **102.999 / 132.672 / 145.162 ms per game second** (median 132.672) in three runs
   on a shared machine. The busy figure has no same-run upstream baseline and its spread is wider than the +/-20%
   band, so it is a range, not a regression or an improvement claim.
