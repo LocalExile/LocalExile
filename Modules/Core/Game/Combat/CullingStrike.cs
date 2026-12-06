@@ -86,8 +86,10 @@ public static partial class Game
             && beforeHit * 3L < m.MaxLife
             && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, ProjectileWorldTime(player)) > 0;
         var hit = TakeOwnerDamageLocked(player, m, damage, rampageSource, playerStats, deferLifeLoss: true);
-        // Glacial Hammer's shatter has its own condition and leaves no overkill damage or cull recovery.
-        if (shatter && hit.Life > 0 && !hit.StageStarts && !m.StageRunning)
+        // Glacial Hammer's shatter has its own condition and leaves no overkill damage or cull recovery. Neither it nor the
+        // cull below hits an immune monster again (a Final Gasp ghost this hit just started): the second hit could take
+        // nothing, and would end the window's start before the caller names a minion or totem as the killer.
+        if (shatter && hit.Life > 0 && !hit.StageStarts && !m.StageRunning && !m.Invulnerable)
         {
             m.Overkill = 0;
             m.Life = hit.Life;
@@ -97,7 +99,7 @@ public static partial class Game
         // The direct hit's excess feeds overkill effects; a subsequent cull contributes no overkill.
         m.Overkill = beforeHit > 0 && hit.Life == 0
             ? (int)Math.Clamp((long)damage - beforeHit, 0, int.MaxValue) : 0;
-        if (threshold == 0 || hit.Life == 0 || hit.StageStarts || m.StageRunning
+        if (threshold == 0 || hit.Life == 0 || hit.StageStarts || m.StageRunning || m.Invulnerable
             || hit.Life * 100L > m.MaxLife * (long)threshold || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
         m.Life = hit.Life;
         hit = TakeOwnerDamageLocked(player, m, (int)hit.Life, rampageSource, playerStats, deferLifeLoss: true);

@@ -137,6 +137,7 @@ public sealed class GameModule : IModule, IDisposable
         global::MapScarabContent.LoadGameData();
         global::MapScarabPacks.LoadGameData();
         global::MapTempests.LoadGameData();
+        global::MapAmbushes.LoadGameData();
         global::MapWisps.LoadGameData();
         global::MapAllflame.LoadGameData();
         global::MapStatMonsters.LoadGameData();
@@ -216,6 +217,15 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MapOpening.Add(module.Manifest.Id, MapWisps.Opening);
         GameEvents.Drops.Add(module.Manifest.Id, MapWisps.Drops);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapTempests.ForArea);
+        GameEvents.AreaTick.Add(module.Manifest.Id, MapEnemyAuras.ForArea);
+        GameEvents.AreaTick.Add(module.Manifest.Id, MapAmbushes.ForArea);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapAmbushes.Leaving(player));
+        module.Lifetime.Own(MapAmbushes.CleanupOnUnload());
+        module.Lifetime.Own(MapEnemyAuras.CleanupOnUnload());
+        GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
+        GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapFinalGasp.Leaving(player));
+        module.Lifetime.Own(MapFinalGasp.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapTempests.Leaving(player));
         module.Lifetime.Own(MapTempests.CleanupOnUnload());
         GameEvents.MapOpening.Add(module.Manifest.Id, MapAllflame.Opening);
@@ -278,6 +288,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(module.Manifest.Id, MapBeyond.Kill);
         GameEvents.Drops.Add(module.Manifest.Id, MapBeyond.Drops);
         GameEvents.Experience.Add(module.Manifest.Id, MapBeyond.Experience);
+        GameEvents.Experience.Add(module.Manifest.Id, global::Game.MapExperience);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, _) => { MapBeyond.Leave(conn); return Task.CompletedTask; });
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, MapBeyond.PlayerStats);
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapBeyond.Describe);

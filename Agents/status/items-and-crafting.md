@@ -128,8 +128,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   [admission](../docs/re/chance-coe.md).
 - **Vaal Orb and corruption** (fresh client check pending): full 3.29 retail outcomes across gems, equipment (normal
   through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, Eldritch single-implicit
-  replacement, 6-affix rare bricks with 1/36 max-link), maps/MapKeys (unidentified, 8-mod, +1 tier / T16 to Vaal
-  Temple, unique maps), jewels (standard, Abyss, Cluster, corrupted-only uniques) and flasks (-10% to +10% quality);
+  replacement, 6-affix rare bricks with 1/36 max-link), maps/MapKeys (map implicit, 8-mod, reroll with a 50% tier gain
+  and T16 to a rare Vaal Temple ~2.25%, unique maps), jewels (standard, Abyss, Cluster, corrupted-only uniques) and
+  flasks (-10% to +10% quality);
   unidentified items and tinctures are refused, and Hinekora's Lock previews match commits.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption", [notes](../docs/re/vaal-coe.md).
 - **Eldritch Ichors.** Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers",

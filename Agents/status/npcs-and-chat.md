@@ -100,6 +100,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - PvP queue bar (`0x118`/`0x119`, `0x11a`/`0x18d`) and duel triggers (`0x155`/`0x156`) in `Modules/Core/Player/Social`
   (not yet checked live).
 - Direct vendor equipment purchases validate placement, preserve payment on failure and refresh equipped items; 3.29.3c belt purchase/swap protocol controls pass; rendered UI checks remain open.
+- Kirac's maps cost Gold by tier and Orbs of Chance by rarity (client costs); stock is normal, magic, rare or corrupted,
+  with no influenced or special maps yet ([17](../docs/protocol/17-npcs.md)); not yet checked in game.
 
 - Faustus's Currency Exchange works with built-in baseline chaos ratios when `liveeconomy` rates are absent,
   distinct `0x2f9` refusal codes for gold/currency/slots/market, `0x2ef` query results, and `0x2ed` claim modes.
@@ -127,6 +129,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   take-back/cancel restores the view, disconnect/crash preserves items, and acceptance exchanges items/payment in one
   save.
   Recipe quotes cover rare sets, gem transforms, Books of Reform (20 Regrets + amulet), salvage, upgrades and gear.
+  Maps: three of one tier (any rarity) give a normal one a tier up; five corrupted of one base give an uncorrupted one.
   Acceptance pays the cached outputs atomically, refuses a full inventory and preserves ingredients on save failure.
   Exact affix prices and special league/unique recipes remain partial; real-client recipe verification is pending.
   See [vendor recipes](../docs/protocol/24-vendor-recipes.md) for supported cases and explicit limitations.

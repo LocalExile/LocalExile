@@ -103,6 +103,7 @@ public static partial class Game
             if (MapModsOf(player) is { } map)
             {
                 AddTo(stats, Stat.MapPlayersNoRegenerationIncludingEs, map.Get(Stat.MapPlayersNoRegenerationIncludingEs));
+                AddTo(stats, Stat.CannotInflictExposure, map.Get(Stat.MapPlayerCannotExpose));
                 AddTo(stats, Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal,
                     map.Get(Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal));
                 AddTo(stats, Stat.MapPlayersSkillAreaOfEffectPlusPctFinal, map.Get(Stat.MapPlayersSkillAreaOfEffectPlusPctFinal));

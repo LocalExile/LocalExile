@@ -17,16 +17,20 @@ Atlas: the player picks the layout on the Atlas, the map item sets the tier.
 | `Metadata/Items/Maps/MapKeyVaalTemple` | Vaal Temple Map | 16 | 83 |
 | `Metadata/Items/Maps/MapKeyReliquary` | Valdo Map | 17 | 84 |
 
+Unidentified non-unique maps give +30% item quantity (poewiki Map), only for the map slots the opening consumes; the
+in-area panel hides their explicit mod lines and shows the totals.
+
 Their item class is `MapKey` (ItemClassCategory 63, which StashtabAffinityByItemClassCategory gives the Maps affinity).
 
-- **Nightmare Map:** modifiable only with Chaos Orbs, Vaal Orbs, Delirium Orbs and chisels. Tier 16 maps have a chance
-  to drop as a Nightmare Map when Voidstones are socketed into the Atlas. It is the tier-17 map item.
+- **Nightmare Map:** modifiable only with Chaos, Vaal and Delirium Orbs, chisels and Scrolls of Wisdom (client string
+  7277); corrupted ones take nothing. Tier 16 maps have a chance to drop as a Nightmare Map when Voidstones are
+  socketed into the Atlas. It is the tier-17 map item.
 - **Originator influence:** the `MapZanaInfluenced` implicit (`map_zana_influence`) makes the area "Influenced by the
   Originator's Memories"; the client shows that line on the map item. The map device does not read this implicit yet,
   so Nessa's stock only carries the item identity for now.
 - **Shaper Guardian Map:** the area is influenced by the Shaper.
-- **Vaal Temple Map:** the area contains 10 additional guarded Vaal Vessels; always corrupted. Obtained by corrupting
-  tier 16 maps.
+- **Vaal Temple Map:** the area contains 10 additional guarded Vaal Vessels. Obtained by corrupting tier 16 maps
+  (~2.25%, rare) or by vendoring five corrupted magic/rare ones of one base into an uncorrupted one.
 - **Valdo Map:** acquired from a Valdo's Puzzle Box. Each is a supporter-made outcome: a layout, fixed MapSupporter
   modifiers and a Celestial foil unique reward. The client data holds neither the outcomes nor their weights (3.29
   weights them by the reward's rarity and a factor per modifier, unpublished), so world.db keeps poewiki's
@@ -134,8 +138,34 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   GrantAtlasUpgrade quest flag, and socketed stones scale found map tier upgrades (`+25%`/stone), `<T16` gold
   conversion (`stones / 4`), and T16 Nightmare Map conversion (`0.4%`/stone) as above.
   League extra content is not spawned yet.
+- **Map device and Atlas tier rules:** the device refuses a generic map below the selected node's tier, and below
+  tier 16 in a quadrant with a socketed Voidstone, saying *"Map Item tier is too low ... at least tier N"*
+  ([PoEwiki Map Device](https://www.poewiki.net/wiki/Map_Device)); the check runs before Twist of Fate. A map below the
+  node's natural tier gives no bonus objective (3.26.0). Standard catch-up (3.28.0): on permanent leagues, once the
+  account has acquired a Voidstone (flag in its Standard stash), completing a node completes every normal node of the
+  same or lower tier, without bonus objectives. Astrolabes and Memory Threads are refused on Nightmare nodes (beyond
+  Voidstones) and unique/fragment nodes with the client's `ItemError` texts.
+- **Vaal Temple Map:** the area places 10 additional Vaal Vessels, each with three normal guard packs (the Vaal
+  side-area boss is not summoned); their contents are corrupted. The corruption implicit *"additional Exquisite Vaal
+  Vessel"* places one more with rolled `ChestSupporterVaal` daemon mods, and *"Unique Monsters drop Corrupted Items"*
+  corrupts unique-monster drops (a client flag on the item).
 - **The map stash tab** takes nothing yet: the client lists its maps by tier, and how it places them is not known
   ([18](../protocol/18-stash.md) §7).
+
+## Atlas anomalies
+
+Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox); marked items are local policy.
+- Completing a T16+ map on a normal map node (also Nightmare, Guardian, Vaal Temple) in a quadrant elevated by a
+  socketed Voidstone can manifest only that quadrant's anomalies. Each rolls an independent 5% (local policy, the
+  source is unknown): about 26/23/10/14% for at least one per quadrant.
+- An anomaly opens with no item at area level 83 with the T16 tier block (`MapArea.TierStats`), without the Atlas
+  tree, fragments or scarabs. Content anomalies are combat only.
+- Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3), Forgotten
+  Shrine (Ipaatiki: one free twice-corrupted unique of 3) and Gambling District stay until their reward is taken.
+- Gambling District (Ventor's Strongbox): 250 Gold for the first open, x6 to x12 for each next, 5 opens; rewards are
+  Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem. The Lockpick is not implemented.
+- Rewards need the run owner online with the anomaly open. Manor Foyer, Court of Chaos and Lake Islet keep the old
+  simple reward.
 
 ## Monster hit modifiers
 
@@ -145,3 +175,24 @@ The server estimates that radius at 40 cells.
 
 Simulacrum projects the native early, middle and late flask-drain affixes into each wave's monsters.
 A successful roll on a hit removes one charge from an equipped flask that has a charge.
+
+Map Thorns can be evaded, blocked, and mitigated by armour and resistances (poewiki Thorns).
+The server estimates the accuracy as the monster's and the block as attack block.
+A blocked packet keeps the player's "damage taken from blocked hits" share.
+Map experience gain on kills in map areas multiplies with the player's own gain (estimated).
+A corrupted map's `local_explicit_mod_effect_+%` implicit scales that item's own explicit values first, rounded down,
+then the Atlas map mod effect applies on top (estimated order). Stats the client marks unscalable
+(`Stats.IsScalable = 0`, e.g. `map_beyond_rules`) never scale.
+
+## Nightmare map mechanics
+
+Client tables behind the Nightmare-only mods (column meanings estimated where noted):
+- `InfluenceAmbushVariations` rows 16 (sawblades), 17 (Drowning Orbs) and 20 (Marked Ground) give the interval, spawn
+  distance and count per player, found by the row's Stat column; the flight, zone and life values are estimated.
+- `SummonedSpecificMonstersOnDeath` row 21 (UberElderNova, daemon 6390, skill 9069) is the Elder nova; it is rolled
+  only for Unstable Tentacle Fiends (estimated), radius 11, one cast.
+- `MonsterPacks` 3146 (UberMapModLabyrinthTotems) lists totems 4781, 4782, 4786 and the shield twins 4793, 4794, 4798
+  (twins not spawned); mod 33251 sets the Final Gasp ghost window (5 s, buff 1053).
+- Hidden stats with no 3.29 text are left unapplied: `map_rare_monsters_have_nemesis_mod`, `map_magic_pack_mod_rules`,
+  `map_ignore_rogue_exile_rarity_bias`, `map_extra_content_weighting`.
+- Not implemented: Runes of the Searing Exarch (no table data), Shaper-Touched rares (Pantheon god-daemon AI missing).

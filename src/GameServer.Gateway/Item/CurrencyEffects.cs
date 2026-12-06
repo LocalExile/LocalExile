@@ -551,7 +551,8 @@ public static class CurrencyEffects
     /// <summary>Chaos Orb: a modifiable rare item gets all unprotected explicit affixes rerolled (4-6 new ones, new
     /// tiers and values) and a new rare name; implicits stay. Flasks are magic-only; non-rare items, unknown/
     /// unmodifiable bases and empty pools are refused before the inventory handler spends an orb.</summary>
-    public static Item? Chaos(Item item, ItemRolls rolls, Random random) => rolls.Chaos(item, random);
+    public static Item? Chaos(Item item, ItemRolls rolls, Random random, bool ignoreUnmodifiable = false) =>
+        rolls.Chaos(item, random, ignoreUnmodifiable);
 
     /// <summary>Change only links; socket colours, gems and all other properties stay intact.</summary>
     public static Item? Fusing(Item item, ItemCatalog.BaseType type, Random random)

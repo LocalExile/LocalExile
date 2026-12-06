@@ -496,14 +496,14 @@ static class VendorsFeature
 
     internal static async Task RefreshKirac(Player player)
     {
-        if (player.Shop is not { } shop || VendorCatalog.Default.Find(shop.Npc.Npc.Id)?.Kind != "Kirac")
+        if (player.Shop is not { } shop || VendorCatalog.Default.Find(shop.Npc.Npc.Id)?.Kind != KiracStock.Kind)
         { await player.Commands!.Reply("Open Kirac's shop first."); return; }
         var window = Saves.Atomically(() =>
         {
-            if (PersonalStashOf(player).TrySpendGold(KiracProgress.For(PersonalStashOf(player)).ShopRerollCost) is null) return null;
+            if (PersonalStashOf(player).TrySpendGold(KiracTiers.For(PersonalStashOf(player)).ShopRerollCost) is null) return null;
             return BuildWindow(player,shop.Npc,[],refresh:true);
         });
-        if (window is null) { await player.Commands!.Reply($"Kirac's refresh costs {KiracProgress.For(PersonalStashOf(player)).ShopRerollCost} Gold."); return; }
+        if (window is null) { await player.Commands!.Reply($"Kirac's refresh costs {KiracTiers.For(PersonalStashOf(player)).ShopRerollCost} Gold."); return; }
         
         await Send(player,InstanceEntities.Gold(PersonalStashOf(player).Gold),"0x02aa Kirac refresh");
         uint npcObject = player.Npcs.FirstOrDefault(p => p.Value == shop.Npc).Key;

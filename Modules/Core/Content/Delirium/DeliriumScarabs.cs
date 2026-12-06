@@ -83,11 +83,16 @@ public static class DeliriumScarabs
     public static bool IsDeliriumOrb(ItemCatalog catalog, ItemCatalog.BaseType type) =>
         OrbRewards.ContainsKey(type.Id) && catalog.CurrencyAction(type) == "apply_affliction_reward";
 
+    /// <summary>The Unmodifiable special key that still takes Delirium Orbs (poewiki, Nightmare Map: Chaos, Vaal and
+    /// Delirium Orbs and chisels only).</summary>
+    const string NightmareMapId = "Metadata/Items/Maps/MapKeyNightmareBoss";
+
     public static Item? ApplyOrb(Item item, ItemCatalog catalog, ItemCatalog.BaseType orb)
     {
         if (!OrbRewards.TryGetValue(orb.Id, out int reward) || stacks is not { } layer
             || rewards.Length < MaximumLayers || item.Corrupted || item.Mirrored || item.Rarity == ItemRarity.Unique
-            || catalog.ByHash(item.TypeHash) is not { Class: "Map" or "MapKey", Unmodifiable: false } type
+            || catalog.ByHash(item.TypeHash) is not { Class: "Map" or "MapKey" } type
+            || type.Unmodifiable && type.Id != NightmareMapId
             || !CurrencyEffects.IsMap(item, type) || IsBlighted(item, catalog)) return null;
         ModCatalog.Mod? freeSlot = null;
         int count = 0;

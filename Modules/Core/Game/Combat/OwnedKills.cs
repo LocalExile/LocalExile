@@ -15,6 +15,7 @@ public static partial class Game
     public static void OwnedKillLocked(SpawnedMonster m, uint life)
     {
         if (life == 0) OwnedKills.AddOrUpdate(m, Owned);
+        else if (life == 1) MapFinalGasp.MarkOwned(m);   // a lethal hit left a Final Gasp ghost at 1 life
     }
 
     /// <summary>A kill by what the player owns counts as the player's own when a mod says so
@@ -26,6 +27,7 @@ public static partial class Game
     /// <summary>Marks that the player's own totem dealt the killing hit (<paramref name="life"/> 0).</summary>
     public static void TotemKillLocked(SpawnedMonster m, uint life)
     {
+        if (life == 1) MapFinalGasp.MarkOwned(m);
         if (life != 0) return;
         OwnedKills.AddOrUpdate(m, Owned);
         TotemKills.AddOrUpdate(m, Owned);

@@ -519,11 +519,10 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
             if (target is null) continue;
             if (now >= orb.NextMove)
             {
-                orb.NextMove = now + 0.6;
-                var to = ArenaHazards.Toward(orb.At, target.Walk.Position(now), 4.5);
-                orb.At = player.Layout.Near(to);
+                orb.NextMove = now + DrownOrbs.ChaseInterval;
+                orb.At = DrownOrbs.Chase(player, orb.At, target.Walk.Position(now));
                 await RemoveEffect(orb.Fx);
-                orb.Fx = await Effect(player, orb.At, ChasingOrbArt, Math.Max(0.8, orb.Ends - now), 1.1f);
+                orb.Fx = await Effect(player, orb.At, ChasingOrbArt, Math.Max(0.8, orb.Ends - now), DrownOrbs.Scale);
             }
         }
         MonsterAttack? drownTick = null;
@@ -531,32 +530,21 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
         bool drownTickDue = now >= nextDrownTick;
         foreach (var peer in Present())
         {
-            var st = AtlasBosses.EffectsOf(peer);
             var touching = peer.PlayerLife > 0
-                ? drownOrbs.FirstOrDefault(orb => Distance(peer.Walk.Position(now), orb.At) <= 7)
+                ? drownOrbs.FirstOrDefault(orb => DrownOrbs.Touches(peer.Walk.Position(now), orb.At))
                 : null;
             if (touching is not null)
             {
-                if (!st.EaterDrowning)
-                {
-                    st.EaterDrowning = true;
-                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.EaterDrowningRow, id, U68: Buff.Seconds(3)));
-                    await RefreshPlayerStats(peer);
-                }
+                await DrownOrbs.Touch(peer, id);
                 if (drownTickDue)
                 {
                     drownTick ??= Attack(player, AtlasBosses.EaterSlamEffect) with { Damage = Attack(player, AtlasBosses.EaterSlamEffect).Damage.Scale(0.25) };
                     await Hit(peer, drownTick, touching.At);
                 }
             }
-            else if (st.EaterDrowning)
-            {
-                st.EaterDrowning = false;
-                peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterDrowningRow);
-                await RefreshPlayerStats(peer);
-            }
+            else await DrownOrbs.Release(peer);
         }
-        if (drownTick is not null) nextDrownTick = now + 0.6;
+        if (drownTick is not null) nextDrownTick = now + DrownOrbs.HitInterval;
     }
 
     protected override async Task Act(Player player, double now)
