@@ -285,23 +285,42 @@ public static partial class Game
                 DamageType.Physical => "Blood",
                 _ => "CausticCloud",
             }, artVariation);
-            if (kind is { Art.Length: > 0 })
-            {
-                uint id = Player.TakeObjectId();
-                visual = new Visual(id, default);
-                Player.TrackProjectileObject(id);
-                float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
-                var ground = new GroundEffectObject((int)Math.Round(centre.X), (int)Math.Round(centre.Y),
-                    kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 0 };
-                Create(id, () =>
-                {
-                    if (visual.Ended) return null;
-                    visual.Created = true;
-                    return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
-                }, wake: true);
-            }
+            if (kind is { Art.Length: > 0 }) visual = PresentDamageGround(centre, radius, seconds, kind);
             AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
                 linger: ProjectileRuntime.Time(linger), loot: loot);
+        }
+
+        internal void PlaceTotemDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
+            double dps, long start, TotemState.Totem? totem, int artVariation = 0,
+            IReadOnlyDictionary<uint, int>? chillStats = null, KillLootSupport? loot = null)
+        {
+            if (totem is null)
+            {
+                PlaceDamageGround(centre, radius, seconds, type, dps, start, artVariation, chillStats, loot: loot);
+                return;
+            }
+            if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null) return;
+            var kind = GroundKindOf(type == DamageType.Cold ? "Maelstorm" : "Blood", artVariation);
+            var visual = PresentDamageGround(centre, radius, seconds, kind);
+            AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats, loot: loot, totem: totem);
+        }
+
+        Visual? PresentDamageGround(ProjectileVector centre, double radius, double seconds, GroundKind? kind)
+        {
+            if (kind is not { Art.Length: > 0 }) return null;
+            uint id = Player.TakeObjectId();
+            var visual = new Visual(id, default);
+            Player.TrackProjectileObject(id);
+            float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
+            var ground = new GroundEffectObject((int)Math.Round(centre.X), (int)Math.Round(centre.Y),
+                kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 0 };
+            Create(id, () =>
+            {
+                if (visual.Ended) return null;
+                visual.Created = true;
+                return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
+            }, wake: true);
+            return visual;
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,
