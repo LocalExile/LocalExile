@@ -488,7 +488,7 @@ public sealed class AscendancyParityTests
             Assert.True(await Game.CastGemSkill(player, mineSkill, from, (from.X + 12, from.Y)));
             var mine = Assert.Single(player.Placed.All.Values);
             Assert.True(mine.Mine);
-            clock.At = mine.Armed + 0.01;
+            clock.At = mine.LandAt + 0.01;
             await TickPlaced(player, clock.At);
             Assert.Equal(clock.At + 2.0, nearMineEnemy.HinderedUntil, 6);
 

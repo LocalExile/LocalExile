@@ -1738,7 +1738,7 @@ public static partial class Game
         ushort skillId, (int X, int Y) from, (int X, int Y) to, uint targetId = 0, ushort sequence = 0,
         int? actionToken = null, CooldownUseTicket? cooldownUse = null, bool locationInstant = false,
         DashUseReceipt? dashReceipt = null, double? swingAt = null, LeapSlam.Use? leap = null, Action? instantBuffStart = null,
-        bool movedByCast = false)
+        bool movedByCast = false, bool deferMineDetonation = false)
     {
         int action = actionToken ?? player.ActionCount;
         int recoveryGeneration = 0;
@@ -2374,7 +2374,14 @@ public static partial class Game
         // The instant's two areas are resolved at the endpoints accepted by the outgoing movement record.
         if (locationInstant) return true;
         if (gem.Name is not null && IsMineDetonation(SkillsFor(player).EffectId(gem.Effect)))
-        { DetonateMinesLocked(player, AreaTime(player), to); return true; }
+        {
+            using (ProjectileMutation(player, advance: false))
+            {
+                if (!CanDetonateMines(player)) return false;
+                if (!deferMineDetonation) DetonateMinesLocked(player, AreaTime(player), to);
+            }
+            return true;
+        }
         if (placedAdmission is { } placed)
             return await PlaceSkill(player, TryTriggerSocketedFlameDash(player, skillId, gem.Effect, to) ?? from,
                 to, placed, recoveryGeneration, Current);
@@ -2624,8 +2631,10 @@ public static partial class Game
         ushort skillId, uint? targetId, (int X, int Y) at, (int X, int Y)? aim)
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
-        bool guard = gem.Name is not null && GuardSpellEffect(SkillsFor(player).EffectId(gem.Effect));
-        bool focus = gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == FocusEffect;
+        string? effectId = gem.Name is not null ? SkillsFor(player).EffectId(gem.Effect) : null;
+        bool guard = effectId is not null && GuardSpellEffect(effectId);
+        bool focus = effectId == FocusEffect;
+        bool detonateMines = IsMineDetonation(effectId);
         if (gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return;
         if (gem.Name is not null && targetId is uint target && InstantLocationSkill.Supported(SkillsFor(player), gem.Effect))
         {
@@ -2637,6 +2646,11 @@ public static partial class Game
         int epoch;
         epoch = player.ProjectileEpoch;
         if (!player.ProjectileActive(epoch) || player.Paused || !player.Connection.PlayerSent || player.PendingTransfer is not null) return;
+        if (detonateMines)
+        {
+            using (ProjectileMutation(player, advance: false))
+                if (!CanDetonateMines(player)) return;
+        }
         if (!TryBeginSkillCooldownUse(player, skillId, gem.Effect,
             cooldownPlan,
             true, () => { }, out var cooldownUse))
@@ -2658,8 +2672,8 @@ public static partial class Game
                 StartTriggeredGuard(player, session, skillId, AreaTime(player));
             }
             : focus ? () => StartFocus(player, skillId, aim ?? at) : null;
-        if (await CastGemSkill(player, skillId, at, aim ?? at, targetId ?? 0, cooldownUse: cooldownUse,
-                guardStart: instantBuffStart))
+        if (await CastGemSkillWithAdmission(player, null, skillId, at, aim ?? at, targetId ?? 0, cooldownUse: cooldownUse,
+                instantBuffStart: instantBuffStart, deferMineDetonation: detonateMines))
         {
             // A guard's cooldown is server-owned and held at full while its buff runs. Publish that held rate-0 entry
             // before the instant action: the client skips its press prediction (startCooldown) when a zero-rate entry
@@ -2674,8 +2688,19 @@ public static partial class Game
                 atGate: () =>
                 {
                     if (!player.ProjectileActive(epoch) || player.PlayerLife <= 0 || player.Paused
-                        || ActorSkillInstanceDisabled(player, gem.Effect, skillId) is not null
-                        || cooldownUse?.CommitNativeUse(player, skillId) == false) return null;
+                        || ActorSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return null;
+                    if (detonateMines)
+                    {
+                        using (ProjectileMutation(player, advance: false))
+                        {
+                            if (!CanDetonateMines(player)) return null;
+                            if (cooldownUse?.CommitNativeUse(player, skillId) == false) return null;
+                            DetonateMinesLocked(player, AreaTime(player), aim ?? at);
+                        }
+                        committed = true;
+                        return PlayerInstantAction(player, skillId, aim ?? at, targetId);
+                    }
+                    if (cooldownUse?.CommitNativeUse(player, skillId) == false) return null;
                     committed = true;
                     return PlayerInstantAction(player, skillId, aim ?? at, targetId);
                 });

@@ -2980,7 +2980,11 @@ Use object stats `is_trap_object` / `is_remote_mine`, not the skill's `is_trap` 
 `Arm` and `0x4000` triggers) pair with `0x1ac` in the same frame so predictive clients release the queued non-local
 action immediately (`0x141e9afc0` / `0x14219aa10`) instead of stalling until landing. Actor update flag0 bit7 publishes
 detonation availability (Actor +0x219 bit3); `DetonateMines` admission (`0x141d26730`) reads this bit, not the
-active-mine stat. Every Actor refresh must retain it.
+active-mine stat. Every Actor refresh must retain it. Official live captures show `canDetonateMines` flips `0 -> 1` in
+the same packet as `BeThrown`, landing `Teleport` (`0x1b7`) arrives ~0.2 s after `BeThrown` (at `hit_ground`), and mines
+can detonate immediately mid-air at their interpolated flight position. Server-side `DetonateMines` admission gates on
+`CanDetonateMines` so empty presses do not emit a rejected `0x1ce`, and Skitterbots wait for landing and yield to mines
+already scheduled for player detonation.
 A throw takes the trap or mine throwing time (0.6 s and 0.3 s over throwing speed), not the spell's cast time.
 With the button held, the 3.29.3c client sent its next use about 0.39 s after the last (live 2026-11-17, Fireball with
 Trap Support). Under a 0.75 s cast-time wait every held throw but the last was dropped after its cost was paid, so a

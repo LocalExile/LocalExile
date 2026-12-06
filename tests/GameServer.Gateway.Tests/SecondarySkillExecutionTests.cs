@@ -320,4 +320,66 @@ public sealed class SecondarySkillExecutionTests
             Game.AreaUpdateContext.Value = previous;
         }
     }
+
+    [Fact]
+    public async Task Thrown_mine_can_detonate_mid_air_and_skitterbot_does_not_steal_player_detonation()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        var clock = new ChargedDashTests.HeldClock { At = 10.0 };
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(f.Lifetime, clock);
+        player.Walk.Teleport(100, 100, clock.At);
+        var botId = 9850u;
+        try
+        {
+            ushort skill = Equip(f, "Icicle Mine");
+            var supported = Game.SupportedSkill(player, skill);
+
+            // 1. Newly thrown mine (Armed = now, LandAt = now + 0.2) is immediately detonatable mid-air.
+            var flying = new PlacedSkills.Placed(7201, skill, supported.Effect, (120, 100), Mine: true,
+                Armed: 10.0, Until: 15.2, DamagePacket.Empty, supported.Stats, 0, 0, false, 0)
+            {
+                LandAt = 10.2,
+                Landed = false,
+            };
+            player.Placed.All[flying.Id] = flying;
+            Assert.True(Game.CanDetonateMines(player));
+            Game.DetonateMinesLocked(player, clock.At);
+            Assert.Equal(10.0, flying.DetonateAt);
+            await Game.PlayerMinionsTick(player, clock.At);
+            Assert.DoesNotContain(flying.Id, player.Placed.All.Keys);
+            Assert.False(Game.CanDetonateMines(player));
+
+            // 2. When a player has already scheduled detonation on a landed mine, a nearby Skitterbot must not steal
+            //    and rearm it.
+            clock.At = 11.0;
+            var botDef = new GolemCatalog.Definition(10825, "SummonSkitterbots", "SkitterCold", "", 0, [], false, false, false);
+            var botMonster = new SpawnedMonster("skitter", new(110, 100, 0), 0, 0, 100) { ObjectId = botId, Hostile = false };
+            botMonster.Walk.Teleport(110, 100, clock.At);
+            player.Reservations.Fighters[botId] = new GolemState.Golem(botId, botMonster, botDef, 0)
+            {
+                NextOrb = 0,
+            };
+            var landed = new PlacedSkills.Placed(7202, skill, supported.Effect, (110, 100), Mine: true,
+                Armed: 10.0, Until: 16.0, DamagePacket.Empty, supported.Stats, 0, 0, false, 0)
+            {
+                LandAt = 10.2,
+                Landed = true,
+            };
+            player.Placed.All[landed.Id] = landed;
+            Game.DetonateMinesLocked(player, clock.At);
+            Assert.Equal(11.0, landed.DetonateAt);
+            await Game.PlayerMinionsTick(player, clock.At);
+            Assert.DoesNotContain(landed.Id, player.Placed.All.Keys);
+        }
+        finally
+        {
+            player.Reservations.Fighters.Remove(botId);
+            player.Placed.All.Clear();
+            player.Placed.Leaving.Clear();
+            Game.ClearEnemyMineAuras(player);
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
 }
