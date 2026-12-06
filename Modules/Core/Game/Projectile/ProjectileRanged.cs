@@ -53,10 +53,18 @@ public static partial class Game
         var (delay, release) = OrdinaryRangedContact(player, attackSeconds, projectileId, sequence, clientClock: lockstep);
         var pen = projectileId == OrdinaryRangedAttack.Wand
             ? SchedulePoetsPen(player, session, SkillCatalog.FirstSkillId, sequence, action, acceptedAt + attackSeconds, aim) : null;
-        session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(acceptedAt, delay) : acceptedAt + AttackReleaseDelay(delay)),
-            () => OrdinaryRangedReleaseCurrent(player, action, epoch)
-                && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId,
-            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, distiller), pen);
+        int repeats = SelfProjectileAttackRepeats(player, SkillCatalog.FirstSkillId, ordinary: true);
+        for (int repeat = 0; repeat <= repeats; repeat++)
+        {
+            int ordinal = repeat;
+            double started = acceptedAt + ordinal * attackSeconds;
+            session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(started, delay) : started + AttackReleaseDelay(delay)),
+                () => OrdinaryRangedReleaseCurrent(player, action, epoch)
+                    && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId
+                    && (ordinal == 0 || SelfProjectileAttackRepeats(player, SkillCatalog.FirstSkillId, ordinary: true) >= ordinal),
+                () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, distiller),
+                ordinal == 0 ? pen : null);
+        }
         return Task.CompletedTask;
     }
 
@@ -75,7 +83,11 @@ public static partial class Game
         // the server sends the object.
         bool clientDrawn = player.Connection.ClientDrawnShot == projectileId;
         var character = CharacterPlayerStats(player);
-        int Get(uint key) => character.GetValueOrDefault(key);
+        int celestialCold = CelestialAttackCold(player, SkillCatalog.FirstSkillId);
+        var shotCharacter = distiller.PhysicalAsChaosPct != 0 || celestialCold != 0 || distiller.AilmentDotMultiplierPlus != 0
+            ? WithDefaultAttackDamageBonuses(character, 0, distiller.PhysicalAsChaosPct, celestialCold, distiller.AilmentDotMultiplierPlus)
+            : character;
+        int Get(uint key) => shotCharacter.GetValueOrDefault(key);
         int RawCritical(uint name) => IsCriticalProhibition(name) ? 0 : Get(name);
         int effect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var weapon = WeaponProfileFor(player, activeSet: true);
@@ -89,9 +101,6 @@ public static partial class Game
             : HandAttackCriticalChance(player, hand, character, 0, extraIncreasedCrit: distiller.CriticalChancePct);
         var ownStats = SkillsFor(player).EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2);
         if (distiller.Any) AddMasterDistillerStats(ownStats, distiller);
-        var shotCharacter = distiller.PhysicalAsChaosPct != 0
-            ? WithDefaultAttackDamageBonuses(character, 0, distiller.PhysicalAsChaosPct)
-            : character;
         var impale = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon);
         var captured = OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
             handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base);
@@ -143,7 +152,7 @@ public static partial class Game
             DamageIncreasePerChain = damagePerChain,
             DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPierce = damagePerPierce,
-            Spider = new(raw, conversion, character, character, true, false, false, true, [], OrdinaryRangedSkillTypes, 1,
+            Spider = new(raw, conversion, shotCharacter, character, true, false, false, true, [], OrdinaryRangedSkillTypes, 1,
                 WieldingWand: sourceWeapon.WieldingWand, Volatile: false,
                 Local: sourceWeapon.LocalSources,
                 Bow: !wand, WeaponIncreased: SupportedAttackDamage.WeaponIncrease(sourceWeapon, Get),
@@ -198,7 +207,10 @@ public static partial class Game
         double ahead = NativeProjectileForwardCells(Get, release);
         if (ahead > 0)
             origin += (target - origin).Unit * Math.Min(ahead, (target - origin).Length / 2);
-        var profile = OrdinaryRangedProfile(player, projectileId, weapon.Bow, Get);
+        int offHandProjectiles = OffHandProjectiles(hand, sourceWeapon.LocalSources);
+        var profile = OrdinaryRangedProfile(player, projectileId, weapon.Bow,
+            key => key == Stat.AttacksNumberOfAdditionalProjectiles
+                ? ActorScale.Saturate((long)Get(key) + offHandProjectiles) : Get(key));
         profile = clientDrawn ? ClientDrawnProfile(player, profile, Get, sequence, target - origin)
             : NativeVolley(profile, Get, sequence, target - origin, player.Id);
         SpendProjectileSteelShards(player, session, skillCost: 0,

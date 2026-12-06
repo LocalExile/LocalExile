@@ -41,6 +41,28 @@ public static partial class Game
     static int ConsecratedEnemyDamageTakenNow(Player player) =>
         UtilityFlaskStat(player, FlaskGrounds.EnemyDamageTakenStat);
 
+    sealed class FungalFlaskGroundArea { }
+    static readonly RuleTable<GameArea, FungalFlaskGroundArea> FungalFlaskGroundAreas = new();
+
+    public static IReadOnlyList<FlaskGrounds.Ground> FungalFlaskGrounds(Player player, double now)
+    {
+        var area = player.Area;
+        if (!FungalFlaskGroundAreas.TryGetValue(area, out _)) return [];
+
+        List<FlaskGrounds.Ground>? active = null;
+        foreach (var owner in AreaPlayers(player))
+        {
+            if (owner.Closed || owner.LeavingArea || !ReferenceEquals(owner.Area, area) || !owner.FlaskGrounds.Any)
+                continue;
+            foreach (var ground in owner.FlaskGrounds.Grounds)
+                if (ground.Kind == FlaskGrounds.FungalGround && now < ground.Ends
+                    && ground.SourceAlive?.Invoke(now) != false)
+                    (active ??= []).Add(ground);
+        }
+        if (active is null) FungalFlaskGroundAreas.Remove(area);
+        return active is null ? [] : active;
+    }
+
     // The modifier belongs to this ground's creator and is captured once at creation.
     static FlaskGrounds.Ground CreateOwnConsecratedGroundLocked(Player player, (int X, int Y) at, int radius,
         double ends, IReadOnlyDictionary<uint, int> playerStats)
@@ -48,6 +70,9 @@ public static partial class Game
         if (playerStats.GetValueOrDefault(Stat.CreateProfaneGroundInsteadOfConsecratedGround) != 0)
             return new(FlaskGrounds.Kind.ProfaneGround, at.X, at.Y, radius, ends,
                 QueueGroundArtLocked(player, FlaskGrounds.Kind.ProfaneGround, at, radius));
+        if (playerStats.GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) != 0)
+            return new(FlaskGrounds.FungalGround, at.X, at.Y, radius, ends,
+                QueueGroundArtLocked(player, FlaskGrounds.FungalGround, at, radius));
         if (playerStats.GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsWhenYouCreateConsecratedGroundWhileAffectedByZealotry) != 0)
             GainArcaneSurgeLocked(player, AreaTime(player));
         int enemyTaken = ActorScale.Saturate((long)ConsecratedEnemyDamageTakenNow(player)
@@ -113,6 +138,7 @@ public static partial class Game
 
     static uint? QueueGroundArtLocked(Player player, FlaskGrounds.Kind kind, (int X, int Y) at, int radius)
     {
+        if (kind == FlaskGrounds.FungalGround) FungalFlaskGroundAreas.GetOrCreateValue(player.Area);
         return FlaskGroundArt.TryGetValue(kind, out var art) ? QueueGroundArtLocked(player, art, at, radius) : null;
     }
 
@@ -128,6 +154,12 @@ public static partial class Game
         return obj;
     }
 
+    static void RemoveGroundArtLocked(Player player, FlaskGrounds.Ground ground)
+    {
+        if (ground.Object is uint obj) Automation(player).Packets.Add(new(InstanceProtocol.RemoveObject(obj),
+            $"0x02bd remove effect 0x{obj:x} ({ground.Kind} ends)", WorldId: obj, RemovesObject: true));
+    }
+
     // The current area claim advances flask and stationary grounds together: expiry, smoke, linger and
     // presentation cannot be stranded in an old timer when Game is replaced.
     // The grounds are zones (one per ground, at it) reaching the player and the hostile monsters; a walker in or out
@@ -138,8 +170,14 @@ public static partial class Game
     {
         var hostile = ReachesHostileMonsters(player, body: false);
         SyncZones(player, player.Id, FlaskGroundZones, player.FlaskGrounds.Grounds.Select(g => (g.Id, g.Radius, (g.X, g.Y))),
-            new(id => id.Value == player.Id ? 0 : hostile(id), Changed: _ => PresentNearby(player)));
+            new(id => id.Value == player.Id || IsPlayerId(id.Value) ? 0 : hostile(id), Changed: id =>
+            {
+                PresentNearby(player);
+                if (id.Value != player.Id && IsPlayerId(id.Value) && AreaPlayer(player, id.Value) is { } ally)
+                    PresentNearby(ally);
+            }));
     }
+
 
     // Whether a ground of the kind covers the monster.
     static bool InFlaskGround(Player player, FlaskGrounds.Kind kind, uint id) =>
@@ -238,13 +276,15 @@ public static partial class Game
         double now = updates.Schedule.Now(player);
         var state = player.FlaskGrounds;
         var pending = Automation(player);
-        foreach (var ground in state.Expire(now))
-            if (ground.Object is uint obj) pending.Packets.Add(new(InstanceProtocol.RemoveObject(obj),
-                $"0x02bd remove effect 0x{obj:x} ({ground.Kind} ends)", WorldId: obj, RemovesObject: true));
+        var expired = state.Expire(now);
+        foreach (var ground in expired) RemoveGroundArtLocked(player, ground);
+        if (expired.Any(ground => ground.Kind == FlaskGrounds.Slipstream)) SyncSlipstreamZones(player);
         foreach (uint gone in state.BlindedMonsters().Except(player.Area.Monsters.Keys)) state.SetBlinded(gone, false, () => 0);
         foreach (uint gone in state.ProfaneMonsters().Except(player.Area.Monsters.Keys))
             state.SetProfane(gone, false, false, now, () => 0);
         SyncFlaskGroundZones(player);
+        if (!FungalFlaskGroundAreas.TryGetValue(player.Area, out _) && state.HasGround(FlaskGrounds.FungalGround))
+            FungalFlaskGroundAreas.GetOrCreateValue(player.Area);
         bool chilledAny = false;
         foreach (var (id, monster) in player.Area.Monsters)
         {
@@ -312,5 +352,33 @@ public static partial class Game
         if (player.FlaskGrounds.NextChangeAt(now) is double next) PresentIn(player, next - now + 1e-6);
         if (!PlayerUpdatesCurrent(player, updates)) return;
         await PublishFlaskChanges(player);
+    }
+
+    static void CreateFreezeRewardGroundLocked(Player player, SpawnedMonster target, FlaskGrounds.Kind kind, double now,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var at = target.Walk.Position(now);
+        const int radius = 14;
+        var ground = kind == FlaskGrounds.Kind.ConsecratedGround
+            ? CreateOwnConsecratedGroundLocked(player, at, radius, now + 3, stats)
+            : new FlaskGrounds.Ground(kind, at.X, at.Y, radius, now + 3, QueueGroundArtLocked(player, kind, at, radius));
+        player.FlaskGrounds.Add(ground);
+        PresentNearby(player);
+    }
+    internal static class GroundCoverage
+    {
+        internal static IEnumerable<FlaskGrounds.Ground> CoveringConsecratedGrounds(Player player, double now, (int X, int Y) here)
+        {
+            // Fresh grounds cover their cells before the zone publishes its members.
+            foreach (var owner in AreaPlayers(player))
+            {
+                if (owner.Closed || owner.LeavingArea || !ReferenceEquals(owner.Area, player.Area)) continue;
+                foreach (var ground in owner.FlaskGrounds.Grounds)
+                    if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround
+                        && ground.Ends > now && ground.SourceAlive?.Invoke(now) != false && ground.Covers(here))
+                        yield return ground;
+            }
+        }
     }
 }

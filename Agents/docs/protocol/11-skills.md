@@ -2710,7 +2710,7 @@ on the monsters the client strikes.
   The scan radius is (100 + `extra_target_targeting_distance_+%`) / 100 × 30 cells in f32, truncated: 30, or 45 with
   Ancestral Reach.
   A candidate is a living hostile monster within that radius plus its own size of the player's cell, more than
-  9.95 cells away (squared distance over 99), and not the action's target.
+  9.95 cells away (squared distance over 99), not the action's target and within line of sight (0x141d8a7f0).
   The list holds at most 20 (`0x141ca69c0`).
   The client sorts it by object id (`0x141a32ac0`) and shuffles it front to back with TinyMT32 `init_by_array`, seeded
   with the action's sequence and the player's object id (`0x1413ce240`; one uniform draw per place, `0x140485560`).
@@ -2750,8 +2750,8 @@ on the monsters the client strikes.
   The melee sweep grants at most one Fortification and one Rage gain. Each monster takes at most one melee hit
   in the sweep. A projectile volley excludes the target of its own originating strike on the outbound leg.
 
-Not mirrored: the client's line-of-sight test (`0x141d8a7f0`), which 20 candidates it keeps when more qualify (the
-server keeps the 20 lowest ids), and the unarmed term (`unarmed_attack_number_of_spirit_strikes`).
+When more than 20 candidates qualify, the client uses grid order and the server keeps the 20 lowest ids.
+The unarmed term (`unarmed_attack_number_of_spirit_strikes`) is still unimplemented.
 Unverified: the client's strike at the previous location (a live check).
 The previous-location target rules (the radius for gem Strikes, the nearest monster for the default attack) and the
 one-hit-per-monster limit are the server's own and unverified.

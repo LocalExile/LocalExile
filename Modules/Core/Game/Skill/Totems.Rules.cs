@@ -178,9 +178,15 @@ public static partial class Game
                 || SkillsFor(player).HasType(effect, TotemSkillType) && !NativeProjectileTotem(player, effect)
                     && GolemStat(supported.Stats, Stat.IsRangedAttackTotem) == 0
                     && (TotemDoesSomething(player, effect) || IsSearingBond(player, effect))
-                || SpellTotemEffect(player, effect) && TotemCastSeconds(player, skill) is not null
+                || SpellTotemEffect(player, effect) && (IsRighteousFireTotem(SkillsFor(player).EffectId(effect))
+                    || TotemCastSeconds(player, skill) is not null)
+                || IsEarthbreakerGroundSlam(player, supported)
                 || BallistaPathAvailable(player, skill));
     }
+
+    static bool IsEarthbreakerGroundSlam(Player player, SupportedGem skill) =>
+        GolemStat(skill.Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0
+        && SkillsFor(player).ActionHash(skill.Effect) == GroundSlamWave.Action;
 
     /// <summary>Whether a dedicated totem skill has something this module runs behind it: an aura
     /// (<see cref="TotemAuras"/>), Devouring Totem's corpse meal, or a nova spell that hits around the totem
@@ -266,7 +272,8 @@ public static partial class Game
         }
         bool twoStage = seconds > 0
             && (SpellTotemEffect(player, effect) || NativeProjectileTotem(player, effect)
-                || SkillsFor(player).HasType(effect, TotemSkillType) || BallistaEffect(player, effect));
+                || SkillsFor(player).HasType(effect, TotemSkillType) || BallistaEffect(player, effect)
+                || IsEarthbreakerGroundSlam(player, source));
         double contact = twoStage
             ? start + seconds * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject)
             : placedAt;
@@ -378,7 +385,8 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
         var stats = SupportedStats(player, skillId);
-        var own = SupportedSkill(player, skillId).Stats;
+        var placedSkill = SupportedSkill(player, skillId);
+        var own = placedSkill.Stats;
         int Get(uint k) => stats.GetValueOrDefault(k);
         int limit = TotemLimit(player, skillId);
         if (limit < 1) return null;
@@ -417,6 +425,7 @@ public static partial class Game
         int? perEffectLimit = playerStats.GetValueOrDefault(Stat.Maximum2OfSameTotem) != 0 ? 2 : null;
         bool ballista = BallistaEffect(player, effect) && GolemStat(own, Stat.IsRangedAttackTotem) != 0;
         bool spellTotem = (SpellTotemEffect(player, effect) || ballista || NativeProjectileTotem(player, effect)
+            || IsEarthbreakerGroundSlam(player, placedSkill)
             || SkillsFor(player).EffectId(effect) == VaalAncestralWarchiefEffect) && IsTotemSkill(player, skillId);
         var sourceGem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId).Gem;
         var proxy = spellTotem ? TotemProxy(player, skillId) : null;
@@ -542,14 +551,14 @@ public static partial class Game
                 foreach (var old in replaced)
                 {
                     player.RemoveBlocker(old.Id);
-                    StopTotemChannel(old, bytes);
+                    StopTotemChannel(player, old, bytes);
                     StopSearingBond(old, bytes);
                     TotemChannels.Remove(old);
                     TotemRegen.Remove(old);
                     player.Area.Buffs.Clear(old.Id, TrarthanRuin, old.Id);
                 }
                 PresentNearby(player);
-                TotemsDiedLocked(player, now, playerStats);
+                TotemsDiedLocked(player, now, playerStats, replaced.Count);
             }
             // A player totem blocks enemy monsters while players pass through it (Positioned +0x1e0 bit 15).
             if (bodySize >= 0 && !walkingCrab)
@@ -789,10 +798,14 @@ public static partial class Game
 
     // Totems died: with a living Unique enemy within the player's presence, Spirit of Kaom triggers (its node's
     // has_trigger_on_totem_death_in_presence_of_unique; the shared Spirit cooldown decides).
-    static void TotemsDiedLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    static void TotemsDiedLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats, int count = 1)
     {
-        if (player.PlayerLife == 0 || !UniqueInPresenceLocked(player, now)) return;
-        TriggerSpiritChieftainLocked(player, TotemDeathInPresenceOfUniqueTrigger, stats);
+        if (player.PlayerLife == 0) return;
+        int hexLevel = stats.GetValueOrDefault(Stat.RandomlyCursedWhenTotemsDieCurseLevel);
+        for (int i = 0; hexLevel > 0 && i < count; i++)
+            InflictRandomTotemDeathHexLocked(player, hexLevel, stats);
+        if (UniqueInPresenceLocked(player, now))
+            TriggerSpiritChieftainLocked(player, TotemDeathInPresenceOfUniqueTrigger, stats);
     }
 
     // The zones of the totems' auras (one per totem, at it) reaching the player; the strongest covering him applies.
@@ -837,7 +850,7 @@ public static partial class Game
         {
             foreach (var t in expired) player.RemoveBlocker(t.Id);
             PresentNearby(player);
-            TotemsDiedLocked(player, now, CharacterPlayerStats(player));
+            TotemsDiedLocked(player, now, CharacterPlayerStats(player), expired.Count);
         }
         TickTotemRegenLocked(player, now);
         foreach (var t in totems.All)
@@ -845,10 +858,11 @@ public static partial class Game
             if (t.DiedAt is not null)
             {
                 player.RemoveBlocker(t.Id);
-                StopTotemChannel(t, bytes);
+                StopTotemChannel(player, t, bytes);
                 StopSearingBond(t, bytes);
                 TotemChannels.Remove(t);
                 RetireWinterOrbTotem(player, t);
+                player.ProjectileRuntime?.RetireTotemStormCall(t);
                 TotemRegen.Remove(t);
                 player.Area.Buffs.Clear(t.Id, TrarthanRuin, t.Id);
                 // Source 0 takes it off the roster; once, in the batch that carries its death.
@@ -1070,7 +1084,8 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         SupportedGem? capturedGem = null,
         uint hexblastTarget = 0, double? ailmentDamageMore = null,
-        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null)
+        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, bool forceCritical = false, bool forceIgnite = false,
+        bool groundSlamWave = false)
     {
         using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
@@ -1108,6 +1123,9 @@ public static partial class Game
         ushort feedbackSequence = ConduitFeedbackSequence(effect, sequence);
         int conduitHitPct = shockConduit ? skill.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool splash = false;
+        int flameSurgeBurningMore = effect == "FlameSurge" ? skill.Stats.GetValueOrDefault(Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies) : 0;
+        int flameSurgeExistingIgnite = effect == "FlameSurge" ? skill.Stats.GetValueOrDefault(Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
+        int flameSurgeNewIgnite = effect == "FlameSurgeAltX" ? skill.Stats.GetValueOrDefault(Stat.FlameSurgeBurningGroundOnIgniteDamagePct) : 0;
         var ignite = SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs);
         var poison = SupportedPoison(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs);
         var bleed = attack
@@ -1146,6 +1164,9 @@ public static partial class Game
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
                 GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit, AreaRng(player), 0)), now);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
+            if (groundSlamWave)
+                rolled = rolled.Scale(GroundSlamWave.CloseHitMultiplier(Dist(targetAt, centre), radius,
+                    skill.Stats.GetValueOrDefault(Stat.GroundslamDamageToCloseTargetsPlusPctFinal)));
             var hex = hexblast ? HexblastHex(m, now) : null;
             if (hex is not null)
                 rolled = rolled.Scale(Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
@@ -1153,7 +1174,7 @@ public static partial class Game
             int chance = CriticalChanceOn(player, id,
                 SupportedCriticalChanceFor(player, totem.SkillId, release: false, extraIncrease: extraCriticalIncrease),
                 SupportedCriticalChanceVsBlinded(player, totem.SkillId, false), SupportedCriticalChanceVsGround(player, totem.SkillId, false));
-            bool crit = RollCriticalStrike(player, chance, out bool twiceCritical, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
+            bool crit = RollCriticalStrike(player, forceCritical ? 10_000 : chance, out bool twiceCritical, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
@@ -1162,6 +1183,8 @@ public static partial class Game
             int sourceMultiplier = crit ? SupportedCriticalMultiplier(player, totem.SkillId) : 100;
             int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
+            if (flameSurgeBurningMore != 0 && BurningTarget(player, m, now))
+                damage = (int)Math.Floor(damage * Math.Max(0, 1 + flameSurgeBurningMore / 100d));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: !attack, now, damage, takenRules);
             int directDamage = damage;
             bool canLeech = skill.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0;
@@ -1182,6 +1205,9 @@ public static partial class Game
             if (ElementalOverloadCritLocked(player, totem.SkillId, SkillsFor(player).EffectId(skill.Effect), ownerStats, crit)
                 is { } overload)
                 session.Packet(overload);
+            if (flameSurgeExistingIgnite > 0)
+                session.PlaceFlameSurgeGround(m, skill.Effect, combusting: false, now,
+                    m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d, skill.Stats, caster, totem);
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             onHit?.Invoke(id);
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
@@ -1203,10 +1229,17 @@ public static partial class Game
                 var hitIgnite = !ReferenceEquals(hitInputs, inputs)
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
                     : ignite;
-                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0)
-                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite, ailmentMore),
-                        crit, now, playerIgnite: false) ?? [])
+                if (forceIgnite) hitIgnite = hitIgnite with { Chance = 100 };
+                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
+                    && IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite, ailmentMore),
+                        crit, now, default, out double igniteDps, playerIgnite: false) is { } packets)
+                {
+                    foreach (var packet in packets)
                         session.World(id, packet);
+                    if (flameSurgeNewIgnite > 0)
+                        session.PlaceFlameSurgeGround(m, skill.Effect, combusting: true, now,
+                            igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
+                }
                 if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0)
                     foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
                         session.World(id, packet);
@@ -1242,12 +1275,15 @@ public static partial class Game
         foreach (var (id, target) in selected ?? player.Area.MonstersNear(centre, radius).ToArray())
         {
             if (id == hexblastTarget) continue;
-            if (ringArt is not int variation) { Contact(id, target); continue; }
+            if (!groundSlamWave && ringArt is null) { Contact(id, target); continue; }
             double distance = Dist(target.Walk.Position(releasedAt), centre);
             if (!TotemTargetable(target) || distance > radius) continue;
-            session.Runtime.Schedule(release + ProjectileRuntime.Time(IceNovaRing.Reach(distance, (int)Math.Round(radius), variation)), () =>
+            double travel = groundSlamWave ? GroundSlamWave.AdvanceSeconds(distance)
+                : IceNovaRing.Reach(distance, (int)Math.Round(radius), ringArt.GetValueOrDefault());
+            session.Runtime.Schedule(release + ProjectileRuntime.Time(travel), () =>
             {
                 if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && player.PlayerLife != 0
+                    && (!groundSlamWave || SpellTotemCurrent(player, totem))
                     && player.Area.Monsters.GetValueOrDefault(id) == target)
                     Contact(id, target);
             });

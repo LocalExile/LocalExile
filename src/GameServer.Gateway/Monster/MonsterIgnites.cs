@@ -42,6 +42,7 @@ public sealed class MonsterIgnites
             if (!AllDamage)
                 return (!FireCannotIgnite && hit[DamageType.Fire].Max > 0)
                     || (ColdCanIgnite && hit[DamageType.Cold].Max > 0)
+                    || (LightningCanIgnite && hit[DamageType.Lightning].Max > 0)
                     || (PhysicalCanIgnite && hit[DamageType.Physical].Max > 0)
                     || (ChaosCanIgnite && hit[DamageType.Chaos].Max > 0);
             foreach (var type in DamageTypes.ConversionOrder)
@@ -53,6 +54,7 @@ public sealed class MonsterIgnites
         public bool ColdCanIgnite { get; init; }
         public bool PhysicalCanIgnite { get; init; }
         public bool ChaosCanIgnite { get; init; }
+        public bool LightningCanIgnite { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
@@ -103,13 +105,21 @@ public sealed class MonsterIgnites
                 OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
             {
                 FireCannotIgnite = get(Stat.UniqueFireDamageShocks) != 0,
-                ColdCanIgnite = get(Stat.UniqueColdDamageIgnites) != 0,
+                ColdCanIgnite = ColdIgniteAllowed(get),
+                LightningCanIgnite = LightningIgniteAllowed(get),
                 PhysicalCanIgnite = get(Stat.BasePhysicalDamageCanIgnite) != 0,
                 ChaosCanIgnite = get(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || get(Stat.BaseChaosDamageCanIgnite) != 0,
                 CriticalNeedsIgniteChance = get(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0,
             };
         }
     }
+
+    public static bool ColdIgniteAllowed(Func<uint, int> get) =>
+        get(Stat.ColdDamageCanIgnite) != 0 || get(Stat.VirtualColdDamageCanIgnite) != 0
+        || get(Stat.UniqueColdDamageIgnites) != 0 || get(Stat.UniqueColdDamageCanAlsoIgnite) != 0;
+
+    public static bool LightningIgniteAllowed(Func<uint, int> get) =>
+        get(Stat.LightningDamageCanIgnite) != 0 || get(Stat.VirtualLightningDamageCanIgnite) != 0;
 
     /// <summary>The "deal damage faster" factor of the attacker's ignites (1 without one).</summary>
     public static double Faster(Func<uint, int> get) => Faster(get, attack: false);

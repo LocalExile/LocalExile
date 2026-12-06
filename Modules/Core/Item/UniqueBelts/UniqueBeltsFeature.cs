@@ -382,11 +382,11 @@ static class UniqueBeltsFeature
         return stats;
     }
 
-    /// <summary>A rolled hit with Headhunter's "increased damage with hits against rare monsters" (Replica Headhunter's
-    /// against magic monsters), plus stolen Executioner (<c>hit_damage_+%_per_10%_missing_enemy_life</c>). It joins the
-    /// character's global increased damage; the hit's other increases (physical, spell …) are already in the roll and are
-    /// not separated here, so with those it counts for a little more than the game's sum would.</summary>
-    internal static DamagePacket WithDamageVsRarity(IReadOnlyDictionary<uint, int> player, SpawnedMonster m, DamagePacket rolled)
+    /// <summary>Adds the belt's rarity bonus to hits without a target damage rebuild. Rebuilt hits already include
+    /// this bonus with the other increases in their damage range. Stolen Executioner's missing-life modifier still
+    /// comes from this hook.</summary>
+    internal static DamagePacket WithDamageVsRarity(IReadOnlyDictionary<uint, int> player, SpawnedMonster m, DamagePacket rolled,
+        bool targetIncreasesApplied)
     {
         uint? key = m.Rarity switch
         {
@@ -394,7 +394,8 @@ static class UniqueBeltsFeature
             MonsterRarity.Magic => Stat.DamagePlusPctVsMagicMonsters,
             _ => null,
         };
-        long bonus = key is uint statKey && player.GetValueOrDefault(statKey) is > 0 and var against ? against : 0;
+        long bonus = !targetIncreasesApplied && key is uint statKey
+            && player.GetValueOrDefault(statKey) is > 0 and var against ? against : 0;
         if (player.GetValueOrDefault(Stat.HitDamagePlusPctPer10PctMissingEnemyLife) is > 0 and var per10 && m.MaxLife > 0)
         {
             int missingSteps = (int)((m.MaxLife - Math.Min(m.Life, m.MaxLife)) * 10 / m.MaxLife);

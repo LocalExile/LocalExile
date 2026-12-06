@@ -78,6 +78,12 @@ public static partial class Game
     }
 
     // Both accuracy checks use the same target context. Only the first check consumes the defender's entropy.
+    static AttackAccuracyProfile WithSwordMeleeAccuracy(Player player, AttackAccuracyProfile profile,
+        IReadOnlyDictionary<uint, int> stats, bool melee) =>
+        melee && !profile.CannotBeEvaded && stats.GetValueOrDefault(global::Stat.MeleeHitsCannotBeEvadedWhileWieldingSword) != 0
+            && WeaponProfileFor(player, activeSet: true).Sword
+            ? profile with { CannotBeEvaded = true } : profile;
+
     public static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
         AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats = null) =>
         AttackHitChanceAt(player, id, target, at, profile, playerStats, ownerAttack: true);
@@ -85,7 +91,8 @@ public static partial class Game
     static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
         AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats, bool ownerAttack)
     {
-        if (profile.CannotBeEvaded || profile.AlwaysHitsBurningEnemies && BurningTarget(player, target, at)) return 100;
+        if (profile.CannotBeEvaded || profile.AlwaysHitsBurningEnemies && BurningTarget(player, target, at)
+            || TauntPreventsAttackEvasion(player, target, at)) return 100;
         int evasion = EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Variety, target.Level) ?? 0,
             at, ownerAttack ? player : null);
         evasion = MonsterBlindRating(player, id, target, evasion, at, playerStats);
@@ -318,6 +325,9 @@ public static partial class Game
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false,
         long extraIncreased = 0)
     {
+        at ??= ProjectileWorldTime(player);
+        extraIncreased += IcicleMineCriticalChanceIncrease(target, at.Value);
+
         if (target.MaxLife == 0) return chance;
         if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
             && extraIncreased == 0)
@@ -638,9 +648,10 @@ public static partial class Game
             return;
         }
         bool cryExerted;
+        using var celestialAttack = BeginCelestialAttack(player, SkillCatalog.FirstSkillId);
         NotePlayerAttack(player);
         var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
-            still: () => PlayerActionCurrent(player, action));
+            still: () => PlayerActionCurrent(player, action), attack: true);
         RecordUsedSkillLocked(player, begun);
         player.RecentEvents.Record("attacked", begun);
         RecordFanaticismAttack(player, begun);
@@ -773,8 +784,11 @@ public static partial class Game
                     with { Rating = HandAccuracy(player, hand, playerStats, defaultExertedAccuracy) };
                 long defaultExertedIncreased = ExertedAttackIncreasedDamage(playerStats, ownPenetration, defaultTotalWarcries,
                     ancestralExerted: ancestralTargets > 0);
-                var defaultDamageStats = defaultExertedIncreased == 0 && distiller.PhysicalAsChaosPct == 0 ? playerStats
-                    : WithDefaultAttackDamageBonuses(playerStats, defaultExertedIncreased, distiller.PhysicalAsChaosPct);
+                int celestialCold = CelestialAttackCold(player, SkillCatalog.FirstSkillId);
+                var defaultDamageStats = defaultExertedIncreased == 0 && distiller.PhysicalAsChaosPct == 0 && celestialCold == 0
+                    && distiller.AilmentDotMultiplierPlus == 0 ? playerStats
+                    : WithDefaultAttackDamageBonuses(playerStats, defaultExertedIncreased, distiller.PhysicalAsChaosPct,
+                        celestialCold, distiller.AilmentDotMultiplierPlus);
                 IEnumerable<(uint, int)> conversionStats = ownPenetration is null ? [] :
                     ownPenetration.Select(pair => (pair.Key, pair.Value));
                 var conversion = SupportedAttackDamage.WithWeaponGains(
@@ -804,7 +818,8 @@ public static partial class Game
                     || MapEssences.ProximityShieldBlocksLocked(player, m, null)
                     || MonsterProximityShieldBlocksLocked(player, m, null))
                     return true;
-                var effectiveAccuracy = AccuracyAgainst(player, targetId, contactAt, accuracy);
+                var effectiveAccuracy = AccuracyAgainst(player, targetId, contactAt,
+                    WithSwordMeleeAccuracy(player, accuracy, playerStats, weapon.Melee));
                 int hitChance = AttackHitChanceAt(player, targetId, m, contactAt, effectiveAccuracy, playerStats);
                 if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, contactAt, player.AttackAccuracyRandom))
                 {
@@ -829,7 +844,7 @@ public static partial class Game
                 damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, contactAt, playerStats);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, ownPenetration);
                 var ownRolled = GameEvents.WithOutgoingDamage(player, playerStats, m,
-                    damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage));
+                    damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage), targetIncreasesApplied: true);
                 var hallowingFlame = AddHallowingFlameDamageLocked(player, m, ref ownRolled, contactAt);
                 int defaultExertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(defaultTotalWarcries, playerStats, ownPenetration)
                     + criticalRoll.AmbushBaseCrit);
@@ -839,7 +854,8 @@ public static partial class Game
                     AttackCriticalChanceVsGround(player, playerStats, release: false, hand, defaultExertedBaseCrit, extraIncreasedCrit: distiller.CriticalChancePct),
                     applyTargetStateFactors: false),
                     playerStats, ownPenetration, spell: false, includeFullLifeIncrease: true, at: contactAt, targetId: targetId, melee: weapon.Melee);
-                critical = RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
+                critical = m.Effects[Stat.NeverTakeCriticalStrike] == 0
+                    && RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
                         ownPenetration, skillRoll: criticalRoll)
                     && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                 ownRolled = damageRoll.CompleteCriticalMultiplier(ownRolled, AreaRng(player), critical, criticalDoubleDamage);
@@ -880,8 +896,8 @@ public static partial class Game
                 impaleStored = m.Impale.Bonus;
                 var fortificationDamage = RawFortificationDamage(ownRolled, critical, criticalMultiplier);
                 var fortifySkill = WithStrikeFortifySkillStat(playerStats, ownPenetration, weapon.Melee);
-                bool fortifiedThisHit = !fortified && (fortified = FortificationOnHitLocked(player, m, fortificationDamage,
-                    weapon.Melee, playerStats, fortifySkill));
+                bool fortifiedThisHit = !fortified && (fortified = FortificationOnDamageLocked(player, m, fortificationDamage,
+                    weapon.Melee, playerStats, fortifySkill, weaponClass: weapon.ItemClass));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 stun = OwnerStun(player, m, damage, mitigated, weapon.Melee, spell: false, critical, playerStats, ownPenetration,
                     weaponClass: weapon.ItemClass ?? "")
@@ -900,6 +916,7 @@ public static partial class Game
                     };
                 }
                 uint lifeBefore = m.Life;
+                bool defaultLowLifeBeforeHit = EnemyOnLowLife(m);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
                 int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
@@ -910,7 +927,8 @@ public static partial class Game
                     playerStats, ownPenetration);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
-                NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, contactAt);
+                IReadOnlyDictionary<uint, int>? hitSources = playerStats;
+                NonUniqueFlaskChargeOnHitLocked(player, m, ref hitSources, contactAt);
                 PenanceMarkOnHitLocked(player, m, contactAt);
                 TryRestoreWardOnHitLocked(player, contactAt, playerStats);
                 if (m.Life == 0)
@@ -934,13 +952,15 @@ public static partial class Game
                 life = m.Life;
                 if (weapon.Melee)
                 {
+                    if (life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, ownPenetration);
                     GainValourFromMeleeLocked(player, m, life == 0, at, playerStats);
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                     HallowOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
                 }
                 m.PlayerHitAt = AreaTime(player);
-                RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
+                if (weapon.Melee) ExcommunicateOnMeleeHit(player, m, null, at, playerStats);
+                RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt, hitSources);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
                 if (m.Hostile)
@@ -972,6 +992,7 @@ public static partial class Game
                     at, AreaRng(player), poison: prehit.Poison,
                     blind: WithWeaponHandBlind(BlindHitInput.Capture(playerStats, weaponLocal: weapon.LocalSources), playerStats, ownPenetration, hand == AttackHand.Off),
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
+                    targetLowLifeBeforeHit: defaultLowLifeBeforeHit,
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
                     weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
                     meleeStrike: weapon.Melee,
@@ -1043,7 +1064,7 @@ public static partial class Game
                 $", life {life}/{m.MaxLife}{(life == 0 ? " (dies)" : "")}");
             await SendDotBuff(player, ignited, igniteLog);
             await SendDotBuff(player, bled, bleedLog);
-            if (life == 0) await MonsterKilled(player, targetId, m, byMinion: false, byHit: true, skillStats: null, meleeKill: weapon.Melee);
+            if (life == 0) await MonsterKilled(player, targetId, m, byMinion: false, byHit: true, skillStats: null);
             if (stageStarts) _ = RunBossStage(player, targetId, m);
             if (m.ThresholdReached) await QuestThreshold(player, targetId, m);
             return true;
@@ -1153,6 +1174,7 @@ public static partial class Game
             CriticalMin = (main.CriticalMin * mainMore + second.CriticalMin) * dualMore,
             CriticalMax = (main.CriticalMax * mainMore + second.CriticalMax) * dualMore,
             WeaponChance = Math.Max(main.WeaponChance, second.WeaponChance),
+            WeaponCriticalChance = Math.Max(main.WeaponCriticalChance, second.WeaponCriticalChance),
             AllDamageWithWeapon = main.AllDamageWithWeapon || second.AllDamageWithWeapon,
             AdditionalWithWeapon = Math.Max(main.AdditionalWithWeapon, second.AdditionalWithWeapon),
         };
@@ -2211,6 +2233,9 @@ public static partial class Game
                     lock (LevelUpdatesFor(player).Gate)
                     {
                         channelGeneration = BeginPaidChannel(player, skillId, gem.Effect, action, sequence);
+                        // The first payment starts one skill use. Later stages keep its Overheat bonus.
+                        OverheatConsumeLocked(player, skillId, key => paymentGem.Stats.GetValueOrDefault(key),
+                            player.LastChannelUpdateAt);
                         DeferPaidChannelCooldown(player, paymentGem, cooldownUse);
                         if (player.PaidChannel is { } paidChannel)
                             CaptureChannelHitSupport(player, paidChannel, paymentGem, ItemsOf(player));
@@ -2277,7 +2302,23 @@ public static partial class Game
         if (vaalCast)
         {
             recoveryGeneration = vaalUse!.RecoveryGeneration;
-            if (Current()) RecordSpellWindup();
+            if (Current())
+            {
+                RecordSpellWindup();
+                if (SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect)
+                    lock (LevelUpdatesFor(player).Gate)
+                    {
+                        var source = SupportedSkill(player, skillId);
+                        channelGeneration = BeginPaidChannel(player, skillId, gem.Effect, action, sequence);
+                        BeginBladeFlurry(player, source, skillId, action, channelGeneration.Value, sequence, to, vaalUse);
+                        if (player.PaidChannel is { } paidChannel)
+                            CaptureChannelHitSupport(player, paidChannel, source, ItemsOf(player));
+                        if (SupportedChannelSeconds(player, skillId) is double duration)
+                            RecordActiveSkillImmunity(player, action, source.Stats, AreaTime(player), duration);
+                        player.LockstepChannelAimPending = false;
+                        player.LastLockstepChannelAim = null;
+                    }
+            }
             await PublishVaalUse(player, vaalUse);
         }
         if (!Current() || gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null)
@@ -2290,6 +2331,9 @@ public static partial class Game
             AbortStartedChannel(player, channelGeneration);
             return false;
         }
+        using var celestialAttack = !locationInstant && gem.Name is not null && placedAdmission is null
+            && channelGeneration is null && SkillsFor(player).IsAttack(gem.Effect) && !SkillsFor(player).IsChannelled(gem.Effect)
+            && !IsTotemSkill(player, skillId) ? BeginCelestialAttack(player, skillId) : null;
         if (!locationInstant && gem.Name is not null && placedAdmission is null)
         {
             if (RecordAcceptedGemUse(player, gem.Effect, to, manualSkill: skillId) is { } origin)
@@ -2318,7 +2362,8 @@ public static partial class Game
         var distiller = !locationInstant && gem.Name is not null
             ? await ConsumeMasterDistillerAsync(player,
                 channelled: SkillsFor(player).IsChannelled(gem.Effect) && !IsTotemSkill(player, skillId),
-                still: () => Current() && (placedAdmission is not null || actionToken is null || PlayerActionCurrent(player, action)))
+                still: () => Current() && (placedAdmission is not null || actionToken is null || PlayerActionCurrent(player, action)),
+                attack: placedAdmission is null && SkillsFor(player).IsAttack(gem.Effect) && !IsTotemSkill(player, skillId))
             : MasterDistillerBonus.None;
         using var distillerScope = distiller.Any ? new MasterDistillerScope(new(player, skillId, distiller)) : null;
         using var pactScope = pactSpell is null ? null : new GhorrCastScope(pactSpell);
@@ -2349,6 +2394,7 @@ public static partial class Game
             player.NextChannelHitAt = AreaTime(player) + firstInterval;
             _ = RunChannel(player, skillId, gem, action, to, initialCostPaid: true);
             if (IsDivineIre(player, gem.Effect) || IsStormbind(player, gem.Effect)
+                || SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect
                 || IsFlameblast(SkillsFor(player).EffectId(gem.Effect))
                 || IsDeathWish(SkillsFor(player).EffectId(gem.Effect))
                 || IsAimedPulseEffect(SkillsFor(player).EffectId(gem.Effect))) return CompleteSupportedUse(true);
@@ -2474,6 +2520,62 @@ public static partial class Game
         {
             ScheduleVaalArc(player, gem, to, targetId, sequence, arcCast, swingAt ?? AreaTime(player), vaalUse, Current);
             return CompleteSupportedUse(true);
+        }
+        if (vaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalCycloneEffect)
+            return CompleteSupportedUse(StartVaalCyclone(player, gem, action, sequence, vaalUse, Current));
+        if (vaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalFlickerStrikeEffect)
+            return CompleteSupportedUse(StartVaalFlickerStrike(player, gem, to, targetId, sequence,
+                swingAt ?? AreaTime(player), vaalUse, movedByCast, Current));
+        if (vaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalRainOfArrowsEffect)
+        {
+            double attack = SupportedAttackSeconds(player, skillId, sequence);
+            double release = (swingAt ?? AreaTime(player)) + AttackReleaseDelay(AttackContactDelay(player, attack, false));
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalRainOfArrows(gem, to, sequence, release,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalLightningStrikeEffect)
+        {
+            double attack = SupportedAttackSeconds(player, skillId, sequence);
+            double contact = GemAttackContactDelay(player, gem.Effect, attack, out _, out _);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalLightningStrike(gem, to, targetId, sequence,
+                (swingAt ?? AreaTime(player)) + contact,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && spellCastMs is int novaCast && SkillsFor(player).EffectId(gem.Effect) == VaalIceNovaEffect)
+        {
+            double releaseAt = (swingAt ?? AreaTime(player)) + novaCast / 1000d
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalIceNova(gem, sequence, releaseAt,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && spellCastMs is int flameblastCast && SkillsFor(player).EffectId(gem.Effect) == VaalFlameblastEffect)
+        {
+            double interval = flameblastCast / 1000d;
+            double releaseAt = (swingAt ?? AreaTime(player)) + interval
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalFlameblast(gem, to, sequence, releaseAt, interval,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && spellCastMs is int stormCallCast && SkillsFor(player).EffectId(gem.Effect) == VaalStormCallEffect)
+        {
+            double releaseAt = (swingAt ?? AreaTime(player)) + stormCallCast / 1000d
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalStormCall(gem, to, sequence, releaseAt,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && spellCastMs is int firestormCast && SkillsFor(player).EffectId(gem.Effect) == VaalFirestormEffect)
+        {
+            double releaseAt = (swingAt ?? AreaTime(player)) + firestormCast / 1000d
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalFirestorm(gem, from, to, sequence, releaseAt,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse));
+        }
+        if (vaalUse is not null && spellCastMs is int blightCast && SkillsFor(player).EffectId(gem.Effect) == VaalBlightEffect)
+        {
+            double releaseAt = (swingAt ?? AreaTime(player)) + blightCast / 1000d
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalBlight(skillId, SupportedSkill(player, skillId), releaseAt,
+                () => Current() && player.ActionInterruptionGeneration == recoveryGeneration, vaalUse.PactDamageMore));
         }
         if (gem.Name is not null && vaalUse is not null && VaalImmortalCallSpell(player, gem.Effect))
         {
@@ -3134,12 +3236,12 @@ public static partial class Game
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
         if (gem.Name is null) return Task.CompletedTask;
-        // Overheat Support: "consume all Fortification on use" - once for the use, before its hit or any projectile it
-        // releases, so every ailment this use inflicts gets the more damage the consumed stacks paid for.
-        var overheatStats = SupportedSkill(player, skillId).Stats;
-        OverheatConsumeLocked(player, skillId,
-            name => name is var key ? overheatStats.GetValueOrDefault(key) : 0,
-            AreaTime(player));
+        // Channels already consumed at paid admission, before their first hit or any projectile.
+        if (channelGeneration is null)
+        {
+            var overheatStats = SupportedSkill(player, skillId).Stats;
+            OverheatConsumeLocked(player, skillId, key => overheatStats.GetValueOrDefault(key), AreaTime(player));
+        }
         var effectId = SkillsFor(player).EffectId(gem.Effect);
         if (ArrowRain(effectId))
         {
@@ -3185,7 +3287,7 @@ public static partial class Game
                 _ = RunShieldChargeHits(player, token, charged, skillId, sequence, chargeAction, cooldownUse, cryExerted, criticalRoll, rallyingDamage);
             }
             if (onShieldChargeReady is null) StartCharge();
-            else onShieldChargeReady(StartCharge);
+            else onShieldChargeReady(WrapCelestialAttackScheduled(StartCharge));
             return Task.CompletedTask;
         }
         if (IsWhirlingBlades(effectId))
@@ -3222,7 +3324,7 @@ public static partial class Game
         int seals = UnleashSeals(player, skillId, supported, ProjectileWorldTime(player), spend: true);
         double reoccurrenceMore = Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportSpellRapidFireRepeatUseDamagePlusPctFinal) / 100d);
         if (UsesProjectileRuntime(gem.Effect) && !IsVolcanicFissure(gem.Effect)
-            && !CremationEffect(SkillsFor(player).EffectId(gem.Effect)))
+            && effectId != VaalVolcanicFissureEffect && !CremationEffect(effectId))
             return ScheduleGemProjectile(player, skillId, gem, to,
                 actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount, recoveryGeneration, cooldownUse, criticalRoll,
                 sequence, swingAt, cryExerted, seals, reoccurrenceMore, rallyingDamage);
@@ -3484,12 +3586,14 @@ public static partial class Game
         if (SkillsFor(player).EffectId(gem.Effect) == VaalReaveEffect)
             StartVaalReave(player, supported.Stats);
         double sealGap = seals == 0 ? 0 : (CastMs(player, gem.Effect, skillId) ?? 0) / 10000d;
+        int perReoccurrence = UnleashDamagePerReoccurrence(player, seals);
         for (int release = 0; release <= Math.Max(spellRepeats, meleeRepeats) + seals; release++)
         {
             int repeat = Math.Max(0, release - seals);
-            bool reoccurrence = release > 0 && release <= seals;
             double sealDelay = Math.Min(release, seals) * sealGap;
-            double more = useDamageMore * (reoccurrence ? reoccurrenceMore : 1);
+            bool reoccurrence = release > 0 && release <= seals;
+            double more = useDamageMore * UnleashReoccurrenceMultiplier(release, seals, reoccurrenceMore, perReoccurrence);
+            double reoccurrenceExtra = reoccurrence ? Math.Max(0, 1 + (long)perReoccurrence * release / 100d) : 1;
             if (arc && CastMs(player, gem.Effect, skillId) is int arcMs)
             {
                 double windup = sealDelay + arcMs / 1000d
@@ -3559,7 +3663,7 @@ public static partial class Game
                 repeatDelay: repeat * repeatInterval + sealDelay,
                 radiusMore: seismicRadiusMore * (repeat == 0 ? fistRadiusMore : 1), sacrifice: sacrifice,
                 damageMore: (repeat == 0 ? fistMore : 1) * (reoccurrence ? reoccurrenceMore : 1)
-                    * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
+                    * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1) * reoccurrenceExtra,
                 discharge: discharge, cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
                 seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,
                 traumaUse: traumaUse, repeatTargets: repeatTargets));
@@ -3633,6 +3737,8 @@ public static partial class Game
         bool blight = aimedPulse is not null && IsBlightChannel(SkillsFor(player).EffectId(gem.Effect));
         bool scorchingRay = aimedPulse is not null && IsScorchingRay(SkillsFor(player).EffectId(gem.Effect));
         int rayInterruption = player.ActionInterruptionGeneration;
+        bool vaalFlurry = SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect;
+        int flurryInterruption = player.ActionInterruptionGeneration;
         var incinerate = aimedPulse?.Incinerate;
         bool stormBurst = aimedPulse is not null && IsStormBurst(SkillsFor(player).EffectId(gem.Effect));
         bool firstStagePaid = snipe || initialCostPaid && (flameblast is not null || deathWish is not null || scorchingRay || incinerate is not null);
@@ -3691,10 +3797,6 @@ public static partial class Game
                 PulseDivineIre(player, divine, gem, lycia?.Pact.DamageMore ?? 1);
             else if (initialCostPaid && storm is not null)
                 PulseStormbind(player, storm, storm.InitialMana, lycia?.Pact.DamageMore ?? 1);
-            // Overheat's per-3 value, read once for the channel rather than a skill build on every tick.
-            const uint overheatStat = Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed;
-            int overheatPerThree = overheatStat is var overheatKey
-                ? SupportedSkill(player, skillId).Stats.GetValueOrDefault(overheatKey) : 0;
             while (true)
             {
                 if (!Running()) return;
@@ -3734,6 +3836,7 @@ public static partial class Game
                 if (divine is not null && (blocked || divine.Interruption != player.ActionInterruptionGeneration)
                     || storm is not null && (blocked || !StormbindChannelCurrent(player, storm))
                     || flameblast is not null && (blocked || flameblast.Interruption != player.ActionInterruptionGeneration)
+                    || vaalFlurry && (blocked || flurryInterruption != player.ActionInterruptionGeneration)
                     || scorchingRay && (blocked || rayInterruption != player.ActionInterruptionGeneration)
                     || incinerate is not null && (blocked || incinerate.Interruption != player.ActionInterruptionGeneration)
                     || aimedPulse?.StormBurst is { } burst && (blocked || burst.Interruption != player.ActionInterruptionGeneration))
@@ -3751,9 +3854,18 @@ public static partial class Game
                 if (SupportedChannelSeconds(player, skillId) is not double interval)
                 { SetChannelSkill(player, 0, now); player.ChannelGeneration++; player.PaidChannel = null; return; }
                 player.NextChannelHitAt = Math.Max(player.NextChannelHitAt, now - 0.05) + interval;
+                if (vaalFlurry)
+                {
+                    if (TickVaalBladeFlurry(player, generation, now))
+                    {
+                        await EndPaidChannel(now);
+                        return;
+                    }
+                    continue;
+                }
                 if (flameblast is not null)
                 {
-                    await TickFlameblast(player, flameblast, now, firstStagePaid, overheatPerThree, lycia);
+                    await TickFlameblast(player, flameblast, now, firstStagePaid, lycia);
                     firstStagePaid = false;
                     continue;
                 }
@@ -3806,10 +3918,6 @@ public static partial class Game
                                 ? scourgeState.Aim : initialAim;
                         RecordPaidBowAttackLocked(player, skillId, SupportedSkill(player, skillId), cost, channelAim);
                     }
-                    // Overheat: every paid channel tick is a use, so it consumes the Fortification gained since the
-                    // last one; the first tick's use already consumed in LaunchProjectile.
-                    if (overheatPerThree > 0)
-                        OverheatConsumeLocked(player, skillId, name => name == overheatStat ? overheatPerThree : 0, now);
                 }
                 if (!Running()) { await SendPlayerMana(player, "channel stopped"); return; }
                 if (cost > 0 || lifeCost > 0) await SendSkillCost(player, lifeCost, $"channel cost {cost} mana, {lifeCost} life");
@@ -4214,6 +4322,7 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, int extraStunThresholdReduction = 0, int extraStunDurationPct = 0,
         int extraKnockbackDistancePct = 0, bool removeStunAndKnockback = false, bool offHandWeapon = false,
         int extraCriticalIncrease = 0, IReadOnlyList<uint>? additionalStrikeTargets = null,
+        VaalUseReservation? savedVaalPayment = null, VaalFlickerCuts? flickerCuts = null,
         double hitAndAilmentMore = 1, Action<uint>? onDirectHit = null, bool allowMeleeSplash = true,
         BoneshatterContact? boneshatter = null, InfernalBlowUse? infernalBlast = null,
         double? strikeSeconds = null, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
@@ -4228,6 +4337,7 @@ public static partial class Game
             singleStrikeTarget, onHit, scheduledSession, cryExerted, addedChaos, baseChaos, hammer, brandedTarget,
             extraCriticalIncrease, targetFilter, extraStunThresholdReduction, extraStunDurationPct, extraKnockbackDistancePct,
             removeStunAndKnockback, offHandWeapon, retainedAttack: retainedAttack, additionalStrikeTargets: additionalStrikeTargets,
+            savedVaalPayment: savedVaalPayment, flickerCuts: flickerCuts,
             hitAndAilmentMore: hitAndAilmentMore, onDirectHit: onDirectHit, allowMeleeSplash: allowMeleeSplash,
             boneshatter: boneshatter, infernalBlast: infernalBlast, strikeSeconds: strikeSeconds,
             extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
@@ -4250,6 +4360,7 @@ public static partial class Game
         int extraKnockbackDistancePct = 0, bool removeStunAndKnockback = false, bool offHandWeapon = false,
         RetainedAreaAttack? retainedAttack = null, ShieldCrushUse? shieldUse = null,
         IReadOnlyList<uint>? additionalStrikeTargets = null,
+        VaalUseReservation? savedVaalPayment = null, VaalFlickerCuts? flickerCuts = null,
         double hitAndAilmentMore = 1, Action<uint>? onDirectHit = null, bool allowMeleeSplash = true,
         BoneshatterContact? boneshatter = null, InfernalBlowUse? infernalBlast = null,
         double? strikeSeconds = null, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
@@ -4259,7 +4370,8 @@ public static partial class Game
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
         MeleeRepeatTargets? repeatTargets = null, double decayMore = 1, bool projectileImpact = false)
     {
-        var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
+        var retainedVaal = retainedAttack?.VaalPayment;
+        var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : savedVaalPayment ?? retainedVaal ?? player.VaalUse;
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
         if (triggeredSpellSource?.CapturedSpellBase is { } capturedBase && hitPlan.Kind == SkillHitKind.Spell)
             hitPlan = hitPlan with { SpellBase = capturedBase };
@@ -4280,7 +4392,10 @@ public static partial class Game
             && (lacerate?.Current(player) ?? true)
             && (repeat == 0 || spell || player.ActionInterruptionGeneration == interruption)
             && (SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null
-                || paidVaal is not null && VaalAdmissionCurrent(player, paidVaal))
+                || paidVaal is not null && (retainedVaal is null
+                    ? VaalAdmissionCurrent(player, paidVaal)
+                    : retainedVaal.Executed && retainedVaal.Skill == skillId && retainedVaal.Effect == gem.Effect
+                        && retainedVaal.Epoch == player.ProjectileEpoch && triggeredCurrent is not null))
             && (channelGeneration is not int generation || ChannelCurrent(player, skillId, actionToken ?? player.ActionCount, generation));
         if (!Current()) return;
         if (repeat > 0 && repeatTargets is not null && swingAt is double began)
@@ -4289,6 +4404,7 @@ public static partial class Game
             if (!Current() || !PlayerStateAllowsAction(player)) return;
             using (ProjectileMutation(player))
             {
+                if (!Current() || !PlayerStateAllowsAction(player)) return;
                 double now = ProjectileWorldTime(player);
                 from = player.Walk.Position(now);
                 (targetId, to) = repeatTargets.Select(repeat, now);
@@ -4323,7 +4439,7 @@ public static partial class Game
         // Vaal Heavy Strike's action knocks back its target on contact.
         if (SkillsFor(player).EffectId(gem.Effect) == "VaalHeavyStrike")
             skillStats = new Dictionary<uint, int>(skillStats) { [global::Stat.GlobalKnockback] = 1 };
-        bool retaliation = SkillsFor(player).IsRetaliation(gem.Effect);
+        bool retaliationAction = SkillsFor(player).IsRetaliation(gem.Effect);
         // An attack gem's share of the weapon's damage ("Deals 177.3% of base Attack Damage"): the hit below uses it.
         int effectiveness = SkillsFor(player).DamageEffectiveness(gem.Effect, gem.Level);
         int Stat(uint k) => skillStats.GetValueOrDefault(k);
@@ -4508,9 +4624,10 @@ public static partial class Game
         // still lands in front of the player, and a sweep around it (MeleeAreaCentre); a self-targeted spell goes off
         // around the caster.
         var centre = shieldWaves is { } shieldArea ? shieldArea.Origin
-            : katabasisStrike || flickerStrike || contactTargets is not null || infernalBlast is not null
+            : katabasisStrike || flickerStrike || effectId == VaalBladeFlurryEffect
+                || contactTargets is not null || infernalBlast is not null
                 || swordstorm && retainedAttack is not null || IsSmite(gem.Effect) && singleStrikeTarget is null ? to
-            : wave || vaalSlam || bladestorm || vaalSweep ? from
+            : wave || vaalSlam || bladestorm || vaalSweep || effectId == VaalCycloneEffect ? from
             : spell ? SpellCentre(player, gem.Effect, from, to)
             : MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), from, to, radius + MeleeSkillReach(player, weapon, gem.Effect, skillStats));
         int action = actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount;
@@ -4652,6 +4769,15 @@ public static partial class Game
             using var collectStats = new PlayerStatScope(player);
             double now = ProjectileWorldTime(player);
             if (!Current() || sacrifice is { Current: false }) return;
+            if (effectId == VaalGlacialHammerEffect && paidVaal is { Executed: true } hammerPayment
+                && hammerPayment.Skill == skillId && hammerPayment.Effect == gem.Effect
+                && repeat == 0 && strikeIndex == 0 && triggeredCurrent is null)
+                ProjectilesFor(player).ReleaseVaalGlacialHammerRing(gem.Effect, player.Walk.Position(now),
+                    skillStats, CharacterPlayerStats(player));
+            if (effectId == VaalDoubleStrikeEffect && paidVaal is { Executed: true } doublePayment
+                && doublePayment.Skill == skillId && doublePayment.Effect == gem.Effect
+                && triggeredCurrent is null && repeat == 0 && strikeIndex < 2)
+                QueueVaalDouble(player, skillId, admittedGem, from);
             if (holyPath) CreateConsecratedPathGroundLocked(player, centre, skillStats, now);
             if (effectId == VaalReapEffect && repeat == 0)
                 ReleasePlayerVaalReapLocked(player, admittedGem, skillId, centre, radius, damageMore, now);
@@ -4779,17 +4905,37 @@ public static partial class Game
                 flurryBonus = BladeFlurryStageBonus(flurry.Source.Stats, flurry.Stages, flurry.Maximum);
                 hitAndAilmentMore *= flurryBonus.Damage;
             }
+            if (retainedAttack is null && strikeIndex == 0 && effectId == VaalVolcanicFissureEffect
+                && areaAction is { } vaalFissureAction && paidVaal is { Executed: true })
+            {
+                double more = damageMore * hitAndAilmentMore;
+                var fissureSession = ProjectilesFor(player);
+                var mortar = CaptureGemProjectile(player, fissureSession, skillId, gem, to, criticalRoll, weaponHand: hand,
+                    sequence: sequence, repeat: repeat, sacrifice: sacrifice, from: from, capturedSkill: admittedGem,
+                    hitAndAilmentMore: more, cryExerted: cryExerted == true,
+                    otherWarcryExertions: otherWarcries - (warcryTriggers?.Count ?? 0),
+                    rallyingDamage: rallyingDamage, seismicExerted: seismicExerted);
+                var source = CaptureExertedAreaAttack(player, skillId, admittedGem, hand, weapon, offCritical,
+                    more, more, "fissure", cryExerted == true, otherWarcries, rallyingDamage, criticalRoll)
+                    with { VaalPayment = paidVaal, FissureMortar = mortar };
+                ScheduleSnakingFissureLocked(player, skillId, gem, source, from, to, now, vaalFissureAction,
+                    sequence, repeat, radiusMore * chargeRadius, criticalRoll, ruthless, cryExerted == true, seismicExerted, rallyingDamage, areaStats);
+                return;
+            }
             if (retainedAttack is null && strikeIndex == 0 && effectId == "VolcanicFissureAltX" && areaAction is { } fissureAction)
             {
                 var source = CaptureExertedAreaAttack(player, skillId, admittedGem, hand, weapon, offCritical,
                     damageMore, damageMore, "fissure", cryExerted == true, otherWarcries, rallyingDamage, criticalRoll);
                 ScheduleSnakingFissureLocked(player, skillId, gem, source, from, to, now, fissureAction,
-                    sequence, repeat, radiusMore * chargeRadius, criticalRoll, ruthless, cryExerted == true, seismicExerted, rallyingDamage);
+                    sequence, repeat, radiusMore * chargeRadius, criticalRoll, ruthless, cryExerted == true, seismicExerted, rallyingDamage, areaStats);
                 return;
             }
+            if (effectId == VaalEarthquakeEffect)
+                criticalRoll.VaalEarthquake = triggeredCurrent is null && paidVaal is { Executed: true }
+                    ? (paidVaal, radius) : null;
             if (retainedAttack is null && strikeIndex == 0 && Stat(global::Stat.IsPlayerEarthquake) != 0)
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, admittedGem, centre, sequence, hand, weapon,
-                    offCritical, criticalRoll, now, radiusMore, damageMore, ruthless, cryExerted == true, seismicExerted, rallyingDamage);
+                    offCritical, criticalRoll, now, radiusMore, damageMore, ruthless, cryExerted == true, seismicExerted, rallyingDamage, areaStats);
             if (!spell && strikeIndex == 0 && scheduledSession is null && triggeredCurrent is null)
             {
                 bool cataclysm = Stat(global::Stat.QualityDisplayAlternateTectonicSlamIsGem) != 0;
@@ -5238,9 +5384,11 @@ public static partial class Game
         long criticalDoubleDamage = 0, vsBleedingCritIncrease = 0, vsFullLifeCritIncrease = 0;
         double overexertionMore = 1;
         int hitExertWarcries = 0, exertedCritBonus = 0, baseSourceMultiplier = 0, perChill = 0;
-        bool isMeleeSkill = false, isAttackSkill = false, isStrikeSkill = false, isMovementSkill = false;
+        bool isMeleeSkill = false, isAttackSkill = false, isStrikeSkill = false, isMovementSkill = false, isRetaliationSkill = false;
+        int retaliationRageOnHit = 0;
         bool isLeapSlam = false, ignoresProximityShield = false, removeChillOnHit = false;
         bool hasProfaneGroundChance = false, hasElusiveCrit = false, cachedElusiveActive = false;
+        bool isMeleeDamage = false;
         bool sweepCritReady = false, extraCritCached = false;
         int sweepUseCrit = 0, cachedExtraUseCrit = 0;
         int? sweepCritVsBlinded = null, cachedExtraCritVsBlinded = null;
@@ -5528,10 +5676,14 @@ public static partial class Game
                                 : SupportedAccuracy(player, skillId, hand, exertedAcc);
                         }
                         bool meleeStrike = !spell && SkillsFor(player).IsMelee(gem.Effect);
-                        leech = MasteryMechanics.WithClawHandGain(
-                            HitLeechSources(playerStats, !spell, skillStats, local, meleeStrike,
-                                secondary: hitPlan.Kind == SkillHitKind.Secondary),
-                            playerStats, sourceWeapon, hand == AttackHand.Off);
+                        leech = HitLeechSources(playerStats, !spell, skillStats, local, meleeStrike,
+                            secondary: hitPlan.Kind == SkillHitKind.Secondary);
+                        if (weaponAttack)
+                        {
+                            leech = MasteryMechanics.WithClawHandGain(leech, playerStats, sourceWeapon, hand == AttackHand.Off);
+                            if (offInputs is not null && bothOff is not null)
+                                leech = MasteryMechanics.WithClawHandGain(leech, playerStats, bothOff, offHand: true);
+                        }
                         impale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, melee: meleeStrike);
                         criticalImpale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, critical: true, melee: meleeStrike);
                         if (removeStunAndKnockback)
@@ -5554,7 +5706,7 @@ public static partial class Game
                         }
                         else
                             ailmentSkillStats = skillStats;
-                        if (retaliation)
+                        if (retaliationAction)
                         {
                             uint durationKey = global::Stat.RetaliationSkillsAllAilmentDurationPlusPct;
                             long duration = (long)playerStats.GetValueOrDefault(durationKey) + skillStats.GetValueOrDefault(durationKey);
@@ -5572,6 +5724,10 @@ public static partial class Game
                                 offHand: hand == AttackHand.Off, otherWeapon: offInputs is not null ? bothOff?.LocalSources : null);
                         var skillCatalog = SkillsFor(player);
                         isMeleeSkill = !spell && skillCatalog.IsMelee(gem.Effect);
+                        isRetaliationSkill = skillCatalog.IsRetaliation(gem.Effect);
+                        if (isRetaliationSkill)
+                            retaliationRageOnHit = ActorScale.Saturate((long)playerStats.GetValueOrDefault(global::Stat.RetaliationSkillsGainXRagePerEnemyHit)
+                                + skillStats.GetValueOrDefault(global::Stat.RetaliationSkillsGainXRagePerEnemyHit));
                         isAttackSkill = !spell && skillCatalog.IsAttack(gem.Effect);
                         isStrikeSkill = !spell && skillCatalog.IsStrike(gem.Effect);
                         isMovementSkill = skillCatalog.IsMovement(gem.Effect);
@@ -5601,14 +5757,18 @@ public static partial class Game
                         hasElusiveCrit = skillStats.GetValueOrDefault(global::Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) != 0;
                         cachedElusiveActive = hasElusiveCrit && ElusiveFactor(player) > 0;
                         baseSourceMultiplier = ActorScale.Saturate((long)sweepMultiplier + (attack && retainedAttack is null ? criticalRoll.AmbushCritMultiplier : 0));
-                        cullNormal = Cull.Of(playerStats, skillStats, critical: false, spell).WithWeapon(weaponLocal);
-                        cullCritical = Cull.Of(playerStats, skillStats, critical: true, spell).WithWeapon(weaponLocal);
+                        isMeleeDamage = capturedInputs.Melee;
+                        bool bowAttack = attack && sweepWeaponClass == "Bow";
+                        cullNormal = Cull.Of(playerStats, skillStats, critical: false, spell, weaponHit: weaponAttack && !spell, bowAttack).WithWeapon(weaponLocal);
+                        cullCritical = Cull.Of(playerStats, skillStats, critical: true, spell, weaponHit: weaponAttack && !spell, bowAttack).WithWeapon(weaponLocal);
                         sweepKillLoot = KillLootSupport.Read(skillStats);
                         sweepBlind = WithWeaponHandBlind(
                             BlindHitInput.Capture(playerStats, skillStats, weaponLocal).WithWeapon(offHandLocal),
-                            playerStats, skillStats, offHandWeapon);
+                            playerStats, skillStats, weaponAttack && (offHandWeapon || offInputs is not null && bothOff is not null));
                         sweepAttackGains = AttackAilmentGains.Capture(playerStats, ownerContact && isAttackSkill);
                         fortifySkill = WithStrikeFortifySkillStat(playerStats, skillStats, isStrikeSkill) ?? skillStats;
+                        if (cleaveAttack)
+                            fortifySkill = WithFortifySkillStat(fortifySkill, playerStats.GetValueOrDefault(global::Stat.CleaveFortifyOnHit) != 0) ?? fortifySkill;
                         hasProfaneGroundChance = FlaskGrounds.ProfaneChance(key => playerStats.GetValueOrDefault(key)) > 0;
                     }
                     // The target's condition is chosen before accuracy, crit RNG, on-hit hooks and the hit's own Blind.
@@ -5623,8 +5783,10 @@ public static partial class Game
                     var addedPhysical = PoachersAddedPhysical(m, hitAt).Add(MasterOfMetalAddedPhysical(playerStats, m));
                     var immolateFire = sweepSpider is not null
                         ? ImmolateAddedFire(player, sweepSpider.Stats, m, hitAt) : default;
+                    bool targetIncreasesApplied = false;
                     if (sweepSpider is { } spider && (spider.HasTargetConditions || !addedPhysical.IsZero || !immolateFire.IsZero))
                     {
+                        targetIncreasesApplied = true;
                         var effectiveSpider = immolateFire.IsZero ? spider
                             : spider with { Raw = spider.Raw.Add(DamageType.Fire, immolateFire.Scale(spider.AddedDamageEffectiveness)) };
                         if (burningChanged)
@@ -5765,10 +5927,11 @@ public static partial class Game
                         contactHit = contactHit.Scale(GroundSlamWave.CloseHitMultiplier(distance, radius,
                             Stat(global::Stat.GroundslamDamageToCloseTargetsPlusPctFinal)));
                     }
-                    if (isMeleeSkill)
+                    if (isMeleeDamage)
                         contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, contactHit, hitAt);
                     // The wave rolls accuracy to create a shockwave. The shockwave itself hits the surrounding enemies.
-                    var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player), accuracy);
+                    var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player),
+                        WithSwordMeleeAccuracy(player, accuracy, playerStats, !spell && isMeleeDamage && ownerContact));
                     int hitChance = spell || sunderShockwave ? 100 : AttackHitChanceAt(player, id, m,
                         ProjectileWorldTime(player), effectiveAccuracy, playerStats, ownerContact);
                     if (!spell && !sunderShockwave && !effectiveAccuracy.CannotBeEvaded && hammer?.CannotBeEvaded != true
@@ -5780,6 +5943,7 @@ public static partial class Game
                         if (ownerContact) QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
                         continue;
                     }
+                    if (targetIncreasesApplied) contactHit = contactHit.WithTargetIncreasesApplied();
                     var damageRoll = sweepDamageRoll.Against(m, hitAt);
                     if (SkillsFor(player).EffectId(gem.Effect) == "HeavyStrike")
                         damageRoll = damageRoll with { DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance
@@ -5813,7 +5977,8 @@ public static partial class Game
                     double at = ProjectileWorldTime(player);
                     bool meleeSkill = !spell && SkillsFor(player).IsMelee(gem.Effect);
                     bool twiceCritical = false;
-                    if (!linkedSource && retainedAttack is { } source)
+                    if (m.Effects[global::Stat.NeverTakeCriticalStrike] != 0) critical = false;
+                    else if (!linkedSource && retainedAttack is { } source)
                     {
                         int capturedChance = TargetStateCriticalChance(player, m,
                             CriticalChanceOn(player, id, source.CriticalChance, source.CriticalVsBlind, source.CriticalVsGround,
@@ -5884,8 +6049,9 @@ public static partial class Game
                         criticalChance = TargetStateCriticalChance(player, m, criticalChance, playerStats, skillStats, spell, includeFullLifeIncrease: false,
                             at: at, targetId: id, melee: meleeSkill);
                         int targetChance = forceCritical || shatteringCritical ? 10_000 : fullLifeStrike.CriticalChance(criticalChance);
-                        critical = RollCriticalStrike(player, WeaponCriticalChanceOverride(targetChance, weaponLocal), out twiceCritical, skillStats,
-                                attack: !spell, skillRoll: criticalRoll, playerStats: playerStats, forced: forceCritical || shatteringCritical)
+                        critical = RollCriticalStrike(player, WeaponCriticalChanceOverride(targetChance, weaponLocal), out twiceCritical, own: skillStats,
+                                attack: !spell, skillRoll: criticalRoll, playerStats: playerStats, forced: forceCritical || shatteringCritical,
+                                finalRepeat: isFinalSpellRepeat)
                             && (spell || GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
                     }
                     rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
@@ -5924,6 +6090,41 @@ public static partial class Game
                     if (cleaveAttack) more *= VaalCleaveExecutionerLowLifeMore(player, m, at);
                     if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, at, damage, takenRules);
+                    if (flickerCuts is not null)
+                    {
+                        if (m is { Invulnerable: false, EntranceGrace: false }
+                            && m.Effects[global::Stat.BaseCannotBeDamaged] == 0 && (damage <= 0 || !AvoidsMonsterHit(m)))
+                        {
+                            var captured = profile;
+                            var ailmentStats = ailmentSkillStats!;
+                            var attackGains = sweepAttackGains;
+                            var capturedLeech = leech!;
+                            int capturedDamage = damage;
+                            flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? cullCritical : cullNormal,
+                                (when, alive) =>
+                                {
+                                    LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
+                                    if (!alive) return;
+                                    bool cursed = m.HasCurses && m.Curses.HasActive(when);
+                                    AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
+                                        ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect, poison: captured.Poison,
+                                        sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
+                                        meleeStrike: true);
+                                    if (IgniteOnHitLocked(player, id, m, captured.Ignite, critical, when, attackGains, out _,
+                                        playerIgnite: true, ownIgnite: true, playerStats: playerStats,
+                                        skillStats: skillStats, cursedBeforeHit: cursed) is { } flames)
+                                        foreach (var packet in flames) ProjectilesFor(player).Packet(packet, null);
+                                    bool physical = rolled[DamageType.Physical].Max > 0;
+                                    if ((physical || CanAggravateBleed(captured.Bleed))
+                                        && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),
+                                            playerOwned: true, playerStats: playerStats, skillStats: skillStats,
+                                            cursedBeforeHit: cursed, physicalHit: physical) is { } bleeding)
+                                        foreach (var packet in bleeding) ProjectilesFor(player).Packet(packet, null);
+                                });
+                            ChargesOnHit(player, m, critical, false, gem.Effect, gem.Level, gem.Quality, melee: true, skillStats: skillStats);
+                        }
+                        continue;
+                    }
                     if (ownerContact) LeechOnHitTargetLocked(player, m, taken, damage, leech!, id, critical);
                     int directDamage = damage;
                     var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
@@ -5941,7 +6142,7 @@ public static partial class Game
                             stun = stun with { BaseSeconds = ruthless.BaseStunSeconds };
                         long thresholdReduction = extraStunThresholdReduction;
                         long stunDuration = extraStunDurationPct;
-                        if (retaliation)
+                        if (retaliationAction)
                         {
                             long Bonus(uint key) => (long)playerStats.GetValueOrDefault(key) + skillStats.GetValueOrDefault(key);
                             // The native modifier is negative for reduced enemy threshold.
@@ -5978,6 +6179,7 @@ public static partial class Game
                     var rampageSource = RampageOnMeleeHitLocked(player, m, ownerContact && isMeleeSkill, rampagePlayer);
                     bool pyreTarget = pyreSupport && m.Ignites.IgnitedAt(at);
                     uint lifeBefore = m.Life;
+                    bool targetLowLifeBeforeHit = EnemyOnLowLife(m);
                     uint shieldBefore = ownerContact ? MonsterEnergyShieldOf(m).Current : 0;
                     var cull = critical ? cullCritical : cullNormal;
                     if (shatterFrozen && !isSplashVictim) cull = cull with { ShatterFrozen = true };
@@ -5991,6 +6193,9 @@ public static partial class Game
                         onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, at));
                     if (applied is not null)
                     {
+                        if (ownerContact && retaliationAction && m.Hostile && m.Life > 0
+                            && playerStats.GetValueOrDefault(global::Stat.RetaliationSkillsDebilitateOnHitMs) is > 0 and var debilitateMs)
+                            ApplyDebilitateLocked(player, id, m, at, debilitateMs / 1000d);
                         if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, at);
                         if (elementalHitStruck is not null && victim < elementalHitContacts)
                         {
@@ -6096,7 +6301,7 @@ public static partial class Game
                             playerHit: ownerContact, attackerSize: ownerContact ? LivingCollision.PlayerSize : 1, ownHit: ownerContact,
                             projectileDamage: false, projectileFreezeChance: 0, glacialFreezeMore: glacialFreezeMore,
                             weaponWitherChance: weaponWitherChance, extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
-                            meleeSplashHit: isSplashVictim,
+                            targetLowLifeBeforeHit: targetLowLifeBeforeHit, meleeSplashHit: isSplashVictim,
                             decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore),
                             meleeStrike: !spell && SkillsFor(player).IsStrike(gem.Effect),
                             weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell, sweepWeaponClass, weaponLocal));
@@ -6153,14 +6358,16 @@ public static partial class Game
                         if (isStrikeSkill) BeheadOnStrikeLocked(player, m, skillStats, applied.Value.Life == 0, weaponAttack && weapon.Melee);
                         if (effectId == "VaalCleave" && applied.Value.Life == 0)
                             VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
-                        bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
+                        bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnDamageLocked(player, m,
                             fortificationDamage, isMeleeSkill, playerStats, fortifySkill,
-                            movement: isMovementSkill));
+                            movement: isMovementSkill, retaliation: isRetaliationSkill,
+                            weaponClass: sweepWeaponClass, secondWeaponClass: secondSweepWeaponClass));
                         if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
+                        if (fortifiedThisHit) ShareVigilantFortificationAfterHitLocked(player, effectId, playerStats);
                         stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                         if (!rageGranted) rageGranted = RageOnHitWithWeaponLocked(player, attack: !spell,
-                            melee: isMeleeSkill, critical, sweepWeaponClass,
-                            skillStats, playerStats: playerStats, secondWeaponClass: secondSweepWeaponClass, target: m);
+                            melee: isMeleeSkill, critical, sweepWeaponClass, skillStats, playerStats: playerStats,
+                            secondWeaponClass: secondSweepWeaponClass, target: m, retaliationRage: retaliationRageOnHit);
                         if (isMeleeSkill)
                         {
                             if ((criticalRoll.CorruptingCryExerts is not null || warcryTriggers is not null) && !isSplashVictim)
@@ -6175,10 +6382,11 @@ public static partial class Game
                                 TriggerPyreLocked(player, skillId, admittedGem, hand, weapon, offCritical, m.Walk.Position(at), at);
                             if (goreShockwave is { } gore)
                                 TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
+                            if (applied.Value.Life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, skillStats);
                             GainValourFromMeleeLocked(player, m, applied.Value.Life == 0, at, playerStats);
                             CombatRushOnHit(player, skillStats, at);
                             HallowOnMeleeHit(player, m, skillStats, at, playerStats);
-                            ExcommunicateOnMeleeHit(player, m, skillStats, at);
+                            ExcommunicateOnMeleeHit(player, m, skillStats, at, playerStats);
                         }
                         ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats);
                         if (isAttackSkill && m.Hostile && !m.Invulnerable)
@@ -6216,7 +6424,7 @@ public static partial class Game
                                 : retainedAttack is null ? gem.Name : $"{gem.Name} ({retainedAttack.Phase})",
                             settleKill: singleStrikeTarget is not null, hitCode: hitCode, knockback: nativeKnockback,
                             actionHit: infernalBlast is null && presentAttacker, proxyActor: retainedAttack?.ProxyActor,
-                            playerKill: ownerContact, meleeKill: isMeleeSkill, skillStats: skillStats);
+                            playerKill: ownerContact, meleeKill: false, skillStats: skillStats);
                         if (singleStrikeTarget is null && hit.Life == 0) deaths.Add((id, m));
                     }
                     scheduled.Enqueue(() => SendDotBuff(player, ignited, igniteLog));
@@ -6618,7 +6826,7 @@ public static partial class Game
 
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
-        Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
+        Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null, bool hitAvoidanceResolved = false,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
         Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null)
     {
@@ -6630,7 +6838,7 @@ public static partial class Game
         // A proximity shield rejects hits outside the ring. Whole-hit avoidance is separate from type avoidance.
         if (!ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)
             || MonsterProximityShieldBlocksLocked(player, m, allyAt, hitContact))) return null;
-        if (damage > 0 && AvoidsMonsterHit(m)) return null;
+        if (!hitAvoidanceResolved && damage > 0 && AvoidsMonsterHit(m)) return null;
         onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
         if (hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
@@ -6648,12 +6856,13 @@ public static partial class Game
         uint before = m.Life;
         if (allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, playerStats);
         (m.Life, bool starts) = TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
+        var hitSources = playerStats ?? cullPlayer;
         if (hitContact && damage >= 0)
         {
             if (ownHit ?? (allyAt is null))
             {
                 AlchemistChargeOnHitLocked(player, m, hitNow);
-                NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, hitNow);
+                NonUniqueFlaskChargeOnHitLocked(player, m, ref hitSources, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, playerStats);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
@@ -6670,7 +6879,7 @@ public static partial class Game
         if (allyAt is null)
         {
             m.PlayerHitAt = hitNow;
-            RecordOwnerEnemyHitLocked(player, m, hitNow);
+            RecordOwnerEnemyHitLocked(player, m, hitNow, hitSources);
             player.RecentEvents.Record(StatConditions.HitEnemy, m.PlayerHitAt);
             GainConvergenceOnHitLocked(player, m, m.PlayerHitAt, playerStats);
         }
@@ -6816,6 +7025,7 @@ public static partial class Game
 
     static int ActiveSkillStunAvoidance(Player player, double now)
     {
+        if (VaalCycloneHolds(player, now)) return 100;
         var active = CurrentActiveSkillImmunity(player, now, includeStunAvoidanceRepeats: true);
         if (active is not null && now < active.StunUntil) return 100;
         if (player.PaidChannel is { } channel && PaidChannelCurrent(player, channel))
@@ -6839,7 +7049,7 @@ public static partial class Game
     /// <summary>Whether the player is actively executing a skill that cannot be knocked back
     /// (<c>skill_cannot_be_knocked_back</c>).</summary>
     public static bool ActiveSkillCannotBeKnockedBack(Player player, double now) =>
-        (CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true })
+        VaalCycloneHolds(player, now) || CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true }
         || PaidChannelHasSkillStat(player, Stat.SkillCannotBeKnockedBack);
 
     static bool InSpellCast(Player player, double now) =>
@@ -6885,6 +7095,7 @@ public static partial class Game
             Attack: attack, Spell: spell, OnlyPhysical: physicalOnly,
             HasCurrentEnergyShield: hadShield ?? player.EnergyShield.Current > 0)
         {
+            HadRecentHit = player.RecentEvents.Happened(StatConditions.BeenHit, now),
             MaximumEnergyShield = player.EnergyShield.Maximum,
         };
         double chance = PlayerHitRecovery.Chance(damage, player.PlayerMaxLife, Get, hit);
@@ -6899,6 +7110,7 @@ public static partial class Game
         Trace($"accepted ({seconds:0.###} s, {Get(WardBreakEffects.StunRecoverySource)}% Life over one second)");
         player.LastStunnedOrBlockedStunAt = now;
         player.RecentEvents.Record(StatConditions.BeenStunned, now);
+        AdrenalineOnStunLocked(player, now, seconds, stats);
         player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
             Get(WardBreakEffects.StunRecoverySource));
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
@@ -6971,6 +7183,8 @@ public static partial class Game
         if (m.Life > 0 && damage >= m.Life && area is not null && UndyingTotemProtectsLocked(area, m))
             damage = (int)(m.Life - 1);
         if (m.LifePhases is { } phases) return (phases.Damage(m.Life, m.MaxLife, damage), false);
+        if (m.StageRunning && m.Stage?.HoldLifeAtThreshold == true)
+            return (m.Life, false);
         if (m.StageRunning || m.KingPhaseLocked)
             return ((uint)Math.Max(m.KingPhaseLocked ? (long)m.MaxLife * 50 / 100 : 1,
                 (long)m.Life - damage), false);
@@ -7020,7 +7234,7 @@ public static partial class Game
                 m.LastTarget = null;
                 m.BusyUntil = now + stage.CastSeconds;
                 m.StageEffectAt = now + stage.EffectSeconds(m.Variety is { } variety
-                    ? SkillsFor(player).MonsterContact(variety.Id, "Throw", 0xffff) : null);
+                    ? SkillsFor(player).MonsterContact(variety.Id, stage.Animation, 0xffff) : null);
                 m.StageActionStarted = true;
                 Console.WriteLine($"[gateway] {player.Connection.Remote} => monster 0x{id:x} ({m.Label}) starts its stage at " +
                     $"{m.Life}/{m.MaxLife} life, game time {now:0.000}; effect at {m.StageEffectAt:0.000}, recovery at {m.BusyUntil:0.000}");
@@ -7310,7 +7524,7 @@ public static partial class Game
             await GameEvents.RunMonsterKilled(new(player, monster));
             if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath)) await SendKillOnslaught(player);
             GainChaoticMightOnKill(player, AreaTime(player));
-            if (GrantKillBuffsLocked(player, m, meleeKill, AreaTime(player), AreaRng(player))) await SendWardBreak(player);
+            if (GrantKillBuffsLocked(player, m, meleeKill, AreaTime(player), AreaRng(player), skillStats)) await SendWardBreak(player);
             ChargesOnKill(player, m, skillStats);
             if (RecoverOnKill(player, m, tinctureKill) is int deathEpoch)
                 await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);
@@ -7376,7 +7590,7 @@ public static partial class Game
         }
         if (MonsterGrantsKillFlaskCharges(m))
             await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
-                flaskChargesPct, MarkedKillFlaskGain(player, m));
+                flaskChargesPct, KillFlaskChargeIncrease(player, m));
         await DropLoot(player, m, at, firstBossKill);
     }
 

@@ -131,6 +131,7 @@ public sealed class MapDevice
         /// <summary>Whether a map device run for this area uses the owner's Atlas stats.</summary>
         public bool UsesAtlas { get; init; } = true;
         public string? DivinationCardArea { get; init; }
+        public string? SecondaryDivinationCardArea { get; init; }
 
         /// <summary>Whether the WorldAreas row has <c>IsMapArea</c> set.</summary>
         public bool IsMapArea { get; init; }
@@ -652,12 +653,16 @@ public sealed class MapDevice
     /// map is open or that portal was taken already. Only one entrant can create its first instance.</summary>
     public static (OpenMap Map, int Left)? TakePortal(string character, int index) => TakePortal(character, index, null);
 
-    public static (OpenMap Map, int Left)? TakePortal(string character, int index, Guid? run)
+    public static (OpenMap Map, int Left)? TakePortal(string character, int index, Guid? run, bool preserve = false)
     {
         while (Open.TryGetValue(character, out var map))
         {
             if (run is { } expected && map.Run != expected || map.EntryPending || !map.Left.Contains(index)) return null;
-            var after = map with { Left = [.. map.Left.Where(i => i != index)], EntryPending = map.Instance == 0 };
+            var after = map with
+            {
+                Left = preserve ? map.Left : [.. map.Left.Where(i => i != index)],
+                EntryPending = map.Instance == 0,
+            };
             if (Open.TryUpdate(character, after, map)) return (map, after.Left.Count);
         }
         return null;

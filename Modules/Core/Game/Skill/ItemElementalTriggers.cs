@@ -38,34 +38,35 @@ public static partial class Game
             ? (now < state.FireUntil ? 1 : 0) + (now < state.PhysicalUntil ? 1 : 0)
             : 0;
 
-    sealed class ItemShockedGroundPatch
+    sealed class PlayerShockedGroundPatch
     {
         public required ulong SourceId;
         public required (int X, int Y) Centre;
         public required int Radius;
         public required double EndsAt;
         public required int BaseShockPct;
+        public required bool ItemTriggered;
         public required IReadOnlyDictionary<uint, int> PlayerStats;
     }
 
-    static readonly RuleTable<Player, List<ItemShockedGroundPatch>> ItemShockedGrounds = new();
-    static long NextItemShockedGroundId = 0x7100_0000;
+    static readonly RuleTable<Player, List<PlayerShockedGroundPatch>> PlayerShockedGrounds = new();
+    static long NextPlayerShockedGroundId = 0x7100_0000;
 
     /// <summary>Number of active item-triggered Shocked Ground patches belonging to <paramref name="player"/>.</summary>
     public static int ActiveItemShockedGroundCount(Player player, double now)
     {
-        if (!ItemShockedGrounds.TryGetValue(player, out var patches)) return 0;
+        if (!PlayerShockedGrounds.TryGetValue(player, out var patches)) return 0;
         int count = 0;
         for (int i = 0; i < patches.Count; i++)
-            if (now < patches[i].EndsAt) count++;
+            if (patches[i].ItemTriggered && now < patches[i].EndsAt) count++;
         return count;
     }
 
-    internal static void ClearItemShockedGrounds(Player player) => ItemShockedGrounds.Remove(player);
+    internal static void ClearItemShockedGrounds(Player player) => PlayerShockedGrounds.Remove(player);
 
     internal static void ClearAllItemShockedGrounds()
     {
-        foreach (var (player, _) in ItemShockedGrounds) ItemShockedGrounds.Remove(player);
+        foreach (var (player, _) in PlayerShockedGrounds) PlayerShockedGrounds.Remove(player);
     }
 
     static bool HasWornItemElementalOnHit(Player player)
@@ -531,16 +532,30 @@ public static partial class Game
         int radius = SkillRadius(player, 18, gem.Stats, spell: true, gem.Effect, playerStats);
         int baseShock = gem.Stats.GetValueOrDefault(Stat.ShockedGroundBaseMagnitudeOverride) is > 0 and var mag ? mag : 15;
 
-        var patch = new ItemShockedGroundPatch
+        PlacePlayerShockedGround(player, session, effectId, centre, radius, duration, baseShock, playerStats, now,
+            itemTriggered: true);
+        var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
+            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        return true;
+    }
+
+    static void PlacePlayerShockedGround(Player player, ProjectileSession session, string effectId,
+        (int X, int Y) centre, int radius, double duration, int baseShock, IReadOnlyDictionary<uint, int> playerStats,
+        double now, bool itemTriggered)
+    {
+        var patch = new PlayerShockedGroundPatch
         {
-            SourceId = (ulong)Interlocked.Increment(ref NextItemShockedGroundId),
+            SourceId = (ulong)Interlocked.Increment(ref NextPlayerShockedGroundId),
             Centre = centre,
             Radius = radius,
             EndsAt = now + duration,
             BaseShockPct = baseShock,
+            ItemTriggered = itemTriggered,
             PlayerStats = playerStats,
         };
-        var list = ItemShockedGrounds.GetOrCreateValue(player);
+        var list = PlayerShockedGrounds.GetOrCreateValue(player);
         list.RemoveAll(p => now >= p.EndsAt);
         list.Add(patch);
 
@@ -567,17 +582,11 @@ public static partial class Game
             });
         }
 
-        ApplyItemShockedGroundPulseLocked(player, patch, now);
-        ScheduleItemShockedGroundTick(player, patch, player.ProjectileEpoch);
-
-        var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
-            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
-            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
-        return true;
+        ApplyPlayerShockedGroundPulseLocked(player, patch, now);
+        SchedulePlayerShockedGroundTick(player, patch, player.ProjectileEpoch);
     }
 
-    static void ApplyItemShockedGroundPulseLocked(Player player, ItemShockedGroundPatch patch, double now)
+    static void ApplyPlayerShockedGroundPulseLocked(Player player, PlayerShockedGroundPatch patch, double now)
     {
         double remaining = Math.Min(0.65, patch.EndsAt - now);
         if (remaining <= 0) return;
@@ -592,7 +601,7 @@ public static partial class Game
         }
     }
 
-    static void ScheduleItemShockedGroundTick(Player player, ItemShockedGroundPatch patch, int epoch)
+    static void SchedulePlayerShockedGroundTick(Player player, PlayerShockedGroundPatch patch, int epoch)
     {
         AfterSeconds(player, 0.5, () =>
         {
@@ -601,12 +610,12 @@ public static partial class Game
             double now = AreaTime(player);
             if (now >= patch.EndsAt)
             {
-                if (ItemShockedGrounds.TryGetValue(player, out var list))
+                if (PlayerShockedGrounds.TryGetValue(player, out var list))
                     list.Remove(patch);
                 return;
             }
-            ApplyItemShockedGroundPulseLocked(player, patch, now);
-            ScheduleItemShockedGroundTick(player, patch, epoch);
+            ApplyPlayerShockedGroundPulseLocked(player, patch, now);
+            SchedulePlayerShockedGroundTick(player, patch, epoch);
         });
     }
 

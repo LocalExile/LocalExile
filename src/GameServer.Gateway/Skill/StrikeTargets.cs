@@ -28,17 +28,17 @@ public static class StrikeTargets
     /// <summary>
     /// The spirit strike targets, as the client picks them (<c>0x141c9d7c0</c>, <c>0x141ca8aa0</c>, <c>0x141ca69c0</c>):
     /// the living hostile candidates within the range plus their own size of the player's cell, more than 9.95 cells
-    /// from it (squared distance over 99), not already the action's target; sorted by object id (<c>0x141a32ac0</c>),
+    /// from it (squared distance over 99), not already the action's target, and in sight (<c>0x141d8a7f0</c>);
+    /// sorted by object id (<c>0x141a32ac0</c>),
     /// shuffled front to back with the client's TinyMT32 seeded by the action's sequence and the player's object id
     /// (<c>0x1413ce240</c>, a draw per place with <c>0x1404d0990</c>), and the first <paramref name="count"/> taken.
-    /// Not mirrored: the client's line-of-sight test (<c>0x141d8a7f0</c>), and which 20 it keeps when more qualify
-    /// (its grid order; the server keeps the 20 lowest ids).
+    /// When more than 20 qualify, the client keeps them in grid order; the server keeps the 20 lowest ids.
     /// </summary>
     public static List<uint> Pick(IEnumerable<Candidate> living, (int X, int Y) player, int range, int count,
-        ushort sequence, uint playerId, IReadOnlySet<uint> targeted)
+        ushort sequence, uint playerId, IReadOnlySet<uint> targeted, Func<(int X, int Y), bool>? inSight = null)
     {
         if (count <= 0 || range <= 0) return [];
-        var found = living.Where(c => !targeted.Contains(c.Id) && Within(c, player, range))
+        var found = living.Where(c => !targeted.Contains(c.Id) && Within(c, player, range) && inSight?.Invoke(c.At) != false)
             .Select(c => c.Id).Order().Take(MaxCandidates).ToList();
         var random = new ClientRandom(sequence, playerId);
         for (int i = 0; i < found.Count; i++)

@@ -38,7 +38,11 @@ public static partial class Game
     /// <summary>Overload allowing an area/cell to grant additional modifiers to magic monsters
     /// (<c>map_magic_monster_num_additional_modifiers</c>).</summary>
     public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
-        MonsterModSet? kept, bool alone, int extraMagicMods)
+        MonsterModSet? kept, bool alone, int extraMagicMods) =>
+        MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods: 0);
+
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods)
     {
         if (kept is { Mods.Count: > 0 } or { ShrineBuffRows: not null }
             || kept is not null && rarity == MonsterRarity.Normal) return kept;
@@ -47,10 +51,14 @@ public static partial class Game
             ? Math.Max(0, extraMagicMods + (MapModsOf(player)?.Get(Stat.MapMagicMonsterNumAdditionalModifiers) ?? 0))
             : 0;
         // map_rare_monster_num_additional_modifiers: rare monsters roll that many more affixes (within their prefix/suffix caps).
-        if (rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonsterNumAdditionalModifiers) is int rareExtra and > 0)
+        long rareExtra = rarity == MonsterRarity.Rare
+            ? (long)extraRareMods + (MapModsOf(player)?.Get(Stat.MapRareMonsterNumAdditionalModifiers) ?? 0)
+            : 0;
+        if (rareExtra > 0)
         {
             var rng = AreaRng(player);
-            return rolls.Roll(variety, level, rarity, rng, alone, count: MonsterModCatalog.AffixCount(rarity, level, rng) + rareExtra);
+            int count = ActorScale.Saturate(MonsterModCatalog.AffixCount(rarity, level, rng) + rareExtra);
+            return rolls.Roll(variety, level, rarity, rng, alone, count: count);
         }
         if (rarity != MonsterRarity.Magic) return rolls.Roll(variety, level, rarity, AreaRng(player), alone);
         if (magicExtra == 0)
@@ -144,8 +152,10 @@ public static partial class Game
 
     static DamagePacket MonsterModHitAgainstTarget(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife,
         Random random, out bool critical, Func<int>? selfCriticalReduction, double now, bool cannotCrit, int additionalCritical,
-        Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false)
+        Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed,
+        bool forceCritical = false, Player? blindViewer = null)
     {
+        if (blindViewer is not null && StunPreventsCriticalStrike(blindViewer, now)) cannotCrit = true;
         var e = m.Effects;
         // additionalCritical: the target's Brittle (PlayerBrittleCriticalChance), in hundredths as the mods' chance.
         int basePermyriad = baseCritPermyriad >= 0 ? baseCritPermyriad : MonsterBaseCritChancePermyriad;
@@ -156,6 +166,12 @@ public static partial class Game
         critical = !cannotCrit && !(m.HasCurses && m.Curses.PreventsCritical(now))
             && (forceCritical || chance > 0 && random.Next(10_000) < chance);
         if (damageSuppressed) return DamagePacket.Empty;
+        if (critical && blindViewer is not null && m.HasCurses && m.Curses.HasActive(now)
+            && PlayerStat(blindViewer, Stat.ExtraDamageTakenFromCritPlusPctFromCursedEnemy) is int curseModifier and not 0)
+        {
+            int reduction = selfCriticalReduction?.Invoke() ?? 0;
+            if (reduction < 100) selfCriticalReduction = () => ActorScale.Saturate((long)reduction - curseModifier);
+        }
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
         factor *= MonsterFrenzyDamageFactor(m);
@@ -180,6 +196,10 @@ public static partial class Game
             + effects[Stat.BaseCriticalStrikeMultiplierPlus] + additionalMultiplier);
         return 1 + extra * (100d - Math.Min(reduction, 100)) / 10_000d;
     }
+
+    static bool StunPreventsCriticalStrike(Player player, double now) =>
+        PlayerStat(player, Stat.CannotBeCritIfYouHaveBeenStunnedRecently) != 0
+        && player.RecentEvents.Happened(StatConditions.BeenStunned, now);
 
     static bool MonsterAttackCannotCrit(Player player, SpawnedMonster source, MonsterAttack attack) =>
         VaalOversoul.CannotCrit(source, attack)
@@ -231,7 +251,7 @@ public static partial class Game
         }
         return resistance with { Value = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now)
                 + ScorchedResistance(m, type, now)
-                + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
+                + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) + IgniteFireResistancePenalty(m, now) : 0)
                 + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
                 + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now)),
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
@@ -401,7 +421,7 @@ public static partial class Game
     static (double Common, double Elemental, double Chaos, double Cold) HitTakenFactors(SpawnedMonster m, bool spell, double now,
         int additionalTakenPct, int additionalElementalTakenPct, bool hasChaos, bool hasCold)
     {
-        int mineAuraTaken = StormblastDamageTaken(m, now);
+        int mineAuraTaken = EnemyMineDamageTaken(m, now);
         double common = MonsterDamageTaken(m, spell, now, elemental: false, hit: true, chaos: false,
             increasedPct: additionalTakenPct, mineAuraTaken: mineAuraTaken);
         double elemental = m.TakenFromPlayer.Elemental == 0 && m.Effects[Stat.ElementalDamageTakenPlusPct] == 0
@@ -496,16 +516,24 @@ public static partial class Game
     }
 
     /// <summary>The player's base_self_critical_strike_multiplier_-% (critical strikes against them deal less extra damage).</summary>
-    public static int SelfCriticalReduction(Player player)
+    public static int SelfCriticalReduction(Player player) => SelfCriticalReduction(player, null, AreaTime(player));
+
+    static int SelfCriticalReduction(Player player, SpawnedMonster? attacker, double now)
     {
         var stats = CharacterPlayerStats(player);
-        if (stats.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
-            && AreaTime(player) - player.LastCritTakenAt <= RecentEvents.WindowSeconds)
-            return 100;
-        if (stats.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikesWhileAffectedByElusive) != 0
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        double rechargeAge = now - player.EnergyShield.LastRechargeStartedAt;
+        if (Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) != 0
+            || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfEnergyShieldRechargeStartedRecently) != 0
+                && rechargeAge >= 0 && rechargeAge < RecentEvents.WindowSeconds
+            || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
+                && now - player.LastCritTakenAt <= RecentEvents.WindowSeconds) return 100;
+        if (Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesWhileAffectedByElusive) != 0
             && ElusiveFactor(player) > 0)
             return 100;
-        return SelfCriticalReduction(name => name is var key ? stats.GetValueOrDefault(key) : 0);
+        int reduction = SelfCriticalReduction(Get);
+        return attacker is not null && Get(Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy) is int modifier and not 0
+            && attacker.Poisons.Stacks(now) > 0 ? ActorScale.Saturate((long)reduction - modifier) : reduction;
     }
 
     public static int SelfCriticalReduction(Func<uint, int> get) =>
@@ -642,9 +670,12 @@ public static partial class Game
 
     /// <summary>One burn tick on a monster (Righteous Fire, fire damage over time), less <see cref="MonsterDotTaken"/>.</summary>
     public static (int Damage, double Carry) MonsterBurn(SpawnedMonster m, DamageOverTime burn, double seconds,
-        double now = double.NaN) =>
+        double now = double.NaN) => MonsterBurn(m, burn, seconds, now, m.Burn);
+
+    static (int Damage, double Carry) MonsterBurn(SpawnedMonster m, DamageOverTime burn, double seconds,
+        double now, double carry) =>
         (burn with { DamagePerSecond = burn.DamagePerSecond * MonsterDotTakenOver(m, burn.Type, now - seconds, now, now) })
-            .Tick(seconds, m.Burn);
+            .Tick(seconds, carry);
 
     static double MonsterDotTakenOver(SpawnedMonster monster, DamageType type, double from, double until, double sample) =>
         from < until && MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(from, until)
@@ -721,9 +752,11 @@ public static partial class Game
         return ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d)));
     }
 
-    static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at)
+    static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at,
+        IReadOnlyDictionary<uint, int>? stats = null)
     {
         player.LastEnemyHitAt = at;
+        if (target.Hostile) TryGainLifeFlaskChargesOnEnemyHitLocked(player, at, stats);
         TormentSilenceOnHitLocked(player, target);
         if (target.Life > 0 && player.Pools.RecentlyHitEnemyEvasionPct < 0)
         {

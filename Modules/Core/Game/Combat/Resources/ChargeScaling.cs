@@ -16,6 +16,7 @@ public static class ChargeScaling
     public static readonly IReadOnlyList<ChargeEffects.Rule> Rules =
     [
         E(Stat.SelfCriticalStrikeMultiplierMinusPctPerEnduranceCharge, Stat.BaseSelfCriticalStrikeMultiplierMinusPct),
+        P(Stat.ColdDamageOverTimeMultiplierPlusPerPowerCharge, Stat.ColdDotMultiplierPlus),
         new(Stat.MarkSkillsCurseEffectPlusPctPerMaximumPowerCharge, ChargeType.Power, [Stat.MarkSkillsCurseEffectPlusPct], PerMaximum: true),
         new(Stat.LeechPctIsInstantPerMaximumPowerCharge, ChargeType.Power, [Stat.LeechPctIsInstant], PerMaximum: true),
     ];

@@ -110,6 +110,7 @@ public sealed partial class DeliriumModule
             [Stat.MapMonstersPctPhysicalDamageToAddAsLightning] = Stat.PhysicalDamagePctToAddAsLightning,
             [Stat.MapMonstersPctPhysicalDamageToAddAsChaos] = Stat.PhysicalDamagePctToAddAsChaos,
             [Stat.MapMonsterSkillsChainXAdditionalTimes] = Stat.NumberOfChains,
+            [Stat.MapMonstersAdditionalNumberOfProjecitles] = Stat.NumberOfAdditionalProjectiles,
             [Stat.MapMonstersPoisonOnHit] = Stat.BaseChanceToPoisonOnHitPct,
             [Stat.MapMonstersChanceToImpalePct] = Stat.MapMonstersChanceToImpalePct,
             [Stat.MapMonstersCriticalStrikeChancePlusPct] = Stat.CriticalStrikeChancePlusPct,

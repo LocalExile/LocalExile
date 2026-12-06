@@ -185,7 +185,7 @@ public static partial class Game
         public ProjectileSession(Player player)
         {
             (Player, epoch) = (player, player.ProjectileEpoch);
-            Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area)) { WrapScheduled = WrapMasterDistillerScheduled };
+            Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area)) { WrapScheduled = command => WrapCelestialAttackScheduled(WrapMasterDistillerScheduled(command)) };
             OutputCompleted = RunOutput();
             lifetime = CombatLifetime?.Own(new ConnectionProjectileRetirement(player, this));
         }
@@ -326,6 +326,7 @@ public static partial class Game
                         DrainInfernalCryDeaths();
                         TickChannelTriggers(Player, this, AreaTime(Player));
                         Runtime.AdvanceTo(Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))));
+                        TickVaalEarthquake(AreaTime(Player));
                         ReconcileBladestorms();
                         ReconcileTrarthus();
                     }
@@ -352,6 +353,7 @@ public static partial class Game
                     DrainInfernalBlowDeaths();
                     DrainInfernalCryDeaths();
                     Runtime.AdvanceTo(at);
+                    TickVaalEarthquake(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                     ReconcileBladestorms();
                     ReconcileTrarthus();
                 }
@@ -459,6 +461,7 @@ public static partial class Game
             ClearBrineTorrent();
             ClearJudgementVisuals();
             ClearEarthshatterSpikes();
+            ClearVaalEarthquake();
             ClearBonespires();
             ClearVoidstorms();
             ClearProjectileBladeSources();
@@ -470,6 +473,7 @@ public static partial class Game
             ClearVenomGyre();
             ClearStormRain();
             ClearStormOrbs();
+            ClearVaalLightningStrikeOrbs();
             ClearThunderstorms();
             ClearStormbindRunes();
             ClearFusillades();
@@ -497,6 +501,7 @@ public static partial class Game
                 flaskFlushQueued = false;
             }
             Runtime.Clear();
+            vaalCausticTrailStarts?.Clear();
             foreach (var visual in visuals.Values) Player.UntrackProjectileObject(visual.Id);
             visuals.Clear(); flightRays.Clear(); later.Clear(); output.Writer.TryComplete();
         }
@@ -509,7 +514,8 @@ public static partial class Game
                 Player.RetiredCombatObjects.Add(id);
         }
 
-        public void Enqueue(Func<Task> intent) => Write(WrapMasterDistillerAsync(intent), keepsWorldGroup: false);
+        public void Enqueue(Func<Task> intent) =>
+            Write(WrapCelestialAttackIntent(WrapMasterDistillerAsync(intent)), keepsWorldGroup: false);
 
         // keepsWorldGroup: an intent that a world group may be sent ahead of (an immediate packet, a later item's marker);
         // anything else closes the open group, so no record goes out before an intent queued ahead of it.
@@ -1116,6 +1122,8 @@ public static partial class Game
                 return ProjectileHitResult.Blocked;
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
             TargetContact conditional = default;
+            bool targetIncreasesApplied = shot.Spider?.HasTargetConditions == true
+                && (!contact.IsArea || shot.SpiderArea is not null || shot.ConeAilments is null && shot.AreaHit is null);
             var addedPhysical = shot.Spider is not null || shot.ExplosiveBlast is not null
                 ? PoachersAddedPhysical(target, at)
                     .Add(MasterOfMetalAddedPhysical(shot.Spider?.Stats ?? shot.ActualCaster ?? StatSourceValues(Player), target))
@@ -1229,7 +1237,10 @@ public static partial class Game
                     conditional, areaContact: contact.IsArea, targetEffects: targetEffects, random: random);
             }
             if (contact.IsArea && !addedPhysical.IsZero && shot.ExplosiveBlast is { } blast)
+            {
                 shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical) };
+                targetIncreasesApplied = false;
+            }
             var steel = shot.LancingSteelHits;
             if (steel?.Targets.Contains(contact.Target) == true)
                 shot = shot.ScaleDamage(steel.RepeatMultiplier);
@@ -1295,7 +1306,7 @@ public static partial class Game
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
             var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
                 GameEvents.WithOutgoingDamage(Player, player, target,
-                    damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage)), at,
+                    damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage), targetIncreasesApplied), at,
                 immolateResolved: immolateResolved);
             var hallowingFlame = ownHit && !shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
                 ? AddHallowingFlameDamageLocked(Player, target, ref rolled, at) : null;
@@ -1326,6 +1337,11 @@ public static partial class Game
                     || (contact.Projectile.Profile.PierceAllNearbyDistance > 0 && contact.Projectile.Distance <= contact.Projectile.Profile.PierceAllNearbyDistance)))
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
+            if (target.Effects[Stat.NeverTakeCriticalStrike] != 0)
+            {
+                var contactStats = new Dictionary<uint, int>(shot.SkillStats) { [Stat.GlobalCannotCrit] = 1 };
+                shot = shot with { SkillStats = contactStats };
+            }
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out bool twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
@@ -1391,11 +1407,15 @@ public static partial class Game
             uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),
-                cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal),
+                cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: shot.WeaponAttack && !shot.Spell,
+                    bowAttack: shot.WeaponAttack && !shot.Spell && shot.WeaponClass == "Bow").WithWeapon(weaponLocal),
                 cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at));
             if (hit is null) return ProjectileHitResult.Miss;
+            if (ownHit && !immune && target.Hostile && hit.Value.Life > 0 && SkillsFor(Player).IsRetaliation(shot.Effect)
+                && player.GetValueOrDefault(Stat.RetaliationSkillsDebilitateOnHitMs) is > 0 and var debilitateMs)
+                ApplyDebilitateLocked(Player, contact.Target.Id, target, at, debilitateMs / 1000d);
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune) LeechFromTotemHitLocked(Player, target, directDamage, at, player, totemPhysicalLeech);
             if (!immune) steel?.Targets.Add(contact.Target);
@@ -1488,7 +1508,7 @@ public static partial class Game
                     attackerSize: emitterTotem?.BodySize ?? LivingCollision.PlayerSize,
                     attackerHasReversedStat: emitterTotem is null, projectileDamage: true, projectileFreezeChance: projectileFreezeChance,
                     areaHit: contact.IsArea, sourceEffect: shot.Effect, ownHit: ownHit, playerAilmentOwned: playerAilmentOwned,
-                    kineticismKnockback: kineticism,
+                    targetLowLifeBeforeHit: targetLowLife, kineticismKnockback: kineticism,
                     decay: shot.FromTotem ? new(DecayActor.Totem, contact.Projectile.Use.Emitter.Id)
                         : shot.FromTrapOrMine ? new(shot.FromMine ? DecayActor.Mine : DecayActor.Trap) : default,
                     weaponWitherChance: weaponLocal?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
@@ -1515,7 +1535,16 @@ public static partial class Game
                 if (shot.ConflagrationBurn is { } conflagration)
                     ApplyConflagrationBurn(Player, contact.Target.Id, target, conflagration, at);
             }
-            int maimChance = kineticism ? 100 : shot.MaimChance;
+            bool strongMaim = !immune && hit.Value.Life > 0 && !shot.Spell && shot.MaimMovementSlowPct > 30;
+            if (strongMaim && TryMaimOnHitLocked(target, kineticism ? 100 : shot.MaimChance, 0, at,
+                contact.Projectile.ReactionRandomSource, player.GetValueOrDefault(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct),
+                player.GetValueOrDefault))
+            {
+                var maims = StrongMaims.GetOrCreateValue(target);
+                maims.ForgetEnded(at);
+                maims.Add(at, at + MaimSeconds, shot.MaimMovementSlowPct);
+            }
+            int maimChance = strongMaim ? 0 : kineticism ? 100 : shot.MaimChance;
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
                 TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource,
                     player.GetValueOrDefault(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
@@ -1574,8 +1603,19 @@ public static partial class Game
         public void Publish(ProjectileEvent value)
         {
             var p = value.Projectile;
+            if (p.Use.Payload is VaalLightningTrapGround ground)
+            {
+                if (value.Kind == ProjectileEventKind.Spawn)
+                    PlacePlayerShockedGround(Player, this, VaalLightningTrapEffect,
+                        ((int)Math.Round(value.Position.X), (int)Math.Round(value.Position.Y)), ground.Radius,
+                        ground.Duration, ground.Shock, ground.Caster, value.At / (double)ProjectileRuntime.QuantaPerSecond,
+                        itemTriggered: false);
+                return;
+            }
             bool valid = p.Use.Payload is not ProjectileOffense owned || owned.Valid?.Invoke() != false;
             if (!valid && value.Kind != ProjectileEventKind.End) return;
+            if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } trail)
+                VaalCausticTrailEvent(value, trail, valid);
             if (value.Kind == ProjectileEventKind.Spawn && p.ParentId == 0
                 && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge)
                 ScheduleScourgePods(p, scourge);

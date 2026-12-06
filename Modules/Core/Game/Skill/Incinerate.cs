@@ -1,5 +1,6 @@
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
 public static partial class Game
@@ -58,11 +59,17 @@ public static partial class Game
     static IncinerateChannel BeginIncinerate(Player player, SupportedGem source, int action)
     {
         var stats = CharacterPlayerStats(player);
-        int Get(uint key) => source.Stats.GetValueOrDefault(key) + stats.GetValueOrDefault(key);
+        var (maximum, extra) = IncinerateStages(source.Stats, stats);
+        return new(source, action, player.ProjectileEpoch, player.ActionInterruptionGeneration,
+            maximum, extra, AreaTime(player));
+    }
+
+    static (int Maximum, int Extra) IncinerateStages(IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster)
+    {
+        int Get(uint key) => own.GetValueOrDefault(key) + caster.GetValueOrDefault(key);
         int maximum = Get(Stat.ExpandingFireConeMaximumNumberOfStages) + Get(Stat.ExpandingFireConeAdditionalMaximumNumberOfStages);
         int extra = Get(Stat.IncinerateStartsWithXAdditionalStages);
-        return new(source, action, player.ProjectileEpoch, player.ActionInterruptionGeneration,
-            Math.Clamp(maximum, 1, 255), Math.Clamp(extra, 0, 254), AreaTime(player));
+        return (Math.Clamp(maximum, 1, 255), Math.Clamp(extra, 0, 254));
     }
 
     static void PresentIncinerateStages(Player player, ushort skill, int stages)
@@ -80,9 +87,10 @@ public static partial class Game
         if (cast.Stages != 0) PresentIncinerateStages(player, channel.Skill, 0);
     }
 
-    static int IncinerateLength(Player player, SupportedGem source, int stage, double factor = 1)
+    static int IncinerateLength(Player player, SupportedGem source, int stage, double factor = 1,
+        IReadOnlyDictionary<uint, int>? caster = null)
     {
-        var stats = SkillAreaStats(player, source.Stats, source.Effect);
+        var stats = SkillAreaStats(player, source.Stats, source.Effect, caster);
         int Get(uint key) => stats.GetValueOrDefault(key);
         int added = Math.Min(stage * Get(Stat.ExpandingFireConeRadiusPlusPerStage), Get(Stat.ExpandingFireConeRadiusLimit));
         return SkillArea.Radius((int)Math.Round((IncinerateBaseLength + added) * factor), Get, spell: true);
@@ -94,12 +102,11 @@ public static partial class Game
         && (player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(origin, at, sight, 1))
         && player.Area.Monsters.TryGetValue(id, out var monster) && !monster.WorldHidden;
 
-    static double IncinerateMore(IncinerateChannel cast, int stage, double now, double pact)
+    static double IncinerateMore(IReadOnlyDictionary<uint, int> stats, int stage, double elapsed)
     {
-        var stats = cast.Source.Stats;
-        double focus = FocusedChannelMore(now - cast.Started,
+        double focus = FocusedChannelMore(elapsed,
             stats.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
-        return pact * focus * Math.Max(0, 1 + stage * stats.GetValueOrDefault(Stat.FlamethrowerDamagePlusPctPerStageFinal) / 100d);
+        return focus * Math.Max(0, 1 + stage * stats.GetValueOrDefault(Stat.FlamethrowerDamagePlusPctPerStageFinal) / 100d);
     }
 
     static Task PulseIncinerate(Player player, AimedPulseChannel channel, IncinerateChannel cast,
@@ -131,7 +138,7 @@ public static partial class Game
             * (1 + Math.Clamp(stage * own.GetValueOrDefault(Stat.ExpandingFireConeAnglePlusPctPerStage), 0, 300) / 100d);
         return AreaSkillHitForUse(null, player, channel.Skill, gem, origin, origin, immediate: true,
             sequence: player.ChannelSkillSequence, actionToken: cast.Action, channelGeneration: channel.Generation,
-            radiusOverride: length, hitAndAilmentMore: IncinerateMore(cast, stage, now, pact), nearbyOnly: true,
+            radiusOverride: length, hitAndAilmentMore: pact * IncinerateMore(own, stage, now - cast.Started), nearbyOnly: true,
             targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, halfAngle, length));
     }
 
@@ -185,10 +192,83 @@ public static partial class Game
 
             await AreaSkillHitForUse(null, player, skill, gem, origin, origin, immediate: true, sequence: sequence,
                 triggeredCurrent: Current, radiusOverride: length, nearbyOnly: true,
-                hitAndAilmentMore: IncinerateMore(cast, stage, now, pact), spellMore: Math.Max(0, 1 + hitMore / 100d),
+                hitAndAilmentMore: pact * IncinerateMore(cast.Source.Stats, stage, now - cast.Started),
+                spellMore: Math.Max(0, 1 + hitMore / 100d),
                 targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, 90, length),
                 incinerateWave: wave);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+    }
+
+    static void TickIncinerateTotem(Player player, TotemState.Totem totem, double range, double now, WorldRecordBuilder bytes)
+    {
+        if (TotemCastSeconds(player, totem.SkillId) is not double interval) return;
+        var spell = SupportedSkill(player, totem.SkillId);
+        var own = spell.Stats;
+        var caster = TotemCasterStats(CharacterPlayerStats(player));
+        var (maximum, initial) = IncinerateStages(own, caster);
+        var origin = totem.At;
+        int length = IncinerateLength(player, spell, maximum, caster: caster);
+        var target = PickSpellTotemTarget(player, totem, Math.Min(range, length), now, preferSight: true);
+        bool ignites = own.GetValueOrDefault(Stat.ExpandingFireConeFinalWaveAlwaysIgnite) != 0;
+        int waveHit = own.GetValueOrDefault(Stat.ExpandingFireConeReleaseHitDamagePlusPctFinal);
+        int waveIgnite = own.GetValueOrDefault(Stat.ExpandingFireConeReleaseIgniteDamagePlusPctFinal,
+            own.GetValueOrDefault(Stat.GrantExpandingFireConeReleaseIgniteDamagePlusPctFinal));
+        bool hasWave = ignites || waveHit != 0 || waveIgnite != 0;
+        if (target.Monster is null)
+        {
+            if (TotemChannels.TryGetValue(totem, out var active) && active.Active)
+                Release(active);
+            return;
+        }
+        var aim = NonZeroTotemAim(origin, target.Pos);
+        if (!AdvanceAimedTotemChannel(player, totem, bytes, now, interval, aim, out var channel)) return;
+        int stage = Math.Min(maximum, channel.Pulses == 0 ? 1 + initial : channel.Pulses + 1);
+        if (channel.Pulses != stage)
+        {
+            channel.Pulses = stage;
+            channel.StageBuff = IncinerateStagesBuff;
+            player.Area.Buffs.Set(totem.Id, new(IncinerateStagesBuff, totem.Id, 0x4000, Stacks: (ushort)stage, KeepInstance: true));
+        }
+        int reach = IncinerateLength(player, spell, stage, caster: caster);
+        double halfAngle = IncinerateBaseHalfAngle
+            * (1 + Math.Clamp(stage * own.GetValueOrDefault(Stat.ExpandingFireConeAnglePlusPctPerStage), 0, 300) / 100d);
+        var direction = GroundSlamWave.Direction(origin, aim);
+        double more = IncinerateMore(own, stage, now - channel.StartedAt);
+        TotemNovaLocked(player, ProjectilesFor(player), totem, origin, reach, channel.Sequence,
+            damageMore: more, ailmentDamageMore: more,
+            targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, halfAngle, reach));
+        if (hasWave && stage == maximum) Release(channel);
+
+        void Release(TotemChannel state)
+        {
+            StopTotemChannel(player, totem, bytes);
+            if (!hasWave || state.Pulses == 0 || !SpellTotemCurrent(player, totem)) return;
+            bool expanse = SkillsFor(player).EffectId(spell.Effect) == "IncinerateAltX";
+            int waveLength = IncinerateLength(player, spell, state.Pulses, expanse ? 2 : 1.4, caster);
+            var facing = GroundSlamWave.Direction(origin, state.Aim);
+            double waveMore = IncinerateMore(own, state.Pulses, now - state.StartedAt);
+            double speed = expanse ? 60 : 220;
+            var session = ProjectilesFor(player);
+            var lifetime = CombatLifetime;
+            var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
+            ushort sequence = state.Sequence;
+            bool Current() => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+            foreach (var enemy in player.Area.MonstersNear(origin, waveLength).ToArray())
+            {
+                var at = enemy.Value.Walk.Position(now);
+                if (!SpellTotemTargetable(player, enemy.Key, enemy.Value)
+                    || !IncinerateContact(player, origin, facing, enemy.Key, at, 90, waveLength)) continue;
+                long due = session.Runtime.Now + ProjectileRuntime.Time(Dist(origin, at) / speed);
+                session.ScheduleContact(due, Current, () =>
+                {
+                    if (player.Area.Monsters.GetValueOrDefault(enemy.Key) != enemy.Value) return;
+                    TotemNovaLocked(player, session, totem, origin, waveLength, sequence, sharedCritical: critical,
+                        damageMore: waveMore * Math.Max(0, 1 + waveHit / 100d),
+                        ailmentDamageMore: waveMore * Math.Max(0, 1 + waveIgnite / 100d), forceIgnite: ignites,
+                        selected: [enemy], targetFilter: (id, position) => IncinerateContact(player, origin, facing, id, position, 90, waveLength));
+                });
+            }
+        }
     }
 }

@@ -8,6 +8,7 @@ using GameServer.Core.World;
 sealed partial class VendorRecipes
 {
     readonly ItemCatalog _catalog;
+    readonly SkillGemFamilies _gemFamilies;
     readonly ItemRolls _rolls;
     readonly UniqueCatalog _uniques;
     readonly ItemDrops _scarabDrops;
@@ -31,6 +32,7 @@ sealed partial class VendorRecipes
     internal VendorRecipes(ItemCatalog catalog, string folder, UniqueCatalog? uniques, ItemDrops? scarabDrops)
     {
         _catalog = catalog;
+        _gemFamilies = new(folder);
         _rolls = new(catalog, folder);
         _uniques = uniques ?? new UniqueCatalog(catalog, folder);
         _scarabDrops = scarabDrops ?? new ItemDrops(catalog, _rolls, folder, uniques: _uniques);

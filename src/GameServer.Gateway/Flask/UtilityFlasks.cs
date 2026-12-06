@@ -490,6 +490,12 @@ public static class UtilityFlasks
             get { lock (_lock) return _active.Any(a => a.SelfChaosDamageLifePctPerMinute > 0 || a.SelfChaosDamageFlatPerMinute > 0); }
         }
 
+        public bool SelfDamageActiveAt(double now)
+        {
+            lock (_lock) return _active.Any(a => a.Started <= now && a.Ends > now
+                && (a.SelfChaosDamageLifePctPerMinute > 0 || a.SelfChaosDamageFlatPerMinute > 0));
+        }
+
         public IReadOnlyList<Active> SelfDamageEffects()
         {
             lock (_lock) return [.. _active.Where(a => a.SelfChaosDamageLifePctPerMinute > 0 || a.SelfChaosDamageFlatPerMinute > 0)];

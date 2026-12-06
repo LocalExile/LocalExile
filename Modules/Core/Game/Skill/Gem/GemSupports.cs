@@ -166,8 +166,9 @@ public sealed class GemSupports
         IReadOnlyList<int>? extraSkillTypes = null)
     {
         if (Of(active) is not { Support: false, CannotBeSupported: false } target) return [];
-        var types = target.Types.ToHashSet();
-        if (extraSkillTypes is { Count: > 0 }) types.UnionWith(extraSkillTypes);
+        var baseTypes = target.Types.ToHashSet();
+        if (extraSkillTypes is { Count: > 0 }) baseTypes.UnionWith(extraSkillTypes);
+        var types = new HashSet<int>(baseTypes);
         var minionTypes = target.MinionTypes.ToHashSet();
         var all = candidates.Where(c => Of(c.Effect) is { Support: true } support
                 && (sourceIsGem || !support.SupportsGemsOnly))
@@ -175,26 +176,45 @@ public sealed class GemSupports
                 || skills.PlayerLevelReq(active, activeLevel) <= skills.PlayerLevelReq(c.Effect, c.Level))
             .Select(c => (Gem: c, Effect: Of(c.Effect)!))
             .GroupBy(c => Family(c.Effect))
-            .Select(g => g.OrderByDescending(c => c.Effect.Regular is not null).ThenByDescending(c => c.Gem.Level)
-                .ThenByDescending(c => c.Gem.Quality).ThenBy(c => c.Gem.Socket).First()).ToList();
+            .SelectMany(g => g.OrderByDescending(c => c.Effect.Regular is not null).ThenByDescending(c => c.Gem.Level)
+                .ThenByDescending(c => c.Gem.Quality).ThenBy(c => c.Gem.Socket)
+                .Select(c => (c.Gem, c.Effect, Level: Level(c.Gem.Effect, c.Gem.Level), Family: g.Key)))
+            .Where(c => c.Level is not null)
+            .Select(c => (c.Gem, c.Effect, Level: c.Level!.Value, c.Family)).ToList();
+
+        bool CompatibleNow(Effect effect) => CompatibleTypes(effect, types, minionTypes, weaponClass, allOneHandMelee);
         // Type-changing supports can enable other supports. Iterate to a fixed point, independent of socket order.
-        bool changed;
-        do
+        var rejected = new HashSet<Candidate>();
+        var providers = all.Where(c => c.Effect.Added.Length > 0 || c.Effect.AddedMinionTypes.Length > 0)
+            .Select(c => c.Gem).ToHashSet();
+        while (providers.Count > 0)
         {
-            changed = false;
-            foreach (var c in all)
-                if (CompatibleTypes(c.Effect, types, minionTypes, weaponClass, allOneHandMelee))
+            var contributed = new HashSet<Candidate>();
+            while (true)
+            {
+                var eligible = all.Where(c => !rejected.Contains(c.Gem) && CompatibleNow(c.Effect))
+                    .DistinctBy(c => c.Family).Where(c => providers.Contains(c.Gem) && !contributed.Contains(c.Gem)).ToArray();
+                if (eligible.Length == 0) break;
+                foreach (var c in eligible)
                 {
-                    foreach (int t in c.Effect.Added) changed |= types.Add(t);
-                    foreach (int t in c.Effect.AddedMinionTypes) changed |= minionTypes.Add(t);
+                    contributed.Add(c.Gem);
+                    types.UnionWith(c.Effect.Added);
+                    minionTypes.UnionWith(c.Effect.AddedMinionTypes);
                 }
-        } while (changed);
+            }
+            // Discard invalid contributors and rebuild any tags or dependent supports they had enabled.
+            var winners = all.Where(c => !rejected.Contains(c.Gem) && CompatibleNow(c.Effect))
+                .DistinctBy(c => c.Family).Select(c => c.Gem).ToHashSet();
+            int removed = providers.RemoveWhere(c => contributed.Contains(c) && !winners.Contains(c) && rejected.Add(c));
+            if (removed == 0) break;
+            types = new HashSet<int>(baseTypes);
+            minionTypes = target.MinionTypes.ToHashSet();
+        }
         var result = new List<Applied>();
-        foreach (var c in all.OrderBy(c => c.Gem.Socket))
-            if (CompatibleTypes(c.Effect, types, minionTypes, weaponClass, allOneHandMelee)
-                && Level(c.Gem.Effect, c.Gem.Level) is { } level)
-                result.Add(new(c.Gem, c.Effect, level.Row, level.Cost,
-                    skills.EffectStats(c.Gem.Effect, c.Gem.Level, c.Gem.Quality)));
+        foreach (var c in all.Where(c => !rejected.Contains(c.Gem) && CompatibleNow(c.Effect))
+            .DistinctBy(c => c.Family).OrderBy(c => c.Gem.Socket))
+            result.Add(new(c.Gem, c.Effect, c.Level.Row, c.Level.Cost,
+                skills.EffectStats(c.Gem.Effect, c.Gem.Level, c.Gem.Quality)));
         return result;
     }
 

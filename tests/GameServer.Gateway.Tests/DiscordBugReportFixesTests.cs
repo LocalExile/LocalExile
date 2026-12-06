@@ -102,8 +102,22 @@ public sealed class DiscordBugReportFixesTests : IDisposable
             Assert.False(Game.ClusterNodeExists(player, Game.MaxClusterNodeId));
             // Nested cluster jewel must be strictly smaller than its parent (Small fits inside Medium, another Medium does not).
             var smallCluster = ClusterJewels.Create(items.Find("Small Cluster Jewel")!, null, 3, 0)!;
+            Assert.NotNull(Game.PassiveJewelRefusal(player, 51, 0, smallCluster));
+            ushort childSocket = (ushort)(layout.Base + layout.ChildSockets[51]);
+            player.Character.ClusterPassives.Add(childSocket);
             Assert.Null(Game.PassiveJewelRefusal(player, 51, 0, smallCluster));
             Assert.NotNull(Game.PassiveJewelRefusal(player, 51, 0, validMedium));
+            int Strength() => Game.PoolsFor(player, 100).Strength;
+            int withoutJewel = Strength();
+            var brawn = new UniqueCatalog(items).Create("Brawn", new Random(1))!;
+            Assert.Null(Game.PassiveJewelRefusal(player, 51, 0, brawn));
+            var socketed = Game.ItemsOf(player).Add(PlayerInventories.PassiveJewels, 51, 0, brawn);
+            Assert.True(Strength() > withoutJewel);
+
+            player.Character.ClusterPassives.Remove(childSocket);
+            Assert.NotNull(Game.PassiveJewelRefusal(player, 51, 0, smallCluster));
+            Assert.Equal(withoutJewel, Strength());
+            Game.ItemsOf(player).Remove(PlayerInventories.PassiveJewels, socketed.Id);
             // Megalomaniac has 0 sockets and must not open child cells.
             var mega = new UniqueCatalog(items).Create("Megalomaniac", new Random(1))!;
             Game.ItemsOf(player).Remove(PlayerInventories.PassiveJewels, Game.ItemsOf(player).Items(PlayerInventories.PassiveJewels).Single().Id);

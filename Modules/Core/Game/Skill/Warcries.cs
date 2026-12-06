@@ -379,7 +379,7 @@ public static partial class Game
         WarcryReleased(player, at, radius, epoch, "");
 
     static async Task WarcryReleased(Player player,
-        (int X, int Y) at, int radius, int epoch, string effectId)
+        (int X, int Y) at, int radius, int epoch, string effectId, IReadOnlyDictionary<uint, int>? own = null)
     {
         List<Player>? onslaught = null;
         Dictionary<uint, int> stats;
@@ -405,14 +405,36 @@ public static partial class Game
                     player.Frames.Area?.Life.Resend(player);
                 }
             }
+            int? releasePower = null;
+            int Power()
+            {
+                if (releasePower is int captured) return captured;
+                bool rallying = effectId == "RallyingCry";
+                int allies = rallying ? (player.Instance?.PlayersExcept(player.Id) ?? [])
+                    .Count(ally => !ally.LeavingArea && ally.PlayerLife > 0 && Dist(ally.Walk.Position(now), at) <= radius) : 0;
+                int totems = rallying ? NearbyRallyingTotems(player, at, radius) : 0;
+                int power = WarcryPowerAt(player, at, radius, now, effectId, stats, allies, totems, own);
+                releasePower = power;
+                return power;
+            }
+
+            int chargeChance = stats.GetValueOrDefault(Stat.WarcryChanceToGainFrenzyPowerEnduranceChargePctPerPower);
+            if (chargeChance > 0 && RandomRolls.Chance(ActorScale.Saturate((long)chargeChance * Power()), 100, AreaRng(player)))
+            {
+                var type = (ChargeType)AreaRng(player).Next(3);
+                ChargesOf(player).Enqueue(new ChargeEvent.Grant(type, 1, "Mob Mentality"));
+            }
             int ashMs = stats.GetValueOrDefault(Stat.WarcriesApplyCoverInAshForXMs);
             bool debilitate = stats.GetValueOrDefault(Stat.WarcriesDebilitateEnemiesFor1Second) != 0;
-            if (ashMs > 0 || debilitate)
+            bool hallow = stats.GetValueOrDefault(Stat.WarcriesInflictHallowingFlame) != 0;
+            int flameMagnitude = stats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct);
+            if (ashMs > 0 || debilitate || hallow)
                 foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
                 {
                     if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.Invulnerable
                         || Dist(enemy.Walk.Position(now), at) > radius) continue;
                     if (debilitate) ApplyDebilitateLocked(player, id, enemy, now, 1);
+                    if (hallow) SetHallowingFlameLocked(player, enemy, now, 6, flameMagnitude, stats);
                     double until = now + ashMs / 1000d;
                     if (ashMs <= 0 || enemy.CoveredInAshUntil >= until) continue;
                     enemy.CoveredInAshUntil = until;
@@ -420,10 +442,7 @@ public static partial class Game
                 }
             if (stats.GetValueOrDefault(Stat.WarcryPhysicalDamageReductionRatingPlusPctPer5PowerFor8Seconds) is int armour and > 0)
             {
-                int allies = effectId == "RallyingCry" ? (player.Instance?.PlayersExcept(player.Id) ?? [])
-                    .Count(ally => !ally.LeavingArea && ally.PlayerLife > 0 && Dist(ally.Walk.Position(now), at) <= radius) : 0;
-                int totems = effectId == "RallyingCry" ? NearbyRallyingTotems(player, at, radius) : 0;
-                int power = WarcryPowerAt(player, at, radius, now, effectId, stats, allies, totems);
+                int power = Power();
                 int increase = (int)Math.Min(100L, (long)(power / 5) * armour);
                 if (increase > 0)
                 {

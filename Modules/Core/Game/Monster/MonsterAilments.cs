@@ -52,10 +52,10 @@ public static partial class Game
         m.Effects.DamageTaken(spell, increasedPct + m.Ailments.Magnitude(Kind.Shock, now) + m.Ailments.ChillDamageTakenPct(now)
             + m.TakenFromPlayer.All + (elemental ? m.TakenFromPlayer.Elemental + m.Effects[Stat.ElementalDamageTakenPlusPct] : 0)
             + (overTime ? m.Effects[Stat.DegenEffectPlusPct] : 0) + (hit ? HitDebuffTaken(m, spell, now) : 0)
-            + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
+            + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? EnemyMineDamageTaken(m, now))
             + (overTime ? maimTaken ?? (MaimDotTaken.TryGetValue(m, out var maim) ? maim.Strongest(now) : 0) : 0)
             + m.SpiderWebs.Taken(now)
-            + (chaos ? WitheredTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0)
+            + (chaos ? WitheredTaken(m, now) + VaalBlightChaosTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0)
             + m.Ignites.DamageTaken(now)
             + PerAilmentTypeTakenPct(m, now)
             + (m.HasCurses ? m.Curses.DamageTaken(now)
@@ -181,7 +181,21 @@ public static partial class Game
         {
             player.RecentEvents.Record(StatConditions.ChilledEnemy, effect.From);
             RecordGlacialCageChill(player, m, effect.From, effect.Until);
+            if (countAsInflicted) RecoverLifeOnNewChillLocked(player, m, effect);
         }
+    }
+
+    static void RecoverLifeOnNewChillLocked(Player player, SpawnedMonster monster, MonsterElementalAilments.Effect effect)
+    {
+        if (!effect.StartsChill || !monster.Hostile || player.PlayerLife == 0) return;
+        var stats = StatSourceValues(player);
+        int percent = stats.GetValueOrDefault(Stat.RecoverPctLifeWhenYouChillANonChilledEnemy);
+        if (percent <= 0 || LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault)) return;
+        var leech = LeechOf(player);
+        uint before = player.PlayerLife;
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
+            player.PlayerMaxLife * (double)percent / 100, ref leech.LifeInstantCarry, minimum: 1);
+        leech.InstantLifeChanged |= player.PlayerLife != before;
     }
 
     sealed class GlacialCageChill(double from, int perSecond)
@@ -487,8 +501,8 @@ public static partial class Game
         return Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0, factor);
     }
 
-    /// <summary>Maim's relative walk factor and the movement_velocity_+% the client should hold. Maim adds -30 into the
-    /// monster's existing increased/reduced movement bucket; it never overwrites the speed roll or another modifier.</summary>
+    /// <summary>Maim's relative walk factor and the movement_velocity_+% the client should hold. The strongest Maim
+    /// adds its reduction to the monster's existing increased/reduced movement bucket.</summary>
     public static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now) => MaimedMovementFactor(m, now, 0);
 
     static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now, int groundHinder)
@@ -496,6 +510,7 @@ public static partial class Game
         int onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey) ? EnemyOnslaughtSpeed : 0;
         int basePct = m.Effects.MovementPct - onslaught;
         int maimPct = EnemyMaimed(m, now) ? -30 : 0;
+        if (StrongMaims.TryGetValue(m, out var maims)) maimPct = Math.Min(maimPct, -maims.Strongest(now));
         // The totem notable's local stat specifies 25%. The common 30% Hinder can expire independently.
         int timedHinder = Math.Max(m.HinderedUntil > now ? 30 : 0, m.TotemHinderedUntil > now ? 25 : 0);
         int hinderPct = Math.Max(Math.Max(groundHinder, Math.Max(SpiderHinder(m, now), timedHinder)),
@@ -568,7 +583,7 @@ public static partial class Game
         bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true,
         bool areaHit = false, int glacialFreezeMore = 0, int sourceEffect = -1, bool? ownHit = null,
         SkillPoisonStats poisonSkill = default, bool kineticismKnockback = false, bool meleeSplashHit = false,
-        int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
+        bool targetLowLifeBeforeHit = false, int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
         bool meleeStrike = false, bool fleeFromHitOrigin = false, bool defaultWeaponAttack = false,
         bool weaponAllDamageChills = false)
@@ -649,7 +664,11 @@ public static partial class Game
         if (critical && owned && m.Hostile && !m.Invulnerable)
         {
             if (player.PlayerLife > 0)
+            {
                 SpectralCompanionsOnCriticalLocked(player, m, sourceEffect, playerStats, now);
+                if (Player(Stat.GainUnholyMightFor4SecondsOnCrit) != 0)
+                    GrantTimedUnholyMightLocked(player, now, 4);
+            }
             if (Player(Stat.LosePctOfEsOnCrit) is > 0 and var shieldLoss && player.PlayerLife > 0)
             {
                 double carry = 0;
@@ -682,6 +701,7 @@ public static partial class Game
         }
         bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
+        poison = poison with { MeleeAttack = ownMeleeHit };
         bool meleeKnockback = ownMeleeHit && (Player(Stat.MeleeKnockback) != 0
             || (Player(Stat.StrikeSkillsKnockbackOnMeleeHit) != 0 || Skill(Stat.StrikeSkillsKnockbackOnMeleeHit) != 0)
                 && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsStrike(sourceEffect)));
@@ -695,6 +715,7 @@ public static partial class Game
         if (cascadeBurst != CascadeBurst.Final
             && (!limitCascadeKnockback || !CascadeKnockbacks.TryGetValue(m, out var last) || now >= last.ReadyAt)
             && KnockbackOnHitLocked(player, m, playerStats, skill, now, random, hitOrigin,
+                powerChargeChance: ownMeleeHit && m.Hostile ? Player(Stat.UniqueAddPowerChargeOnMeleeKnockbackPct) : 0,
                 attackerSize: attackerSize, attackerHasReversedStat: attackerHasReversedStat,
                 guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
                 area: areaHit, spell: spell)
@@ -749,6 +770,10 @@ public static partial class Game
             int value = Player(name) + PanelStats.Of(name, Skill);
             if (name == Stat.ChillMinimumSlowPct)
                 value = Math.Max(value, Player(Stat.ChillMinimumSlowPctFromMastery) + Skill(Stat.ChillMinimumSlowPctFromMastery));
+            if (name == Stat.AlwaysShock && targetLowLifeBeforeHit
+                && (Player(Stat.AlwaysShockLowLifeEnemies) != 0 || Skill(Stat.AlwaysShockLowLifeEnemies) != 0))
+                return 1;
+            if (name == Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) return spell ? 0 : Skill(name);
             long effect = name switch
             {
                 Stat.VirtualShockEffectPlusPct => criticalEffect + shockVsCursed + lightningVsChilled,
@@ -852,6 +877,8 @@ public static partial class Game
                     ApplyPolaricFrostOnFreezeLocked(player, m, now);
                     GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
                         ChargeType.Endurance, EnduranceOnAttackFreeze);
+                    if (RandomRolls.Chance(Player(Stat.ChilledGroundOnFreezePctChanceFor3Seconds), 100, random))
+                        CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ChilledGround, now, playerStats);
                 }
             }
             else if (effect.Kind == Kind.Shock)
@@ -859,6 +886,9 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
                 if (playerHit) player.ProjectileRuntime?.GalvanicOnShock(m, now);
                 if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
+                if (owned && m.Hostile && !m.Dead && m.Life > 0 && Player(Stat.ShocksReflectedToSelf) == 0
+                    && Effect(Stat.EnemiesShockedByYourHitsAreDebilitated) > 0)
+                    ApplyDebilitateLocked(player, targetId, m, now, effect.Until - now);
                 if (playerHit && m.Hostile && !m.Dead && m.Life > 0
                     && Player(Stat.CreateHeraldOfThunderStormOnShockingEnemy) != 0)
                     ReservationShockLocked(player, now, sourceEffect);
@@ -884,6 +914,7 @@ public static partial class Game
                 CaptureEquippedHitExplosionLocked(m, playerStats);
             // Shatter (wiki Shatter, Freeze): a non-unique monster a hit kills while frozen, the killing hit's own freeze
             // included, leaves no corpse, so nothing spreads from it and the kill's shock has nothing to land on.
+            bool previouslyShattered = m.Ailments.Shattered;
             bool shatterByState = (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
                     && m.Bleeds.IgnitedAt(now)
                 || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
@@ -895,6 +926,9 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
             }
             else ShockOnKillLocked(player, m, playerStats, now);
+            if (!previouslyShattered && m.Ailments.Shattered && owned && m.Hostile
+                && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
+                CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
             return froze;
         }
         ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);

@@ -274,7 +274,7 @@ public static class AtlasKeystoneMechanics
             return true;
         var finalRows = CompletionBosses(player.Layout.Id);
         if (finalRows.Length == 0)
-            return AreaBossVarieties.TryGetValue(player.Layout.Id, out var areaBosses) && areaBosses.Contains(monster.VarietyId);
+            return IsAuthoredAreaBoss(player.Layout.Id, monster.VarietyId);
         if (Monsters.Find(monster.VarietyId) is not { } variety || Array.IndexOf(finalRows, variety.Row) < 0)
             return false;
         if (player.Area is { } area)
@@ -303,10 +303,13 @@ public static class AtlasKeystoneMechanics
     public static bool IsMapBoss(Player player, SpawnedMonster monster)
     {
         if (monster.Rarity != MonsterRarity.Unique || MapRunOf(player) is null) return false;
-        if (monster.Variety is { } variety && AreaBossVarieties.TryGetValue(player.Layout.Id, out var areaBosses) && areaBosses.Contains(variety.Id))
+        if (monster.Variety is { } variety && IsAuthoredAreaBoss(player.Layout.Id, variety.Id))
             return true;
         return monster.ObjectId != 0 && player.Instance?.HasState($"destructivePlay.boss.{monster.ObjectId}") == true;
     }
+
+    internal static bool IsAuthoredAreaBoss(string areaId, string varietyId) =>
+        AreaBossVarieties.TryGetValue(areaId, out var varieties) && varieties.Contains(varietyId);
 
     /// <summary>Marks a <c>Destructive Play</c> summoned boss on the instance so it shares map-boss drop/scaling hooks.</summary>
     public static void MarkDestructivePlayBoss(InstanceState instance, uint objectId)
@@ -450,25 +453,14 @@ public static class AtlasKeystoneMechanics
         int level = Math.Clamp(drop.Monster.Level, 1, 100);
         int tier = Math.Clamp(run.Area.Tier, 1, 16);
 
-        // 1. Scarab drop quantity scaling for Unique and Rare monsters.
-        if (drop.Monster.Rarity == MonsterRarity.Unique && mods.Get(Stat.MapUniqueMonsterScarabDropsPlusPct) is int uniqScarab and not 0)
-            drop.Weights.Scarabs *= Math.Max(0, 100 + uniqScarab) / 100.0;
-        else if (drop.Monster.Rarity == MonsterRarity.Rare && mods.Get(Stat.MapRareMonsterScarabDropsPlusPctPerModifier) is int perMod and not 0)
-        {
-            int modCount = 0;
-            if (drop.Monster.ObjectId != 0 && player.Area?.Monsters.TryGetValue(drop.Monster.ObjectId, out var spawned) == true)
-                foreach (var _ in spawned.Mods.Affixes) modCount++;
-            drop.Weights.Scarabs *= Math.Max(0, 100L + (long)perMod * Math.Max(1, modCount)) / 100.0;
-        }
-
-        // 2. Remarkable Relics: scarabs_more_likely_less_common_types.
+        // Remarkable Relics: scarabs_more_likely_less_common_types.
         if (mods.Get(Stat.ScarabsMoreLikelyLessCommonTypes) is int lessCommon and > 0)
         {
             foreach (var (id, boost) in GetScarabRarityBoosts())
                 drop.Weights.Items[id] = drop.Weights.Item(id) * (1.0 + lessCommon / 100.0 * boost);
         }
 
-        // 3. Map Boss drops (Chittering Champions, Shaping the World, Remnants of the Past, Conquered Conquerors, Vivid Memories).
+        // Map Boss drops (Chittering Champions, Shaping the World and Conquered Conquerors).
         if (!IsMapBoss(player, drop.Monster)) return;
 
         bool isT14Plus = run.Area.Tier >= 14;
@@ -495,24 +487,8 @@ public static class AtlasKeystoneMechanics
                     drop.Made.Add(adjMap);
         }
 
-        // Guardian, Conqueror, and Synthesis boss map drops require a T14+ source map.
+        // Conqueror boss map drops require a T14+ source map.
         if (!isT14Plus) return;
-
-        // Remnants of the Past: Shaper / Elder Guardian maps.
-        if (mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad) is int shaperPermyriad and > 0
-            && RollFraction(shaperPermyriad / 10_000.0, rng) is int shaperCount && shaperCount > 0)
-        {
-            for (int i = 0; i < shaperCount; i++)
-                if (RollShaperGuardianMap(level, items, RollsFor(player), rng) is { } shaperMap)
-                    drop.Made.Add(shaperMap);
-        }
-        if (mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad) is int elderPermyriad and > 0
-            && RollFraction(elderPermyriad / 10_000.0, rng) is int elderCount && elderCount > 0)
-        {
-            for (int i = 0; i < elderCount; i++)
-                if (RollImplicitBossMap(ElderBossModIds, tier, level, items, RollsFor(player), rng) is { } elderMap)
-                    drop.Made.Add(elderMap);
-        }
 
         // Conquered Conquerors: map_boss_atlas_exile_map_drop_chance_+% (T14+ bosses have base 2.5% chance scaled by (100 + pct)%).
         if (mods.Get(Stat.MapBossAtlasExileMapDropChancePlusPct) is int conqPct and > 0)
@@ -524,13 +500,35 @@ public static class AtlasKeystoneMechanics
                         drop.Made.Add(conqMap);
         }
 
-        // Vivid Memories: map_boss_synthesis_map_drop_additional_chance_permyriad.
-        if (mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad) is int synthPermyriad and > 0
-            && RollFraction(synthPermyriad / 10_000.0, rng) is int synthCount && synthCount > 0)
+
+        // A retained body takes the normal kill route, which owns these rewards. Standalone mod rolls
+        // still accept MonsterInfo on its own and use the legacy eligibility and reward pool.
+        if (drop.SourceMonster is null)
         {
-            for (int i = 0; i < synthCount; i++)
-                if (RollSynthesisUniqueMap(level, UniquesFor(player), rng) is { } synthMap)
-                    drop.Made.Add(synthMap);
+            // Remnants of the Past: Shaper / Elder Guardian maps.
+            if (mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad) is int shaperPermyriad and > 0
+                && RollFraction(shaperPermyriad / 10_000.0, rng) is int shaperCount && shaperCount > 0)
+            {
+                for (int i = 0; i < shaperCount; i++)
+                    if (RollShaperGuardianMap(level, items, RollsFor(player), rng) is { } shaperMap)
+                        drop.Made.Add(shaperMap);
+            }
+            if (mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad) is int elderPermyriad and > 0
+                && RollFraction(elderPermyriad / 10_000.0, rng) is int elderCount && elderCount > 0)
+            {
+                for (int i = 0; i < elderCount; i++)
+                    if (RollImplicitBossMap(ElderBossModIds, tier, level, items, RollsFor(player), rng) is { } elderMap)
+                        drop.Made.Add(elderMap);
+            }
+
+            // Vivid Memories: map_boss_synthesis_map_drop_additional_chance_permyriad.
+            if (mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad) is int synthPermyriad and > 0
+                && RollFraction(synthPermyriad / 10_000.0, rng) is int synthCount && synthCount > 0)
+            {
+                for (int i = 0; i < synthCount; i++)
+                    if (RollSynthesisUniqueMap(level, UniquesFor(player), rng) is { } synthMap)
+                        drop.Made.Add(synthMap);
+            }
         }
     }
 

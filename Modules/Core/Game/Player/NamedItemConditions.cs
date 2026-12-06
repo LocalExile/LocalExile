@@ -18,6 +18,8 @@ public static partial class Game
     const string AmuletEvasionCondition = "_if_amulet_has_evasion_mod";
     // The Evasion and Energy Shield Mastery's "while you have Energy Shield" (ItemConditionFlags sets it).
     public const string HaveEnergyShieldCondition = "_while_you_have_energy_shield";
+    const string UsedLifeFlaskInPastTenSeconds = "_if_used_life_flask_in_past_10_seconds";
+    const string RecentEnergyShieldRechargeCondition = "_if_energy_shield_recharge_started_in_past_2_seconds";
     const string NoGemsInBodyArmourCondition = "_while_no_gems_in_body_armour";
     const string NoGemsInBootsCondition = "_while_no_gems_in_boots";
     const string NoGemsInGlovesCondition = "_while_no_gems_in_gloves";
@@ -29,7 +31,7 @@ public static partial class Game
             ArmourAndEnergyShieldCondition, HelmetEvasionCondition, HelmetArmourCondition, NoBodyLifeModifiersCondition,
             StaffRedBlueCondition, MainHandRedGreenCondition, RingsEvasionCondition, AmuletEvasionCondition,
             HaveEnergyShieldCondition, NoGemsInBodyArmourCondition, NoGemsInBootsCondition, NoGemsInGlovesCondition,
-            NoGemsInHelmetCondition,
+            NoGemsInHelmetCondition, RecentEnergyShieldRechargeCondition, UsedLifeFlaskInPastTenSeconds,
         };
 
     // Item records are immutable. Rechecking a condition does not need to recalculate their tooltip defences or tags.

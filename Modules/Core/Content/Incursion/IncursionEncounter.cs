@@ -179,29 +179,44 @@ public sealed class IncursionEncounter
     /// not roll (+0xa0 set, so <see cref="LeagueChances.Count"/> gives none): its row names the stats instead
     /// [data: DisableStat map_disable_missions, ForcedSpawnStat map_incursion_league, LeagueChanceStat
     /// map_master_mission_alva_%_chance, BaseLeagueChanceStat map_master_mission_alva_chance_+%], which a map's Atlas
-    /// passives and mods give (<see cref="AreaLeagueStats"/>; none outside a map). The chance is increased as the client's
+    /// passives and mods give (<see cref="AreaLeagueStats"/>). Campaign areas use their WorldAreaLeagueChances entry.
+    /// The map chance is increased as the client's
     /// league roll increases one, chance × (100 + increased) / 100 [ESTIMATE for this row: no capture shows a roll]. It is
     /// off where the map disables missions or the Incursion league (MapDisableLeagues bit of the row), has no extra
     /// content, nukes everything or is underlevelled; the row has no base chance, so a map with
     /// MapExtraContentHasNoBaseChanceToSpawn loses nothing else. <c>Game_LEAGUE_CHANCES=Incursion=N</c> is a test's chance
     /// for every populated area. An Incursion area itself never has one.
     /// </summary>
-    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced = null)
+    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced = null) =>
+        Rolled(stats, isMap, incursionArea, rng, forced, campaignChance: 0);
+
+    static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced,
+        int campaignChance)
     {
         if (incursionArea) return false;
         int S(uint stat) => stats.GetValueOrDefault(stat);
         if (S(Stat.MapDisableMissions) > 0 || IncursionTables.LeagueRow is >= 0 and < 31 && (S(Stat.MapDisableLeagues) & (1 << IncursionTables.LeagueRow)) != 0
             || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0 || S(Stat.MapAreaUnderlevelled) > 0) return false;
-        int chance;
+        long chance;
         if (forced is int test) chance = test;
+        else if (!isMap) chance = campaignChance;
         else
         {
-            if (!isMap) return false;
             if (S(Stat.MapIncursionLeague) > 0) return true;
-            chance = S(Stat.MapMasterMissionAlvaPctChance) * (100 + S(Stat.MapMasterMissionAlvaChancePlusPct)) / 100;
+            chance = MapIncursionChance(stats, 0);
         }
         chance = Math.Clamp(chance, 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
+    }
+
+    static long MapIncursionChance(IReadOnlyDictionary<uint, int> stats, int baseChance)
+    {
+        int S(uint stat) => stats.GetValueOrDefault(stat);
+        if (S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0) baseChance = 0;
+        long baseScale = Math.Max(0L, 100L + S(Stat.MapLeagueBaseChancePlusPctFinal));
+        long alvaScale = Math.Max(0L, 100L + S(Stat.MapMasterMissionAlvaChancePlusPct));
+        return (baseChance * baseScale / 100 + S(Stat.MapMasterMissionAlvaPctChance)
+            + S(Stat.MapLeagueContentAdditionalChancePct)) * alvaScale / 100;
     }
 
     /// <summary>The test chance <c>Game_LEAGUE_CHANCES</c> gives the Incursion row, as <see cref="LeagueChances"/> reads it for
@@ -220,14 +235,20 @@ public sealed class IncursionEncounter
     static bool RolledFor(Player player, int populationSeed, out Random rng)
     {
         rng = new Random(populationSeed ^ 0x496e6375);
+        if (MapDevices.IsMapArea(player.Layout.Hash)) return RolledMap(player, rng);
         var layout = player.Layout;
-        return Rolled(AreaLeagueStats(player) ?? new Dictionary<uint, int>(), MapDevices.IsMapArea(layout.Hash),
-            layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")));
+        bool isMap = MapDevices.IsMapArea(layout.Hash);
+        int campaignChance = isMap ? 0 : LeagueChances.Current.ChanceOf(layout.Id, IncursionTables.LeagueRow,
+            alternate: LeagueFor(player).HardMode).Chance;
+        return Rolled(AreaLeagueStats(player) ?? new Dictionary<uint, int>(), isMap,
+            layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng,
+            ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")), campaignChance);
     }
+
 
     // ---- the area ------------------------------------------------------------------------------------------------
 
-    /// <summary>A new instance's incursion: up to three spots where a league encounter stands
+    /// <summary>A new instance's incursion: spots where a league encounter stands
     /// (<see cref="AreaPopulation.EncounterSpot"/>), <see cref="IncursionTables.SpotSeparation"/> apart, each one reachable
     /// from where the character arrives.</summary>
     public Task Populated(AreaPopulated area)
@@ -238,7 +259,9 @@ public sealed class IncursionEncounter
         var taken = area.Taken.ToList();
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
         var spots = new List<(int X, int Y)>();
-        for (int tries = 0; tries < IncursionTables.SpotsPerArea * 2 && spots.Count < IncursionTables.SpotsPerArea; tries++)
+        int extra = Math.Clamp(MapModsOf(player)?.Get(Stat.MapExtraIncursionPerArea) ?? 0, 0, IncursionTables.SpotsPerArea);
+        int wanted = IncursionTables.SpotsPerArea + extra;
+        for (int tries = 0; tries < wanted * 2 && spots.Count < wanted; tries++)
         {
             if (AreaPopulation.EncounterSpot(area, taken, rng)
                 is not { } at) break;
@@ -703,13 +726,16 @@ public sealed class IncursionEncounter
             }
         // The monsters go in as an area's population does (Monsters.PopulateArea): created in bulk, a lockstep client's together
         // so they share frames, and the overlay's count waits for the last of them.
+        int quantity = mods?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0;
+        MonsterModSet? roomRewards = quantity == 0 ? null
+            : new([], [], new MonsterModEffects(new Dictionary<uint, int> { [Stat.MapIncursionItemQuantityPlusPct] = quantity }));
         uint[] made;
         lock (live.Spawned) live.Spawned.Clear();
         using (HoldMonstersRemaining(player))
         {
             async Task<uint> Spawn((MonsterCatalog.Variety Variety, MonsterRarity Rarity, (int X, int Y) Cell, bool Architect, int Row) m)
             {
-                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y, log: false, alone: false, bulk: true);
+                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y, log: false, alone: false, bulk: true, extraMods: roomRewards);
                 if (id != 0) lock (live.Spawned) live.Spawned.Add(id);
                 return id;
             }
@@ -754,13 +780,33 @@ public sealed class IncursionEncounter
 
     // ---- the kills -----------------------------------------------------------------------------------------------
 
+    static void ApplyRoom(Player player, IncursionRun run, IncursionTemple temple, IncursionTemple.PickedRoom pick,
+        IReadOnlyList<int> killed, int spot)
+    {
+        var mods = MapModsOf(player);
+        bool inheritTier = mods?.Get(Stat.MapIncursionAddRoomTierToOtherArchitectsRoomWhenKillingArchitect) > 0;
+        int chance = Math.Clamp(mods?.Get(Stat.MapIncursionChanceForAdditionalUpgradeWhenKillingNonResidentArchitectPct) ?? 0, 0, 100);
+        bool upgrade = chance > 0 && new Random(run.Seed ^ 0x524f4f4d ^ spot * 7919).Next(100) < chance;
+        temple.Apply(pick, killed, run.Level, inheritTier, upgrade);
+    }
+
     /// <summary>A kill (<see cref="GameEvents.Kill"/>, the character's or a minion's): a monster of the run adds its
     /// bracket's seconds and moves the progress bar; an architect's kill adds the unique rarity's (0 in every bracket) and is
     /// counted for the temple, not in the bar's denominator. The messages follow at the next tick.</summary>
     public void Killed(KillContext kill)
     {
         if (LiveOf(kill.Player) is not { } live) return;
-        if (!live.Run.Kill(kill.Monster.ObjectId, IncursionTables.KillSeconds(live.Run.Level, kill.Monster.Rarity))) return;
+        double seconds = IncursionTables.KillSeconds(live.Run.Level, kill.Monster.Rarity);
+        if (MapModsOf(kill.Player)?.Get(Stat.MapIncursionKillTimeDoubled) > 0) seconds *= 2;
+        if (!live.Run.Kill(kill.Monster.ObjectId, seconds, out var fleeingArchitects)) return;
+        var area = kill.Player.Area;
+        foreach (uint id in fleeingArchitects)
+        {
+            if (!DetachRoomMonster(kill.Player, id)) continue;
+            kill.Later(() => ReferenceEquals(kill.Player.Area, area)
+                ? SendWorldRemoval(kill.Player, id, still: () => ReferenceEquals(kill.Player.Area, area))
+                : Task.CompletedTask);
+        }
         Interlocked.Increment(ref live.Dirty);
         if (live.Run.Used != live.Run.Spots.Count - 1 || live.Run.KilledArchitects.Count == 0
             || MapModsOf(kill.Player)?.Get(Stat.MapFinalIncursionArchitectCopiesTemple) is not > 0
@@ -770,7 +816,7 @@ public sealed class IncursionEncounter
         if (!kill.Player.Instance.ContentState.TryAdd(key, "1")) return;
         var copy = IncursionTemple.FromJson(live.Temple.ToJson());
         if (copy is null) { kill.Player.Instance.ContentState.TryRemove(key, out _); return; }
-        if (live.Pick is { } pick) copy.Apply(pick, live.Run.KilledArchitects, live.Run.Level);
+        if (live.Pick is { } pick) ApplyRoom(kill.Player, live.Run, copy, pick, live.Run.KilledArchitects, live.Run.Used);
         var rng = new Random(live.Run.Seed ^ 0x54494d45);
         var item = ItemCatalog.Create(type, random: rng) with
         {
@@ -817,7 +863,7 @@ public sealed class IncursionEncounter
         {
             if (live.Pick is { } pick && live.Owner is { } owner && Clients(player).Contains(owner))
             {
-                temple.Apply(pick, killed, run.Level);
+                ApplyRoom(player, run, temple, pick, killed, run.Used - 1);
                 await Save(owner, temple);
             }
             // The panel closes for everyone inside, whether or not the owner is still here to be given the outcome.
@@ -887,17 +933,24 @@ public sealed class IncursionEncounter
     /// that has died is the corpse's own business.</summary>
     static async Task RemoveRoom(Player player, Live live, IReadOnlyList<uint> monsters)
     {
-        foreach (uint id in monsters)
-        {
-            bool alive = false;
-            if (player.Area.Monsters.Remove(id, out var m)) { alive = !m.Dead; m.Dead = true; m.Life = 0; m.ActionGeneration++; }
-            else if (player.Area.DormantMonsters.Remove(id, out _)) alive = true;
-            player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-            if (alive) await SendWorldRemoval(player, id);
-        }
+        foreach (uint id in monsters) await RemoveRoomMonster(player, id);
         foreach (uint id in live.RoomObjects) await SendWorldRemoval(player, id);
         live.RoomObjects.Clear();
         live.Treasures.Clear();
+    }
+
+    static async Task RemoveRoomMonster(Player player, uint id)
+    {
+        if (DetachRoomMonster(player, id)) await SendWorldRemoval(player, id);
+    }
+
+    static bool DetachRoomMonster(Player player, uint id)
+    {
+        bool alive = false;
+        if (player.Area.Monsters.Remove(id, out var m)) { alive = !m.Dead; m.Dead = true; m.Life = 0; m.ActionGeneration++; }
+        else if (player.Area.DormantMonsters.Remove(id, out _)) alive = true;
+        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        return alive;
     }
 
     /// <summary>Fades and teleports the character onto a cell (0x00bb + 0x00cb + 0x01b7).</summary>
@@ -944,4 +997,18 @@ public sealed class IncursionEncounter
 
     static Task Component(Player player, uint id, byte[] bytes, string what) =>
         id == 0 ? Task.CompletedTask : SendWorldRecord(player, id, bytes, $"0x02bc {what} 0x{id:x}");
+
+    static bool RolledMap(Player player, Random rng)
+    {
+        var layout = player.Layout;
+        var stats = AreaLeagueStats(player) ?? new Dictionary<uint, int>();
+        int? forced = ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"));
+        if (forced is null && stats.GetValueOrDefault(Stat.MapIncursionLeague) <= 0)
+        {
+            int areaChance = LeagueChances.Current.ChanceOf(layout.Id, IncursionTables.LeagueRow,
+                alternate: LeagueFor(player).HardMode).Chance;
+            forced = (int)Math.Clamp(MapIncursionChance(stats, areaChance), 0, 100);
+        }
+        return Rolled(stats, isMap: true, layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng, forced);
+    }
 }

@@ -99,6 +99,7 @@ public static partial class Game
             public ProjectileVector? SegmentEnd { get; init; }
             public GroundMovement? Movement { get; init; }
             public bool Desecrated { get; init; }
+            public TotemState.Totem? Totem { get; init; }
             public readonly Dictionary<SpawnedMonster, (long Start, long Through)>? Contacts = Loot.HasValue ? [] : null;
 
             public long End { get; set; } = End;
@@ -177,6 +178,7 @@ public static partial class Game
         }
 
         static bool ActiveDamageGround(DamageGround ground) => ground.Source.Active
+            && (ground.Totem is not { } totem || SpellTotemCurrent(ground.Source.Player, totem))
             && (ground.Placement is not { } placement || !placement.Cancelled && ground.Source.Player.PlayerLife > 0)
             && (ground.Siphoning is null || ground.Source.Player.PlayerLife > 0);
 
@@ -202,7 +204,7 @@ public static partial class Game
             long at = ProjectileRuntime.Time(now);
             var point = Vector(position);
             return state.Grounds.Any(ground => ground.ChillStats is not null && ground.Start <= at && at < ground.End
-                && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner)
+                && ReferenceEquals(ground.Source.Player, owner) && ActiveDamageGround(ground)
                 && GroundCoversPoint(ground, point, GroundRadiusAt(ground, at)));
         }
 
@@ -283,23 +285,42 @@ public static partial class Game
                 DamageType.Physical => "Blood",
                 _ => "CausticCloud",
             }, artVariation);
-            if (kind is { Art.Length: > 0 })
-            {
-                uint id = Player.TakeObjectId();
-                visual = new Visual(id, default);
-                Player.TrackProjectileObject(id);
-                float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
-                var ground = new GroundEffectObject((int)Math.Round(centre.X), (int)Math.Round(centre.Y),
-                    kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 0 };
-                Create(id, () =>
-                {
-                    if (visual.Ended) return null;
-                    visual.Created = true;
-                    return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
-                }, wake: true);
-            }
+            if (kind is { Art.Length: > 0 }) visual = PresentDamageGround(centre, radius, seconds, kind);
             AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
                 linger: ProjectileRuntime.Time(linger), loot: loot);
+        }
+
+        internal void PlaceTotemDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
+            double dps, long start, TotemState.Totem? totem, int artVariation = 0,
+            IReadOnlyDictionary<uint, int>? chillStats = null, KillLootSupport? loot = null)
+        {
+            if (totem is null)
+            {
+                PlaceDamageGround(centre, radius, seconds, type, dps, start, artVariation, chillStats, loot: loot);
+                return;
+            }
+            if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null) return;
+            var kind = GroundKindOf(type == DamageType.Cold ? "Maelstorm" : "Blood", artVariation);
+            var visual = PresentDamageGround(centre, radius, seconds, kind);
+            AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats, loot: loot, totem: totem);
+        }
+
+        Visual? PresentDamageGround(ProjectileVector centre, double radius, double seconds, GroundKind? kind)
+        {
+            if (kind is not { Art.Length: > 0 }) return null;
+            uint id = Player.TakeObjectId();
+            var visual = new Visual(id, default);
+            Player.TrackProjectileObject(id);
+            float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
+            var ground = new GroundEffectObject((int)Math.Round(centre.X), (int)Math.Round(centre.Y),
+                kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 0 };
+            Create(id, () =>
+            {
+                if (visual.Ended) return null;
+                visual.Created = true;
+                return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
+            }, wake: true);
+            return visual;
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,
@@ -321,7 +342,8 @@ public static partial class Game
             double dps, long start, Visual? visual = null, IReadOnlyDictionary<uint, int>? chillStats = null,
             GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null,
             long linger = 0, FlameWallBurn wallBurn = FlameWallBurn.None, PlacedSkills.Ground? placement = null,
-            SiphoningLinks? siphoning = null, KillLootSupport? loot = null, double startRadius = 0)
+            SiphoningLinks? siphoning = null, KillLootSupport? loot = null, double startRadius = 0,
+            TotemState.Totem? totem = null)
         {
             var area = Player.Area;
             var state = DamageGroundsByArea.GetOrCreateValue(area);
@@ -345,6 +367,7 @@ public static partial class Game
                 Movement = movement, Desecrated = desecrated, SegmentEnd = segmentEnd, Linger = linger, WallBurn = wallBurn,
                 Placement = placement,
                 Siphoning = siphoning,
+                Totem = totem,
             };
             RegisterDamageGround(area, state, ground, start, end);
             return ground;
@@ -529,14 +552,22 @@ public static partial class Game
                     if (ground.ChillStats is { } chill && chillLeft > 0)
                     {
                         uint owner = ground.Source.Player.Id;
+                        int ChillStat(uint key)
+                        {
+                            int value = PanelStats.Of(key, chill.GetValueOrDefault);
+                            return linked is null && key == Stat.VirtualChillEffectPlusPct
+                                ? ActorScale.Saturate((long)value + chill.GetValueOrDefault(Stat.ChilledGroundEffectPlusPct))
+                                : value;
+                        }
                         var applied = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, ground.ChillSource, chillLeft, at,
-                            key => PanelStats.Of(key, chill.GetValueOrDefault), key => monster.Effects[key],
+                            ChillStat, key => monster.Effects[key],
                             linked is null && chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
                             coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);
                         if (applied is { } effect)
                         {
-                            ground.Chilled.Add(monster);
+                            if (ground.Chilled.Add(monster))
+                                RecoverLifeOnNewChillLocked(ground.Source.Player, monster, effect);
                             ground.Source.Player.RecentEvents.Record(StatConditions.ChilledEnemy, at);
                             RecordGlacialCageAuraChill(monster, owner, ground.ChillSource, at, effect.Until,
                                 chill.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));

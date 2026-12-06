@@ -103,7 +103,12 @@ public static partial class Game
         }
         long Bonus(uint key) => (long)playerStats.GetValueOrDefault(key) + own.GetValueOrDefault(key);
         bool retaliation = skills.IsRetaliation(effect);
-        long scoped = 0;
+        long scoped = skills.EffectId(effect) switch
+        {
+            "EnduringCry" => Bonus(Stat.EnduringCryCooldownSpeedPlusPct),
+            "IntimidatingCry" => Bonus(Stat.IntimidatingCryCooldownSpeedPlusPct),
+            _ => 0,
+        };
         bool frozenLegion = IsFrozenLegionEffect(skills.EffectId(effect));
         if (frozenLegion) scoped += Bonus(Stat.FrozenLegionCooldownSpeedPlusPct);
         long trapRecovery = Bonus(Stat.PlacingTrapsCooldownRecoveryPlusPct);
@@ -164,6 +169,11 @@ public static partial class Game
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
                 minimumUses, managesActivePause: focus) is not { } plan)
             return null;
+        if (skills.IsTravel(effect) && Bonus(Stat.TravelSkillCooldownSpeedPlusPctFinalFromFireRune) is < 0 and var travelPenalty)
+        {
+            double factor = Math.Max(0.01, 1 + travelPenalty / 100.0);
+            plan = plan with { BaseMilliseconds = ActorScale.Saturate((long)Math.Ceiling(plan.BaseMilliseconds / factor)) };
+        }
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
         if (skills.EffectId(effect) == MadnessEffect && MadnessActiveLocked(player))

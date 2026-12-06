@@ -69,7 +69,9 @@ public static partial class Game
         long Own(uint key) => (own?.GetValueOrDefault(key) ?? 0L) + (key == Stat.AccuracyRatingPlusPct ? jewel + extraIncreased : 0);
         var local = weapon?.LocalSources;
         long localDifference = 0;
-        if (local is not null || UsesShieldAccuracy(SkillsFor(player), effect))
+        bool usesMainHandAccuracy = weapon is { OffHand: true } && weapons.Sword
+            && playerStats.GetValueOrDefault(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0;
+        if (!usesMainHandAccuracy && (local is not null || UsesShieldAccuracy(SkillsFor(player), effect)))
             localDifference = (local?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0L)
                 - (MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
         return PlayerAccuracyModifiers.Selected(player.Pools, weapons, Own,

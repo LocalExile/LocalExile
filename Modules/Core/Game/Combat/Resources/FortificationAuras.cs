@@ -183,11 +183,13 @@ public static partial class Game
     {
         var session = FortificationOf(player);
         int GetStat(uint key) => (stats ?? player.StatSourcesCache?.Sources)?.GetValueOrDefault(key) ?? 0;
-        int addedMax = stats is not null ? GetStat(FortificationState.MaximumStat) : session.AddedMaximum;
+        int addedMax = stats is not null ? FortificationSession.AddedMaximumFrom(GetStat) : session.AddedMaximum;
         int maximum = FortificationState.Maximum(addedMax);
         bool hasChampionFortitude = GetStat(Stat.YouHaveYourMaximumFortification) != 0;
         var ally = allyOverride ?? (skipPeerShare ? default : SelfAllyFortificationBonusLocked(player, now));
         int minimumOverride = Math.Max(hasChampionFortitude ? maximum : 0, ally.ChampionFortification);
+        if (!skipPeerShare)
+            session.State.SetRecoveryFloors(now, ally.KingmakerFortify, minimumOverride);
         var value = session.Read(now, addedMax, ally.KingmakerFortify, minimumOverride);
         int above20 = Math.Max(0, value.Current - 20);
         int speed = above20 * GetStat(Stat.AttackSpeedPlusPctPerFortificationAbove20);
@@ -239,13 +241,15 @@ public static partial class Game
         int extraAttackSpeed = deltaStacks * session.SpeedPerStack + eval.Above20AttackSpeedPct;
         int suppression = eval.SuppressionPct;
         long recovery = (long)eval.Value.Current * GetStat(Stat.BlockAndStunPlusPctRecoveryPerFortification);
+        int damageOverTimeTaken = eval.Value.Current >= 20
+            ? GetStat(Stat.DamageOverTimeTakenPlusPctWhileYouHaveAtLeast20Fortification) : 0;
         int minionLifeShare = GetStat(Stat.AdditiveMinionMaximumLifeModifiersApplyToYouAtPctValue);
         int minionLifePct = minionLifeShare != 0
             ? (int)Math.Clamp((long)GetStat(Stat.MinionMaximumLifePlusPct) * minionLifeShare / 100, int.MinValue, int.MaxValue)
             : 0;
 
         if (!countsChanged && !ally.KingmakerCulling && ally.KingmakerCritMulti == 0 && ally.KingmakerIir == 0
-            && extraAttackSpeed == 0 && suppression == 0 && minionLifePct == 0 && recovery == 0)
+            && extraAttackSpeed == 0 && suppression == 0 && minionLifePct == 0 && recovery == 0 && damageOverTimeTaken == 0)
             return stats;
 
         var next = new Dictionary<uint, int>(stats);
@@ -262,6 +266,8 @@ public static partial class Game
             next[Stat.BaseSpellSuppressionChancePct] = (int)Math.Clamp((long)next.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct) + suppression, int.MinValue, int.MaxValue);
         if (recovery != 0)
             next[Stat.BaseStunRecoveryPlusPct] = ActorScale.Saturate(next.GetValueOrDefault(Stat.BaseStunRecoveryPlusPct) + recovery);
+        if (damageOverTimeTaken != 0)
+            next[Stat.DegenEffectPlusPct] = ActorScale.Saturate((long)GetStat(Stat.DegenEffectPlusPct) + damageOverTimeTaken);
         if (minionLifePct != 0)
             next[Stat.MaximumLifePlusPct] = (int)Math.Clamp((long)next.GetValueOrDefault(Stat.MaximumLifePlusPct) + minionLifePct, int.MinValue, int.MaxValue);
         return next;
@@ -333,8 +339,12 @@ public static partial class Game
     public static IReadOnlyDictionary<uint, int>? WithStrikeFortifySkillStat(IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skillStats, bool strike)
     {
-        if (!strike || GolemStat(playerStats, Stat.StrikeSkillsFortifyOnHit) == 0
-            || (skillStats is not null && GolemStat(skillStats, FortificationSession.OnMeleeHit) != 0))
+        return WithFortifySkillStat(skillStats, strike && GolemStat(playerStats, Stat.StrikeSkillsFortifyOnHit) != 0);
+    }
+
+    static IReadOnlyDictionary<uint, int>? WithFortifySkillStat(IReadOnlyDictionary<uint, int>? skillStats, bool fortifies)
+    {
+        if (!fortifies || (skillStats is not null && GolemStat(skillStats, FortificationSession.OnMeleeHit) != 0))
             return skillStats;
         var copy = skillStats is not null ? new Dictionary<uint, int>(skillStats) : new Dictionary<uint, int>();
         copy[FortificationSession.OnMeleeHit] = 1;
@@ -348,6 +358,15 @@ public static partial class Game
             loseChance = (playerStats ?? player.StatSourcesCache?.Sources)?.GetValueOrDefault(key) ?? 0;
         if (loseChance > 0 && RandomRolls.Chance(loseChance, 100, AreaRng(player)))
             ChargesOf(player).Spend(ChargeType.Endurance);
+    }
+
+    static double TakeFortificationExpiryLifeLocked(Player player, IReadOnlyDictionary<uint, int> stats, Func<uint, int> get)
+    {
+        double now = AreaTime(player);
+        if (get(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) > 0)
+            EvaluateFortificationLocked(player, now, stats);
+        double recovered = FortificationOf(player).TakeExpiryRecovery(now);
+        return LifeRecovery.NonLeechBlocked(get) ? 0 : recovered;
     }
 
     static bool FortificationPresentationDirtyLocked(Player player, FortificationSession session, double now)

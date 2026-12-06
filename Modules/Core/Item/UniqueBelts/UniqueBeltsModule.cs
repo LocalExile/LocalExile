@@ -21,7 +21,8 @@ public sealed class UniqueBeltsModule : IModule
             if (global::Game.KilledByPlayerOrOwned(kill)) StealMonsterMods(kill.Player, kill.Monster);
         });
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, WithStolenMods);
-        GameEvents.OutgoingDamage.Add(module.Manifest.Id, (_, player, monster, rolled) => WithDamageVsRarity(player, monster, rolled));
+        GameEvents.OutgoingDamageWithContact.Add(module.Manifest.Id, (_, stats, monster, rolled, targetIncreasesApplied) =>
+            WithDamageVsRarity(stats, monster, rolled, targetIncreasesApplied));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => StepUniqueBeltEffects(player)));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { ClearStolenAuras(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(module.Manifest.Id, ClearStolenAuras);

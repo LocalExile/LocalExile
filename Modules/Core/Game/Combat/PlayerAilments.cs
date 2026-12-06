@@ -70,22 +70,32 @@ public static partial class Game
         // physical damage taken as an element (PlayerDamageTaken.Shift).
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
             || (source is uint monsterId && player.Area.Monsters.TryGetValue(monsterId, out var attacker)
-                && BlockedByCursedEnemyAilmentImmunity(attacker, stats, now))
+                && (attacker.ExtinguishedUntil > now || BlockedByCursedEnemyAilmentImmunity(attacker, stats, now)))
             || !baseHit.Components.Concat(taken.Components).Any(c => DamageTypes.IsElemental(c.Type))
                 && !settings.AllDamageCanIgnite && !settings.AllDamageCanFreeze && !settings.AllDamageCanShock
                 && !settings.PhysicalDamageCanChill && Get(Stat.AllDamageTakenCanChill) == 0) return;
         // Ailment damage is a separate ordinary roll from the pre-hit range. Hit luck and the hit's critical
         // multiplier cannot alter its distribution; non-damaging ailments still use the actual mitigated hit.
+        bool blocksIgniteFromSource = Get(Stat.CannotBeIgnitedByIgnitedEnemies) != 0
+            && source is uint igniteSource && player.Area.Monsters.TryGetValue(igniteSource, out var ignitedEnemy)
+            && ignitedEnemy.Ignites.IgnitedAt(now);
+        if (blocksIgniteFromSource) settings = settings with { NeverIgnite = true };
         var ailmentBase = DamagePacket.Empty;
-        if (critical || settings.IgniteChance > 0)
+        if (!settings.NeverIgnite && (critical || settings.IgniteChance > 0))
         {
-            if (settings.AllDamageCanIgnite) ailmentBase = baseHit.Roll(player.IncomingHitRandom);
-            else
+            bool rollIgniteDamage = settings.IgniteChance > 0
+                || Get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
+            if (rollIgniteDamage)
             {
-                int fire = baseHit[DamageType.Fire].Roll(player.IncomingHitRandom);
-                ailmentBase = DamagePacket.Of(DamageType.Fire, fire, fire);
+                if (settings.AllDamageCanIgnite) ailmentBase = baseHit.Roll(player.IncomingHitRandom);
+                else
+                {
+                    int fire = baseHit[DamageType.Fire].Roll(player.IncomingHitRandom);
+                    ailmentBase = DamagePacket.Of(DamageType.Fire, fire, fire);
+                }
             }
         }
+
         double durationFactor = LetheShadeAilmentDuration(Get);
         var defences = PlayerElementalDefencesAt(player, now, Get);
         int reflectChance = Get(Stat.ReflectNonDamagingAilmentsPctChance);
@@ -191,7 +201,8 @@ public static partial class Game
         && ChannelCurrent(player, paid.Skill, paid.Action, paid.Generation);
 
     public static double PlayerAilmentDamageTakenFactor(Player player, double now, int increasedPct = 0) =>
-        player.ElementalAilments.DamageTakenFactor(now, increasedPct, PaidChannelSuppressesShock(player));
+        player.ElementalAilments.DamageTakenFactor(now, increasedPct, PaidChannelSuppressesShock(player))
+        * VaalBladeFlurryTakenFactor(player, now);
 
     public static int AdvancePlayerAilmentsLocked(Player player, double from, double until,
         IReadOnlyDictionary<uint, int> stats)
@@ -236,7 +247,7 @@ public static partial class Game
                     letheFactor, PaidChannelSuppressesShock(player));
                 if (cannotBeDamaged) rawIgnite = 0;
                 int shiftedLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Fire, rawIgnite, from, until,
-                    stats, immunities, out damage);
+                    stats, immunities, out damage, out _);
                 lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + shiftedLife);
             }
             else
@@ -431,6 +442,7 @@ public static partial class Game
         if (bleedChance > 0 && physical > 0 && Player(Stat.CannotGainBleeding) == 0
             && Player(Stat.BaseCannotGainBleeding) == 0
             && Player(Stat.VirtualImmuneToBleeding) == 0 && Player(Stat.ImmuneToBleeding) == 0
+            && !(Player(Stat.CannotBeBledByBleedingEnemies) != 0 && m.Hostile && m.Bleeds.IgnitedAt(now))
             && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(bleedChance, 100, player.IncomingHitRandom)
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidBleedPct) + critAvoid, 100, player.IncomingHitRandom))
@@ -635,6 +647,7 @@ public static partial class Game
 
     static void ResetDotRounding(Player player)
     {
+        player.LightningGroundDotCarry = 0;
         if (DotRoundingByPlayer.TryGetValue(player, out var rounding)) Array.Clear(rounding.Balances);
     }
 
@@ -728,9 +741,10 @@ public static partial class Game
     }
 
     static int ApplyShiftedOverTimeDamageLocked(Player player, DamageType source, double rawDamage,
-        double from, double until, IReadOnlyDictionary<uint, int> stats, HashSet<DamageType> immunities, out int mitigatedTotal)
+        double from, double until, IReadOnlyDictionary<uint, int> stats, HashSet<DamageType> immunities,
+        out int mitigatedTotal, out int chaosHealing, bool deferChaosHealing = false)
     {
-        mitigatedTotal = 0;
+        mitigatedTotal = chaosHealing = 0;
         if (rawDamage <= 0) return 0;
         int Get(uint key) => stats.GetValueOrDefault(key);
         var shifted = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(source, rawDamage, rawDamage), Get);
@@ -754,6 +768,11 @@ public static partial class Game
                 finalTakenPct: type is DamageType.Physical or DamageType.Chaos ? Get(IncomingResourceDefences.UnhingedSaneDamageFinal) : 0);
             if (whole <= 0) continue;
             totalMitigated += whole;
+            if (type == DamageType.Chaos && deferChaosHealing)
+            {
+                chaosHealing = whole;
+                continue;
+            }
             lifeDamage += type == DamageType.Chaos
                 ? DamagePlayerChaosOverTime(player, whole, until, stats)
                 : DamagePlayerNonChaosOverTime(player, type, whole, until, Get);

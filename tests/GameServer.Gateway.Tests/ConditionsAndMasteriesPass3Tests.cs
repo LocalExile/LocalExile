@@ -98,8 +98,10 @@ internal sealed class ConditionsAndMasteriesPass3Tests
             new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.StunnedEnemy })));
         Assert.Equal(StatConditions.State.Holds, StatConditions.Of("mana_regeneration_rate_+%_if_enemy_frozen_recently",
             new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.FrozeEnemy })));
-        Assert.Equal(StatConditions.State.Holds, StatConditions.Of("gain_onslaught_if_you_have_swapped_stance_recently",
+        const string stanceOnslaught = "gain_onslaught_if_you_have_swapped_stance_recently";
+        Assert.Equal(StatConditions.State.None, StatConditions.Of(stanceOnslaught,
             new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.ChangedStance })));
+        Assert.Null(StatConditions.Fold(stanceOnslaught, Exists));
         Assert.Equal(StatConditions.State.Holds, StatConditions.Of("attack_speed_+%_if_cast_a_mark_spell_recently",
             new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.CastMarkSpell })));
         Assert.Equal(StatConditions.State.None, StatConditions.Of("has_onslaught_if_totem_summoned_recently",
@@ -146,6 +148,16 @@ internal sealed class ConditionsAndMasteriesPass3Tests
         Assert.Equal(0, runner.Pools.MovementVelocityPct);
         Assert.True(runner.SourcePhasing);
         Assert.Equal(8, runner.Pools.SpellSuppressionChance);
+
+        const ushort danceOfBlades = 29522;
+        Assert.Contains(Program.Passives.Find(danceOfBlades)!.Stats,
+            stat => stat.Key == Stat.GainOnslaughtIfYouHaveSwappedStanceRecently);
+        runner.Character.Passives.Add(danceOfBlades);
+        Game.EnsureConditionalItemPools(runner);
+        Assert.False(Game.ChargeOnslaughtActive(runner));
+        runner.RecentEvents.Record(StatConditions.ChangedStance, now);
+        Game.EnsureConditionalItemPools(runner);
+        Assert.True(Game.ChargeOnslaughtActive(runner));
     }
 
     internal async Task Polymath_NoEnergyShield_ES_caps_weapon_spell_crit_and_warcry_masteries_work()

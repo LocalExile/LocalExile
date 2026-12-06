@@ -11,10 +11,10 @@ public static partial class Game
     public const string TriggeredStarfallEffect = "TriggeredStarfall";
 
     // BuffDefinitions rows verified in data/client.db:
-    // 1007 = death_walk_display_buff (Id2=''), 921 = harbinger_action_speed_aura (Id2=''),
+    // 1007 = death_walk_display_buff (Id2=''), 800 = ground_haste,
     // 1646 = shattered_shield ('You cannot block and gain no defences from equipped shield...').
     public const ushort DeathWalkBuffRow = 1007;
-    public const ushort ArcaneWakeBuffRow = 921;
+    public const ushort ArcaneWakeBuffRow = 800;
     public const ushort ShatteredShieldBuffRow = 1646;
 
     public static bool IsItemWalkOrUtilityTriggerEffect(string? effectId) =>
@@ -176,10 +176,17 @@ public static partial class Game
             || player.Paused || player.PlayerLife == 0 || InTown(player))
             return 0;
 
-        var playerStats = CharacterPlayerStats(player);
-        if (playerStats.GetValueOrDefault(Stat.PhaseThroughObjects) == 0
-            && playerStats.GetValueOrDefault(Stat.VirtualPhaseThroughObjects) == 0)
-            return 0;
+        if (!player.IsPhasing)
+        {
+            var playerStats = CharacterPlayerStats(player);
+            if (playerStats.GetValueOrDefault(Stat.PhaseThroughObjects) == 0
+                && playerStats.GetValueOrDefault(Stat.VirtualPhaseThroughObjects) == 0)
+                return 0;
+        }
+
+        using var mutation = ProjectileMutation(player, advance: false);
+        var session = ProjectilesFor(player);
+        if (!session.Active) return 0;
 
         var skills = SkillsFor(player);
         var origin = player.Walk.Position(now);
@@ -188,9 +195,27 @@ public static partial class Game
         {
             if (skills.EffectId(source.Effect) != UnseenStrikeEffect) continue;
             var gem = SupportedSkill(player, source.Id);
-            if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-            if (ExecuteItemAttackNovaLocked(player, source.Id, gem, UnseenStrikeEffect, originTargetId: 0, origin, now))
-                triggered++;
+            if (!gem.RequirementsMet || gem.WornGrant is not { } grant || !AllWornGrantedSkillsOf(player).Contains(grant)
+                || GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+
+            const int targetRange = 55;
+            var enemy = PlacedSpellTarget(player, origin, targetRange, now).Value;
+            (int X, int Y) aim = enemy?.Walk.Position(now) ?? origin;
+            if (aim == origin)
+            {
+                double angle = AreaRng(player).NextDouble() * Math.Tau;
+                aim = (origin.X + (int)Math.Round(targetRange * Math.Cos(angle)),
+                    origin.Y + (int)Math.Round(targetRange * Math.Sin(angle)));
+            }
+
+            ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;
+            var use = CaptureGemProjectile(player, session, source.Id, source, aim,
+                CaptureSkillCriticalRoll(player, source.Id), sequence, from: origin, capturedSkill: gem);
+            var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y, sequence: sequence,
+                flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+            session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce UnseenStrike triggered"));
+            session.ReleaseNow(use);
+            triggered++;
         }
         return triggered;
     }
@@ -310,8 +335,7 @@ public static partial class Game
         }
         if (ArcaneWakeStates.TryGetValue(player, out _))
         {
-            ArcaneWakeStates.Remove(player);
-            player.Area?.Buffs.Clear(player.Id, ArcaneWakeBuffRow, player.Id);
+            ClearArcaneWake(player);
             dirty = true;
         }
         if (dirty) MarkPlayerStats(player, PlayerStatStep.Auras);
@@ -324,21 +348,82 @@ public static partial class Game
         foreach (var (player, _) in ArcaneWakeStates) ClearItemWalkTriggers(player);
     }
 
-    // S-428: ArcaneWake (The Flow Untethered / The Torrent's Reclamation) — Slipstream (+10% action speed) after spending 200 mana.
     sealed class ArcaneWakeState
     {
+        public WornGrantedSkills.Grant? Source;
         public long SpentMana;
-        public double SlipstreamUntil;
-        public int ActionSpeedPct;
     }
 
+    // GroundEffectTypes[9] Haste supplies the base radius and BuffDefinitions[800].
+    const int SlipstreamRadius = 4;
+    const string SlipstreamMonsterStat = "arcane-wake-slipstream";
     static readonly RuleTable<Player, ArcaneWakeState> ArcaneWakeStates = new();
+    static readonly RuleTable<GameArea, object> SlipstreamAreas = new();
 
-    /// <summary>Active Slipstream action speed bonus (%) granted by Arcane Wake.</summary>
+    /// <summary>Strongest Slipstream covering the player's current cell.</summary>
     public static int ArcaneWakeActionSpeedPct(Player player, double now) =>
-        ArcaneWakeStates.TryGetValue(player, out var state) && now < state.SlipstreamUntil
-            ? state.ActionSpeedPct
+        player.Area is { } area && SlipstreamAreas.TryGetValue(area, out _) && player.PlayerLife > 0
+            ? SlipstreamActionSpeedAt(player, player.Walk.Position(now), now)
             : 0;
+
+    static int SlipstreamActionSpeedAt(Player viewer, (int X, int Y) at, double now)
+    {
+        int strongest = 0;
+        foreach (var owner in AreaPlayers(viewer))
+            if (!owner.Closed && !owner.LeavingArea && ReferenceEquals(owner.Area, viewer.Area))
+                strongest = Math.Max(strongest, owner.FlaskGrounds.SlipstreamAt(at, now));
+        return strongest;
+    }
+
+    static void SyncSlipstreamZones(Player owner)
+    {
+        SyncZones(owner, owner.Id, ZoneKind.Slipstreams, owner.FlaskGrounds.Grounds
+            .Where(g => g.Kind == FlaskGrounds.Slipstream).Select(g => (g.Id, g.Radius, (g.X, g.Y))),
+            new(id => IsPlayerId(id.Value) || owner.Area.Monsters.GetValueOrDefault(id.Value) is { Dead: false, Life: > 0 } ? 0 : null,
+                Changed: id => UpdateSlipstreamRecipient(owner, id.Value, AreaTime(owner))));
+    }
+
+    static void UpdateSlipstreamRecipient(Player owner, uint id, double now)
+    {
+        int speed;
+        if (owner.Area.Monsters.GetValueOrDefault(id) is { } monster)
+        {
+            speed = monster.Dead || monster.Life == 0 ? 0 : SlipstreamActionSpeedAt(owner, monster.Walk.Position(now), now);
+            if (speed == 0) monster.RemoveTemporaryStats(SlipstreamMonsterStat);
+            else if (monster.TemporaryStats.GetValueOrDefault(SlipstreamMonsterStat)?.GetValueOrDefault(Stat.ActionSpeedMinusPct) != -speed)
+                monster.SetTemporaryStats(SlipstreamMonsterStat, new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = -speed });
+        }
+        else if ((id == owner.Id ? owner : AreaPlayer(owner, id)) is { } player)
+        {
+            speed = ArcaneWakeActionSpeedPct(player, now);
+            MarkPlayerStats(player, PlayerStatStep.TailCritical);
+            RecomputePoolsAndSpeed(player);
+        }
+        else return;
+
+        if (speed == 0) owner.Area.Buffs.Clear(id, ArcaneWakeBuffRow, id);
+        else owner.Area.Buffs.Set(id, new(ArcaneWakeBuffRow, id, Values: [unchecked((uint)-speed)]));
+    }
+
+    static void ClearArcaneWake(Player player)
+    {
+        ArcaneWakeStates.Remove(player);
+        foreach (var ground in player.FlaskGrounds.Remove(FlaskGrounds.Slipstream))
+            RemoveGroundArtLocked(player, ground);
+        if (player.Area is not { } area) return;
+        SyncSlipstreamZones(player);
+        area.Buffs.Clear(player.Id, ArcaneWakeBuffRow, player.Id);
+    }
+
+    static void ReconcileArcaneWakeSource(Player player)
+    {
+        if (ArcaneWakeStates.TryGetValue(player, out var state) && state.Source is { } source
+            && (IsInactive(player, source.Host) || !AllWornGrantedSkillsOf(player).Contains(source)))
+        {
+            state.Source = null;
+            state.SpentMana = 0;
+        }
+    }
 
     internal static bool RecordArcaneWakeManaSpentLocked(Player player, uint amount, double now)
     {
@@ -347,38 +432,38 @@ public static partial class Game
             return false;
 
         var worn = AllWornGrantedSkillsOf(player);
-        bool hasArcaneWake = false;
-        for (int i = 0; i < worn.Count; i++)
-            if (worn[i].EffectId == ArcaneWakeEffect) { hasArcaneWake = true; break; }
-        if (!hasArcaneWake)
+        var grant = worn.FirstOrDefault(g => g.EffectId == ArcaneWakeEffect && !g.Support && !IsInactive(player, g.Host));
+        if (grant.Host == 0)
         {
-            ArcaneWakeStates.Remove(player);
-            return false;
-        }
-
-        var skills = SkillsFor(player);
-        ushort skillId = 0;
-        int effect = 0;
-        foreach (var source in GemSkillEffects(player))
-        {
-            if (skills.EffectId(source.Effect) == ArcaneWakeEffect)
+            if (ArcaneWakeStates.TryGetValue(player, out var old))
             {
-                skillId = source.Id;
-                effect = source.Effect;
-                break;
+                old.Source = null;
+                old.SpentMana = 0;
             }
-        }
-        if (skillId == 0)
-        {
-            ArcaneWakeStates.Remove(player);
             return false;
         }
-
-        var gem = SupportedSkill(player, skillId);
-        if (gem.Effect != effect || GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null)
-            return false;
 
         var state = ArcaneWakeStates.GetOrCreateValue(player);
+        var source = PlayerSkillSourcesLocked(player).FirstOrDefault(s => s.Active && s.WornGrant == grant);
+        if (source is null)
+        {
+            state.Source = null;
+            state.SpentMana = 0;
+            return false;
+        }
+        ushort skillId = source.Id;
+        var gem = SupportedSkill(player, skillId);
+        if (state.Source != grant)
+        {
+            state.Source = grant;
+            state.SpentMana = 0;
+        }
+        if (!gem.RequirementsMet || gem.Effect != source.Effect || gem.WornGrant != grant
+            || GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null)
+        {
+            state.SpentMana = 0;
+            return false;
+        }
         state.SpentMana += amount;
         if (state.SpentMana < 200) return false;
 
@@ -409,15 +494,23 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         double duration = SkillDurationModifiers.Seconds(
             gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 8000),
-            playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
+            playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault, DurationKinds(player, gem.Effect));
         if (duration <= 0) return false;
 
-        state.ActionSpeedPct = Math.Max(1, gem.Stats.GetValueOrDefault(Stat.CreatedSlipstreamActionSpeedPlusPct, 10));
-        state.SlipstreamUntil = now + duration;
-        player.Area.Buffs.Set(player.Id, new(ArcaneWakeBuffRow, player.Id, skillId, U68: Buff.Seconds(duration)));
-        MarkPlayerStats(player, PlayerStatStep.Auras);
-
         var origin = player.Walk.Position(now);
+        var areaStats = SkillAreaStats(player, gem.Stats, gem.Effect, playerStats);
+        int radius = SkillArea.Radius(SlipstreamRadius, areaStats.GetValueOrDefault, spell: true);
+        var kind = FlaskGrounds.Slipstream;
+        SlipstreamAreas.GetOrCreateValue(player.Area);
+        player.FlaskGrounds.Add(new(kind, origin.X, origin.Y, radius, now + duration,
+            QueueGroundArtLocked(player, kind, origin, radius))
+        {
+            ActionSpeedPct = gem.Stats.GetValueOrDefault(Stat.CreatedSlipstreamActionSpeedPlusPct, 10),
+        });
+        SyncSlipstreamZones(player);
+        UpdateSlipstreamRecipient(player, player.Id, now);
+        PresentNearby(player);
+        session.Enqueue(() => PublishFlaskChanges(player));
         var action = InstanceProtocol.InstantAction(player.Id, skillId, origin.X, origin.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);

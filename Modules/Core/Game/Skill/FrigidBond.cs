@@ -74,6 +74,31 @@ public static partial class Game
             * DamageStats.SkillDotMore(DamageType.Cold, get);
     }
 
+    static bool LinkBeamPreventsElementalAilments(Player observer, SpawnedMonster enemy, double now)
+    {
+        var position = enemy.Walk.Position(now);
+        foreach (var caster in AreaPlayers(observer))
+        {
+            if (!ReferenceEquals(caster.Area, observer.Area) || caster.PlayerLife == 0 || caster.Closed
+                || caster.LeavingArea || caster.Links.Count == 0)
+                continue;
+            var stats = CharacterPlayerStats(caster);
+            int mastery = stats.GetValueOrDefault(Stat.LinkSkillsEnemiesInBeamAoeCannotInflictElementalAilments);
+            var start = caster.Walk.Position(now);
+            foreach (var link in caster.Links.All)
+            {
+                if (mastery == 0 && link.SkillStats.GetValueOrDefault(Stat.LinkSkillsEnemiesInBeamAoeCannotInflictElementalAilments) == 0
+                    || now >= LinkEndAt(link) || !LinkTargetAliveLocked(caster, link)
+                    || LinkTargetPosition(caster, link, now) is not { } end)
+                    continue;
+                int radius = SkillArea.Radius(BondBeamRadius, key => ActorScale.Saturate((long)stats.GetValueOrDefault(key)
+                    + link.SkillStats.GetValueOrDefault(key)), spell: true);
+                if (InsideBondBeam(position, start, end, radius)) return true;
+            }
+        }
+        return false;
+    }
+
     static bool InsideBondBeam((int X, int Y) at, (int X, int Y) from, (int X, int Y) to, int radius)
     {
         double x = to.X - from.X, y = to.Y - from.Y;

@@ -3,10 +3,14 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const ushort BladeFlurryStagesBuff = 640;
+    const string VaalBladeFlurryEffect = "VaalBladeFlurry";
+    const ushort VaalBladeFlurryStagesBuff = 2157;
+    const int VaalBladeFlurryMaxBaseRadius = 90;
     static readonly RuleTable<Player, BladeFlurryChannel> BladeFlurryChannels = new();
 
     sealed class BladeFlurryChannel(SupportedGem source, ushort skill, int action, int generation, int epoch,
-        int interruption, ushort sequence, (int X, int Y) aim, int maximum)
+        int interruption, ushort sequence, (int X, int Y) aim, int maximum, bool vaal,
+        GameArea area, SkillCriticalRoll? criticalRoll, double damageMore)
     {
         public readonly SupportedGem Source = source;
         public readonly ushort Skill = skill;
@@ -16,6 +20,11 @@ public static partial class Game
         public readonly int Interruption = interruption;
         public readonly ushort Sequence = sequence;
         public readonly int Maximum = maximum;
+        public readonly bool Vaal = vaal;
+        public readonly GameArea Area = area;
+        public readonly SkillCriticalRoll? CriticalRoll = criticalRoll;
+        public readonly double DamageMore = damageMore;
+        public readonly HashSet<SpawnedMonster>? Blinded = vaal ? [] : null;
         public readonly Dictionary<uint, int> PreviousTargets = [];
         public (int X, int Y) Aim = aim;
         public (int X, int Y)? SearchCentre;
@@ -44,15 +53,16 @@ public static partial class Game
     }
 
     internal static void BeginBladeFlurry(Player player, SupportedGem gem, ushort skill, int action, int generation,
-        ushort sequence, (int X, int Y) aim)
+        ushort sequence, (int X, int Y) aim, VaalUseReservation? vaal = null)
     {
-        int maximum = BladeFlurryMaxStages(gem.Stats, CharacterPlayerStats(player));
+        int maximum = vaal is null ? BladeFlurryMaxStages(gem.Stats, CharacterPlayerStats(player)) : 0;
         lock (LevelUpdatesFor(player).Gate)
         {
             if (BladeFlurryChannels.TryGetValue(player, out var previous))
                 RetireBladeFlurryLocked(player, previous);
             BladeFlurryChannels.AddOrUpdate(player, new(gem, skill, action, generation, player.ProjectileEpoch,
-                player.ActionInterruptionGeneration, sequence, aim, maximum));
+                player.ActionInterruptionGeneration, sequence, aim, maximum, vaal is not null, player.Area,
+                vaal?.CriticalRoll, vaal?.PactDamageMore ?? 1));
         }
     }
 
@@ -67,7 +77,7 @@ public static partial class Game
         {
             if (!BladeFlurryChannels.TryGetValue(player, out var flurry)
                 || flurry.Generation != player.ChannelGeneration || flurry.Action != player.ActionCount
-                || aim == flurry.Aim) return false;
+                || flurry.Vaal || aim == flurry.Aim) return false;
             flurry.Aim = aim;
             flurry.SearchCentre = null;
             return true;
@@ -76,10 +86,15 @@ public static partial class Game
 
     static void GainBladeFlurryStage(Player player, BladeFlurryChannel flurry)
     {
-        if (flurry.Stages == flurry.Maximum) return;
+        if (!flurry.Vaal && flurry.Stages == flurry.Maximum) return;
         flurry.Stages++;
         player.Area.Stats.Set(player.Id, Stat.CurrentChargedAttackStacks, flurry.Stages);
-        player.Area.Buffs.Set(player.Id, new(BladeFlurryStagesBuff, player.Id, flurry.Skill,
+        var row = flurry.Vaal ? VaalBladeFlurryStagesBuff : BladeFlurryStagesBuff;
+        player.Area.Buffs.Set(player.Id, new(row, player.Id, flurry.Skill,
+            Values: flurry.Vaal
+                ? [unchecked((uint)flurry.Source.Stats.GetValueOrDefault(Stat.VaalChargedAttackDamageTakenPlusPctFinal)),
+                    player.VaalPreventionUntil > VaalResourceTime(player) ? 1u : 0u]
+                : null,
             Stacks: (ushort)flurry.Stages, KeepInstance: true));
     }
 
@@ -94,10 +109,16 @@ public static partial class Game
     static void RetireBladeFlurryLocked(Player player, BladeFlurryChannel flurry)
     {
         BladeFlurryChannels.Remove(player);
+        if (flurry.Blinded is { } blinded)
+        {
+            foreach (var target in blinded)
+                SetMonsterAreaBlind(flurry.Area, player.Id, target, flurry, 0, (ushort)BuffTag.VaalBladeFlurryBlind);
+            blinded.Clear();
+        }
         if (flurry.Stages > 0 && flurry.Epoch == player.ProjectileEpoch && !player.LeavingArea && !player.Closed)
         {
             player.Area.Stats.Set(player.Id, Stat.CurrentChargedAttackStacks, 0);
-            player.Area.Buffs.Clear(player.Id, BladeFlurryStagesBuff, player.Id);
+            player.Area.Buffs.Clear(player.Id, flurry.Vaal ? VaalBladeFlurryStagesBuff : BladeFlurryStagesBuff, player.Id);
         }
     }
 
@@ -152,6 +173,82 @@ public static partial class Game
         return true;
     }
 
+    static int VaalBladeFlurryBaseRadius(BladeFlurryChannel flurry)
+    {
+        var stats = flurry.Source.Stats;
+        const int startingRadius = 10;
+        return startingRadius + flurry.Stages * Math.Max(1, stats.GetValueOrDefault(Stat.VaalChargedAttackRadiusPlusPerStage));
+    }
+
+    static IEnumerable<SpawnedMonster> VaalBladeFlurryTargets(Player player, BladeFlurryChannel flurry, double at)
+    {
+        var origin = player.Walk.Position(at);
+        int radius = SkillRadius(player, VaalBladeFlurryBaseRadius(flurry), flurry.Source.Stats,
+            spell: false, flurry.Source.Effect);
+        if (radius <= 0) yield break;
+        foreach (var (_, enemy) in player.Area.MonstersNear(origin, radius))
+        {
+            if (enemy is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }) continue;
+            var position = enemy.Walk.Position(at);
+            if (Dist(origin, position) > radius + LivingCollision.Size(enemy)
+                || player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(origin, position, sight, 1)) continue;
+            yield return enemy;
+        }
+    }
+
+    static bool TickVaalBladeFlurry(Player player, int generation, double now)
+    {
+        lock (LevelUpdatesFor(player).Gate)
+        {
+            if (!BladeFlurryChannels.TryGetValue(player, out var flurry) || flurry.Generation != generation
+                || flurry.Blinded is not { } previous || player.ChannelGeneration != generation) return false;
+            GainBladeFlurryStage(player, flurry);
+            var next = VaalBladeFlurryTargets(player, flurry, now)
+                .Where(enemy => enemy.Mods.Effects[Stat.CannotBeBlinded] == 0).ToHashSet();
+            int increased = StatSourceValues(player).GetValueOrDefault(Stat.BlindEffectPlusPct)
+                + flurry.Source.Stats.GetValueOrDefault(Stat.BlindEffectPlusPct);
+            int less = (int)Math.Clamp(20L * Math.Max(0L, 100L + increased), 0, 10000) / 100;
+            const ushort tag = (ushort)BuffTag.VaalBladeFlurryBlind;
+            foreach (var enemy in previous)
+                if (!next.Contains(enemy)) SetMonsterAreaBlind(player.Area, player.Id, enemy, flurry, 0, tag);
+            foreach (var enemy in next)
+                if (!previous.Contains(enemy)) SetMonsterAreaBlind(player.Area, player.Id, enemy, flurry, less, tag);
+            previous.Clear();
+            previous.UnionWith(next);
+            return VaalBladeFlurryBaseRadius(flurry) >= VaalBladeFlurryMaxBaseRadius;
+        }
+    }
+
+    static double VaalBladeFlurryTakenFactor(Player player, double now)
+    {
+        if (!BladeFlurryChannels.TryGetValue(player, out var channel) || !channel.Vaal
+            || player.PaidChannel is not { } paid || paid.Generation != channel.Generation
+            || !ChannelPaymentActionCurrent(player, paid, now)) return 1;
+        return Math.Max(0, 1 + channel.Source.Stats.GetValueOrDefault(Stat.VaalChargedAttackDamageTakenPlusPctFinal) / 100d);
+    }
+
+    static async Task ReleaseVaalBladeFlurry(Player player, BladeFlurryChannel flurry, double at, Func<bool> current)
+    {
+        var centres = VaalBladeFlurryTargets(player, flurry, at).OrderBy(enemy => enemy.ObjectId)
+            .Select(enemy => enemy.Walk.Position(at)).ToArray();
+        if (centres.Length == 0) return;
+        await AreaDelay(player, Math.Max(0, at + .08 - AreaTime(player)));
+        await WhilePaused(player);
+        if (!current()) return;
+        var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == flurry.Skill);
+        if (gem.Name is null || GemSkillInstanceDisabled(player, gem.Effect, flurry.Skill) is not null) return;
+        var origin = player.Walk.Position(at);
+        int radius = SkillRadius(player, 14, flurry.Source.Stats, spell: false, gem.Effect);
+        double damage = BladeFlurryStageBonus(flurry.Source.Stats, flurry.Stages, flurry.Stages).Damage;
+        foreach (var centre in centres)
+        {
+            if (!current()) return;
+            await AreaSkillHitForUse(ruthlessUse: RuthlessUse.None, player, flurry.Skill, gem, origin, centre, immediate: true,
+                sequence: flurry.Sequence, triggeredCurrent: current, radiusOverride: radius, criticalRoll: flurry.CriticalRoll,
+                hitAndAilmentMore: damage * flurry.DamageMore);
+        }
+    }
+
     internal static Task ReleaseBladeFlurry(Player player, double at)
     {
         if (!BladeFlurryChannels.TryGetValue(player, out _)) return Task.CompletedTask;
@@ -177,6 +274,11 @@ public static partial class Game
             && SameTriggerSource(flurry.Source, SupportedSkill(player, flurry.Skill));
         try
         {
+            if (flurry.Vaal)
+            {
+                await ReleaseVaalBladeFlurry(player, flurry, at, Current);
+                return;
+            }
             for (int hit = 0; hit < flurry.Stages; hit++)
             {
                 await AreaDelay(player, Math.Max(0, at + .08 + hit * .025 - AreaTime(player)));

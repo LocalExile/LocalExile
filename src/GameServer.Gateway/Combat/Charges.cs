@@ -160,6 +160,14 @@ public static class Charges
         /// <summary>The seconds left before the type expires, 0 when none are held.</summary>
         public double Remaining(ChargeType type, double now) => held[(int)type] > 0 ? Math.Max(0, expiresAt[(int)type] - now) : 0;
 
+        public bool Extend(ChargeType type, double now, double seconds)
+        {
+            int i = (int)type;
+            if (held[i] <= 0 || expiresAt[i] <= now || !(seconds > 0) || !double.IsFinite(seconds)) return false;
+            expiresAt[i] += seconds / expiryRate;
+            return true;
+        }
+
         /// <summary>The charges the character has: the gained ones, at least the minimum, at most the maximum
         /// (Path of Building: max(charges, min(maximum, minimum))).</summary>
         public int Effective(ChargeType type, Limits limits) =>

@@ -28,7 +28,20 @@ public static partial class Game
     /// fixed 30-degree server spread, which could send an arrow past the point where the client's own arrow burst.</summary>
     public static ProjectileProfile NativeVolley(ProjectileProfile profile, Func<uint, int> get)
     {
-        if (get(Stat.SupportParallelProjectileNumberOfPointsPerSide) != 0) return profile;
+        if (get(Stat.SupportParallelProjectileNumberOfPointsPerSide) is > 0 and var points)
+        {
+            if (profile.Lobbed || profile.CountConsumer != ProjectileCountConsumer.Primary) return profile;
+
+            int lateral = Math.Max(get(Stat.VirtualAdditionalProjectilesFireParallelXDist),
+                Math.Max(get(Stat.VolleyAdditionalProjectilesFireParallelXDist),
+                    get(Stat.GreaterVolleyAdditionalProjectilesFireParallelXDist)));
+            return profile with
+            {
+                NativeVolley = null,
+                ParallelOrigins = new(points, lateral / WorldUnits.PerCell,
+                    get(Stat.AdditionalProjectilesFireParallelYDist) / WorldUnits.PerCell)
+            };
+        }
         return profile with
         {
             NativeVolley = new()
@@ -80,6 +93,8 @@ public static partial class Game
     public static bool ClientDrawsPrimaryProjectile(bool predicted, string? effect) =>
         predicted || ActionDrawsPrimaryProjectile(effect, playerAction: true);
 
+    internal const string VaalSplitArrowEffect = "VaalSplitArrow";
+
     static bool ActionDrawsPrimaryProjectile(string? effect, bool playerAction) => effect switch
     {
         // Vigour's bow animation draws the arrow. An automatic release has no such animation.
@@ -119,6 +134,27 @@ public static partial class Game
         }
     }
 
+    static int SelfProjectileAttackRepeats(Player player, ushort skillId, bool ordinary = false,
+        SupportedGem? selected = null, IReadOnlyDictionary<uint, int>? character = null)
+    {
+        character ??= CharacterPlayerStats(player);
+        int count = character.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount);
+        if (count <= 0 || character.GetValueOrDefault(Stat.DisableAttackRepeats) != 0
+            || character.GetValueOrDefault(Stat.DisableSkillRepeats) != 0) return 0;
+        if (ordinary)
+            return OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is not null ? Math.Min(count, 3) : 0;
+
+        var gem = selected ?? SupportedSkill(player, skillId);
+        var skills = SkillsFor(player);
+        string? effect = skills.EffectId(gem.Effect);
+        return skills.IsAttack(gem.Effect) && !skills.IsVaal(gem.Effect) && !skills.IsChannelled(gem.Effect)
+            && UsesProjectileRuntime(gem.Effect) && !ArrowRain(effect) && !IsConcoction(effect)
+            && gem.Stats.GetValueOrDefault(Stat.SteelAmmoConsumedPerUse) <= 0
+            && gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0 && PlacedKind(gem) is { Trap: false, Mine: false }
+            && gem.Stats.GetValueOrDefault(Stat.DisableAttackRepeats) == 0
+            && gem.Stats.GetValueOrDefault(Stat.DisableSkillRepeats) == 0 ? Math.Min(count, 3) : 0;
+    }
+
     public static Task ScheduleGemProjectile(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, int action, int recoveryGeneration, CooldownUseTicket? ticket, SkillCriticalRoll criticalRoll,
@@ -128,16 +164,20 @@ public static partial class Game
         var session = ProjectilesFor(player);
         session.Advance();
         bool attack = SkillsFor(player).IsAttack(gem.Effect);
+        var effect = SkillsFor(player).EffectId(gem.Effect);
+        bool nativeBarrage = IsBarrageGem(effect);
+        // Vaal Lightning Arrow uses the native barrage stat for its own redirecting volley.
+        int barrageCount = attack && !nativeBarrage && effect != VaalLightningArrowEffect
+            ? BarrageSupportCount(player, skillId, gem.Effect) : 0;
         // On a lockstep client every action the server starts is one the client runs: a Move started before the release
         // (the early cancel it allows, LockstepPlayerFree) ended the client's attack there, so it ends this release too.
-        bool cancelOnNewAction = !attack || player.Connection.LockstepClient
+        bool cancelOnNewAction = !attack || player.Connection.LockstepClient || barrageCount > 1
             || ResolveProjectileDefinition(gem.Effect)?.CancelWindupOnNewAction == true;
         int? cast = attack ? 0 : CastMs(player, gem.Effect, skillId);
         if (cast is null) return Task.CompletedTask;
         // From the swing's start when it began before now (a lockstep walk-up's goal frame, CastGemSkill's swingAt).
         double acceptedAt = swingAt ?? AreaTime(player);
         // A Spectral Throw's own weapon leaves on the client's swing (SpectralThrowRelease), without the server-object lead.
-        var effect = SkillsFor(player).EffectId(gem.Effect);
         double attackSeconds = attack ? SupportedAttackSeconds(player, skillId, sequence) : 0;
         double? thrown = attack && (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect) || IsSpectralHelix(effect))
             ? SpectralThrowRelease.Delay(player, Environment.GetEnvironmentVariable("Game_PLAYER_AO")
@@ -157,12 +197,60 @@ public static partial class Game
             ? PlayerActionCurrent(player, action)
             : player.PlayerLife > 0 && player.ElementalAilments.ActionFactor(AreaTime(player)) > 0 && !player.HitRecovery.Active(AreaTime(player))))
             && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
-        if (IsBarrageGem(SkillsFor(player).EffectId(gem.Effect)))
+        int CurrentAttackRepeats() => SelfProjectileAttackRepeats(player, skillId)
+            + (!nativeBarrage && barrageCount <= 1 ? RangedAttackRepeats(player, skillId) : 0);
+        int attackRepeats = attack ? CurrentAttackRepeats() : 0;
+        bool RepeatCurrent(int ordinal) => Valid() && (!attack || ordinal == 0
+            || PlayerActionCurrent(player, action) && CurrentAttackRepeats() >= ordinal);
+        if (nativeBarrage)
         {
             var completedAttack = SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
-            ScheduleBarrage(player, session, skillId, gem.Effect, acceptedAt, attackSeconds,
-                sequence, Valid, firstRelease => CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll,
-                    sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice), completedAttack);
+            for (int repeat = 0; repeat <= attackRepeats; repeat++)
+            {
+                int ordinal = repeat;
+                ScheduleBarrage(player, session, skillId, gem.Effect, acceptedAt + ordinal * attackSeconds, attackSeconds,
+                    sequence, () => RepeatCurrent(ordinal), firstRelease => CaptureGemProjectile(player, session, skillId,
+                        gem, aim, criticalRoll, sequence, repeatsLeft: (uint)(attackRepeats - ordinal), releaseDelay: firstRelease,
+                        cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal), ordinal == 0 ? completedAttack : null);
+            }
+            return Task.CompletedTask;
+        }
+        if (barrageCount > 1)
+        {
+            var (first, interval) = BarrageReleaseTiming(player, attackSeconds, barrageCount);
+            var completedAttack = SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
+            for (int repeat = 0; repeat <= attackRepeats; repeat++)
+            {
+                int ordinal = repeat;
+                session.Schedule(ProjectileRuntime.Time(acceptedAt + ordinal * attackSeconds + first), () => RepeatCurrent(ordinal), () =>
+                {
+                    uint repeatsLeft = (uint)(attackRepeats - ordinal);
+                    var use = ClientDrawnVolley(player, session, skillId, gem,
+                        CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence,
+                            repeatsLeft: repeatsLeft, releaseDelay: first, cryExerted: cryExerted, sacrifice: sacrifice,
+                            rallyingDamage: rallyingDamage, repeat: ordinal, playerAction: true), sequence, repeatsLeft);
+                    if (use.Profile is not { CountConsumer: ProjectileCountConsumer.Primary, Count: > 1 }) return use;
+                    var profile = use.Profile;
+                    if (profile.ParallelOrigins is null && profile.NativeVolley is not { Nova: true } and not { Angles: not null })
+                    {
+                        var stats = MergeSkillStats(CharacterPlayerStats(player), SupportedSkill(player, skillId).Stats);
+                        float spread = stats.GetValueOrDefault(Stat.NoBarrageProjectileSpread) != 0 ? 0
+                            : MathF.PI / 72 * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.BarrageSupportProjectileSpreadPlusPct) / 100f);
+                        var angles = new double[profile.Count];
+                        for (int i = 0; i < angles.Length; i++)
+                        {
+                            var random = new AnimationVariantSelector.NativeRandom([sequence, use.Emitter.Id, (uint)i]);
+                            angles[i] = random.Range(-spread, spread);
+                        }
+                        profile = profile with { NativeVolley = new() { Angles = angles } };
+                    }
+                    return use with
+                    {
+                        CanEmit = () => RepeatCurrent(ordinal),
+                        Profile = profile with { SequentialDelay = Math.Max(1, ProjectileRuntime.Time(interval)), ShareSequentialHits = false },
+                    };
+                }, ordinal == 0 ? completedAttack : null);
+            }
             return Task.CompletedTask;
         }
         // A spell's repeats (SpellRepeats) release again a cast time apart, with the use's critical roll; a new action
@@ -215,6 +303,63 @@ public static partial class Game
             }
             return Task.CompletedTask;
         }
+        if (effect == VaalSplitArrowEffect)
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            session.Schedule(ProjectileRuntime.Time(acceptedAt + delay), () => Valid() && VaalAdmissionCurrent(player, paid),
+                () => CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null,
+                    sequence: sequence, releaseDelay: delay, sacrifice: sacrifice, hitAndAilmentMore: paid.PactDamageMore,
+                    playerAction: true));
+            return Task.CompletedTask;
+        }
+        if (effect == VaalSpectralThrowEffect)
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            bool ReleasedCurrent() => session.Active && player.PlayerLife > 0 && player.ProjectileActive(epoch);
+            session.ScheduleContact(ProjectileRuntime.Time(acceptedAt + delay), () => Valid() && VaalAdmissionCurrent(player, paid), () =>
+            {
+                var source = SupportedSkill(player, skillId);
+                var use = ClientDrawnVolley(player, session, skillId, gem, CaptureGemProjectile(player, session, skillId,
+                    gem, aim, criticalRoll, weaponHand: null, sequence: sequence, releaseDelay: delay, sacrifice: sacrifice,
+                    capturedSkill: source, hitAndAilmentMore: paid.PactDamageMore, playerAction: true), sequence, 0);
+                ReleaseVaalSpectralThrow(session, use, source.Stats, ReleasedCurrent);
+            });
+            return Task.CompletedTask;
+        }
+        if (effect == VaalPowerSiphonEffect)
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            var attackCompleted = SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
+            session.ScheduleContact(ProjectileRuntime.Time(acceptedAt + delay), () => Valid() && VaalAdmissionCurrent(player, paid),
+                () =>
+                {
+                    var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null,
+                        sequence: sequence, releaseDelay: delay, sacrifice: sacrifice,
+                        hitAndAilmentMore: paid.PactDamageMore, playerAction: true);
+                    if (AimVaalPowerSiphon(player, use) is { } volley) session.ReleaseNow(volley);
+                    attackCompleted?.Invoke();
+                });
+            return Task.CompletedTask;
+        }
+        if (effect == VaalLightningArrowEffect)
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            session.Schedule(ProjectileRuntime.Time(acceptedAt + delay), () => Valid() && VaalAdmissionCurrent(player, paid),
+                () =>
+                {
+                    var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null,
+                        sequence: sequence, releaseDelay: delay, cryExerted: cryExerted, sacrifice: sacrifice,
+                        hitAndAilmentMore: paid.PactDamageMore, playerAction: true);
+                    return PrepareVaalLightningArrow(use, attackSeconds,
+                        SupportedSkill(player, skillId).Stats.GetValueOrDefault(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct))
+                        with { CanEmit = Valid };
+                }, SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim));
+            return Task.CompletedTask;
+        }
         if (effect == VaalVenomGyreEffect)
         {
             if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
@@ -238,7 +383,7 @@ public static partial class Game
                 return Task.CompletedTask;
             paidIceShot = paid;
         }
-        int repeats = attack ? RangedAttackRepeats(player, skillId) : SpellRepeats(player, skillId, gem.Effect);
+        int repeats = attack ? attackRepeats : SpellRepeats(player, skillId, gem.Effect);
         double repeatSeconds = attack ? attackSeconds : cast.Value / 1000d;
         var intensity = CastingIntensity(player, skillId);
         var ghorr = CastingGhorrSpell(player, skillId);
@@ -253,16 +398,16 @@ public static partial class Game
         } : completed;
         if (attack)
             firstCompleted += SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
+        int perReoccurrence = UnleashDamagePerReoccurrence(player, seals);
         for (int release = 0; release <= repeats + seals; release++)
         {
             int ordinal = Math.Max(0, release - seals);
             int left = repeats - ordinal;
-            double more = (release > 0 && release <= seals ? reoccurrenceMore : 1) * (paidIceShot?.PactDamageMore ?? 1);
-            double releaseMore = (beidat?.More ?? 1) * (attack ? RangedRepeatDamageMore(player, ordinal, repeats) : 1);
+            double more = UnleashReoccurrenceMultiplier(release, seals, reoccurrenceMore, perReoccurrence)
+                * (paidIceShot?.PactDamageMore ?? 1);
+            double releaseMore = (beidat?.More ?? 1) * (attack && attackRepeats > 0 ? RangedRepeatDamageMore(player, ordinal, repeats) : 1);
             double castOffset = ordinal + Math.Min(release, seals) * .1;
-            // A new action ends an attack's remaining repeats, as it ends the client's (the melee repeats' rule), though
-            // the paid first release survives a Move.
-            Func<bool> current = attack && ordinal > 0 ? () => PlayerActionCurrent(player, action) && Valid() : Valid;
+            Func<bool> current = () => RepeatCurrent(ordinal);
             bool first = release == 0;
             if (first && paidIceShot is { } paidUse)
             {
@@ -286,6 +431,16 @@ public static partial class Game
                 }, release == 0 ? firstCompleted : completed);
         }
         return Task.CompletedTask;
+    }
+
+    static int BarrageSupportCount(Player player, ushort skill, int effect)
+    {
+        var own = SupportedSkill(player, skill).Stats;
+        if (own.GetValueOrDefault(Stat.ProjectilesBarrage) == 0 || ResolveProjectileDefinition(effect) is not { } definition)
+            return 0;
+        var stats = MergeSkillStats(CharacterPlayerStats(player), own);
+        var profile = definition.Parameters.Resolve(stats.GetValueOrDefault, 1, ArrowsFor(player, effect));
+        return profile.CountConsumer == ProjectileCountConsumer.Primary ? profile.Count : 0;
     }
 
     // A spell's projectiles are the client's own (ClientPredicted): the server spreads them as the client's volley
@@ -389,7 +544,6 @@ public static partial class Game
     // notable, else 150 cells; a return, 0x141bb5570, flies back to the caster's cell and that range on), its object
     // contact from the row's radii and the target's size instead of the server's 4-cell stand-in, its return rolls, and
     // its volley: 0x141bb3e30 picks parallel (0x141bbb460) and random directions (0x141bbbd10) before nova and fan.
-    // shortcut: parallel keeps the server's fan until it is ported.
     public static ProjectileProfile ClientDrawnProfile(Player player, ProjectileProfile profile, Func<uint, int> get,
         ushort sequence, ProjectileVector aim, uint repeatsLeft = 0, uint? emitter = null)
     {
@@ -436,6 +590,11 @@ public static partial class Game
             rolls[i] = new AnimationVariantSelector.NativeRandom([sequence, (uint)(i + 2), owner, repeatsLeft, 0, 0, 0, 0]).Uniform(0, 99);
         return rolls;
     }
+
+    static int OffHandProjectiles(AttackHand hand, IReadOnlyDictionary<uint, int>? local) =>
+        hand != AttackHand.Off || local is null ? 0 : ActorScale.Saturate(
+            (long)local.GetValueOrDefault(Stat.AttacksNumberOfAdditionalProjectilesWhenInOffHand)
+            + local.GetValueOrDefault(Stat.UniqueAttacksFireXAdditionalProjectilesWhileInOffHand));
 
     public static ProjectileUse CaptureGemProjectile(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
@@ -484,19 +643,31 @@ public static partial class Game
         int extraBeidatProjectiles = CastingBeidatSpell(player, skillId)?.Projectiles ?? 0;
         int disgorgeProjectiles = allowDisgorge ? DisgorgeProjectiles(player, own) : 0;
         var placed = from is not null ? PlacedKind(admittedGem) : default;
+        bool spell = !SkillsFor(player).IsAttack(gem.Effect);
+        // Resolve the actual swinging hand before applying weapon-local projectile modifiers. Totems use the main hand.
+        var swingHand = spell || totem is not null ? AttackHand.Main : weaponHand ?? AttackHandFor(player, skillId, sequence);
+        var shield = spell ? null : ShieldWeapon(player, skillId);
+        var attackSource = spell || shield is not null ? null : HandWeapon(player, swingHand);
+        var local = attackSource?.LocalSources;
+        int extraMainHandChains = swingHand == AttackHand.Main
+            ? local?.GetValueOrDefault(Stat.AttacksNumOfAdditionalChainsWhenInMainHand) ?? 0 : 0;
         int extraPlacedChains = placed.Trap || placed.Mine ? merged.GetValueOrDefault(Stat.TrapMineSkillNumOfAdditionalChains) : 0;
+        int offHandProjectiles = OffHandProjectiles(swingHand, local);
         int Get(uint k) => k switch
         {
+            Stat.AttacksNumberOfAdditionalProjectiles => ActorScale.Saturate((long)merged.GetValueOrDefault(k) + offHandProjectiles),
             Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
-            Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Add(k, merged.GetValueOrDefault(k), extraPlacedChains),
+            Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Saturate(
+                (long)merged.GetValueOrDefault(k) + extraPlacedChains + extraMainHandChains),
             _ => merged.GetValueOrDefault(k),
         };
         int Player(uint k) => playerStats.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
-        var definition = ResolveProjectileDefinition(gem.Effect) ?? (ArrowRain(SkillsFor(player).EffectId(gem.Effect)) ? GroundArrow : null)
+        string? effect = SkillsFor(player).EffectId(gem.Effect);
+        var definition = ResolveProjectileDefinition(gem.Effect)
+            ?? (ArrowRain(effect) || effect == VaalRainOfArrowsEffect ? GroundArrow : null)
             ?? throw new InvalidOperationException("No projectile definition at release.");
         string metadata = definition.Metadata;
-        string? effect = SkillsFor(player).EffectId(gem.Effect);
         int baseSpeed = IsSpectralHelix(effect) ? 1500 : SkillsFor(player).Projectile(metadata)?.Speed ?? 1000;
         string? speedOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED");
         int frostBladesSpeed = IsFrostBlades(gem.Effect) ? Get(Stat.FrostBladesProjectileSpeedPlusPct) : 0;
@@ -532,7 +703,6 @@ public static partial class Game
             throw new InvalidOperationException("Projectile recipe requires a projectile terrain mask");
         var target = ProjectileSession.Vector(aim);
         var direction = (target - origin).Unit;
-        bool spell = !SkillsFor(player).IsAttack(gem.Effect);
         bool projectileAttack = projectileDamage && !spell && SkillsFor(player).IsProjectile(gem.Effect);
         // Arrow Nova fires one payload arrow to the aim, then the skill's arrows in a circle from there.
         bool rain = SkillsFor(player).IsAttack(gem.Effect)
@@ -568,14 +738,8 @@ public static partial class Game
             profile = profile with { NativeVolley = new() { Nova = true } };
         int variation = SkillArtVariation(player, gem.Gem);
         profile = profile with { Id = Art.Projectile(profile.Id, variation) };
-        // A dual-wielded attack's projectiles carry the hand this use swings (AttackHands): its weapon's damage, local
-        // modifiers, accuracy and critical chance. A totem's own use swings the main hand.
-        var swingHand = spell || totem is not null ? AttackHand.Main : weaponHand ?? AttackHandFor(player, skillId, sequence);
-        var shield = spell ? null : ShieldWeapon(player, skillId);
         var handWeapon = shield ?? OffHandSwing(player, swingHand);
         int? handCritical = SwingWeaponCritical(player, swingHand, playerStats);
-        var attackSource = spell || shield is not null ? null : HandWeapon(player, swingHand);
-        var local = attackSource?.LocalSources;
         int addedChaos = sacrifice?.AddedChaos() ?? 0;
         string hand = spell ? "spell" : "main_hand";
         var hitInputs = SupportedHitInputsFor(player, skillId, area: false, weapon: handWeapon, capturedGem: admittedGem,
@@ -690,14 +854,17 @@ public static partial class Game
             Penetration = Penetration.Of(playerStats, Stats, !spell, own, local), ResistanceMods = HitResistMods(playerStats, own, local),
             ImpaleSettings = impale.Base, CriticalImpaleSettings = criticalImpale, ImpaleMasteries = new(impale),
             AccuracyProfile = accuracy, CriticalRoll = criticalRoll,
-            Leech = HitLeechSources(playerStats, !spell, own, weaponAttack ? local : null, secondary: hitInputs?.Secondary == true), WeaponLocal = local,
+            Leech = HitLeechSources(playerStats, !spell, own, weaponAttack ? local : null,
+                secondary: hitInputs?.Secondary == true),
+            WeaponLocal = local,
             ImpaleChance = spell ? 0 : Get(Stat.ImpaleOnHitPctChance),
             // Burning Arrow's 25% base_chance_to_ignite_% and the caster's sources, with the panel's ignite range.
             Ignite = WithOverheat(player, skillId, NotedIgnite(player, skillId,
                 WithIgniteSpread(ignite, playerStats, own, spell, hand))),
             Poison = WithOverheat(player, skillId, PoisonSettingsFrom(ailmentRows, poisonHand, Get, local,
                 projectileAttack: projectileDamage && !spell,
-                applyTriggeredSpellPoison: hitInputs?.ApplyTriggeredSpellPoison == true, player: player)),
+                applyTriggeredSpellPoison: hitInputs?.ApplyTriggeredSpellPoison == true, player: player,
+                weaponClass: hitInputs?.WeaponClass)),
             PoisonSkill = hitInputs is null ? default : SkillPoisonStats.Of(hitInputs.ActiveSkill, Get),
             EssenceDrain = EssenceDrainCast(player, skillId, gem.Effect, admittedGem, actualCaster ?? playerStats, placedMine,
                 fromTotem: totem is not null),
@@ -717,7 +884,8 @@ public static partial class Game
                         bow: WeaponProfileFor(player, activeSet: true).Bow, projectileAttack: projectileAttack, player: player)),
                 WithOverheat(player, skillId, PoisonSettingsFrom(blindedRows, poisonHand, Get, local,
                     projectileAttack: projectileDamage && !spell,
-                    applyTriggeredSpellPoison: hitInputs.ApplyTriggeredSpellPoison, player: player))),
+                    applyTriggeredSpellPoison: hitInputs.ApplyTriggeredSpellPoison, player: player,
+                    weaponClass: hitInputs.WeaponClass))),
             MaimChance = spell ? 0 : ActorScale.Saturate((long)Get(Stat.ProjectileAttacksChanceToMaimOnHitPctIfYouHaveBeastMinion)
                 + (projectileDamage && Get(Stat.KeystoneBarbedTips) != 0 ? 100 : 0)),
             AccuracyMoreUnique = player.Pools.AccuracyMoreVsUniquePct,

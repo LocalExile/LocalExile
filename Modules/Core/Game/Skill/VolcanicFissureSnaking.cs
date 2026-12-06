@@ -13,16 +13,18 @@ public static partial class Game
     static void ScheduleSnakingFissureLocked(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetainedAreaAttack source,
         (int X, int Y) from, (int X, int Y) aim, double now, ushort actionHash, ushort sequence, int repeat,
-        double radiusMore, SkillCriticalRoll criticalRoll, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted, int? rallyingDamage)
+        double radiusMore, SkillCriticalRoll criticalRoll, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted,
+        int? rallyingDamage, IReadOnlyDictionary<uint, int> areaStats)
     {
         var session = ProjectilesFor(player);
-        var stats = SkillAreaStats(player, source.Gem.Stats, gem.Effect);
+        var stats = SkillAreaStats(player, areaStats, gem.Effect);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         int body = (int)Math.Floor(SkillArea.Radius(10, Get, spell: false) * radiusMore);
         int blast = (int)Math.Floor(SkillArea.Radius(14, Get, spell: false) * radiusMore);
         double speed = SnakingFissureSpeed * Math.Max(.01, 1 + Get(Stat.VolcanicFissureSpeedPlusPct) / 100d);
         int additional = Math.Max(0, Get(Stat.VaalVolcanicFissureCrackRepeatCount));
-        bool Current() => session.Active && player.PlayerLife != 0 && !player.LeavingArea && !player.Closed;
+        bool Current() => session.Active && player.PlayerLife != 0 && !player.LeavingArea && !player.Closed
+            && (source.VaalPayment is null || player.ProjectileActive(source.VaalPayment.Epoch));
         bool Walkable((int X, int Y) point) =>
             player.Layout.WalkableFor(point.X, point.Y, 0) && !player.Barrier.Contains(point);
         bool CanReach((int X, int Y) from, (int X, int Y) target) =>
@@ -69,7 +71,7 @@ public static partial class Game
             if (path.Count != 0) writer.F32((float)(length * WorldUnits.PerCell));
             session.World(player.Id, InstanceProtocol.ActionUpdate(player.Id, actionHash, skillId, sequence, writer.ToArray(),
                 detachId: SnakingFissureDetachId),
-                $"0x02c8 Snaking Fissure at {(path.Count == 0 ? "end" : path[^1].ToString())}");
+                $"0x02c8 {gem.Name} at {(path.Count == 0 ? "end" : path[^1].ToString())}");
         }
 
         void Continue((int X, int Y) at, int remaining, HashSet<uint> lastBlast)
@@ -171,6 +173,19 @@ public static partial class Game
                     legStart = at;
                     session.Runtime.Schedule(at + Math.Min(ProjectileRuntime.TickQuanta,
                         ProjectileRuntime.Time((vertices[leg] - next).Length / speed)), Advance);
+                    return;
+                }
+                if (source.FissureMortar is { } mortar)
+                {
+                    uint ordinal = unchecked((uint)repeat * ((uint)additional + 1) + (uint)(additional - remaining));
+                    var volley = FissureMortarVolley(player, mortar, start, end, sequence, ordinal, radiusMore);
+                    session.ReleaseNow(volley);
+                    if (volley.Profile.EndArea is { Radius: > 0 } eruption)
+                        TriggerEarthshatterSpikesLocked(player, end, eruption.Radius, time);
+                    if (remaining > 0)
+                        session.Runtime.Schedule(at + ProjectileRuntime.Time(SnakingFissureContinuation),
+                            () => Continue(end, remaining - 1, hitOnPath));
+                    else Update([], 0);
                     return;
                 }
                 var lastBlast = new HashSet<uint>();

@@ -73,7 +73,10 @@ sealed partial class VendorRecipes
                 foreach (var (tag, name) in new[] { ("physical", "Lithomancer's"), ("fire", "Flame Shaper's"), ("cold", "Frost Singer's"),
                              ("lightning", "Thunderhand's"), ("chaos", "Mad Lord's") })
                 {
-                    var gems = QualitySubset(pool.Where(i => i.Left > 0 && i.Item.Quality > 0 && i.Type.Components.Contains("SkillGem") && i.Type.Tags.Contains(tag)).ToList());
+                    var gems = QualitySubset(pool.Where(i => i.Left > 0 && i.Item.Quality > 0
+                        && _catalog.Gem(i.Type) is { IsSupport: false }
+                        && _gemFamilies.HasTag(i.Type.Row, i.Item.GemVariant, "spell")
+                        && _gemFamilies.HasTag(i.Type.Row, i.Item.GemVariant, tag)).ToList());
                     var mod = _catalog.Mods.All.FirstOrDefault(m => m.Name == name && m.Domain == 1 && m.WeightFor(weapon.Type.Tags) > 0);
                     if (gems is not { Count: >= 2 } || mod is null) continue;
                     var rolled = WithMod(weapon, mod);

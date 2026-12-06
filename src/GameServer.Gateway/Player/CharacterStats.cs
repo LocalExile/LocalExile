@@ -65,6 +65,7 @@ public static class CharacterStats
         public int ArmourAt(bool moving) => moving ? ArmourWhileMoving ?? Armour : Armour;
         // Calculated zero attributes are valid; legacy partial pool records may still need class defaults.
         public bool AttributesResolved { get; init; }
+        public int AdditiveMaximumManaPct { get; init; }
         public bool IgnoreAttributeRequirements { get; init; }
         public bool FixedMovementVelocity { get; init; }
         public bool EvasionBasedOnWard { get; init; }
@@ -170,6 +171,7 @@ public static class CharacterStats
         public bool ConvertSuppressionToSpellDodge { get; init; }
         public int BaseSpellDodgeChance { get; init; }
         public int MeleeDamageBonusAttributesFromJewels { get; init; }
+        public bool IronFortressStrengthBonus { get; init; }
         public bool NoEnergyShield { get; init; }
         public bool NoEnergyShieldFromIntelligence { get; init; }
         public bool EnergyShieldAdditiveModifiersInsteadApplyToWard { get; init; }
@@ -425,14 +427,15 @@ public static class CharacterStats
         // PoB CalcOffence: rate = base rate * (1 + increased / 100) * more. The client takes one integer
         // main_hand_attack_speed_+%, so send the equivalent increased value (93 for 75% increased and 10% more).
         // attack_speed_+%_per_200_accuracy_rating is per 150 in its own text and in the client: floor(accuracy / 150) x value
-        // joins increased (0x1427088d0). shortcut: the off hand uses this accuracy and a gem's own accuracy does not count,
-        // until a weapon's local accuracy feeds the pools per hand.
+        // joins increased (0x1427088d0). The default off-hand attack replaces this main-hand contribution
+        // when the weapon's local accuracy changes the number of complete groups.
         int attackSpeedIncreased = b.AttackSpeedPct + accuracy / 150 * b.AttackSpeedPer150Accuracy;
         int attackSpeedPct = ResolveAttackSpeed(attackSpeedIncreased, b.AttackSpeedMorePct);
         return new(level, life, mana, accuracy, ExperienceFor(level),
             Armour: armour, ArmourPct: armourPct, Evasion: evasion, EvasionPct: evasionPct,
             EnergyShieldPct: energyShieldPct, EnergyShield: energyShield,
-            MeleePhysicalDamagePct: (int)Math.Clamp((b.NoStrengthBonuses ? 0L : (str + (long)b.MeleeDamageBonusAttributesFromJewels) / 5)
+            MeleePhysicalDamagePct: (int)Math.Clamp((b.NoStrengthBonuses ? 0L
+                : DamageStats.InherentStrengthDamage(str + (long)b.MeleeDamageBonusAttributesFromJewels, b.IronFortressStrengthBonus))
                 + b.MeleePhysicalDamagePct, int.MinValue, int.MaxValue),
             Strength: str, Dexterity: dex, Intelligence: intel,
             FireResistance: BaseResistance + b.FireResistance, ColdResistance: BaseResistance + b.ColdResistance,
@@ -474,6 +477,7 @@ public static class CharacterStats
             Ward: ward,
             EvasionWhileMoving: evasionWhileMoving)
             {
+                AdditiveMaximumManaPct = manaPct,
                 ArmourWhileMoving = armourWhileMoving,
                 AttributesResolved = true, AccuracyBase = accuracyBase,
                 AttackSpeedIncreasedPct = attackSpeedIncreased, AttackSpeedMorePct = b.AttackSpeedMorePct,

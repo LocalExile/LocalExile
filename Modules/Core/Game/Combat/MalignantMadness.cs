@@ -41,10 +41,10 @@ public static partial class Game
         if (state is null && auras.Length == 0) return double.PositiveInfinity;
 
         bool Covers(CurseAura aura) => living && aura.MadnessSeconds > 0
-            && InZone(player, player.Id, EnemyAuraZones, CurseZone + aura.Aura.SkillId, monster.ObjectId);
+            && InZone(player, player.Id, EnemyAuraZones, CurseZone + aura.Skill, monster.ObjectId);
         if (state is not null)
             foreach (var key in state.ReadyAt.Keys)
-                if (key.Caster == player && !auras.Any(a => a.Aura.SkillId == key.Skill && Covers(a)))
+                if (key.Caster == player && !auras.Any(a => a.Skill == key.Skill && Covers(a)))
                     state.ReadyAt.Remove(key);
 
         double wake = double.PositiveInfinity;
@@ -52,7 +52,7 @@ public static partial class Game
         {
             if (!Covers(aura)) continue;
             state ??= MalignantMadness.GetValue(monster, _ => new(player.Area));
-            var key = (player, aura.Aura.SkillId);
+            var key = (player, aura.Skill);
             if (!state.ReadyAt.TryGetValue(key, out double ready))
                 state.ReadyAt.Add(key, ready = now + aura.MadnessSeconds);
             if (ready > now) wake = Math.Min(wake, ready);

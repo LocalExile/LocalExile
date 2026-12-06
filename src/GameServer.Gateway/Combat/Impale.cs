@@ -19,7 +19,21 @@ public sealed class ImpaleState
     /// <summary>Stored physical damage after the most recent expiry/consumption observation.</summary>
     public double Bonus => _stacks.Sum(s => s.Stored);
 
-    public void Expire(double now) => _stacks.RemoveAll(s => s.ExpiresAt <= now);
+    public void Expire(double now)
+    {
+        int count = _stacks.Count;
+        int kept = 0;
+        while (kept < count && !(now >= _stacks[kept].ExpiresAt)) kept++;
+        if (kept == count) return;
+
+        for (int i = kept + 1; i < count; i++)
+        {
+            var stack = _stacks[i];
+            if (now >= stack.ExpiresAt) continue;
+            _stacks[kept++] = stack;
+        }
+        _stacks.RemoveRange(kept, count - kept);
+    }
 
     /// <summary>Expires stale stacks and returns the live count at <paramref name="now"/>.</summary>
     public int LiveStacks(double now) { Expire(now); return _stacks.Count; }

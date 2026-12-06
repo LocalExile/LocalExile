@@ -21,6 +21,8 @@ public static partial class Game
     }
     enum IncomingTriggerKind { DamageTaken, Stunned, WardBreak }
 
+    const string DamageTakenTriggerSupport = "SupportCastWhenDamageTaken";
+
     static readonly Store<Player, DamageTakenTriggers> DamageTriggers = new();
     static readonly Store<Player, DamageTakenTriggers> StunTriggers = new();
     static readonly Store<Player, DamageTakenTriggers> WardBreakTriggers = new();
@@ -50,7 +52,7 @@ public static partial class Game
             IncomingTriggerKind.Stunned => SupportHas(s, Stat.CastOnStunnedPct),
             IncomingTriggerKind.WardBreak => s.Effect.Id == "SupportCastOnWardBreak"
                 || (!gem.Granted && SupportHas(s, Stat.TriggerOnWardBreakPctChance)),
-            _ => s.Effect.Id == "SupportCastWhenDamageTaken",
+            _ => s.Effect.Id == DamageTakenTriggerSupport,
         });
 
     public static string? TriggerOnlyReason(SupportedGem gem)
@@ -77,7 +79,7 @@ public static partial class Game
             return "Animate Guardian's Weapon triggers from a qualifying minion kill";
         if (GolemStat(gem.Stats, Stat.CastOnLoseCatsStealth) != 0)
             return "this skill can only trigger when Cat's Stealth is lost";
-        if (gem.Supports.Any(s => s.Effect.Id == "SupportCastWhenDamageTaken"))
+        if (IncomingTriggerSupport(gem, IncomingTriggerKind.DamageTaken) is not null)
             return "this skill can only trigger when damage is taken";
         if (gem.Supports.Any(s => SupportHas(s, Stat.CastOnStunnedPct)))
             return "this skill can only trigger when stunned";
@@ -397,7 +399,8 @@ public static partial class Game
     {
         readyAt = 0;
         if (!current()) return false;
-        var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget, allowDead: allowDead);
+        var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget,
+            allowDead: allowDead, damageTaken: support?.Effect.Id == DamageTakenTriggerSupport);
         if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true, allowDead: allowDead)) return false;
         var playerStats = CharacterPlayerStats(player);
         int milliseconds = TriggeredSpellCooldownMilliseconds(player, skillId, gem,

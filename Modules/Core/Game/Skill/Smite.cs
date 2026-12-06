@@ -81,18 +81,15 @@ public static partial class Game
         }
         uint primary = LightningStrikeTarget(player, from, aim, target, now);
         if (primary != 0 && player.Area.Monsters.TryGetValue(primary, out var enemy)) Hit(enemy.Walk.Position(now), primary);
-        if (ancestralTargets > 0)
-        {
-            var (spirits, _, _) = StrikeExtrasLocked(player, id, gem.Effect, skill.Stats, from, aim, sequence, primary, now,
-                exertedTargets: ancestralTargets);
-            foreach (uint extra in spirits)
-                if (player.Area.Monsters.TryGetValue(extra, out var monster))
-                {
-                    var at = monster.Walk.Position(now);
-                    Hit(at, extra);
-                    if (!centres.Contains(at)) centres.Add(at);
-                }
-        }
+        var (spirits, _, _) = StrikeExtrasLocked(player, id, gem.Effect, skill.Stats, from, aim, sequence, primary, now,
+            exertedTargets: ancestralTargets, recordLocation: ancestralTargets > 0);
+        foreach (uint extra in spirits)
+            if (player.Area.Monsters.TryGetValue(extra, out var monster))
+            {
+                var at = monster.Walk.Position(now);
+                Hit(at, extra);
+                if (!centres.Contains(at)) centres.Add(at);
+            }
         int radius = SkillRadius(player, skill.Stats, false, gem.Effect);
         foreach (var at in centres)
         {

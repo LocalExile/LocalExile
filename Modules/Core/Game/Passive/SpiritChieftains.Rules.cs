@@ -45,6 +45,14 @@ public static partial class Game
 
     [ThreadStatic] static List<EntityId>? nearbyRareCandidates;
 
+    static bool UniqueInPresenceForStatSnapshot(Player player, double now)
+    {
+        if (player.Area.Driven && !player.Area.Owned)
+            return player.StatSourcesCache?.Key.Flags is ReadFlags known
+                && known.TryGetValueUnrecorded(StatConditions.UniqueEnemyInPresence, out bool present) && present;
+        return MonsterInPresenceLocked(player, now, allowRare: false);
+    }
+
     static bool RareOrUniqueForStatSnapshot(Player player, double now)
     {
         // Only the area frame owns its grid. Readers elsewhere use its last published condition.
@@ -55,7 +63,10 @@ public static partial class Game
     }
 
     /// <summary>Whether a living hostile Rare or Unique monster is within the 80-cell radius.</summary>
-    public static bool RareOrUniqueEnemyNearbyLocked(Player player, double now)
+    public static bool RareOrUniqueEnemyNearbyLocked(Player player, double now) =>
+        MonsterInPresenceLocked(player, now, allowRare: true);
+
+    static bool MonsterInPresenceLocked(Player player, double now, bool allowRare)
     {
         var area = player.Area;
         if (area.Monsters.Count == 0) return false;
@@ -66,7 +77,7 @@ public static partial class Game
         foreach (var id in candidates)
         {
             if (area.Monsters.TryGetValue(id.Value, out var m) && m.Hostile && !m.Dead && m.Life > 0
-                && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && (m.Rarity == MonsterRarity.Unique || allowRare && m.Rarity == MonsterRarity.Rare)
                 && Dist(m.Walk.Position(now), here) <= PresenceRadius)
                 return true;
         }

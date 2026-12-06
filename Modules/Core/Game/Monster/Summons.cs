@@ -938,13 +938,21 @@ public static partial class Game
         if (animated is not null)
         {
             fighter.Equipment = animated.Equipment;
-            var items = definition.Family == "Clone" ? fighter.Equipment.Where(p => p.Key is 2 or 3).Select(p => p.Value) : fighter.Equipment.Values;
-            fighter.Gear = ItemModStats.Sum(items, ItemsFor(player).Mods);
-            if (definition.Family == "AnimatedGuardian")
+            var catalog = ItemsFor(player);
+            bool inheritGloves = definition.Family == "Clone"
+                && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
+                && catalog.ByHash(quiver.TypeHash)?.Class == "Quiver"
+                && ItemModStats.Sum([quiver], catalog.Mods).GetValueOrDefault(Stat.BlinkAndMirrorArrowClonesInheritGloves) != 0;
+            var items = definition.Family == "Clone"
+                ? fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
+                    || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)
+                : fighter.Equipment.Values;
+            fighter.Gear = ItemModStats.Sum(items, catalog.Mods);
+            if (definition.Family == "AnimatedGuardian" || inheritGloves)
             {
-                var catalog = ItemsFor(player);
                 foreach (var (slot, defenceItem) in fighter.Equipment)
                 {
+                    if (inheritGloves && slot != PlayerInventories.Gloves) continue;
                     if (slot is not (PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves
                         or PlayerInventories.Boots or PlayerInventories.Offhand1)
                         || catalog.ByHash(defenceItem.TypeHash) is not { } type
@@ -1193,6 +1201,7 @@ public static partial class Game
         }
         ClearEffigyHexesLocked(fighter);
         if (fighter.Definition.Kind == ItemHarbingerFamily) ClearItemHarbingerLocked(player, fighter);
+        if (fighter.Definition.Kind == TauntingContraptionFamily) ClearContraptionTauntsLocked(player, fighter);
         SpectreChildParents.Remove(fighter);
         player.Summons.Fighters.Remove(fighter.Id); player.Summons.Until.Remove(fighter.Id);
         player.Summons.Definitions.Remove(fighter.Id); player.Summons.Weapons.Remove(fighter.Id);

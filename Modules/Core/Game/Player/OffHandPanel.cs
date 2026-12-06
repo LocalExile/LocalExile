@@ -60,7 +60,7 @@ public static partial class Game
             (Stat.OffHandChanceToHitEvasiveMonstersPct, accuracy.Chance(Monsters.BaseEvasiveEvasion(pools.Level) ?? 0, false, false)),
             // The attack's final off-hand speed: the shared bucket plus off-hand-only increased speed (scaled by any
             // inherent dual-wield more multiplier). MainHandAttackSpeedPlusPct does not carry local_attack_speed_+%.
-            (Stat.OffHandAttackSpeedPlusPct, DefaultOffHandAttackSpeedPct(pools, profile, player, mainHandAttackSpeedPct)),
+            (Stat.OffHandAttackSpeedPlusPct, DefaultOffHandAttackSpeedPct(pools, profile, player, mainHandAttackSpeedPct, localDifference)),
             (Stat.OffHandCriticalStrikeChance, chance),
             (Stat.OffHandCriticalStrikeMultiplier, multiplier),
         ];

@@ -145,6 +145,11 @@ public static partial class Game
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
             return;
         }
+        if (g.Definition.Kind == TauntingContraptionFamily)
+        {
+            AdvanceContraptionTauntLocked(player, g, now);
+            return;
+        }
         UpdateGolemActionLocked(player, g, now, actionRate);
         GolemPulsesLocked(player, g, now);
         if (g.Pending is { } pending)
@@ -344,10 +349,19 @@ public static partial class Game
         var m = g.Monster;
         if (ability.Effect == ElementalHitCloneShot)
         {
-            var last = g.LastPrismaticElement;
-            int roll = AreaRng(player).Next(last is null ? 3 : 2) + (int)DamageType.Lightning;
-            if (last is { } previous && roll >= (int)previous) roll++;
-            var element = (DamageType)roll;
+            var owner = CharacterPlayerStats(player);
+            Span<DamageType> allowed = stackalloc DamageType[3];
+            int count = 0;
+            for (int i = 0; i < PrismaticBurstElements.Length; i++)
+                if (owner.GetValueOrDefault(ElementalHitBans[i]) == 0)
+                    allowed[count++] = PrismaticBurstElements[i];
+            if (count == 0) return;
+            if (count > 1 && allowed[..count].IndexOf(g.LastPrismaticElement ?? DamageType.Physical) is >= 0 and var previous)
+            {
+                allowed[previous] = allowed[count - 1];
+                count--;
+            }
+            var element = allowed[AreaRng(player).Next(count)];
             ability = GolemAbilities(player, m.Variety!, m.Level, g, g.Player, prismatic: element)
                 .Single(a => a.Effect == ElementalHitCloneShot);
             g.LastPrismaticElement = element;
@@ -990,7 +1004,8 @@ public static partial class Game
         }
         bool prey = IsPrey(player, g.Own, id, target, now);
         int roll = a.RepeatCriticalRoll ?? (effects[Stat.Of("cannot_crit")] == 0 && effects[Stat.AlwaysCrit] == 0 ? AreaRng(player).Next(10_000) : 0);
-        bool critical = GolemCriticalStrike(a, g.Monster.Mods, roll,
+        bool critical = target.Effects[Stat.NeverTakeCriticalStrike] == 0
+            && GolemCriticalStrike(a, g.Monster.Mods, roll,
             prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0,
             target.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(target, now));
         if (critical && !target.Effects.NoExtraCriticalDamage)
@@ -1120,7 +1135,7 @@ public static partial class Game
         int Golem(uint name) => PanelStats.Of(name, golemRaw);
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
             ? SkillArea.Modifier(golemRaw, a.Attack.Spell) : 1;
-        target.Ailments.Inflict(mitigated, critical, target.MaxLife, now, Golem,
+        target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, Golem,
             n => target.Effects[n], AreaRng(player), ailmentArea,
             coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
         CommitMinionHitLocked(player, id, target, hit, damage, now, $"golem {g.Id:x} {a.Id}", stun, g.Monster, g.Own, g);
@@ -1132,8 +1147,11 @@ public static partial class Game
             if (damage > 0 && (Golem(Stat.FireExposureOnHitMagnitude) < 0 || Golem(Stat.ColdExposureOnHitMagnitude) < 0
                 || Golem(Stat.LightningExposureOnHitMagnitude) < 0))
                 ExposureOnHitLocked(target, Golem, mitigated, now, random);
-            if (damage > 0 && mitigated.MinTotal > 0 && Golem(Stat.ChanceToInflictSappedPct) > 0)
-                AlternateAilmentsOnHitLocked(target, mitigated.Scale(damage / mitigated.MinTotal), critical, now, Golem, random);
+            if (damage > 0 && mitigated.MinTotal > 0
+                && (Golem(Stat.ChanceToScorchPct) > 0 || Golem(Stat.ChanceToInflictFrostburnPct) > 0
+                    || Golem(Stat.ChanceToInflictSappedPct) > 0))
+                AlternateAilmentsOnHitLocked(target, mitigated.Scale(damage / mitigated.MinTotal), critical, now, Golem,
+                    random, attack: !a.Attack.Spell && !a.Attack.Secondary);
             HitDebuffsOnHitLocked(target, Golem, a.Attack.Spell, critical, now, AreaRng(player),
                 targetWasFullLife: false, minionAttack: !a.Attack.Spell && !a.Attack.Secondary);
             TemporalChainsOnSuccessfulHitLocked(player, target, now, effects.Stats,
@@ -1323,7 +1341,6 @@ public static partial class Game
             SpreadRadians = nova ? Math.PI * 2 : p.SpreadRadians,
             DirectDamage = !p.Lobbed,
             Pierce = a.Effect == 2378 || GolemStat(a.Stats, Stat.AlwaysPierce) != 0 ? -1 : 0,
-            ContactArea = a.Effect == ElementalHitCloneShot ? ElementalHitBurst(a.Radius) : null,
             EndArea = p.Lobbed ? new("golem mortar", a.Radius) : null,
             EndAreaReasons = p.Lobbed ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
         };

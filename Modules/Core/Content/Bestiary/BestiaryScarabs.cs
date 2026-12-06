@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Bestiary;
@@ -52,13 +53,20 @@ public static partial class BestiaryTables
 
     public static Plan? PlanFor(string areaId, int level, Random random, IReadOnlyDictionary<uint, int> stats)
     {
-        if (PlanFor(areaId, level, random) is not { } ordinary) return null;
+        if (PlanForOrdinary(areaId, level, random, stats) is not { } ordinary) return null;
         var reds = ordinary.Reds.ToList();
-        Add(Math.Max(0, stats.GetValueOrDefault(Stat.MapAdditionalRedBeasts)), redPool);
+        if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapRedBeastsSpawnedInPairsChancePct), 100, random))
+            reds.AddRange(ordinary.Reds);
+        int extra = Math.Max(0, stats.GetValueOrDefault(Stat.MapAdditionalRedBeasts));
+        if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAdditionalRedBeastChancePct), 100, random))
+            extra = (int)Math.Min(256, (long)extra + 1);
+        Add(extra, redPool);
         foreach (var lure in Lures) Add(Math.Max(0, stats.GetValueOrDefault(lure.Stat)), LurePool(lure.Family));
         if (stats.GetValueOrDefault(Stat.MapBestiaryAreaContainsBlackMorrigan) > 0 && BlackMorrigan is { } morrigan)
             reds.Add(morrigan);
-        return ordinary with { Reds = reds };
+        var yellow = ordinary.YellowPool.Count == 0 ? 0
+            : Math.Clamp((long)ordinary.Yellow + stats.GetValueOrDefault(Stat.MapEinharMissionAdditionalYellows), 0, 256);
+        return ordinary with { Reds = reds, Yellow = (int)yellow };
 
         void Add(int count, IReadOnlyList<RedKind> pool)
         {
@@ -66,7 +74,7 @@ public static partial class BestiaryTables
             // Bound invalid/custom area stats; all catalog scarab combinations are far below this placement budget.
             int bounded = Math.Min(count, Math.Max(0, 256 - reds.Count));
             if (bounded < count) Console.WriteLine($"[bestiary] additional red-beast placement budget exceeded: requested {count}, placed {bounded}");
-            for (int i = 0; i < bounded; i++) reds.Add(pool[random.Next(pool.Count)]);
+            for (int i = 0; i < bounded; i++) reds.Add(DrawRed(pool, random, stats));
         }
     }
 

@@ -81,7 +81,8 @@ public static partial class Game
         : ZoneSpell(owner, skill, effect, source, centre, radius, placed, duration)
     {
         public readonly int MaxStages = stats.GetValueOrDefault(Stat.CircleOfPowerMaxStages);
-        public readonly int ManaPerStage = Math.Max(1, stats.GetValueOrDefault(Stat.BaseCircleOfPowerManaSpendPerUpgrade));
+        public int ManaPerStage = Math.Max(1, stats.GetValueOrDefault(Stat.BaseCircleOfPowerManaSpendPerUpgrade));
+        public int CritPerStage;
         public readonly int LightningMin = stats.GetValueOrDefault(Stat.CircleOfPowerMinAddedLightningPerStage);
         public readonly int LightningMax = stats.GetValueOrDefault(Stat.CircleOfPowerMaxAddedLightningPerStage);
         public readonly int EnemyDamage = stats.GetValueOrDefault(Stat.CircleOfPowerEnemyDamagePlusPctFinalAtMaxStages);
@@ -130,6 +131,11 @@ public static partial class Game
             if (state.Sigils.Remove(player, out var old)) EndZoneSpell(old, now);
             var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats);
             state.Sigils.Add(player, sigil);
+            sigil.ManaPerStage = (int)Math.Clamp(decimal.Round(
+                gem.Stats.GetValueOrDefault(Stat.BaseCircleOfPowerManaSpendPerUpgrade)
+                    * (100m + AreaStat(Stat.CircleOfPowerUpgradeCostPlusPct)) / 100m,
+                0, MidpointRounding.AwayFromZero), 1, int.MaxValue);
+            sigil.CritPerStage = AreaStat(Stat.CircleOfPowerCriticalStrikeChancePlusPctPerStage);
             ShowZoneSpell(sigil, "Metadata/Effects/Spells/circle_of_power/circle_of_power.ao", basis);
             UpdateZoneRecipients(sigil, now, changedStage: false);
         }
@@ -323,6 +329,7 @@ public static partial class Game
             return stats;
         double now = AreaTime(player);
         var here = player.Walk.Position(now);
+        AddSigilCritical(area, here, now, stats, player);
         if (area.Shields.TryGetValue(player, out var shield) && shield.Active(now) && shield.Contains(here))
         {
             AddZoneStat(stats, Stat.SpellAdditionalCriticalStrikeChancePermyriad, (long)shield.CritPerStage * shield.Stages);
@@ -355,6 +362,47 @@ public static partial class Game
     static void AddZoneStat(Dictionary<uint, int> stats, uint key, long value)
     {
         if (value != 0) stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + value);
+    }
+
+    static void AddSigilCritical(ZoneSpellArea area, (int X, int Y) here, double now, Dictionary<uint, int> stats,
+        Player? recipient)
+    {
+        var sigil = BestCriticalSigilAt(area, here, now, recipient);
+        if (sigil is null || sigil.CritPerStage == 0) return;
+        int effect = recipient is null ? 0 : stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
+        int raw = SigilCriticalIncrease(sigil);
+        AddZoneStat(stats, Stat.CriticalStrikeChancePlusPct,
+            (long)Math.Round(raw * Math.Max(0L, 100L + effect) / 100d, MidpointRounding.AwayFromZero));
+        StatsChangeIn(sigil.Until - now);
+    }
+
+    static SigilZone? BestCriticalSigilAt(ZoneSpellArea area, (int X, int Y) here, double now, Player? recipient)
+    {
+        SigilZone? best = null;
+        foreach (var sigil in area.Sigils.Values)
+        {
+            if (!sigil.Active(now) || !sigil.Contains(here)) continue;
+            if (!ReferenceEquals(sigil.Owner, recipient)
+                && sigil.Owner.StatSourcesCache?.Sources.GetValueOrDefault(Stat.BuffAurasDontAffectAllies) > 0)
+                continue;
+            long lightning = (long)sigil.LightningMax * sigil.Stages;
+            if (best is null || lightning > (long)best.LightningMax * best.Stages
+                || lightning == (long)best.LightningMax * best.Stages
+                    && SigilCriticalIncrease(sigil) > SigilCriticalIncrease(best))
+                best = sigil;
+        }
+        return best;
+    }
+
+    static int SigilCriticalIncrease(Player player, double now) =>
+        TryZoneSpellArea(player, out var area)
+            && BestCriticalSigilAt(area, player.Walk.Position(now), now, player) is { } best ? SigilCriticalIncrease(best) : 0;
+
+    static int SigilCriticalIncrease(SigilZone sigil) => ActorScale.Saturate((long)sigil.CritPerStage * sigil.Stages);
+
+    static void AddMinionSigilCritical(Player player, (int X, int Y) here, double now, Dictionary<uint, int> stats)
+    {
+        if (TryZoneSpellArea(player, out var area)) AddSigilCritical(area, here, now, stats, recipient: null);
     }
 
     static void SigilManaSpent(Player player, uint amount, double now)

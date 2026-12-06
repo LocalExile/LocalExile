@@ -29,10 +29,11 @@ public static partial class Game
         bool intimidate, int stunDurationPct, bool fromWarcry = false)
     {
         if (!CurrentGameWork || player.PlayerLife == 0 || seconds <= 0) return 0;
+        intimidate |= fromWarcry && StatSourceValues(player).GetValueOrDefault(Stat.EnemiesTauntedByYourWarciesAreIntimidated) != 0;
         int taunted = 0;
         foreach (var m in player.Area.Monsters.Values)
         {
-            if (Dist(m.Walk.Position(now), at) > radius || !ApplyPlayerTauntLocked(player, m, now, seconds)) continue;
+            if (Dist(m.Walk.Position(now), at) > radius || !ApplyPlayerTauntLocked(player, m, now, seconds, fromWarcry)) continue;
             taunted++;
             if (fromWarcry) MarkWarcryTaunted(m, player.Id, m.TauntedUntil);
             if (intimidate) ApplyIntimidateLocked(m, now, m.TauntedUntil, stunDurationPct);
@@ -40,7 +41,7 @@ public static partial class Game
         return taunted;
     }
 
-    static bool ApplyPlayerTauntLocked(Player player, SpawnedMonster target, double now, double seconds)
+    static bool ApplyPlayerTauntLocked(Player player, SpawnedMonster target, double now, double seconds, bool fromWarcry = false)
     {
         if (player.PlayerLife == 0 || seconds <= 0 || target.Dead || target.Life == 0 || !target.Hostile
             || target.Effects[Stat.CannotBeTaunted] != 0) return false;
@@ -51,7 +52,7 @@ public static partial class Game
         target.TauntingPlayerId = player.Id;
         target.TakenFromPlayer = target.TakenFromPlayer with
         {
-            All = ActorScale.Saturate((long)player.EnemyDebuffs.TauntedDamageTakenPct
+            All = ActorScale.Saturate((long)TauntedDamageTaken(player, target, now, fromWarcry)
                 + ConsecratedEnemyDamageTaken(player, target.ObjectId))
         };
         target.PresentationChanged?.Invoke();
@@ -101,8 +102,12 @@ public static partial class Game
                 U68: Buff.Seconds((target.TauntedUntil - now) * target.RecipientDebuffRate)));
             counts[0]++;
         }
-        return taunter.EnemyDebuffs.TauntedDamageTakenPct;
+        return TauntedDamageTaken(taunter, target, now);
     }
+
+    static int TauntedDamageTaken(Player taunter, SpawnedMonster target, double now, bool fromWarcry = false) => ActorScale.Saturate(
+        (long)taunter.EnemyDebuffs.TauntedDamageTakenPct + (fromWarcry || WasWarcryTaunted(target, taunter.Id, now)
+            ? StatSourceValues(taunter).GetValueOrDefault(Stat.TauntedEnemiesByWarcryDamageTakenPlusPct) : 0));
 
     /// <summary>This player's Yoke of Suffering value on a monster, as their enemy-debuff step sets it (0 while they do
     /// not wear it, are dead or the monster is not a living enemy): only their own entry changes.</summary>
@@ -481,6 +486,7 @@ public static partial class Game
         int championTauntRadius = current.Where(a => a.Template == ChampionNearbyTauntedTemplate && a.Radius > 0)
             .Select(a => a.Radius).DefaultIfEmpty().Max();
         var playerStats = CharacterPlayerStats(player);
+        if (player.PlayerLife > 0 && !InTown(player)) AddHelmetEnemyAuras(player, auras);
         // The influenced blind and unique intimidate BuffTemplates use 35 and 25 cells respectively;
         // Rage Mastery's nearby_enemies_are_intimidated_while_you_have_rage uses 60 cells (6 metres).
         if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0)
@@ -497,6 +503,9 @@ public static partial class Game
         int crushRage = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreCrushedWhileYouHaveXRage);
         if (alive && crushRage > 0 && playerStats.GetValueOrDefault(Stat.CurrentRage) >= crushRage)
             auras.Add(new(0, "EnemiesCrushedWithRage", CrushedBuffRow, 30, [3], []));
+        if (player.PlayerLife > 0 && !InTown(player)
+            && EquippedBlindingAuraRadius(player, playerStats) is > 0 and var coronaRadius)
+            blindRadius = Math.Max(blindRadius ?? 0, coronaRadius);
         bool statNearbyChill = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreChilled) != 0
             || playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesAreChilled) != 0;
         int chillRadius = Math.Max(statNearbyChill ? 30 : 0, passiveChillRadius);
@@ -561,7 +570,7 @@ public static partial class Game
                 fleshPhysical = AuraCatalog.FleshAndStonePhysicalTaken(flesh, player.Pools.AuraEffectPct, skills, Stats);
         }
         var impurities = AddImpurityEnemyAuras(player, now, auras);
-        var curses = CurseAuras(player, out var curseStats);
+        var curses = CurseAuras(player, now, out var curseStats);
         // Doryani's Prototype: its aura carries the wearer's own effective (capped) lightning resistance to the enemies
         // around him, negative included (floored at -200% and capped at his max lightning resistance).
         int? lightningEquals = alive && StatOf(playerStats, Stat.NearbyEnemiesLightningResistEqualToYours) > 0
@@ -607,7 +616,7 @@ public static partial class Game
                 .. nearbyExposures.Cold < 0 ? [(NearbyColdExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyExposures.Lightning < 0 ? [(NearbyLightningExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. fortifyDamageTaken != 0 ? [(FortifyTakenZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. cursing ? curses.Select(c => (CurseZone + c.Aura.SkillId, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
+                .. cursing ? curses.Select(c => (CurseZone + c.Skill, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
         // Yoke of Suffering: each wearer keeps their own value on a shared monster (PerAilmentTypeTaken).
         int perAilmentType = StatOf(playerStats, Stat.AilmentTypesApplyDamageTakenPlusPct);
@@ -635,13 +644,62 @@ public static partial class Game
         if (impurities is not null)
             foreach (var (row, until) in impurities) { hash.Add(row); hash.Add(until); }
         // A curse aura's application reads the player's stats.
-        foreach (var c in curses) { hash.Add(c.Aura.SkillId); hash.Add(c.Radius); hash.Add(c.MadnessSeconds); }
+        foreach (var c in curses)
+        {
+            hash.Add(c.Skill); hash.Add(c.Radius); hash.Add(c.MadnessSeconds);
+            if (c.Skill == 0) hash.Add(c.Gem.Level);
+        }
         if (curseStats is not null) hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(curseStats));
+        hash.Add(playerStats.GetValueOrDefault(Stat.TauntedEnemiesByWarcryDamageTakenPlusPct));
+        hash.Add(blindRadius);
         return new(alive, auras, pride?.Buff, prideValues, fleshRadius, fleshPhysical, lightningEquals, zeroChaosResistance,
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
             impurities, nearbyChill ? playerStats : null, chillRadius, nearbyExposures,
             totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, hash.ToHashCode());
+    }
+
+    const int HelmetElementalTakenTemplate = 252;
+    // Native BuffTemplates 251–252 and 297–300 all have a 60-cell enemy radius.
+    static readonly (uint Display, uint Applied, int Template, ushort Buff, string Name)[] HelmetEnemyAuras =
+    [
+        (Stat.LocalDisplayNearbyEnemyPhysicalDamageTakenPlusPct, Stat.PhysicalDamageTakenPlusPct, 251, 1192, "EnemyPhysicalDamageTakenAuraUber1_"),
+        (Stat.LocalDisplayNearbyEnemyElementalDamageTakenPlusPct, Stat.ElementalDamageTakenPlusPct, HelmetElementalTakenTemplate, 1529, "EnemyElementalDamageTakenAuraUber1"),
+        (Stat.LocalDisplayNearbyEnemyLightningDamageResistancePct, Stat.BaseLightningDamageResistancePct, 297, 1190, "EnemyLightningResistanceAuraInfluence1_"),
+        (Stat.LocalDisplayNearbyEnemyFireDamageResistancePct, Stat.BaseFireDamageResistancePct, 298, 1188, "EnemyFireResistanceAuraInfluence1"),
+        (Stat.LocalDisplayNearbyEnemyColdDamageResistancePct, Stat.BaseColdDamageResistancePct, 299, 1189, "EnemyColdResistanceAuraInfluence1__"),
+        (Stat.LocalDisplayNearbyEnemyChaosDamageResistancePct, Stat.BaseChaosDamageResistancePct, 300, 1191, "EnemyChaosResistanceAuraInfluence1_"),
+    ];
+
+    static void AddHelmetEnemyAuras(Player player, List<PassiveBuffAuras.Aura> auras)
+    {
+        if (ItemsOf(player).Items(PlayerInventories.Helmet).FirstOrDefault() is not { } helmet
+            || IsInactive(player, helmet.Id)) return;
+        var mods = ItemsFor(player).Mods;
+        foreach (var (display, applied, template, buff, name) in HelmetEnemyAuras)
+            if (ItemModStats.LocalValue(helmet.Item, mods, display) is int value and not 0)
+                auras.Add(new(template, name, buff, 60, [3], [(applied, value)]));
+    }
+
+    static int EquippedBlindingAuraRadius(Player player, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        var worn = AllWornGrantedSkillsOf(player);
+        int radius = 0;
+        foreach (var grant in worn)
+        {
+            if (grant.EffectId != "BlindingAura" || grant.Support || grant.ManuallyCast || IsInactive(player, grant.Host)
+                || !LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId))
+                continue;
+            var gem = WornSupportedSkill(player, grant, ItemsOf(player).EquipmentSnapshot(), requirements: null);
+            if (!gem.RequirementsMet) continue;
+            var own = new Dictionary<uint, int>(gem.Stats);
+            if (own.GetValueOrDefault(Stat.LightRadiusIncreasesApplyToAreaOfEffect) != 0)
+                own[SkillArea.BaseIncreased] = ActorScale.Saturate((long)own.GetValueOrDefault(SkillArea.BaseIncreased)
+                    + AdditiveLightRadiusPct(player, playerStats));
+            int baseRadius = own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
+            radius = Math.Max(radius, SkillRadius(player, baseRadius > 0 ? baseRadius : 35, own, spell: true, grant.Effect, playerStats));
+        }
+        return radius;
     }
 
     public static async Task EnemyDebuffsTick(Player player, double now)
@@ -770,6 +828,8 @@ public static partial class Game
         PresentTimedIntimidateLocked(player.Area, id, m, now, counts);
         Timed(ref m.UnnervedUntil, ref m.UnnerveShownUntil, ref m.UnnerveBuff, UnnervedBuffRow, null);
         Timed(ref m.CrushedUntil, ref m.CrushShownUntil, ref m.CrushBuff, CrushedBuffRow, null);
+        Timed(ref m.ExtinguishedUntil, ref m.ExtinguishShownUntil, ref m.ExtinguishBuff,
+            ExtinguishedBuffRow, null, m.RecipientDebuffRate);
         Timed(ref m.MaimedUntil, ref m.MaimShownUntil, ref m.MaimBuff, MaimedBuffRow, null);
         double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil), BlightHinder(m, now).Until);
         if (m.WitherHinders is { } witherHinders)
@@ -859,7 +919,7 @@ public static partial class Game
                 m.MarkSource(player.Id, ImpurityMark(aura.Definition)!, until);
             foreach (var (sKey, sVal) in aura.Stats)
             {
-                if (sKey == elementalKey)
+                if (sKey == elementalKey && aura.Row != HelmetElementalTakenTemplate)
                 {
                     elemental += sVal;
                     continue;
@@ -913,6 +973,8 @@ public static partial class Game
         void Next(double until) { if (until > now && until < wake) wake = until; }
         Next(m.TauntedUntil); Next(m.IntimidatedUntil); Next(m.UnnervedUntil); Next(m.CrushedUntil);
         Next(m.MaimedUntil); Next(m.HinderedUntil); Next(m.TotemHinderedUntil);
+        if (StrongMaims.TryGetValue(m, out var maims))
+            foreach (var expiry in maims.Boundaries(now, wake)) Next(expiry);
         Next(BlightHinder(m, now).Until);
         if (m.WitherHinders is { } hinders)
             foreach (var hinder in hinders) Next(hinder.Until);

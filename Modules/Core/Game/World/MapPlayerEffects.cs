@@ -16,6 +16,11 @@ public static partial class Game
         }
         Add(Stat.BaseMovementVelocityPlusPct, map.Get(Stat.MapPlayerMovementVelocityPlusPct));
         Add(Stat.DebuffTimePassedPlusPct, map.Get(Stat.MapDebuffTimePassedPlusPct));
+        if (map.Get(Stat.MapPlayerCannotExpose) > 0)
+        {
+            stats ??= new(sources);
+            stats[Stat.CannotInflictExposure] = 1;
+        }
         // Character size goes in through base_actor_scale_+%: the final actor_scale_+% is derived from it (ActorScale.Project).
         Add(Stat.BaseActorScalePlusPct, map.Get(Stat.MapActorScalePlusPct));
         return stats ?? sources;

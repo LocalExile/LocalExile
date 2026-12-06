@@ -363,8 +363,10 @@ public static partial class Game
         frame.SkillHooksRevision = skillHooksRev;
         // A moving or newly spawned enemy can cross the radius while the player stands still.
         if (player.StatSourcesCache?.Key.Flags is ReadFlags watched
-            && watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
-            && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock)))
+            && (watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
+                && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock))
+                || watched.TryGetValueUnrecorded(StatConditions.UniqueEnemyInPresence, out bool wasUniquePresent)
+                && wasUniquePresent != (player.PlayerLife > 0 && UniqueInPresenceForStatSnapshot(player, clock))))
             graph.MarkRule((int)PlayerStatStep.Sources);
         if (frame.BuffRows is { } buffRows && buffRows.Version != frame.BuffRowVersion)
             graph.MarkRule((int)PlayerStatStep.TailOffence);
@@ -452,7 +454,9 @@ public static partial class Game
         On([PlayerStatStep.Sources], a => player.RecentEvents.Changed = a);
         player.RecentEvents.AmountChanged = key =>
         {
-            if (key == StatConditions.UsedSkill && MapSkillActionSpeedPerUse(player) != 0)
+            if (key == StatConditions.UsedSkill && MapSkillActionSpeedPerUse(player) != 0
+                || key == StatConditions.SuppressedSpell
+                    && graph.Values.GetValueOrDefault(Stat.SpellSuppressionChancePctPerHitSuppressedRecently) != 0)
                 MarkPlayerStats(player, PlayerStatStep.TailCritical);
             if (player.StatSourcesCache?.Key.Amounts?.WasRead(key) == true
                 || key == StatConditions.ConsumedCorpse

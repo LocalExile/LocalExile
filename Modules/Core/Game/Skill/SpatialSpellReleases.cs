@@ -29,7 +29,7 @@ public static partial class Game
     static bool SpatialSpellEffect(string? effect) =>
         IsPurifyingFlame(effect) || IsWaveOfConviction(effect) || IsGroundBladeBlast(effect) || IsBladeBlastOfUnloading(effect)
             || IsCracklingLance(effect) || effect is ConduitOfTheHeavens or ManabondEffect || IsVortex(effect)
-            || effect is "FlameSurge" or "FlameSurgeAltX" or ArcSurgingEffect or TrarthanBargain
+            || IsFlameSurge(effect) || effect is ArcSurgingEffect or TrarthanBargain
             || ShockNovaEffect(effect) || GlacialCascadeEffect(effect)
             || effect is DivineRetributionEffect or StormCascadeEffect
             || IsVoltaxicBurst(effect);
@@ -178,7 +178,7 @@ public static partial class Game
                             Hit(primary.At, Math.Max(1, splitDistance), targetFilter: (id, _) => selected.Contains(id));
                         });
                 }
-                else if (effect is "FlameSurge" or "FlameSurgeAltX")
+                else if (IsFlameSurge(effect))
                 {
                     // Both gems have the same base reach; the client data adds length with gem level.
                     int reach = Radius(30 + Own(Stat.ActiveSkillBaseAreaLengthPlus));

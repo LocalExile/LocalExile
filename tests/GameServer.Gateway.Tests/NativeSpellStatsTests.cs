@@ -129,11 +129,18 @@ public sealed class NativeSpellStatsTests
                 Assert.True(lifeAfterHit < 50000, $"Expected {gemId} totem hit to damage monster, life={lifeAfterHit}");
 
                 // Stop totem from casting a second hit so we isolate ground DoT ticks.
-                totem.DiedAt = castAt + 0.01;
+                totem.NextCast = double.PositiveInfinity;
                 session.AdvanceTo(castQuanta + ProjectileRuntime.Time(1.2));
                 double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                 Assert.True(monster.Life < lifeAfterHit, $"Expected {gemId} totem ground DoT to reduce life below {lifeAfterHit}, got {monster.Life}");
                 Assert.True(monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0);
+                if (gemId == "SkillGemFrostBoltNova")
+                {
+                    uint lifeBeforeRemoval = monster.Life;
+                    totem.DiedAt = now;
+                    session.AdvanceTo(castQuanta + ProjectileRuntime.Time(1.6));
+                    Assert.Equal(lifeBeforeRemoval, monster.Life);
+                }
                 session.Invalidate();
             }
         }

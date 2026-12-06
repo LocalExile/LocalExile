@@ -15,6 +15,14 @@ public static partial class Game
             foreach (ushort missing in tracked.Keys.Except(ids).ToArray()) tracked.Remove(missing);
     }
 
+    static int UnleashDamagePerReoccurrence(Player player, int seals) =>
+        seals > 0 ? PlayerStat(player, Stat.AlternateAscendancyRapidFireSupportUseDamagePlusPctFinalPerReoccurance) : 0;
+
+    static double UnleashReoccurrenceMultiplier(int release, int seals, double baseMore, int perReoccurrence) =>
+        release > 0 && release <= seals
+            ? baseMore * Math.Max(0, 1 + (long)perReoccurrence * release / 100d)
+            : 1;
+
     public static int UnleashSeals(Player player, ushort id, SupportedGem source, double now, bool spend = false)
     {
         int cap = GolemStat(source.Stats, Stat.SupportAnticipationRapidFireCount);

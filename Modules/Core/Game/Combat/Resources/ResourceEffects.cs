@@ -10,6 +10,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public long Generation;
     public readonly ManaRecoupState Mana = new(player?.UtilityFlaskEffects);
     internal readonly PriorityQueue<uint, double> DelayedHitLifeLoss = new();
+    internal RecoupRecovery? ShieldRecoveryFromPhysicalHits;
     public readonly TimedBlind PlayerBlind = new();
     internal FlameTouchedState? FlameTouched;
     internal VaalTemptationState? Temptation;
@@ -24,6 +25,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         Game.CarriedRecentHitLifeLoss? RecentHitLifeLoss = null, ReservationState.PausedCatCycle? Cat = null)
     {
         public (uint Amount, double Remaining)[] DelayedHitLifeLoss { get; init; } = [];
+        internal RecoupRecovery.Carried[] ShieldRecoveryFromPhysicalHits { get; init; } = [];
         internal VaalTemptationState.Snapshot? Temptation { get; init; }
     }
     public Snapshot? TransferCheckpoint;
@@ -47,6 +49,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     {
         DelayedHitLifeLoss = [.. DelayedHitLifeLoss.UnorderedItems.Select(loss =>
             (loss.Element, Math.Max(0, loss.Priority - at)))],
+        ShieldRecoveryFromPhysicalHits = ShieldRecoveryFromPhysicalHits?.Capture(at) ?? [],
         Temptation = Temptation?.Capture(at),
     };
     public void CollectRetiredTargets(Player player)
@@ -102,6 +105,8 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     {
         DelayedHitLifeLoss.Clear();
         foreach (var (amount, remaining) in value.DelayedHitLifeLoss) DelayedHitLifeLoss.Enqueue(amount, at + remaining);
+        ShieldRecoveryFromPhysicalHits = value.ShieldRecoveryFromPhysicalHits.Length > 0 ? new() : null;
+        ShieldRecoveryFromPhysicalHits?.Restore(value.ShieldRecoveryFromPhysicalHits, at);
     }
 
     void RestoreTemptation(VaalTemptationState.Snapshot? value, double at)
@@ -138,6 +143,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
             foreach (var effect in player.FlaskEffects.End(e => e.CopyManaToLife))
                 if (effect.Buff != 0) retired.Add((player.Id, effect.Buff));
         Mana.Clear(); PlayerBlind.Clear(); Targets.Clear(); DelayedHitLifeLoss.Clear(); TransferCheckpoint = null;
+        ShieldRecoveryFromPhysicalHits = null;
     }
 }
 
@@ -214,9 +220,19 @@ public static partial class Game
             if (skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.UsedAttack, now);
             if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
         }
+        var useStats = StatSourceValues(player);
+        if (activated && useStats.GetValueOrDefault(Stat.SelfFireDamageOnSkillUse) is > 0 and var selfFireDamage)
+        {
+            ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Fire, selfFireDamage, selfFireDamage), now,
+                "death from fire damage on skill use");
+            if (player.PlayerLife == 0) return;
+        }
+        if (activated && RandomRolls.Chance(useStats.GetValueOrDefault(Stat.EnergyShieldRechargesOnSkillUseChancePct), 100, AreaRng(player)))
+            player.EnergyShield.StartRecharge(now, PlayerStatValues(player).GetValueOrDefault);
         var raw = StatSourceValues(player);
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
         ApplySiphoningSkillUseLocked(player, now, raw);
+        ApplyTravelAndGuardSkillUseLocked(player, now, activated, effect, raw);
         long loss = activated ? Math.Max(0, raw.GetValueOrDefault(Stat.LoseXManaWhenYouUseSkill)) : 0;
         if (activated && raw.GetValueOrDefault(Stat.LosePctOfManaWhenYouUseAnAttackSkill) is > 0 and var percent
             && (effect < 0 || SkillsFor(player).IsAttack(effect)))
@@ -248,7 +264,11 @@ public static partial class Game
     public static void DiscardResourceLoadingRecovery(Player player, double now)
     {
         if (player.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(player, state))
-        { state.Mana.Take(now); state.Mana.DiscardRecoveryFraction(); }
+        {
+            state.Mana.Take(now);
+            state.Mana.DiscardRecoveryFraction();
+            state.ShieldRecoveryFromPhysicalHits?.Take(now);
+        }
     }
     public static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
         IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry) =>
@@ -309,6 +329,34 @@ public static partial class Game
             player.InvalidateIncomingHits();
             RecordHardcoreDeath(player);
             break;
+        }
+    }
+
+    static void ApplyTravelAndGuardSkillUseLocked(Player player, double now, bool activated, int effect,
+        IReadOnlyDictionary<uint, int> raw)
+    {
+        if (!activated || effect < 0) return;
+        int loseFrenzyOnTravel = raw.GetValueOrDefault(Stat.LoseAFrenzyChargeOnTravelSkillUsePctChance);
+        if (loseFrenzyOnTravel > 0 && SkillsFor(player).IsTravel(effect))
+        {
+            var charges = ChargesOf(player);
+            var limits = charges.Limits(ChargeType.Frenzy);
+            if (!charges.Converted(ChargeType.Frenzy) && charges.Effective(ChargeType.Frenzy) > limits.Minimum
+                && RandomRolls.Chance(loseFrenzyOnTravel, 100, AreaRng(player)))
+            {
+                charges.State.Lose(ChargeType.Frenzy, 1, limits);
+                ProjectilesFor(player).PresentCharges();
+            }
+        }
+        if (SkillsFor(player).IsGuard(effect))
+        {
+            if (raw.GetValueOrDefault(Stat.DispelBleedOnGuardSkillUse) != 0)
+                player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+            if (raw.GetValueOrDefault(Stat.DispelCorruptedBloodOnGuardSkillUse) != 0)
+                RemoveCorruptedBlood(player, now, 0);
+            if (raw.GetValueOrDefault(Stat.RecoverPctOfMaximumManaOver1SecondOnGuardSkillUse) is > 0 and var manaPercent)
+                ResourceEffectsOf(player).Mana.RecoverOver(ResourceEffectsTime(player),
+                    player.Pools.Mana * (decimal)manaPercent / 100m, 1, ManaRecoupRate(raw.GetValueOrDefault));
         }
     }
 

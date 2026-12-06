@@ -128,6 +128,17 @@ public static partial class Game
         return factor != 1 && ChannelPaymentActionCurrent(player, paid, now) ? factor : 1;
     }
 
+    static void AdrenalineOnStunLocked(Player player, double now, double seconds, IReadOnlyDictionary<uint, int> stats)
+    {
+        const uint source = Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou;
+        int millisecondsPerGroup = stats.GetValueOrDefault(source);
+        if (millisecondsPerGroup <= 0) return;
+        int milliseconds = (int)Math.Min(int.MaxValue, Math.Floor(seconds * 10 + 1e-6) * millisecondsPerGroup);
+        if (!player.WardBreak.GrantAdrenaline(now, milliseconds, source)) return;
+        ApplyOnGainAdrenalineEffectsLocked(player, now, stats);
+        EnsureWardBreakPools(player);
+    }
+
     // Every accepted enemy hit records the same events, whether it came from a monster action or a testing tool.
     // Call in the area's frame after applying damage. Presentation must not create gameplay events a second time.
     static void RecordIncomingHitLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now, bool spell, bool blocked, bool suppressed,
@@ -165,7 +176,48 @@ public static partial class Game
             if (ItemEffectRules.Enabled) CastSocketedSpellOnBlock(player, now, attacker);
             ApplyOnBlockEffectsLocked(player, PlayerStatValues(player), attacker, now);
         }
-        if (suppressed) player.RecentEvents.Record(StatConditions.SuppressedSpell, now);
+        if (suppressed)
+        {
+            player.RecentEvents.RecordAmount(StatConditions.SuppressedSpell, now);
+            if (player.PlayerLife > 0)
+            {
+                var recoveryStats = PlayerStatValues(player);
+                if (recoveryStats.GetValueOrDefault(Stat.LifeFlasksGainXChargesOnSuppressingSpell) is > 0 and var charges)
+                    _ = AreaFrames.Start(() => GainLifeFlaskCharges(player, charges, "spell suppression"));
+                if (recoveryStats.GetValueOrDefault(Stat.RecoverXEnergyShieldOnSuppressingSpell) is > 0 and var recoverShield
+                    && recoveryStats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
+                    && recoveryStats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
+                {
+                    player.EnergyShield.Gain((uint)recoverShield,
+                        EnergyShieldCapForKeystones(player, player.EnergyShield.Maximum, recoveryStats));
+                    TrimLeechLocked(player);
+                }
+                if (recoveryStats.GetValueOrDefault(Stat.RecoverXLifeOnSuppressingSpell) is > 0 and var recoverLife
+                    && !LifeRecovery.NonLeechBlocked(recoveryStats.GetValueOrDefault))
+                {
+                    var leech = LeechOf(player);
+                    player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, recoverLife,
+                        ref leech.LifeInstantCarry, minimum: 1);
+                    TrimLeechLocked(player);
+                }
+            }
+            if (attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, EntranceGrace: false }
+                && attacker.Effects[Stat.ImmuneToExposure] == 0)
+            {
+                var sources = PlayerStatValues(player);
+                if (sources.GetValueOrDefault(Stat.InflictAllExposureOnEnemiesWhenSuppressingTheirSpell) != 0)
+                {
+                    bool inflicted = false;
+                    for (int i = 0; i < ExposureTypes.Length; i++)
+                        if (InflictedExposure(sources.GetValueOrDefault, ExposureTypes[i], DefaultExposure) is < 0 and var magnitude)
+                        {
+                            Expose(attacker, i, magnitude, now);
+                            inflicted = true;
+                        }
+                    if (inflicted) player.RecentEvents.Record("inflicted_exposure", now);
+                }
+            }
+        }
         if (lifeDamage > 0 && lifeDamage * 100 >= (long)player.PlayerMaxLife * 15)
         {
             player.RecentEvents.Record(StatConditions.TakenSavageHit, now);

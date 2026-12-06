@@ -82,7 +82,8 @@ public static class RadiusJewelCatalogue
         int Ring = 0,
         bool SuppressAllocatedSmalls = false,
         bool CopyUnallocatedSmalls = false,
-        bool StrengthMeleeBonus = false, int TattooEffectPct = 0, bool KeystonesOnly = false)
+        bool StrengthMeleeBonus = false, int TattooEffectPct = 0, bool KeystonesOnly = false,
+        bool SuppressAllocatedNotables = false, bool CopyUnallocatedNotables = false)
     {
         public uint? From => Moves.Count > 0 ? Moves[0].From : Swap?.From;
         public uint? To => Moves.Count > 0 ? Moves[0].To : Swap?.To;
@@ -199,6 +200,7 @@ public static class RadiusJewelCatalogue
         int radius = 0, effectPct = 0, ring = 0, tattooEffectPct = 0;
         bool physicalToCold = false, coldToPhysical = false, suppressNotables = false;
         bool allocateDisconnected = false, suppressAllocatedSmalls = false, copyUnallocatedSmalls = false;
+        bool suppressAllocatedNotables = false, copyUnallocatedNotables = false;
         bool strengthMeleeBonus = false, keystonesOnly = false;
         foreach (var mod in item.Mods)
         {
@@ -294,6 +296,15 @@ public static class RadiusJewelCatalogue
                     resistance = MakeResistance(Stat.BaseFireDamageResistancePct, Stat.AdditionalBlockPct, mod.Values[i]);
                     continue;
                 }
+                if (id == Stat.LocalUniqueJewelFireResistanceAlsoGrantsFireDamageToConvertToChaosPct)
+                {
+                    resistance = MakeResistance(Stat.BaseFireDamageResistancePct, Stat.BaseFireDamagePctToConvertToChaos, mod.Values[i]);
+                    // The Foulborn Red Nightmare stores its radius in the adjacent dummy stat.
+                    if (radius == 0 && i + 1 < row.Stats.Count && i + 1 < mod.Values.Count
+                        && row.Stats[i + 1].Id == Stat.DummyStatDisplayNothing)
+                        radius = mod.Values[i + 1];
+                    continue;
+                }
                 if (id == Stat.LocalUniqueJewelFireResistanceAlsoGrantsMaximumLifeScaledPct)
                 {
                     resistance = MakeResistance(Stat.BaseFireDamageResistancePct, Stat.MaximumLifePlusPct, mod.Values[i]);
@@ -329,6 +340,16 @@ public static class RadiusJewelCatalogue
                     if (mod.Values[i] != 0) copyUnallocatedSmalls = true;
                     continue;
                 }
+                if (id == Stat.LocalJewelAllocatedNotablePassivesInRadiusGrantNothing)
+                {
+                    if (mod.Values[i] != 0) suppressAllocatedNotables = true;
+                    continue;
+                }
+                if (id == Stat.LocalJewelCopyStatsFromUnallocatedNotablePassivesInRadius)
+                {
+                    if (mod.Values[i] != 0) copyUnallocatedNotables = true;
+                    continue;
+                }
                 if (id == Stat.LocalUniqueJewelDexAndIntApplyToStrMeleeDamageBonusInRadius)
                 {
                     strengthMeleeBonus = true;
@@ -361,6 +382,9 @@ public static class RadiusJewelCatalogue
                     case Stat.LocalUniqueJewelEnergyShieldIncreasesAppliesToArmourDoubled:
                         AddMove(moves, Stat.MaximumEnergyShieldPlusPct, Stat.PhysicalDamageReductionRatingPlusPct, 2);
                         break;
+                    case Stat.LocalUniqueJewelEvasionIncreasesAppliesToArmour:
+                        if (mod.Values[i] != 0) AddMove(moves, Stat.EvasionRatingPlusPct, Stat.PhysicalDamageReductionRatingPlusPct);
+                        break;
                     case Stat.LocalUniqueJewelMeleeAppliesToBow:
                         if (mod.Values[i] != 0) moves.AddRange(MeleeToBow);
                         break;
@@ -381,7 +405,7 @@ public static class RadiusJewelCatalogue
         if (moves.Count == 0 && swap is null && notableStats.Count == 0 && additionStats.Count == 0
             && resistance is null && scalingStats.Count == 0 && effectPct == 0 && !suppressNotables
             && !allocateDisconnected && ring == 0 && !suppressAllocatedSmalls && !copyUnallocatedSmalls
-            && !strengthMeleeBonus && tattooEffectPct == 0)
+            && !strengthMeleeBonus && tattooEffectPct == 0 && !suppressAllocatedNotables && !copyUnallocatedNotables)
             return null;
         return new(moves, swap, EffectRadius(radius),
             notableStats.Count > 0 ? notableStats : null,
@@ -394,7 +418,7 @@ public static class RadiusJewelCatalogue
             ring,
             suppressAllocatedSmalls,
             copyUnallocatedSmalls,
-            strengthMeleeBonus, tattooEffectPct, keystonesOnly);
+            strengthMeleeBonus, tattooEffectPct, keystonesOnly, suppressAllocatedNotables, copyUnallocatedNotables);
     }
 
     /// <summary>Path of Building's <c>ScaleAddList</c> scales integer stats and truncates toward zero; 50% on 5

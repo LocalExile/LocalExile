@@ -62,6 +62,7 @@ static partial class Sirus
     internal static bool OwnsKill(Player c, MonsterCatalog.Variety? v) => c.Layout.Id == Area && v?.Id == Body;
 
     // True once per instance, on the death that completes the last life phase.
-    internal static bool ClaimRewards(Player c, SpawnedMonster m) =>
-        OwnsKill(c, m.Variety) && m.Dead && m.LifePhases?.Completed == 3 && c.Instance.SetState(Flag("Rewards"));
+    internal static bool ClaimRewards(Player c, SpawnedMonster m, bool award) =>
+        OwnsKill(c, m.Variety) && m.Dead && m.LifePhases?.Completed == 3
+        && (award ? c.Instance.SetState(Flag("Rewards")) : !c.Instance.HasState(Flag("Rewards")));
 }

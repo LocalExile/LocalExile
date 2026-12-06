@@ -17,6 +17,14 @@ public sealed class PlayerHitRecovery
         bool Attack = true, bool Spell = false, bool Suppressed = false, bool OnlyPhysical = true,
         bool Blocked = false, bool HasCurrentEnergyShield = false, bool AlwaysStun = false)
     {
+        public bool HadRecentHit { get; init; }
+        public HitContext(bool hadRecentHit, bool Melee, double PhysicalShare, bool Attack, bool Spell, bool Suppressed,
+            bool OnlyPhysical, bool Blocked, bool HasCurrentEnergyShield, bool AlwaysStun)
+            : this(Melee, PhysicalShare, Attack, Spell, Suppressed, OnlyPhysical, Blocked, HasCurrentEnergyShield, AlwaysStun)
+        {
+            HadRecentHit = hadRecentHit;
+        }
+
         public uint MaximumEnergyShield { get; init; }
 
         public static readonly HitContext Default = new(Melee: true, PhysicalShare: 1.0);
@@ -38,6 +46,7 @@ public sealed class PlayerHitRecovery
     {
         if ((damage <= 0 && !hit.AlwaysStun) || maximumLife == 0
             || get(Stat.CannotBeStunned) != 0 || get(Stat.BaseCannotBeStunned) != 0
+            || !hit.HadRecentHit && get(Stat.CannotBeStunnedIfHaveNotBeenHitRecently) != 0
             || hit.Attack && get(Stat.CannotBeStunnedByAttacks) != 0
             || hit.Spell && get(Stat.CannotBeStunnedBySpells) != 0
             || hit.Suppressed && get(Stat.CannotBeStunnedBySuppressedSpellDamage) != 0
@@ -89,6 +98,7 @@ public sealed class PlayerHitRecovery
         name.StartsWith("cannot_be_stunned_", StringComparison.Ordinal)
             && id is not (Stat.CannotBeStunnedByAttacks or Stat.CannotBeStunnedByHitsOfOnlyPhysicalDamage
                 or Stat.CannotBeStunnedBySpells or Stat.CannotBeStunnedBySuppressedSpellDamage or Stat.CannotBeStunnedByBlockedHits
+                or Stat.CannotBeStunnedIfHaveNotBeenHitRecently
                 or Stat.CannotBeStunnedWhileLeeching or Stat.CannotBeStunnedWith25Rage
                 or Stat.CannotBeStunnedWhileNoGemsInHelmet
                 or Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds

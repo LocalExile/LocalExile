@@ -374,11 +374,12 @@ public sealed class StatEngineL1ConditionsTests
 
         var offSources = Game.StatSourceValues(player);
         Assert.Equal(0, offSources.GetValueOrDefault(Stat.AttacksNumOfAdditionalChains));
-        Assert.Equal(2, offSources.GetValueOrDefault(Stat.AttacksNumberOfAdditionalProjectiles));
+        Assert.Equal(0, offSources.GetValueOrDefault(Stat.AttacksNumberOfAdditionalProjectiles));
         Assert.True(offSources.GetValueOrDefault(Stat.DamagePlusPct) < mainSources.GetValueOrDefault(Stat.DamagePlusPct));
         var offHandWeapon = Game.WeaponIn(player, Game.ActiveOffHand(player))!;
         Assert.Equal(0, offHandWeapon.LocalDamage![DamageType.Fire].Min);
         Assert.True(offHandWeapon.LocalDamage[DamageType.Cold].Min >= 12);
+        Assert.Equal(2, offHandWeapon.LocalSources!.GetValueOrDefault(Stat.AttacksNumberOfAdditionalProjectilesWhenInOffHand));
         Assert.True(Game.PoolsFor(player, 1).Armour > mainArmour);
 
         var wings = new UniqueCatalog(catalog).Create("Wings of Entropy", new Random(1805));

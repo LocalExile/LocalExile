@@ -1,0 +1,95 @@
+using GameServer.Core.World;
+
+public static partial class Game
+{
+    const string VaalCycloneEffect = "VaalCyclone";
+    static readonly RuleTable<Player, VaalCycloneRun> VaalCyclones = new();
+
+    sealed record VaalCycloneRun(int Action, int Epoch, int Interruption, double End, (int X, int Y) Origin);
+
+    static bool VaalCycloneHolds(Player player, double at) =>
+        VaalCyclones.TryGetValue(player, out var run)
+        && at < run.End && run.Epoch == player.ProjectileEpoch && player.PlayerLife > 0
+        && run.Action == player.ActionCount && run.Interruption == player.ActionInterruptionGeneration
+        && !player.Closed && !player.LeavingArea;
+
+    static bool StartVaalCyclone(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        int action, ushort sequence, VaalUseReservation paid, Func<bool> current)
+    {
+        var source = SupportedSkill(player, gem.Id);
+        var caster = CharacterPlayerStats(player);
+        double duration = SkillDurationModifiers.Seconds(source.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            caster.GetValueOrDefault, source.Stats.GetValueOrDefault, SkillDurationModifiers.Kinds.Vaal);
+        double interval = SupportedAttackSeconds(player, gem.Id, sequence);
+        if (duration <= 0 || interval <= 0 || !current()) return false;
+        double at = AreaTime(player);
+        var run = new VaalCycloneRun(action, player.ProjectileEpoch, player.ActionInterruptionGeneration,
+            at + duration, player.Walk.Position(at));
+        lock (LevelUpdatesFor(player).Gate)
+        {
+            if (!current()) return false;
+            player.Walk.Cancel(at);
+            VaalCyclones.AddOrUpdate(player, run);
+        }
+        _ = RunVaalCyclone(player, gem, source, run, at, interval, sequence, paid);
+        return true;
+    }
+
+    static async Task RunVaalCyclone(Player player,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
+        VaalCycloneRun run, double start, double interval, ushort sequence, VaalUseReservation paid)
+    {
+        bool Current()
+        {
+            double now = AreaTime(player);
+            return CurrentGameWork && VaalCycloneHolds(player, now)
+                && VaalCyclones.TryGetValue(player, out var published) && ReferenceEquals(run, published)
+                && !PlayerActionBlocked(player, now, now)
+                && SameTriggerSource(source, SupportedSkill(player, gem.Id))
+                && GemSkillInstanceDisabled(player, gem.Effect, gem.Id) is null;
+        }
+        try
+        {
+            for (double due = start + interval / 2; due < run.End; due += interval)
+            {
+                await AreaDelay(player, Math.Max(0, due - AreaTime(player)));
+                await WhilePaused(player);
+                if (!Current()) return;
+                int radius = SkillRadius(player, source.Stats, spell: false, gem.Effect);
+                using (ProjectileMutation(player))
+                {
+                    if (!Current()) return;
+                    PullVaalCycloneTargets(player, run.Origin, radius, AreaTime(player));
+                }
+                await AreaSkillHitForUse(ruthlessUse: RuthlessUse.None, player, gem.Id, gem, run.Origin, run.Origin,
+                    immediate: true, sequence: sequence, radiusOverride: radius, triggeredCurrent: Current,
+                    criticalRoll: paid.CriticalRoll, hitAndAilmentMore: paid.PactDamageMore);
+            }
+            await AreaDelay(player, Math.Max(0, run.End - AreaTime(player)));
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+        finally
+        {
+            lock (LevelUpdatesFor(player).Gate)
+                if (VaalCyclones.TryGetValue(player, out var current) && ReferenceEquals(run, current))
+                    VaalCyclones.Remove(player);
+        }
+    }
+
+    static void PullVaalCycloneTargets(Player player, (int X, int Y) origin, int radius, double now)
+    {
+        if (radius <= 0) return;
+        foreach (var (_, enemy) in player.Area.MonstersNear(origin, radius))
+        {
+            if (!KnockbackAllowed(enemy) || enemy.OwnerId is not null || enemy.WorldHidden) continue;
+            var position = enemy.Walk.Position(now);
+            int size = Math.Max(0, LivingCollision.Size(enemy));
+            if (Dist(origin, position) > radius + size || !MeleeArcSight(player, origin, position)) continue;
+            double cells = KnockbackMinimumMetres * CellsPerMetre * (LivingCollision.PlayerSize + 5d) / (size + 5d);
+            if (KnockbackDestination(origin, position, cells,
+                    (x, y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y)),
+                    reversed: true, minSeparation: LivingCollision.PlayerSize + size) is { } to)
+                KnockbackCommitLocked(enemy, to, now);
+        }
+    }
+}

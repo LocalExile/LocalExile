@@ -135,7 +135,8 @@ public sealed class IncursionTemple
 
     /// <summary>One incursion's outcome: <paramref name="killed"/> is the architect rows killed in it, first first; the
     /// first decides (killing either lets the other flee [external]). Returns the room the slot holds now.</summary>
-    public int Apply(PickedRoom pick, IReadOnlyList<int> killed, int areaLevel)
+    public int Apply(PickedRoom pick, IReadOnlyList<int> killed, int areaLevel,
+        bool inheritTier = false, bool additionalUpgrade = false)
     {
         int slot = pick.Slot;
         // An open temple is finished: later runs change nothing.
@@ -146,8 +147,14 @@ public sealed class IncursionTemple
         if (first is { } dead) _killed.Add(dead);
         if (pick.Resident is not null)
         {
-            if (first == pick.Resident) _rooms[slot] = IncursionTables.TempleFamilies[pick.First][1];
-            else if (first == pick.First && IncursionTables.AllRooms[_rooms[slot]].RoomUpgrade is { } up) _rooms[slot] = up;
+            if (first == pick.Resident)
+            {
+                var tiers = IncursionTables.TempleFamilies[pick.First];
+                int inherited = inheritTier ? Math.Min(3, Tier(slot) + 1) : 1;
+                _rooms[slot] = tiers.GetValueOrDefault(inherited, tiers[1]);
+            }
+            else if (first == pick.First && IncursionTables.AllRooms[_rooms[slot]].RoomUpgrade is { } up)
+                _rooms[slot] = additionalUpgrade ? IncursionTables.AllRooms[up].RoomUpgrade ?? up : up;
         }
         else if (first is not null)
             _rooms[slot] = IncursionTables.TempleFamilies[first == pick.First ? pick.Second!.Value : pick.First][1];

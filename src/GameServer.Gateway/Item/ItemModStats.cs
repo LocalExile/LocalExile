@@ -129,21 +129,28 @@ public static class ItemModStats
                 // A mod that displays an aura for other creatures ("Nearby Enemies have 50% increased Fire and Cold
                 // Resistances") carries that aura's stats in the same row; they belong to the nearby enemies or allies,
                 // never to the wearer (Eye of Malice, The Admiral). No seeded unique mixes one with self stats.
-                if (row.Stats.Any(IsOthersAura)) continue;
+                bool othersAura = row.Stats.Any(IsOthersAura);
+                if (othersAura && !local) continue;
                 long percent = EffectPercent(mod, row, effect);
-                // Eldritch "while a Pinnacle Boss is in your Presence": a mod carrying the condition stat only
-                // reaches the character while a Pinnacle Boss is in presence. The condition stat itself is local,
-                // so it never reaches this global sum; the gate is on the mod, decided here — the one place every
-                // global effect stat of the mod passes through. Its predicate is the client's PinnacleAtlasBoss
-                // marker mod on the monster's variety (Game.CelestialBossInPresenceLocked). A subject that does
-                // not answer presence leaves the mod as before. Local sums are not gated: Local() caches per item
-                // and takes no subject.
+                // An Eldritch presence marker qualifies the whole mod. Local sums are cached without a wearer.
                 if (!local && RequiresCelestialPresence(row, mod) && !CelestialBossInPresence(subject)) continue;
+                if (!local && !UniqueEnemyAllowsMod(row, mod, subject.Flags)) continue;
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
-                    if (row.Stats[s].Local == local
-                        || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
+                {
+                    if (othersAura && !IsHelmetEnemyAuraDisplay(row.Stats[s].Id)) continue;
+                    if (item.Quality > 0 && HarvestQualityStat(row.Stats[s].Id) is var (target, step, targetIsLocal)
+                        && step > 0 && targetIsLocal == local)
                     {
-                        uint id = row.Stats[s].Id;
+                        int perStep = rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
+                        int amount = (int)Math.Clamp((long)(item.Quality / step) * perStep, int.MinValue, int.MaxValue);
+                        if (amount != 0) yield return (target, amount);
+                    }
+                    uint id = row.Stats[s].Id;
+                    // The projectile release reads this modifier from the weapon that fired the attack.
+                    bool handProjectileCount = id == Stat.AttacksNumberOfAdditionalProjectilesWhenInOffHand;
+                    if (row.Stats[s].Local == local
+                        || !local && sourceBound && !handProjectileCount && StatConditions.SourceLocalCondition(row.Stats[s].Name))
+                    {
                         string name = row.Stats[s].Name;
                         var state = StatConditions.Of(name, subject);
                         // Unknown source relationships retain the local view instead of leaking into a global one.
@@ -153,12 +160,32 @@ public static class ItemModStats
                         // name, which is what the pools read (issue #504).
                         int value = IsEffectStat(row.Stats[s].Id) ? mod.Values[s]
                             : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
-                        value = StatConditions.Counted(name, value, state, subject, statExists, out var targets);
+                        value = StatConditions.Counted(name, value, state, subject, handProjectileCount ? null : statExists, out var targets);
                         if (targets is null) yield return (id, value);
-                        else foreach (string target in targets) yield return (Stat.Of(target), value);
+                        else foreach (string nameOfTarget in targets) yield return (Stat.Of(nameOfTarget), value);
                     }
+                }
             }
     }
+
+    static (uint Stat, int QualityStep, bool Local) HarvestQualityStat(uint stat) => stat switch
+    {
+        Stat.LocalCriticalStrikeChancePlusPctPer4PctQuality => (Stat.LocalCriticalStrikeChancePlusPct, 4, true),
+        Stat.LocalAttackSpeedPlusPctPer8PctQuality => (Stat.LocalAttackSpeedPlusPct, 8, true),
+        Stat.LocalAccuracyRatingPlusPctPer2PctQuality => (Stat.AccuracyRatingPlusPct, 2, false),
+        Stat.LocalWeaponRangePlusPer10PctQuality => (Stat.LocalWeaponRangePlus, 10, true),
+        Stat.LocalElementalDamagePlusPctPer2PctQuality => (Stat.ElementalDamagePlusPct, 2, false),
+        Stat.LocalAreaOfEffectPlusPctPer4PctQuality => (Stat.BaseSkillAreaOfEffectPlusPct, 4, false),
+        Stat.LocalMaximumLifePer2PctQuality => (Stat.BaseMaximumLife, 2, false),
+        Stat.LocalMaximumManaPer2PctQuality => (Stat.BaseMaximumMana, 2, false),
+        Stat.LocalStrengthPer2PctQuality => (Stat.BaseStrength, 2, false),
+        Stat.LocalDexterityPer2PctQuality => (Stat.BaseDexterity, 2, false),
+        Stat.LocalIntelligencePer2PctQuality => (Stat.BaseIntelligence, 2, false),
+        Stat.LocalFireResistancePctPer2PctQuality => (Stat.BaseFireDamageResistancePct, 2, false),
+        Stat.LocalColdResistancePctPer2PctQuality => (Stat.BaseColdDamageResistancePct, 2, false),
+        Stat.LocalLightningResistancePctPer2PctQuality => (Stat.BaseLightningDamageResistancePct, 2, false),
+        _ => default,
+    };
 
     /// <summary>The item's own increased-effect stats, summed raw: explicit (every explicit modifier), prefix,
     /// suffix, and unveiled explicit modifiers (Cane of Kulemak). The stats are local, so they are read here rather
@@ -201,6 +228,11 @@ public static class ItemModStats
         && (id.Contains("nearby", StringComparison.OrdinalIgnoreCase)
             || id.EndsWith("_debuff", StringComparison.OrdinalIgnoreCase));
 
+    static bool IsHelmetEnemyAuraDisplay(uint id) => id is
+        Stat.LocalDisplayNearbyEnemyPhysicalDamageTakenPlusPct or Stat.LocalDisplayNearbyEnemyElementalDamageTakenPlusPct
+        or Stat.LocalDisplayNearbyEnemyFireDamageResistancePct or Stat.LocalDisplayNearbyEnemyColdDamageResistancePct
+        or Stat.LocalDisplayNearbyEnemyLightningDamageResistancePct or Stat.LocalDisplayNearbyEnemyChaosDamageResistancePct;
+
     static bool IsEffectStat(uint id) => id is ExplicitEffect or PrefixEffect or SuffixEffect or UnveiledEffect;
 
     /// <summary>The Eldritch condition stat (Stats 15802, IsLocal): a mod carrying it with a nonzero value only
@@ -217,6 +249,15 @@ public static class ItemModStats
     /// <summary>Whether the subject says a Pinnacle Boss is in presence; true when the subject does not answer it.</summary>
     static bool CelestialBossInPresence(StatConditions.Subject subject) =>
         subject.Flags is null || !subject.Flags.TryGetValue(StatConditions.CelestialBossInPresence, out bool present) || present;
+
+    static bool UniqueEnemyAllowsMod(ModCatalog.Mod row, ItemMod mod, IReadOnlyDictionary<string, bool>? flags)
+    {
+        if (flags is null || !flags.TryGetValue(StatConditions.UniqueEnemyInPresence, out bool present) || present)
+            return true;
+        for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
+            if (row.Stats[s].Id == Stat.LocalInfluenceModRequiresUniqueMonsterPresence && mod.Values[s] != 0) return false;
+        return true;
+    }
 
     /// <summary>The game's increased-effect multiplication on one integer value, rounded down like the Adorned's
     /// jewel effect (Items.AdornedJewel).</summary>

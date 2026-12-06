@@ -129,8 +129,13 @@ public static class AilmentPanelStats
         if (context.Attack && !igniteOnly) Add("bleeding", DamageType.Physical, [DamageType.Physical], BleedPercent);
         DamageType[] ignite = get(Stat.AllDamageCanIgnite) != 0
             || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0
-            ? DamageTypes.ConversionOrder : get(Stat.UniqueColdDamageIgnites) != 0
-                ? [DamageType.Fire, DamageType.Cold] : [DamageType.Fire];
+            ? DamageTypes.ConversionOrder : [.. DamageTypes.ConversionOrder.Where(type => type switch
+            {
+                DamageType.Fire => true,
+                DamageType.Cold => MonsterIgnites.ColdIgniteAllowed(get),
+                DamageType.Lightning => MonsterIgnites.LightningIgniteAllowed(get),
+                _ => false,
+            })];
         if (get(Stat.UniqueFireDamageShocks) != 0) ignite = [.. ignite.Where(type => type != DamageType.Fire)];
         if (get(Stat.BasePhysicalDamageCanIgnite) != 0 && Array.IndexOf(ignite, DamageType.Physical) < 0)
             ignite = [.. ignite, DamageType.Physical];
@@ -185,7 +190,7 @@ public static class AilmentPanelStats
         // hit-and-ailment rows, the family's own ailment row, and the two families' shared ailment rows.
         bool offHand = context.Hand == "off_hand";
         (int weaponAny, HitIncreases weaponExtra) = context.Attack && !context.Spell
-            ? WeaponTypeDamage.Ailment(get(offHand ? Stat.OffHandWeaponType : Stat.MainHandWeaponType), get, offHand)
+            ? WeaponTypeDamage.Ailment(get(offHand ? Stat.OffHandWeaponType : Stat.MainHandWeaponType), get, offHand, context.WeaponStats)
             : (0, default);
         if (attack && context.WeaponStats?.GetValueOrDefault(Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct) is not (null or 0) and int localElemental)
             weaponExtra = weaponExtra with { Elemental = ActorScale.Saturate((long)weaponExtra.Elemental + localElemental) };

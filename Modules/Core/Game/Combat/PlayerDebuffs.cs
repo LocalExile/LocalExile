@@ -391,17 +391,22 @@ public static partial class Game
     static readonly Store<Player, ChannelCurseRemoval> ChannelCurseRemovals = new();
 
     static readonly Store<Player, ChannelCurseRemoval> ChannelArcaneSurges = new();
+    static readonly Store<Player, ChannelCurseRemoval> ChannelPowerCharges = new();
 
     static void ArmPaidChannelThresholds(Player player, int generation, double now)
     {
         ChannelCurseRemovals.Remove(player);
         ChannelArcaneSurges.Remove(player);
+        ChannelPowerCharges.Remove(player);
         if (CombatLifetime is not { IsActive: true }) return;
         var stats = PlayerStatValues(player);
         if (stats.GetValueOrDefault(Stat.RemoveXCursesAfterChannellingFor2Seconds) > 0)
             ChannelCurseRemovals.Add(player, new(generation, now + 2));
         if (stats.GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsAfterChannellingFor1Second) != 0)
             ChannelArcaneSurges.Add(player, new(generation, now + 1));
+        if (player.PaidChannel is { } payment && CastingSpell(player, payment.Effect)
+            && stats.GetValueOrDefault(Stat.GainPowerChargeForEachSecondChannelingSpell) > 0)
+            ChannelPowerCharges.Add(player, new(generation, now + 1));
     }
 
     static void AdvanceArcaneSurgeOnChannel(Player player, double now)
@@ -411,6 +416,21 @@ public static partial class Game
         if (player.PaidChannel is { } payment && payment.Generation == pending.Generation && PaidChannelCurrent(player, payment)
             && PlayerStatValues(player).GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsAfterChannellingFor1Second) != 0)
             GainArcaneSurgeLocked(player, now);
+    }
+
+    static void AdvancePowerChargesOnChannel(Player player, double now)
+    {
+        if (!ChannelPowerCharges.TryGetValue(player, out var pending) || now < pending.At) return;
+        if (player.PaidChannel is not { } payment || payment.Generation != pending.Generation
+            || !PaidChannelCurrent(player, payment)
+            || PlayerStatValues(player).GetValueOrDefault(Stat.GainPowerChargeForEachSecondChannelingSpell) <= 0)
+        {
+            ChannelPowerCharges.Remove(player);
+            return;
+        }
+        double seconds = Math.Floor(now - pending.At) + 1;
+        ChannelPowerCharges.AddOrUpdate(player, pending with { At = pending.At + seconds });
+        ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, (int)Math.Min(int.MaxValue, seconds), "channelled spell"));
     }
 
     static int DueChannelCurseRemoval(Player player, double now)
@@ -436,6 +456,7 @@ public static partial class Game
     {
         double now = AreaTime(player);
         AdvanceArcaneSurgeOnChannel(player, now);
+        AdvancePowerChargesOnChannel(player, now);
         int removeCurses = DueChannelCurseRemoval(player, now);
         bool selfCurseAura = HasSelfCurseAura(player);
         if (!DebuffsOf.TryGetValue(player, out var set))

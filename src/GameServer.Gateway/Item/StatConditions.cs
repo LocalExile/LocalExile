@@ -28,6 +28,7 @@ public static class StatConditions
     /// monster's variety). Absent from a subject, the mod counts as before; present and false, its effect stats
     /// do not count.</summary>
     public const string CelestialBossInPresence = "_while_celestial_boss_in_presence";
+    public const string UniqueEnemyInPresence = "_while_unique_enemy_in_presence";
 
 
     /// <summary>What the server can say about a stat's condition.</summary>
@@ -70,6 +71,7 @@ public static class StatConditions
     static readonly HashSet<string> DedicatedConsumers = new(StringComparer.Ordinal)
     {
         "accuracy_rating_while_dual_wielding_+%",
+        "cannot_be_stunned_if_have_not_been_hit_recently",
         "add_frenzy_charge_on_kill_%_chance_while_dual_wielding",
         "attack_speed_while_dual_wielding_+%",
         "off_hand_attack_speed_+%_while_dual_wielding",
@@ -160,7 +162,7 @@ public static class StatConditions
         "_while_leeching_energy_shield", "_while_leeching",
         "_while_at_maximum_endurance_charges", "_while_at_maximum_frenzy_charges", "_while_at_maximum_power_charges",
         "_while_using_flask", "_during_flask_effect", DuringAnyFlaskEffect, "_if_affected_by_no_flasks",
-        "_while_affected_by_a_mana_flask",
+        "_while_affected_by_a_mana_flask", "_while_under_effect_of_life_or_mana_flask",
         "_while_bleeding", "_while_poisoned", "_while_burning", "_while_on_consecrated_ground",
         "_while_no_gems_in_body_armour", "_while_no_gems_in_boots", "_while_no_gems_in_gloves", "_while_no_gems_in_helmet",
         "_if_rare_or_unique_enemy_nearby",
@@ -264,6 +266,8 @@ public static class StatConditions
     {
         if (statId == StaffCastSpeed) return "cast_speed_+%";
         if (PrideStat(statId) is { } pride) return pride;
+        // The native stat is described as increased Attack Damage while Dual Wielding.
+        if (statId == "damage_while_dual_wielding_+%") return "attack_damage_+%";
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
         {
@@ -321,6 +325,7 @@ public static class StatConditions
             if (at < 0) continue;
             return Trim(statId, at, at + suffix.Length);
         }
+        if (statId == "mana_regeneration_+%_for_4_seconds_on_movement_skill_use") return "mana_regeneration_rate_+%";
         // "…_recently": the whole condition sits at the end, so everything before it is the plain stat.
         var recent = RecentId.Match(statId);
         if (recent.Success) return Trim(statId, recent.Index, recent.Index + recent.Length);
@@ -381,6 +386,8 @@ public static class StatConditions
         {
             "attack_skills_damage_+%" => "attack_damage_+%",
             "resist_all_elements_+%" => "base_resist_all_elements_%",
+            "resist_all_elements_%" when statId == "resist_all_elements_%_with_200_or_more_strength"
+                => "base_resist_all_elements_%",
             "evasion_+%" => "evasion_rating_+%",
             // The tree spells the global one without "global" on its conditional rows (Staff Mastery's "30% increased
             // Defences while wielding a Staff"); the pools read global_defences_+% for armour, evasion, ES and ward.
@@ -388,8 +395,11 @@ public static class StatConditions
             "evasion_rating_plus" => "base_evasion_rating",
             "evasion_rating_+" => "base_evasion_rating",
             "armour_+%" => "physical_damage_reduction_rating_+%",
-            "armour" or "armour_+" or "X_armour" or "you_and_nearby_allies_armour_+" => "base_physical_damage_reduction_rating",
+            "armour" or "armour_+" or "X_armour" or "you_and_nearby_allies_armour_+"
+                or "physical_damage_reduction_rating" => "base_physical_damage_reduction_rating",
             "local_chance_to_bleed_%" => "local_chance_to_bleed_on_hit_%",
+            "physical_damage_reduction_rating_%" when statId == "physical_damage_reduction_rating_%_while_not_moving"
+                => "base_additional_physical_damage_reduction_%",
             "physical_damage_reduction_rating_%" => "physical_damage_reduction_rating_+%",
             "chance_to_block_attack_damage_%" or "chance_to_block_attacks_%"
                 or "chance_to_block_attack_damage_+%" or "you_and_allies_additional_block_%" => "additional_block_%",
@@ -489,6 +499,7 @@ public static class StatConditions
             "maximum_lightning_damage_resistance_%" => "base_maximum_lightning_damage_resistance_%",
             "spell_block_%" or "chance_to_block_spells_%" => "base_spell_block_%",
             "enemy_extra_damage_rolls" => "base_enemy_extra_damage_rolls",
+            "additional_damage_rolls" => "base_extra_damage_rolls",
             "spell_suppression_chance_%" => "base_spell_suppression_chance_%",
             "minimum_added_spell_fire_damage" => "spell_minimum_added_fire_damage",
             "maximum_added_spell_fire_damage" => "spell_maximum_added_fire_damage",
@@ -675,7 +686,8 @@ public static class StatConditions
     public const string HitUniqueEnemy = "hit_unique_enemy";
     public const string SummonedTotem = "summoned_totem";
     public const string CastSpell = "cast_spell", Attacked = "attacked", Impaled = "impaled",
-        TakenDamage = "Item.DamagedByHit", TakenSpellDamage = "taken_spell_damage", InflictedExposure = "inflicted_exposure",
+        TakenDamage = "Item.DamagedByHit", TakenAnyDamage = "taken_damage",
+        TakenSpellDamage = "taken_spell_damage", InflictedExposure = "inflicted_exposure",
         StunnedEnemy = "stunned_an_enemy", CastMarkSpell = "cast_a_mark_spell";
     public const string OwnedMinionDied = "player_minion_died";
     public const string UsedMinionSkill = "used_minion_skill";
@@ -766,8 +778,13 @@ public static class StatConditions
         if (statId is "life_regeneration_rate_per_minute_%_while_moving"
             or "life_regeneration_rate_per_minute_%_while_stationary"
             or "mana_regeneration_rate_+%_while_moving"
+            or "intimidate_enemies_for_4_seconds_on_block_while_holding_a_shield"
+            or "maximum_total_life_recovery_per_second_from_leech_+%_while_at_max_rage"
+            or "gain_onslaught_if_you_have_swapped_stance_recently"
             or "has_onslaught_if_totem_summoned_recently"
             or "wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%") return static _ => State.None;
+        // The accepted block tests the active weapons. Keep the source available for an existing Elusive buff.
+        if (statId == "chance_to_gain_elusive_when_you_block_while_dual_wielding_%") return static _ => State.None;
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
         {
@@ -1075,6 +1092,11 @@ public static class StatConditions
     public static bool TryRecentEvent(string statId, out string key, out bool negated)
     {
         key = ""; negated = false;
+        if (statId == "mana_regeneration_+%_for_4_seconds_on_movement_skill_use")
+        {
+            key = UsedMovementSkill;
+            return true;
+        }
         if (TryRecentCast(statId, out string spell, out int seconds))
         {
             key = CastEventKey(spell, seconds);
@@ -1112,7 +1134,7 @@ public static class StatConditions
     }
 
     static readonly System.Text.RegularExpressions.Regex ThresholdId =
-        new(@"_(?:if_you_have|while(?:_you_have)?)_at_least_(?<n>\d+)_(?<attr>maximum_energy_shield|strength|dexterity|intelligence|rage|mana|life)(?=$|_final$|_\+%$|_%$)", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_(?:(?:if_you_have|while(?:_you_have)?|with)_at_least_(?<n>\d+)_(?<attr>maximum_energy_shield|strength|dexterity|intelligence|str|dex|int|rage|mana|life)|with_(?<n>\d+)_or_more_(?<attr>strength|dexterity|intelligence))(?=$|_final$|_\+%$|_%$)", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     static readonly System.Text.RegularExpressions.Regex ResourceDifferenceId =
         new(@"_while_max_(?<left>life|mana|energy_shield)_(?<right>life|mana|energy_shield)_within_(?<n>\d+)$", System.Text.RegularExpressions.RegexOptions.Compiled);

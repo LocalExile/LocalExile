@@ -23,11 +23,32 @@ public static partial class Game
     public static bool VaalExecutor(Player player, int effect)
     {
         string id = SkillsFor(player).EffectId(effect) ?? "";
-        return id is "VaalGroundSlam" or "VaalColdSnap" or "VaalFireball" or "VaalSpark" or "VaalMoltenStrike" or "VaalFireTrap" or "VaalSweep" or VaalReaveEffect
+        return id is "VaalGroundSlam" or "VaalColdSnap" or "VaalFireball" or "VaalSpark" or "VaalMoltenStrike" or "VaalFireTrap" or VaalLightningTrapEffect or "VaalSweep" or VaalReaveEffect
             or VaalImmortalCallEffect or VaalArcticArmourEffect or VaalRejuvenationTotemEffect or VaalRighteousFireEffect
             or "VaalHaste" or "VaalSmite" or "VaalHeavyStrike" or VaalMoltenShellEffect or VaalLightningWarpEffect
-            or VaalAncestralWarchiefEffect or "VaalDetonateDead" or VaalArcEffect or VaalBladeVortexEffect or VaalVenomGyreEffect or VaalReapEffect
-            or VaalIceShotEffect || IsVaalMinion(id) || TimedVaalAuraBuffRows.ContainsKey(id);
+            or VaalAncestralWarchiefEffect or "VaalDetonateDead" or VaalArcEffect or VaalBladeVortexEffect or VaalBladeFlurryEffect or VaalVenomGyreEffect or VaalReapEffect
+            or VaalBurningArrowEffect
+            or VaalCausticArrowEffect
+            or "VaalCleave"
+            or VaalGlacialHammerEffect
+            or VaalIceShotEffect
+            or VaalLightningArrowEffect
+            or VaalPowerSiphonEffect
+            or VaalSpectralThrowEffect
+            or VaalSplitArrowEffect
+            or VaalBlightEffect
+            or VaalCycloneEffect
+            or VaalFirestormEffect
+            or VaalFlameblastEffect
+            or VaalFlickerStrikeEffect
+            or VaalIceNovaEffect
+            or VaalLightningStrikeEffect
+            or VaalRainOfArrowsEffect
+            or VaalStormCallEffect
+            or VaalVolcanicFissureEffect
+            or VaalEarthquakeEffect
+            or VaalDoubleStrikeEffect
+            || IsVaalMinion(id) || TimedVaalAuraBuffRows.ContainsKey(id);
     }
     static double VaalResourceTime(Player player) => player.LeavingArea && player.RampageTransferAt is double frozen
         ? frozen : ProjectileWorldTime(player);

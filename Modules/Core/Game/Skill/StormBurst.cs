@@ -42,13 +42,20 @@ public static partial class Game
 
     static bool IsStormBurst(string? effect) => effect is "StormBurst" or "StormBurstAltX" or "StormBurstAltY";
 
+    static bool IsStormBurstTotem(string? effect) => effect is "StormBurst" or "StormBurstAltX";
+
     static StormBurstChannel? BeginStormBurst(Player player, ushort skill, ushort sequence, SupportedGem gem, int action)
     {
         var source = CaptureGemSourceLifetimeLocked(player, skill, gem.Effect);
         if (source is null) return null;
-        var caster = CharacterPlayerStats(player);
+        return CaptureStormBurst(player, sequence, gem, action, source, CharacterPlayerStats(player));
+    }
+
+    static StormBurstChannel? CaptureStormBurst(Player player, ushort sequence, SupportedGem gem, int action,
+        GemSourceLifetimes.SourceLifetime source, IReadOnlyDictionary<uint, int> caster)
+    {
         int Own(uint key) => gem.Stats.GetValueOrDefault(key);
-        var area = SkillAreaStats(player, gem.Stats, gem.Effect);
+        var area = SkillAreaStats(player, gem.Stats, gem.Effect, caster);
         int Area(uint key, uint phase) => area.GetValueOrDefault(key) + (key == Stat.SkillAreaOfEffectPlusPct
             ? area.GetValueOrDefault(Stat.StormBurstAreaOfEffectPlusPct) + area.GetValueOrDefault(phase) : 0);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own,
@@ -97,13 +104,61 @@ public static partial class Game
             && (player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(fallback, cell, sight, 1)) ? cell : fallback;
     }
 
+    static void TickStormBurstTotem(Player player, TotemState.Totem totem, double range, double now, WorldRecordBuilder bytes)
+    {
+        if (TotemCastSeconds(player, totem.SkillId) is not double interval) return;
+        var target = PickSpellTotemTarget(player, totem, range, now, preferSight: true);
+        var session = ProjectilesFor(player);
+        if (target.Monster is null)
+        {
+            if (!TotemChannels.TryGetValue(totem, out var held) || !held.Active) return;
+            var released = held.StormBurst;
+            held.StormBurst = null;
+            StopTotemChannel(player, totem, bytes);
+            if (released is not null)
+                session.DetonateTotemStormBurst(totem, released);
+            return;
+        }
+
+        var aim = NonZeroTotemAim(totem.At, target.Pos);
+        if (!AdvanceAimedTotemChannel(player, totem, bytes, now, interval, aim, out var channel))
+        {
+            var spell = SupportedSkill(player, totem.SkillId);
+            if (CaptureGemSourceLifetimeLocked(player, totem.SkillId, spell.Effect) is { } source)
+                channel.StormBurst = CaptureStormBurst(player, channel.Sequence, spell, 0, source,
+                    TotemCasterStats(CharacterPlayerStats(player)));
+            if (channel.StormBurst is null) StopTotemChannel(player, totem, bytes);
+            return;
+        }
+        if (channel.StormBurst is { } burst)
+            session.AddTotemStormBurstOrbs(totem, channel, burst, FocusedChannelMore(now - channel.StartedAt, burst.Focus));
+    }
+
     public sealed partial class ProjectileSession
     {
         internal void AddStormBurstOrbs(AimedPulseChannel channel, StormBurstChannel burst,
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, double more)
         {
             var start = Player.Walk.Position(ProjectileWorldTime(Player));
-            var aim = StormBurstCell(Player, Vector(channel.Aim), start);
+            AddStormBurstOrbs(burst, channel.Skill, start, () => channel.Aim,
+                () => StormBurstHolding(Player, channel, burst, ProjectileWorldTime(Player))
+                    && GemSourceLifetimeCurrentLocked(Player, channel.Skill, burst.Effect, burst.Source),
+                (orb, radius, scale, phase) => StormBurstHit(channel, burst, gem, orb, radius, scale, phase), more);
+        }
+
+        internal void AddTotemStormBurstOrbs(TotemState.Totem totem, TotemChannel channel, StormBurstChannel burst, double more)
+        {
+            var lifetime = CombatLifetime;
+            bool Holding() => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(Player, totem)
+                && channel.Active && ReferenceEquals(channel.StormBurst, burst);
+            AddStormBurstOrbs(burst, totem.SkillId, totem.At, () => channel.Aim, Holding,
+                (orb, radius, scale, _) => StormBurstTotemHit(totem, burst, orb, radius, scale), more);
+        }
+
+        void AddStormBurstOrbs(StormBurstChannel burst, ushort skill, (int X, int Y) start,
+            Func<(int X, int Y)> getAim, Func<bool> holding, Action<StormBurstOrb, int, double, string> hit, double more)
+        {
+            var aim = StormBurstCell(Player, Vector(getAim()), start);
             var direction = Vector(aim) - Vector(start);
             var outward = direction.Length > 0 ? direction.Unit * -1 : new ProjectileVector(-1, 0);
             var rng = AreaRng(Player);
@@ -115,34 +170,33 @@ public static partial class Game
                     + new ProjectileVector(-outward.Y, outward.X) * rng.Next(-6, 7);
                 var cell = StormBurstCell(Player, centre, aim);
                 var orb = new StormBurstOrb(++burst.Emitted, cell, outward, Runtime.Now + burst.Duration,
-                    CaptureSkillCriticalRoll(Player, channel.Skill), more);
+                    CaptureSkillCriticalRoll(Player, skill), more);
                 burst.Orbs.Add(orb);
                 Effect(cell.X, cell.Y, StormBurstOrbArt, burst.Duration,
                     captureRemoval: remove => orb.Remove = remove, captureMovement: move => orb.Move = move);
-                StormBurstHit(channel, burst, gem, orb, burst.Radius, 1, "spawn");
-                ScheduleStormBurstLeap(channel, burst, gem, orb);
+                hit(orb, burst.Radius, 1, "spawn");
+                ScheduleStormBurstLeap(burst, orb, getAim, holding, hit);
             }
         }
 
-        void ScheduleStormBurstLeap(AimedPulseChannel channel, StormBurstChannel burst,
-            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, StormBurstOrb orb)
+        void ScheduleStormBurstLeap(StormBurstChannel burst, StormBurstOrb orb, Func<(int X, int Y)> getAim,
+            Func<bool> holding, Action<StormBurstOrb, int, double, string> hit)
         {
             long jump = Runtime.Now + burst.Interval;
             ScheduleContact(Math.Min(jump, orb.Expires), () => burst.ReleasedAt is null, () =>
             {
                 if (!burst.Orbs.Contains(orb)) return;
-                if (jump <= orb.Expires && StormBurstHolding(Player, channel, burst, ProjectileWorldTime(Player))
-                    && GemSourceLifetimeCurrentLocked(Player, channel.Skill, burst.Effect, burst.Source))
+                if (jump <= orb.Expires && holding())
                 {
-                    var toward = Vector(channel.Aim) - Vector(orb.Position);
+                    var toward = Vector(getAim()) - Vector(orb.Position);
                     var direction = burst.Repel ? (toward.Length > 0 ? toward.Unit * -1 : orb.Outward) : toward.Unit;
                     var step = burst.Repel ? StormBurstJumpDistance : Math.Min(toward.Length, StormBurstJumpDistance);
                     orb.Position = StormBurstCell(Player, Vector(orb.Position) + direction * step, orb.Position);
                     orb.Move?.Invoke(orb.Position.X, orb.Position.Y, 0);
-                    StormBurstHit(channel, burst, gem, orb, burst.Radius, 1, "jump");
+                    hit(orb, burst.Radius, 1, "jump");
                     if (Runtime.Now < orb.Expires)
                     {
-                        ScheduleStormBurstLeap(channel, burst, gem, orb);
+                        ScheduleStormBurstLeap(burst, orb, getAim, holding, hit);
                         return;
                     }
                 }
@@ -152,19 +206,50 @@ public static partial class Game
 
         internal void DetonateStormBurst(AimedPulseChannel channel, StormBurstChannel burst)
         {
-            long at = burst.ReleasedAt!.Value;
             var gem = GemSkillEffects(Player).FirstOrDefault(g => g.Id == channel.Skill && g.Effect == burst.Effect);
             bool valid = Player.PlayerLife > 0 && gem.Name is not null
                 && GemSourceLifetimeCurrentLocked(Player, channel.Skill, burst.Effect, burst.Source)
                 && GemSkillInstanceDisabled(Player, burst.Effect, channel.Skill) is null;
+            DetonateStormBurst(burst, valid,
+                (orb, radius, scale) => StormBurstHit(channel, burst, gem, orb, radius, scale, "release"));
+        }
+
+        internal void DetonateTotemStormBurst(TotemState.Totem totem, StormBurstChannel burst)
+        {
+            burst.ReleasedAt = Runtime.Now;
+            DetonateStormBurst(burst, SpellTotemCurrent(Player, totem),
+                (orb, radius, scale) => StormBurstTotemHit(totem, burst, orb, radius, scale));
+        }
+
+        static void DetonateStormBurst(StormBurstChannel burst, bool valid, Action<StormBurstOrb, int, double> hit)
+        {
+            long at = burst.ReleasedAt!.Value;
             foreach (var orb in burst.Orbs)
             {
                 orb.Remove?.Invoke();
                 if (!valid || at >= orb.Expires) continue;
                 long remainingJumps = (orb.Expires - at) / burst.Interval;
                 double scale = Math.Max(1, burst.DamagePerJump * remainingJumps / 100d);
-                StormBurstHit(channel, burst, gem, orb, burst.ExplosionRadius, scale, "release");
+                hit(orb, burst.ExplosionRadius, scale);
             }
+            burst.Orbs.Clear();
+        }
+
+        void StormBurstTotemHit(TotemState.Totem totem, StormBurstChannel burst, StormBurstOrb orb, int radius, double scale)
+        {
+            if (!Active || !SpellTotemCurrent(Player, totem)) return;
+            var at = orb.Position;
+            double more = orb.More * scale;
+            TotemNovaLocked(Player, this, totem, at, radius, burst.Sequence, sharedCritical: orb.Critical,
+                damageMore: more, ailmentDamageMore: more,
+                targetFilter: (id, position) => Player.Area.Monsters.TryGetValue(id, out var monster)
+                    && SpellTotemTargetable(Player, id, monster)
+                    && (Player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(at, position, sight, 1)));
+        }
+
+        internal static void ClearStormBurstOrbs(StormBurstChannel burst)
+        {
+            foreach (var orb in burst.Orbs) orb.Remove?.Invoke();
             burst.Orbs.Clear();
         }
 

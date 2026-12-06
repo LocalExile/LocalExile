@@ -11,6 +11,14 @@ public static partial class Game
 
     static void SyncSharedAuraZones(Player player, IReadOnlyList<SharedAura> shared)
     {
+        int grantedAllyDamage = StatSourceValues(player).GetValueOrDefault(Stat.AurasGrantDamagePlusPctToYouAndYourAllies);
+        if (grantedAllyDamage != 0)
+        {
+            var skills = SkillsFor(player);
+            player.SharedAuras = shared = [.. shared.Select(aura => skills.IsAura(aura.Aura.Effect)
+                ? aura with { Aura = aura.Aura with { GrantedAllyDamagePct = grantedAllyDamage } }
+                : aura)];
+        }
         bool linkedOnly = NonCurseAurasOnlyReachLinks(player);
         var ordinary = shared.Where(aura => !linkedOnly || !SharedPlayerAura(aura.Aura.EffectId));
         SyncZones(player, player.Id, SharedAuraZones, ordinary.Select(a => ((uint)a.Aura.SkillId, a.Radius, default((int, int)))),
@@ -105,6 +113,7 @@ public static partial class Game
         var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
         Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
         AddMinionSigilLightning(player, at, auraTime, values);
+        AddMinionSigilCritical(player, at, auraTime, values);
         return values;
     }
 
@@ -112,10 +121,8 @@ public static partial class Game
     /// owner and of the other players whose radius reaches it, at the caster's own aura effect, as a minion gets them
     /// but without the minion-only aura effect and the minion-only sources.
     /// <paramref name="icons"/> is each player aura reaching it, by buff row and caster, for its buff bar.</summary>
-    public static Dictionary<uint, int> AllyAuraStats(Player player, uint id, SpawnedMonster body, out List<(ushort Row, uint Source)> icons)
+    private static Dictionary<uint, int> AllyAuraStatsCore(Player player, uint id, SpawnedMonster body, out List<(ushort Row, uint Source)> icons)
     {
-        // shortcut: under "non-curse auras only apply to you and linked targets" a Mercenary is never counted as linked;
-        // read the Luminary link to it here when that keystone and link skills meet.
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
         icons = [];
         if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly)
@@ -124,9 +131,25 @@ public static partial class Game
                     icons.Add((a.BuffRow, player.Id));
         foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
             foreach (var a in p.SharedAuras)
-                if (SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
+                if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
         return AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out _, out _);
     }
+
+    public static Dictionary<uint, int> AllyAuraStats(Player player, uint id, SpawnedMonster body, out List<(ushort Row, uint Source)> icons)
+    {
+        var values = AllyAuraStatsCore(player, id, body, out icons);
+        bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
+        if (linkedOnly && player.PlayerLife > 0 && !InTown(player) && !player.Pools.BuffAurasDoNotReachAllies
+            && LinkedAuraCompanion(player, id, body))
+            foreach (var a in player.Auras.Values)
+                if (a.BuffRow != 0 && !a.SelfOnly && SharedPlayerAura(a.EffectId)) icons.Add((a.BuffRow, player.Id));
+        return values;
+    }
+
+    static bool LinkedAuraCompanion(Player player, uint id, SpawnedMonster body) =>
+        player.Links.On(id) is { } link && AreaTime(player) < LinkEndAt(link)
+        && LinkTargetTags.TryGetValue(link, out var target) && target.IsCompanion
+        && ReferenceEquals(target.Monster, body) && LinkTargetAliveLocked(player, link);
 
     // The auras reaching an allied body (a minion, or a Mercenary): its owner's whose zone holds it (a body-less minion stands
     // with its owner, so all of his), the other players', their raw and temporary stats, the selected minion-aura stats, the
@@ -134,6 +157,9 @@ public static partial class Game
     static Dictionary<uint, int> AllyAuraValues(Player player, uint id, SpawnedMonster? body, bool linkedOnly, bool linked,
         int ownEffect, out (int X, int Y) at, out double auraTime)
     {
+        if (linkedOnly && !linked && body is not null)
+            linked = LinkedAuraCompanion(player, id, body);
+
         bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
         var skills = SkillsFor(player);
         var own = player.PlayerLife == 0 || InTown(player) ? [] : player.Auras.Values
@@ -147,6 +173,17 @@ public static partial class Game
                     .Select(a => a.Aura with { AffectsSelf = true, ExternalEffectPct = a.Effect })))
             .ToList();
         var shared = SelectMinionAuras(player, id, auras, 0);
+        int grantedAllyDamage = StatSourceValues(player).GetValueOrDefault(Stat.AurasGrantDamagePlusPctToYouAndYourAllies);
+        if (grantedAllyDamage > 0)
+        {
+            int index = 0;
+            foreach (var aura in own)
+            {
+                if (skills.IsAura(aura.Effect))
+                    auras[index] = aura with { GrantedAllyDamagePct = grantedAllyDamage };
+                index++;
+            }
+        }
         var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
         WithTemporaryAuraStats(auras, 0, values);
         foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })

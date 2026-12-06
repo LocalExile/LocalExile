@@ -13,7 +13,10 @@ public sealed class PlayerElementalAilments
     public readonly record struct HitSettings(int IgniteChance, int FreezeChance, int ShockChance,
         int ChillEffectFinalPct, int ShockDurationFinalPct, int IgniteDamageFinalPct)
     {
+        public bool NeverIgnite { get; init; }
         public bool NeverFreeze { get; init; }
+        public int IgniteDurationIncreasePct { get; init; }
+        public int ShockEffectIncreasePct { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
@@ -252,23 +255,39 @@ public sealed class PlayerElementalAilments
 
     public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
         Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
-        Func<Kind, bool>? canInflict)
+        int damagingAilmentDurationPct) =>
+        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor,
+            canInflict: null, damagingAilmentDurationPct: damagingAilmentDurationPct);
+
+    public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
+        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
+        Func<Kind, bool>? canInflict) =>
+        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor, canInflict, 0);
+
+    void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
+        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
+        Func<Kind, bool>? canInflict, int damagingAilmentDurationPct)
     {
         lock (effects)
         {
             Reconcile(get);
+            bool criticalHit = critical;
+            critical &= get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
             // The caller's duration factor scales the ailments a hit puts on you; a reflected one (Inflict) is excluded.
-            int critAvoid = critical ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
+            int critAvoid = criticalHit ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
-                seconds * durationFactor, now, get, random, source, critAvoid, canInflict);
-            double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
-            if (critical || RandomRolls.Chance(settings.IgniteChance, 100, random))
+                seconds * durationFactor, now, get, random, source, critAvoid, canInflict,
+                kind == Kind.Ignite ? damagingAilmentDurationPct : 0);
+            double SourceFactor(uint stat, int additional = 0) =>
+                Math.Max(0, 1 + ((long)(settings.SourceStats?.Invoke(stat) ?? 0) + additional) / 100d);
+            if (!settings.NeverIgnite && (critical || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
-                Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
+                Add(Kind.Ignite, fire * .9 * (criticalHit ? MonsterCriticalAilmentMultiplier : 1)
                     * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
                         + (long)settings.IgniteDamageIncreasedPct) / 100d),
-                    4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal));
+                    4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal)
+                        * SourceFactor(Stat.IgniteDurationPlusPct, settings.IgniteDurationIncreasePct));
             }
             if (maxLife == 0) return;
             double cold = taken[DamageType.Cold].Min / maxLife;
@@ -285,7 +304,8 @@ public sealed class PlayerElementalAilments
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal));
             double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
                 * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)
-                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)));
+                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)
+                * SourceFactor(Stat.ShockEffectPlusPct, settings.ShockEffectIncreasePct)));
             if (shock >= 5 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }
@@ -295,25 +315,41 @@ public sealed class PlayerElementalAilments
     // (chill and shock are non-damaging ailments, ReminderTextNonDamagingAilments), which the two add to.
     static int EffectOnSelfPct(Kind kind, Func<uint, int> get) =>
         get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
-        + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
+        + get(Stat.ShockedChilledEffectOnSelfPlusPct) + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
 
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
-        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null)
+        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null, int additionalDurationPct = 0)
     {
         if (now < protectedUntil[(int)kind]) return;
         if (canInflict is not null && !canInflict(kind)) return;
         if (AdmissionGate is { } gate && !gate(kind)) return;
-        int reducedPct = get(KindStats[(int)kind].SelfDuration);
+        int reducedPct = ActorScale.Saturate((long)get(KindStats[(int)kind].SelfDuration) - additionalDurationPct);
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
             reducedPct += Math.Max(0, get(Stat.Intelligence)) / 15 * 2;
+        if (kind == Kind.Ignite && now < latestIgniteStart + RecentEvents.WindowSeconds
+            && get(Stat.CannotBeIgnitedIfYouHaveBeenIgnitedRecently) != 0) return;
         seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
         addedCounts[(int)kind]++;
+        ProtectAfterApplicationLocked(kind, now, get);
         if (kind == Kind.Ignite) latestIgniteStart = now;
         Changed?.Invoke();
+    }
+
+    void ProtectAfterApplicationLocked(Kind kind, double now, Func<uint, int> get)
+    {
+        uint stat = kind switch
+        {
+            Kind.Chill => Stat.ChillPreventionMsWhenChilled,
+            Kind.Freeze => Stat.FreezePreventionMsWhenFrozen,
+            Kind.Ignite => Stat.IgnitePreventionMsWhenIgnited,
+            _ => Stat.ShockPreventionMsWhenShocked,
+        };
+        if (get(stat) is > 0 and var milliseconds)
+            protectedUntil[(int)kind] = Math.Max(protectedUntil[(int)kind], now + milliseconds / 1000d);
     }
 
     public static double SelfDurationFactor(bool ignite, int reduction, Func<uint, int> get)
@@ -351,9 +387,10 @@ public sealed class PlayerElementalAilments
     {
         lock (effects)
         {
-            double magnitude = until <= now || Immune(Kind.Chill, get) || IsProtected(Kind.Chill, now) ? 0
-                : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
             int index = effects.FindIndex(effect => effect.Kind == Kind.Chill && effect.Holder == holder);
+            bool alreadyHeld = index >= 0 && effects[index].Until > now;
+            double magnitude = until <= now || Immune(Kind.Chill, get) || !alreadyHeld && IsProtected(Kind.Chill, now) ? 0
+                : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
             bool renewing = index >= 0 && effects[index].Until > now;
             if (magnitude >= 5 && !renewing && (!allowNew || AdmissionGate is { } gate && !gate(Kind.Chill))) return;
             if (index >= 0)
@@ -363,7 +400,11 @@ public sealed class PlayerElementalAilments
                 effects.RemoveAt(index);
             }
             else if (magnitude < 5) return;
-            if (magnitude >= 5) effects.Add(new(Kind.Chill, now, until, magnitude) { Holder = holder });
+            if (magnitude >= 5)
+            {
+                effects.Add(new(Kind.Chill, now, until, magnitude) { Holder = holder });
+                if (!alreadyHeld) ProtectAfterApplicationLocked(Kind.Chill, now, get);
+            }
         }
         Changed?.Invoke();
     }

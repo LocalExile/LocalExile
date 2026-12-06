@@ -166,9 +166,13 @@ public static partial class Game
         PlayerGrantsNearbyChargesLocked(player, kill: true, now);
     }
 
+    const string KilledShockedEnemyRecently = "killed_shocked_enemy";
+
     static void RecordPlayerMonsterKill(Player player, SpawnedMonster monster, double now)
     {
         player.RecentEvents.RecordAmount(StatConditions.KilledEnemy, now);
+        if (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now))
+            player.RecentEvents.RecordAmount(KilledShockedEnemyRecently, now);
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
         GrantEnemiesKillBuffsLocked(player, monster, now);
@@ -512,7 +516,7 @@ public static partial class Game
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
                 ? GeneralsCryReleased(player, skillId, here, radius, epoch)
                 : Task.CompletedTask;
-            await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId));
+            await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId, own));
         });
         return true;
     }

@@ -488,17 +488,27 @@ public static partial class MapHarbinger
             {
                 var attack = BuildSkillAttack(player, skill, level);
                 await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
-                await SpawnEffect(player, area, target, UpheavalAo, 1.0);
-                area.Hazards.Add(new()
+                int spikes = Math.Clamp(Raw(Stat.UpheavalNumberOfSpikes), 0, 32);
+                double angle = Math.Atan2(target.Y - pos.Y, target.X - pos.X);
+                // Use the encounter's existing hazard clock. Add farthest first because it processes the list backwards.
+                for (int spike = spikes; spike >= 1; spike--)
                 {
-                    At = target,
-                    Radius = 13,
-                    Remaining = 0.6,
-                    SourceId = actorId,
-                    DelayedHit = attack,
-                    HitDelay = 0.4,
-                });
-                area.HasHazards = true;
+                    const int spacing = 10;
+                    var at = (pos.X + (int)Math.Round(Math.Cos(angle) * spike * spacing),
+                        pos.Y + (int)Math.Round(Math.Sin(angle) * spike * spacing));
+                    double delay = 0.4 + (spike - 1) * 0.09;
+                    area.Hazards.Add(new()
+                    {
+                        At = at,
+                        Radius = 13,
+                        Remaining = delay + 0.2,
+                        SourceId = actorId,
+                        DelayedHit = attack,
+                        HitDelay = delay,
+                        ImpactAo = UpheavalAo,
+                    });
+                }
+                area.HasHazards |= spikes > 0;
                 break;
             }
 

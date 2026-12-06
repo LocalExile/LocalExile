@@ -149,6 +149,7 @@ public static partial class Game
                         await AreaDelay(player, left + .001);
                         readAt = 0;
                     }
+                if (VaalCycloneHolds(player, AreaTime(player))) continue;
                 if (PlayerActionBlocked(player, player.ClockAt(readAt), AreaTime(player)))
                 {
                     // The client starts the newest click when it can again: the server walks it then (ReleaseHeldMove).

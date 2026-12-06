@@ -175,7 +175,8 @@ static partial class Game
     internal static bool KnockbackOnHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skill, double now, Random random, (int X, int Y)? origin = null,
         int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, bool guaranteed = false,
-        bool area = false, bool spell = false, int extraChance = 0, bool presentNativeHit = true)
+        bool area = false, bool spell = false, int extraChance = 0, bool presentNativeHit = true,
+        int powerChargeChance = 0)
     {
         if (!KnockbackAllowed(m)) return false;
         int Stat(uint name)
@@ -204,6 +205,8 @@ static partial class Game
         if (presentNativeHit)
             m.NativeKnockbackPending = NativeKnockbackFor(at, to, size,
                 reversed: reversed && attackerHasReversedStat, attackerSize: effAttackerSize);
+        if (powerChargeChance > 0 && RandomRolls.Chance(powerChargeChance, 100, random))
+            ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1, "melee knockback"));
         return true;
     }
 }

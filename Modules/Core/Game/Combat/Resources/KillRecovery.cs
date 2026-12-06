@@ -19,6 +19,7 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
     public Ailing When { get; init; }
     public int LifeLossPct { get; init; }
     public int EnergyShieldLossPct { get; init; }
+    public int RecoverFullLifeChance { get; init; }
 
     public static KillRecovery From(Func<uint, int> get, int level) => From(get, level, null);
 
@@ -45,6 +46,7 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
                 CursedEnergyShieldPct = shield ? get(Stat.RecoverPctMaximumEnergyShieldOnKillingCursedEnemy) : 0,
                 LifePctPerWither = life ? get(Stat.LifeGainedOnKillPerWitherStackOnSlainEnemyPct) : 0,
             },
+            RecoverFullLifeChance = life ? get(Stat.RecoverMaximumLifeOnEnemyKilledChancePct) : 0,
             LifeLossPct = Math.Max(0, get(Stat.MaximumLifePctLostOnKill)),
             EnergyShieldLossPct = Math.Max(0, get(Stat.MaximumEnergyShieldPctLostOnKill)),
         };
@@ -100,6 +102,8 @@ public static partial class Game
             ? Amount(k.Life, k.LifePct + medallionPct, player.PlayerMaxLife)
             : (double)decimal.Floor(k.Life + player.PlayerMaxLife
                 * ((k.LifePct + (decimal)medallionPct) * 100m + poisonStacks * (decimal)conditions.LifePermyriadPerPoison) / 10_000m);
+        if (GameServer.Core.World.RandomRolls.Chance(k.RecoverFullLifeChance, 100, AreaRng(player)))
+            lifeChange = Math.Max(lifeChange, player.PlayerMaxLife);
         player.PlayerLife = lifeChange < 0 ? VaalImmortalCallLife(player, (uint)Math.Max(0, life + lifeChange), now)
             : PetrifiedBlood.RecoverLife(player, life, lifeChange, ref session.LifeInstantCarry, minimum: 1);
         if (k.LifeLossPct > 0)

@@ -51,6 +51,11 @@ public static partial class Game
     static (GolemState.Golem? G, double Distance) GolemTargetLocked(Player player, uint id, SpawnedMonster enemy,
         (int X, int Y) here, double now, double ownerDistance)
     {
+        if (ActiveMinionTaunter(player, id, enemy, now) is { } contraption
+            && contraption.Definition.Kind == TauntingContraptionFamily
+            && ReferenceEquals(player.Summons.Fighters.GetValueOrDefault(contraption.Id), contraption))
+            return (contraption, Dist(here, contraption.Monster.Walk.Position(now)));
+
         var golems = player.Golems.All;
         var reservations = player.Reservations.Fighters;
         var summons = player.Summons.Fighters;
@@ -225,7 +230,8 @@ public static partial class Game
             if (g.Shield < g.MaximumShield && effects[Stat.CannotRecoverEnergyShield] == 0 && effects[Stat.NoEnergyShieldRecovery] == 0)
             {
                 int fromArmour = effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock];
-                double recovery = effects[Stat.EnergyShieldGainedOnBlock]
+                long fromShield = g.MaximumShield * (long)Math.Max(0, effects[Stat.EnergyShieldPctGainedOnBlock]) / 100;
+                double recovery = fromShield + (double)effects[Stat.EnergyShieldGainedOnBlock]
                     + (fromArmour > 0 ? GolemArmour(g) * fromArmour / 100 : 0);
                 if (recovery >= 1)
                 {

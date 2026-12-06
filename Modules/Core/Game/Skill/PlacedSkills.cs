@@ -937,7 +937,10 @@ public static partial class Game
             new(life, DamagePacket.Empty, DamagePacket.Empty), targetId);
     }
 
-    static bool LightningTrapEffect(string? effect) => effect is "LightningTrap" or "LightningTrapAltX" or "LightningTrapRoyale";
+    internal const string VaalLightningTrapEffect = "VaalLightningTrap";
+
+    static bool LightningTrapEffect(string? effect) =>
+        effect is "LightningTrap" or "LightningTrapAltX" or "LightningTrapRoyale" or VaalLightningTrapEffect;
 
     sealed class FogOfWarCooldown
     {
@@ -1465,6 +1468,8 @@ public static partial class Game
                 if (pyroclast) use = PyroclastMortars(player, placed, use);
                 // The rig's flight clip is what shows art that has no default animation (Spark's sparks).
                 var offense = ((ProjectileOffense)use.Payload!).ScaleDamage(releaseMore);
+                if (effect == VaalLightningTrapEffect)
+                    use = VaalLightningTrapTrail(use, offense, CharacterPlayerStats(player));
                 return use with { Payload = offense with { ClientPredicted = false, FromTrapOrMine = true, FromMine = placed.Mine,
                     Penetration = WithPlacedPenetration(offense.Penetration,
                         offense.ActualCaster ?? CharacterPlayerStats(player), offense.SkillStats, placed.Mine),
@@ -1541,22 +1546,18 @@ public static partial class Game
             SupportedCriticalChanceVsBlinded(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0),
             SupportedCriticalChanceVsGround(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0));
         var normalCritical = currentSkill ? CriticalChances(extraCriticalIncrease) : default;
-        int shockedIncrease = currentSkill ? placed.Own.GetValueOrDefault(Stat.CriticalStrikeChancePlusPctVsShockedEnemies) : 0;
-        var shockedCritical = shockedIncrease != 0
-            ? CriticalChances(ActorScale.Saturate((long)extraCriticalIncrease + shockedIncrease)) : default;
         int multiplier = currentSkill ? SupportedCriticalMultiplier(player, placed.Skill) : 100;
         var criticalRoll = currentSkill ? sharedCritical ?? new SkillCriticalRoll(CriticalExtraRollsFor(player, owner, placed.Own)) : null;
         bool Critical(uint id, SpawnedMonster monster, out bool twiceCritical)
         {
             twiceCritical = false;
             if (!currentSkill) return false;
-            var chances = shockedIncrease != 0 && AilmentOn(monster, AilmentType.Shock, now) ? shockedCritical : normalCritical;
             int chance = TargetStateCriticalChance(player, monster,
-                CriticalChanceOn(player, id, chances.Chance, chances.VsBlinded, chances.VsGround,
+                CriticalChanceOn(player, id, normalCritical.Chance, normalCritical.VsBlinded, normalCritical.VsGround,
                     applyTargetStateFactors: false),
                 owner, placed.Own, spell, includeFullLifeIncrease: true, at: now, targetId: id,
                 melee: !spell && SkillsFor(player).IsMelee(placed.Effect));
-            return RollCriticalStrike(player, chance, out twiceCritical, placed.Own, attack, criticalRoll, owner, forced: !spell);
+            return RollCriticalStrike(player, chance, out twiceCritical, placed.Own, attack, criticalRoll, owner);
         }
         bool hexblast = hexblastTarget.HasValue;
         bool shockConduit = ConsumesConduitShock(effect);
@@ -1641,7 +1642,8 @@ public static partial class Game
                 rolled = rolled.Scale(Math.Max(0, 1 + GolemStat(placed.Own, Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
             DamagePacket mitigated;
             int damage;
-            bool critical = Critical(id, m, out bool twiceCritical);
+            bool twiceCritical = false;
+                    bool critical = m.Effects[Stat.NeverTakeCriticalStrike] == 0 && Critical(id, m, out twiceCritical);
             rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, owner, placed.Own).ApplyDamageMultiplier(rolled, AreaRng(player));
             HitTakenRules takenRules;
             if (resolveHit)
@@ -1932,6 +1934,17 @@ public static partial class Game
                                 (chained ??= new()).Enqueue(other);
                             }
                     }
+                    bool grantSurge = false;
+                    if (placed.Mine && effect != SmokeMineEffect
+                        && PlayerStat(player, Stat.GainArcaneSurgeWhenMineDetonatedTargetingAnEnemy) > 0)
+                    {
+                        bool locusAim = GolemStat(placed.Own, Stat.SupportLocusMineMinesAlwaysTargetYourLocation) != 0;
+                        if (!locusAim || IsHexblastEffect(effect))
+                        {
+                            var origin = locusAim ? playerAt : placed.At;
+                            grantSurge = PlacedSpellTarget(player, origin, PlacedArcTargetRange, now).Value is not null;
+                        }
+                    }
                     var ownerStats = placed.Mine ? null : PlayerStatValues(player);
                     bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
                     if (triggeredByEnemy && ownerStats is not null
@@ -1942,6 +1955,9 @@ public static partial class Game
                         TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
                     else PlacedDamageLocked(player, placed, now, trigger, bytes);
+                    if (grantSurge || (triggeredByEnemy
+                        && ownerStats?.GetValueOrDefault(Stat.GainArcaneSurgeWhenTrapTriggeredByAnEnemy) > 0))
+                        GainArcaneSurgeLocked(player, now);
                     PlacedChargesLocked(player, placed, enemyForCharges);
                     // A repeated mine release keeps the original chain position and does not roll again.
                     if (chainDetonation && RandomRolls.Chance(

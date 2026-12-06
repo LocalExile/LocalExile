@@ -54,6 +54,7 @@ public readonly record struct TargetStateSnapshot(
     int CurseCount = 0)
 {
     public int ImpaleStacks { get; init; }
+    public bool Magic { get; init; }
     public bool Poisoned => PoisonStacks > 0;
     public bool RareOrUnique => Rare || Unique;
 
@@ -71,6 +72,7 @@ public readonly record struct TargetStateSnapshot(
         bool shocked = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0;
         bool bleeding = target.Bleeds.IgnitedAt(now);
         int poisonStacks = target.Poisons.Stacks(now);
+        int impales = target.Impale.LiveStacks(now);
         bool scorched = target.RuleAilments.Magnitude((int)Game.AlternateKind.Scorch, now) > 0;
         bool brittle = target.RuleAilments.Magnitude((int)Game.AlternateKind.Brittle, now) > 0;
         bool sapped = target.RuleAilments.Magnitude((int)Game.AlternateKind.Sap, now) > 0;
@@ -93,7 +95,7 @@ public readonly record struct TargetStateSnapshot(
         bool noEvasion = target.Effects.Evasion(baseEvasion) <= 0;
         int presence = presenceSeconds > 0 ? presenceSeconds : target.PresenceSecondsAt(playerId, now);
 
-        return new(
+        var snapshot = new TargetStateSnapshot(
             Ignited: ignited,
             Burning: burning || ignited,
             Chilled: chilled,
@@ -112,7 +114,7 @@ public readonly record struct TargetStateSnapshot(
             Intimidated: intimidated,
             Unnerved: target.UnnervedUntil > now || HasPlayerAura(target, Game.UnnervedBuffRow),
             Taunted: taunted,
-            Impaled: target.Impale.Stacks > 0,
+            Impaled: impales > 0,
             CoveredInAsh: coveredInAsh,
             Withered: withered,
             Stunned: target.FlinchUntil > now,
@@ -130,7 +132,10 @@ public readonly record struct TargetStateSnapshot(
             CurseCount: curseCount)
         {
             ImpaleStacks = target.Impale.Stacks,
+            Magic = target.Rarity == MonsterRarity.Magic,
         };
+
+        return snapshot;
     }
 
     internal static int CountActiveCurses(SpawnedMonster target, double now)
@@ -281,6 +286,7 @@ public static class TargetStateModifiers
 
     public static bool HasAnyHitModifier(Func<uint, int> get, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
         get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment) != 0
+        || get(Stat.DamagePlusPctVsRareMonsters) != 0 || get(Stat.DamagePlusPctVsMagicMonsters) != 0
         || get(Stat.BleedDotMultiplierPlusPerImpaleOnEnemy) != 0
         || get(Stat.AttackDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleeDamageVsBleedingEnemiesPlusPct) != 0
@@ -308,6 +314,7 @@ public static class TargetStateModifiers
         || get(Stat.BleedingDamagePlusPctVsPoisonedEnemies) != 0
         || get(Stat.BleedDamagePlusPctVsMaimedEnemiesFinal) != 0
         || get(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies) != 0
+        || get(Stat.BleedDotMultiplierPlusPerImpaleOnEnemy) != 0
         || get(Stat.IgniteDamageAgainstCursedEnemiesPlusPct) != 0
         || (weaponLocal is not null && (
             weaponLocal.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
@@ -321,6 +328,7 @@ public static class TargetStateModifiers
         bool Has(uint key) => playerStats.GetValueOrDefault(key) != 0
             || (skillStats is not null && skillStats.GetValueOrDefault(key) != 0);
         return Has(Stat.GlobalCriticalStrikeChancePlusPctVsChilledEnemies)
+            || Has(Stat.CriticalStrikeChancePlusPctVsShockedEnemies)
             || Has(Stat.CriticalStrikeChancePlusPctVsEnemiesWithLightningExposure)
             || Has(Stat.CriticalStrikeChancePlusPctVsTauntedEnemies)
             || Has(Stat.CriticalStrikeChanceAgainstCursedEnemiesPlusPct)
@@ -344,7 +352,8 @@ public static class TargetStateModifiers
         static DamageRange RangeOf(int min, int max) => min <= 0 && max <= 0 ? default : new(Math.Max(0, min), Math.Max(min, max));
 
         // 1. Increased & More Damage
-        long hitIncreased = 0;
+        long hitIncreased = state.Rare ? Sum(Stat.DamagePlusPctVsRareMonsters)
+            : state.Magic ? Sum(Stat.DamagePlusPctVsMagicMonsters) : 0;
         long ailmentIncreased = 0;
         int physicalIncreased = 0;
         int elementalIncreased = 0;
@@ -448,6 +457,7 @@ public static class TargetStateModifiers
         int critMultiplier = 0;
 
         if (state.Chilled) critIncreased += Sum(Stat.GlobalCriticalStrikeChancePlusPctVsChilledEnemies); // Cospri's Malice
+        if (state.Shocked) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsShockedEnemies);
         if (state.HasLightningExposure) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsEnemiesWithLightningExposure);
         if (state.Taunted) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsTauntedEnemies);
         if (state.Cursed) critIncreased += Sum(Stat.CriticalStrikeChanceAgainstCursedEnemiesPlusPct);

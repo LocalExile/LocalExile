@@ -117,6 +117,10 @@ public static partial class Game
                 }
             }
         }
+        foreach (var ground in FungalFlaskGrounds(player, now))
+            if (ground.Covers(at))
+                return true;
+
         if (HostileGrounds.TryGetValue(player.Area, out var grounds) && !grounds.IsEmpty
             && GroundKindOf("Fungal")?.BuffRow is ushort fungalBuff and > 0)
         {

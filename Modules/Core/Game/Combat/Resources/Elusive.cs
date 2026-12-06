@@ -67,6 +67,11 @@ public static partial class Game
                     s.Key is ElusiveOnCritical or ElusiveOnKill) == true).Order());
             ResourceEffectsOf(player);
         }
+        if (alive && Get(Stat.ChanceToGainElusiveWhenYouBlockWhileDualWieldingPct) > 0)
+        {
+            identity += ":dual-wield-block";
+            ResourceEffectsOf(player);
+        }
         if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch || !alive
             || (state.NightbladeMultiplier is null && !state.FromWitheringStep && !state.FromVaalUse && state.Source != identity))
         {
@@ -95,10 +100,7 @@ public static partial class Game
     static bool TryGainElusiveLocked(Player player, bool critical, bool kill, double now, Random? random,
         IReadOnlyDictionary<uint, int>? skillStats)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
-        var state = ElusiveOf(player);
-        if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch) return false;
-        if (state.Effect(now) > 0) return false; // An existing Elusive cannot be refreshed.
+        if (ElusiveReady(player, now) is not { } state) return false;
         var input = state.Grant;
         var rng = random ?? AreaRng(player);
         int Skill(uint key) => skillStats?.GetValueOrDefault(key) ?? 0;

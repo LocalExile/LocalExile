@@ -375,6 +375,21 @@ public static class GameEvents
                 Console.WriteLine($"[map-content] {message}");
     }
 
+    /// <summary>Identifies kills that complete a regular map's boss encounter.</summary>
+    public static readonly GameEvent<Func<Player, string, MonsterInfo, bool>> MapCompletionKill = new();
+
+    public static bool IsMapCompletionKill(Player player, string areaId, MonsterInfo monster)
+    {
+        if (!MapCompletionKill.Any) return false;
+        foreach (var (owner, run) in MapCompletionKill.Subscribers(player))
+        {
+            bool completes = false;
+            if (GameEventOwners.Guard(owner, nameof(MapCompletionKill), () => completes = run(player, areaId, monster))
+                && completes) return true;
+        }
+        return false;
+    }
+
     /// <summary>A monster's name as it is created: the player it is created for, its variety's Id, rarity, level, whether it
     /// is friendly, and the name it would show (a name its spawner gave it, else null: its own, or its rare name words).
     /// Return a name to show instead, or null to keep that one.</summary>
@@ -813,13 +828,20 @@ public static class GameEvents
     }
 
     /// <summary>The subscribers' changes to a kill's drops; null when none of this league's changes drops.</summary>
-    public static DropRoll? RunDrops(Player player, MonsterInfo monster)
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster) => RunDrops(player, monster, preview: false);
+
+    /// <summary>Collects drop changes with the caller's preview or award intent.</summary>
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, bool preview) =>
+        RunDrops(player, monster, preview, sourceMonster: null);
+
+    /// <summary>Collects drop changes with the body retained by the kill, even after corpse removal.</summary>
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, bool preview, SpawnedMonster? sourceMonster)
     {
         if (!Drops.Any) return null;
         DropRoll? roll = null;
         foreach (var (owner, run) in Drops.Subscribers(player))
         {
-            roll ??= new DropRoll(player, monster);
+            roll ??= new DropRoll(player, monster) { IsPreview = preview, SourceMonster = sourceMonster };
             GameEventOwners.Guard(owner, nameof(Drops), () => run(roll));
         }
         return roll;
@@ -999,6 +1021,10 @@ public static class GameEvents
     /// encounter's own draws (the same instance gets the same exiles); the answers add.</summary>
     public static readonly GameEvent<Func<Player, Func<uint, int>, Random, int>> AdditionalRogueExiles = new();
     public static readonly GameEvent<Func<Player, IReadOnlyDictionary<uint, int>, SpawnedMonster, DamagePacket, DamagePacket>> OutgoingDamage = new();
+    /// <summary>Transforms a rolled hit and reports whether its target-specific increases were already included
+    /// in the damage range before rolling.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyDictionary<uint, int>, SpawnedMonster, DamagePacket, bool, DamagePacket>>
+        OutgoingDamageWithContact = new();
     /// <summary>A click on an object; true when it was this module's.</summary>
     public static readonly GameEvent<Func<Player, InstanceTransfer.UseSkillOnObject, double, Task<bool>>> ObjectUse = new();
     /// <summary>A click on an item on the ground; true when it was this module's.</summary>
@@ -1238,9 +1264,17 @@ public static class GameEvents
         return hit;
     }
 
-    public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
+    public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled) =>
+        WithOutgoingDamage(player, playerStats, monster, rolled, rolled.TargetIncreasesApplied);
+
+    public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster,
+        DamagePacket rolled, bool targetIncreasesApplied)
     {
-        foreach (var run in OutgoingDamage.For(player)) rolled = run(player, playerStats, monster, rolled);
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in OutgoingDamage.Snapshot)
+            if (subscriber.AppliesTo(league)) rolled = subscriber.Run(player, playerStats, monster, rolled);
+        foreach (var subscriber in OutgoingDamageWithContact.Snapshot)
+            if (subscriber.AppliesTo(league)) rolled = subscriber.Run(player, playerStats, monster, rolled, targetIncreasesApplied);
         return rolled;
     }
 

@@ -141,7 +141,7 @@ public static partial class Game
                 }
                 if (BladefallEffect(effect))
                 {
-                    ReleaseBladefall(gem.Id, gem.Effect, source.Stats, Player.Walk.Position(now), aim, Current,
+                    ReleaseBladefall(gem.Id, gem.Effect, source.Stats, origin ?? Player.Walk.Position(now), aim, Current,
                         (centre, radius, at, scale, extraCrit) => Hit(centre, radius, at, scale, extraCrit));
                     return;
                 }

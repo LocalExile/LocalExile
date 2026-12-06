@@ -198,7 +198,7 @@ public static partial class Game
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
             int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-                stats, weapon.IncreasedAttackSpeed(stats));
+                stats, weapon.IncreasedAttackSpeed(stats), HandLocalAccuracyDifference(weapon, off));
             list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
             AddHand(offHit, "off_hand");
             // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
@@ -308,7 +308,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, bool critical)
     {
         if (!critical || !HasElementalOverload(playerStats)) return null;
-        player.RecentEvents.RecordSkillCrit(effect ?? SkillEffectId(player, skillId) ?? "", AreaTime(player), true);
+        player.RecentEvents.RecordSkillCrit(
+            ElementalOverloadSkillKey(skillId, effect ?? SkillEffectId(player, skillId)) ?? "", AreaTime(player), true);
         if (SkillsFor(player).ActionHash(SupportedSkill(player, skillId).Effect) is not ushort action) return null;
         ushort buff = player.ElementalOverloadBuff;
         if (buff == 0) buff = player.ElementalOverloadBuff = player.NextBuff++;
@@ -327,8 +328,14 @@ public static partial class Game
     {
         if (!HasElementalOverload(stats)) return stats;
         var result = new Dictionary<uint, int>(stats);
-        return AddElementalOverload(player, SkillEffectId(player, skillId), result) ? result : stats;
+        return AddElementalOverload(player, skillId, SkillEffectId(player, skillId), result) ? result : stats;
     }
+
+    static string? ElementalOverloadSkillKey(ushort skillId, string? effect) =>
+        effect is { Length: > 0 } ? $"skill:{skillId}:{effect}" : null;
+
+    public static bool AddElementalOverload(Player player, ushort skillId, string? effect, Dictionary<uint, int> stats) =>
+        AddElementalOverload(player, ElementalOverloadSkillKey(skillId, effect), stats);
 
     /// <summary>Adds the window's 40% more to <paramref name="stats"/> when the keystone is in them and the skill's
     /// window is open; true when it did.</summary>
@@ -465,10 +472,11 @@ public static partial class Game
         {
             var supported = SupportedSkill(player, id);
             int level = supported.Level;
-            var own = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported));
             UnleashSeals(player, id, supported, ProjectileWorldTime(player));
             var skills = SkillsFor(player);
             var costScope = SkillCostScopeFor(skills, supported);
+            var own = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported),
+                WarcryLifeCostPercent(costScope, playerStats, supported.Stats));
             var stats = MergeSkillStats(playerStats, own, skills.IsChannelled(effect), SkillCostMore(player, own), costScope,
                 LightningCostShock(player, costScope, playerStats, own));
             // A shield attack swings the shield in the off hand, which OffStats leaves out (not a weapon): the client then
@@ -640,7 +648,8 @@ public static partial class Game
             // Network stats run no calculators. The native melee action (0x141b71600) and the bow base (0x141b6eb70)
             // read this final count.
             if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
-                stats[attackRepeatKey] = AttackRepeatCount(skills, supported, characterInputs);
+                stats[attackRepeatKey] = AttackRepeatCount(skills, supported, characterInputs)
+                    + SelfProjectileAttackRepeats(player, id, id == SkillCatalog.FirstSkillId, supported, characterInputs);
             if (IsBladeFlurry(player, effect))
                 stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
             // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.
@@ -930,7 +939,7 @@ public static partial class Game
             // A cost of a share of maximum mana over time (Bladefall of Trarthus): its final, virtual per-minute amount.
             bool paysLife = Lifetap.ConvertsCostToLife(own, stats);
             if (Get(Stat.BaseManaCostPctPerMinute) is int costPct and > 0)
-                Publish(Stat.ManaCostPerMinute, BladefallVolleys.ManaPerMinute(costPct, paysLife ? player.Pools.Life : player.Pools.Mana));
+                Publish(Stat.ManaCostPerMinute, BladefallVolleys.ManaPerMinute(costPct, player.Pools.Mana));
             else if ((skills.HasType(effect, "Link") || IsLinkSkill(player, effect)) && Get(Stat.ManaCostPerMinute) is int linkCost and > 0)
                 Publish(Stat.ManaCostPerMinute, EffectiveLinkCostPerMinute(linkCost, playerStats.GetValueOrDefault, own.GetValueOrDefault));
             // Network skill stats skip the client's cost-conversion calculators (0x141eedb80 reads mana_cost and
@@ -1356,7 +1365,8 @@ public static partial class Game
         return GemRequirementsUnmetAt(player, gem, null);
     }
 
-    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot, uint? targetItemId = null)
+    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot,
+        uint? targetItemId = null, (InventoryItem Host, SocketColour Colour)? targetSocket = null)
     {
         if (gem is null || ItemsFor(player).ByHash(gem.TypeHash) is not { } baseType || ItemsFor(player).Gem(baseType) is not { } type) return null;
         if (!LeagueFor(player).Rules.AllowsGemBase(baseType.Id))
@@ -1366,7 +1376,7 @@ public static partial class Game
         // inherit that exemption so pool rebuilds do not silently drop socketed supports on low-attribute characters.
         if (GameEvents.RequirementExemptions.Any && GameEvents.ExemptItems(player) is { Count: > 0 } exemptions)
         {
-            if (targetItemId is uint hostId && exemptions.Contains(hostId)) return null;
+            if ((targetSocket?.Host.Id ?? targetItemId) is uint hostId && exemptions.Contains(hostId)) return null;
             var places = snapshot?.Places ?? GemRequirementSnapshot.PlacesIn(ItemsOf(player).EquipmentSnapshot());
             if (places.Any(p => ReferenceEquals(p.Gem, gem) && exemptions.Contains(p.ItemId)))
                 return null;
@@ -1387,8 +1397,8 @@ public static partial class Game
             (dex, Stat.Dexterity, snapshot?.Dexterity ?? RequirementAttribute(player, Stat.Dexterity, player.Pools.Dexterity)),
             (intel, Stat.Intelligence, snapshot?.Intelligence ?? RequirementAttribute(player, Stat.Intelligence, player.Pools.Intelligence)) })
             if (need > 0 && has < need)
-                return GemRequirementHost(player, gem, snapshot, targetItemId) is { Item: { } host }
-                    && SocketedGemAttributeRequirementsIgnored(ItemsFor(player), host)
+                return (targetSocket ?? GemRequirementHost(player, gem, snapshot)) is { } placement
+                    && SocketedGemAttributeRequirementsIgnored(ItemsFor(player), placement.Host.Item, placement.Colour)
                     ? null : $"{name} at level {level} requires {need} {attr} (character has {has})";
         return null;
     }

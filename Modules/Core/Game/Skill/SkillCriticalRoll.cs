@@ -7,6 +7,7 @@
 public sealed class SkillCriticalRoll(int extraRolls)
 {
     int? value;
+    internal bool Forced { get; init; }
     int? bifurcatedValue;
     internal bool AmbushExerted { get; private set; }
     internal int AmbushBaseCrit { get; private set; }
@@ -34,4 +35,7 @@ public sealed class SkillCriticalRoll(int extraRolls)
         return extraRolls == 0 ? first : extraRolls > 0
             ? Math.Min(first, random.Next(10_000)) : Math.Max(first, random.Next(10_000));
     }
+
+    // The paid use supplies the Vaal aftershock's initial radius and captures its recovery lifetime.
+    internal (VaalUseReservation Payment, int ImpactRadius)? VaalEarthquake { get; set; }
 }

@@ -119,9 +119,13 @@ public static partial class Game
 
     static Task<uint> SpawnSkillCorpse(Player player, MonsterCatalog.Variety variety, byte level, (int X, int Y) at,
         Queue<uint> corpses, int maximum, Func<bool> current, MonsterPlacement placement = MonsterPlacement.Proposed,
-        bool spectral = false) =>
-        SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
-            damagedLife: 1, mods: spectral ? SpectralCorpseStats : MonsterModSet.None, unrisen: false,
+        bool spectral = false, int maximumLifeIncrease = 0)
+    {
+        var mods = spectral ? SpectralCorpseStats : MonsterModSet.None;
+        if (maximumLifeIncrease != 0)
+            mods = mods with { Effects = mods.Effects.Combine(new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = maximumLifeIncrease }) };
+        return SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
+            damagedLife: 1, mods: mods, unrisen: false,
             extraStats: spectral ? [(Stat.IsSpectreCorpse, 1)] : null, ownedInitialDeath: true, placement: placement,
             ownedCurrent: current, owned: (id, corpse) =>
             {
@@ -142,4 +146,5 @@ public static partial class Game
                     player.Instance.World.MonsterOrigins.TryRemove(expired, out _);
                 }
             });
+    }
 }

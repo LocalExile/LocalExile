@@ -313,12 +313,13 @@ public static partial class Game
     public static Task<uint> RestoreMonster(Player player, MonsterCatalog.Variety variety, SavedMonster saved, bool bulk = false) =>
         saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
-                log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk)
+                log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
+                dropsAreaCard: saved.DropsAreaCard)
             : WasItemisedCorpse(saved) ? PlaceItemisedCorpse(player, variety, (saved.X, saved.Y), saved.Level, saved.Mods)
             : SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
                 unrisen: saved.Unrisen, placement: MonsterPlacement.Established, bulk: bulk,
-                scripted: saved.Scripted, ownedLooks: saved.Equipped,
+                scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
                 owned: saved.NoRewards ? (_, m) => m.NoRewards = true : null,
                 shape: o => o with { StateMachine = saved.States ?? o.StateMachine, CurrentAction = saved.CurrentAction, MercenaryBuild = saved.ActorBuild },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
@@ -478,6 +479,10 @@ public static partial class Game
             ownedEnergyShield, extraMods, scripted, ownedLooks, extraKit, ownedAdmission, ownedInitialDeath, placement,
             lifePercent, movement, attachTo, instanceOwned, bulk, nonBlocking, shape, ownedKit: ownedKit);
 
+    public static Task<uint> SpawnMonster(Player player, MonsterCatalog.Variety variety,
+        byte level, MonsterRarity rarity, int x, int y, int extraRareMods, MonsterModSet? extraMods = null, bool bulk = false) =>
+        SpawnPackMonster(0, player, variety, level, rarity, x, y, extraMods: extraMods, bulk: bulk, extraRareMods: extraRareMods);
+
     // Keep the signature used by mods built before ownedKit.
     public static Task<uint> SpawnMonster(Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name, bool friendly, bool log, uint? damagedLife,
@@ -571,9 +576,9 @@ public static partial class Game
         ActorAction? currentAction = null,
         // No body on the server (no living collision: SpawnedMonster.NonBlocking) until the caller sets NonBlocking false;
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
-        bool noBodyUntilReleased = false,
+        bool noBodyUntilReleased = false, int extraRareMods = 0,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
-        float visualScale = 1)
+        bool dropsAreaCard = false, float visualScale = 1)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -607,7 +612,7 @@ public static partial class Game
         // Its mods (MonsterMods.cs): the kept ones, else rolled for its rarity. They set its life, hit, speed and defences.
         bool freshMods = mods is null || revivedFrom is not null;
         if (mods is null || (revivedFrom is null && (!friendly || ownedSkills is null)))
-            mods = MonsterModsFor(player, variety, level, rarity, mods, alone);
+            mods = MonsterModsFor(player, variety, level, rarity, mods, alone, extraMagicMods: 0, extraRareMods: extraRareMods);
         // Passive species mods (ModsKeys + Special_ModsKeys + area-tier Part1/Part2/Endgame_ModsKeys) compose into
         // Effects once per monster (tracked by SpeciesApplied so SavedMonster re-entry never stacks them again).
         if (!friendly && MonsterSpeciesModsEnabled && !mods.SpeciesApplied)
@@ -645,6 +650,11 @@ public static partial class Game
             && MapDevices.IsMapArea(player.Layout.Hash);
         if (mapBoss && MapModsOf(player) is { } bossMap)
             mods = mods with { Effects = mods.Effects.Combine(MapBossEffects(bossMap)) };
+        // Some bosses named by WorldAreas have no boss health bar (for example, Strand's Kraityn).
+        else if (!friendly && rarity == MonsterRarity.Unique
+            && MapModsOf(player)?.Get(Stat.MapBossAreaOfEffectPlusPct) is int bossArea and not 0
+            && AtlasKeystoneMechanics.IsAuthoredAreaBoss(player.Layout.Id, variety.Id))
+            mods = mods with { Effects = mods.Effects.Plus(Stat.BaseSkillAreaOfEffectPlusPct, bossArea) };
         var mapBossScaling = mapBoss ? Monsters.MapBossScaling(level) : (Life: 1.0, Damage: 1.0);
         int baseLife = Monsters.BaseLife(variety, level) ?? 100;
         if (mapBoss) baseLife = (int)Math.Round(baseLife * mapBossScaling.Life);
@@ -1032,6 +1042,7 @@ public static partial class Game
                 variety.AggroRange, Math.Max(2, variety.ObjectSize + 1), life)
             {
                 PackId = packId,
+                DropsAreaCard = dropsAreaCard,
                 MaxLifeWithoutParty = lifeWithoutParty,
                 SpawnAnchor = (x, y),
                 PresentationChanged = () => { foreach (var p in player.Frames.Players()) MonsterDebuffsChanged(p, id); },
@@ -1166,7 +1177,10 @@ public static partial class Game
             {
                 player.Instance.World.HeldBackMonsters.Add(new(s.Variety, level, s.Rarity, Hostile: true, s.X, s.Y,
                     Life: uint.MaxValue, Unrisen: true)
-                    { Planned = true, PackId = s.PackId, Mods = ModsOf(s) ?? MonsterModSet.None });
+                    {
+                        Planned = true, PackId = s.PackId, DropsAreaCard = s.DropsAreaCard,
+                        Mods = ModsOf(s) ?? MonsterModSet.None,
+                    });
                 continue;
             }
             now.Add(s);
@@ -1176,7 +1190,7 @@ public static partial class Game
         // starts in order, so the ids and rolls are taken in order before its first wait.
         Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety.ToString())!, level,
             s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
-            mods: ModsOf(s), alone: false, bulk: true);
+            mods: ModsOf(s), alone: false, bulk: true, dropsAreaCard: s.DropsAreaCard);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
         else foreach (var s in now) await Spawn(s);
         if (ServerTrace.Latency)
@@ -2148,13 +2162,20 @@ public static partial class Game
         // A stage started by an older loaded module retains its recovery deadline.
         if (double.IsNaN(m.StageEffectAt))
             m.StageEffectAt = m.BusyUntil - stage.CastSeconds + stage.EffectSeconds(m.Variety is { } variety
-                ? SkillsFor(player).MonsterContact(variety.Id, "Throw", 0xffff) : null);
+                ? SkillsFor(player).MonsterContact(variety.Id, stage.Animation, 0xffff) : null);
         var bytes = new List<byte[]>();
         if (!m.StageEffectApplied && now >= m.StageEffectAt)
         {
             if (m.Variety?.ComponentsOrBase.ToList().IndexOf("Transitionable") is int t and >= 0)
+            {
                 bytes.Add(InstanceEntities.TransitionableUpdate(id, (byte)t, stage.TransitionTo));
-            m.Life = m.MaxLife;
+                if (stage.HoldLifeAtThreshold && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
+                    player.Instance.World.MonsterOrigins[id] = origin with
+                    {
+                        Object = origin.Object with { TransitionState = stage.TransitionTo },
+                    };
+            }
+            if (!stage.HoldLifeAtThreshold) m.Life = m.MaxLife;
             m.StageEffectApplied = true;
         }
         if (now >= m.BusyUntil)
@@ -3633,7 +3654,9 @@ public static partial class Game
         using var defenceTime = FortificationOf(player).Capture(now);
         // Resolve lazy final defences here, never at AI collection or before a queued echo/pause wait.
         var stats = PlayerStatValues(player);
-        int StatOf(uint key) => stats.GetValueOrDefault(key);
+        int StatOf(uint key) => key == Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes
+            ? (PoisonPreventsMonsterCrit(player, m, now, stats) ? 1 : 0)
+            : stats.GetValueOrDefault(key);
         var reduction = PlayerDamageReduction(player, stats);
         if (checkRange && Dist(here, from) > a.Range + 2)
         {
@@ -3715,21 +3738,24 @@ public static partial class Game
         if (suppressed && hitRolls.EnemyDamageExtraRolls >= 0)
             hitRolls = hitRolls with { EnemyDamageExtraRolls = hitRolls.EnemyDamageExtraRolls - 1 };
         int conditionalLightningRolls = StatOf(Stat.EnemiesExtraDamageRollsWithLightningDamageWhileYouAreShocked);
-        bool lightningLuckChanged = conditionalLightningRolls != 0
-            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0;
+        long lightningRolls = StatOf(Stat.EnemiesExtraDamageRollsWithLightningDamage);
+        if (conditionalLightningRolls != 0
+            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0)
+            lightningRolls += conditionalLightningRolls;
         bool unlucky = BoneFeederHitUnlucky(m, now);
-        var rolled = !lightningLuckChanged && !unlucky
+        var rolled = lightningRolls == 0 && !unlucky
             ? hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom)
             : RollModifiedMonsterHit(hitDamage, player.IncomingHitRandom, hitRolls,
-                lightningLuckChanged ? conditionalLightningRolls : 0, unlucky);
+                ActorScale.Saturate(lightningRolls), unlucky);
         int baseCritPermyriad = MonsterAttackCriticalBase(player, m, a);
+
         long enemyCritAgainstSelf = (long)StatOf(Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf)
             + 20L * StatOf(Stat.EnemyCriticalStrikeChancePlusPctAgainstSelf20TimesValue);
         if (StatOf(Stat.EnemiesYouBlindHaveCriticalStrikeChancePlusPct) is int blindEnemyCrit and not 0
             && Blinded(player, id, now))
             enemyCritAgainstSelf += blindEnemyCrit;
         rolled = MonsterModHitAgainstTarget(m, rolled, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
-            () => SelfCriticalReduction(player),
+            () => SelfCriticalReduction(player, m, now),
             now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a)
                 || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
             additionalCritical: ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
@@ -3738,7 +3764,8 @@ public static partial class Game
             extraCriticalMultiplier: () => EnemyAuraStatLocked(player, m, here, now, Stat.BaseCriticalStrikeMultiplierPlus),
             baseCritPermyriad: baseCritPermyriad,
             increasedCriticalAgainstTarget: ActorScale.Saturate(enemyCritAgainstSelf + a.ProjectileFormCriticalIncreasePct),
-            forceCritical: !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0, damageSuppressed: damageSuppressed);
+            forceCritical: !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0, damageSuppressed: damageSuppressed,
+            blindViewer: player);
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now));
@@ -3797,7 +3824,7 @@ public static partial class Game
             : PlayerHitMitigation.ArmourPercent(player.Pools, type, StatOf);
         bool armourRelevant = mitigated.Components.Any(c => !immune.Contains(c.Type)
             && Math.Round(c.Range.Min) > 0 && ArmourPercent(c.Type) > 0);
-        var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats, projectile);
+        var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats, projectile, attack: attackHit);
         int rawDamage = (int)Math.Round(taken[DamageType.Physical].Min);
         int damage = 0, chaosDamage = 0, physicalDamage = 0;
         int unblockedDamage = 0, unblockedPhysical = 0;
@@ -3936,9 +3963,10 @@ public static partial class Game
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
-            out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed);
+            out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed, blocked: blocked);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
-        if (damage > 0 && player.PlayerLife > 0) LeechOnHitTakenLocked(player, damage, now, stats);
+        if (player.PlayerLife > 0 && report.LifeLeech > 0)
+            ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
         // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
         if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
@@ -3956,11 +3984,18 @@ public static partial class Game
                 QueueMonsterFlaskChargeLossLocked(player, m);
             }
         }
+        if (spellHit && StatOf(Stat.SpellHitsAgainstYouInflictPoisonPct) is int spellPoison and not 0)
+            stats = new Dictionary<uint, int>(stats)
+            {
+                [Stat.ChanceToBePoisonedPct] = ActorScale.Saturate((long)StatOf(Stat.ChanceToBePoisonedPct) + spellPoison),
+            };
         TrimLeechLocked(player);
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
         double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
         var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
-        if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now))
+        bool suppressedAilments = suppressed && StatOf(Stat.SuppressedSpellDamageCannotInflictElementalAilments) != 0;
+        if (!suppressedAilments && m.ExtinguishedUntil <= now && !BlockedByCursedEnemyAilmentImmunity(m, stats, now)
+            && !LinkBeamPreventsElementalAilments(player, m, now))
         {
             var takenForAilments = ailmentTaken.Select((_, r) =>
                 new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
@@ -3983,9 +4018,12 @@ public static partial class Game
         if (!blocked) LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0,
             physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage));
         foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
+        bool hadRecentHit = player.RecentEvents.Happened(StatConditions.BeenHit, now);
         RecordIncomingHitLocked(player, stats, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
+        if (!blocked && m.Hostile)
+            GainPlayerGraspingVinesLocked(player, now, MapModsOf(player)?.Get(Stat.MapMonsterAddXGraspingVinesOnHit) ?? 0);
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
         if (report.Taken is { } hitTaken)
             GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));
@@ -4018,10 +4056,13 @@ public static partial class Game
         }
         // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
         // including blocked hits; mitigated by monster PDR/resistances; cannot crit/leech/inflict ailments/re-reflect.
-        if (attackHit && !a.Ranged && !projectile)
-            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
+        bool meleeAttacker = attackHit && !a.Ranged && !projectile;
+        int fireOnBlock = blocked ? StatOf(Stat.FireDamageToReturnOnBlock) : 0;
+        if (meleeAttacker || fireOnBlock > 0)
+            ReturnIncomingDamageLocked(player, id, m, stats, now, meleeAttacker, fireOnBlock);
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
+        if (blocked) ApplyPhysicalBlockReflectionLocked(player, m, stats, now);
         PlayerRecoveryIntent? recovery = null;
         bool alwaysStun = a.AlwaysStuns || m.Effects[Stat.AlwaysStun] > 0;
         bool meleeHit = attackHit && !a.Ranged && !projectile;
@@ -4032,7 +4073,7 @@ public static partial class Game
             double physShare = stunDamage > 0 ? Math.Clamp((double)stunPhysical / stunDamage, 0.0, 1.0) : 0.0;
             bool onlyPhysical = stunDamage > 0 && stunPhysical >= stunDamage;
             var hitContext = new PlayerHitRecovery.HitContext(
-                Melee: meleeHit,
+                hadRecentHit, Melee: meleeHit,
                 PhysicalShare: physShare,
                 Attack: attackHit,
                 Spell: spellHit,
@@ -4074,7 +4115,9 @@ public static partial class Game
         var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom) : null;
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         {
-            Debuffs = hitDebuffs is { Count: > 0 } ? (id, hitDebuffs) : null,
+            Debuffs = (!blocked && life > 0
+                ? WithMapHitDebuffs(hitDebuffs, m.Effects, attackHit, spellHit, player.IncomingHitRandom)
+                : hitDebuffs) is { Count: > 0 } debuffs ? (id, debuffs) : null,
             GlaceNovaSource = !blocked && !a.Spell && m.Variety?.Row == 2467 ? m : null,
         };
     }
@@ -4136,6 +4179,7 @@ public static partial class Game
         else
         {
             player.RecentEvents.Record(StatConditions.BeenStunned, now);
+            AdrenalineOnStunLocked(player, now, seconds, stats);
             player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
                 Get(WardBreakEffects.StunRecoverySource));
         }
@@ -4230,6 +4274,18 @@ public static partial class Game
         if (coldExp < 0) list.Add(new(ExposureBuffRows[1], new Dictionary<uint, int> { [Stat.BaseColdDamageResistancePct] = coldExp }, ExposureSeconds));
         if (lightExp < 0) list.Add(new(ExposureBuffRows[2], new Dictionary<uint, int> { [Stat.BaseLightningDamageResistancePct] = lightExp }, ExposureSeconds));
         return list;
+    }
+
+    static IReadOnlyList<MonsterDebuffSpec>? WithMapHitDebuffs(IReadOnlyList<MonsterDebuffSpec>? current,
+        MonsterModEffects effects, bool attack, bool spell, Random random)
+    {
+        bool maim = attack && GameServer.Core.World.RandomRolls.Chance(effects[Stat.MapMonstersMaimOnHitPctChance], 100, random);
+        bool hinder = spell && GameServer.Core.World.RandomRolls.Chance(effects[Stat.MapMonstersSpellsChanceToHinderOnHitPctChance], 100, random);
+        if (!maim && !hinder) return current;
+        List<MonsterDebuffSpec> result = current is null ? [] : [.. current];
+        if (maim) result.Add(new(MaimedBuffRow, new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = -30 }, MaimSeconds));
+        if (hinder) result.Add(new(HinderedBuffRow, new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30 }, HinderSeconds));
+        return result;
     }
 
     // The packets after a committed hit: energy shield, native recovery, the life bar and life, mana, death or flask charges.
