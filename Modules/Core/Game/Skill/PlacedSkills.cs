@@ -1646,6 +1646,26 @@ public static partial class Game
             });
             if (!pyroclast) return;
         }
+        if (placed.Mine && effect == "FrostblinkAltX" && currentSkill)
+        {
+            var from = placed.At;
+            var primary = PlacedSpellTarget(player, from, 60, now).Value;
+            var intended = locusAim ? player.Walk.Position(now) : primary?.Walk.Position(now) ?? from;
+            if (!locusAim && primary?.Variety is { ObjectSize: >= 1 and <= 128 } variety
+                && InstantLocationSkill.ObjectAim(from, intended, 1, variety.ObjectSize - 1) is { } trace)
+                intended = trace.End;
+            var stats = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+            int travel = GolemStat(placed.Own, Stat.SkillMaximumTravelDistancePlusPct)
+                + GolemStat(stats, Stat.SkillMaximumTravelDistancePlusPct);
+            var critical = CaptureSkillCriticalRoll(player, placed.Skill);
+            PlacedAreaDamageLocked(player, placed, from, radius, now, releaseMore, currentSkill, spellDamage,
+                sharedCritical: critical);
+            if (InstantLocationSkill.TryResolveLanding(player, from, intended, travel, allowTerrainFallback: true, out var landing)
+                && landing != from)
+                PlacedAreaDamageLocked(player, placed, landing, radius, now, releaseMore, currentSkill, spellDamage,
+                    sharedCritical: critical);
+            return;
+        }
         var areaCentre = SkillsFor(player).IsNova(placed.Effect) ? SpellCentre(player, placed.Effect, placed.At, aim) : placed.At;
         if (IsVortex(effect))
             ProjectilesFor(player).PlaceVortexGround(areaCentre, placed.Effect, placed.Own, releaseMore, placed,
