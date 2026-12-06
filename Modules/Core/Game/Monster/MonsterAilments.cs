@@ -924,14 +924,32 @@ public static partial class Game
             if (playerHit && Player(Stat.ExplodeOnKillPctFireDamageToDeal) > 0
                 && (spell || sourceSkill != 0 && SkillsFor(player).IsAttack(SupportedSkill(player, sourceSkill).Effect)))
                 CaptureEquippedHitExplosionLocked(m, playerStats);
-            // Shatter (wiki Shatter, Freeze): a non-unique monster a hit kills while frozen, the killing hit's own freeze
-            // included, leaves no corpse, so nothing spreads from it and the kill's shock has nothing to land on.
-            bool shatterByState = owned && m.Hostile
+            bool ownedAilmentShatter = owned && m.Hostile
                 && ((Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
                         && m.Bleeds.BurningAt(now)
                     || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
                         && m.Poisons.Stacks(now) > 0);
-            if (shatterByState || m.Rarity != MonsterRarity.Unique && m.Ailments.Magnitude(Kind.Freeze, now) > 0)
+            if (ownedAilmentShatter)
+            {
+                Shatter();
+                return froze;
+            }
+            // Shatter (wiki Shatter, Freeze): a non-unique monster a hit kills while frozen, the killing hit's own freeze
+            // included, leaves no corpse, so nothing spreads from it and the kill's shock has nothing to land on.
+            bool shatterByState = (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
+                    && m.Bleeds.IgnitedAt(now)
+                || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
+                    && m.Poisons.Stacks(now) > 0
+                || (ownHit ?? playerHit) && Player(Stat.ChillsFromYourHitsCauseShattering) != 0
+                    && m.SourceMarked(player.Id, "shatter_from_hit_chill", now) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+            if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
+            {
+                Shatter();
+            }
+            else ShockOnKillLocked(player, m, playerStats, now);
+            return froze;
+
+            void Shatter()
             {
                 bool firstShatter = !m.Ailments.Shattered;
                 m.Ailments.Shatter();
@@ -946,8 +964,6 @@ public static partial class Game
                 m.RuleAilments.Clear();
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
             }
-            else ShockOnKillLocked(player, m, playerStats, now);
-            return froze;
         }
         ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);
         if (owned && m.Hostile && !m.Invulnerable
