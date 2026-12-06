@@ -477,6 +477,7 @@ public static class CharacterStats
             Ward: ward,
             EvasionWhileMoving: evasionWhileMoving)
             {
+                AdditiveMaximumManaPct = manaPct,
                 ArmourWhileMoving = armourWhileMoving,
                 AttributesResolved = true, AccuracyBase = accuracyBase,
                 AttackSpeedIncreasedPct = attackSpeedIncreased, AttackSpeedMorePct = b.AttackSpeedMorePct,
