@@ -101,7 +101,8 @@ internal sealed class GruthkulEncounter : IEncounter
         fissureSlows.Remove(player);
     }
 
-    // A reset on the area frame keeps the player tracked (and the slow fed); only the exit drops the key.
+    // A reset on the area frame, or a tick over a dead/paused/in-grace player, keeps the player tracked (and the
+    // exposure's carry); only the real exit drops the key.
     async Task ClearPlayerHazards(Player player)
     {
         if (fissureExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
@@ -450,7 +451,9 @@ internal sealed class GruthkulEncounter : IEncounter
             {
                 if (p.PlayerLife == 0 || p.Paused || Formulas.InGracePeriod(p))
                 {
-                    await encounter.Leaving(p);
+                    // Base parity: temporary inactivity only clears the exposure's clock and the slow; the entry
+                    // (and its carry) survives, unlike the real exit path in Leaving.
+                    await encounter.ClearPlayerHazards(p);
                     continue;
                 }
                 var position = p.Walk.Position(now);
