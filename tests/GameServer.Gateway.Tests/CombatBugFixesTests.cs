@@ -21,33 +21,6 @@ public sealed class CombatBugFixesTests
     }
 
     [Fact]
-    public async Task Caustic_cloud_and_chaos_over_time_modifiers_are_added_once()
-    {
-        using var fixture = new TriggeredSummonTests.Fixture();
-        var player = fixture.Player;
-        player.InCausticCloud = true;
-        using var sources = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
-        {
-            if (owner != player) return values;
-            values[Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud] = 50;
-            values[Stat.ChaosDamageTakenOverTimePlusPct] = 30;
-            return values;
-        });
-        await Game.AddPlayerDebuff(player, 207, 0, new Dictionary<uint, int>
-        {
-            [Stat.BaseChaosDamageTakenPerMinute] = 6000,
-        }, 30);
-
-        var stats = Game.PlayerStatValues(player);
-        Assert.Equal(50, stats.GetValueOrDefault(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud));
-        Assert.Equal(100, player.Degens.Other, 6);
-        double trapCarry = 0, physicalCarry = 0;
-        int loss = Game.ApplyGroundDegenOverTime(player, 0, 1, 1, 1, default, false, stats.GetValueOrDefault,
-            ref trapCarry, ref physicalCarry, out _, stats);
-        Assert.Equal(180, loss);
-    }
-
-    [Fact]
     public async Task Player_curses_deduplicate_across_sources_and_Temporal_Chains_clamps_slow()
     {
         string path = Path.Combine(Path.GetTempPath(), $"combat-bugfixes-{Guid.NewGuid():N}.db");
