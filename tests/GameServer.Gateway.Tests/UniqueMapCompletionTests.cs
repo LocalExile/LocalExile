@@ -1,5 +1,6 @@
 using System.Text.Json;
 using League = GameServer.Core.Accounts.League;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Modules.Atlas;
 
@@ -25,15 +26,21 @@ public sealed class UniqueMapCompletionTests
     }
 
     [Fact]
-    public async Task Bossless_unique_maps_spawn_fixed_objective_chests_and_fire_completion_without_random_encounters()
+    public async Task Bossless_unique_maps_spawn_fixed_objective_chests_and_complete_once_per_instance()
     {
         StrongboxCatalog.LoadGameData();
+        AtlasModule.LoadData();
+
         Assert.NotNull(StrongboxCatalog.FindUnique(StrongboxCatalog.AtziriVessel));
-        Assert.NotNull(StrongboxCatalog.FindUnique(StrongboxCatalog.PerandusBank));
         foreach (string id in StrongboxCatalog.ObaChests)
             Assert.NotNull(StrongboxCatalog.FindUnique(id));
         foreach (string id in StrongboxCatalog.GrandmasterCaches)
             Assert.NotNull(StrongboxCatalog.FindUnique(id));
+
+        // Retired Ambush unique PerandusBank and boss-room Chateau must not be mapped as fixed unique map chests.
+        Assert.False(StrongboxCatalog.HasFixedUniqueMapChests("MapWorldsChateauUnique"));
+        Assert.False(StrongboxCatalog.IsFixedUniqueMapChest("PerandusBank"));
+        Assert.False(StrongboxCatalog.IsUniqueMapObjectiveChest("MapWorldsChateauUnique", "PerandusBank"));
 
         // Random unique strongbox rolls must exclude weight-0 fixed unique map chests.
         Assert.DoesNotContain(StrongboxCatalog.Uniques, u => StrongboxCatalog.IsFixedUniqueMapChest(u.Id));
@@ -45,18 +52,16 @@ public sealed class UniqueMapCompletionTests
                 Assert.False(StrongboxCatalog.IsFixedUniqueMapChest(rolled.Value.Unique.Id));
         }
 
-        // Objective matching covers all four bossless unique maps and rejects mismatches.
+        // Objective matching covers the three bossless unique maps and rejects mismatches.
         Assert.True(StrongboxCatalog.HasFixedUniqueMapChests("MapWorldsVaalPyramidUnique"));
         Assert.True(StrongboxCatalog.HasFixedUniqueMapChests("MapWorldsTortureChamberUnique"));
         Assert.True(StrongboxCatalog.HasFixedUniqueMapChests("MapWorldsPromenadeUnique"));
-        Assert.True(StrongboxCatalog.HasFixedUniqueMapChests("MapWorldsChateauUnique"));
         Assert.False(StrongboxCatalog.HasFixedUniqueMapChests("MapWorldsStrand"));
 
         Assert.True(StrongboxCatalog.IsUniqueMapObjectiveChest("MapWorldsVaalPyramidUnique", StrongboxCatalog.AtziriVessel));
         Assert.True(StrongboxCatalog.IsUniqueMapObjectiveChest("MapWorldsTortureChamberUnique", StrongboxCatalog.ObaChests[0]));
         Assert.True(StrongboxCatalog.IsUniqueMapObjectiveChest("MapWorldsTortureChamberUnique", StrongboxCatalog.ObaChests[2]));
         Assert.True(StrongboxCatalog.IsUniqueMapObjectiveChest("MapWorldsPromenadeUnique", StrongboxCatalog.GrandmasterCaches[0]));
-        Assert.True(StrongboxCatalog.IsUniqueMapObjectiveChest("MapWorldsChateauUnique", StrongboxCatalog.PerandusBank));
         Assert.False(StrongboxCatalog.IsUniqueMapObjectiveChest("MapWorldsTortureChamberUnique", StrongboxCatalog.AtziriVessel));
         Assert.False(StrongboxCatalog.IsUniqueMapObjectiveChest("MapWorldsStrand", StrongboxCatalog.ObaChests[0]));
         Assert.False(StrongboxCatalog.IsUniqueMapObjectiveChest("MapWorldsPromenadeUnique", null));
@@ -71,10 +76,11 @@ public sealed class UniqueMapCompletionTests
         var previousLogic = Program.GameLogicOrNull;
         var previousLifetime = Game.CombatLifetime;
         var lifetime = new ModuleLifetime("Game");
-        var opened = new List<(string AreaId, string ContainerId)>();
-        using var containerHook = GameEvents.ContainerOpened.Add("Atlas", (p, id) =>
+        int mapCompletedCount = 0;
+        using var containerHook = GameEvents.ContainerOpened.Add("Atlas", AtlasModule.CompleteMapOnContainerOpened);
+        using var completedHook = GameEvents.MapCompleted.Add("Atlas", _ =>
         {
-            opened.Add((p.Layout.Id, id));
+            mapCompletedCount++;
             return Task.CompletedTask;
         });
         try
@@ -86,7 +92,6 @@ public sealed class UniqueMapCompletionTests
             [
                 (obaNode!.Hash16, "MapWorldsTortureChamberUnique", StrongboxCatalog.ObaChests.Length),
                 (grandmasterNode!.Hash16, "MapWorldsPromenadeUnique", 2),
-                ((ushort)11413, "MapWorldsChateauUnique", 1),
             ];
             foreach (var (hash, areaId, expectedCount) in cases)
             {
@@ -101,6 +106,7 @@ public sealed class UniqueMapCompletionTests
                     Assert.Equal(expectedCount, boxes.Count);
                     Assert.All(boxes, b => Assert.True(StrongboxCatalog.IsUniqueMapObjectiveChest(areaId, b.Unique)));
                     Assert.Equal(expectedCount, boxes.Select(b => b.Unique).Distinct(StringComparer.Ordinal).Count());
+                    Assert.Equal(expectedCount, boxes.Select(b => (b.X, b.Y)).Distinct().Count());
 
                     // Re-entering must not duplicate fixed objective chests.
                     await MapStrongboxes.Enter(player);
@@ -108,13 +114,17 @@ public sealed class UniqueMapCompletionTests
                         player.Instance.ContentState["Ambush/boxes"])!;
                     Assert.Equal(expectedCount, boxesAfterReenter.Count);
 
-                    // Opening a fixed objective chest fires GameEvents.ContainerOpened immediately for Atlas completion.
-                    opened.Clear();
-                    var target = boxes[0];
-                    await MapStrongboxes.OpenNear(player, (target.X, target.Y), 1);
-                    var fired = Assert.Single(opened);
-                    Assert.Equal(areaId, fired.AreaId);
-                    Assert.Equal(target.Unique, fired.ContainerId);
+                    // Opening chest #1 triggers Atlas completion; opening chest #2 in the same instance must not re-trigger it.
+                    mapCompletedCount = 0;
+                    await MapStrongboxes.OpenNear(player, (boxes[0].X, boxes[0].Y), 1);
+                    Assert.Equal(1, mapCompletedCount);
+
+                    await MapStrongboxes.OpenNear(player, (boxes[1].X, boxes[1].Y), 1);
+                    Assert.Equal(1, mapCompletedCount);
+                    var boxesAfterOpen = JsonSerializer.Deserialize<List<MapStrongboxes.Box>>(
+                        player.Instance.ContentState["Ambush/boxes"])!;
+                    Assert.Equal(2, boxesAfterOpen[0].Phase);
+                    Assert.Equal(2, boxesAfterOpen[1].Phase);
                 }
                 finally
                 {
@@ -129,6 +139,28 @@ public sealed class UniqueMapCompletionTests
             Game.CombatLifetime = previousLifetime;
             Program.SetGameLogic(previousLogic!);
         }
+
+        // Intra-area TeleportTo transition reachability (Hall of Grandmasters pattern) & tight corridor distinct fallback.
+        const ushort testHash = 0x1234;
+        bool WalkIslands(int x, int y) =>
+            (x is >= 5 and <= 20 && y is >= 5 and <= 20)
+            || (x is >= 40 and <= 55 && y is >= 5 and <= 20);
+        var transition = new AreaTransitionObject(18, 10, testHash) { TeleportTo = (42, 10) };
+        var multiIsland = new AreaLayout(testHash, "MapWorldsPromenadeUnique", 60, 30, 10, 10,
+            WalkIslands, [(1u, transition)]);
+
+        var islandSpots = MapStrongboxes.FarthestReachableSpots(multiIsland, WalkIslands, 3);
+        Assert.Equal(3, islandSpots.Count);
+        Assert.All(islandSpots, p => Assert.True(p.X >= 40, $"Expected terminal island X >= 40, got ({p.X}, {p.Y})"));
+        Assert.Equal(3, islandSpots.Distinct().Count());
+
+        bool WalkCorridor(int x, int y) => x is >= 2 and <= 15 && y is >= 5 and <= 7;
+        var corridor = new AreaLayout(testHash, "MapWorldsTortureChamberUnique", 20, 15, 3, 6, WalkCorridor, []);
+
+        var corridorSpots = MapStrongboxes.FarthestReachableSpots(corridor, WalkCorridor, 3);
+        Assert.Equal(3, corridorSpots.Count);
+        Assert.Equal(3, corridorSpots.Distinct().Count());
+        Assert.All(corridorSpots, p => Assert.True(WalkCorridor(p.X, p.Y)));
     }
 
     [Fact]

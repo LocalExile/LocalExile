@@ -86,9 +86,11 @@ public sealed class AtlasModule : IModule
         await CompleteMapObjective(player, node, monster.Name, monster);
     }
 
-    static Task CompleteMapOnContainerOpened(Player player, string container) =>
-        StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, container)
+    internal static Task CompleteMapOnContainerOpened(Player player, string container) =>
+        !ValdoMaps.InValdoMap(player)
+        && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, container)
         && AtlasProgress.OfArea(player.Layout.Id) is { IsUniqueMap: true } node
+        && (player.Instance is null || player.Instance.SetState("Atlas/containerCompleted"))
             ? CompleteMapObjective(player, node, StrongboxCatalog.FindUnique(container)?.Name ?? container)
             : Task.CompletedTask;
 

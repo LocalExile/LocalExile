@@ -5,7 +5,6 @@ using GameServer.Core.Protocol.Instance;
 public static class StrongboxCatalog
 {
     public const string AtziriVessel = "VaultsOfAtziriUnique";
-    public const string PerandusBank = "PerandusBank";
     public static readonly string[] ObaChests = ["ObaChest1", "ObaChest2", "ObaChest3"];
     public static readonly string[] GrandmasterCaches =
     [
@@ -19,14 +18,13 @@ public static class StrongboxCatalog
         "GrandmasterLargeStrongbox",
     ];
     static readonly HashSet<string> FixedUniqueIds =
-        new([AtziriVessel, PerandusBank, .. ObaChests, .. GrandmasterCaches], StringComparer.Ordinal);
+        new([AtziriVessel, .. ObaChests, .. GrandmasterCaches], StringComparer.Ordinal);
 
     public static bool IsFixedUniqueMapChest(string? uniqueChestId) =>
         uniqueChestId is not null && FixedUniqueIds.Contains(uniqueChestId);
 
     public static bool HasFixedUniqueMapChests(string areaId) => areaId is
-        "MapWorldsVaalPyramidUnique" or "MapWorldsTortureChamberUnique"
-        or "MapWorldsPromenadeUnique" or "MapWorldsChateauUnique";
+        "MapWorldsVaalPyramidUnique" or "MapWorldsTortureChamberUnique" or "MapWorldsPromenadeUnique";
 
     public static bool IsUniqueMapObjectiveChest(string areaId, string? uniqueChestId) =>
         uniqueChestId is not null && areaId switch
@@ -34,7 +32,6 @@ public static class StrongboxCatalog
             "MapWorldsVaalPyramidUnique" => uniqueChestId == AtziriVessel,
             "MapWorldsTortureChamberUnique" => Array.IndexOf(ObaChests, uniqueChestId) >= 0,
             "MapWorldsPromenadeUnique" => Array.IndexOf(GrandmasterCaches, uniqueChestId) >= 0,
-            "MapWorldsChateauUnique" => uniqueChestId == PerandusBank,
             _ => false,
         };
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>

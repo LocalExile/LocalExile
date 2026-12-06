@@ -395,31 +395,32 @@ public static partial class MapStrongboxes
         {
             "MapWorldsTortureChamberUnique" => StrongboxCatalog.ObaChests,
             "MapWorldsPromenadeUnique" => PickGrandmasterCaches(player.Seed),
-            "MapWorldsChateauUnique" => [StrongboxCatalog.PerandusBank],
             _ => [],
         };
-        if (desiredIds.Count == 0) return false;
+        if (desiredIds.Count == 0 || player.Layout.Walkable is not { } walk) return false;
         if (boxes.Any(b => StrongboxCatalog.IsUniqueMapObjectiveChest(areaId, b.Unique))) return false;
 
-        var spots = FarthestReachableSpots(player.Layout, desiredIds.Count);
+        var spots = FarthestReachableSpots(player.Layout, walk, desiredIds.Count);
         if (spots.Count == 0) return false;
         var modCatalog = ItemsFor(player).Mods;
         var rng = new Random(unchecked((int)(player.Seed ^ 0x554D4150)));
-        bool added = false;
-        for (int i = 0; i < desiredIds.Count; i++)
+        int firstAdded = boxes.Count;
+        for (int i = 0; i < desiredIds.Count && i < spots.Count; i++)
         {
             if (StrongboxCatalog.FindUnique(desiredIds[i]) is not { } special
                 || StrongboxCatalog.All.FirstOrDefault(t => t.Row == special.ChestRow) is not { } type) continue;
-            var (x, y) = spots[Math.Min(i, spots.Count - 1)];
+            var (x, y) = spots[i];
             boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, x, y, type.Id)
             {
                 Unique = special.Id,
                 Rarity = 3,
                 Mods = Kept(special.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, rng)).OfType<ItemMod>()),
             });
-            added = true;
         }
-        return added;
+        if (boxes.Count == firstAdded) return false;
+        Console.WriteLine($"[map-content] unique map chests area={areaId}: placed {boxes.Count - firstAdded}"
+            + string.Concat(boxes.Skip(firstAdded).Select(b => $"; {Label(player, b)} ({b.Unique}) 0x{b.Id:x} at ({b.X}, {b.Y})")));
+        return true;
     }
 
     static IReadOnlyList<string> PickGrandmasterCaches(uint seed)
@@ -431,40 +432,125 @@ public static partial class MapStrongboxes
         return [all[first], all[second]];
     }
 
-    static List<(int X, int Y)> FarthestReachableSpots(AreaLayout layout, int count)
+    internal static List<(int X, int Y)> FarthestReachableSpots(AreaLayout layout, Func<int, int, bool> walk, int count)
     {
         var result = new List<(int X, int Y)>(count);
-        if (count <= 0) return result;
-        if (layout.Walkable is not { } walk)
+        int w = layout.GridW, h = layout.GridH;
+        if (count <= 0 || w <= 0 || h <= 0) return result;
+        int sx = layout.SpawnX, sy = layout.SpawnY;
+        if ((uint)sx >= (uint)w || (uint)sy >= (uint)h || !walk(sx, sy)) return result;
+
+        var walkable = new bool[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) walkable[y * w + x] = walk(x, y);
+
+        bool Floor((int X, int Y) p) => (uint)p.X < (uint)w && (uint)p.Y < (uint)h && walkable[p.Y * w + p.X];
+        var gates = layout.AreaTransitions
+            .Where(t => t.Transition.DestinationHash16 == layout.Hash
+                && t.Transition.TeleportTo is not null
+                && t.Transition.Feature is null)
+            .Select(t => (From: layout.Near((t.Transition.GridX, t.Transition.GridY)),
+                To: layout.Near(t.Transition.TeleportTo!.Value)))
+            .Where(t => Floor(t.From) && Floor(t.To))
+            .GroupBy(t => t.From.Y * w + t.From.X)
+            .ToDictionary(g => g.Key, g => g.Select(t => t.To.Y * w + t.To.X).Distinct().ToArray());
+
+        var dist = new int[w * h];
+        var hops = new int[w * h];
+        Array.Fill(dist, -1);
+        int start = sy * w + sx;
+        dist[start] = 0;
+        var q = new Queue<int>();
+        q.Enqueue(start);
+        while (q.Count > 0)
         {
-            for (int i = 0; i < count; i++)
-                result.Add(layout.Near((layout.SpawnX + 8 + i * 5, layout.SpawnY)));
-            return result;
-        }
-        var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walk, (layout.SpawnX, layout.SpawnY));
-        if (reach is null) return result;
-        (int X, int Y)? anchor = null;
-        double bestDist = -1;
-        for (int y = 3; y < layout.GridH - 3; y += 5)
-            for (int x = 3; x < layout.GridW - 3; x += 5)
+            int i = q.Dequeue(), x = i % w, y = i / w;
+            if (gates.TryGetValue(i, out var destinations))
+                foreach (int dest in destinations)
+                    if (dist[dest] < 0)
+                    {
+                        dist[dest] = dist[i] + 1;
+                        hops[dest] = hops[i] + 1;
+                        q.Enqueue(dest);
+                    }
+            for (int dy = -1; dy <= 1; dy++)
             {
-                if (!reach[y * layout.GridW + x] || !layout.WalkableFor(x, y, 2)) continue;
-                double d = MapSulphite.Distance((x, y), (layout.SpawnX, layout.SpawnY));
-                if (d > bestDist) { bestDist = d; anchor = (x, y); }
+                int ny = y + dy;
+                if ((uint)ny >= (uint)h) continue;
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx;
+                    if ((uint)nx >= (uint)w) continue;
+                    int j = ny * w + nx;
+                    if (dist[j] >= 0 || !walkable[j]) continue;
+                    dist[j] = dist[i] + 1;
+                    hops[j] = hops[i];
+                    q.Enqueue(j);
+                }
             }
-        if (anchor is not { } end) return result;
+        }
+
+        (int X, int Y)? PickAnchor(bool requireClearance)
+        {
+            (int X, int Y)? best = null;
+            int bestHops = -1, bestDist = -1;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int idx = y * w + x;
+                    if (dist[idx] < 0) continue;
+                    if (requireClearance && !layout.WalkableFor(x, y, 2)) continue;
+                    if (hops[idx] > bestHops || (hops[idx] == bestHops && dist[idx] > bestDist))
+                    {
+                        bestHops = hops[idx];
+                        bestDist = dist[idx];
+                        best = (x, y);
+                    }
+                }
+            return best;
+        }
+
+        if ((PickAnchor(requireClearance: true) ?? PickAnchor(requireClearance: false)) is not { } end)
+            return result;
         result.Add(end);
+
         (int Dx, int Dy)[] offsets = [(6, 0), (-6, 0), (0, 6), (0, -6), (5, 5), (-5, 5), (5, -5), (-5, -5)];
         foreach (var (dx, dy) in offsets)
         {
             if (result.Count >= count) break;
             var cand = layout.Near((end.X + dx, end.Y + dy));
-            if ((uint)cand.X < (uint)layout.GridW && (uint)cand.Y < (uint)layout.GridH
-                && reach[cand.Y * layout.GridW + cand.X]
+            if ((uint)cand.X < (uint)w && (uint)cand.Y < (uint)h
+                && dist[cand.Y * w + cand.X] >= 0
+                && !result.Contains(cand)
                 && result.All(p => MapSulphite.Distance(p, cand) >= 4))
                 result.Add(cand);
         }
-        while (result.Count < count) result.Add(end);
+
+        void CollectRingCandidates(bool requireClearance, double minSpacing)
+        {
+            for (int r = 1; r <= 16 && result.Count < count; r++)
+            {
+                for (int dy = -r; dy <= r && result.Count < count; dy++)
+                {
+                    int y = end.Y + dy;
+                    if ((uint)y >= (uint)h) continue;
+                    for (int dx = -r; dx <= r && result.Count < count; dx++)
+                    {
+                        if (Math.Abs(dx) != r && Math.Abs(dy) != r) continue;
+                        int x = end.X + dx;
+                        if ((uint)x >= (uint)w || dist[y * w + x] < 0) continue;
+                        if (requireClearance && !layout.WalkableFor(x, y, 1)) continue;
+                        var cand = (x, y);
+                        if (result.Contains(cand)) continue;
+                        if (minSpacing > 0 && result.Any(p => MapSulphite.Distance(p, cand) < minSpacing)) continue;
+                        result.Add(cand);
+                    }
+                }
+            }
+        }
+
+        if (result.Count < count) CollectRingCandidates(requireClearance: true, minSpacing: 2);
+        if (result.Count < count) CollectRingCandidates(requireClearance: false, minSpacing: 0);
         return result;
     }
 
