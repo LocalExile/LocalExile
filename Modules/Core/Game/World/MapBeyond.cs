@@ -159,10 +159,12 @@ public static partial class MapBeyond
     /// so <c>ExtraTerrainFeatures.LeagueCount</c> gives 0 for it. The chance is the one the row's struct reads: no
     /// WorldAreaLeagueChances column (the row reads stats only), <c>map_league_content_additional_chance_%</c> plus the row's
     /// own <c>map_beyond_rules_chance_%</c>, after the generator's exclusions (the row's bit of <c>map_disable_leagues</c>,
-    /// <c>map_nuke_everything</c>, <c>atlas_keystone_no_extra_content</c>).</summary>
+    /// <c>map_nuke_everything</c>, <c>atlas_keystone_no_extra_content</c>), only where random league content may spawn:
+    /// a unique map or boss arena entered for the invasion stats alone stays invasion-only.</summary>
     static bool RollLeague(Player player)
     {
-        if ((AreaStat(player, Stat.MapDisableLeagues) & (1 << LeagueRow)) != 0 || AreaStat(player, Stat.MapNukeEverything) != 0
+        if (!AllowsRandomLeagueEncounters(player)
+            || (AreaStat(player, Stat.MapDisableLeagues) & (1 << LeagueRow)) != 0 || AreaStat(player, Stat.MapNukeEverything) != 0
             || AreaStat(player, Stat.AtlasKeystoneNoExtraContent) != 0) return false;
         int chance = Math.Clamp(AreaStat(player, Stat.MapBeyondRulesChancePct) + AreaStat(player, Stat.MapLeagueContentAdditionalChancePct), 0, 100);
         return chance > 0 && (chance >= 100 || new Random(unchecked((int)(player.Seed ^ Salt))).Next(100) < chance);
