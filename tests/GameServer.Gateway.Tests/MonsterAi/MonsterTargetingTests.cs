@@ -10,14 +10,18 @@ public sealed class MonsterTargetingTests
             Sight = (x, y) => closedSight && x == 105 && y == 100 ? 0 : 1,
         };
 
-    static Player PlayerAt(AreaLayout layout, int x, int y, string name)
+    static Player PlayerAt(AreaLayout layout, int x, int y, string name, uint id = 1,
+        InstanceState? instance = null)
     {
         var player = new Player(layout, 1, 1)
         {
+            Id = id,
             PlayerLife = 500,
             Connection = { PlayerSent = true },
             Character = { Name = name },
+            Instance = instance!,
         };
+        if (instance is not null) instance.AddPlayer(player);
         player.Walk.Teleport(x, y, 0);
         return player;
     }
@@ -154,6 +158,83 @@ public sealed class MonsterTargetingTests
 
         Assert.Equal(TargetDecision.Accept, decision);
         Assert.Same(player, monster.Target);
+    }
+
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(120, true)]
+    [InlineData(121, false)]
+    public void Nearest_selector_uses_twice_the_aggro_range_for_a_live_chase(double distance, bool accepted)
+    {
+        var layout = Layout();
+        var player = PlayerAt(layout, 100, 100, "player", 0x200);
+        var monster = new SpawnedMonster("chasing", new PlayerWalk(100, 100, 8), 60, 2, 100) { Aggro = true };
+
+        var decision = Game.NearestTargetSelector.Instance.Evaluate(
+            new MonsterTargetContext(player, 1, monster, (100, 100), distance, 0));
+
+        Assert.Equal(accepted, decision == TargetDecision.Accept);
+    }
+
+    [Fact]
+    public void Decoy_selector_rejects_another_players_decoy()
+    {
+        var layout = Layout();
+        var owner = PlayerAt(layout, 100, 100, "owner", 0x101);
+        var other = PlayerAt(layout, 100, 100, "other", 0x102);
+        var monster = new SpawnedMonster("decoy", new PlayerWalk(100, 100, 8), 60, 2, 100);
+        var totem = new TotemState.Totem(1, 1, (100, 100), 100, 10, null);
+        monster.DecoyTaunt = (owner, totem, 10);
+
+        var decision = Game.DecoyTargetSelector.Instance.Evaluate(
+            new MonsterTargetContext(other, 1, monster, (100, 100), 10, 0));
+
+        Assert.Equal(TargetDecision.Reject, decision);
+        Assert.Null(monster.Target);
+    }
+
+    [Fact]
+    public void Taunt_selector_rejects_another_players_taunt()
+    {
+        using var harness = new MonsterAiHarness();
+        var layout = Layout();
+        var instance = new InstanceState();
+        var owner = PlayerAt(layout, 100, 100, "owner", 0x101, instance);
+        var other = PlayerAt(layout, 100, 100, "other", 0x102, instance);
+        var monster = new SpawnedMonster("taunted", new PlayerWalk(100, 100, 8), 60, 2, 100)
+        {
+            Aggro = true,
+            TauntedUntil = 10,
+            TauntingPlayerId = owner.Id,
+        };
+
+        var decision = Game.TauntTargetSelector.Instance.Evaluate(
+            new MonsterTargetContext(other, 1, monster, (100, 100), 100, 0));
+
+        Assert.Equal(TargetDecision.Reject, decision);
+        Assert.Null(monster.Target);
+    }
+
+    [Fact]
+    public void Stealth_priority_still_scores_a_companion()
+    {
+        var layout = Layout();
+        var owner = PlayerAt(layout, 100, 100, "owner", 0x101);
+        var monster = new SpawnedMonster("stealth", new PlayerWalk(100, 100, 8), 60, 2, 100)
+        {
+            Aggro = false,
+            Attack = MonsterAiHarness.Melee(),
+        };
+        var companion = new SpawnedMonster("companion", new PlayerWalk(110, 100, 8), 60, 2, 100);
+        owner.Area.Monsters[0x500] = companion;
+        owner.Companion = new ActiveCompanion(0x500, companion, false);
+
+        // The player is outside the stealth-reduced notice range, but the companion is not: the monster acts.
+        var decision = Game.NearestTargetSelector.Instance.Evaluate(
+            new MonsterTargetContext(owner, 1, monster, (100, 100), 100, 0, NoticeFactor: 0.1));
+
+        Assert.Equal(TargetDecision.Accept, decision);
+        Assert.Same(owner, monster.Target);
     }
 
     [Fact]

@@ -313,6 +313,20 @@ public sealed class AreaAiSchedulerTests
     }
 
     [Fact]
+    public void Chase_spends_one_path_slot_when_the_target_changes()
+    {
+        var cadence = new MonsterAiCadence();
+        var monster = new SpawnedMonster("repath", new PlayerWalk(0, 0, 8), 60, 2, 100);
+
+        cadence.Paths.Begin();
+        Assert.True(cadence.TryChase(monster, (10, 10), 0));
+        cadence.Paths.End();
+
+        Assert.Equal(1, cadence.Paths.LastServed);
+        Assert.Equal(0, cadence.Paths.Deferred);
+    }
+
+    [Fact]
     public void Chase_does_not_spend_a_path_slot_when_the_target_is_unchanged()
     {
         var cadence = new MonsterAiCadence();
