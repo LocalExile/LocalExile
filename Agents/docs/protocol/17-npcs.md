@@ -271,6 +271,8 @@ character list `+0x128`, level `+0x14c` (`__col31`), QuestFlag1 all set, QuestFl
 `NpcCatalog.NextConversationOf` mirrors the selector and the "!" test for Gossip, Quests and QuestReward rows. Rows
 with area kinds, character lists, `Music1`/`Music2` keys, a `__col32` flag or an inventory stay manual, and so do rows
 with league columns for an NPC whose league flags no module keeps (`GameEvents.NpcUsesLeagueFlags`).
+Rows pending only through `__col23` (Lilly's Set Sail, Helena's Create Hideout, Kirac's and Eagon's actions, reclaimable
+rewards) are left out: a click opens the NPC's list with them as options, and never warps or runs their action.
 The raw evidence and decoded `semantics.json`/`equipment.json` stay under ignored `Tools/re/out/gameplay-captures/`.
 
 Lilly's "Virtue Gems" rows 950/951 use an account context, outside the generic automatic selector.

@@ -223,8 +223,11 @@ public static partial class Game
         }
     }
 
+    // The NPC's pending talk (the "!" over it) after a talk.
+    public static Task<bool> ContinueQuestConversation(Player player, uint id) => ContinueQuestConversation(player, id, false);
+
     // The NPC's pending talk (the "!" over it), on the click itself (onClick: no talk is open yet) or after a talk.
-    public static async Task<bool> ContinueQuestConversation(Player player, uint id, bool onClick = false)
+    public static async Task<bool> ContinueQuestConversation(Player player, uint id, bool onClick)
     {
         SpawnedNpc? npc;
         lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(id);
@@ -264,8 +267,11 @@ public static partial class Game
         await ExecuteQuestConversation(player, id, npc, talk);
     }
 
+    public static Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk) =>
+        ExecuteQuestConversation(player, id, npc, talk, false);
+
     public static async Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk,
-        bool onClick = false)
+        bool onClick)
     {
         if (await BanditChoices.ChooseDialogue(player, id, npc, talk)) return;
         var flags = Quests.Names(PlayerQuestFlags(player));
