@@ -860,10 +860,13 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool Aggro, Dead;
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when spawned standalone).</summary>
     public int PackId { get; init; }
+    public bool DropsAreaCard { get; init; }
     /// <summary>Original spawn cell for leash return when pulled past 2 × AggroRange.</summary>
     public (int X, int Y) SpawnAnchor { get; init; }
     /// <summary>True while walking back to <see cref="SpawnAnchor"/> after breaking pursuit.</summary>
     public bool ReturningHome;
+
+    public bool MeleeKillFortificationGranted { get; set; }
     /// <summary>Earliest area time a ranged monster may perform another MinimumAttackDistance backoff move.</summary>
     public double NextBackoffAt = double.NegativeInfinity;
     /// <summary>Area time when a pack-triggered buried/lurking monster should emerge (NaN when not scheduled).</summary>
@@ -885,6 +888,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public IReadOnlySet<uint>? MarkCastersAtDeath;
     public bool TauntedAtDeath;
     public int WitherStacksAtDeath;
+    public bool HadElementalAilmentAtDeath;
     public double NonAuraHexUntilAtDeath;
     // Shared-instance sync shows these bodies to new viewers and removes each view on consumption or expiry.
     public bool CreatedAsCorpse;
@@ -1162,7 +1166,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public void InvalidateIncomingHits(bool clear = true)
     {
         if (PlayerLife == 0 || Closed)
-        { PaidChannel = null; NonChaosDotBypassCarry = NonChaosDotTakenCarry = ChaosDotBypassCarry = ChaosDotManaCarry = 0; }
+        { PaidChannel = null; NonChaosDotBypassCarry = NonChaosDotTakenCarry = NonChaosDotManaCarry = ChaosDotBypassCarry = ChaosDotManaCarry = 0; }
         IncomingHitEpoch++;
         // The action state machine replaces the old swing epoch argument. Retired work cannot
         // resume after a failed transfer, even when admission reopens on this same connection.
