@@ -56,6 +56,7 @@ public static partial class Game
         public double Until;
         public int ReductionPct;
         public uint SourceId;
+        public readonly List<(double Until, int Effect)> Sunscald = [];
     }
 
     static readonly RuleTable<Player, CraftedAspectBundle> CraftedAspectBundles = new();
@@ -81,6 +82,15 @@ public static partial class Game
         && !monster.Dead && monster.Life > 0 && now < state.Until
             ? -Math.Abs(state.ReductionPct)
             : 0;
+
+    static int SunscaldEffect(SpawnedMonster monster, double now)
+    {
+        if (!AnySolarisExposureActive || !SolarisExposures.TryGetValue(monster, out var state)) return 0;
+        int effect = 0;
+        foreach (var stack in state.Sunscald)
+            if (stack.Until > now) effect += stack.Effect;
+        return effect;
+    }
 
     static int CraftedAspectsReservedMana(Player player, CharacterStats.Pools pools)
     {
@@ -574,9 +584,12 @@ public static partial class Game
                             exp.ReductionPct = Math.Max(exp.ReductionPct, slot.PrimaryValue);
                             exp.Until = Math.Max(exp.Until, now + expDuration);
                             exp.SourceId = player.Id;
+                            exp.Sunscald.RemoveAll(stack => stack.Until <= now);
+                            if (exp.Sunscald.Count == 5) exp.Sunscald.RemoveAt(0);
+                            exp.Sunscald.Add((now + expDuration, slot.PrimaryValue));
                             AnySolarisExposureActive = true;
                             player.Area.Buffs.Set(id, new(SolarisAspectExposureBuffRow, player.Id, slot.SkillId,
-                                U68: Buff.Seconds(expDuration), KeepInstance: true));
+                                Stacks: (ushort)exp.Sunscald.Count, U68: Buff.Seconds(expDuration), KeepInstance: true));
                         }
                     }
                 }
