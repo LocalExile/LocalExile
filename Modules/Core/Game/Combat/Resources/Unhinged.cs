@@ -101,14 +101,12 @@ public static partial class Game
         return UnhingedCorpseDestroy is var key && stats.GetValueOrDefault(key) != 0;
     }
 
-    static bool CanDestroyCorpse(Player player, SpawnedMonster m) => m.Hostile
-        && m.Effects[Stat.CorpseCannotBeDestroyed] == 0 && !IsSpectreCorpse(m)
-        && (MapModsOf(player)?.Get(Stat.MapCorpseCannotBeDestroyed) ?? 0) == 0;
-
     static bool HitKillDestroysCorpseLocked(Player player, SpawnedMonster m, bool directPlayerHit,
         IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (!CanDestroyCorpse(player, m)) return false;
+        if (!m.Hostile || m.Effects[Stat.CorpseCannotBeDestroyed] != 0 || IsSpectreCorpse(m)
+            || (MapModsOf(player)?.Get(Stat.MapCorpseCannotBeDestroyed) ?? 0) != 0)
+            return false;
         var stats = playerStats ?? PlayerStatValues(player);
         if (stats.GetValueOrDefault(Stat.EnemiesExplodeOnKill) != 0) return true;
         if (directPlayerHit && UnhingedCorpseDestruction(player)) return true;

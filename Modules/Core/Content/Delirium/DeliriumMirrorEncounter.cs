@@ -152,7 +152,6 @@ public sealed class DeliriumMirrorEncounter
             double dx = (long)at.X - MirrorX, dy = (long)at.Y - MirrorY;
             double distScale = DoubleDistanceScaling ? 2.0 : 1.0;
             int depth = IsDeliriousMap ? DepthPercent : (int)Math.Clamp(Math.Round(Math.Sqrt(dx * dx + dy * dy) * distScale / 3.2), 5, 100);
-
             RecordKill(rarity, progressBonusPct, counterBonusPct, depth);
         }
 
@@ -1037,7 +1036,6 @@ public sealed class DeliriumMirrorEncounter
                 state.EnsureRewardArrays();
                 prevCounts = [.. state.RewardCounts];
             }
-
             state.RecordKill(kill.Monster.Rarity, bonusPct, stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
             if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0 || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0)
                 state.Splinters = 0;

@@ -309,13 +309,10 @@ public static partial class Game
         long extraIncreased = 0)
     {
         if (target.MaxLife == 0) return chance;
-        bool hasMaimCriticalModifier = false;
-        double now = at ?? ProjectileWorldTime(player);
-        int mineCriticalChance = 0;
-
-        if (extraIncreased == 0 && mineCriticalChance == 0 && !hasMaimCriticalModifier
-            && !TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease))
+        if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
+            && extraIncreased == 0)
             return chance;
+        double now = at ?? ProjectileWorldTime(player);
         uint id = targetId ?? target.ObjectId;
         var state = TargetStateSnapshot.From(target, now, player.Id,
             blinded: Blinded(player, id, now),
@@ -323,8 +320,8 @@ public static partial class Game
         var context = new TargetStateContext(Spell: spell, Melee: !spell && melee);
         var effects = TargetStateModifiers.Evaluate(in state, context, playerStats, skillStats,
             includeFullLifeCritIncrease: includeFullLifeIncrease);
-        if (extraIncreased != 0 || mineCriticalChance != 0)
-            effects = effects with { CritChanceIncreased = ActorScale.Saturate(effects.CritChanceIncreased + extraIncreased + mineCriticalChance) };
+        if (extraIncreased != 0)
+            effects = effects with { CritChanceIncreased = ActorScale.Saturate(effects.CritChanceIncreased + extraIncreased) };
         if (effects.CritChanceIncreased == 0 && effects.BaseCritPermyriad == 0 && effects.CritChanceMoreFactor == 1.0)
             return chance;
         if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
@@ -873,11 +870,8 @@ public static partial class Game
                 impaleStored = m.Impale.Bonus;
                 var fortificationDamage = RawFortificationDamage(ownRolled, critical, criticalMultiplier);
                 var fortifySkill = WithStrikeFortifySkillStat(playerStats, ownPenetration, weapon.Melee);
-                bool fortifiedThisHit = !fortified && (fortified = FortificationOnDamageLocked(player, m, fortificationDamage,
-                    weapon.Melee, playerStats, fortifySkill,
-                    weaponClass: null,
-
-                    effect: null));
+                bool fortifiedThisHit = !fortified && (fortified = FortificationOnHitLocked(player, m, fortificationDamage,
+                    weapon.Melee, playerStats, fortifySkill));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 stun = OwnerStun(player, m, damage, mitigated, weapon.Melee, spell: false, critical, playerStats, ownPenetration,
                     weaponClass: weapon.ItemClass ?? "")
@@ -965,15 +959,13 @@ public static partial class Game
                 bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
                     WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources, offHand: hand == AttackHand.Off),
-                    at, AreaRng(player), poison: prehit.Poison, defaultWeaponAttack: true,
+                    at, AreaRng(player), poison: prehit.Poison,
                     blind: WithWeaponHandBlind(BlindHitInput.Capture(playerStats, weaponLocal: weapon.LocalSources), playerStats, ownPenetration, hand == AttackHand.Off),
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
                     weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                    meleeStrike: weapon.Melee,
-                    maceOrSceptreContact: false,
-                    weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, ownPenetration, spell: false, weapon),
-                    targetLowLifeBeforeHit: false);
+                    meleeStrike: weapon.Melee, defaultWeaponAttack: true,
+                    weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, ownPenetration, spell: false, weapon));
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, ownPenetration, m, spell: false, attack: true, at, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);
@@ -1009,11 +1001,9 @@ public static partial class Game
                 TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
-                bool tinctureHit = player.TinctureEffects.AnyEffective;
-                if (tinctureHit)
+                if (player.TinctureEffects.AnyEffective)
                     TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player),
                         meleeWeapon: weapon.Melee && weapon.ItemClass is not null);
-
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical);
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
@@ -1100,9 +1090,7 @@ public static partial class Game
             return SupportedPoison(player, skillId, spell, playerStats, weapon, additionalIncreased, inputs);
         var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
         var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
-
-        return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get, weapon?.LocalSources,
-            player: player));
+        return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get, weapon?.LocalSources, player: player));
     }
 
     static MonsterIgnites.Settings MergeSwingAilment(MonsterIgnites.Settings main, MonsterIgnites.Settings? off,
@@ -3451,8 +3439,7 @@ public static partial class Game
                 centre, immediate: channelled, sequence: sequence, actionToken: actionToken, cooldownUse: cooldownUse,
                 criticalRoll: criticalRoll, channelGeneration: channelGeneration, targetId: targetId, repeat: repeat, swingAt: swingAt,
                 repeatDelay: repeat * repeatInterval + sealDelay,
-                radiusMore: seismicRadiusMore * (repeat == 0 ? fistRadiusMore : 1),
-                sacrifice: sacrifice,
+                radiusMore: seismicRadiusMore * (repeat == 0 ? fistRadiusMore : 1), sacrifice: sacrifice,
                 damageMore: (repeat == 0 ? fistMore : 1) * (reoccurrence ? reoccurrenceMore : 1)
                     * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
                 discharge: discharge, cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
@@ -4673,23 +4660,15 @@ public static partial class Game
             }
             if (retainedAttack is null && strikeIndex == 0 && effectId == "VolcanicFissureAltX" && areaAction is { } fissureAction)
             {
-                var fissureSession = ProjectilesFor(player);
                 var source = CaptureExertedAreaAttack(player, skillId, admittedGem, hand, weapon, offCritical,
                     damageMore, damageMore, "fissure", cryExerted == true, otherWarcries, rallyingDamage, criticalRoll);
-                ScheduleSnakingFissureLocked(player, fissureSession, skillId, gem, source, from, to, now, fissureAction,
-                    sequence, repeat, radiusMore * chargeRadius, criticalRoll, ruthless, cryExerted == true, seismicExerted,
-                    rallyingDamage,
-                    areaStats: null,
-
-                    mortar: null);
+                ScheduleSnakingFissureLocked(player, skillId, gem, source, from, to, now, fissureAction,
+                    sequence, repeat, radiusMore * chargeRadius, criticalRoll, ruthless, cryExerted == true, seismicExerted, rallyingDamage);
                 return;
             }
             if (retainedAttack is null && strikeIndex == 0 && Stat(global::Stat.IsPlayerEarthquake) != 0)
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, admittedGem, centre, sequence, hand, weapon,
-                    offCritical, criticalRoll, now, radiusMore, damageMore, ruthless, cryExerted == true, seismicExerted,
-                    rallyingDamage, areaStats: null,
-
-                    mirage: null);
+                    offCritical, criticalRoll, now, radiusMore, damageMore, ruthless, cryExerted == true, seismicExerted, rallyingDamage);
             if (!spell && strikeIndex == 0 && scheduledSession is null && triggeredCurrent is null)
             {
                 bool cataclysm = Stat(global::Stat.QualityDisplayAlternateTectonicSlamIsGem) != 0;
@@ -5706,10 +5685,9 @@ public static partial class Game
                             bleedMore *= Math.Max(0, 1 + chilledMore / 100d);
                         if (bleedMore != 1) profile = profile with { Bleed = RepeatAilment(profile.Bleed, bleedMore) };
                     }
-                    var baseRoll = damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, !spell, m,
-                        GameEvents.WithOutgoingDamage(player, playerStats, m, baseRoll,
-                            targetIncreasesApplied: false),
+                        GameEvents.WithOutgoingDamage(player, playerStats, m,
+                            damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)),
                         ProjectileWorldTime(player), immolateResolved: sweepSpider is not null);
                     double targetHitMore = hex is null ? 1
                         : Math.Max(0, 1 + Stat(global::Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d);
@@ -5795,11 +5773,8 @@ public static partial class Game
                         criticalChance = TargetStateCriticalChance(player, m, criticalChance, playerStats, skillStats, spell, includeFullLifeIncrease: false,
                             at: at, targetId: id, melee: meleeSkill);
                         int targetChance = forceCritical || shatteringCritical ? 10_000 : fullLifeStrike.CriticalChance(criticalChance);
-                        critical = RollSkillCriticalStrike(player, WeaponCriticalChanceOverride(targetChance, weaponLocal), out twiceCritical,
-                                own: skillStats, attack: !spell, skillRoll: criticalRoll, playerStats: playerStats,
-                                finalRepeat: false,
-
-                                forced: forceCritical || shatteringCritical)
+                        critical = RollCriticalStrike(player, WeaponCriticalChanceOverride(targetChance, weaponLocal), out twiceCritical, skillStats,
+                                attack: !spell, skillRoll: criticalRoll, playerStats: playerStats, forced: forceCritical || shatteringCritical)
                             && (spell || GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
                     }
                     rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
@@ -5990,8 +5965,7 @@ public static partial class Game
                                 skillStats.GetValueOrDefault(global::Stat.ApplyEnemyImpaleDamageToNearbyEnemiesOnKillingBlowPctChance),
                                 at, playerStats, playerKill: true);
                         }
-                        bool tinctureHit = ownerContact && !spell;
-                        if (tinctureHit && player.TinctureEffects.AnyEffective)
+                        if (ownerContact && !spell && player.TinctureEffects.AnyEffective)
                             TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player), meleeWeapon: sweepMeleeWeapon);
                         // Devour: a killing blow recovers the support's life/mana and consumes the corpse (the kill removes it).
                         if (ownerContact && applied.Value.Life == 0)
@@ -6015,11 +5989,7 @@ public static partial class Game
                             meleeSplashHit: isSplashVictim,
                             decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore),
                             meleeStrike: !spell && SkillsFor(player).IsStrike(gem.Effect),
-                            maceOrSceptreContact: false,
-                            maceChillDamage: null,
-                            weaponGuaranteedDamage: null,
-                            weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell, sweepWeaponClass, weaponLocal),
-                            targetLowLifeBeforeHit: false);
+                            weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell, sweepWeaponClass, weaponLocal));
                         if (ownerContact)
                             MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, spell, !spell, at, AreaRng(player));
                         if (ownerContact && critical && hitPlan.Kind == SkillHitKind.Attack)
@@ -6073,12 +6043,9 @@ public static partial class Game
                         if (isStrikeSkill) BeheadOnStrikeLocked(player, m, skillStats, applied.Value.Life == 0, weaponAttack && weapon.Melee);
                         if (effectId == "VaalCleave" && applied.Value.Life == 0)
                             VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
-                        bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnDamageLocked(player, m,
+                        bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
                             fortificationDamage, isMeleeSkill, playerStats, fortifySkill,
-                            movement: isMovementSkill, retaliation: false,
-                            weaponClass: null, secondWeaponClass: null,
-
-                            cleave: false, effect: null));
+                            movement: isMovementSkill));
                         if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                         stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                         if (!rageGranted) rageGranted = RageOnHitWithWeaponLocked(player, attack: !spell,
@@ -7233,7 +7200,7 @@ public static partial class Game
             await GameEvents.RunMonsterKilled(new(player, monster));
             if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath)) await SendKillOnslaught(player);
             GainChaoticMightOnKill(player, AreaTime(player));
-            if (GrantKillBuffsLocked(player, m, meleeKill, AreaTime(player), AreaRng(player), skillStats)) await SendWardBreak(player);
+            if (GrantKillBuffsLocked(player, m, meleeKill, AreaTime(player), AreaRng(player))) await SendWardBreak(player);
             ChargesOnKill(player, m, skillStats);
             if (RecoverOnKill(player, m, tinctureKill) is int deathEpoch)
                 await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);

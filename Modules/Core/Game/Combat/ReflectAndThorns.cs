@@ -40,14 +40,13 @@ public static partial class Game
         return raw;
     }
 
-    static void ReturnIncomingDamageLocked(Player player, uint id, SpawnedMonster m,
-        IReadOnlyDictionary<uint, int> stats, double now, bool melee, int fireOnBlock)
+    static void ApplyMeleeThornsToMonsterLocked(Player player, uint id, SpawnedMonster m,
+        IReadOnlyDictionary<uint, int> stats, double now)
     {
         if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
             || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
             return;
-        var raw = melee ? BuildMeleeThornsPacket(stats, panelResolved: true, player, null) : DamagePacket.Empty;
-        if (fireOnBlock > 0) raw = raw.Add(DamageType.Fire, new(fireOnBlock, fireOnBlock));
+        var raw = BuildMeleeThornsPacket(stats, panelResolved: true, player, null);
         if (!ReferenceEquals(raw, DamagePacket.Empty)) ApplyMeleeThornsDamageLocked(player, id, m, raw, now);
     }
 

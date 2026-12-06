@@ -226,7 +226,7 @@ public static partial class Game
     static int RampageOwnedDamage(SpawnedMonster target, DamagePacket rolled, bool critical, bool attack, double now, Random random) =>
         ResolveMonsterHit(target, default(HitRollModifiers).Against(target, now).ApplyDamageMultiplier(rolled, random),
             critical, attack, double.NaN, default,
-            additionalTakenPct: EnemyMineDamageTaken(target, now)).Damage;
+            additionalTakenPct: StormblastDamageTaken(target, now)).Damage;
 
     /// <summary>The chance a Rampage attack has to hit this target, the value its hit roll is taken against. The
     /// critical strike's confirmation roll is taken against the same chance (Path of Building's

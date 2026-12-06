@@ -49,7 +49,6 @@ public sealed class StatRound2TailUniquesTests
         Assert.False(monster.Ignites.IgnitedAt(now + 7.1));
     }
 
-
     static void MantraTracksBuffChangesInTheStatFrame()
     {
         using var fixture = new TriggeredSummonTests.Fixture();

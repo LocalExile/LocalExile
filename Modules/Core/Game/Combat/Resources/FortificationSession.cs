@@ -108,15 +108,6 @@ public sealed class FortificationSession
         return true;
     }
 
-    public bool GrantFromMeleeKill(double now, int count, Func<uint, int> get)
-    {
-        Observe(now, get);
-        if (get(CannotGain) != 0 || !State.GrantExplicitStacks(now, count, get(FortificationState.DurationStat))) return false;
-        Bump();
-        Read(now);
-        return true;
-    }
-
     /// <summary>"Melee Hits which Stun have X% chance to Fortify" (wiki Fortification): one roll on a successful melee
     /// stun; the stacks use <see cref="FortificationGainModel"/> with the hit's raw damage and the target's life and
     /// rarity, as <see cref="Hit"/> does.</summary>

@@ -1325,12 +1325,8 @@ public static partial class Game
                     || (contact.Projectile.Profile.PierceAllNearbyDistance > 0 && contact.Projectile.Distance <= contact.Projectile.Profile.PierceAllNearbyDistance)))
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
-            bool targetCanBeCrit = true;
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
-            bool twiceCritical = false;
-            bool critical = targetCanBeCrit
-                && RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out twiceCritical, shot.SkillStats,
-                    attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
+            bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out bool twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
@@ -1447,8 +1443,7 @@ public static partial class Game
                     if (ownHit && !immune) SoulEaterWeaponKill(Player, target, shot.WeaponLocal, at);
                 }
             }
-            bool tinctureHit = shot.ActualCaster is null && !shot.Spell;
-            if (tinctureHit && Player.TinctureEffects.AnyEffective)
+            if (shot.ActualCaster is null && !shot.Spell && Player.TinctureEffects.AnyEffective)
                 TinctureOnWeaponHitLocked(Player, player, target, lifeBefore, at, contact.Projectile.ReactionRandomSource,
                     meleeWeapon: shot.WeaponAttack && (WeaponIdentity.OneHandMelee(shot.WeaponClass) || IsTwoHandMeleeClass(shot.WeaponClass)));
             if (shot.ActualCaster is null && hit.Value.Life == 0) DevourOnKill(Player, target, shot.SkillStats);
@@ -1523,10 +1518,7 @@ public static partial class Game
             int maimChance = kineticism ? 100 : shot.MaimChance;
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
                 TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource,
-                    player.GetValueOrDefault(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct),
-                    movementSlowPct: 0,
-
-                    get: null);
+                    player.GetValueOrDefault(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
             if (!immune && hit.Value.Life > 0 && shot.Ignite.CanIgnite(rolled))
                 IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, critical, at,
                     playerIgnite: shot.ActualCaster is null,

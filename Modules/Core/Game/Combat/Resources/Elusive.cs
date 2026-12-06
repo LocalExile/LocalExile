@@ -93,7 +93,7 @@ public static partial class Game
         TryGainElusiveLocked(player, critical, kill, now, random, null);
 
     static bool TryGainElusiveLocked(Player player, bool critical, bool kill, double now, Random? random,
-        IReadOnlyDictionary<uint, int>? skillStats, int blockChance = 0)
+        IReadOnlyDictionary<uint, int>? skillStats)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
         var state = ElusiveOf(player);
@@ -107,7 +107,7 @@ public static partial class Game
         bool fromCharacter = !nightblade && state.Source.Length != 0
             && ((critical && GameServer.Core.World.RandomRolls.Chance(input.Critical, 100, rng))
                 || (kill && GameServer.Core.World.RandomRolls.Chance(input.Kill, 100, rng)));
-        if (!nightblade && !fromCharacter && !GameServer.Core.World.RandomRolls.Chance(blockChance, 100, rng)) return false;
+        if (!nightblade && !fromCharacter) return false;
         return StartElusiveLocked(player, state, now, rng, nightblade ? skillStats : null, fromVaalUse: false);
     }
 

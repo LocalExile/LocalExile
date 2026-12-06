@@ -308,21 +308,17 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     readonly record struct ActorMotion(ProjectileActor Actor, ProjectileVector From, ProjectileVector To);
 
-    static double TravelSeconds(ProjectileEntity p, double distance) => distance / p.Speed;
-
     Contact? NextContact(ProjectileEntity p, long horizon, ContactSearch search)
     {
         if (p.WaitUntil > Now)
             return p.ExpiresAt <= horizon ? new(p.ExpiresAt, p, null, ProjectileEndReason.Lifetime, default) : null;
         long end = Math.Min(horizon, p.ExpiresAt);
-        long rangeEnd = Now + (long)Math.Ceiling(TravelSeconds(p, Math.Max(0, p.Remaining)) * QuantaPerSecond);
+        long rangeEnd = Now + (long)Math.Ceiling(Math.Max(0, p.Remaining) / p.Speed * QuantaPerSecond);
         end = Math.Min(end, rangeEnd);
+        ProjectileVector to = p.Position + p.Direction * Math.Min(p.Remaining, p.Speed * (end - Now) / QuantaPerSecond);
         Contact? best = end == p.ExpiresAt ? new(end, p, null, ProjectileEndReason.Lifetime, default)
             : end == rangeEnd ? new(end, p, null, p.Profile.Lobbed ? ProjectileEndReason.Landing
                 : p.Phase == 0 ? ProjectileEndReason.Distance : ProjectileEndReason.Returned, default) : null;
-        ProjectileVector? forkPoint = best is { End: ProjectileEndReason.Fork } ? best.Value.TerrainPoint : null;
-        double distance = forkPoint is { } point ? (point - p.Position).Length : Math.Min(p.Remaining, p.Speed * (end - Now) / QuantaPerSecond);
-        ProjectileVector to = forkPoint ?? p.Position + p.Direction * distance;
         if (!(p.Phase > 0 && p.Profile.IgnoreTerrainOnReturn) && TraceFlightCached(p, p.Position, to) is { } wall)
         {
             double fraction = Math.Clamp(wall.Fraction, 0, 1);

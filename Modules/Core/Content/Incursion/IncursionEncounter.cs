@@ -186,27 +186,22 @@ public sealed class IncursionEncounter
     /// MapExtraContentHasNoBaseChanceToSpawn loses nothing else. <c>Game_LEAGUE_CHANCES=Incursion=N</c> is a test's chance
     /// for every populated area. An Incursion area itself never has one.
     /// </summary>
-    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng,
-        int? forced = null, int baseChance = 0, int campaignChance = 0)
+    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced = null)
     {
         if (incursionArea) return false;
         int S(uint stat) => stats.GetValueOrDefault(stat);
         if (S(Stat.MapDisableMissions) > 0 || IncursionTables.LeagueRow is >= 0 and < 31 && (S(Stat.MapDisableLeagues) & (1 << IncursionTables.LeagueRow)) != 0
             || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0 || S(Stat.MapAreaUnderlevelled) > 0) return false;
-        long chance;
+        int chance;
         if (forced is int test) chance = test;
-        else if (!isMap) chance = campaignChance;
-        else if (S(Stat.MapIncursionLeague) > 0) return true;
-        else chance = MapIncursionChance(stats, baseChance);
+        else
+        {
+            if (!isMap) return false;
+            if (S(Stat.MapIncursionLeague) > 0) return true;
+            chance = S(Stat.MapMasterMissionAlvaPctChance) * (100 + S(Stat.MapMasterMissionAlvaChancePlusPct)) / 100;
+        }
         chance = Math.Clamp(chance, 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
-    }
-
-    static long MapIncursionChance(IReadOnlyDictionary<uint, int> stats, int baseChance)
-    {
-        int additional = stats.GetValueOrDefault(Stat.MapMasterMissionAlvaPctChance);
-        int increase = stats.GetValueOrDefault(Stat.MapMasterMissionAlvaChancePlusPct);
-        return (baseChance + additional) * (100 + increase) / 100;
     }
 
     /// <summary>The test chance <c>Game_LEAGUE_CHANCES</c> gives the Incursion row, as <see cref="LeagueChances"/> reads it for
@@ -226,12 +221,8 @@ public sealed class IncursionEncounter
     {
         rng = new Random(populationSeed ^ 0x496e6375);
         var layout = player.Layout;
-        bool isMap = MapDevices.IsMapArea(layout.Hash);
-        int baseChance = 0;
-        bool incursionArea = layout.Id.StartsWith("Incursion_", StringComparison.Ordinal);
-        int campaignChance = 0;
-        return Rolled(AreaLeagueStats(player) ?? new Dictionary<uint, int>(), isMap, incursionArea, rng,
-            ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")), baseChance, campaignChance);
+        return Rolled(AreaLeagueStats(player) ?? new Dictionary<uint, int>(), MapDevices.IsMapArea(layout.Hash),
+            layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")));
     }
 
     // ---- the area ------------------------------------------------------------------------------------------------

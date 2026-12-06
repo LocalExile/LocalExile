@@ -31,13 +31,11 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     static HitRollModifiers From(Dictionary<uint, int>? stats, Func<uint, int>? get)
     {
         int Read(uint key) => stats is null ? get!(key) : stats.TryGetValue(key, out int value) ? value : 0;
-        int damageExtraRolls = Read(Stat.BaseExtraDamageRolls);
-        int enemyExtraRolls = ActorScale.Saturate((long)Read(Stat.BaseEnemyExtraDamageRolls)
-            + (Read(Stat.CursedByVulnerability) != 0 || Read(Stat.YouAreCursedWithVulnerability) != 0
-                ? Read(Stat.EnemyExtraDamageRollsWhileAffectedByVulnerability) : 0));
-        int tripleDamage = Read(Stat.BaseChanceToDealTripleDamagePct);
         return new(
-            damageExtraRolls, enemyExtraRolls, tripleDamage, Read(Stat.MarauderHiddenAscendancyDamagePlusPctFinal),
+            Read(Stat.BaseExtraDamageRolls), ActorScale.Saturate((long)Read(Stat.BaseEnemyExtraDamageRolls)
+                + (Read(Stat.CursedByVulnerability) != 0 || Read(Stat.YouAreCursedWithVulnerability) != 0
+                    ? Read(Stat.EnemyExtraDamageRollsWhileAffectedByVulnerability) : 0)),
+            Read(Stat.BaseChanceToDealTripleDamagePct), Read(Stat.MarauderHiddenAscendancyDamagePlusPctFinal),
             Read(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
             Read(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct),
             Read(Stat.ChanceToDealDoubleDamagePct), Read(Stat.SpellChanceToDealDoubleDamagePct),

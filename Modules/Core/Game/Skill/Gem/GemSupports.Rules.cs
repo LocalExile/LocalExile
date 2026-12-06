@@ -648,11 +648,7 @@ public static partial class Game
     }
 
     [Flags]
-    enum SkillCostScope
-    {
-        None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64,
-        Mine = 128, Attack = 256,
-    }
+    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256 }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill)
     {
@@ -928,12 +924,6 @@ public static partial class Game
         double seconds = durationMs > 0 ? durationMs / 1000.0 : 6.0;
         long magnitude = (skill?.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) ?? 0)
             + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
-        InflictHallowingFlameLocked(player, m, now, seconds, magnitude, playerStats);
-    }
-
-    static void InflictHallowingFlameLocked(Player player, SpawnedMonster m, double now, double seconds,
-        long magnitude, IReadOnlyDictionary<uint, int> playerStats)
-    {
         double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         double until = now + seconds;
         int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.NumberOfAdditionalHallowingFlameAllowed));

@@ -136,9 +136,8 @@ public static partial class Game
 
     static void SyncFlaskGroundZones(Player player)
     {
-        var groundZones = player.FlaskGrounds.Grounds.Select(g => (g.Id, g.Radius, (g.X, g.Y)));
         var hostile = ReachesHostileMonsters(player, body: false);
-        SyncZones(player, player.Id, FlaskGroundZones, groundZones,
+        SyncZones(player, player.Id, FlaskGroundZones, player.FlaskGrounds.Grounds.Select(g => (g.Id, g.Radius, (g.X, g.Y))),
             new(id => id.Value == player.Id ? 0 : hostile(id), Changed: _ => PresentNearby(player)));
     }
 

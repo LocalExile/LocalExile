@@ -10,7 +10,43 @@ public sealed class StatRound2KeystonesAscendancyTests
     {
         Equipped_hollow_palm_stats_and_default_attack_timing_agree();
         Keystones_HollowPalm_DiscipleOfKitava_NaturesPatience_VeteransAwareness_work_end_to_end();
+        NaturesPatiencePublishesAndClearsTheTravelSkillRestriction();
         Ascendancy_and_Bloodline_stats_spellslinger_guardian_warcry_phys_to_fire_auras_chaos_ailments_and_regen_work();
+    }
+
+    static void NaturesPatiencePublishesAndClearsTheTravelSkillRestriction()
+    {
+        using var registration = Game.InstallKeystoneMechanics();
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        player.Clock.Stop();
+        double now = Game.AreaTime(player);
+        player.Walk.Teleport(100, 100, now);
+
+        var jewel = Game.Uniques.Create("Natural Affinity", new Random(1))!;
+        Game.ItemsOf(player).Add(PlayerInventories.PassiveJewels, 20, 0, jewel);
+        player.Character.Passives.Add(Game.PassivesFor(player).JewelNodeForSlot(20)!.Value);
+        player.Character.ClusterPassives.Add(199);
+        player.StatSourcesCache = null;
+        Assert.Equal(1, Game.CharacterStatSources(player).GetValueOrDefault(Stat.KeystoneNaturesPresence));
+
+        Game.StepKeystoneMechanicsLocked(player, now);
+        Game.StepKeystoneMechanicsLocked(player, now + 1.1);
+
+        const ushort row = 2033;
+        var definition = BuffRows.Of(row);
+        Assert.NotNull(definition);
+        Assert.Equal("nature_grasping_vines_buff", definition.Id);
+        Assert.Equal(Stat.YourTravelSkillsAreDisabled, definition.GrantedStats[3] + 1u);
+        var buff = player.Area.Buffs.Get(player.Id, row, player.Id);
+        Assert.NotNull(buff);
+        uint[] values = [unchecked((uint)-16), 0u, 0u, 1u];
+        Assert.Equal(InstanceEntities.AddBuff(player.Id, 1, row, player.Id, values: values,
+            stacks: 2, u82: BuffRows.WireU82(definition, null)), buff.Add(player.Id, 1));
+
+        player.Walk.Order(150, 100, now + 1.2);
+        Game.StepKeystoneMechanicsLocked(player, now + 1.3);
+        Assert.Null(player.Area.Buffs.Get(player.Id, row, player.Id));
     }
 
     static void Equipped_hollow_palm_stats_and_default_attack_timing_agree()

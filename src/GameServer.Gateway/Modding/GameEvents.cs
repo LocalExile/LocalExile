@@ -1206,11 +1206,7 @@ public static class GameEvents
         return hit;
     }
 
-    public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled) =>
-        WithOutgoingDamage(player, playerStats, monster, rolled, targetIncreasesApplied: false);
-
-    public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster,
-        DamagePacket rolled, bool targetIncreasesApplied)
+    public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
     {
         foreach (var run in OutgoingDamage.For(player)) rolled = run(player, playerStats, monster, rolled);
         return rolled;

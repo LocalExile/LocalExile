@@ -93,7 +93,7 @@ public readonly record struct TargetStateSnapshot(
         bool noEvasion = target.Effects.Evasion(baseEvasion) <= 0;
         int presence = presenceSeconds > 0 ? presenceSeconds : target.PresenceSecondsAt(playerId, now);
 
-        var snapshot = new TargetStateSnapshot(
+        return new(
             Ignited: ignited,
             Burning: burning || ignited,
             Chilled: chilled,
@@ -131,8 +131,6 @@ public readonly record struct TargetStateSnapshot(
         {
             ImpaleStacks = target.Impale.Stacks,
         };
-
-        return snapshot;
     }
 
     internal static int CountActiveCurses(SpawnedMonster target, double now)

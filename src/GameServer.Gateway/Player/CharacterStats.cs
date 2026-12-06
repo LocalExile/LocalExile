@@ -477,9 +477,9 @@ public static class CharacterStats
             Ward: ward,
             EvasionWhileMoving: evasionWhileMoving)
             {
-                LifeBeforeChaosInoculation = b.ChaosInoculation ? ordinaryLife : null,
                 ArmourWhileMoving = armourWhileMoving,
                 AttributesResolved = true, AccuracyBase = accuracyBase,
+                LifeBeforeChaosInoculation = b.ChaosInoculation ? ordinaryLife : null,
                 AttackSpeedIncreasedPct = attackSpeedIncreased, AttackSpeedMorePct = b.AttackSpeedMorePct,
                 ConvertSuppressionToSpellDodge = b.ConvertSuppressionToSpellDodge, BaseSpellDodgeChance = b.BaseSpellDodgeChance,
             };

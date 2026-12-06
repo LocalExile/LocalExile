@@ -52,7 +52,7 @@ public static partial class Game
         m.Effects.DamageTaken(spell, increasedPct + m.Ailments.Magnitude(Kind.Shock, now) + m.Ailments.ChillDamageTakenPct(now)
             + m.TakenFromPlayer.All + (elemental ? m.TakenFromPlayer.Elemental + m.Effects[Stat.ElementalDamageTakenPlusPct] : 0)
             + (overTime ? m.Effects[Stat.DegenEffectPlusPct] : 0) + (hit ? HitDebuffTaken(m, spell, now) : 0)
-            + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? EnemyMineDamageTaken(m, now))
+            + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
             + (overTime ? maimTaken ?? (MaimDotTaken.TryGetValue(m, out var maim) ? maim.Strongest(now) : 0) : 0)
             + m.SpiderWebs.Taken(now)
             + (chaos ? WitheredTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0)
@@ -567,10 +567,10 @@ public static partial class Game
         int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
         bool meleeStrike = false, bool fleeFromHitOrigin = false, bool defaultWeaponAttack = false,
-        bool maceOrSceptreContact = false, DamagePacket? maceChillDamage = null, DamagePacket? weaponGuaranteedDamage = null,
-        bool weaponAllDamageChills = false, bool targetLowLifeBeforeHit = false)
+        bool weaponAllDamageChills = false)
     {
-        if ((ownHit ?? playerHit) && !spell && m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+        bool owned = ownHit ?? playerHit;
+        if (owned && !spell && m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
             && playerStats.GetValueOrDefault(Stat.IntimidateOnHitChanceWithAttacksWhileAtMaximumEnduranceChargesPct) is > 0 and var intimidateChance
             && (defaultWeaponAttack || sourceEffect >= 0 && SkillsFor(player).IsAttack(sourceEffect)))
         {
@@ -579,10 +579,8 @@ public static partial class Game
             if (maximum > 0 && (charges.Effective(ChargeType.Endurance) >= maximum
                 || ChargeScaling.CountsAsMaximum(ChargeType.Endurance, playerStats.GetValueOrDefault))
                 && RandomRolls.Chance(intimidateChance, 100, random))
-                ApplyPlayerIntimidateLocked(player, m, now, now + 4, playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                ApplyIntimidateLocked(m, now, now + 4, playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
         }
-
-        bool owned = ownHit ?? playerHit;
         if (owned && !spell && m.Hostile && skill is not null
             && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)
                 || RandomRolls.Chance(skill.GetValueOrDefault(Stat.OffHandChanceToGainPhasingOnHitPct), 100, random)))
@@ -705,12 +703,10 @@ public static partial class Game
             && (!limitCascadeKnockback || !CascadeKnockbacks.TryGetValue(m, out var last) || now >= last.ReadyAt)
             && KnockbackOnHitLocked(player, m, playerStats, skill, now, random, hitOrigin,
                 attackerSize: attackerSize, attackerHasReversedStat: attackerHasReversedStat,
-                guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback
-                    || closeRangeBowKnockback || barbedTipsKnockback,
-                area: areaHit, spell: spell))
-        {
-            if (limitCascadeKnockback) CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
-        }
+                guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
+                area: areaHit, spell: spell)
+            && limitCascadeKnockback)
+            CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
         // "You gain Onslaught for 4 seconds on Hit" and "Gain Arcane Surge on Hit with Spells" (Honoured Berserker
         // and Flood tattoos): every player hit, the spells-only one gated by the hit's own spell flag.
         if (playerHit)
@@ -897,17 +893,13 @@ public static partial class Game
                 CaptureEquippedHitExplosionLocked(m, playerStats);
             // Shatter (wiki Shatter, Freeze): a non-unique monster a hit kills while frozen, the killing hit's own freeze
             // included, leaves no corpse, so nothing spreads from it and the kill's shock has nothing to land on.
-            bool chillShatters = (ownHit ?? playerHit) && Player(Stat.ChillsFromYourHitsCauseShattering) != 0
-                && m.SourceMarked(player.Id, "shatter_from_hit_chill", now) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
-            bool ordinaryShatter = m.Rarity != MonsterRarity.Unique
-                && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || chillShatters);
-
             bool shatterByState = (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
                     && m.Bleeds.IgnitedAt(now)
                 || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
-                    && m.Poisons.Stacks(now) > 0;
-
-            if (ordinaryShatter || m.Rarity != MonsterRarity.Unique && shatterByState)
+                    && m.Poisons.Stacks(now) > 0
+                || (ownHit ?? playerHit) && Player(Stat.ChillsFromYourHitsCauseShattering) != 0
+                    && m.SourceMarked(player.Id, "shatter_from_hit_chill", now) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+            if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
             {
                 m.Ailments.Shatter();
                 m.RuleAilments.Clear();
@@ -1008,11 +1000,7 @@ public static partial class Game
                 };
         }
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
-                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned,
-                cursedBeforeHit: preCursed,
-                meleeAttack: false,
-
-                lightningSkillChance: 0))
+                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")

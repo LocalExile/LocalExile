@@ -97,7 +97,6 @@ public sealed class StatEngineL1ScalingTests
         Assert.Equal(56, Game.PlayerStat(player, cold));
     }
 
-
     static async Task AssertDynamicScalingSocketsInfluencesCorpsesCursesAndPools()
     {
         // 1. Table-driven per-socket-colour scaling via ItemModStats.Global (The Pariah, Prismatic Eclipse, Scaeva, Crown of the Tyrant).

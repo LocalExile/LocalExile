@@ -307,7 +307,6 @@ public static partial class Game
         int bypass = divineFlesh ? 100 : Get(IncomingResourceDefences.BypassStat);
         int physicalBypass = divineFlesh ? 100 : ActorScale.Saturate((long)bypass + Get(Stat.PctPhysicalDamageBypassesEnergyShield));
         uint shieldBefore = player.EnergyShield.Current;
-        uint manaBefore = player.PlayerMana;
         int physicalLife = protectsMana ? player.EnergyShield.Damage(physical, true, at)
             : IncomingResourceDefences.Damage(player.EnergyShield, physical, physicalBypass, at);
         int otherLife = protectsMana ? player.EnergyShield.Damage(other, true, at)
@@ -346,14 +345,14 @@ public static partial class Game
         if (reportHit)
             report.Damage = ActorScale.Saturate(Math.Min((long)lifeBefore, lifeDamage)
                 + Math.Max(0L, (long)shieldBefore - player.EnergyShield.Current));
-        RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
         if (enemyHit && Get(Stat.LifeLeechOnDamageTakenPctPermyriad) is > 0 and var hitLeech)
         {
-            long actual = Math.Min((long)lifeBefore, lifeDamage)
+            long actual = Math.Min((long)lifeBefore, lifeDamage) + fromMana
                 + Math.Max(0L, (long)shieldBefore - player.EnergyShield.Current)
-                + Math.Max(0L, (long)manaBefore - player.PlayerMana);
+                - (protectsMana ? fromMana - toMana : 0);
             report.LifeLeech = actual * (hitLeech / 10_000d);
         }
+        RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
         return lifeDamage;
     }
 

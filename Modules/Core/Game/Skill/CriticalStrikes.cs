@@ -133,25 +133,17 @@ public static partial class Game
     public static bool RollCriticalStrike(Player player, int chance, out bool twice,
         IReadOnlyDictionary<uint, int>? own = null, bool attack = true, SkillCriticalRoll? skillRoll = null,
         IReadOnlyDictionary<uint, int>? playerStats = null, bool forced = false, Random? random = null) =>
-        RollSkillCriticalStrike(player, chance, out twice, own, attack, skillRoll, playerStats, forced, random);
-
-    internal static bool RollSkillCriticalStrike(Player player, int chance, out bool twice,
-        IReadOnlyDictionary<uint, int>? own = null, bool attack = true, SkillCriticalRoll? skillRoll = null,
-        IReadOnlyDictionary<uint, int>? playerStats = null, bool forced = false, Random? random = null,
-        bool finalRepeat = false, bool guaranteed = false) =>
-        RollCriticalStrikeCore(player, chance, out twice, own, attack, spell: !attack, skillRoll, playerStats, forced, random,
-            finalRepeat, guaranteed);
+        RollCriticalStrikeCore(player, chance, out twice, own, attack, spell: !attack, skillRoll, playerStats, forced, random);
 
     internal static bool RollSecondaryCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int> stats) =>
         RollCriticalStrikeCore(player, chance, out _, own: null, attack: false, spell: false, skillRoll: null,
             playerStats: stats, forced: false, random: null);
 
     static bool RollCriticalStrikeCore(Player player, int chance, out bool twice, IReadOnlyDictionary<uint, int>? own,
-        bool attack, bool spell, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats,
-        bool forced, Random? random, bool finalRepeat = false, bool guaranteed = false)
+        bool attack, bool spell, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats, bool forced, Random? random)
     {
         twice = false;
-        if (!forced && !guaranteed && chance <= 0 && !(playerStats is null
+        if (!forced && chance <= 0 && !(playerStats is null
             ? BoundFateRotations.TryGetValue(player, out _)
             : playerStats.GetValueOrDefault(Stat.AlwaysCrit) != 0) && !HoldingFishingRod(player)) return false;
         playerStats ??= CharacterPlayerStats(player);

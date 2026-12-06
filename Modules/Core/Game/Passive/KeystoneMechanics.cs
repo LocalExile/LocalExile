@@ -413,8 +413,7 @@ public static partial class Game
         int warcrySpeed = GuardianWarcrySpeedForPlayer(player, sources, now, out double warcryExpiry);
 
         bool hasState = KeystoneStates.TryGetValue(player, out var existingState);
-        int vineStacks = PlayerGraspingVineStacks(player);
-        if (!hollowPalm && !kitava && !natures && !veterans && warcrySpeed <= 0 && !hasState && vineStacks == 0)
+        if (!hollowPalm && !kitava && !natures && !veterans && warcrySpeed <= 0 && !hasState)
             return sources;
 
         var state = existingState ?? KeystoneStates.GetOrCreateValue(player);
@@ -428,8 +427,7 @@ public static partial class Game
                 StatsChangeAt(kitavaExpiry + 1e-6, clock);
         }
 
-        if (natures)
-            vineStacks = Math.Min(NaturesPatienceMaxVines, vineStacks + UpdateNaturesPatienceStacks(player, state, now));
+        int vineStacks = natures ? UpdateNaturesPatienceStacks(player, state, now) : 0;
 
         bool guardActive = false, guardPenalty = false;
         double guardActiveUntil = 0, guardPenaltyUntil = double.PositiveInfinity;
@@ -459,15 +457,12 @@ public static partial class Game
         if (vineStacks > 0)
         {
             merged[Stat.GraspingVineCount] = vineStacks;
+            merged[Stat.ChanceToDealDoubleDamagePct] = ActorScale.Saturate(
+                (long)merged.GetValueOrDefault(Stat.ChanceToDealDoubleDamagePct)
+                + (long)vineStacks * NaturesPatienceDoubleDamagePctPerVine);
+            merged[NaturesPatienceDamageTakenFinalStat] = -vineStacks * NaturesPatienceLessDamageTakenPctPerVine;
             merged[Stat.GraspingVinesMovementSpeedPlusPctFinal] = -vineStacks * NaturesPatienceLessMovementSpeedPctPerVine;
-            if (natures)
-            {
-                merged[Stat.ChanceToDealDoubleDamagePct] = ActorScale.Saturate(
-                    (long)merged.GetValueOrDefault(Stat.ChanceToDealDoubleDamagePct)
-                    + (long)vineStacks * NaturesPatienceDoubleDamagePctPerVine);
-                merged[NaturesPatienceDamageTakenFinalStat] = -vineStacks * NaturesPatienceLessDamageTakenPctPerVine;
-                merged[Stat.YourTravelSkillsAreDisabled] = 1;
-            }
+            merged[Stat.YourTravelSkillsAreDisabled] = 1;
         }
         if (guardActive)
         {
@@ -613,14 +608,8 @@ public static partial class Game
         {
             state.ShownGraspingVineStacks = vines;
             if (vines > 0)
-            {
-                var stats = new Dictionary<uint, int>
-                {
-                    [Stat.GraspingVinesMovementSpeedPlusPctFinal] = -vines * NaturesPatienceLessMovementSpeedPctPerVine,
-                };
-                player.Area.Buffs.Set(player.Id, BuffRows.Spec(GraspingVinesBuffRow, player.Id, stats)
-                    with { Stacks = (ushort)vines });
-            }
+                player.Area.Buffs.Set(player.Id, new(GraspingVinesBuffRow, player.Id, Stacks: (ushort)vines,
+                    Values: [unchecked((uint)(-vines * NaturesPatienceLessMovementSpeedPctPerVine)), 0u, 0u, 1u]));
             else
                 player.Area.Buffs.Clear(player.Id, GraspingVinesBuffRow, player.Id);
             statsDirty = true;

@@ -1374,12 +1374,12 @@ public static partial class Game
         bool typedLightning = player.Degens.Elemental > 0
             && incomingStat(Stat.LightningDamagePctTakenFromManaBeforeLife) != 0;
         Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
-        double legacyChaos = GroundDegenAmounts(player, groundSeconds, ref elementalEffectSeconds, incomingStat,
-            healsChaos, observe || typedLightning, amounts, out double chaosHealing);
-        chaosGroundDamage = chaosHealing * trapTakenFactor;
+        if (observe || typedLightning) player.Degens.GetTypedRates(amounts);
+        double legacyChaos = player.Degens.Other * groundSeconds * trapTakenFactor;
+        chaosGroundDamage = healsChaos ? legacyChaos : 0;
         elementalGroundDamage = player.Degens.Elemental * elementalEffectSeconds;
         double elementalDamage = healsElemental ? 0 : elementalGroundDamage * trapTakenFactor;
-        double legacyChaosDamage = legacyChaos * trapTakenFactor;
+        double legacyChaosDamage = healsChaos ? 0 : legacyChaos;
         // Only Lightning has a distinct elemental Mana-before-Life stat. Keep the normal shared carry otherwise.
         double lightningDamage = typedLightning && !healsElemental
             ? amounts[(int)DamageType.Lightning] * elementalEffectSeconds * trapTakenFactor : 0;
@@ -1397,7 +1397,6 @@ public static partial class Game
         player.LightningGroundDotCarry -= lightningWhole;
         int legacyChaosWhole = (int)Math.Truncate(legacyChaosCarry); legacyChaosCarry -= legacyChaosWhole;
         int groundWhole = ActorScale.Saturate((long)trapWhole + lightningWhole + legacyChaosWhole);
-        if (groundWhole > 0 && !player.Immune) player.RecentEvents.Record(StatConditions.TakenAnyDamage, now);
         if (observe && (elementalDamage > 0 || legacyChaosDamage > 0))
         {
             amounts[(int)DamageType.Physical] = 0; // paid separately below
@@ -1405,7 +1404,7 @@ public static partial class Game
             double known = 0;
             for (int i = 0; i < 5; i++)
             {
-                amounts[i] *= (i == (int)DamageType.Chaos ? groundSeconds : elementalSeconds) * trapTakenFactor;
+                amounts[i] *= (i == (int)DamageType.Chaos ? (healsChaos ? 0 : groundSeconds) : elementalSeconds) * trapTakenFactor;
                 known += amounts[i];
             }
             amounts[5] = Math.Max(0, elementalDamage + legacyChaosDamage - known);
@@ -1703,9 +1702,8 @@ public static partial class Game
                     double takenFactor = RecoveryStat(Stat.BaseCannotBeDamaged) > 0 ? 0
                         : PlayerFinalOverTimeTakenFactor(player, RecoveryStat, lifeFlaskActive)
                             * Math.Max(0, 1 + RecoveryStat(Stat.DegenEffectPlusPct) / 100.0);
-                    double lifeRecovery = lifeRate * seconds, shieldRecovery = esFromLifeRate * seconds;
-
                     bool movingNow = player.Walk.Moving(now);
+                    double lifeRecovery = lifeRate * seconds, shieldRecovery = esFromLifeRate * seconds;
                     bool lifeDependsOnMoving = RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) != 0
                         || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileMoving) != 0
                         || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileStationary) != 0;
@@ -1745,10 +1743,8 @@ public static partial class Game
                         * Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
-                    double burnSeconds = DegenSeconds(elementalWindow, lethe, recoveryFrom, now);
-
                     burnCarry += (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
-                        * burnSeconds * takenFactor;
+                        * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * takenFactor;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
                     int lifeBurn = healsElemental ? 0 : DamagePlayerNonChaosOverTime(player, DamageType.Fire, burnWhole, now, RecoveryStat);
@@ -1789,11 +1785,7 @@ public static partial class Game
                         : piousEsActive ? itemLifeRegen * piousScaledFactor : 0;
                     player.EnergyShield.Gain(leeched.EnergyShield + shieldRecovery + periodicEs + periodicShield
                         + divineShieldEs + itemEsRegen, esCeiling);
-                    double fortificationTime = AreaTime(player);
-                    var fortification = FortificationOf(player);
-
-                    double fortificationLife = fortification.TakeRecovery(fortificationTime);
-
+                    double fortificationLife = FortificationOf(player).TakeRecovery(AreaTime(player));
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
                     double wardBreakPoolFactor = PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat,
@@ -1814,11 +1806,10 @@ public static partial class Game
                     AdvanceShieldRecoupLocked(player, now, RecoveryStat, mapRecovery, esCeiling);
                     // Flask recovery alone may pass Low Life under Petrified Blood. Every other source, leech included,
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
-                    bool continuousLife = !IsLifeRegenRecoverySuppressed(RecoveryStat);
-                    double regeneration = continuousLife ? lifeRecovery + periodicLife + itemLifeRegen
-                        + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor : 0;
-                    double nonFlaskLife = regeneration + leeched.Life + recoupLife + lifeRecharge;
-
+                    bool suppressLifeRegen = IsLifeRegenRecoverySuppressed(RecoveryStat);
+                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen
+                        + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
+                        + leeched.Life + recoupLife + lifeRecharge;
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
@@ -1840,7 +1831,7 @@ public static partial class Game
                     nonFlaskLife += wholeChaosHealing;
                     // Only the base regeneration rate is known to the client; every other source reaches it by the update.
                     lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0
-                        || (continuousLife && (periodicLife > 0 || itemLifeRegen > 0 || fortificationLife > 0 || wardBreakLife > 0
+                        || (!suppressLifeRegen && (periodicLife > 0 || itemLifeRegen > 0 || fortificationLife > 0 || wardBreakLife > 0
                             || unhingedHitLife > 0 || preventedLife > 0));
                     if (manaRestrictions.TracksManaRecoveryRestrictions)
                     {
@@ -1930,7 +1921,7 @@ public static partial class Game
                         // rate only while Life is more than a short prediction margin below it; inside the margin, the
                         // server's own updates finish the recovery, so the client cannot predict across the boundary.
                         uint lowLife = (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(recoveryStats) / 100);
-                        uint margin = PetrifiedBlood.RecoveryMargin(continuousLife ? lifeRate : 0);
+                        uint margin = PetrifiedBlood.RecoveryMargin(suppressLifeRegen ? 0 : lifeRate);
                         bool recoveryBlocked = player.PetrifiedBlood.Active && lifeAfter > 0
                             && (long)lifeAfter + margin >= lowLife;
                         if (recoveryBlocked != player.PetrifiedBlood.SentRecoveryBlocked)

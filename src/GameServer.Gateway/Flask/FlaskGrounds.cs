@@ -12,14 +12,7 @@ using GameServer.Core;
 /// </summary>
 public static class FlaskGrounds
 {
-    public enum Kind
-    {
-        SmokeCloud,
-        ConsecratedGround,
-        ProfaneGround,
-        Taunt,
-        ChilledGround = 4,
-    }
+    public enum Kind { SmokeCloud, ConsecratedGround, ProfaneGround, Taunt, ChilledGround }
 
     /// <summary>The flask's implicit stats that make something on use, by kind.</summary>
     static readonly (uint Stat, Kind Kind)[] OnUseStats =
@@ -124,14 +117,8 @@ public static class FlaskGrounds
         if (!ClientTables.Has("GroundEffectTypes") || !ClientTables.Has("GroundEffects")) return art;
         var ids = ClientTables.Table("GroundEffectTypes").Select(r => r.Text("Id")).ToList();
         var e = ClientTables.Table("GroundEffects");
-        (Kind Kind, string Id)[] grounds =
-        [
-            (Kind.SmokeCloud, "Smoke"),
-            (Kind.ConsecratedGround, "Consecration"),
-            (Kind.ProfaneGround, "Profane"),
-            (Kind.ChilledGround, "Ice"),
-        ];
-        foreach (var (kind, id) in grounds)
+        foreach (var (kind, id) in new[] { (Kind.SmokeCloud, "Smoke"), (Kind.ConsecratedGround, "Consecration"),
+            (Kind.ProfaneGround, "Profane"), (Kind.ChilledGround, "Ice") })
             foreach (var r in e)
                 if (r.IntOrNull("GroundEffectTypesKey") is int k && ids.ElementAtOrDefault(k) == id
                     && r.Int("__col1") == 0 && r.Int("__col2") == 2

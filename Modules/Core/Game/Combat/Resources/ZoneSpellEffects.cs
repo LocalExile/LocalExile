@@ -130,9 +130,10 @@ public static partial class Game
         else
         {
             if (state.Sigils.Remove(player, out var old)) EndZoneSpell(old, now);
-            var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats);
-
-            sigil.SelfOnly = StatSourceValues(player).GetValueOrDefault(Stat.BuffAurasDontAffectAllies) != 0;
+            var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats)
+            {
+                SelfOnly = StatSourceValues(player).GetValueOrDefault(Stat.BuffAurasDontAffectAllies) != 0,
+            };
             state.Sigils.Add(player, sigil);
             ShowZoneSpell(sigil, "Metadata/Effects/Spells/circle_of_power/circle_of_power.ao", basis);
             UpdateZoneRecipients(sigil, now, changedStage: false);
@@ -338,40 +339,31 @@ public static partial class Game
             AddZoneStat(stats, Stat.SpellAdditionalCriticalStrikeChancePermyriad, (long)shield.CritPerStage * shield.Stages);
             StatsChangeIn(shield.Until - now);
         }
-        AddSigilBuff(area, here, now, stats, player);
+        AddSigilLightning(area, here, now, stats, player);
         return stats;
     }
 
-    static void AddMinionSigilBuff(Player player, (int X, int Y) here, double now, Dictionary<uint, int> stats)
+    static void AddMinionSigilLightning(Player player, (int X, int Y) here, double now, Dictionary<uint, int> stats)
     {
-        if (TryZoneSpellArea(player, out var area)) AddSigilBuff(area, here, now, stats, recipient: null);
+        if (TryZoneSpellArea(player, out var area)) AddSigilLightning(area, here, now, stats);
     }
 
-    static void AddSigilBuff(ZoneSpellArea area, (int X, int Y) here, double now,
-        Dictionary<uint, int> stats, Player? recipient)
-    {
-        if (BestSigilAt(area, here, now, recipient) is not { } best) return;
-        int effect = recipient is null ? 0 : stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
-        AddZoneStat(stats, Stat.GlobalMinimumAddedLightningDamage,
-            ScaleReceivedBuff(ActorScale.Saturate((long)best.LightningMin * best.Stages), effect));
-        AddZoneStat(stats, Stat.GlobalMaximumAddedLightningDamage,
-            ScaleReceivedBuff(ActorScale.Saturate((long)best.LightningMax * best.Stages), effect));
-
-        StatsChangeIn(best.Until - now);
-    }
-
-    static SigilZone? BestSigilAt(ZoneSpellArea area, (int X, int Y) here, double now, Player? recipient)
+    static void AddSigilLightning(ZoneSpellArea area, (int X, int Y) here, double now, Dictionary<uint, int> stats, Player? recipient = null)
     {
         SigilZone? best = null;
         foreach (var sigil in area.Sigils.Values)
         {
             if (!sigil.Active(now) || !sigil.Contains(here) || sigil.SelfOnly && !ReferenceEquals(sigil.Owner, recipient)) continue;
-
-            long lightning = (long)sigil.LightningMax * sigil.Stages;
-            if (best is null || lightning > (long)best.LightningMax * best.Stages)
+            if (best is null || (long)sigil.LightningMax * sigil.Stages > (long)best.LightningMax * best.Stages)
                 best = sigil;
         }
-        return best;
+        if (best is null) return;
+        int effect = recipient is null ? 0 : stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
+        AddZoneStat(stats, Stat.GlobalMinimumAddedLightningDamage,
+            ScaleReceivedBuff(ActorScale.Saturate((long)best.LightningMin * best.Stages), effect));
+        AddZoneStat(stats, Stat.GlobalMaximumAddedLightningDamage,
+            ScaleReceivedBuff(ActorScale.Saturate((long)best.LightningMax * best.Stages), effect));
+        StatsChangeIn(best.Until - now);
     }
 
     static void AddZoneStat(Dictionary<uint, int> stats, uint key, long value)

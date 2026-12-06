@@ -146,15 +146,12 @@ public sealed class MonsterPoisons
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot) =>
         Add(now, perSecond, seconds, loot, null);
 
-    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner,
-        bool sourceIsPlayer = true, bool preventsLifeRegeneration = false)
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
-        double until = now + seconds / expiryRate;
-        var poison = new Poison(now, until, perSecond, loot, owner);
-        active.Add(poison);
+        active.Add(new(now, now + seconds / expiryRate, perSecond, loot, owner));
         return true;
     }
 

@@ -434,6 +434,12 @@ public static class AuraCatalog
                 }
                 switch (Family(aura.EffectId))
                 {
+                    case TyrantCrownAlly:
+                    case TribunalAlly:
+                        if (aura.SkillStats is { } itemStats)
+                            foreach (var (key, value) in itemStats)
+                                family[key] = Math.Max(value, family.GetValueOrDefault(key));
+                        break;
                     case "AvianMightShared":
                         Add(Stat.ChanceToDealDoubleDamagePct); Add(Stat.MinionChanceToDealDoubleDamagePct);
                         if (Stat.HasAviansMight is var might) family[might] = 1;
@@ -445,12 +451,6 @@ public static class AuraCatalog
                     case "PurityOfElements":
                         foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
                             if (stats.Key($"base_immune_to_{ailment}") is uint immune) family[immune] = 1;
-                        break;
-                    case TyrantCrownAlly:
-                    case TribunalAlly:
-                        if (aura.SkillStats is { } itemStats)
-                            foreach (var (key, value) in itemStats)
-                                family[key] = Math.Max(value, family.GetValueOrDefault(key));
                         break;
                     case "ArcticArmour":
                         Add(Stat.BaseImmuneToFreeze);

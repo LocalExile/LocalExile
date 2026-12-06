@@ -181,7 +181,7 @@ public static partial class Game
         return 1 + extra * (100d - Math.Min(reduction, 100)) / 10_000d;
     }
 
-    static bool MonsterAttackCannotCrit(Player player, SpawnedMonster source, MonsterAttack attack, double now = 0) =>
+    static bool MonsterAttackCannotCrit(Player player, SpawnedMonster source, MonsterAttack attack) =>
         VaalOversoul.CannotCrit(source, attack)
         || source.Effects[Stat.GlobalCannotCrit] != 0
         || attack.Effect is int effect
@@ -229,18 +229,14 @@ public static partial class Game
             if (lowest is int ownResist)
                 return resistance with { Value = ownResist, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
         }
-        int exposure = MonsterExposure(m, type, now);
         int tyrant = 0;
         if (type != DamageType.Physical && m.HasSourceValues)
-            foreach (var (_, sourceValue) in m.SourceValues(TyrantCrownResistance)) tyrant = Math.Min(tyrant, sourceValue);
-        exposure += tyrant;
-
-        int value = resistance.Value + m.Effects.Resistance(type) + exposure
-            + ScorchedResistance(m, type, now)
-            + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
-            + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
-            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now));
-        return resistance with { Value = value,
+            foreach (var (_, value) in m.SourceValues(TyrantCrownResistance)) tyrant = Math.Min(tyrant, value);
+        return resistance with { Value = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now) + tyrant
+                + ScorchedResistance(m, type, now)
+                + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
+                + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
+                + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now)),
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
                 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
     }
@@ -408,7 +404,7 @@ public static partial class Game
     static (double Common, double Elemental, double Chaos, double Cold) HitTakenFactors(SpawnedMonster m, bool spell, double now,
         int additionalTakenPct, int additionalElementalTakenPct, bool hasChaos, bool hasCold)
     {
-        int mineAuraTaken = EnemyMineDamageTaken(m, now);
+        int mineAuraTaken = StormblastDamageTaken(m, now);
         double common = MonsterDamageTaken(m, spell, now, elemental: false, hit: true, chaos: false,
             increasedPct: additionalTakenPct, mineAuraTaken: mineAuraTaken);
         double elemental = m.TakenFromPlayer.Elemental == 0 && m.Effects[Stat.ElementalDamageTakenPlusPct] == 0
