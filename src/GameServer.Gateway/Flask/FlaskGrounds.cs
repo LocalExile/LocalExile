@@ -12,7 +12,7 @@ using GameServer.Core;
 /// </summary>
 public static class FlaskGrounds
 {
-    public enum Kind { SmokeCloud, ConsecratedGround, ProfaneGround, Taunt, ChilledGround }
+    public enum Kind { SmokeCloud, ConsecratedGround, ProfaneGround, Taunt, ChilledGround, Tar }
 
     /// <summary>The flask's implicit stats that make something on use, by kind.</summary>
     static readonly (uint Stat, Kind Kind)[] OnUseStats =
@@ -105,6 +105,9 @@ public static class FlaskGrounds
     /// <summary>The radius in cells of a profane ground created on a critical strike (GroundEffectTypes Profane __col1).</summary>
     public const int ProfaneRadius = 10;
 
+    public const Kind FungalGround = (Kind)6;
+    public const Kind Slipstream = (Kind)7;
+
     /// <summary>BuffDefinitions rows: blinded (on monsters in smoke), ground_consecration (on the player on it),
     /// ground_profane_enemy (on monsters in profane ground), taunted.</summary>
     public const ushort BlindedBuffRow = 179, ConsecratedBuffRow = 208, ProfaneBuffRow = 1569, TauntedBuffRow = 408;
@@ -118,7 +121,7 @@ public static class FlaskGrounds
         var ids = ClientTables.Table("GroundEffectTypes").Select(r => r.Text("Id")).ToList();
         var e = ClientTables.Table("GroundEffects");
         foreach (var (kind, id) in new[] { (Kind.SmokeCloud, "Smoke"), (Kind.ConsecratedGround, "Consecration"),
-            (Kind.ProfaneGround, "Profane"), (Kind.ChilledGround, "Ice") })
+            (Kind.ProfaneGround, "Profane"), (Kind.ChilledGround, "Ice"), (Kind.Tar, "Tar") })
             foreach (var r in e)
                 if (r.IntOrNull("GroundEffectTypesKey") is int k && ids.ElementAtOrDefault(k) == id
                     && r.Int("__col1") == 0 && r.Int("__col2") == 2
@@ -127,6 +130,18 @@ public static class FlaskGrounds
                     art[kind] = (ao, r.Int("__col4"));
                     break;
                 }
+        foreach (var row in e)
+        {
+            if (row.IntOrNull("GroundEffectTypesKey") is not int key
+                || row.Int("__col1") != 0 || row.Int("__col2") != 2
+                || row.Texts("AOFile").FirstOrDefault() is not { Length: > 0 } file) continue;
+            switch (ids.ElementAtOrDefault(key))
+            {
+                case "Fungal": art.TryAdd(FungalGround, (file, row.Int("__col4"))); break;
+                case "Haste": art.TryAdd(Slipstream, (file, row.Int("__col4"))); break;
+            }
+            if (art.ContainsKey(FungalGround) && art.ContainsKey(Slipstream)) break;
+        }
         return art;
     }
 
@@ -139,6 +154,7 @@ public static class FlaskGrounds
         /// <summary>The ground's own id (its zone's key); a copy made with <c>with</c> is the same ground.</summary>
         public uint Id { get; init; } = Interlocked.Increment(ref lastId);
         public Func<double, bool>? SourceAlive { get; init; }
+        public int ActionSpeedPct { get; init; }
         public bool GrantsCurseImmunity { get; init; }
         public int LifeRegenerationPerMinutePct { get; init; } = DefaultConsecratedRegenPerMinutePct;
         public int AdditionalLingerMs { get; init; }
