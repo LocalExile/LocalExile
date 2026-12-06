@@ -173,12 +173,24 @@ public class HideoutStashInventoryErgonomicsTests : IDisposable
         Assert.Equal(20u, BinaryPrimitives.ReadUInt32BigEndian(gemPkt.AsSpan(2)));
         Assert.Equal(20, inv.Items(PlayerInventories.Weapon1).Single().Item.Sockets[0].Gem!.GemExperience);
 
-        // A minion reward can be sent after a socket swap. Project only the host that actually earned XP.
+        // A minion reward is queued with the same 0x00c3, plus the host that earned it: 0x00c3 lands on whichever gems are
+        // socketed when it goes out, so after a socket change (or a full resend) only that host is projected instead.
         var deferred = new List<(byte Row, uint[] Items)>();
-        Assert.Empty(Game.CommitGemExperience(player, 200, deferred).Packets);
+        var queued = Assert.Single(Game.CommitGemExperience(player, 200, deferred).Packets);
+        Assert.Equal(gemPkt, queued);
         var credited = Assert.Single(deferred);
         Assert.Equal(PlayerInventories.Weapon1, credited.Row);
         Assert.Equal(equippedWand.Id, Assert.Single(credited.Items));
+        long layout = inv.GemLayout;
+        Game.CommitGemExperience(player, 200, deferred); // a second queued kill's gem experience keeps it landing
+        Assert.True(Game.CommittedGemExperienceStillLands(player, layout));
+        Assert.Equal(layout, inv.GemLayout); // stamped before the commit, a kill's experience alone keeps the stamp
+        // A full resend between the commit and the send (Energy Blade, a refused skin transfer) carries the experience.
+        inv.GemRowsResent();
+        Assert.False(Game.CommittedGemExperienceStillLands(player, layout));
+        layout = inv.GemLayout;
+        inv.Change(PlayerInventories.Weapon1, equippedWand.Id, item => item);
+        Assert.False(Game.CommittedGemExperienceStillLands(player, layout));
 
         // With an inactive equipped host (high level requirement > character level 20) alongside an active one,
         // CommitGemExperience falls back to 0x00bf instead of 0x00c3 so only the active host's gem gains XP.
@@ -189,7 +201,7 @@ public class HideoutStashInventoryErgonomicsTests : IDisposable
         var (fallbackPackets, _) = Game.CommitGemExperience(player, 200);
         var fb = Assert.Single(fallbackPackets);
         Assert.Equal(InstanceItems.InventoryChangeId, BinaryPrimitives.ReadUInt16BigEndian(fb));
-        Assert.Equal(60, inv.Items(PlayerInventories.Weapon1).Single().Item.Sockets[0].Gem!.GemExperience);
+        Assert.Equal(69, inv.Items(PlayerInventories.Weapon1).Single().Item.Sockets[0].Gem!.GemExperience);
         Assert.Equal(0, inv.Items(PlayerInventories.Offhand1).Single().Item.Sockets[0].Gem!.GemExperience);
         Game.InactiveItems.TryRemove(character, out _);
     }
