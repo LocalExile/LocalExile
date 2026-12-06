@@ -748,8 +748,8 @@ public static partial class Game
                 var shieldWeapon = ShieldWeapon(player, id);
                 double chargeMore = ConditionalSupportMore(own, attack: SkillsFor(player).IsAttack(effect),
                     chilled: false, lowLife: false, fullLife: false, lifetap: false,
-                    powerCharges: ChargesOf(player).Effective(ChargeType.Power),
-                    enduranceCharges: ChargesOf(player).Effective(ChargeType.Endurance));
+                    powerCharges: StandardChargeCount(player, ChargeType.Power),
+                    enduranceCharges: StandardChargeCount(player, ChargeType.Endurance));
                 double hitMore = bloodMore * chargeMore;
                 var inputs = SupportedHitInputsFor(player, id, weapon: shieldWeapon);
                 SupportedHitInputs? offInputs = null;
