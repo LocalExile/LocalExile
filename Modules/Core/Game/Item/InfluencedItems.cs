@@ -115,8 +115,9 @@ public static class InfluencedItems
                 .OfType<ModCatalog.Mod>().Where(m => m.SpawnWeights.Any(w => w.Tag == tag && w.Weight > 0))];
 
     /// <summary>A dropped magic or rare influenced item gets at least one affix of each of its influences: when it has
-    /// none, one is added, or, on a full item, a random unfractured explicit is replaced by one. The item stays as it is
-    /// when its level is below that influence's pool.</summary>
+    /// none, one is added, or, on a full item, a random unfractured explicit whose place an affix of the influence can
+    /// take (a prefix when its pool at this level has only prefixes) is replaced by one. The item stays as it is when its
+    /// level is below that influence's pool.</summary>
     public static Item WithInfluencedAffix(ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
         if (item.Influences == ItemInfluence.None || item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) return item;
@@ -134,10 +135,15 @@ public static class InfluencedItems
                 .Where(p => p.m.Section == ModSection.Explicit && !fractured.Contains(p.i)
                     && !others.Any(o => rolls.HasAffixSpawnedBy(item with { Mods = [p.m] }, o)))
                 .Select(p => p.i).ToList();
-            if (replaceable.Count == 0) continue;
-            var mods = item.Mods.ToList();
-            mods.RemoveAt(replaceable[random.Next(replaceable.Count)]);
-            if (rolls.AddAffixSpawnedBy(item with { Mods = mods }, max, random, tag) is { } replaced) item = replaced;
+            // In random order, the first explicit whose removal leaves room for one: a random one of those that can.
+            foreach (int index in replaceable.OrderBy(_ => random.Next()).ToList())
+            {
+                var mods = item.Mods.ToList();
+                mods.RemoveAt(index);
+                if (rolls.AddAffixSpawnedBy(item with { Mods = mods }, max, random, tag) is not { } replaced) continue;
+                item = replaced;
+                break;
+            }
         }
         return item;
     }

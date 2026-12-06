@@ -687,7 +687,8 @@ at the item's level and within its metamods, so an item below the pool's lowest 
 "high-level"; Craft of Exile's `conqueror` handler adds the influence and then exalts the same way).
 Eldritch Ichors and Embers refuse influenced items.
 A dropped influenced magic or rare item gets an affix of each of its influences when its roll has none (Shaper and
-Elder map drops, apparition shrines, Expedition chests); later crafting keeps no such guarantee.
+Elder map drops, apparition shrines, Expedition chests); on a full item it replaces an unfractured explicit of no other
+influence whose side the pool at that level has (only prefixes, for some bases). Later crafting keeps no such guarantee.
 An Awakener's Orb (`transfer_item_influence`, the only CurrencyUseType 4) sends nothing for its right-click and its
 first left click: after the second, C→S 0x73 (26 bytes, live 2026-12-05) names the orb, the item clicked first (the
 donor) and the second (the target), each as u32 inventory id and u32 item id, big-endian. The donor is destroyed and the
