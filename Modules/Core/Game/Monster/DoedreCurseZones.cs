@@ -133,11 +133,12 @@ public static class DoedreCurseZones
         Player? owner;
         InstanceState? stoppedInstance;
         double nextCheck;
-        bool stopped, ended, cleaned;
+        int cleaned;
+        bool ended;
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || ended) return;
+            if (Volatile.Read(ref stoppedInstance) is not null || ended) return;
             owner = runner;
             // A Twinned map holds two: the zones last while either lives.
             var entry = runner.Area.Monsters.FirstOrDefault(p => Bosses.Contains(p.Value.Variety?.Id) && Alive(p.Value));
@@ -207,20 +208,28 @@ public static class DoedreCurseZones
         // A hot reload stops the zones: at once when no step runs, else when the running step lets go of the gate.
         public void Stop(InstanceState instance)
         {
-            stopped = true;
-            stoppedInstance = instance;
-            if (!Gate.Wait(0)) return;
-            Exit();
+            Volatile.Write(ref stoppedInstance, instance);
+            TryClean();
         }
 
         public void Exit()
         {
-            if (stopped && !cleaned && stoppedInstance is { } instance)
-            {
-                cleaned = true;
-                Clean(instance);
-            }
             Gate.Release();
+            TryClean();
+        }
+
+        // Whoever sees the stop with the gate free cleans once. A Stop that finds the gate taken is seen by the holder's
+        // Exit, which re-checks after letting go.
+        void TryClean()
+        {
+            while (Volatile.Read(ref stoppedInstance) is { } instance && Volatile.Read(ref cleaned) == 0 && Gate.Wait(0))
+            {
+                try
+                {
+                    if (Interlocked.Exchange(ref cleaned, 1) == 0) Clean(instance);
+                }
+                finally { Gate.Release(); }
+            }
         }
 
         void Clean(InstanceState instance)
