@@ -1371,19 +1371,32 @@ public static partial class Game
         double elementalEffectSeconds = DegenSeconds(elementalWindow, lethe, recoveryFrom, now);
         bool observe = GameEvents.PlayerDamageOverTime.Any && !player.Immune && trapTakenFactor > 0
             && (player.Degens.Elemental > 0 || player.Degens.Other > 0);
+        bool typedLightning = player.Degens.Elemental > 0
+            && incomingStat(Stat.LightningDamagePctTakenFromManaBeforeLife) != 0;
         Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
         double legacyChaos = GroundDegenAmounts(player, groundSeconds, ref elementalEffectSeconds, incomingStat,
-            healsChaos, observe, amounts, out double chaosHealing);
+            healsChaos, observe || typedLightning, amounts, out double chaosHealing);
         chaosGroundDamage = chaosHealing * trapTakenFactor;
         elementalGroundDamage = player.Degens.Elemental * elementalEffectSeconds;
         double elementalDamage = healsElemental ? 0 : elementalGroundDamage * trapTakenFactor;
         double legacyChaosDamage = legacyChaos * trapTakenFactor;
-        trapCarry += elementalDamage;
+        // Only Lightning has a distinct elemental Mana-before-Life stat. Keep the normal shared carry otherwise.
+        double lightningDamage = typedLightning && !healsElemental
+            ? amounts[(int)DamageType.Lightning] * elementalEffectSeconds * trapTakenFactor : 0;
+        if (!typedLightning)
+        {
+            trapCarry += player.LightningGroundDotCarry;
+            player.LightningGroundDotCarry = 0;
+        }
+        player.LightningGroundDotCarry += lightningDamage;
+        trapCarry += Math.Max(0, elementalDamage - lightningDamage);
         legacyChaosCarry += legacyChaosDamage;
         double priorPhysicalTrapCarry = physicalTrapCarry;
         int trapWhole = (int)Math.Truncate(trapCarry); trapCarry -= trapWhole;
+        int lightningWhole = (int)Math.Truncate(player.LightningGroundDotCarry);
+        player.LightningGroundDotCarry -= lightningWhole;
         int legacyChaosWhole = (int)Math.Truncate(legacyChaosCarry); legacyChaosCarry -= legacyChaosWhole;
-        int groundWhole = ActorScale.Saturate((long)trapWhole + legacyChaosWhole);
+        int groundWhole = ActorScale.Saturate((long)trapWhole + lightningWhole + legacyChaosWhole);
         if (groundWhole > 0 && !player.Immune) player.RecentEvents.Record(StatConditions.TakenAnyDamage, now);
         if (observe && (elementalDamage > 0 || legacyChaosDamage > 0))
         {
@@ -1400,6 +1413,9 @@ public static partial class Game
         }
         int lifeTrap = DamagePlayerNonChaosOverTime(player, DamageType.Fire, trapWhole, now, incomingStat,
             ref player.NonChaosDotBypassCarry, reportDamage: false);
+        if (lightningWhole > 0)
+            lifeTrap = ActorScale.Saturate((long)lifeTrap + DamagePlayerNonChaosOverTime(player, DamageType.Lightning,
+                lightningWhole, now, incomingStat, ref player.NonChaosDotBypassCarry, reportDamage: false));
         if (legacyChaosWhole > 0 && !player.Immune)
         {
             stats ??= CharacterPlayerStats(player);

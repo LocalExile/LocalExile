@@ -196,7 +196,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Righteous Providence scales attack and spell critical chance. Docs: [11](../docs/protocol/11-skills.md).
 - Frost Shield and Sigil of Power run staged areas. Docs: [11](../docs/protocol/11-skills.md).
 - Supreme Ego changes the caster's aura reservation, effect and recipients. Docs: [11](../docs/protocol/11-skills.md).
-- Native keystone damage shifts, charge replacement and Ward rules have server consumers (live combat checks pending).
+- Native keystone damage shifts, charge replacement and Ward rules have server consumers.
+- Hostile ground debuffs shift damage over time before the destination resistance. Elemental ground uses the ordinary
+  Energy Shield and Mana-before-Life rules, including Eldritch Battery, Divine Flesh and Lightning-specific mana
+  mitigation. Legacy chaos ground uses the chaos resource path.
 
 - Cursed and ignited kill effects use the accepted hit and corpse state. Retained hexes support Asenath's corpse effects.
   Witchbane grants its timed immunity on player kills, and minion curse explosions use the killing minion's damage.

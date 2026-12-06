@@ -291,7 +291,7 @@ public sealed class StatEngineL2MetaUniquesTests
     }
 
     [Fact]
-    public void Ground_and_incoming_damage_over_time_use_current_resistance_and_resource_defences()
+    public async Task Ground_and_incoming_damage_over_time_use_current_resistance_and_resource_defences()
     {
         using var f = new MinionUtilityTests.Fixture();
         var player = f.Player;
@@ -353,6 +353,34 @@ public sealed class StatEngineL2MetaUniquesTests
         stats[Stat.BaseChaosDamageDamagesEnergyShieldPct] = 50;
         Assert.Equal(50, GroundDamage(at + 11));
         Assert.Equal(410u, player.EnergyShield.Current);
+
+        stats.Clear();
+        stats[Stat.KeystoneEldritchBattery] = 1;
+        stats[Stat.LightningDamagePctTakenFromManaBeforeLife] = 50;
+        player.Degens.Set(ground, 0, fire: 20, cold: 0, lightning: 40, chaos: 0);
+        Assert.Equal(40, GroundDamage(at + 12));
+        Assert.Equal(390u, player.EnergyShield.Current);
+        player.Degens.Set(ground, 0, 0, 0);
+
+        // A held hostile ground buff supplies raw damage. Its converted share uses the destination resistance.
+        using var sources = GameEvents.PlayerStatSources.Add("Game", (owner, result) =>
+        {
+            if (ReferenceEquals(owner, player))
+            {
+                result[Stat.FireDamageOverTimePctTakenAsChaos] = 50;
+                result[Stat.BaseChaosDamageResistancePct] = 60;
+            }
+            return result;
+        });
+        var holder = new object();
+        await Game.HoldPlayerDebuff(player, holder, Game.GroundKindOf("Fire")!.BuffRow, 1,
+            new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = 6000 });
+        Span<double> rates = stackalloc double[5];
+        player.Degens.GetTypedRates(rates);
+        Assert.Equal(50, rates[(int)DamageType.Fire], 6);
+        Assert.Equal(20, rates[(int)DamageType.Chaos], 6);
+        await Game.ReleasePlayerDebuff(player, holder);
+        Assert.Equal(0, player.Degens.Total);
     }
 
     [Fact]

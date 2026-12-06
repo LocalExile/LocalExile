@@ -644,6 +644,7 @@ public static partial class Game
 
     static void ResetDotRounding(Player player)
     {
+        player.LightningGroundDotCarry = 0;
         if (DotRoundingByPlayer.TryGetValue(player, out var rounding)) Array.Clear(rounding.Balances);
     }
 
