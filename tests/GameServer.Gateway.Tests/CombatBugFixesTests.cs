@@ -23,7 +23,7 @@ public sealed class CombatBugFixesTests
     [Fact]
     public async Task Caustic_cloud_and_chaos_over_time_modifiers_are_added_once()
     {
-        using var fixture = new TriggeredSummonTests.Fixture(new HeldClock());
+        using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
         player.InCausticCloud = true;
         using var sources = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>

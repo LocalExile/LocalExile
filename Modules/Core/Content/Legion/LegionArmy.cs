@@ -82,18 +82,87 @@ static class LegionArmy
         _ => 1,
     };
 
-    /// <summary>The reward rows that can be rolled at <paramref name="level"/>: every LegionRewardTypeVisuals row except
-    /// <see cref="ExcludedRewardRows"/> and endgame symbols above the area's level.</summary>
-    static int[] RewardPool(LegionData data, int level) => [.. data.RewardTypes
-        .Where(r => !ExcludedRewardRows.Contains(r.Row) && level >= RewardMinLevel(r.Row))
-        .Select(r => r.Row)];
-
-    /// <summary>n different reward rows from the pool (fewer when the pool is smaller).</summary>
-    static int[] RollRewards(int[] pool, int n, Random rng)
+    /// <summary>Fallback reward-icon weights matching retail PoE distribution when <c>drop_reward_pools</c> has no
+    /// <c>legion_reward_icons</c> rows (armour/weapons/jewellery/generic/currency common; specialty pools rarer).</summary>
+    static double DefaultRewardWeight(int row) => row switch
     {
-        var left = pool.ToList();
+        5 or 6 => 150.0,   // Armour, Weapons
+        4 => 130.0,        // Jewellery
+        16 => 120.0,       // Generic
+        0 => 110.0,        // Currency
+        2 => 80.0,         // Gems
+        1 => 65.0,         // Uniques
+        15 => 60.0,        // Divination
+        10 => 55.0,        // Essences
+        3 => 50.0,         // Maps
+        13 => 45.0,        // Scarabs
+        12 => 40.0,        // Fragments
+        14 or 9 => 35.0,   // Fossils, Breach
+        8 or 7 => 30.0,    // Harbinger, Abyss
+        _ => 40.0,
+    };
+
+    static bool _loggedIconFallback;
+
+    static (int Row, double Weight)[] WeightedRewardPool(LegionData data, int level)
+    {
+        var published = DropDataProvider.Default.Current.RewardPoolsOrEmpty.TryGetValue("legion_reward_icons", out var rows)
+            ? rows : null;
+        Dictionary<int, double>? byRow = null;
+        HashSet<int>? filtered = null;
+        if (published is not { Count: > 0 } && !_loggedIconFallback)
+        {
+            _loggedIconFallback = true;
+            Console.WriteLine("[drops] drop_reward_pools: missing pool legion_reward_icons, using the Legion code fallback weights");
+        }
+        if (published is { Count: > 0 })
+        {
+            byRow = new Dictionary<int, double>(published.Count);
+            filtered = [];
+            foreach (var r in published)
+            {
+                if (!int.TryParse(r.EntryId, out int idx)) continue;
+                if (r.Enabled && r.Weight > 0 && r.MinLevel <= level) { byRow[idx] = r.Weight; filtered.Remove(idx); }
+                else if (!byRow.ContainsKey(idx)) filtered.Add(idx);
+            }
+        }
+        var pool = new List<(int Row, double Weight)>();
+        foreach (var rt in data.RewardTypes)
+        {
+            if (ExcludedRewardRows.Contains(rt.Row) || level < RewardMinLevel(rt.Row)) continue;
+            double w;
+            if (byRow is not null && byRow.TryGetValue(rt.Row, out double pw)) w = pw;
+            else if (filtered is not null && filtered.Contains(rt.Row)) continue;
+            else w = DefaultRewardWeight(rt.Row);
+            if (w > 0) pool.Add((rt.Row, w));
+        }
+        return [.. pool];
+    }
+
+    /// <summary>n different reward rows sampled without replacement by official PoE category weights.</summary>
+    static int[] RollRewards((int Row, double Weight)[] pool, int n, Random rng)
+    {
+        if (n <= 0 || pool.Length == 0) return [];
+        var left = new List<(int Row, double Weight)>(pool);
         var picked = new int[Math.Min(n, left.Count)];
-        for (int i = 0; i < picked.Length; i++) { int k = rng.Next(left.Count); picked[i] = left[k]; left.RemoveAt(k); }
+        for (int i = 0; i < picked.Length; i++)
+        {
+            double total = 0;
+            for (int j = 0; j < left.Count; j++) total += left[j].Weight;
+            int k = 0;
+            if (total > 0)
+            {
+                double roll = rng.NextDouble() * total;
+                for (int j = 0; j < left.Count; j++)
+                {
+                    k = j;
+                    if ((roll -= left[j].Weight) < 0) break;
+                }
+            }
+            else k = rng.Next(left.Count);
+            picked[i] = left[k].Row;
+            left.RemoveAt(k);
+        }
         return picked;
     }
 
@@ -136,7 +205,7 @@ static class LegionArmy
     public static ArmyPlan PlanEndless(LegionData data, IReadOnlyList<string> factionIds, int level, int packSizePct, Random rng)
     {
         var endlessRanks = data.Ranks.Where(r => MinLevelOf(data, r.BalanceKey) > MaxLevel).ToDictionary(r => r.Row);
-        var pool = RewardPool(data, level);
+        var pool = WeightedRewardPool(data, level);
         // Scale tier 0..1 wave sizes across 2..5 simultaneous factions so the arena stays lively without starving frames;
         // every faction always keeps all 4 Sergeants and its 1 General.
         double waveScale = factionIds.Count switch { <= 2 => 0.55, 3 => 0.42, 4 => 0.34, _ => 0.28 };
@@ -275,7 +344,7 @@ static class LegionArmy
         return result;
     }
 
-    static int[] RollMonsterRewards(int[] pool, int addOnePct, int addTwoPct, Random rng)
+    static int[] RollMonsterRewards((int Row, double Weight)[] pool, int addOnePct, int addTwoPct, Random rng)
     {
         int count = 1;
         if (addTwoPct > 0 && rng.Next(100) < addTwoPct) count += 2;
@@ -297,10 +366,8 @@ static class LegionArmy
     /// - varieties are the faction's LegionMonsterVarieties rows of the same tier (those exist only for rank rows 0..3; rows
     ///   whose rank is endless, MinLevel &gt; 100, are left out), each monster picking one uniformly;
     /// - LegionChestCounts: the faction's rows with the highest MinLevel &lt;= level; the tier 0 row gives col2..col3 chests
-    ///   (0 to 2, no forced minimum) and the band col4..col5; the tier 1 row's col7 is the percent chance, rolled once per army,
-    ///   that one of its chests (or one extra if it has none) is a War Hoard (the faction's second LegionChestTypes row). The other reading, a roll per chest,
-    ///   gives more hoards; the chest's type is one of the faction's two LegionChestTypes;
-    /// - the Scarab and Atlas stats of <c>stats</c> (more sergeants, pack size, chest and monster rewards) add to these, as the guess of their own.
+    ///   and the band col4..col5; the tier 1 row's col7 rolls a War Hoard independently (never erasing a normal chest).
+    /// - the Scarab and Atlas stats of <c>stats</c> (more sergeants, pack size, chest and monster rewards) add to these.
     /// </summary>
     static FactionPlan Compose(LegionData data, LegionData.Faction faction, int level, bool general,
         IReadOnlyDictionary<uint, int> stats, Random rng, int sergeantChance,
@@ -312,7 +379,6 @@ static class LegionArmy
         int addTwoRewardsPct = Math.Clamp(stats.GetValueOrDefault(Stat.MapLegionMonstersWithRewardsHavePctChanceToGainTwoAdditionalRewards), 0, 100);
         int monsterRewardPct = stats.GetValueOrDefault(Stat.MapLegionMonsterRewardChancePlusPct);
         int soldierRewardChance = monsterRewardPct > 0 ? Math.Clamp((int)Math.Round(10 * (100 + monsterRewardPct) / 100.0), 1, 100) : 0;
-
         var squads = new List<Squad>();
         if (rows is not null)
             foreach (var count in data.MonsterCounts.Where(c => c.Faction == faction.Row && rows.ContainsKey(c.RankKey)).OrderBy(c => rows[c.RankKey].Col0))
@@ -336,7 +402,7 @@ static class LegionArmy
                 for (int i = 0; i < per.Length; i++)
                     if (per[i] > 0) squads.Add(new Squad(tier, varieties[i].Monster, per[i], count.Col4, count.Col5, Rarities: RollRarities(rows[count.RankKey], tier, per[i], rng)));
             }
-        var pool = RewardPool(data, level);
+        var pool = WeightedRewardPool(data, level);
         for (int i = 0; i < squads.Count; i++)
         {
             if (pool.Length == 0) continue;
@@ -396,27 +462,25 @@ static class LegionArmy
         int hoardPct = hoardRow?.Col7 ?? 0;
         var types = data.ChestTypes.Where(t => t.Faction == faction.Row).ToList();
         if (types.Count == 0) return chests;
-        // GUESS: the real game shows chests in nearly every army; the table's col2 is 0, so a roll of 0 would leave an army without one.
-        int n = Math.Max(MinChestsPerArmy, rng.Next(main.Col2, Math.Max(main.Col2, main.Col3) + 1));
-        bool forceWarChest = stats.GetValueOrDefault(Stat.MapLegionLeagueForceWarChest) > 0;
-        bool hoard = forceWarChest || rng.Next(100) < hoardPct;
-        int hoardAt = hoard ? rng.Next(n) : -1;
-        // A faction has two chest monsters (LegionChestTypes, in row order): the plain chest (MonsterChestKarui1) and the
-        // War Hoard (MonsterChestKarui2, the "Epic" one, 3x the life). The War Hoard roll picks the second and uses Tier 1's depth band (35..100%).
+        // A faction has two chest monsters (LegionChestTypes, in row order): the plain War Chest (types[0]) and the
+        // War Hoard (types[1], the "Epic" chest). Tier 0 gives normal chests; Tier 1 rolls a War Hoard independently.
+        // War Supplies adds normal War Chests. The force-war-chest stat guarantees a War Hoard.
         types.Sort((a, b) => a.Row.CompareTo(b.Row));
-        for (int i = 0; i < n; i++)
-        {
-            bool isHoard = hoard && i == hoardAt;
-            var type = isHoard && types.Count > 1 ? types[1] : types[0];
-            int from = isHoard && hoardRow is not null ? hoardRow.Col4 : main.Col4;
-            int to = isHoard && hoardRow is not null ? hoardRow.Col5 : main.Col5;
-            chests.Add(new ChestPlan(type.Col0, type.Chest, isHoard, from, to, HardmodeChest: type.HardmodeChest));
-        }
-        // War Supplies adds regular war chests independently of the army's War Hoard roll.
-        int extraChests = Math.Clamp(stats.GetValueOrDefault(Stat.MapLegionArmyAdditionalWarChest), 0, 32);
-        var chestType = types[0];
-        for (int i = 0; i < extraChests; i++)
-            chests.Add(new ChestPlan(chestType.Col0, chestType.Chest, false, main.Col4, main.Col5, HardmodeChest: chestType.HardmodeChest));
+        var plainType = types[0];
+        var hoardType = types.Count > 1 ? types[1] : types[0];
+
+        int normalCount = Math.Max(MinChestsPerArmy, rng.Next(main.Col2, Math.Max(main.Col2, main.Col3) + 1));
+        normalCount += Math.Clamp(stats.GetValueOrDefault(Stat.MapLegionArmyAdditionalWarChest), 0, 32);
+        for (int i = 0; i < normalCount; i++)
+            chests.Add(new ChestPlan(plainType.Col0, plainType.Chest, WarHoard: false, main.Col4, main.Col5, HardmodeChest: plainType.HardmodeChest));
+
+        int hoardCount = rng.Next(100) < hoardPct ? 1 : 0;
+        if (stats.GetValueOrDefault(Stat.MapLegionLeagueForceWarChest) > 0)
+            hoardCount = Math.Max(1, hoardCount);
+        int hoardFrom = hoardRow?.Col4 ?? 35;
+        int hoardTo = hoardRow?.Col5 ?? 100;
+        for (int i = 0; i < hoardCount; i++)
+            chests.Add(new ChestPlan(hoardType.Col0, hoardType.Chest, WarHoard: true, hoardFrom, hoardTo, HardmodeChest: hoardType.HardmodeChest));
         return chests;
     }
 

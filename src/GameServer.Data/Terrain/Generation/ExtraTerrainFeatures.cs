@@ -18,12 +18,17 @@ public static class ExtraTerrainFeatures
     /// <summary>The discoverable hideout roll (generator +0xb), which the hideout nodes use.</summary>
     public const string DiscoverableHideout = "(discoverable hideout)";
 
+    /// <summary>Whether <see cref="Roll"/> rolls anything for the area: <c>0x142050dc0</c> returns at once for towns, areas
+    /// with randomness off (hideouts), area type 0x13 and HASH16 0x8f53.</summary>
+    public static bool RollsFeatures(AreaInfo area) =>
+        !(area.IsTown || area.RandomnessDisabled || area.AreaType == 0x13 || area.Hash16 == 0x8f53);
+
     /// <param name="pluginRows">The rows the listed terrain plugins push for their states
     /// (<see cref="LevelGenerator.LeaguePluginFeature"/>), in the order 0x1d lists them.</param>
     public static List<Feature> Roll(AreaInfo area, LevelRandom rng, IReadOnlyList<string>? pluginRows = null)
     {
         var features = new List<Feature>();
-        if (area.IsTown || area.RandomnessDisabled || area.AreaType == 0x13 || area.Hash16 == 0x8f53) return features;
+        if (!RollsFeatures(area)) return features;
         int Stat(int id) => area.Stat(id);
         // The inline percent roll: chance > 0 and (≥ 100 or Next(100) below it); ≤ 0 never draws.
         bool Roll(int chance) => chance > 0 && (chance >= 100 || rng.Next(100u) < (uint)chance);
@@ -44,9 +49,10 @@ public static class ExtraTerrainFeatures
         if (Stat(10209) != 0) return features;
         if (Stat(21265) != 0) features.Add(new("MemoryLineInitiator", 1));
         if (Stat(16965) is var excursions and > 0) features.Add(new("Excursion", excursions));
-        // From here every roll reads the area's WorldAreaLeagueChances row (+0x22a; +0x23e with world +0xd7, taken off).
-        if (area.LeagueChance is null) return features;
-        int Chance(int at) => area.LeagueChance(at);
+        // From here every roll reads the area's WorldAreaLeagueChances row (+0x22a; +0x23e with world +0xd7, the HardMode
+        // flag of 0x1d: 0x142051018).
+        if (area.RolledLeagueChance is not { } leagueChance) return features;
+        int Chance(int at) => leagueChance(at);
 
         // The Deepwater encounters (the 3.29 league; stat 22838 on every area the server runs it in): the entry chance
         // (+180, 100 in every area seen: no draw), then one feature, or two when the second chance (+184) rolls, picked
@@ -67,6 +73,8 @@ public static class ExtraTerrainFeatures
         if (Stat(10048) != 0) return features;
 
         // The Vaal side area (generator +0xa): the chance (+96) with the stats 13838 (additive) and 2362 (+%), or stat 5945.
+        // Never in HardMode, not even forced (0x142051543 jumps past it with world +0xd7 set).
+        if (!area.HardMode)
         {
             int chance = Math.Clamp((Stat(2362) + 100) * (Stat(13838) + Chance(96)) / 100, 0, 100);
             if (Stat(5945) != 0 || Roll(chance)) features.Add(new(VaalSideArea, 1));
@@ -215,21 +223,25 @@ public static class ExtraTerrainFeatures
     public static LeagueRoll LeagueStruct(AreaInfo area, int row)
     {
         var zero = new LeagueRoll(0, 0, 0, 0, 0);
-        if (area.CoreLeagues is not { } cl || row >= cl.Count || !ChanceColumns.TryGetValue(row, out var cols)) return zero;
+        if (area.CoreLeagues is not { } cl || row < 0 || row >= cl.Count) return zero;
         int Stat(int id) => area.Stat(id);
         // A Stats reference (16 bytes) → the 1-based stat id, 0 for none.
         int Ref(int at) => cl.Ref(row, at) is var r and >= 0 ? r + 1 : 0;
         int[] Refs(int at) => cl.RefList(row, at).Select(r => r + 1).ToArray();
         static int Div(int a, int b) => a / b;   // C truncation, as C#
 
-        // 0x141ea8800: the chance from the area's league-chances row (scaled by stat 16341, plus 16357), or stat 16357 alone.
         int chance, follow = 0;
-        if (cols is null) chance = Stat(16357);
+        // 0x142050bb9: in HardMode a row set in map_hard_mode_leagues (17180, a bit per CoreLeagues row; the generator
+        // keeps its four bytes at +0x280) goes straight to 0x141ea8530 at chance 100, no follow-up.
+        if (area.HardMode && row < 32 && (Stat(17180) & (1 << row)) != 0) chance = 100;
+        // 0x141ea8800: the chance from the area's league-chances row (scaled by stat 16341, plus 16357), or stat 16357 alone.
+        else if (!ChanceColumns.TryGetValue(row, out var cols)) return zero;
+        else if (cols is null) chance = Stat(16357);
         else
         {
-            if (area.LeagueChance is null) return zero;
-            chance = Div(area.LeagueChance(cols.Value.Chance) * (Stat(16341) + 100), 100) + Stat(16357);
-            follow = cols.Value.Follow != 0 ? area.LeagueChance(cols.Value.Follow) : 0;
+            if (area.RolledLeagueChance is not { } leagueChance) return zero;
+            chance = Div(leagueChance(cols.Value.Chance) * (Stat(16341) + 100), 100) + Stat(16357);
+            follow = cols.Value.Follow != 0 ? leagueChance(cols.Value.Follow) : 0;
         }
         // 0x141ea8b40: the exclusions.
         int disable = Ref(10);

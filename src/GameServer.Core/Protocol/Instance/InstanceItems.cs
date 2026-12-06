@@ -542,13 +542,15 @@ public sealed record WorldItemObject(int GridX, int GridY, Item Item)
     /// later S→C <c>0x2c3</c> <see cref="InstanceEntities.UpdateTask"/> can trigger them (e.g.
     /// <c>AutoPickupWorldItem</c>, <c>0x9c67</c>).
     /// </summary>
-    public byte[] Blob(bool justDropped, IReadOnlyList<ushort>? tasks = null)
+    public byte[] Blob(bool justDropped, IReadOnlyList<ushort>? tasks = null, uint owner = 0, uint remainingMs = 0)
     {
         var w = new BlobWriter();
         w.U8(0).U8(0);                                   // object flags, base data entry count
         w.I32(GridX).I32(GridY).F32(0).U16(0).U8(0).U8(0); // Positioned
         w.U8(0);                                         // Animated: none
-        w.U32(0).U8(justDropped ? (byte)1 : (byte)0).U32(0).Bytes(Item.Payload()); // WorldItem
+        w.U32(owner);                                    // WorldItem: the allocation owner (Player.Id; 0 = free for all)
+        if (owner != 0) w.U32(remainingMs & 0x7fffffff); // ... then the milliseconds left
+        w.U8(justDropped ? (byte)1 : (byte)0).U32(0).Bytes(Item.Payload());
         w.U8(0);                                         // InteractionAction
         w.U8(checked((byte)(tasks?.Count ?? 0)));        // tasks (0x141ee6950): u8 count, then u16 LE hash16 per task
         if (tasks is not null)

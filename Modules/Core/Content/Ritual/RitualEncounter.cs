@@ -287,7 +287,8 @@ public sealed class RitualEncounter
             return (0, 0, $"area row not read ({e.GetType().Name})");
         }
         var byId = stats.ToDictionary(s => (int)s.Key, s => s.Value);
-        return (ExtraTerrainFeatures.LeagueCount(info with { Stats = byId }, new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false),
+        return (ExtraTerrainFeatures.LeagueCount(info with { Stats = byId, HardMode = LeagueFor(player).HardMode },
+            new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false),
             LeagueChances.Ritual), 0, "the area's roll");
     }
 

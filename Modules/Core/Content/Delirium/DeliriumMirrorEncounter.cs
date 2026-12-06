@@ -1032,6 +1032,18 @@ public sealed class DeliriumMirrorEncounter
     public void OnDrop(DropRoll drop, Random rng)
     {
         if (!IsEligibleMap(drop.Player) || Existing(drop.Player) is not { Stage: MirrorStage.Active } state) return;
+        // The fog gives the monsters in it up to 50% item quantity and up to double their inbuilt item rarity, at its
+        // full depth (3.14 manifesto, forum thread 3079632; even across monster rarities, so a normal monster, with no
+        // inbuilt rarity, gets the quantity only). Growing linearly with the depth is an assumption; 3.25.0 may have
+        // retuned it without numbers, and 3.30.0 removed the quantity.
+        int depth = Math.Clamp(state.DepthPercent, 0, 100);
+        if (depth > 0)
+        {
+            double d = depth / 100.0;
+            int inbuilt = global::Game.BaselineMonsterIir(drop.Monster.Rarity);
+            drop.Quantity *= 1.0 + 0.5 * d;
+            drop.Rarity *= (100.0 + inbuilt * (1.0 + d)) / (100.0 + inbuilt);
+        }
         string variety = drop.Monster.VarietyId;
         bool boss = variety is SimulacrumRules.Omniphobia or SimulacrumRules.Kosis;
         if (!boss && !variety.Contains("LeagueAffliction/", StringComparison.Ordinal)) return;
@@ -1075,8 +1087,10 @@ public sealed class DeliriumMirrorEncounter
                 MonsterRarity.Rare => 0.04,
                 MonsterRarity.Magic => 0.012,
                 _ => 0.004,
-            }) + Math.Max(0, state.DepthPercent) * 0.0004;
-            if (rng.NextDouble() < baseChance)
+            }) + depth * 0.0004;
+            double multiplier = 1.0
+                + Math.Max(0, stats.GetValueOrDefault(Stat.MapDeliriumMonsterClusterJewelDropChancePermyriad)) / 10_000.0;
+            if (rng.NextDouble() < baseChance * multiplier)
                 drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
             if (drop.Monster.Rarity == MonsterRarity.Unique
                 && stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropClusters) is int uniqClusterPct and > 0

@@ -20,7 +20,10 @@ public static partial class Game
 
     static bool ConsumeAnimatedSourceLocked(Player player, AnimatedSource? source, Func<bool>? admit = null)
     {
-        if (source?.Ground is { } ground) return player.Instance.Ground.Take(source.Id, ground, admit) is not null;
+        // An item held for another party member (party loot allocation) is not theirs to animate.
+        if (source?.Ground is { } ground)
+            return !player.Instance.Ground.AllocatedToOther(source.Id, player)
+                && player.Instance.Ground.Take(source.Id, ground, admit) is not null;
         if (source?.BladeSource is not { } blades) return admit is null;
         if (!player.LingeringBladeSources.Contains(blades)) return false;
         double now = AreaTime(player);
@@ -63,7 +66,7 @@ public static partial class Game
                 ground => AnimatedItemSlot(player, definition, gem, ground.Item) != 0))
             {
                 var origin = player.Instance.Ground.Origin(id);
-                if (origin.Shared || ReferenceEquals(origin.By, player))
+                if ((origin.Shared || ReferenceEquals(origin.By, player)) && !player.Instance.Ground.AllocatedToOther(id, player))
                     candidates.Add((id, (ground.GridX, ground.GridY), ground, null));
             }
             foreach (var state in player.LingeringBladeSources)

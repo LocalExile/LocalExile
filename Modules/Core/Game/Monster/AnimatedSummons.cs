@@ -89,7 +89,7 @@ public static partial class Game
         bool Visible(uint id)
         {
             var origin = player.Instance.Ground.Origin(id);
-            return origin.Shared || ReferenceEquals(origin.By, player);
+            return (origin.Shared || ReferenceEquals(origin.By, player)) && !player.Instance.Ground.AllocatedToOther(id, player);
         }
         bool supportsBlades = definition.Id is "AnimateWeapon" or "AnimateWeaponAltY" or JorrhastAnimateWeaponEffect;
         bool rangedBlade = definition.Id == "AnimateWeaponAltY";

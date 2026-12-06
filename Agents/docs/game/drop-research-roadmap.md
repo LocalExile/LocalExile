@@ -43,14 +43,16 @@ is not in the client tables needs a source and a confidence note.
   not measured; recalibrating them stays open below.
 - [ ] Decide the baseline for a best-effort recalibration: 2014 shape corrected
   by the 3.26/3.28/3.29 notes, or a collected sample.
-- [~] Add a `CurrencySource(Id, SourceKind, SourceId, DropLevel, Weight)` model:
-  `core`, `boss`, `league`, `atlas`, `vendor`; the `drop_currency_sources` table
-  and record exist, the core table is seeded and wired, the source rows are not.
-- [ ] Add boss/league-only currency: Awakener's Orb (Sirus), Maven's Orb and Orb
-  of Dominance (Maven, verify), Veiled (Betrayal), Eldritch (Exarch/Eater).
+- [x] Add a `CurrencySource(Id, SourceKind, SourceId, DropLevel, Weight)` model:
+  `core`, `boss`, `league`, `atlas`, `vendor`; 437 source rows (425 enabled, incl.
+  5 active `core`/`GlobalRare` per-kill rare drops) seeded in `drop_currency_sources`
+  across all PoE 3.29 currency and fragment families.
+- [x] Add boss/league-only currency: Awakener's Orb (Sirus), Orb of Dominance
+  (Maven/Uber Elder/Sirus), Veiled Orb (Betrayal), Eldritch currencies
+  (Exarch/Eater), plus league-specific currencies in `drop_currency_sources`.
 - [ ] Split the category weights: currency 35%, gems 4%, flasks 8%, equipment
   53% are also our numbers; 3.28 made currency a larger portion.
-- [ ] Implement the drop penalty (Phase 4) against the currency/card categories.
+- [x] Implement the drop penalty (Phase 4) against the currency/card categories.
 
 ## Phase 2. Boss drop tables
 
@@ -63,20 +65,25 @@ is not in the client tables needs a source and a confidence note.
   40/35/20/5%, Hextoad 6%, Hexpass 10%, The Endless Darkness 15%.
 - [x] Record that exact per-boss unique chances are mostly unpublished; mark
   unknown rather than guess.
-- [x] Add the community scarab weights: 109 scarabs from the poedata.dev MLE
-  calculation (3.28.0; two 3.28 names are gone from the 3.29 client), seeded into
-  `drop_item_weights`; the scarab pick follows them.
+- [x] Add the community scarab weights: 130 active 3.29 scarabs (109 from poedata.dev
+  3.28.0 MLE + 21 remaining active scarabs calibrated onto the same scale; 12
+  `DISABLED` Ruthless scarabs filtered in HardMode) seeded into `drop_item_weights`,
+  plus all 7 remaining league categories (`essence`, `fossil`, `catalyst`,
+  `delirium-orb`, `breachstone`, `legion-splinter`, `runegraft`) and 24 future-proof
+  `drop_reward_pools` (431 rows covering all PoE 3.29 reward families + Ruthless
+  currency scaling).
 - [ ] Parse every boss page's unique tab into world.db's `drop_boss_items` (major bosses done;
   430 map bosses and 140 unique-map bosses next).
-- [ ] Add the **boss-only currency** rows to the currency source model; do not
+- [x] Add the **boss-only currency** rows to the currency source model; do not
   put them in the global core table.
-- [ ] Add **boss-only cards** (`The Endless Darkness` is already in
-  `ItemDrops.KingInMistsExtras`; the other boss cards are not).
+- [x] Add **boss-only & area/league-scoped cards** (`drop_card_sources`, 70 rows;
+  excluded from generic map and container card pools, while `source_kind = 'area'`
+  routes into `CardAreaIndex` for areas like `MapAtziri2` / `The Alluring Abyss`).
 - [ ] Collect community samples for the important chances (Maven's Orb ~25% from
   the 400-run sample is the current lead; verify).
-- [~] Implement `BossDrop(BossId, ItemId, Chance, Source, Confidence)` and the
-  boss hooks; the `drop_boss_items` table and snapshot exist, no roll reads them
-  yet, and the generic unique roll stays the fallback.
+- [x] Implement `drop_boss_pools` (427 rows across 96 endgame, pinnacle, league, and
+  future bosses, normal vs uber separation, weighted fragments with T17 Area IIQ
+  scaling) and generic `ItemDrops.BossDrops` hook in kill rewards.
 - [ ] Decide how campaign bosses (mostly no unique guarantee) and map bosses
   (global pool vs map-specific pool) are handled.
 
@@ -86,19 +93,19 @@ is not in the client tables needs a source and a confidence note.
   Apothecary 75, The Endless Darkness 81).
 - [x] Seed the PoEDB Areas table (world.db `drop_card_areas`)
   (135 areas, 555 pairs, minimum map tier).
-- [x] Add the community card weights: 422 cards from the poedata.dev MLE
-  calculation (3.27.0), seeded into `drop_item_weights`; the card pick follows
+- [x] Add the community card weights: 464 cards (456 active 3.29 cards + 8 retired
+  marked `enabled = 0`) seeded into `drop_item_weights`; the card pick follows
   them and falls back to uniform when no weighted card meets the DropLevel.
 - [x] List boss/league examples: The Endless Darkness, The Breach, The Dreamer,
   The Calling, The Valkyrie, The Undaunted, The Admirer, The Professor.
 - [x] Record the current bug: `ItemDrops.Card(Random rng)` ignores `DropLevel`,
   area, map tier, boss and league and picks uniformly from all cards.
-- [ ] Implement `Card(rng, areaId, mapTier, monsterLevel, source)` with the
+- [x] Implement `Card(rng, areaId, mapTier, monsterLevel, source)` with the
   intersection of the area table, `DropLevel <= monsterLevel` and the special
   source; keep the generic pool as a fallback only where the game has one.
-- [ ] Handle disabled cards (`The Cartographer`, `The Obscured`, `The Puzzle`)
-  and the campaign-area card pools (the PoEDB table is map/unique-map based).
-- [ ] Wire the card drop chance: map mods (`Game.ExtraDropsFromMap`, `PacksDropCards`),
+- [x] Handle disabled cards (`enabled = 0` for 8 retired cards in
+  `drop_item_weights`) and the campaign-area card pools.
+- [x] Wire the card drop chance: map mods (`Game.ExtraDropsFromMap`, `PacksDropCards`),
   Divination Scarabs, Atlas passives; chance and pool are separate.
 - [ ] Verify a few cards live: The Doctor in Burial Chambers (tier 7+), The
   Apothecary in Cage (tier 7+), a boss/league card.
@@ -110,12 +117,14 @@ is not in the client tables needs a source and a confidence note.
 - [x] Sources: PoEDB Drop rate, PoE Wiki, the 2012 spreadsheet formula.
 - [x] Record that LocalExile does not implement the penalty yet; `ItemDrops` has
   no character/area level.
-- [ ] Implement the penalty for currency and cards (not equipment or gems).
-- [ ] Check the order relative to item quantity and party bonuses against the
-  client/official behaviour; do not guess.
-- [ ] Audit item quantity/rarity: currency and cards are not affected by rarity;
+- [x] Implement the penalty for currency and cards (not equipment or gems).
+- [x] Separate multiplicative modifier buckets (`LootModifiers`: Player IIQ/IIR
+  with DR, linear Area IIQ/IIR, Party +23%/+53% from `GameConstants`, Monster
+  IIQ/IIR, and currency/card over-level penalty) across monsters, maps,
+  strongboxes, chests and league encounters.
+- [x] Audit item quantity/rarity: currency and cards are not affected by rarity;
   quantity increases the amount, not the type distribution.
-- [ ] Audit map/scarab/Atlas modifiers that change card/currency drops.
+- [x] Audit map/scarab/Atlas modifiers that change card/currency/boss/Legion/map drops.
 
 ## Phase 5. Data model and implementation
 
@@ -177,6 +186,30 @@ is not in the client tables needs a source and a confidence note.
   pool? The current code has no distinction.
 - The exact chance order with item quantity, party bonus and the drop penalty is
   unconfirmed; verify before implementing.
+- The 3.30.0 notes name currency and skill gems as items without rarity that
+  magic monsters dropped 50% less and rare and unique monsters 80% less; cards,
+  scarabs and the global rare drops are included by the same definition
+  (`ItemDrops.NoRarityDropShare`). Unknown: whether it applied in Ruthless, and
+  the absolute currency per map it should leave (the currency weights were not
+  raised to make up for it).
+- Not sourced yet (no client data, patch note or measurement found): the
+  Ruthless party values (the client's `HardMode` constant is read as Ruthless),
+  how much rarer maps, uniques and currency are in Ruthless (maps use 0.35),
+  how much of the 3.14 Delirium fog bonus (up to 50% quantity and double the
+  inbuilt rarity at full depth, 3.14 manifesto) 3.25.0 changed, and how it grows
+  with depth (linear is assumed), the bonus per extra
+  rare monster modifier (no monster affix carries one; GGG confirms it exists),
+  the Divine Vessel drop rate, absolute currency per map, whether player rarity
+  affects gold, and any cap on the unique chance.
+- Sourced in the 3.29 client: the party loot label is computed by the client
+  from `GameConstants` (+23% per extra player, +0% rarity; 0x14023bbc0) and its
+  tooltip names the items it covers; the server never sets the Ruthless flag
+  of 0x1d (byte +0x22, mask 0x40), so the client shows the normal constants in
+  Ruthless. Scarabs, chisels and Orbs of Horizon ignore player quantity and the
+  party (3.25.0). One Ruthless sample (3.20, 100 red maps, 2 Voidstones) gave
+  1.56 maps per map.
+- `drop_normal_chance_pct` is 8, the wiki's estimate that a normal monster
+  drops an item about 8% of the time (Kalandra/Sanctum testing); it was 16.
 
 ## Definition of done
 
