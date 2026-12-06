@@ -6299,6 +6299,14 @@ public static partial class Game
                                 CaptureAttackKillExplosionLocked(m, playerStats,
                                     wand: sweepWeaponClass == "Wand" || secondSweepWeaponClass == "Wand");
                         }
+                        void TinctureOnWeaponHitLocked(Player owner, IReadOnlyDictionary<uint, int> stats, SpawnedMonster enemy,
+                            uint enemyLifeBefore, double hitAt, Random? rng, bool? meleeWeapon = null)
+                        {
+                            if (weaponAttack)
+                                Game.TinctureOnWeaponHitLocked(owner, stats, enemy, enemyLifeBefore, hitAt, rng,
+                                    meleeWeapon ?? (WeaponIdentity.OneHandMelee(sweepWeaponClass) || IsTwoHandMeleeClass(sweepWeaponClass)));
+                        }
+
                         bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                         DamagePacket? mainHandTaken = null, offHandTaken = null;
                         DamagePacket TakeFromHand(bool main) => profile.HandHits?.TakenFromHand(main, rollRange, baseRoll,
