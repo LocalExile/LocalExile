@@ -56,7 +56,6 @@ public sealed class MonsterAiCadence
     {
         var schedule = monsters.GetValue(monster, _ => new());
         if (!Due(now, schedule.NextChase)) return false;
-        if (!Paths.TryTake()) return false;
         if (monster.LastTarget is { } previous
             && Math.Abs(previous.X - target.X) + Math.Abs(previous.Y - target.Y) < TargetChangeCells)
         {
@@ -68,6 +67,8 @@ public sealed class MonsterAiCadence
             if (!retry && !again) return false;
             if (retry) monster.NextChaseRetryAt = now + RetrySeconds;
         }
+        // Only a request that actually repaths spends the frame's path budget.
+        if (!Paths.TryTake()) return false;
         schedule.NextChase = now + RepathSeconds;
         schedule.LastChase = now;
         return true;

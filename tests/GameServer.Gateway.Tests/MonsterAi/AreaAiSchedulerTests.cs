@@ -272,6 +272,64 @@ public sealed class AreaAiSchedulerTests
     }
 
     [Fact]
+    public void Scheduler_defer_keeps_a_brain_due_next_frame()
+    {
+        var scheduler = new AreaAiScheduler();
+        var brain = new MonsterBrain();
+        scheduler.Register(brain, 0);
+
+        scheduler.Tick(0, (b, now) => b.NextThinkAt = now + 10);
+        scheduler.Tick(0.05, (_, _) => { });
+        Assert.False(scheduler.IsDue(brain, 0.05));
+
+        scheduler.Defer(brain, 0.05);
+
+        Assert.True(scheduler.IsDue(brain, 0.05));
+        Assert.True(brain.NextThinkAt <= 0.05);
+    }
+
+    [Fact]
+    public void Defer_due_returns_the_whole_frame_to_the_next_one()
+    {
+        var scheduler = new AreaAiScheduler();
+        var first = new MonsterBrain();
+        var second = new MonsterBrain();
+        scheduler.Register(first, 0);
+        scheduler.Register(second, 0);
+
+        scheduler.Tick(0, (brain, now) => brain.NextThinkAt = now + 10);
+        scheduler.DeferDue(0.05);
+
+        Assert.True(first.NextThinkAt <= 0.05);
+        Assert.True(second.NextThinkAt <= 0.05);
+
+        int planned = 0;
+        scheduler.Tick(0.05, (brain, now) =>
+        {
+            planned++;
+            brain.NextThinkAt = now + 1;
+        });
+        Assert.Equal(2, planned);
+    }
+
+    [Fact]
+    public void Chase_does_not_spend_a_path_slot_when_the_target_is_unchanged()
+    {
+        var cadence = new MonsterAiCadence();
+        var monster = new SpawnedMonster("no-repath", new PlayerWalk(0, 0, 8), 60, 2, 100)
+        {
+            LastTarget = (10, 10),
+        };
+
+        cadence.Paths.Begin();
+        Assert.False(cadence.TryChase(monster, (10, 10), 0, walking: false));
+        cadence.Paths.End();
+
+        Assert.Equal(0, cadence.Paths.LastServed);
+        Assert.Equal(0, cadence.Paths.Deferred);
+    }
+
+    [Fact]
     public void Scheduler_does_not_spin_when_a_plan_leaves_the_deadline_in_the_past()
     {
         var scheduler = new AreaAiScheduler();

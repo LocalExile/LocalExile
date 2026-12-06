@@ -32,6 +32,21 @@ sealed class AreaAiScheduler(GameArea? area = null)
     /// tick (a spawn this frame) is still due at its own deadline, so it does not wait a whole step.</summary>
     public bool IsDue(MonsterBrain brain, double now) => dueNow.Contains(brain) || brain.NextThinkAt <= now;
 
+    /// <summary>Puts a brain back at <paramref name="now"/> so the next frame sees it due instead of losing its whole LOD
+    /// interval. The old priority-queue entry becomes stale through its version.</summary>
+    internal void Defer(MonsterBrain brain, double now)
+    {
+        if (!versions.ContainsKey(brain)) return;
+        brain.NextThinkAt = now;   // the pass reads IsDue; the stale queue entry is ignored by version
+        Schedule(brain, now);
+    }
+
+    /// <summary>Defers every brain the last <see cref="Tick"/> opened, for a frame whose pass cannot run.</summary>
+    internal void DeferDue(double now)
+    {
+        foreach (var brain in dueNow) Defer(brain, now);
+    }
+
     public void Register(MonsterBrain brain, double now) => Register(brain, null, 0, now);
 
     /// <summary>Registers a brain with its body so a death or removal drops it before the next plan. The body may be

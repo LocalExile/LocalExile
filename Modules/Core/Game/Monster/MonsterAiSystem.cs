@@ -102,7 +102,12 @@ public static partial class Game
         if (!CurrentGameWork) return;
         var runtime = RuntimeFor(area);
         // One pass at a time per area: its orders wait at their frame's gates, and the next pass waits for the last.
-        if (!runtime.Pass.IsCompleted) return;
+        if (!runtime.Pass.IsCompleted)
+        {
+            // The scheduler already moved these deadlines; keep the due set for the next frame.
+            SchedulerFor(area).DeferDue(area.Time);
+            return;
+        }
         List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)>? plans = null;
         runtime.Budget.Begin();
         runtime.Cadence.Paths.Begin();
@@ -143,7 +148,14 @@ public static partial class Game
         {
             using (ProjectileMutation(peer, phase: "ai"))
                 return MonsterAiPass.Run(peer, runtime.Cadence, now, clocked: false,
-                    think: (_, m) => ThinkNow(scheduler, m, now) && runtime.Budget.Allow());
+                    think: (_, m) =>
+                    {
+                        if (!ThinkNow(scheduler, m, now)) return false;
+                        if (runtime.Budget.Allow()) return true;
+                        // Budget spent: keep the brain due for the next frame instead of its LOD interval.
+                        if (MonsterBrains.Find(m) is { } brain) scheduler.Defer(brain, now);
+                        return false;
+                    });
         }
         finally { (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value) = (context, guard); }
     }
