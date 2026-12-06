@@ -80,7 +80,7 @@ public static partial class Game
 
     public static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d,
         double now, double playerNoticeFactor) =>
-        DefaultTargetSelector.ShouldActFor(new(player, id, m, at, d, now, playerNoticeFactor));
+        DefaultTargetSelector.Evaluate(new(player, id, m, at, d, now, playerNoticeFactor)) == TargetDecision.Accept;
 
     internal const double TargetMargin = 15;
 

@@ -66,10 +66,10 @@ public sealed class MonsterTargetingTests
         var player = PlayerAt(layout, 100, 100, "player");
         var monster = new SpawnedMonster("nearest", new PlayerWalk(100, 100, 8), 60, 2, 100) { Aggro = true };
 
-        var taken = Game.NearestTargetSelector.Instance.ShouldActFor(
+        var taken = Game.NearestTargetSelector.Instance.Evaluate(
             new MonsterTargetContext(player, 1, monster, (100, 100), 10, 0));
 
-        Assert.True(taken);
+        Assert.Equal(TargetDecision.Accept, taken);
         Assert.Same(player, monster.Target);
     }
 
@@ -80,10 +80,10 @@ public sealed class MonsterTargetingTests
         var player = PlayerAt(layout, 100, 100, "player");
         var monster = new SpawnedMonster("nearest", new PlayerWalk(100, 100, 8), 60, 2, 100) { Aggro = true };
 
-        var taken = Game.NearestTargetSelector.Instance.ShouldActFor(
+        var taken = Game.NearestTargetSelector.Instance.Evaluate(
             new MonsterTargetContext(player, 1, monster, (100, 100), 200, 0));
 
-        Assert.False(taken);
+        Assert.Equal(TargetDecision.Pass, taken);
         Assert.Null(monster.Target);
     }
 
@@ -99,10 +99,10 @@ public sealed class MonsterTargetingTests
             TauntingPlayerId = player.Id,
         };
 
-        var taken = Game.TauntTargetSelector.Instance.ShouldActFor(
+        var taken = Game.TauntTargetSelector.Instance.Evaluate(
             new MonsterTargetContext(player, 1, monster, (100, 100), 100, 0));
 
-        Assert.True(taken);
+        Assert.Equal(TargetDecision.Accept, taken);
         Assert.Same(player, monster.Target);
     }
 
@@ -113,10 +113,10 @@ public sealed class MonsterTargetingTests
         var player = PlayerAt(layout, 100, 100, "player");
         var monster = new SpawnedMonster("plain", new PlayerWalk(100, 100, 8), 60, 2, 100) { Aggro = true };
 
-        var taken = Game.DecoyTargetSelector.Instance.ShouldActFor(
+        var taken = Game.DecoyTargetSelector.Instance.Evaluate(
             new MonsterTargetContext(player, 1, monster, (100, 100), 10, 0));
 
-        Assert.False(taken);
+        Assert.Equal(TargetDecision.Pass, taken);
     }
 
     [Fact]
@@ -132,10 +132,10 @@ public sealed class MonsterTargetingTests
             ActionGeneration = 5,
         };
 
-        var taken = Game.NearestTargetSelector.Instance.ShouldActFor(
+        var taken = Game.NearestTargetSelector.Instance.Evaluate(
             new MonsterTargetContext(candidate, 1, monster, (100, 100), 10, 0));
 
-        Assert.True(taken);
+        Assert.Equal(TargetDecision.Accept, taken);
         Assert.Same(candidate, monster.Target);
         Assert.Equal(6, monster.ActionGeneration);
     }
@@ -152,10 +152,56 @@ public sealed class MonsterTargetingTests
             Target = incumbent,
         };
 
-        var taken = Game.NearestTargetSelector.Instance.ShouldActFor(
+        var taken = Game.NearestTargetSelector.Instance.Evaluate(
             new MonsterTargetContext(candidate, 1, monster, (100, 100), 10, 0));
 
-        Assert.False(taken);
+        Assert.Equal(TargetDecision.Pass, taken);
         Assert.Same(incumbent, monster.Target);
+    }
+
+    [Fact]
+    public void Nearest_selector_keeps_the_incumbent_past_its_reach_for_the_leash_phase()
+    {
+        var layout = Layout();
+        var player = PlayerAt(layout, 100, 100, "incumbent");
+        var monster = new SpawnedMonster("leashed", new PlayerWalk(100, 100, 8), 20, 2, 100)
+        {
+            Aggro = true,
+            Target = player,
+        };
+
+        var decision = Game.NearestTargetSelector.Instance.Evaluate(
+            new MonsterTargetContext(player, 1, monster, (100, 100), 200, 0));
+
+        Assert.Equal(TargetDecision.Accept, decision);
+        Assert.Same(player, monster.Target);
+    }
+
+    [Fact]
+    public void Composite_stops_at_a_reject()
+    {
+        var layout = Layout();
+        var player = PlayerAt(layout, 100, 100, "player");
+        var monster = new SpawnedMonster("plain", new PlayerWalk(100, 100, 8), 60, 2, 100);
+        var rejecting = new FixedSelector(TargetDecision.Reject);
+        var after = new FixedSelector(TargetDecision.Accept);
+        var composite = new Game.CompositeTargetSelector(rejecting, after);
+
+        var decision = composite.Evaluate(new MonsterTargetContext(player, 1, monster, (100, 100), 10, 0));
+
+        Assert.Equal(TargetDecision.Reject, decision);
+        Assert.Equal(1, rejecting.Calls);
+        Assert.Equal(0, after.Calls);
+    }
+
+    sealed class FixedSelector(TargetDecision decision) : ITargetSelector
+    {
+        public int Calls { get; private set; }
+
+        public TargetDecision Evaluate(in MonsterTargetContext context)
+        {
+            Calls++;
+            return decision;
+        }
     }
 }

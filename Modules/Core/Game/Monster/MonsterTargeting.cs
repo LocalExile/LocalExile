@@ -9,11 +9,15 @@ readonly record struct MonsterTargetContext(
     double Now,
     double NoticeFactor = 1);
 
+/// <summary>The result of one selector: <c>Accept</c> owns the pass, <c>Reject</c> stops the chain (another player
+/// owns the taunt/decoy), and <c>Pass</c> tries the next selector.</summary>
+internal enum TargetDecision { Pass, Reject, Accept }
+
 /// <summary>Whether the acting player owns this monster for the current AI pass. The selectors are ordered by priority:
 /// decoy, taunt, then the priority-aware nearest rule.</summary>
 interface ITargetSelector
 {
-    bool ShouldActFor(in MonsterTargetContext context);
+    TargetDecision Evaluate(in MonsterTargetContext context);
 }
 
 public static partial class Game
@@ -26,11 +30,13 @@ public static partial class Game
         {
             var (owner, id, m, at, distance, now, noticeFactor) = context;
             double noticeRange = Math.Max(1, MonsterNoticeRange(m));
-            if (!m.Aggro && noticeFactor != 1 && distance > noticeRange * noticeFactor)
-                return (double.PositiveInfinity, false);
-            if (m.Attack is null || InTown(owner) || InGracePeriod(owner)) return (distance, false);
+            // Stealth hides the player from the notice, not their golem or companion: keep scoring those.
+            double playerDistance = !m.Aggro && noticeFactor != 1 && distance > noticeRange * noticeFactor
+                ? double.PositiveInfinity
+                : distance;
+            if (m.Attack is null || InTown(owner) || InGracePeriod(owner)) return (playerDistance, false);
             var minion = GolemTargetLocked(owner, id, m, at, now, distance);
-            double best = minion.G is null ? distance : Math.Min(distance, minion.Distance);
+            double best = minion.G is null ? playerDistance : Math.Min(playerDistance, minion.Distance);
             bool taunted = minion.G is not null && minion.G.Taunts.GetValueOrDefault(id) > now;
             if (owner.Companion is { } comp && CompanionAliveInArea(owner, comp)
                 && !comp.Monster.Invulnerable && comp.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
@@ -72,12 +78,13 @@ public static partial class Game
     {
         public static readonly DecoyTargetSelector Instance = new();
 
-        public bool ShouldActFor(in MonsterTargetContext context)
+        public TargetDecision Evaluate(in MonsterTargetContext context)
         {
-            if (DecoyTarget(context.Monster, context.Now) is not { } decoy
-                || !ReferenceEquals(decoy.Owner, context.Player)) return false;
+            if (DecoyTarget(context.Monster, context.Now) is not { } decoy) return TargetDecision.Pass;
+            // Another player's decoy owns the monster: do not fall through to taunt or nearest.
+            if (!ReferenceEquals(decoy.Owner, context.Player)) return TargetDecision.Reject;
             ChangeTarget(context.Monster, context.Player, context.Now, forceReset: true, context.MonsterId);
-            return true;
+            return TargetDecision.Accept;
         }
     }
 
@@ -87,27 +94,32 @@ public static partial class Game
     {
         public static readonly TauntTargetSelector Instance = new();
 
-        public bool ShouldActFor(in MonsterTargetContext context)
+        public TargetDecision Evaluate(in MonsterTargetContext context)
         {
             if (context.Monster.TauntedUntil <= context.Now || context.Monster.TauntingPlayerId is not uint source)
-                return false;
+                return TargetDecision.Pass;
             var taunter = source == context.Player.Id ? context.Player : context.Player.Instance.Player(source);
-            if (taunter is null || !ReferenceEquals(taunter, context.Player)) return false;
-            if (!TargetLive(taunter, context.Player) || !ReferenceEquals(taunter.Area, context.Player.Area)
-                || InGracePeriod(taunter)) return false;
+            if (taunter is null || !TargetLive(taunter, context.Player) || !ReferenceEquals(taunter.Area, context.Player.Area))
+                return TargetDecision.Pass;
+            // Another live player's taunt owns the monster: do not fall through to the nearest rule.
+            if (!ReferenceEquals(taunter, context.Player)) return TargetDecision.Reject;
+            if (InGracePeriod(taunter)) return TargetDecision.Pass;
             ChangeTarget(context.Monster, context.Player, context.Now, forceReset: true, context.MonsterId);
-            return true;
+            return TargetDecision.Accept;
         }
     }
 
     /// <summary>Runs selectors in priority order; the first that accepts owns the pass.</summary>
     internal sealed class CompositeTargetSelector(params ITargetSelector[] selectors) : ITargetSelector
     {
-        public bool ShouldActFor(in MonsterTargetContext context)
+        public TargetDecision Evaluate(in MonsterTargetContext context)
         {
             foreach (var selector in selectors)
-                if (selector.ShouldActFor(context)) return true;
-            return false;
+            {
+                var decision = selector.Evaluate(context);
+                if (decision != TargetDecision.Pass) return decision;
+            }
+            return TargetDecision.Pass;
         }
     }
 
@@ -121,25 +133,26 @@ public static partial class Game
     {
         public static readonly NearestTargetSelector Instance = new();
 
-        public bool ShouldActFor(in MonsterTargetContext context)
+        public TargetDecision Evaluate(in MonsterTargetContext context)
         {
-            if (context.Player.Closed || context.Player.LeavingArea || context.Player.PlayerLife == 0) return false;
+            if (context.Player.Closed || context.Player.LeavingArea || context.Player.PlayerLife == 0)
+                return TargetDecision.Pass;
             var candidate = MonsterTargetPriority.Of(context);
             var incumbentTarget = context.Monster.Target;
             bool live = TargetLive(incumbentTarget, context.Player);
-            double noticeRange = Math.Max(1, MonsterNoticeRange(context.Monster));
-            double reach = !context.Monster.Aggro
-                ? noticeRange
-                : Math.Max(1, live ? context.Monster.AggroRange : MonsterLeashRange(context.Monster));
-            if (candidate.Distance > reach) return false;
+            // The incumbent keeps the pass even past its reach: the leash phase needs it to give up and walk home.
             if (live && ReferenceEquals(incumbentTarget, context.Player))
             {
-                if (!context.Monster.Aggro && candidate.Distance > noticeRange)
+                if (!context.Monster.Aggro && candidate.Distance > context.Monster.AggroRange)
                     context.Monster.Target = null; // gave up: free for whoever comes
-                return true;
+                return TargetDecision.Accept;
             }
+            double reach = Math.Max(1, context.Monster.AggroRange)
+                * (context.Monster.Aggro && !live ? 2 : 1);
+            if (candidate.Distance > reach) return TargetDecision.Pass;
             if (live && incumbentTarget is { } incumbent)
             {
+                double noticeRange = Math.Max(1, MonsterNoticeRange(context.Monster));
                 double dt = Dist(context.At, incumbent.Walk.Position(context.Now));
                 double incumbentFactor = context.Monster.Aggro || dt > noticeRange
                     ? 1 : PlayerNoticeRangeFactor(incumbent, context.Now);
@@ -150,10 +163,10 @@ public static partial class Game
                     NoticeFactor = incumbentFactor,
                 });
                 if (prior.Taunted || (!candidate.Taunted && candidate.Distance + TargetMargin >= prior.Distance))
-                    return false;
+                    return TargetDecision.Pass;
             }
             ChangeTarget(context.Monster, context.Player, context.Now, id: context.MonsterId);
-            return true;
+            return TargetDecision.Accept;
         }
     }
 }
