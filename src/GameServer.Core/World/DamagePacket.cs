@@ -100,6 +100,12 @@ public sealed class DamagePacket
 
     public static DamagePacket Empty { get; } = new(new DamageRange[5]);
 
+    /// <summary>Whether target-specific increased damage was included before this contact was rolled.</summary>
+    public bool TargetIncreasesApplied { get; private init; }
+
+    public DamagePacket WithTargetIncreasesApplied() =>
+        TargetIncreasesApplied ? this : new(_ranges, _physicalOrigin) { TargetIncreasesApplied = true };
+
     internal DamagePacket(DamageRange[] ranges, DamageRange[]? physicalOrigin = null) =>
         (_ranges, _physicalOrigin) = (ranges, physicalOrigin);
 
@@ -145,13 +151,13 @@ public sealed class DamagePacket
         int i = Index(DamageType.Chaos);
         var physical = new DamageRange[PendingChaosSlot];
         Array.Copy(_physicalOrigin!, physical, physical.Length);
-        if (percent <= 0) return new(_ranges, physical);
+        if (percent <= 0) return new(_ranges, physical) { TargetIncreasesApplied = TargetIncreasesApplied };
         var ranges = (DamageRange[])_ranges.Clone();
         double share = percent / 100.0;
         ranges[i] = ranges[i].Add(pending.Scale(share));
         if (_physicalOrigin is { Length: > PendingPhysicalSlot } origin)
             physical[i] = physical[i].Add(origin[PendingPhysicalSlot].Scale(share));
-        return new(ranges, physical);
+        return new(ranges, physical) { TargetIncreasesApplied = TargetIncreasesApplied };
     }
 
     private static int Index(DamageType type) => (int)type;
@@ -254,10 +260,10 @@ public sealed class DamagePacket
         if (factor <= 0) return Empty;
         var ranges = new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++) ranges[i] = _ranges[i].Scale(factor);
-        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges);
+        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges) { TargetIncreasesApplied = TargetIncreasesApplied };
         var scaled = new DamageRange[physical.Length];
         for (int i = 0; i < scaled.Length; i++) scaled[i] = physical[i].Scale(factor);
-        return new DamagePacket(ranges, scaled);
+        return new DamagePacket(ranges, scaled) { TargetIncreasesApplied = TargetIncreasesApplied };
     }
 
     public DamagePacket ScalePhysicalOrigin(double factor) => ScalePhysicalOrigin(new DamageRange(factor, factor));
@@ -343,7 +349,7 @@ public sealed class DamagePacket
             double portion = Math.Clamp(physical.Min + (physical.Max - physical.Min) * position, 0, roll);
             physicalOrigin[i] = new(portion, portion);
         }
-        return new DamagePacket(ranges, physicalOrigin);
+        return new DamagePacket(ranges, physicalOrigin) { TargetIncreasesApplied = TargetIncreasesApplied };
     }
 
     public int RollTotal(Random random)
