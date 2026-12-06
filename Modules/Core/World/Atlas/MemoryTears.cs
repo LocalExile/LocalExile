@@ -761,6 +761,7 @@ public static class MemoryTears
             ClearRoseDebuff(player);
             var held = new[] { QfBlueRoseHeld, QfRedRoseHeld }.Where(f => ClientHasQuestFlag(player, f)).ToList();
             if (held.Count > 0) await SetQuestFlags(player, held, on: false);
+            if (player.Instance is { } entered) await ShowLyingRoses(player, entered);
             // Colourful Roses belongs to the fight, not the arrival: TickColourfulRoses starts it once Dread is fought.
             if (player.Instance is not { } roseInstance || Roses(roseInstance) is not { Initialized: true })
             {
@@ -848,16 +849,22 @@ public static class MemoryTears
         }
 
         // 2. Clicking Blue/Red Rose directly in Moment of Reverence (fallback alongside walk-over pickup)
-        if (Roses(instance) is { } clicked && (use.TargetId == clicked.BlueRoseId || use.TargetId == clicked.RedRoseId))
+        if (use.TargetId != 0 && Roses(instance) is { } clicked
+            && (use.TargetId == clicked.BlueRoseId || use.TargetId == clicked.RedRoseId))
         {
             if (player.PlayerLife == 0) return true;
             var gate = RoseGate(instance);
             await gate.WaitAsync();
             try
             {
-                // Under the gate, as the walk-over pickup (TickColourfulRoses): the state may have moved meanwhile.
+                // Under the gate, as the walk-over pickup (TickColourfulRoses): the player and the state may have
+                // changed meanwhile.
+                if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
                 if (Roses(instance) is not { } roses || use.TargetId != roses.BlueRoseId && use.TargetId != roses.RedRoseId)
                     return true;
+                bool isBlue = use.TargetId == roses.BlueRoseId;
+                // A rose someone holds, or one already given back, is not there to take (nor to burst).
+                if (isBlue ? roses.BlueCollected : roses.RedCollected) return true;
                 // Holding the uber's random rose, touching a phase rose bursts both (TickStrayRose).
                 if (StrayRoses.TryGetValue(instance, out var stray) && stray.HeldBy == player.Id)
                 {
@@ -865,7 +872,7 @@ public static class MemoryTears
                     await BurstRoses(player, instance, stray, px, py);
                     return true;
                 }
-                await TryCollectRose(player, roses, use.TargetId == roses.BlueRoseId);
+                await TryCollectRose(player, roses, isBlue);
             }
             finally { gate.Release(); }
             return true;
@@ -1110,6 +1117,28 @@ public static class MemoryTears
                 await SetQuestFlags(player, [blue ? QfBlueRoseHeld : QfRedRoseHeld], on: false);
             }
             SaveRoses(instance, state);
+        }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>On arrival, every rose still lying in the hall is shown uncollected again (delete 0, collected 0, its idle
+    /// clip): a bearer alone in the instance who left released it with nobody there to show it, and the area's object
+    /// records still replayed it collected, a rose nobody could see or click.</summary>
+    static async Task ShowLyingRoses(Player player, InstanceState instance)
+    {
+        var gate = RoseGate(instance);
+        await gate.WaitAsync();
+        try
+        {
+            if (Roses(instance) is { Initialized: true } roses)
+            {
+                if (roses.BlueRoseId != 0 && !roses.BlueCollected && !roses.BlueReturned)
+                    await ShowRoseAgain(player, roses.BlueRoseId, blue: true);
+                if (roses.RedRoseId != 0 && !roses.RedCollected && !roses.RedReturned)
+                    await ShowRoseAgain(player, roses.RedRoseId, blue: false);
+            }
+            if (StrayRoses.TryGetValue(instance, out var stray) && stray.Id != 0 && stray.HeldBy == 0)
+                await ShowRoseAgain(player, stray.Id, stray.Blue);
         }
         finally { gate.Release(); }
     }
