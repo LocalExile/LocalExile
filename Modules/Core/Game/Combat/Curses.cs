@@ -163,6 +163,8 @@ public static partial class Game
         bool pacify = Own(Stat.CursePacifiesAfter60Pct) != 0;
         double rate = pacify ? 1 : RecipientEffectTime.Rate(5, n => recipientEffects[n], temporalChains);
         seconds *= Math.Max(0, 1 + Own(Stat.HextouchSupportCurseDurationPlusPctFinal) / 100d);
+        bool preventsRecharge = transferred?.PreventsEnergyShieldRecharge
+            ?? Get(Stat.EnemiesYouCurseCannotRechargeEnergyShield) != 0;
         uint caster = casterId ?? auraSource ?? player.Id;
         int damageTaken = GolemStat(playerStats, Stat.EnemiesDamageTakenPlusPctWhileCursed);
         bool preventsCritical = Get(definition.Mark ? Stat.MarkedEnemiesCannotDealCriticalStrikes : Stat.HexedEnemiesCannotDealCriticalStrikes) != 0;
@@ -794,6 +796,15 @@ public static partial class Game
 
     // One monster's curses: a mark ends with its monster or caster, a curse aura's with its zone (inAura), and what
     // changed is shown.
+    static void PresentMaledictionLocked(Player player, uint id, SpawnedMonster monster, double now)
+    {
+        const ushort row = 1091;
+        if (!monster.Dead && monster.Life > 0 && MaledictionPct(monster, now) != 0)
+            player.Area.Buffs.Keep(id, new(row, id));
+        else if (player.Area.Buffs.Has(id, row, id))
+            player.Area.Buffs.Clear(id, row, id);
+    }
+
     static void StepCursesLocked(Player player, CurseAura[] auras, IReadOnlyDictionary<uint, int>? playerStats, uint id, SpawnedMonster m,
         double now, Func<ushort, bool> inAura)
     {
@@ -854,14 +865,7 @@ public static partial class Game
                 ReleaseEndedDoomBlastsLocked(player, m, now);
             }
         }
-        const ushort maledictionRow = 1091;
-        if (m.HasCurses || player.Area.Buffs.Has(id, maledictionRow, id) || m.Ignites.HasMalediction(now))
-        {
-            if (!m.Dead && m.Life > 0 && ((m.HasCurses && m.Curses.Malediction(now)) || m.Ignites.HasMalediction(now)))
-                player.Area.Buffs.Keep(id, new(maledictionRow, id));
-            else if (player.Area.Buffs.Has(id, maledictionRow, id))
-                player.Area.Buffs.Clear(id, maledictionRow, id);
-        }
+        PresentMaledictionLocked(player, id, m, now);
         bool anyActiveCurse = m.HasCurses && m.Curses.All.Count > 0;
         double slow = !anyActiveCurse ? 0
             : m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
