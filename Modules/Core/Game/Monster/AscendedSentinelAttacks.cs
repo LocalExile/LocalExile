@@ -1,0 +1,83 @@
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+public static partial class Game
+{
+    const int AscendedAbsolutionBlast = 10307, AscendedAbsolutionDelayedBlast = 10674;
+    const int AscendedDominanceSlam = 7453, AscendedDominanceCelestialSlam = 7454;
+
+    static bool AscendedAbsolutionCascade(int effect) => effect is 11997 or 12001;
+    static bool AscendedDominanceTeleport(int effect) => effect is 6821 or 6822;
+
+    static bool AscendedSentinelTrigger(int effect) =>
+        effect is AscendedAbsolutionBlast or AscendedAbsolutionDelayedBlast || AscendedDominanceTeleport(effect);
+
+    static bool ReleaseAscendedSentinelAttack(Player player, GolemState.Golem sentinel, GolemState.Action action,
+        (int X, int Y) origin, double now)
+    {
+        var ability = action.Ability;
+        switch (ability.Effect)
+        {
+            case 11996 or 12000:
+                sentinel.Combo = 0;
+                return false;
+            case 11997 or 12001:
+                sentinel.Combo = 1;
+                var centres = SpellCascadeAreas(player, ability.Effect, ability.Stats, origin, action.Aim,
+                    (int)Math.Round(ability.Radius));
+                centres.Insert(0, action.Aim);
+                foreach (var centre in centres) HitAscendedSentinelArea(player, sentinel, ability, centre, now);
+                return true;
+            case AscendedAbsolutionBlast:
+                if (sentinel.Abilities.FirstOrDefault(a => a.Effect == AscendedAbsolutionDelayedBlast) is { } blast)
+                {
+                    // The targeting action places the marker; the impact effect begins after its lead-in.
+                    double impact = now + .286;
+                    sentinel.Pulses.Add(new(blast, action.Aim, impact, 1, Once: true) { Next = impact });
+                }
+                return true;
+            case 6821 or 6822:
+                TeleportAscendedSentinel(player, sentinel, action, origin, now);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    static void TeleportAscendedSentinel(Player player, GolemState.Golem sentinel, GolemState.Action action,
+        (int X, int Y) origin, double now)
+    {
+        if (action.Victim is not { } target || player.Area.Monsters.GetValueOrDefault(action.Target) != target
+            || !MinionMayTarget(target)) return;
+        var aim = target.Walk.Position(now);
+        var direction = GroundSlamWave.Direction(aim, origin);
+        if (direction == default) return;
+        int offset = GolemStat(action.Ability.Stats, Stat.TeleportAdditionalDistanceBetweenSelfAndTarget);
+        int size = LivingCollision.Size(sentinel.Monster);
+        var destination = (X: aim.X + (int)Math.Round(direction.X * offset), Y: aim.Y + (int)Math.Round(direction.Y * offset));
+        bool Floor(int x, int y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y));
+        int width = player.Layout.GridW > 0 ? player.Layout.GridW : int.MaxValue;
+        int height = player.Layout.GridH > 0 ? player.Layout.GridH : int.MaxValue;
+        var blockers = player.MonsterPlacementBlockers(sentinel.Id);
+        if (!CollisionEscape.Clear(destination, width, height, Floor, blockers, moverSize: size))
+        {
+            if (CollisionEscape.Find(destination, width, height, Floor, blockers, maxRadius: 6, moverSize: size) is not { } clear)
+                return;
+            destination = clear;
+        }
+        sentinel.Monster.Walk.Teleport(destination.X, destination.Y, now);
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(sentinel.Id, destination.X, destination.Y),
+            "Ascended Sentinel teleport", sentinel.Id, sentinel.Monster, WorldId: sentinel.Id));
+        int slam = action.Ability.Effect == 6821 ? AscendedDominanceSlam : AscendedDominanceCelestialSlam;
+        if (sentinel.Abilities.FirstOrDefault(a => a.Effect == slam) is { } payload)
+            HitAscendedSentinelArea(player, sentinel, payload, destination, now);
+    }
+
+    static void HitAscendedSentinelArea(Player player, GolemState.Golem sentinel, GolemState.Ability ability,
+        (int X, int Y) at, double now)
+    {
+        foreach (var (id, enemy) in player.Area.MonstersNear(at, ability.Radius).ToArray())
+            if (MinionMayTarget(enemy) && Dist(enemy.Walk.Position(now), at) <= ability.Radius + LivingCollision.Size(enemy))
+                GolemHitLocked(player, sentinel, ability, id, enemy, now);
+    }
+}
