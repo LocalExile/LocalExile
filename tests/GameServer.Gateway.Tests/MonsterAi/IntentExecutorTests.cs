@@ -159,6 +159,37 @@ public sealed class IntentExecutorTests
     }
 
     [Fact]
+    public async Task Stun_cancels_the_executor_and_the_cadence()
+    {
+        using var harness = new MonsterAiHarness();
+        var monster = new SpawnedMonster("stunned", new PlayerWalk(10, 10, 8), 60, 2, 100)
+        {
+            HitAnimations = [new HitAnimation(5, 1.0)],
+            Hostile = true,
+        };
+        harness.Player.Area.Monsters[0x503] = monster;
+        var executor = Game.ExecutorFor(harness.Player.Area);
+        var cadence = new MonsterAiCadence();
+        var gate = Pending();
+
+        cadence.BeginSwing(monster, monster.ActionGeneration);
+        var running = executor.Start(monster, monster.ActionGeneration, () => gate.Task);
+        Assert.NotNull(running);
+        Assert.True(cadence.SwingPending(monster));
+
+        var stunned = HitReaction.TryFlinch(monster,
+            new StunHit(Damage: 10, Owner: harness.Player, Guaranteed: true), 0, new Random(1));
+
+        Assert.True(stunned);
+        Assert.False(executor.IsActive(monster));
+        Assert.Equal(1, executor.Cancelled);
+        Assert.False(cadence.SwingPending(monster));
+
+        gate.SetResult();
+        await running!;
+    }
+
+    [Fact]
     public async Task Death_cleanup_releases_the_executor_ownership()
     {
         using var harness = new MonsterAiHarness();
