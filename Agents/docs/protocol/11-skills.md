@@ -1800,7 +1800,9 @@ action does the same: for a self-targeted skill (target types 4 and 10) it repla
 unless `virtual_self_targeted_skills_target_location_instead` (0x2a6e) or `virtual_nova_spells_cast_at_marked_target`
 (0x5361) is set (`FUN_1419439e0`).
 Totem, mine and trap skills are left out, so Shockwave Totem and Stormblast Mine go off where they are aimed, and so do
-Novas without a self target (Dark Pact, Ice Nova of Frostbolts).
+Novas without a self target (Dark Pact, Ice Nova of Frostbolts). The totem's own shockwave is not this rule: with
+`nova_spells_cast_at_target_location` it goes off on the nearest targetable monster in the totem's range
+(`TotemUseLocked`), else around the totem.
 0x2a6e is `casting_spell` AND `skill_is_nova_skill` (0x2a6c) AND the caster's `nova_spells_cast_at_target_location`
 (0x2a6d) (`FUN_14289d210`, registered by `FUN_1400dc6c0`), and the skill input handler `FUN_140121a30` reads it for the
 skill it builds a use for.
