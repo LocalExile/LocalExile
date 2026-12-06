@@ -1754,6 +1754,8 @@ public static partial class Game
         }
         bool hexblast = hexblastTarget.HasValue;
         bool shockConduit = ConsumesConduitShock(effect);
+        int perChill = GolemStat(placed.Own, Stat.FrostblinkDamagePlusPctFinalPer5PctChillEffectOnTarget);
+        bool removeChillOnHit = GolemStat(placed.Own, Stat.RemoveChillOnEnemyWhenYouHit) != 0;
         bool reap = IsReap(effect);
         var bloodDebuff = spell && IsBloodSpell(effect)
             ? CaptureBloodSpell(player, placed.Skill, reap, playerStats, placed.Own,
@@ -1865,6 +1867,11 @@ public static partial class Game
             int hitMultiplier = critical ? CriticalMultiplierOn(m, sourceMultiplier, now, owner, placed.Own) : 100;
             int criticalDamageMultiplier = BifurcatedCriticalMultiplier(hitMultiplier, twiceCritical);
             if (critical) damage = DamageModel.CriticalDamage(damage, criticalDamageMultiplier);
+            if (perChill > 0)
+            {
+                double chill = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
+                if (chill >= 5) damage = (int)Math.Floor(damage * (1 + Math.Floor(chill / 5d) * perChill / 100d));
+            }
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
             if (blockedPct > 0)
             {
@@ -1913,6 +1920,8 @@ public static partial class Game
                 extraShockChance: shockNova?.Pulse.ExtraShockChance ?? 0, cascadeBurst: cascade?.Pulse.Burst ?? CascadeBurst.None,
                 decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap),
                 who: placed.Mine ? CombatActors.Mine : CombatActors.Trap);
+            if (removeChillOnHit && m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now))
+                EndGlacialCageChills(m, now);
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             if (!m.Dead && profile.Ignite.Max > 0)
             {
