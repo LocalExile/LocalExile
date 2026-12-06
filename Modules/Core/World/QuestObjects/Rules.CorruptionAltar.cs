@@ -20,10 +20,11 @@ static partial class QuestobjectsRules
         GameEvents.InventoryPick.Add(owner, (_, pick) => Task.FromResult(pick.InventoryId == altar));
         GameEvents.InventoryPlace.Add(owner, (_, place) => Task.FromResult(place.InventoryId == altar));
         GameEvents.InventoryItemAction.Add(owner, (_, action) => Task.FromResult(action.InventoryId == altar));
-        // Nor can it leave by a Ctrl+click into the stash, a sell or trade offer or a reward put into the row.
+        // Nor can it leave by a Ctrl+click into the stash or a sell or trade offer, and nothing else goes in (a reward).
         GameEvents.RowHoldsItems.Add(owner, (_, row) => row == CorruptionAltarRow);
-        // The Corrupt works only from the altar's window, once per character: one that left the row anyway, or a second
-        // use after the flag, is refused before anything is spent.
+        GameEvents.InventoryRefusal.Add(owner, (_, row, _) => row == CorruptionAltarRow ? "the Corruption Altar's row" : null);
+        // One corruption per character: a Corrupt is refused once the altar was used, or while the altar's row holds none
+        // (before the altar gave one).
         GameEvents.CurrencyRefusal.Add(owner, (player, _, currency) =>
         {
             if (ItemsFor(player).ByHash(currency)?.Id != AltarCorrupt) return null;
@@ -31,10 +32,12 @@ static partial class QuestobjectsRules
             return ItemsOf(player).Items(CorruptionAltarRow).Any(i => i.Item.TypeHash == currency)
                 ? null : "a Corrupt is used only from the Corruption Altar";
         });
-        // The flag is a save after the use's own: a server failure between the two leaves the altar to give a Corrupt again.
-        GameEvents.CurrencyUsed.Add(owner, async (player, currency, inventoryId, _, _) =>
+        // Any Corrupt used sets the flag, wherever it was (one that left the row before it was kept there included), so a
+        // character gets one corruption. The flag is a save after the use's own: a server failure between the two leaves
+        // the altar to give a Corrupt again.
+        GameEvents.CurrencyUsed.Add(owner, async (player, currency, _, _, _) =>
         {
-            if (inventoryId != altar || ItemsFor(player).ByHash(currency.TypeHash)?.Id != AltarCorrupt
+            if (ItemsFor(player).ByHash(currency.TypeHash)?.Id != AltarCorrupt
                 || ClientHasQuestFlag(player, CorruptionAltarUsed)) return;
             await SetQuestFlags(player, [CorruptionAltarUsed]);
         });

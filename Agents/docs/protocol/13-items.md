@@ -1218,12 +1218,12 @@ with Shift, and Hinekora's Lock `0x29d`/`0x2a0` foresight via `CurrencyResult`).
 unmodifiable, unidentified (non-gem) and non-corruptible bases (including Tinctures, whose `ItemClasses.CanBeCorrupted`
 is 0) are refused before spending. The Corruption Altar's `CurrencyIncursionCorrupt1` (the same Action `corrupt_item`)
 takes the same rules. The Djinn-Touched Vaal Orb (`CurrencyMoreCorrupt`, `special_corrupt_item`, Leo's bench since 3.26)
-is `VaalCorruption.DjinnCorrupt`, after poewiki: uniques only, corrupted ones too; no change, one random empty socket
-(a socketed gem keeps its socket's colour) to a random non-white colour, a corrupted implicit (two implicits and two corrupted ones at most, one of two replaced at
-random, a base's own sometimes kept) or a brick to a full rare (six affixes, a jewel's four) with the unique's art, its
-implicits and a corrupted one, rerolled sockets and links. The brick's "much lower" chance and the chance to keep the
-base's implicit have no published number: the weights 4/4/4/1 and 50% are estimates. Its 3.30 Twice Corrupted state is
-not 3.29's.
+is `VaalCorruption.DjinnCorrupt`, after poewiki: uniques only, corrupted ones too; no change, one random empty socket (a
+socketed gem keeps its socket's colour) to a random non-white colour, a corrupted implicit (two implicits and two
+corrupted ones at most, one of two replaced at random, a base's own sometimes kept) or a brick to a full rare (six
+affixes, a jewel's four) with the unique's art, its implicits and a corrupted one, rerolled sockets and links. The
+brick's "much lower" chance and the chance to keep the base's implicit have no published number: the weights 4/4/4/1 and
+50% are estimates. Its 3.30 Twice Corrupted state is not 3.29's.
 
 - **Gems** (active and support): four equal outcomes — no change, one level up or down (`-1` experience represents one
   level over the cap), 1–10 quality up or down (clamped 0–23), or conversion to the matching Vaal variant via
@@ -1260,16 +1260,17 @@ kind 0x1a; first u32 0 picks its text, 1 the Temple's): it has no slot, only a b
 named by the second u32 holds exactly one item and uses that item as currency, so the server keeps one
 `CurrencyIncursionCorrupt1` (Action `corrupt_item`) in row 71 and the client sends an ordinary 0x71 from it. The use
 sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off. The Corrupt never leaves row 71 (no pick,
-place, Ctrl+click, sell or trade offer: `GameEvents.RowHoldsItems`), and a Corrupt is refused anywhere else or once the
-flag is set (`GameEvents.CurrencyRefusal`). The Temple's Altar of Corruption is the
-same window with 1 and one `CurrencyIncursionCorrupt2` (`incursion_corrupt`), its gem altar `IncursionGemWindow` (kind
-0x1b, the second u32 the inventory) with `CurrencyIncursionCorruptGem`; their rules are `VaalCorruption.DoubleCorrupt`
-(Craft of Exile's `locus` and GGG's Corruption Chamber announcement, 2018: two corrupted implicits, an influenced rare
-with random sockets, colours and links, or destroyed, one in four each, uncorrupted items only; the fourth, all
-sockets white, became all white sockets coloured in 3.29.0) and `TempleCorruptGem`. What 3.30 changed (Twice
-Corrupted, the altars on corrupted items, the influenced outcome gone) is not 3.29's. The Temple area that holds them is not implemented, so they are reached only by
-the items themselves. A destroyed target leaves with the currency in one save (`ItemMoves.UseAndDestroy`); Hinekora's
-Lock refuses to foresee a destruction.
+place, Ctrl+click, sell or trade offer: `GameEvents.RowHoldsItems`) and nothing else goes in; any Corrupt used sets the
+flag, so a character gets one corruption, and a Corrupt is refused once it is set (`GameEvents.CurrencyRefusal`). The
+Temple's Altar of Corruption is the same window with 1 and one `CurrencyIncursionCorrupt2` (`incursion_corrupt`), its
+gem altar `IncursionGemWindow` (kind 0x1b, the second u32 the inventory) with `CurrencyIncursionCorruptGem`; their rules
+are `VaalCorruption.DoubleCorrupt` (Craft of Exile's `locus` and GGG's Corruption Chamber announcement, 2018: two
+corrupted implicits, an influenced rare with random sockets, colours and links, or destroyed, one in four each,
+uncorrupted items only; the fourth, all sockets white, became all white sockets coloured in 3.29.0) and
+`TempleCorruptGem`. What 3.30 changed (Twice Corrupted, the altars on corrupted items, the influenced outcome gone) is
+not 3.29's. The Temple area that holds them is not implemented, so they are reached only by the items themselves. A
+destroyed target leaves with the currency in one save (`ItemMoves.UseAndDestroy`); Hinekora's Lock refuses to foresee a
+destruction.
 
 ### Eldritch Ichors and Embers (2026-10-30)
 

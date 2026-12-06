@@ -1074,8 +1074,8 @@ public static class GameEvents
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
     /// <summary>Whether an inventory row keeps the items the server put there (a window's server-filled slot): true
-    /// refuses the transfers that are not a pick or a place, which the row's own pick and place hooks cannot see
-    /// (Ctrl+click into the stash, a vendor sell offer, a trade offer, a reward put into the row).</summary>
+    /// refuses the transfers out of it that are not a pick, which the row's own pick hook cannot see (Ctrl+click into
+    /// the stash, a vendor sell offer, a trade offer). What may go into a row is <see cref="InventoryRefusal"/>.</summary>
     public static readonly GameEvent<Func<Player, byte, bool>> RowHoldsItems = new();
     /// <summary>A currency item was used on an item and both were saved (C→S 0x71 / 0x72): the currency as it was, the
     /// inventory id it was used from, and the target before and after. Not run for a Mirror of Kalandra (the target stays
