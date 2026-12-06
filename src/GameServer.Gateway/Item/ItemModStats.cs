@@ -193,6 +193,16 @@ public static class ItemModStats
                 : row.GenerationType == ItemRolls.Suffix ? effect.Suffix : 0)
             + (effect.Unveiled != 0 && IsVeiledMod(row) ? effect.Unveiled : 0);
 
+    /// <summary>Whether a stat marks its mod as an aura for other creatures. The marker is a display stat: "nearby"
+    /// (enemies or allies) or a debuff the wearer puts on them.</summary>
+    static bool IsOthersAura(ModCatalog.ModStat stat) => stat.Name is var id && id.StartsWith("local_display_", StringComparison.Ordinal)
+        && stat.Id != Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou
+        && !StatConditions.SourceLocalCondition(id)
+        && (id.Contains("nearby", StringComparison.OrdinalIgnoreCase)
+            || id.EndsWith("_debuff", StringComparison.OrdinalIgnoreCase));
+
+    static bool IsEffectStat(uint id) => id is ExplicitEffect or PrefixEffect or SuffixEffect or UnveiledEffect;
+
     /// <summary>Reads values supplied by the item modifier granting this aura, separate from wearer stats.</summary>
     public static IReadOnlyList<(uint Key, int Value)> AuraModifierValues(Item item, ModCatalog mods, int template) =>
         AuraModifierValues(item, mods, template, localParameter: null);
@@ -213,16 +223,6 @@ public static class ItemModStats
         }
         return values ?? [];
     }
-
-    /// <summary>Whether a stat marks its mod as an aura for other creatures. The marker is a display stat: "nearby"
-    /// (enemies or allies) or a debuff the wearer puts on them.</summary>
-    static bool IsOthersAura(ModCatalog.ModStat stat) => stat.Name is var id && id.StartsWith("local_display_", StringComparison.Ordinal)
-        && stat.Id != Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou
-        && !StatConditions.SourceLocalCondition(id)
-        && (id.Contains("nearby", StringComparison.OrdinalIgnoreCase)
-            || id.EndsWith("_debuff", StringComparison.OrdinalIgnoreCase));
-
-    static bool IsEffectStat(uint id) => id is ExplicitEffect or PrefixEffect or SuffixEffect or UnveiledEffect;
 
     /// <summary>The Eldritch condition stat (Stats 15802, IsLocal): a mod carrying it with a nonzero value only
     /// applies while a Pinnacle Boss is in the wearer's presence (1,362 Mods rows, value 1).</summary>

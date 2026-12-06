@@ -3441,11 +3441,11 @@ public static partial class Game
             Task Swing(int repeat, double at) => AreaSkillHitForUse(repeatRuthless, player, skillId, gem, currentFrom,
                 currentTo, immediate: false, sequence: sequence, actionToken: action, cooldownUse: cooldownUse,
                 criticalRoll: criticalRoll, channelGeneration: channelGeneration, targetId: currentTarget, repeat: repeat,
-                swingAt: at, repeatDelay: 0, radiusMore: seismicRadiusMore * (repeat == 0 ? fistRadiusMore : 1), sacrifice: sacrifice,
+                swingAt: at, repeatDelay: 0, radiusMore: seismicRadiusMore, sacrifice: sacrifice,
                 damageMore: (repeat == 0 ? fistMore : 1) * MeleeRepeatDamageMore(player, skillId, repeat), discharge: discharge,
                 cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
                 seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets,
-                rallyingDamage: rallyingDamage, traumaUse: traumaUse, repeatTargets: null);
+                rallyingDamage: rallyingDamage, traumaUse: traumaUse, repeatTargets: null, fistArea: repeat == 0 ? fistArea : 0);
 
             await Swing(0, start);
             double baseEnd = start + (1 + meleeRepeats) * repeatInterval;

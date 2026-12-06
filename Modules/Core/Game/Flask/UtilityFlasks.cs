@@ -212,7 +212,7 @@ public static partial class Game
         if (remaining <= 0) VinktarShocks.Remove(player);
     }
 
-    internal static Task ClearDepartingCombatState(Player player, string _)
+    internal static Task ClearDepartingCombatState(Player player, string reason)
     {
         if (!RetaliationStates.TryGetValue(player, out _) && !VinktarShocks.TryGetValue(player, out _))
             return Task.CompletedTask;
