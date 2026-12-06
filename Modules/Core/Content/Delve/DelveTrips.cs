@@ -6,6 +6,10 @@ namespace GameServer.Modules.Delve;
 
 public sealed partial class DelveModule
 {
+    // Azurite numbers live in world.db loot_constants (delve.azurite.*); the literals are the logged fallbacks.
+    static readonly LootConstant AzuriteBase = new("delve.azurite.base", 30), AzuritePerDepth = new("delve.azurite.per_depth", 10),
+        AzuriteNiko = new("delve.azurite.niko_threshold", 30);
+
     // Two events settle the paused interpolation's previous/target values while leaving its current value for the
     // next UI tick. A third event overwrites current too, suppressing the fill-change event that repositions the label.
     static async Task RefreshGauge(IPlayer player, IPlayerWorld world)
@@ -334,8 +338,9 @@ public sealed partial class DelveModule
     {
         var player = PlayerOf(modPlayer);
         var reward = attempt.Plan.Reward ? DelveRewards.Current().Roll(trip.Depth, AreaRng(player)) : (Count: 0, Rarity: 0, QuantityPercent: 0d);
-        var drops = Environment.GetEnvironmentVariable("Game_DROPS") == "0" ? []
-            : DropsFor(player).Container(level, reward.Count, reward.Rarity, AreaRng(player));
+        int delveCount = reward.Count > 0 ? Math.Max(1, (int)Math.Round(reward.Count * Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier))) : 0;
+        var drops = Environment.GetEnvironmentVariable("Game_DROPS") == "0" || delveCount <= 0 ? []
+            : DropsFor(player).Container(level, delveCount, reward.Rarity, AreaRng(player));
         var groundItems = new List<(uint Id, WorldItemObject Ground)>();
         if (!valid() || player.PlayerLife == 0 || trip.Completed || !trip.Finished
             || !trip.DestinationCleared(id => player.Area.Monsters.TryGetValue(id, out var m)
@@ -347,7 +352,7 @@ public sealed partial class DelveModule
         uint? azuriteBalance = null;
         if (attempt.Plan.Reward)
         {
-            uint azurite = (uint)(30 + Math.Max(0, trip.Depth - 1) * 10);
+            uint azurite = (uint)(AzuriteBase.Value + Math.Max(0, trip.Depth - 1) * AzuritePerDepth.Value);
             ChangeEquipment(attempt.Account, p => p with { Azurite = p.Azurite + azurite });
             azuriteBalance = Equipment(attempt.Account).Azurite;
         }
@@ -367,7 +372,7 @@ public sealed partial class DelveModule
         await EnsureDestinationLight(modPlayer, state, state.CrawlerCell);
         await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), roaming: false);
         await PlayCompletionEffect(modPlayer, state, state.CrawlerCell);
-        if (attempt.Plan.Reward && Equipment(attempt.Account).Azurite >= 30 && !player.Character.HasQuestFlag("NikoHaveEnoughAzurite"))
+        if (attempt.Plan.Reward && Equipment(attempt.Account).Azurite >= AzuriteNiko.Value && !player.Character.HasQuestFlag("NikoHaveEnoughAzurite"))
             await SetQuestFlags(player, ["NikoHaveEnoughAzurite"]);
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete))
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
@@ -384,7 +389,7 @@ public sealed partial class DelveModule
         foreach (var (id, ground) in groundItems)
         {
             await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
-                InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)), "Delve completion reward", valid);
+                InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), global::Game.GroundBlob(player, id, ground, justDropped: true)), "Delve completion reward", valid);
             await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null, valid);
         }
         Console.WriteLine($"[gateway] {player.Connection.Remote} Delve depth {trip.Depth} completed: {groundItems.Count} items, +{reward.QuantityPercent}% quantity, +{reward.Rarity}% rarity");

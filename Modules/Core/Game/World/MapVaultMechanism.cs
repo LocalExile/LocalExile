@@ -20,6 +20,8 @@ using static Game;
 /// </summary>
 public static class MapVaultMechanism
 {
+    static readonly LootConstant PileMapMinLevel = new("vault.pile.map_min_level", 58), PileGoldMultiplier = new("vault.pile.gold_multiplier", 1.2);
+
     public const string MapWorldsVault = "MapWorldsVault";
     public const string MapAtlasVault = "MapAtlasVault";
 
@@ -798,22 +800,31 @@ public static class MapVaultMechanism
         int charLevel = player.Pools.Level;
         string areaId = player.Layout.Id;
         var mapMods = MapModsOf(player);
-        int areaIir = mapMods?.Rarity ?? 0;
-        double areaIiq = mapMods?.QuantityFactor ?? 1;
+        // Area quantity/rarity and the party bonus (ContainerLoot); never the player's own.
+        var scale = ContainerLoot.Of(player, areaLevel: level, at: (pile.X, pile.Y));
+        int areaIir = scale.IncreasedRarity();
         int mapTier = Math.Max(0, MapRunOf(player)?.Area.Tier ?? 0);
         var rng = AreaRng(player);
         var drops = DropsFor(player);
         var league = LeagueFor(player);
+        var rules = league.Rules;
+        string cardArea = MapRunOf(player)?.Area.DivinationCardArea ?? areaId;
         var context = DropContext.Container(areaId: areaId, leagueId: league.Id, hardMode: league.HardMode);
 
         var rolled = new List<ItemDrops.Drop>();
-        rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: areaIir, quantityMultiplier: areaIiq,
-            rarityMultiplier: 1, mapTier: mapTier, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: context));
-        rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: areaIir, quantityMultiplier: areaIiq,
-            rarityMultiplier: 1, mapTier: mapTier, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: context));
-        if (level >= 58 && drops.Map(level, MonsterRarity.Rare, mapTier: mapTier, rng, chanceFactor: areaIiq) is { } mapDrop)
+        double pileQty = scale.Quantity() * Math.Max(0, rules.ItemDropMultiplier);
+        rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: areaIir, quantityMultiplier: pileQty,
+            rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea, scarabQuantity: MapScarabQuantity(mapMods),
+            characterLevel: charLevel, areaLevel: level, weights: null, context: context, equipmentLevelBonus: 0,
+            categoryMultipliers: scale.Categories));
+        rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: areaIir, quantityMultiplier: pileQty,
+            rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea, scarabQuantity: MapScarabQuantity(mapMods),
+            characterLevel: charLevel, areaLevel: level, weights: null, context: context, equipmentLevelBonus: 0,
+            categoryMultipliers: scale.Categories));
+        if (level >= PileMapMinLevel.Value && RollMapDropForKill(player, level, MonsterRarity.Rare, mapTier, rng, chanceFactor: 1.0) is { } mapDrop)
             rolled.Add(mapDrop);
-        if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: 1.2, increasedRarity: areaIir, quantityFactor: areaIiq) is { } gold)
+        if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: PileGoldMultiplier.Value * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier,
+            increasedRarity: areaIir, quantityFactor: scale.GoldQuantity) is { } gold)
             rolled.Add(gold);
         if (rolled.Count == 0) return;
 

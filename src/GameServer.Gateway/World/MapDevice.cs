@@ -144,6 +144,7 @@ public sealed class MapDevice
     private readonly Dictionary<uint, MapArea> _uniqueByWord;
     private readonly AtlasCatalog? _atlas;
     private readonly MapRunCatalog _runs;
+    public MapRunCatalog Runs => _runs;
     private readonly List<MapArea?> _worldAreas;
     private readonly HashSet<ushort> _recipeAreas;
     private readonly HashSet<ushort> _recipeMapAreas;

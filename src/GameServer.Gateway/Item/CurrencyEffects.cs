@@ -444,7 +444,7 @@ public static class CurrencyEffects
     /// AlternateQualityTypes row, up to 20%. A different type replaces the old one. Refused for non-maps, or at 20% of
     /// the same type.</summary>
     public static Item? Chisel(Item item, ItemCatalog.BaseType type, byte qualityType) =>
-        !IsMap(item, type) ? null
+        !IsMap(item, type) || item.Corrupted || item.Mirrored ? null
         : item.Quality >= MaximumQuality && item.AlternateQualityType == qualityType ? null
         : item with
         {

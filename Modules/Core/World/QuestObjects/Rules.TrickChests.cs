@@ -204,15 +204,22 @@ static partial class QuestobjectsRules
         await SendWorldRecord(player, openedId, InstanceProtocol.EnterWakeZone(openedId), null);
     }
 
+    static readonly LootConstant TrickChestItems = new("trick_chest.items", 3), TrickChestRarityPct = new("trick_chest.rarity_pct", 50);
+
     static async Task DropTrickChestLoot(Player player, PlacedTrickChest chest, byte level)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
         var rules = LeagueFor(player).Rules;
-        int count = Math.Max(1, (int)Math.Round(3 * Math.Max(0, rules.ItemDropMultiplier)));
+        // 3 items at the chest's own +50% rarity (source unknown), scaled by the area and the party, never the player.
+        var scale = ContainerLoot.Of(player, areaLevel: level, at: (chest.X, chest.Y));
+        double quantity = TrickChestItems.Value * scale.Quantity() * Math.Max(0, rules.ItemDropMultiplier);
         var rng = AreaRng(player);
-        var drops = new List<ItemDrops.Drop>(DropsFor(player).Container(level, count, 50, rng));
+        int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
+        var drops = new List<ItemDrops.Drop>(DropsFor(player).Container(level, count, scale.IncreasedRarity((int)TrickChestRarityPct.Value), rng,
+            null, null, out int regular, uniqueMultiplier: scale.UniqueChanceRatio));
+        scale.KeepSoloRate(drops, rng, DropsFor(player), level, null, scaledCount: regular);
         if (DropsFor(player).Gold(level, MonsterRarity.Magic, rng,
-            rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier) is { } gold)
+            rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, scale.IncreasedRarity(), scale.GoldQuantity) is { } gold)
             drops.Add(gold);
         foreach (var drop in ItemDrops.Stacked(drops))
         {

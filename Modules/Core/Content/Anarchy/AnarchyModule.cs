@@ -252,13 +252,22 @@ public sealed class AnarchyModule : IModule
             exile = found;
             if (!roll.IsPreview) placed.Exiles.Remove(exile.Id);
         }
-        // An exile drops as a rare monster does, more richly: the wild exiles' increased rarity and the map's.
-        roll.Rarity *= Math.Max(0, 1 + (S(Stat.MapWildRogueExileDroppedItemRarityPlusPct) + S(Stat.MapLeaguestoneRogueExilesDroppedItemRarityPlusPctFinal)) / 100.0);
-        // Exile Currency Chance: each 100% one currency item, the rest a chance of one; the leaguestone's several.
+        if (exile is null) return;
+        // An exile drops as a rare monster does, more richly: increased × final rarity multipliers (never summed).
+        roll.Rarity *= Math.Max(0, 1 + S(Stat.MapWildRogueExileDroppedItemRarityPlusPct) / 100.0)
+            * Math.Max(0, 1 + S(Stat.MapLeaguestoneRogueExilesDroppedItemRarityPlusPctFinal) / 100.0);
+        // Exile Currency Chance: each 100% one currency item, subject to over-level drop penalty in low campaign areas.
         int currency = S(Stat.MapRogueExilesChanceToDropAdditionalCurrencyPct);
         int currencies = currency / 100 + (rng.Next(100) < currency % 100 ? 1 : 0) + S(Stat.MapRogueExilesDropAdditionalCurrencyItemsWithQuality);
-        for (int i = 0; i < currencies; i++) roll.Items.Add(Currency(rng));
-        if (S(Stat.MapRogueExileDropSkillGemWithQuality) > 0) roll.Items.Add("Metadata/Items/Currency/CurrencyGemQuality");
+        double dropPenalty = ItemDrops.DropPenaltyMultiplier(player.Pools.Level, roll.Monster.Level);
+        var drops = global::Game.DropsFor(player);
+        for (int i = 0; i < currencies; i++)
+            if ((dropPenalty >= 1.0 || rng.NextDouble() < dropPenalty)
+                && drops.CurrencyDrop(roll.Monster.Level, rng, excludeScrolls: true) is { } cur) roll.Items.Add(cur.Type.Id);
+        if (S(Stat.MapRogueExileDropSkillGemWithQuality) > 0 && drops.GemDrop(roll.Monster.Level, rng) is { } qualityGem)
+            roll.Made.Add(qualityGem.Item with { Quality = (byte)rng.Next(5, 21) });
+        // Rogue Trader's special reward and the Exceptional exile's (what they are is not in the tables): richer drops.
+        if (exile.Special) roll.Rarity *= 2;
         if (exile.Exceptional) { roll.Quantity *= 2; roll.Rarity *= 2; }
         // The Anarchy scarabs' and leaguestones' rewards: additional jewels, rolled as the exile's own drops are.
         var jewels = JewelBases(player);
@@ -275,8 +284,12 @@ public sealed class AnarchyModule : IModule
             roll.Changes.Add((d, _) => Modifiable(d) ? [d, d with { Item = d.Item with { Mirrored = true } }] : [d]);
     }
 
-    // An item a currency could change: not a stack (currency, fragments, gold), not already mirrored.
-    static bool Modifiable(ItemDrops.Drop d) => !d.Type.Stackable && d.Type.Class != ItemDrops.GoldClass && !d.Item.Mirrored;
+    // An item a currency/exile modifier can corrupt or mirror: excludes stacks, gold, mirrored, flasks (Charges),
+    // quest items, unmodifiable bases, charts, and blueprints (matching Game.CorruptDrops).
+    static bool Modifiable(ItemDrops.Drop d) =>
+        !d.Type.Stackable && !d.Type.Unmodifiable && d.Type.Class != ItemDrops.GoldClass && !d.Item.Mirrored && !d.Item.Vestigial
+        && !d.Type.Components.Contains("Charges") && !d.Type.Components.Contains("Quest")
+        && !d.Type.Components.Contains("DeepwaterChart") && !d.Type.Components.Contains("HeistBlueprint");
 
     static ItemDrops.Drop FullyLinked(ItemDrops.Drop d) =>
         Modifiable(d) && d.Item.Sockets.Count > 1 ? d with { Item = d.Item with { Links = [(byte)d.Item.Sockets.Count] } } : d;
@@ -293,12 +306,4 @@ public sealed class AnarchyModule : IModule
         [.. catalog.All.Where(t => t.Class is "Jewel" or "AbyssJewel" && ItemDrops.Droppable(t)).Select(t => t.Id)]);
 
     static string AnarchyScarab(Random rng) => $"Metadata/Items/Scarabs/ScarabAnarchy{1 + rng.Next(4)}";
-
-    static string Currency(Random rng)
-    {
-        double total = ItemDrops.Currency.Sum(c => c.Weight), pick = rng.NextDouble() * total;
-        foreach (var (id, weight) in ItemDrops.Currency)
-            if ((pick -= weight) < 0) return id;
-        return ItemDrops.Currency[0].Id;
-    }
 }

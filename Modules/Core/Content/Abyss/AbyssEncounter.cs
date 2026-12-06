@@ -20,6 +20,8 @@ namespace GameServer.Modules.Abyss;
 /// </summary>
 public sealed partial class AbyssEncounter
 {
+    static readonly LootConstant TroveJewelRareChance = new("abyss.trove.jewel_rare_chance_pct", 65);
+
     public enum Stage { Arms, Wave, Reward, Over }
 
     public sealed class Piece
@@ -251,16 +253,17 @@ public sealed partial class AbyssEncounter
     /// DisableStat <c>map_disable_breach_abyss</c>, its bit of <c>map_disable_leagues</c>, <c>map_disable_abyss_from_chance</c>
     /// for the roll) or has no extra content; <c>map_spawn_abysses</c> forces one, <c>map_extra_content_has_no_base_chance_
     /// to_spawn</c> takes the base chance away. The row allows ten per area; one is made [ESTIMATE: no capture has two].
-    /// <c>Game_LEAGUE_CHANCES=Abyss=N</c> is a test's base chance for every populated area.
+    /// <c>Game_LEAGUE_CHANCES=Abyss=N</c> is a test's base chance for every populated area. A HardMode (Ruthless) league
+    /// reads the area's HardMode WorldAreaLeagueChances row, as the client does with world +0xd7.
     /// </summary>
-    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, string areaId, Random rng, int? forced = null)
+    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, string areaId, Random rng, int? forced = null, bool hardMode = false)
     {
         int S(uint stat) => stats.GetValueOrDefault(stat);
         if (S(Stat.MapDisableBreachAbyss) > 0 || (S(Stat.MapDisableLeagues) & (1 << AbyssTables.LeagueRow)) != 0
             || S(Stat.AtlasKeystoneNoExtraContent) > 0) return false;
         if (S(Stat.MapSpawnAbysses) > 0) return true;
         if (S(Stat.MapDisableAbyssFromChance) > 0) return false;
-        long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss).Chance;
+        long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss, hardMode).Chance;
         long increased = S(Stat.MapLeagueBaseChancePlusPctFinal) + S(Stat.MapAbyssEncounterChancePlusPct);
         long chance = Math.Clamp(baseChance * Math.Max(0, 100 + increased) / 100 + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAbyssChancePct), 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
@@ -288,7 +291,8 @@ public sealed partial class AbyssEncounter
         var rng = new Random(area.Seed ^ 0x41627973);
         if (AllOf(player).Count > 0) return null;
         var stats = AreaLeagueStats(player);
-        int wanted = PitCount(stats, Rolled(stats, layout.Id, rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"))));
+        int wanted = PitCount(stats, Rolled(stats, layout.Id, rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")),
+            LeagueFor(player).HardMode));
         if (wanted == 0) return null;
         // Only lattice points the arrival walks to: an arm behind a wall would never be reached.
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
@@ -1024,11 +1028,14 @@ public sealed partial class AbyssEncounter
     /// <summary>Place the selected chest's rewards on the floor around the pit at the area's item level.</summary>
     static async Task DropReward(Player player, State state)
     {
-        if (!GameEvents.AllowsLoot(player)) return;
+        if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        var mods = MapModsOf(player);
+        double areaQty = mods?.QuantityFactor ?? 1.0;
+        double leagueQty = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
         bool scarabs = state.Plan.Chest == AbyssTables.ScarabChest;
         int quantity = scarabs ? AbyssTables.ScarabChestQuantityPct : AbyssTables.ChestQuantityPct;
-        int want = Math.Max(1, (int)Math.Round((100 + quantity) / 100.0));
-        var drops = scarabs ? ScarabChestDrops(player, state, want) : TroveDrops(player, state, want);
+        int count = Math.Max(1, (int)Math.Round((100 + quantity) / 100.0 * areaQty * leagueQty));
+        var drops = scarabs ? ScarabChestDrops(player, state, count) : TroveDrops(player, state, count, mods?.Rarity ?? 0);
         var layout = player.Layout;
         for (int i = 0; i < drops.Count; i++)
         {
@@ -1063,20 +1070,27 @@ public sealed partial class AbyssEncounter
         "Metadata/Items/Jewels/JewelAbyssSummoner",
     ];
 
-    static List<ItemDrops.Drop> TroveDrops(Player player, State state, int count)
+    static List<ItemDrops.Drop> TroveDrops(Player player, State state, int count, int areaIir)
     {
         var dropsFor = DropsFor(player);
         var eyes = AbyssEyeBases.Select(ItemsFor(player).Find).OfType<ItemCatalog.BaseType>()
             .Where(type => type.Supported && type.DropLevel <= state.Level).ToArray();
         var drops = new List<ItemDrops.Drop>();
-        // The Trove capture includes Abyss Jewels. Its exact slot odds are unavailable.
-        if (eyes.Length > 0 && dropsFor.ContainerBase(eyes[state.Random.Next(eyes.Length)], state.Level,
-                AbyssTables.ChestRarityPct, state.Random) is { } eye)
-            drops.Add(eye);
-        drops.AddRange(dropsFor.Container(state.Level, count - drops.Count, AbyssTables.ChestRarityPct,
+        var rolls = RollsFor(player);
+        int jewelCount = eyes.Length == 0 ? 0 : Math.Min(count, state.Random.Next(1, 3));
+        byte ilvl = (byte)Math.Clamp((int)state.Level, 1, 100);
+        for (int j = 0; j < jewelCount; j++)
+        {
+            var type = eyes[state.Random.Next(eyes.Length)];
+            var item = ItemCatalog.Create(type, random: state.Random) with { ItemLevel = ilvl };
+            var rarity = state.Random.Next(100) < TroveJewelRareChance.Value ? ItemRarity.Rare : ItemRarity.Magic;
+            drops.Add(new(rolls.Roll(item, rarity, state.Random) with { Identified = false }, type));
+        }
+        // The raw chest rarity uses the same diminishing returns as other high-rarity sources.
+        int chestIir = (int)Math.Round(AbyssTables.ChestRarityPct / (1.0 + AbyssTables.ChestRarityPct / 450.0)) + areaIir;
+        drops.AddRange(dropsFor.Container(state.Level, count - drops.Count, chestIir,
             state.Random, type => JewelleryClasses.Contains(type.Class)));
         var stats = AreaLeagueStats(player);
-        var rolls = RollsFor(player);
         int corruptedChance = stats.GetValueOrDefault(Stat.MapAbyssJewelsPctChanceToDropCorruptedWithMoreMods);
         for (int i = 0; i < drops.Count; i++)
         {

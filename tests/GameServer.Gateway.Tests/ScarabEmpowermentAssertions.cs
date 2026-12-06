@@ -59,13 +59,13 @@ internal static class ScarabEmpowermentAssertions
             if (index == 0)
             {
                 Assert.True(body.Mods.Effects.MovementSpeed(100) > original.Effects.MovementSpeed(100));
-                Assert.True(Game.ItemQuantityFactor(player, body) > Game.ItemQuantityFactor(player));
+                Assert.True(Game.LootModifiersOf(player, body).MonsterQuantityFactor > Game.LootModifiersOf(player).MonsterQuantityFactor);
             }
             else if (index == 1)
             {
                 Assert.True(body.Effects.AdditionalProjectiles > original.Effects.AdditionalProjectiles);
                 Assert.True(body.Effects.AreaScaleFactor > original.Effects.AreaScaleFactor);
-                Assert.True(Game.IncreasedItemRarity(player, body) > Game.IncreasedItemRarity(player));
+                Assert.True(Game.LootModifiersOf(player, body).MonsterIncreasedRarityPct > Game.LootModifiersOf(player).MonsterIncreasedRarityPct);
             }
             else
             {
