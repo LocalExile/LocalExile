@@ -124,13 +124,13 @@ public static class MapFinalGasp
         Console.WriteLine($"[map-content] final gasp: {m.Label} 0x{s.Id:x} becomes a ghost for {WindowSeconds:0.#} s");
     }
 
-    // A ghost that ends with the module or the area: its pending nova's daemon goes, then the release.
+    // A ghost that ends with the module or the area: its pending nova's daemon goes (off the clients too), then the release.
     static void Stop(SpawnedMonster m, State s)
     {
         if (s.Cast is { } c)
         {
             s.Cast = null;
-            if (ReferenceEquals(s.Area.Monsters.GetValueOrDefault(c.Shown), c.Daemon)) s.Area.Monsters.Remove(c.Shown);
+            MapStrongboxes.DropDaemon(s.Area, s.Instance, c.Shown, c.Daemon, "Final Gasp nova, module unloaded");
         }
         Release(m, s);
     }

@@ -144,7 +144,14 @@ public static partial class MapStrongboxes
         }
         finally
         {
-            try { if (Current() && Runner() is { } cleanup) RemoveDaemon(cleanup, shown); }
+            try
+            {
+                if (Current())
+                {
+                    if (Runner() is { } cleanup) RemoveDaemon(cleanup, shown);
+                    else DropDaemon(area, instance, shown, daemon!, "elder nova daemon, no player left");
+                }
+            }
             catch (Exception ex) { Console.WriteLine($"[map-content] elder nova cleanup failed: {ex.GetType().Name}: {ex.Message}"); }
         }
     }
@@ -320,6 +327,24 @@ public static partial class MapStrongboxes
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), "strongbox daemon ends", id, monster,
                 PlayerMinions.OutputKind.Remove, WorldId: id, RemovesObject: true));
         }
+    }
+
+    /// <summary>Takes a daemon away when no player of its area is left to send the removal through (everyone left, or the
+    /// module ends): off the area's monsters and the instance's origins, and off every client through the area's shared
+    /// delta. Off the area's frame it waits for the frame, as the ambushes' clean-up does.</summary>
+    internal static void DropDaemon(GameArea area, InstanceState? instance, uint id, SpawnedMonster body, string log)
+    {
+        void Drop(GameArea world)
+        {
+            if (!ReferenceEquals(world.Monsters.GetValueOrDefault(id), body)) return;
+            body.Dead = true; body.Life = 0; body.ActionGeneration++;
+            world.Monsters.Remove(id);
+            instance?.World.MonsterOrigins.TryRemove(id, out _);
+            world.MonstersVersion++;
+            world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), log);
+        }
+        if (area.Driven && !area.Owned) area.Defer(Drop);
+        else Drop(area);
     }
 
     static IEnumerable<Player> PlayersNear(Player player, (int X, int Y) at, double radius) => Members(player)
