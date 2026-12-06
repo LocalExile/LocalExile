@@ -119,4 +119,72 @@ public class ServerLevelsTests
         Assert.Contains(tt.Exits, e => e.Kind == GameServer.Data.Terrain.Generation.ExitKind.Teleport && e.Number == 1 && e.Target.HasValue);
         Assert.Contains(tt.Exits, e => e.Kind == GameServer.Data.Terrain.Generation.ExitKind.Teleport && e.Number == 3 && e.Target.HasValue);
     }
+
+    [GameFilesFact]
+    public async Task ConcurrentModelHullLookupsAndLevelGenerationDoNotRace()
+    {
+        List<string> models;
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(GameServer.Data.Ggpk.GamePack.DefaultFile))
+            models = [.. zip.Entries
+                .Where(e => e.FullName.EndsWith(".ao", StringComparison.OrdinalIgnoreCase))
+                .Select(e => e.FullName)
+                .Take(2000)];
+        Assert.Equal(2000, models.Count);
+        // Include probed .ao paths that are absent from the pack (which bypass GamePack's zip lock and
+        // immediately hit TerrainCache._cache alongside live level generation and real .ao decodes).
+        for (int i = 0; i < 6000; i++)
+            models.Add($"Metadata/Effects/RaceProbe_{i}.ao");
+
+        const int workers = 8;
+        int chunk = models.Count / workers;
+        using var start = new Barrier(workers + 1);
+        var areas = new (string Area, uint Seed)[]
+        {
+            ("1_1_2", 101), ("1_1_3", 102), ("1_1_4_1", 103), ("1_2_1", 104),
+            ("1_5_6", 1), ("1_1_2", 105), ("1_1_3", 106), ("1_2_1", 107),
+        };
+        var tasks = new List<Task>(workers + 1)
+        {
+            Task.Run(() =>
+            {
+                start.SignalAndWait();
+                foreach (var (area, seed) in areas)
+                {
+                    var level = ServerLevels.For(area, seed);
+                    Assert.True(level is not null, $"ServerLevels.For(\"{area}\", {seed}) failed: {ServerLevels.Error(area, seed)}");
+                }
+            })
+        };
+        for (int w = 0; w < workers; w++)
+        {
+            int from = w * chunk, to = from + chunk;
+            tasks.Add(Task.Run(() =>
+            {
+                start.SignalAndWait();
+                for (int i = from; i < to; i++)
+                {
+                    string m = models[i];
+                    bool has = ServerLevels.HasModelHull(m);
+                    var walk = ServerLevels.ModelWalkCells(m, 100, 100, 0f);
+                    var sight = ServerLevels.ModelSightCells(m, 100, 100, 0f);
+                    Assert.Equal(has, walk.Count > 0 || sight.Count > 0);
+                }
+            }));
+        }
+
+        await Task.WhenAll(tasks);
+
+        // Verify legitimate hull lookup: a real model with a Hull vs one without, and empty path.
+        Assert.False(ServerLevels.HasModelHull(""));
+        Assert.Empty(ServerLevels.ModelWalkCells("", 100, 100, 0f));
+        Assert.Empty(ServerLevels.ModelSightCells("", 100, 100, 0f));
+        string? withHull = models.Take(2000).FirstOrDefault(ServerLevels.HasModelHull);
+        Assert.NotNull(withHull);
+        var hullWalk = ServerLevels.ModelWalkCells(withHull, 100, 100, 0f);
+        Assert.NotEmpty(hullWalk);
+        string? withoutHull = models.Take(2000).FirstOrDefault(m => !ServerLevels.HasModelHull(m));
+        Assert.NotNull(withoutHull);
+        Assert.Empty(ServerLevels.ModelWalkCells(withoutHull, 100, 100, 0f));
+        Assert.Empty(ServerLevels.ModelSightCells(withoutHull, 100, 100, 0f));
+    }
 }

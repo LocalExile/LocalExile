@@ -44,6 +44,33 @@ def ao_groups(ao):
     return out
 
 DEFAULT = re.compile(r'default_animation\s*=\s*"([^"]+)"')
+VIEW_BLOCK = re.compile(r'view_of\s*=\s*"[^"]+"\s*\n\s*view_name\s*=\s*"([^"]+)"((?:\s*\n\s*view_\w+\s*=\s*\w+)*)')
+
+
+def ao_view_order(ao):
+    """[(view name, looping)]: the .ao chain's views in the order the client numbers them, the first definition of a
+    name winning. The client's clip list is the rig's animations, then these views: a view is played by its own index,
+    not its source clip's (fxRIG.amd has one animation, animationPreSet, 0; BreachRighteousFire.ao's RF_start_01,
+    RF_end_01 and RF_burn_01 are 1, 2 and 3, live 2026-11-30). Sending the source's index played the bare rig clip,
+    whose .ao events never ran: the Incarnation of Dread's bullet_*.ao orbs ("loop", a view) were invisible (live
+    2026-12-04)."""
+    out, names, seen, todo = [], set(), set(), [ao]
+    while todo:
+        path = todo.pop(0)
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        text = read_text(path)
+        if text is None:
+            continue
+        for view in VIEW_BLOCK.finditer(text.replace("\r", "")):
+            name, rest = view.groups()
+            if name in names:
+                continue
+            names.add(name)
+            out.append((name, re.search(r"view_looping\s*=\s*true", rest) is not None))
+        todo.extend(p if p.endswith(".ao") else p + ".ao" for p in extends_of(text))
+    return out
 
 
 def fetch_ao_chain(paths):
@@ -119,6 +146,7 @@ def main():
         if (default := default_animation(ao)) is not None:
             entry["default"] = default
         views, groups = (ao_views(ao), ao_groups(ao)) if amd else ({}, {})
+        view_index = {name: (len(anims) + i, looping) for i, (name, looping) in enumerate(ao_view_order(ao))} if amd else {}
 
         def resolve(name, depth=0):
             """The clips a flight name plays: a rig clip, a view of one (its events within the view, from its start), a
@@ -133,7 +161,8 @@ def main():
                 end = src["ms"] if end is None else min(end, src["ms"])
                 inside = [(e, int(t) - begin, p) for e, t, p in src["events"] if begin <= int(t) <= end]
                 contact = first_contact(inside)
-                return [(name, {"index": src["index"], "ms": end - begin, "once": src["once"],
+                index, looping = view_index.get(name, (src["index"], not src["once"]))
+                return [(name, {"index": index, "ms": end - begin, "once": not looping,
                                 "contact": contact[0] if contact else end - begin})]
             if depth < 3 and name in groups:
                 return [c for entry in groups[name] for c in resolve(entry, depth + 1)]

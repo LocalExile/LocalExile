@@ -1,0 +1,128 @@
+# Loot parity checklist (3.29.3d)
+
+Every loot-producing path, where its numbers live and how far it is checked. Status: **covered** (source, test and live
+evidence), **partial**, **data** (numbers in world.db rows with their source and confidence, read with a code fallback; the retail value is
+unknown or unchecked), **hardcoded** (code literals without a data row), **missing**, **unknown-source** (no retail value
+exists publicly; the fallback is named), **out-of-scope** (reason given). Sources are ranked client data, patch notes,
+manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for pre-3.30 behaviour. Live evidence is a
+`logs/live-gateway.log` run through `scripts/dev/live.ps1`. Facts behind the drop engine: [drop data](../dev/drop-data-schema.md).
+
+## Core pipeline
+
+| Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
+|---|---|---|---|---|---|---|---|---|
+| Monster kills | `KillRewards.RollKillLoot`, `ItemDrops.Roll` | normal/magic/rare/unique kills | 8% item chance; rarity chances `ItemDrops.RarityChances`; kind weights 40/4/8/48 | `system_settings` | poewiki Drop rate (8%), client rarity mods (+600/+1400/+2850% qty) | covered | `LootSystemParityTests`, `DropWeightsTests` | 2026-12-02: 95 drops from 23 rares/uniques, pickup and auto-equip |
+| Minion/projectile kills | `MinionOutcomes`, `ProjectileReactions` → `RollKillLoot` | same | same | same | owner gets the kill | partial | none specific | none |
+| Player/area/party/monster buckets | `Game.LootModifiersOf`, `LootModifiers` | all kills | IIQ (1+4.5q)^0.25, IIR (1+3r)^(1/3); party +23%/+53% listed items, +100% currency/gold, +50% uniques | `GameConstants` | forum 1210745 study; 3.26.0, 3.29.0 notes; client tooltip 7910 | partial | `LootSystemParityTests` | none for a party |
+| Over-level penalty | `ItemDrops.DropPenaltyMultiplier` | currency, cards | -2.5%/level past area+2, char level capped 68 | `system_settings drop_penalty_*` | poewiki Drop rate | covered | `LootSystemParityTests` | 2026-12-02: L90 in 1_1_1 0 currency vs L1 7 |
+| Items without rarity | `ItemDrops.NoRarityDropShare` | currency, gems, cards, scarabs from magic/rare/unique | 50% / 20% | formula | 3.30.0 notes (pre-3.30 rule) | partial | `LootSystemParityTests` | none |
+| Unique selection | `ItemDrops.UniqueFromCategory`, `PickFromUniquePool` | uniques | tier weights T0–T5, density 0.12/0.28 (unknown-source) | `unique_drop_levels`, `unique_weight_overrides` | tiers: community; density: unknown-source | partial | `LootSystemParityTests` | none |
+| Unique chance taper | `ItemDrops.TaperUnique` | extreme rarity | 0.15 knee | formula | unknown-source (guard) | unknown-source | none | none |
+| Divine Vessel | `ItemDrops.DivineVessel` | level 68+ or maps | 0.025/0.08/0.25/1.0 × `drop_divine_vessel_chance_pct` | `system_settings` | drop level: client; rate: unknown-source | unknown-source | `SpecialStashStackTests` | none |
+| Global rare drops | `ItemDrops.Roll` | Valdo box, Reliquary key, Reflecting Mist, Forbidden Tome | per-row chance | `drop_currency_sources` (GlobalRare) | unknown-source chances | partial | `LootSystemParityTests` | none |
+| Gold | `KillRewards`, `ItemDrops.Gold` | kills | caps 3.0/4.0, quality +2%/q | `GameConstants GoldPlusPercentPerQuality` | player rarity on gold: unknown-source | partial | none | 2026-12-02: gold per kill |
+| Campaign first-kill bonus | `ItemDrops.RollBossFirstKillBonus` | act/quest bosses | 3 rare + 2 currency / 2 + 1 | `loot_constants` | unknown-source | partial | `CampaignRetailParityTests` | none |
+| Hillock starter | `ItemDrops.RollHillockStarterDrop` | Twilight Strand | 2 flasks, 2 wisdom, class weapon | `loot_constants` (`hillock.*`) | unknown-source | data | `CampaignRetailParityTests` | 2026-12-02: Hillock drops |
+
+## Bosses
+
+| Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
+|---|---|---|---|---|---|---|---|---|
+| Boss pools | `ItemDrops.BossDrops` | 110 bosses (72 `per_boss`, 38 `pinnacle`) | normal/uber groups | `drop_boss_pools`, `drop_boss_items` | poewiki boss pages | partial | `DropDataTests` | none |
+| Map bosses (223 of 252) | `BossDrops` → empty | policy `global`: global roll + boss mods | `MonsterMapBoss` +15000% rarity (client) | `drop_bosses.pool_policy` | policy documented; no per-boss pool known | partial | `DropDataTests` | none |
+| Unique-map bosses (59 of 92) | same | policy `unique_map`: global roll | same | `drop_bosses.pool_policy` | policy documented; rewards tracked in the unique-map work | partial | `DropDataTests` | none |
+| Campaign bosses (267 of 290) | same | policy `campaign`: first-kill bonus + global | — | `drop_bosses.pool_policy` | policy documented; no guaranteed unique known | partial | `DropDataTests` | none |
+| Encounter jewels | `ItemDrops.EncounterJewels` | encounter-only uniques | per-row chance | `drop_boss_items` | poewiki | partial | `DropDataTests` | none |
+| King in the Mists | `KingInMists` | 4 uniques, supports, card, 50% corpse | code | `loot_constants` (`king_in_mists.*`) | unknown-source | data | none | none |
+| Sirus | `Sirus.ClaimRewards` gate, `ItemDrops.BossDrops` | normal and uber pool (`AtlasExile5`) | poewiki percents as weights | `drop_boss_pools` | poewiki `Sirus,_Awakener_of_Worlds`, poedb `Sirus%2C_Awakener_of_Worlds` | partial until live | `LootSystemParityTests` | none |
+| Pinnacle bosses (Shaper, Elder, Uber Elder, Maven, Exarch, Eater, Black Star, Infinite Hunger, Incarnations, Conquerors, guardians, Catarina, Atziri/Uber) | `ItemDrops.BossDrops` | normal vs uber unique pools plus chance drops | poewiki percents as weights; unpublished rates marked `rate unknown-source` | `drop_boss_pools`, `drop_boss_items`, `drop_card_sources` | poewiki boss pages and poedb "Dropped by" (poedb wins a conflict, see boss-drops.md) | partial until live | `DropDataTests`, `LootSystemParityTests` | none |
+| Breach lords | `BreachBosses` | `drop_boss_items` | data | `drop_boss_items` | poewiki | partial | none | none |
+| Oshabi / Blossom | `OshabiEncounter`, `HarvestLifeforce.Blossom` | uniques, currency | data | `drop_boss_items` | poewiki | partial | none | none |
+| Atlas map-boss extras | `KillRewards` → `AtlasBossExtraDrops` | map boss only | stats | client stats | client | partial | `AtlasBossDriveTests` | none |
+
+## Maps and Atlas
+
+| Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
+|---|---|---|---|---|---|---|---|---|
+| Map drops | `RollMapDropForKill`, `ItemDrops.Map` | per kill | 0.004/0.012/0.05/0.20; tier spread literals; area IIQ only | `drop_multiplier_maps` 0.35 | rates: unknown-source; sustain ~4.8/map consistent with a 2025 report | partial | `AtlasKillRewardTests` | none (no map device run) |
+| Voidstones / Nightmare | `ItemDrops.Map` | tier +1, T17 | 25%/stone, 0.4%/stone | code | client strings 6229, 7159 | partial | `Act11FoundationTests` | none |
+| Map drop equity | `MapDropEquity` | sub-T16 banking | 3^(tier-1) | code | unknown-source | unknown-source | none | none |
+| Unique maps | `ItemDrops.UniqueMapDrop` | unique map conversion | default 0.20 | `UniqueMaps.IsDropDisabled` | unknown-source weights | partial | none | none |
+| T17 6 mods | `ItemRolls.RarePlan` | T17 maps | tag | client | client tag | partial | `LootSystemParityTests` | none |
+| Ruthless maps | `RollMapDropForKill` | Ruthless | x0.35 + 2× map-mod qty | code | 2× qty: Announcing Ruthless; 0.35: unknown-source (3.20 sample 1.56/map consistent) | partial | none | none |
+| Bonus objectives | `AtlasProgress.ApplyCompletionQuantity` | +1% qty per 4 | stat | client string 2406 | client | partial | `AtlasStatsTests` | none |
+| Eldritch altars | `EldritchAltars` | upsides, duplication | 24% base, clamp 5–95 | client mods | client (3.29 values) | partial | `EldritchAltarsTests` | none |
+| Maven splinters | `MavenWitnessing.DropCrescentSplinters` | splinters | 8/5/3/2 | `loot_constants` (`maven.crescent_splinters.*`) | unknown-source | data | `Act11EnvoyMavenTests` | none |
+| Harbinger | `MapHarbinger`, `HarbingerCatalog` | shards | estimated weights | `loot_constants` (`harbinger.shard.*`) | unknown-source | data | `HarbingerTests` | none |
+| Map influence | `MapInfluence.Drops` | influenced items | stats; -80% influenced qty | client mods | client | partial | none | none |
+| Scarab pack deck | `MapScarabPacks.DropsDeck` | Stacked Deck | stat | client stat | client | partial | `ScarabPackCompletionTests` | none |
+| Valdo box | `ValdoMaps.Roll` | unique, Valdo map | fallback 25 | `valdo_box_outcomes` | unknown-source weights | partial | none | none |
+| Guardian/boss extra maps | `MapModApply` (boss maps) | extra maps | chanceFactor 100, min tier 14 | `loot_constants` (`map_boss.*`) | unknown-source | data | none | none |
+| Torment | `MapTorment.Drops` | possessed rewards | chanceFactor 100 | `TormentCatalog`, client stats, `loot_constants` (`torment.map_chance_factor`) | 3.25.0 (+25% per spirit) | partial | `TormentTests` | none |
+| Map-device mechanics that change volume | `PortalsFeature` (Unwavering Vision, Scarab of Risk), `MonsterPacks` (magic pack size) | pack and mod count | stats | client stats | client | partial | none | none |
+| Apparitions | `ApparitionRewards` | influence chance | stats | client | client | out-of-scope (shrine buff, not a drop table) | `SpecialShrineTests` | none |
+| Beyond | `MapBeyond` | portals | 15/8 | code | unknown-source | out-of-scope (spawns, not item weights) | `BeyondTests` | none |
+
+## Chests and containers
+
+| Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
+|---|---|---|---|---|---|---|---|---|
+| Strongboxes | `StrongboxLoot.Roll` | boxes | box items × area × party (`ContainerLoot`); listed classes only; HardMode weights | client `Strongboxes` | poewiki Drop rate; client map_disable_chest_drop_scaling; `map_disable_chest_drop_scaling` read as "no party bonus for chests" (inferred from client mod id `DisablePartyScalingForChests`; live check open) | partial | `StrongboxTests` | none |
+| Campaign chests | `CampaignChests.DropLoot` | chests | tier literals; area × party, no player IIQ; no Ruthless chest rows exist | client `Chests`, `loot_constants` (`campaign_chest.*`) | poewiki Drop rate; client map_disable_chest_drop_scaling; `map_disable_chest_drop_scaling` read as "no party bonus for chests" (inferred from client mod id `DisablePartyScalingForChests`; live check open) | partial | none | none |
+| Trick chest | `Rules.TrickChests.DropTrickChestLoot` | Merveil chest | 3 items, rarity 50 (unknown source); area × party | `loot_constants` (`trick_chest.*`) | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | none | none |
+| Vault piles | `MapVaultMechanism.DropTreasurePileLoot` | piles | area × party × league | client | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | `MapMechanicsBatchTests` | none |
+| Breach chests | `BreachTables.DropBreachChestRewards` | chests | no area IIQ/IIR | code | poewiki (area applies) | missing | `BreachRulesetTests` | none |
+| Expedition chests | `ExpeditionEncounter.RollChestRewards` | chests | 0.22/0.08, 3–5/5–8/8–12 | `loot_constants` (`expedition.chest.*`, `expedition.dirt.*`, `expedition.monster.*`) | unknown-source | data | `ExpeditionTests` | none |
+| Deepwater chests | `DeepwaterLoot` | chests | 2–4 items, rarity 100 | client `Chests`, `loot_constants` (`deepwater.rare_chest.*`) | unknown-source | data | none | none |
+| Smuggler's Cache | `HeistCacheEncounter.DropLoot` | markers, contracts, blueprints | literal formulas, 50%, 15/35% | `loot_constants` (`heist.cache.*`) | unknown-source | data | `HeistCacheTests` | none |
+| Settlers shipment | `MapOreEncounter.DropLostShipmentLoot` | runegrafts, currency | 2–5, gold ×2 | `loot_constants` (`settlers.map_ore.*`) | unknown-source | data | `SettlersTests` | none |
+| Chests in Ruthless | `Chests.IsHardmode`/`StatsHardmode` | — | unused | client | client | missing | none | none |
+
+## League content
+
+| Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
+|---|---|---|---|---|---|---|---|---|
+| Legion | `LegionRewards` | splinters, chests, hoards | literals (GUESS) + icons | `loot_constants` (`legion.*`), `legion_reward_icons` | unknown-source | partial | `LegionTests` | none |
+| Blight chests | `BlightChests.RollChestItems` | category rewards | literals | `loot_constants` (`blight.chest.*`, `blight.unique.*`), `drop_reward_pools` (`blight_chest_categories`, `_hardmode`) | unknown-source | data | none | none |
+| Blight oils | `BlightChests.RollOil` | oils | 6%/5%/30% | `loot_constants` (`blight.oil.*`), `blight_oils` (pool) | unknown-source | data | none | none |
+| Blight monsters | `BlightEncounter.OnDrops` | kills | ×1.5 qty/rarity | `loot_constants` (`blight.enhanced_monster.*`, `blight.ravaged_map.*`) | unknown-source | data | none | none |
+| Anointing | `BlightAnointing` | anointed jewellery | 50/50 | `loot_constants` (`blight.anoint.*`) | unknown-source | data | `BlightAnointingAndSporesTests` | none |
+| Ritual | `RitualFavours`, `RitualOmens` | favours, omens | literals + pools | `loot_constants` (`ritual.favour.*`), `drop_reward_pools` (`ritual_favour_currency`), `ritual_omens`, `ritual_unique_tier_price` | unknown-source | partial | `RitualTests` | none |
+| Settlers bosses | `SettlersBosses` | 4 uniques, runegrafts | 0.25/0.25/0.15, uniform runegrafts | `loot_constants` (`settlers.boss.*`), `drop_reward_pools` (Settlers boss unique pools) | unknown-source | data | `SettlersTests` | none |
+| Mercenary | `MercenaryEquipment`, `MercenaryEncounter` | gear, rucksack | 3%/20%, 50%, 8/5% | `loot_constants` (`mercenary.gear.*`, `mercenary.rucksack.*`), `drop_reward_pools` (`mercenary_rucksack`) | unknown-source | data | `MercenaryTests` | none |
+| Expedition vendor | `ExpeditionVendor.RollGambleOutcome` | Gwennen | 8% unique | `loot_constants` (`expedition.gamble.*`) | unknown-source | data | `GamblingTests` | none |
+| Breach | `BreachTables`, `BreachEncounter` | wombgifts | 0.35/0.40/0.14 | `loot_constants` (`breach.wombgift.*`) | unknown-source | data | `BreachWaveTests` | none |
+| Abyss | `AbyssEncounter` | troves | 65% rare | `loot_constants` (`abyss.trove.*`), `AbyssTables` | unknown-source | partial | `AbyssEncounterTests` | none |
+| Delirium | `DeliriumMirrorEncounter`, `SimulacrumRewards` | fog, Simulacrum | fog 3.14 formula | data | 3.14 manifesto | partial | `DeliriumHeistTests` | none |
+| Ultimatum | `UltimatumRewards.RollReward` | rewards | category weights | code | unknown-source | partial | `UltimatumCompletionTests` | none |
+| Anarchy | `AnarchyModule.Drops` | rogue exiles | quality 5–20, 1–4 scarabs | code | unknown-source | partial | `AnarchyScarabTests` | none |
+| Essence | `MapEssences` | monolith | data + `Random.Shared` | data | client | partial | `EssenceCorruptionTests` | none |
+| Harvest lifeforce | `HarvestLifeforce.Roll` | lifeforce | [0,2,10,100,100] | `loot_constants` (`harvest.lifeforce.*`, `harvest.blossom.*`) | unknown-source | data | none | none |
+| Delve | `DelveRewards`, `DelveTrips` | chests, Azurite | settings; Azurite literal | `loot_constants` (`delve.azurite.*`), `system_settings delve_reward_*` | unknown-source | partial | `DelveGenerationTests` | none |
+| Heist missions | — | curio rewards | `heist_curio_rewards` unread | `heist_curio_rewards` | — | missing | none | none |
+| Incursion | `IncursionEncounter` | architect item; treasure (no drop) | code | none | unknown-source | partial | `IncursionTests` | none |
+| Sanctum | `SanctumRelics` | relics | `Random.Shared` | none | unknown-source | partial | none | none |
+| Bestiary | — | — | — | — | — | out-of-scope: LocalExile/LocalExile#1874 (another contributor) | — | — |
+| Betrayal | — | safehouse rewards | not built | — | — | out-of-scope: rewards not implemented (`BetrayalModule`) | — | — |
+| Fossils | via Delve/Blight/Expedition/Harvest/Legion | — | — | `drop_item_weights` (fossil) | — | out-of-scope as a standalone source | — | — |
+| Harvest card gamble | `HarvestCrafting` | — | — | — | — | out-of-scope: crafting | — | — |
+| gm-commands | `Mods/Source/gm-commands` | — | — | — | — | out-of-scope: a mod | — | — |
+
+## Encounter-only uniques without an encounter source (E4.3, 2026-12-04)
+
+`unique_items.encounter_only = 1` keeps a unique out of the global pool, so it drops only where an encounter names it.
+Counted on world.db plus the pending updates: 665 names; 267 have a poewiki/poedb-sourced encounter row
+(`drop_boss_pools`, `drop_boss_items` with confidence `estimated`, `valdo_box_outcomes`).
+
+| Group | Data location | Count | Status |
+|---|---|---|---|
+| Boss rows with confidence `unknown` only (Elder 10, Shaper 11, Lycia 4, Olroth 2, Uber Fear 2, Exarch, Eater, Uber Dread, Atziri, Maven 1 each) | `drop_boss_items` (NULL chance) | 34 names | unknown-source; not rolled while the boss has a sourced unique pool |
+| Settlers Admiral, Bandit Lord, Black Knight boss uniques | `drop_reward_pools` (pending 9_r) | 4 names | unknown-source (server estimate) |
+| Blight chest uniques, Stranglegasp | `BlightChests` name list; chances `blight.unique.*` (pending 9_1) | 7 names | unknown-source |
+| Velka uniques | `DeepwaterVelka.UniqueDropWeights` | 5 names | unknown-source |
+| Breach Genesis special uniques without a row | `BreachGenesisTree` list | 8 of 39 | unknown-source |
+| Simulacrum uniques without a row (The Front Line, Natural Affinity) | `SimulacrumRewards` list | 2 of 9 | unknown-source |
+| No encounter row anywhere (Replicas, timeless jewels, Labyrinth, former Fated and league-vendor uniques...) | only `unique_drop_levels` (a level floor) | 391 names | missing: no encounter attribution; a module may still create them (Heist, Legion, Labyrinth) |
+
+A name list comes from `unique_items` (`encounter_only = 1`) minus the names in the tables above; nothing in this
+section was matched to a retail source.

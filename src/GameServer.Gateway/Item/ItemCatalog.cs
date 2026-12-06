@@ -485,6 +485,10 @@ public sealed class ItemCatalog
         /// <summary>What makes this base a cluster jewel (its size, passive counts, enchantments and themes), or null.</summary>
         public ClusterJewels.Base? Cluster { get; init; }
 
+        /// <summary>BaseItemTypes IgnoreQuantBonus: items whose drop rate is unaffected by item quantity bonuses
+        /// (Cartographer's Chisel, Orb of Horizons, Atlas Idols).</summary>
+        public bool IgnoreQuantBonus { get; init; }
+
         /// <summary>Its ItemClasses row (-1 unknown): the worn item's weapon type the client checks skills against is this
         /// row + 1 (11-skills.md "Weapon restrictions").</summary>
         public int ClassRow { get; init; } = -1;
@@ -1105,10 +1109,14 @@ public sealed class ItemCatalog
         return layouts[random.Next(layouts.Length)];
     }
 
-    public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random)
+    public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random) =>
+        DropSockets(type, level, random, quality: 0, noWhite: false);
+
+    public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random,
+        byte quality, bool noWhite)
     {
         if (!type.Components.Contains("Sockets") || ResonatorSockets(type) > 0 || type.Id == AbyssJewels.StygianVise || type.HasOneSocket)
-            return DefaultSockets(type, level, random: random);
+            return DefaultSockets(type, level, quality, random, noWhite);
         int capacity = Math.Min(SystemSettings.Default.SocketMax(type.Class), DropSocketCounts.Length);
         int total = 0, maximum = 0;
         while (maximum < capacity && DropSocketCounts[maximum].Level <= level)
@@ -1126,7 +1134,7 @@ public sealed class ItemCatalog
         var sockets = new List<ItemSocket>(count);
         var requirements = Requirements(type);
         for (int i = 0; i < count; i++)
-            sockets.Add(new(SocketColours.Roll(requirements, level, 0, random)));
+            sockets.Add(new(SocketColours.Roll(requirements, level, quality, random, noWhite: noWhite)));
         return (sockets, RollSocketLinks(count, random));
     }
 
@@ -1318,6 +1326,7 @@ public sealed class ItemCatalog
                     Cluster = clusters.GetValueOrDefault(rows.Count),
                     GroundSize = r.IntOrNull("SizeOnGround") is int ground ? (byte)ground : (byte)1,
                     Quest = quest,
+                    IgnoreQuantBonus = r.BoolOrNull("IgnoreQuantBonus") == true,
                     ClassRow = r.IntOrNull("ItemClassesKey") is int cr ? cr : -1,
                     Unmodifiable = r.BoolOrNull("Unmodifiable") == true ||
                         r.IntOrNull("ItemClassesKey") is int uc &&

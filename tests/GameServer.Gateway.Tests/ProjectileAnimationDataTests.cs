@@ -37,7 +37,8 @@ public sealed class ProjectileAnimationDataTests
             (spitter.Impact!.Name, spitter.Impact.Index, spitter.Impact.Ms, spitter.Impact.Once));
         Assert.Null(spitter.Impact.Contact);
         var view = skills.Clips("Metadata/Projectiles/AbyssPinnacleSoulercoaster")!.Flight!;
-        Assert.Equal(("animate_01", 0u, 830, (int?)753), (view.Name, view.Index, view.Ms, view.Contact));
+        // A view plays by its own index, after the rig's animations (here one), not its source clip's.
+        Assert.Equal(("animate_01", 1u, 830, (int?)753), (view.Name, view.Index, view.Ms, view.Contact));
         var group = skills.Clips("Metadata/Projectiles/ArchnemesisBombardierMortar")!.Flight!;
         Assert.Equal(("mortar_01", 1040, (int?)1011), (group.Name, group.Ms, group.Contact));
         Assert.True(group.Varies);

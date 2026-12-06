@@ -68,6 +68,12 @@ public sealed class SocialModule : IModule
             await FriendsFeature.SetStatus(player, InstanceSocial.ReadSocialStatus(bytes));
             return true;
         });
+        GameEvents.Packet(InstanceSocial.PartyOptionsId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            var (leader, mode, scaling) = InstanceSocial.ReadPartyOptions(bytes);
+            await PartyRoster.SetPartyOptions(player, leader, mode, scaling);
+            return true;
+        });
         GameEvents.Packet(InstanceSocial.PublicPartyId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             var (desc, flag) = InstanceSocial.ReadPublicParty(bytes);

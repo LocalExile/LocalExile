@@ -3,8 +3,24 @@
 Draft, 2026-11-08. A first cross-reference for boss-specific unique drops, boss
 currency and the drop chances that are actually known. The complete client-side
 boss inventory is `WorldAreas.Bosses_MonsterVarietiesKeys` (seeded into `drop_bosses`, [drop-data-schema.md](../dev/drop-data-schema.md)):
-it gives 997 areas with a boss and 630 distinct boss varieties (394 campaign, 430
-map, 140 unique-map, 24 Labyrinth-boss and 9 other areas).
+it gives 997 areas with a boss and 630 distinct boss varieties. `drop_bosses` has 659 rows: the 630, the three Tier 4
+Sacred Grove bosses and Oshabi (635), plus 24 league variants (Breach "Standalone" lords, Menagerie spirits, Kosis,
+Omniphobia, Medved, Vorana, Lycia, Venarius, ...) that had drop rows but no boss row. By category: 290 campaign, 252 map,
+92 unique-map, 3 Labyrinth and 22 other.
+
+Every boss row has a `pool_policy` (world update `9_boss_pool_policy.sql`) that says how its kill loot is decided:
+
+| Policy | Bosses | Meaning |
+|---|---|---|
+| `per_boss` | 72 | own enabled rows in `drop_boss_pools` / `drop_boss_items` |
+| `pinnacle` | 38 | pinnacle/uber endgame boss (Shaper, Elder, guardians, Conquerors, Sirus, Maven, Exarch, Eater, Black Star, Infinite Hunger, Incarnations, Catarina, Atziri) with its own rows |
+| `campaign` | 267 | act/quest boss, no pool: global roll plus the first-kill bonus |
+| `unique_map` | 59 | unique-map boss, no pool: global roll (the unique-map rewards are tracked separately) |
+| `global` | 223 | map boss, no pool: global roll scaled by its own variety rarity/quantity mods (client data) |
+
+`global`, `campaign` and `unique_map` bosses may also get rows later; `per_boss` and `pinnacle` need enabled rows or the
+load fails, as does a pool/item row naming a boss that is not in `drop_bosses`. The server logs one
+`[drops] drop_bosses pool_policy: ...` line per data revision with the counts.
 
 ## 1. What the client data has
 
@@ -41,6 +57,16 @@ percentage. Percentages marked "unknown" are not public.
 
 The King in the Mists also drops Hextoad Support (6%), Hexpass Support (10%) and
 The Endless Darkness (15%), all in `ItemDrops.KingInMistsExtras`.
+
+## 2b. Pinnacle pools (3.29)
+
+The pinnacle rows (`pool_policy = pinnacle`) follow poewiki's boss "Drops" tables, whose percentages are crowdsourced samples
+(GGG publishes none), so every row is `estimated` and the percent is the pool weight or the chance. Where a source lists a
+drop but no rate, the row is a small independent chance and its notes say `rate unknown-source`. When poedb's datamined
+"Dropped by" field and poewiki disagree, poedb wins and the row's notes record the conflict (Eternity Shroud, Echoforge,
+Sublime Vision, Forbidden Flame/Flesh, The Eternal Struggle, Impresence). Uber pools hold only the uber uniques; normal
+and uber pools are disjoint since 3.24. Sirus rolls from his pools like the others (`Sirus.ClaimRewards` only gates the
+once-per-fight kill). Cards that are area or other bosses' drops are not boss rows; they keep a non-boss restricted source.
 
 ## 3. Boss-only currency
 
