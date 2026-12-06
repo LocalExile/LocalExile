@@ -73,7 +73,7 @@ public static partial class Game
                 if (now < m.BusyUntil || cadence.SwingPending(m)) return new(true, null);
                 bool onLeg = m.Leg is not null;
                 if (LockstepReorderDue(player, plan, m, cadence, now)
-                    && cadence.TryChase(m, m.SpawnAnchor, now, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg))
+                    && cadence.TryChase(m, m.SpawnAnchor, now, player, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg))
                 {
                     m.LastTarget = m.SpawnAnchor;
                     m.SwingGeneration = null;
@@ -350,7 +350,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             double f = blockedShot ? 0 : (m.StopRange - 1) / distance;
             (int X, int Y) to = ((int)Math.Round(px + (mx - px) * f), (int)Math.Round(py + (my - py) * f));
             if (!player.Layout.WalkableFor(to.X, to.Y, 0) || player.Barrier.Contains(to)) to = (px, py);
-            if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, walking: now < m.Walk.ArrivesAt || m.Leg is not null)) return null;
+            if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, player, walking: now < m.Walk.ArrivesAt || m.Leg is not null)) return null;
             m.LastTarget = to;
             m.SwingGeneration = null;
             var before = m.Walk.Save();
@@ -397,7 +397,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             // ordered again on the chase cadence (MonsterAiCadence.TryChase). A walk at its leg's end is still on its
             // way: ordered on, not retried as an arrival.
             bool onLeg = m.Leg is not null;
-            if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg)) continue;
+            if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, player, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg)) continue;
             m.LastTarget = to;
             m.SwingGeneration = null;
             var before = m.Walk.Save();
@@ -476,7 +476,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             // A steady walker (MonsterMovement.ReorderSeconds): while it is on its way it is ordered again at most this
             // often, as an order restarts its walk clip (live, Izaro: every 200 ms he walked in steps).
             bool steady = m.Movement.ReorderSeconds is not null;
-            if (m.Movement.ReorderSeconds is double every && now < m.Walk.ArrivesAt && !cadence.ChaseOverdue(m, now, every - MonsterAiCadence.AttackChaseSeconds))
+            if (m.Movement.ReorderSeconds is double every && now < m.Walk.ArrivesAt && !cadence.ChaseOverdue(m, now, every - MonsterAiCadence.AttackChaseSeconds, player))
             {
                 // Between orders the client's walk-up follows the player by itself: so does the estimate, or an order's
                 // from cell would put it back (live; a lockstep client's estimate has StepWalkUp).
@@ -491,7 +491,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             if (crowdedPack && !playerMoving && m.LastTarget is null && m.Walk.Reached && !m.Walk.ReachedGoal
                 && !MonsterAiCadence.Due(now, m.NextChaseRetryAt)) return true;
             double chaseStagger = crowdedPack ? (id % 6) * MonsterAiCadence.StepSeconds : 0;
-            if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryAttackChase(m, now, chaseStagger)) return true;
+            if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryAttackChase(m, now, player, chaseStagger)) return true;
             // Far off, a Move to the cell LegCells along the walk-up instead of the attack aimed at the player, ordered
             // again on the same cadence; the attack's own walk-up from within a leg of the reach. An estimate that finds
             // no way at all keeps the attack order: the client's own search may.

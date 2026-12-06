@@ -1370,7 +1370,7 @@ public static partial class Game
     {
         if (!player.Connection.LockstepClient || double.IsNaN(plan.FrameStart)) return true;
         var (into, step) = m.Walk.StepPhase(plan.FrameStart);
-        return step == 0 || into < FrameMs / 1000d + 1e-6 || cadence.ChaseOverdue(m, now, 2 * step);
+        return step == 0 || into < FrameMs / 1000d + 1e-6 || cadence.ChaseOverdue(m, now, 2 * step, player);
     }
 
     // An action the client plays where the actor stands, not at the end of a walk-up of its own: it must not be ordered

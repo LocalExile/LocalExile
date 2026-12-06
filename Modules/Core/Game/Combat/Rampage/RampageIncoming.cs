@@ -42,7 +42,7 @@ public static partial class Game
             cadence.BeginSwing(monster, monster.ActionGeneration);
             plan.WeaponSwings.Add((id, monster, monster.ActionGeneration, owned.Key, owned.Value));
         }
-        else if (cadence.TryChase(monster, target, now, retryAfterArrival: now >= monster.Walk.ArrivesAt))
+        else if (cadence.TryChase(monster, target, now, player, retryAfterArrival: now >= monster.Walk.ArrivesAt))
         {
             monster.LastTarget = target;
             monster.SwingGeneration = null;
