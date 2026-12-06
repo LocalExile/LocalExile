@@ -16,7 +16,6 @@ sealed class IntentExecutor
     {
         public SpawnedMonster Monster { get; } = monster;
         public int Generation { get; } = generation;
-        public Task Task { get; set; } = Task.CompletedTask;
     }
 
     public int ActiveCount { get { lock (gate) return active.Count; } }
@@ -28,11 +27,10 @@ sealed class IntentExecutor
 
     public bool IsActive(SpawnedMonster monster) { lock (gate) return active.ContainsKey(monster); }
 
-    /// <summary>Starts an executor-owned task. The AI code never fire-and-forgets it: the executor keeps the task and
-    /// releases the generation only when it ends. A task that completes synchronously is handled by the entry identity,
-    /// not by a stale dictionary write.</summary>
     /// <summary>Starts an executor-owned task. Returns null when another action owns the body; the returned task is
-    /// the work's completion, so a caller (and a test) can await it instead of polling the counters.</summary>
+    /// the work's completion, so a caller (and a test) can await it instead of polling the counters. The AI code never
+    /// fire-and-forgets it: the executor releases the generation when it ends, and a synchronous completion is handled
+    /// by the entry identity, not by a stale dictionary write.</summary>
     public Task? Start(SpawnedMonster monster, int generation, Func<Task> work)
     {
         Pending entry;
@@ -50,15 +48,7 @@ sealed class IntentExecutor
 
         // The work runs outside the lock: it may take other locks (the area's monsters, a send gate), and holding
         // this one would make the lock order depend on the caller and could block CancelOwned/Stop behind it.
-        Task task = Run(entry, work);
-
-        lock (gate)
-        {
-            // A synchronous completion already removed the entry; never resurrect it or overwrite a newer action.
-            if (pending.TryGetValue(monster, out var current) && ReferenceEquals(current, entry))
-                entry.Task = task;
-        }
-        return task;
+        return Run(entry, work);
     }
 
     async Task Run(Pending entry, Func<Task> work)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 
@@ -28,9 +29,10 @@ public sealed class MonsterAiCadence
         // The area-wide chase clock, and the Budgeted mode's only clock.
         public readonly ChaseState Area = new();
         // Base mode's chase clock per acting player id, so a co-op target handoff gives the new owner a fresh
-        // deadline. The id is scoped to the area and holds no Player reference; the small numeric state dies with
-        // the area cadence, not with a disconnected connection.
-        public readonly Dictionary<uint, ChaseState> Owners = [];
+        // deadline. Allocated on the first Base chase only: Budgeted never reads it. The id is scoped to the area
+        // and holds no Player reference; the small numeric state dies with the area cadence, not with a disconnected
+        // connection.
+        public Dictionary<uint, ChaseState>? Owners;
         // A swing belongs to the body, not to the player it was ordered for.
         public int? PendingSwing;
     }
@@ -72,11 +74,14 @@ public sealed class MonsterAiCadence
         : (int)Math.Clamp(Math.Ceiling((nextStep - now) * 1000), 1, StepMilliseconds);
 
     // Base restores the legacy per-player clock: the acting player owns NextChase/LastChase, so a co-op target handoff
-    // gives the new owner a fresh deadline. Budgeted keeps one area-wide clock, and a null owner (a test or a legacy
-    // caller) uses it too.
+    // gives the new owner a fresh deadline. Budgeted keeps one area-wide clock; the null-owner fallback is for a test
+    // or a legacy caller. In Base every production caller passes the owner, so a null-owner Base call reaches a clock
+    // production does not advance and is a call-site bug.
     ChaseState ChaseClock(Schedule schedule, Player? owner)
     {
+        Debug.Assert(!baseMode || owner is not null, "A Base chase clock needs the acting player");
         if (!baseMode || owner is null) return schedule.Area;
+        schedule.Owners ??= [];
         if (!schedule.Owners.TryGetValue(owner.Id, out var chase))
             schedule.Owners[owner.Id] = chase = new();
         return chase;
@@ -139,11 +144,13 @@ public sealed class MonsterAiCadence
 
     internal bool ChaseOverdue(SpawnedMonster monster, double now, double by, Player? owner)
     {
+        Debug.Assert(!baseMode || owner is not null, "A Base chase deadline needs the acting player");
         if (!monsters.TryGetValue(monster, out var schedule)) return true;
         // Base: an owner that has not chased this body yet is overdue at once (the legacy per-player clock had no
         // entry); never create the owner's entry just to answer.
         if (baseMode && owner is not null)
-            return !schedule.Owners.TryGetValue(owner.Id, out var chase) || Due(now, chase.LastChase + AttackChaseSeconds + by);
+            return schedule.Owners is null || !schedule.Owners.TryGetValue(owner.Id, out var chase)
+                || Due(now, chase.LastChase + AttackChaseSeconds + by);
         return Due(now, schedule.Area.LastChase + AttackChaseSeconds + by);
     }
 
