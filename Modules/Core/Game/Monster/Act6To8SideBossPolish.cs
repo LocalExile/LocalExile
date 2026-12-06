@@ -82,6 +82,8 @@ internal sealed class Act6To8SideBossPolish : IEncounter
     public Task Leaving(Player player)
     {
         if (magmaExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
+        // The area instance outlives the player: drop the key too, or a re-entry keeps the old exposure alive.
+        magmaExposures.Remove(player);
         return Task.CompletedTask;
     }
 
@@ -97,10 +99,10 @@ internal sealed class Act6To8SideBossPolish : IEncounter
         player.Layout.Id == area && Game.CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
-    ArenaHazards.Exposure ExposureFor(Player player) =>
+    internal ArenaHazards.Exposure ExposureFor(Player player) =>
         magmaExposures.TryGetValue(player, out var exposure) ? exposure : magmaExposures[player] = new();
 
-    bool TryExposure(Player player, out ArenaHazards.Exposure exposure) =>
+    internal bool TryExposure(Player player, out ArenaHazards.Exposure exposure) =>
         magmaExposures.TryGetValue(player, out exposure!);
 
     void ResetExposures()
