@@ -141,12 +141,12 @@ abstract class AtlasBossFight
         // succeeds, and the newest swing owns the body. A plain Start would reject every blast of a multi-cast
         // step (SirusFight.Ticks). A rejected start leaves the old clip able to contact, so it is logged as a bug.
         executor.CancelOwned(boss);
-        if (!executor.Start(boss, action, () =>
+        if (executor.Start(boss, action, () =>
             {
                 boss.ActionGeneration = action;
                 busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
                 return Run(player, action, attack, area, radius, effect);
-            }))
+            }) is null)
         {
             Console.WriteLine($"[gateway] {Name} 0x{id:x} skill {effect} rejected: another action owns the body");
         }

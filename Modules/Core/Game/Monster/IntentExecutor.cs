@@ -31,7 +31,9 @@ sealed class IntentExecutor
     /// <summary>Starts an executor-owned task. The AI code never fire-and-forgets it: the executor keeps the task and
     /// releases the generation only when it ends. A task that completes synchronously is handled by the entry identity,
     /// not by a stale dictionary write.</summary>
-    public bool Start(SpawnedMonster monster, int generation, Func<Task> work)
+    /// <summary>Starts an executor-owned task. Returns null when another action owns the body; the returned task is
+    /// the work's completion, so a caller (and a test) can await it instead of polling the counters.</summary>
+    public Task? Start(SpawnedMonster monster, int generation, Func<Task> work)
     {
         Pending entry;
         lock (gate)
@@ -39,7 +41,7 @@ sealed class IntentExecutor
             if (!TryBeginGenerationLocked(monster, generation, out _))
             {
                 Rejected++;
-                return false;
+                return null;
             }
             Started++;
             entry = new Pending(monster, generation);
@@ -56,7 +58,7 @@ sealed class IntentExecutor
             if (pending.TryGetValue(monster, out var current) && ReferenceEquals(current, entry))
                 entry.Task = task;
         }
-        return true;
+        return task;
     }
 
     async Task Run(Pending entry, Func<Task> work)

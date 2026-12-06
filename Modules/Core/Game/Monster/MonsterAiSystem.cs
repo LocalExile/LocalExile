@@ -323,15 +323,15 @@ public static partial class Game
                     break;
                 case MonsterActionIntentKind.Swing:
                     var (swingId, swingMonster, swingAction) = (intent.Id, intent.Monster!, intent.Action);
-                    if (!executor.Start(swingMonster, swingAction,
-                            () => RunPlannedMonsterSwing(player, cadence, swingId, swingMonster, swingAction)))
+                    if (executor.Start(swingMonster, swingAction,
+                            () => RunPlannedMonsterSwing(player, cadence, swingId, swingMonster, swingAction)) is null)
                         CompleteInterruptedPlannedSwing(cadence, swingMonster, swingAction);
                     break;
                 case MonsterActionIntentKind.ArrivedSwing:
                     var (arrivedId, arrivedMonster, arrivedAction, begunAt) =
                         (intent.Id, intent.Monster!, intent.Action, intent.BegunAt);
-                    if (!executor.Start(arrivedMonster, arrivedAction,
-                            () => RunPlannedMonsterSwing(player, cadence, arrivedId, arrivedMonster, arrivedAction, begunAt)))
+                    if (executor.Start(arrivedMonster, arrivedAction,
+                            () => RunPlannedMonsterSwing(player, cadence, arrivedId, arrivedMonster, arrivedAction, begunAt)) is null)
                         CompleteInterruptedPlannedSwing(cadence, arrivedMonster, arrivedAction);
                     break;
                 case MonsterActionIntentKind.MinionSwing:

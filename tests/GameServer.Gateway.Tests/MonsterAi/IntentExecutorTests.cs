@@ -2,8 +2,8 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-/// <summary>Executor ownership: one active action per body, task ownership, cancel-once, and no unobserved
-/// faults. The brain's own action lifecycle is covered by <see cref="MonsterBrainTests"/>.</summary>
+/// <summary>Executor ownership: one active action per body, task ownership, cancel-once, and observed faults.
+/// The brain's own action lifecycle is covered by <see cref="MonsterBrainTests"/>.</summary>
 public sealed class IntentExecutorTests
 {
     static SpawnedMonster Monster() => new("executor", new PlayerWalk(0, 0, 8), 60, 2, 100);
@@ -11,32 +11,36 @@ public sealed class IntentExecutorTests
     static TaskCompletionSource Pending() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     [Fact]
-    public void Executor_allows_one_active_action_per_monster()
+    public async Task Executor_allows_one_active_action_per_monster()
     {
         var executor = new IntentExecutor();
         var monster = Monster();
         var gate = Pending();
 
-        Assert.True(executor.Start(monster, 1, () => gate.Task));
-        Assert.False(executor.Start(monster, 2, () => Task.CompletedTask));
+        var running = executor.Start(monster, 1, () => gate.Task);
+        Assert.NotNull(running);
+        Assert.Null(executor.Start(monster, 2, () => Task.CompletedTask));
         Assert.Equal(1, executor.ActiveCount);
         Assert.True(executor.IsActive(monster));
         Assert.Equal(1, executor.Started);
         Assert.Equal(1, executor.Rejected);
 
         gate.SetResult();
+        await running!;
     }
 
     [Fact]
-    public void Executor_keeps_equal_ids_in_different_bodies_independent()
+    public async Task Executor_keeps_equal_ids_in_different_bodies_independent()
     {
         var executor = new IntentExecutor();
         var first = Monster();
         var second = Monster();
         var firstGate = Pending();
         var secondGate = Pending();
-        Assert.True(executor.Start(first, 1, () => firstGate.Task));
-        Assert.True(executor.Start(second, 1, () => secondGate.Task));
+        var firstRunning = executor.Start(first, 1, () => firstGate.Task);
+        var secondRunning = executor.Start(second, 1, () => secondGate.Task);
+        Assert.NotNull(firstRunning);
+        Assert.NotNull(secondRunning);
 
         Assert.Equal(2, executor.ActiveCount);
         Assert.True(executor.CancelOwned(first));
@@ -44,6 +48,8 @@ public sealed class IntentExecutorTests
 
         firstGate.SetResult();
         secondGate.SetResult();
+        await firstRunning!;
+        await secondRunning!;
     }
 
     [Fact]
@@ -53,13 +59,14 @@ public sealed class IntentExecutorTests
         var monster = Monster();
         var gate = Pending();
 
-        Assert.True(executor.Start(monster, 9, () => gate.Task));
+        var running = executor.Start(monster, 9, () => gate.Task);
+        Assert.NotNull(running);
         Assert.Equal(1, executor.PendingCount);
         Assert.True(executor.IsActive(monster));
-        Assert.False(executor.Start(monster, 10, () => Task.CompletedTask));
+        Assert.Null(executor.Start(monster, 10, () => Task.CompletedTask));
 
         gate.SetResult();
-        for (int i = 0; i < 1000 && executor.PendingCount != 0; i++) await Task.Yield();
+        await running!;
 
         Assert.Equal(0, executor.PendingCount);
         Assert.False(executor.IsActive(monster));
@@ -69,12 +76,13 @@ public sealed class IntentExecutorTests
     }
 
     [Fact]
-    public void Executor_cancel_owned_is_once()
+    public async Task Executor_cancel_owned_is_once()
     {
         var executor = new IntentExecutor();
         var monster = Monster();
         var gate = Pending();
-        Assert.True(executor.Start(monster, 5, () => gate.Task));
+        var running = executor.Start(monster, 5, () => gate.Task);
+        Assert.NotNull(running);
 
         Assert.True(executor.CancelOwned(monster));
         Assert.False(executor.CancelOwned(monster));
@@ -82,15 +90,17 @@ public sealed class IntentExecutorTests
         Assert.Equal(1, executor.Cancelled);
 
         gate.SetResult();
+        await running!;
     }
 
     [Fact]
-    public void Executor_forget_releases_a_body_that_left_the_area()
+    public async Task Executor_forget_releases_a_body_that_left_the_area()
     {
         var executor = new IntentExecutor();
         var monster = Monster();
         var gate = Pending();
-        Assert.True(executor.Start(monster, 1, () => gate.Task));
+        var running = executor.Start(monster, 1, () => gate.Task);
+        Assert.NotNull(running);
 
         executor.Forget(monster);
 
@@ -99,10 +109,11 @@ public sealed class IntentExecutorTests
         Assert.Equal(1, executor.Cancelled);
 
         gate.SetResult();
+        await running!;
     }
 
     [Fact]
-    public void Cancel_monster_action_releases_the_executor_and_the_cadence()
+    public async Task Cancel_monster_action_releases_the_executor_and_the_cadence()
     {
         using var harness = new MonsterAiHarness();
         var monster = harness.AddMonster(0x500, new PlayerWalk(0, 0, 8));
@@ -111,7 +122,8 @@ public sealed class IntentExecutorTests
         var gate = Pending();
 
         cadence.BeginSwing(monster, monster.ActionGeneration);
-        Assert.True(executor.Start(monster, monster.ActionGeneration, () => gate.Task));
+        var running = executor.Start(monster, monster.ActionGeneration, () => gate.Task);
+        Assert.NotNull(running);
         Assert.True(cadence.SwingPending(monster));
         Assert.True(executor.IsActive(monster));
 
@@ -123,16 +135,60 @@ public sealed class IntentExecutorTests
         Assert.Equal(1, executor.Cancelled);
 
         gate.SetResult();
+        await running!;
     }
 
     [Fact]
-    public void Executor_observes_a_synchronous_fault_and_releases_the_generation()
+    public async Task Knockback_commit_cancels_the_executor_ownership()
+    {
+        using var harness = new MonsterAiHarness();
+        var monster = harness.AddMonster(0x501, new PlayerWalk(10, 10, 8));
+        var executor = Game.ExecutorFor(harness.Player.Area);
+        var gate = Pending();
+        var running = executor.Start(monster, monster.ActionGeneration, () => gate.Task);
+        Assert.NotNull(running);
+        Assert.True(executor.IsActive(monster));
+
+        Game.KnockbackCommitLocked(monster, (12, 10), 0, harness.Player.Area);
+
+        Assert.False(executor.IsActive(monster));
+        Assert.Equal(1, executor.Cancelled);
+
+        gate.SetResult();
+        await running!;
+    }
+
+    [Fact]
+    public async Task Death_cleanup_releases_the_executor_ownership()
+    {
+        using var harness = new MonsterAiHarness();
+        var monster = harness.AddMonster(0x502, new PlayerWalk(10, 10, 8));
+        var executor = Game.ExecutorFor(harness.Player.Area);
+        var gate = Pending();
+        var running = executor.Start(monster, monster.ActionGeneration, () => gate.Task);
+        Assert.NotNull(running);
+        Assert.True(executor.IsActive(monster));
+
+        Game.CleanupDeadMonsterLocked(harness.Player.Area, 0x502, monster);
+
+        Assert.False(executor.IsActive(monster));
+        Assert.Equal(1, executor.Cancelled);
+
+        gate.SetResult();
+        await running!;
+    }
+
+    [Fact]
+    public async Task Executor_observes_a_synchronous_fault_and_releases_the_generation()
     {
         var executor = new IntentExecutor();
         var monster = Monster();
 
-        Assert.True(executor.Start(monster, 7, () => throw new InvalidOperationException("boom")));
+        var running = executor.Start(monster, 7, () => throw new InvalidOperationException("boom"));
 
+        Assert.NotNull(running);
+        await running!;
+        Assert.True(running!.IsCompletedSuccessfully);
         Assert.False(executor.IsActive(monster));
         Assert.Equal(0, executor.PendingCount);
         Assert.Equal(1, executor.Started);
