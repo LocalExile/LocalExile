@@ -1165,7 +1165,9 @@ public static partial class Game
             player.Minions.Bodies.Add((golem.Id, m, now + SummonBodySeconds));
     }
 
-    static void RetireSummonWithDeathEffectsLocked(Player player, GolemState.Golem fighter, double now)
+    /// <summary>Removes a summon the way the game does past its limit, with its death effects if it still lives. The
+    /// caller holds the player's projectile mutation.</summary>
+    public static void RetireSummonWithDeathEffectsLocked(Player player, GolemState.Golem fighter, double now)
     {
         if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && fighter.Definition.Kind != VolatileAnomalyFamily)
         {

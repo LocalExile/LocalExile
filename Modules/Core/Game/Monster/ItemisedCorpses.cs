@@ -52,6 +52,15 @@ public static partial class Game
         return true;
     }
 
+    /// <summary>Whether corpse items (ItemisedCorpse rows) make this monster type.</summary>
+    public static bool IsItemisedCorpseBody(MonsterCatalog.Variety variety) => ItemisedCorpses.Bodies.Contains(variety.Row);
+
+    /// <summary>Places a spectral corpse as a corpse item does: the new corpse's id, 0 when none was placed.
+    /// <paramref name="current"/>, when given, must still hold when the spawn goes out (a stale placement is dropped).</summary>
+    public static Task<uint> PlaceSpectralCorpse(Player player, MonsterCatalog.Variety variety, (int X, int Y) at, byte level,
+        Func<bool>? current = null) =>
+        PlaceItemisedCorpse(player, variety, at, level, SpectralCorpseStats, current);
+
     static Task<uint> PlaceItemisedCorpse(Player player, MonsterCatalog.Variety variety, (int X, int Y) at, byte level,
         MonsterModSet mods, Func<bool>? current = null, Func<bool>? admission = null)
     {
