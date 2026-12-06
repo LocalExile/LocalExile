@@ -470,7 +470,6 @@ static class LegionArmy
         var hoardType = types.Count > 1 ? types[1] : types[0];
 
         int normalCount = Math.Max(MinChestsPerArmy, rng.Next(main.Col2, Math.Max(main.Col2, main.Col3) + 1));
-        normalCount += Math.Clamp(stats.GetValueOrDefault(Stat.MapLegionArmyAdditionalWarChest), 0, 32);
         for (int i = 0; i < normalCount; i++)
             chests.Add(new ChestPlan(plainType.Col0, plainType.Chest, WarHoard: false, main.Col4, main.Col5, HardmodeChest: plainType.HardmodeChest));
 
@@ -481,6 +480,10 @@ static class LegionArmy
         int hoardTo = hoardRow?.Col5 ?? 100;
         for (int i = 0; i < hoardCount; i++)
             chests.Add(new ChestPlan(hoardType.Col0, hoardType.Chest, WarHoard: true, hoardFrom, hoardTo, HardmodeChest: hoardType.HardmodeChest));
+
+        int extraChests = Math.Clamp(stats.GetValueOrDefault(Stat.MapLegionArmyAdditionalWarChest), 0, 32);
+        for (int i = 0; i < extraChests; i++)
+            chests.Add(new ChestPlan(plainType.Col0, plainType.Chest, WarHoard: false, main.Col4, main.Col5, HardmodeChest: plainType.HardmodeChest));
         return chests;
     }
 

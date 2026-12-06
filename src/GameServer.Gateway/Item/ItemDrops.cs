@@ -1016,6 +1016,10 @@ public sealed class ItemDrops
         Container(level, count, increasedRarity, rng, accepts, null);
 
     public IReadOnlyList<Drop> Container(int level, int count, int increasedRarity, Random rng,
+        Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context) =>
+        Container(level, count, increasedRarity, rng, accepts, context, out _);
+
+    public IReadOnlyList<Drop> Container(int level, int count, int increasedRarity, Random rng,
         Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, double rarityMultiplier = 1.0,
         double uniqueMultiplier = 1.0) =>
         Container(level, count, increasedRarity, rng, accepts, context, out _, rarityMultiplier, uniqueMultiplier);
@@ -1030,7 +1034,7 @@ public sealed class ItemDrops
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.Container);
         int clampedLevel = Math.Clamp(level, 1, 100);
-        var chances = ContainerRarity(increasedRarity, rarityMultiplier, uniqueMultiplier);
+        var chances = KillChances(MonsterRarity.Rare, increasedRarity, rarityMultiplier, uniqueMultiplier);
         var result = new List<Drop>();
         for (int attempt = 0; result.Count < count && attempt < count * (accepts is null ? 8 : 256); attempt++)
             if (RollOne(state, clampedLevel, clampedLevel, chances, rng, in ctx, inMap: clampedLevel >= 68, acceptsUniqueBase: accepts) is { } drop
@@ -1039,18 +1043,6 @@ public sealed class ItemDrops
         AppendChanceOverlays(state, result, clampedLevel, clampedLevel, chances, rng, ctx, quantity: 1.0, accepts);
         return result;
     }
-
-    /// <summary>Rolls a specified reward container base with the ordinary container's item level and rarity.</summary>
-    public Drop? ContainerBase(ItemCatalog.BaseType type, int level, int increasedRarity, Random rng)
-    {
-        if (!type.Supported) return null;
-        var context = NormalizeContext(null, DropSourceMask.Container);
-        int itemLevel = Math.Clamp(level, 1, 100);
-        return Rolled(CurrentState(), type, itemLevel, itemLevel, ContainerRarity(increasedRarity), rng, in context);
-    }
-
-    static Chances ContainerRarity(int increasedRarity, double rarityMultiplier = 1.0, double uniqueMultiplier = 1.0) =>
-        KillChances(MonsterRarity.Rare, increasedRarity, rarityMultiplier, uniqueMultiplier);
 
     /// <summary>Evaluates independent-chance (<see cref="DropPoolEntry.Chance"/>) overlays matching <paramref name="context"/>
     /// for callers that roll specialized container or strongbox tables directly.</summary>
@@ -1109,7 +1101,14 @@ public sealed class ItemDrops
     public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
         double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
         double scarabQuantity, int? characterLevel, int? areaLevel, DropWeights? weights, DropContext? context,
-        int equipmentLevelBonus, string? secondaryCardArea = null, DropCategoryMultipliers? categoryMultipliers = null)
+        int equipmentLevelBonus, DropCategoryMultipliers? categoryMultipliers = null) =>
+        Roll(monsterLevel, rarity, rng, increasedRarity, quantityMultiplier, rarityMultiplier, mapTier, mods, areaId,
+            scarabQuantity, characterLevel, areaLevel, weights, context, equipmentLevelBonus, null, categoryMultipliers);
+
+    public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
+        double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
+        double scarabQuantity, int? characterLevel, int? areaLevel, DropWeights? weights, DropContext? context,
+        int equipmentLevelBonus, string? secondaryCardArea, DropCategoryMultipliers? categoryMultipliers = null)
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity, isBoss: false, areaId: areaId);

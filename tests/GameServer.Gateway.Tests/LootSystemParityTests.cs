@@ -575,7 +575,8 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
         output.WriteLine($"[Legion n={legionRuns}] Base chests/enc={(double)baseChests / legionRuns:0.00} (hoards={(double)baseHoards / legionRuns:0.00}) | Juiced chests/enc={(double)juicedChests / legionRuns:0.00} (hoards={(double)juicedHoards / legionRuns:0.00}, generals={(double)juicedGenerals / legionRuns:0.00})");
         output.WriteLine($"[Legion Icons] Armour(5)={iconCounts.GetValueOrDefault(5)}, Weapons(6)={iconCounts.GetValueOrDefault(6)}, Currency(0)={iconCounts.GetValueOrDefault(0)}, Scarabs(13)={iconCounts.GetValueOrDefault(13)}, Harbinger(8)={iconCounts.GetValueOrDefault(8)}, Abyss(7)={iconCounts.GetValueOrDefault(7)}");
         Assert.True((double)juicedChests / legionRuns > (double)baseChests / legionRuns + 1.5);
-        Assert.True((double)juicedHoards / legionRuns >= 2.1);
+        // Force War Chest guarantees one Hoard per army; War Supplies adds a separate ordinary chest.
+        Assert.Equal(2 * legionRuns, juicedHoards);
         // Weighted icon distribution: Armour/Weapons must significantly outnumber Abyss/Harbinger (not 1/16 uniform).
         Assert.True(iconCounts.GetValueOrDefault(5) > iconCounts.GetValueOrDefault(7) * 2.5);
         Assert.True(iconCounts.GetValueOrDefault(0) > iconCounts.GetValueOrDefault(8) * 2.0);
