@@ -13,6 +13,9 @@ public readonly record struct DropCategoryMultipliers(
     double PartyQuantityFactor = 1.0,
     Func<ItemDrops.Drop, bool>? PartyScaled = null)
 {
+    /// <summary>Optional stack size by map tier and relative published weight for single scarab rolls.</summary>
+    public Func<int, double, int>? ScarabStackSize { get; init; }
+
     public DropCategoryMultipliers() : this(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, null) { }
     public static DropCategoryMultipliers Neutral { get; } = new(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, null);
 }
