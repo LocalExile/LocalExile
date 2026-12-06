@@ -430,6 +430,15 @@ public static partial class Game
             // the use: a later failure (mana spent in between, a cast stopped before its effect) cannot leave the use spent
             // and unpaid, and an accepted use is never refunded. A bypass charge is committed with the quoted cost,
             // since losing the charge may itself change that cost.
+            (double Main, double Off)? preBypassAttackSeconds = null;
+            if (bypass == ChargeType.Frenzy && skillId is ushort bypassSkill && SkillsFor(player).IsAttack(effect))
+            {
+                double main = SupportedAttackSeconds(player, bypassSkill, AttackHand.Main);
+                double off = OffhandWeaponFor(player) is not null
+                    ? SupportedAttackSeconds(player, bypassSkill, AttackHand.Off)
+                    : main;
+                preBypassAttackSeconds = (main, off);
+            }
             (uint Mana, uint Life)? paid = null;
             int skillLifePaid = 0;
             if (payer is ushort accepted && (plan is not null || attack is not null))
@@ -465,6 +474,7 @@ public static partial class Game
                 instant, reserve, bypass is null ? state : null, bypass is null ? state?.UseVersion ?? 0 : 0, stance)
             {
                 SharedUses = sharedUses, Paid = paid, SkillLifePaid = skillLifePaid, Attack = attack, TotemPlacements = totemPlacements,
+                PreBypassAttackSeconds = preBypassAttackSeconds,
                 FrozenLegionUses = frozenLegionUses,
                 CooldownReset = cooldownReset, ResetBaseMilliseconds = resetBaseMilliseconds, ForcedCritical = forcedCritical
             };

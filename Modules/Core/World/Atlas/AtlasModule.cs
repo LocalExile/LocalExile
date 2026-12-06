@@ -183,6 +183,7 @@ public sealed class AtlasModule : IModule
         }
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnMapOpening);
         MemoryTears.Register(module.Manifest.Id);
+        module.Lifetime.Own(MemoryTears.CleanupOnUnload());
         AstrolabesAndVaults.Register(module.Manifest.Id);
         AtlasAnomalies.Register(module.Manifest.Id);
         ValdoMaps.Register(module.Manifest.Id);
