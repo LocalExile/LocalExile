@@ -184,6 +184,11 @@ public class HideoutStashInventoryErgonomicsTests : IDisposable
         long layout = inv.GemLayout;
         Game.CommitGemExperience(player, 200, deferred); // a second queued kill's gem experience keeps it landing
         Assert.True(Game.CommittedGemExperienceStillLands(player, layout));
+        Assert.Equal(layout, inv.GemLayout); // stamped before the commit, a kill's experience alone keeps the stamp
+        // A full resend between the commit and the send (Energy Blade, a refused skin transfer) carries the experience.
+        inv.GemRowsResent();
+        Assert.False(Game.CommittedGemExperienceStillLands(player, layout));
+        layout = inv.GemLayout;
         inv.Change(PlayerInventories.Weapon1, equippedWand.Id, item => item);
         Assert.False(Game.CommittedGemExperienceStillLands(player, layout));
 
