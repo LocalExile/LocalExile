@@ -332,13 +332,45 @@ public sealed class MapRunCatalog
     }
 
     /// <summary>A recipe's own Mods (uber keys: monsters take 70% less damage).</summary>
-    public MapMods OfRecipe(Recipe recipe, ModCatalog catalog)
+    public MapMods OfRecipe(Recipe recipe, ModCatalog catalog) => OfRecipe(recipe, [], catalog);
+
+    /// <summary>A recipe's own Mods plus any rolled mods, rarity, corruption, or quality on the recipe's input items
+    /// (e.g. rolled Rare/Magic Eldritch or Maven invitations).</summary>
+    public MapMods OfRecipe(Recipe recipe, IReadOnlyList<MapDevice.Slot> slots, ModCatalog catalog)
     {
-        if (recipe.ModRows.Count == 0) return MapMods.None;
+        var explicitMods = new List<IReadOnlyDictionary<uint, int>>();
+        var implicitStats = new Dictionary<uint, int>();
+        if (recipe.ModRows.Count > 0)
+            AddModRows(implicitStats, recipe.ModRows, catalog);
+        var rarity = ItemRarity.Normal;
+        bool corrupted = false;
+        int quality = 0;
+        foreach (var slot in slots)
+        {
+            if (slot.Rarity > rarity) rarity = slot.Rarity;
+            corrupted |= slot.Corrupted;
+            if (slot.Quality > quality) quality = slot.Quality;
+            foreach (var mod in slot.Mods.Where(m => m.Section == ModSection.Explicit))
+            {
+                var own = new Dictionary<uint, int>();
+                AddItemMods(own, [mod], catalog);
+                if (own.Count > 0) explicitMods.Add(own);
+            }
+            AddItemMods(implicitStats, [.. slot.Mods.Where(m => m.Section != ModSection.Explicit)], catalog);
+            AddQuality(implicitStats, slot.Quality, slot.AlternateQualityType);
+        }
         var sum = new Dictionary<uint, int>();
-        AddModRows(sum, recipe.ModRows, catalog);
-        // The recipe's mods go into the area stats unscaled, as an item's implicits do.
-        return sum.Count == 0 ? MapMods.None : new MapMods(sum) { Implicit = sum };
+        foreach (var part in explicitMods.Append(implicitStats))
+            foreach (var (id, value) in part) sum[id] = sum.GetValueOrDefault(id) + value;
+        if (sum.Count == 0 && explicitMods.Count == 0 && rarity == ItemRarity.Normal && !corrupted && quality == 0)
+            return MapMods.None;
+        return new MapMods(sum, quality)
+        {
+            ExplicitMods = explicitMods,
+            Implicit = implicitStats,
+            MapRarity = rarity,
+            Corrupted = corrupted,
+        };
     }
 
     public bool FragmentsAllowed(IReadOnlyList<MapDevice.Slot> fragments, int areaLevel, out string why)

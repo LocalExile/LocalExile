@@ -58,6 +58,7 @@ public sealed class GolemState
         public double LastDevouredCorpseAt = double.NegativeInfinity;
         public IReadOnlyList<GrantedSkill> Skills = [];
         public IReadOnlyList<Ability> Abilities = [];
+        public byte[]? LastSkillsBytes;
         public Action? Pending;
         public Action? Repeat;
         public readonly List<Hazard> Hazards = [];

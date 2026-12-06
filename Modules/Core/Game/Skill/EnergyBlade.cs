@@ -9,11 +9,12 @@ public static partial class Game
     const string EnergyBladeImplicit = "StormBladeImplicitLocalLightningDamage_1";
     static ushort EnergyBladeBuffRow = 1942;
 
-    sealed record EnergyBladeState(ushort Skill, GemSourceLifetimes.SourceLifetime Source,
+    sealed record EnergyBladeState(ushort Skill, int Effect, GemSourceLifetimes.SourceLifetime Source,
         EnergyBladeHand Main, EnergyBladeHand? Off, ushort Implicit, int ShieldMore, int AttackSpeed,
         int MinimumPercent, int MaximumPercent, int MinimumFlat, int MaximumFlat, int TwoHandMore)
     {
         public uint PublishedShield;
+        public bool WatcherStarted;
         public volatile BladeEquipment? Equipment;
     }
 
@@ -30,6 +31,19 @@ public static partial class Game
         public ItemCatalog.BaseType Type => type;
         public bool Matches(InventoryItem item) => original.Id == item.Id && original.Item.TypeHash == item.Item.TypeHash;
         public volatile BladeProjection? Projection;
+    }
+
+    const string EnergyBladeModuleKey = "core.energy_blade";
+
+    internal static bool EnergyBladeRemembered(string character) =>
+        Saves.IsOpen && !string.IsNullOrEmpty(character)
+        && CharacterSaves.ModuleData(character, EnergyBladeModuleKey) == "1";
+
+    internal static void SetEnergyBladeRemembered(string character, bool active)
+    {
+        if (!Saves.IsOpen || string.IsNullOrEmpty(character)) return;
+        if (active) CharacterSaves.ChangeModuleData(character, EnergyBladeModuleKey, _ => "1");
+        else CharacterSaves.RemoveModuleData(character, EnergyBladeModuleKey);
     }
 
     static EnergyBladeState? CurrentEnergyBlade(Player player) =>
@@ -64,19 +78,16 @@ public static partial class Game
         return true;
     }
 
-    static void ReleaseEnergyBlade(Player player, ushort skill, GemSourceLifetimes.SourceLifetime source)
+    static Buff EnergyBladeBuff(Player player, EnergyBladeState state) =>
+        new(EnergyBladeBuffRow, player.Id, state.Skill,
+            ActiveSkill: SkillsFor(player).ActionHash(state.Effect) is ushort hash ? (state.Skill, hash) : null);
+
+    static EnergyBladeState? BuildEnergyBladeState(Player player, ushort skill, GemSourceLifetimes.SourceLifetime source)
     {
-        if (!CanUseEnergyBlade(player)) return;
-        if (ClearEnergyBlade(player))
-        {
-            EnergyBladeChanged(player);
-            _ = PublishEnergyBlade(player);
-            return;
-        }
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
         var gem = SupportedSkill(player, skill);
-        if (catalog.Mods.ById(EnergyBladeImplicit) is not { } implicitMod) return;
+        if (catalog.Mods.ById(EnergyBladeImplicit) is not { } implicitMod) return null;
         EnergyBladeHand? Hand(byte row)
         {
             if (items.Items(row) is not [var original, ..]) return null;
@@ -85,20 +96,20 @@ public static partial class Game
                 && catalog.ById(type!.Class == "Two Hand Sword" ? TwoHandEnergyBlade : OneHandEnergyBlade) is { } blade
                 ? new(original, blade) : null;
         }
-        if (Hand(PlayerInventories.Weapon1) is not { } main) return;
+        if (Hand(PlayerInventories.Weapon1) is not { } main) return null;
         int Read(uint stat) => gem.Stats.GetValueOrDefault(stat);
-        var state = new EnergyBladeState(skill, source, main, Hand(PlayerInventories.Offhand1), implicitMod.Hash,
+        return new EnergyBladeState(skill, gem.Effect, source, main, Hand(PlayerInventories.Offhand1), implicitMod.Hash,
             Read(Stat.StormBladeEnergyShieldPlusPctFinal), Read(Stat.StormBladeGlobalAttackSpeedPlusPct),
             Read(Stat.StormBladeMinimumLightningDamageFromEsPct), Read(Stat.StormBladeMaximumLightningDamageFromEsPct),
             Read(Stat.StormBladeMinimumLightningDamage), Read(Stat.StormBladeMaximumLightningDamage),
             Read(Stat.StormBladeDamagePlusPctFinalWithTwoHandWeapon));
+    }
+
+    static void StartEnergyBladeWatcher(Player player, EnergyBladeState state)
+    {
+        if (state.WatcherStarted) return;
+        state.WatcherStarted = true;
         var set = SelfBuffs.GetOrCreateValue(player);
-        set.EnergyBlade = state;
-        MarkPlayerStats(player, PlayerStatStep.Sources);
-        player.Area.Buffs.Set(player.Id, new(EnergyBladeBuffRow, player.Id, skill));
-        EnergyBladeChanged(player);
-        state.PublishedShield = player.Pools.EnergyShield;
-        _ = PublishEnergyBlade(player);
         EveryFrameAsPlayer(player, () => ReferenceEquals(set.EnergyBlade, state), async _ =>
         {
             using (ProjectileMutation(player, advance: false))
@@ -109,6 +120,61 @@ public static partial class Game
             }
             await PublishEnergyBlade(player);
         }, needsWork: () => state.PublishedShield != player.Pools.EnergyShield || !EnergyBladeCurrent(player, state));
+    }
+
+    static void ReleaseEnergyBlade(Player player, ushort skill, GemSourceLifetimes.SourceLifetime source)
+    {
+        if (!CanUseEnergyBlade(player)) return;
+        if (ClearEnergyBlade(player))
+        {
+            SetEnergyBladeRemembered(CharacterName(player), false);
+            EnergyBladeChanged(player);
+            _ = PublishEnergyBlade(player);
+            return;
+        }
+        if (BuildEnergyBladeState(player, skill, source) is not { } state) return;
+        var set = SelfBuffs.GetOrCreateValue(player);
+        set.EnergyBlade = state;
+        SetEnergyBladeRemembered(CharacterName(player), true);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        player.Area.Buffs.Set(player.Id, EnergyBladeBuff(player, state));
+        EnergyBladeChanged(player);
+        state.PublishedShield = player.Pools.EnergyShield;
+        _ = PublishEnergyBlade(player);
+        StartEnergyBladeWatcher(player, state);
+    }
+
+    /// <summary>Restores a persisted Energy Blade toggle when entering a non-town area or reviving.</summary>
+    public static bool RestoreRememberedEnergyBlade(Player player, bool publishPending = false)
+    {
+        if (CurrentEnergyBlade(player) is not null || player.Closed || player.LeavingArea || player.RageRetired
+            || InTown(player) || !EnergyBladeRemembered(CharacterName(player))
+            || !CanUseEnergyBlade(player)) return false;
+        var gem = GemSkillEffects(player).FirstOrDefault(g => SkillsFor(player).EffectId(g.Effect) == EnergyBladeEffect
+            && GemSkillInstanceDisabled(player, g.Effect, g.Id) is null);
+        if (gem.Name is null || CaptureGemSourceLifetimeLocked(player, gem.Id, gem.Effect) is not { } source
+            || BuildEnergyBladeState(player, gem.Id, source) is not { } state) return false;
+        var set = SelfBuffs.GetOrCreateValue(player);
+        set.EnergyBlade = state;
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        player.PlayerSkillsCache = null;
+        ActiveSkillSets.Remove(player);
+        player.Pools = PoolsFor(player, player.Pools.Level);
+        player.EnergyShield.SetMaximum(player.Pools.EnergyShield);
+        state.PublishedShield = publishPending ? uint.MaxValue : player.Pools.EnergyShield;
+        Console.WriteLine($"[gateway] {CharacterName(player)}: restored saved Energy Blade");
+        return true;
+    }
+
+    /// <summary>Attaches the buff, skill-bar indicator, frame watcher, and blade inventory projection on area entry.</summary>
+    static async Task EnsureEnergyBladeOnAreaEntry(Player player)
+    {
+        if (CurrentEnergyBlade(player) is null && player.PlayerLife > 0)
+            RestoreRememberedEnergyBlade(player);
+        if (CurrentEnergyBlade(player) is not { } state) return;
+        player.Area.Buffs.Keep(player.Id, EnergyBladeBuff(player, state));
+        StartEnergyBladeWatcher(player, state);
+        await SendEnergyBladeInventories(player);
     }
 
     static bool EnergyBladeCurrent(Player player, EnergyBladeState state)
@@ -122,8 +188,14 @@ public static partial class Game
                     || ItemsFor(player).ByHash(other.Item.TypeHash)?.Class == "Shield");
     }
 
-    static bool ReconcileEnergyBlade(Player player) => CurrentEnergyBlade(player) is { } state
-        && !EnergyBladeCurrent(player, state) && ClearEnergyBlade(player);
+    static bool ReconcileEnergyBlade(Player player)
+    {
+        if (CurrentEnergyBlade(player) is not { } state || EnergyBladeCurrent(player, state)) return false;
+        bool cleared = ClearEnergyBlade(player);
+        if (cleared && player.PlayerLife > 0 && !InTown(player))
+            SetEnergyBladeRemembered(CharacterName(player), false);
+        return cleared;
+    }
 
     static bool ClearEnergyBlade(Player player)
     {

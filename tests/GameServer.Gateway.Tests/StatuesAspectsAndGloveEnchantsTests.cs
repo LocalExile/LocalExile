@@ -173,13 +173,28 @@ public class StatuesAspectsAndGloveEnchantsTests
         Assert.Equal(10, Game.ArcaneWakeActionSpeedPct(player, tw + 0.2));
         Assert.True(player.Area.Buffs.HasRow(player.Id, Game.ArcaneWakeBuffRow));
 
-        // ShieldShatter triggers on block, sets shattered state for 4s, and prevents immediate re-trigger.
+        // ShieldShatter triggers on block, strips shield defences & block on pools, grants quality-scaled spell phys + buff values,
+        // and prevents immediate re-trigger.
+        player.Pools = Game.PoolsFor(player, player.Pools.Level);
+        int armourBeforeShatter = player.Pools.Armour;
+        int blockBeforeShatter = player.Pools.BlockChance;
+        Assert.True(armourBeforeShatter > 0);
+        Assert.True(blockBeforeShatter > 0);
         Assert.False(Game.ShieldShatteredActive(player, tw + 0.2));
         Assert.True(Game.TriggerShieldShatterOnBlockLocked(player, tw + 0.2));
         Assert.True(Game.ShieldShatteredActive(player, tw + 0.3));
         Assert.False(Game.TriggerShieldShatterOnBlockLocked(player, tw + 0.3));
+        Assert.Equal(0, player.Pools.BlockChance);
+        Assert.Equal(0, player.Pools.SpellBlockChance);
+        Assert.False(player.Pools.AttackBlockAtMaximum);
+        Assert.False(player.Pools.SpellBlockAtMaximum);
+        Assert.True(player.Pools.Armour < armourBeforeShatter);
         var shatterStats = Game.CharacterPlayerStats(player);
         Assert.True(shatterStats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamage) >= 20 * 23);
+        Game.ClearItemWalkTriggers(player);
+        Assert.False(Game.ShieldShatteredActive(player, tw + 0.3));
+        Assert.Equal(armourBeforeShatter, player.Pools.Armour);
+        Assert.Equal(blockBeforeShatter, player.Pools.BlockChance);
 
         // UnseenStrike requires Phasing (returns 0 while not phasing).
         Assert.Equal(0, Game.TriggerUnseenStrikeWhilePhasingLocked(player, tw + 0.4));

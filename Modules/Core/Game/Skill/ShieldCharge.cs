@@ -27,13 +27,47 @@ public static partial class Game
         public int PathRadius, EndRadius, WaveRadius;
         public readonly HashSet<uint> PushedMonsters = [];
     }
+    sealed class ShieldChargePending(double expiresAt, ushort sequence)
+    {
+        public readonly double ExpiresAt = expiresAt;
+        public readonly ushort Sequence = sequence;
+    }
+
     static readonly Store<Player, ShieldChargeRun> ShieldChargeRuns = new();
+    static readonly Store<Player, ShieldChargePending> PendingShieldCharges = new();
 
     /// <summary>The minimum straight-line distance in grid cells required to enter Shield Charge's travel phase (0x141a6ee79).</summary>
     public const int ShieldChargeMinDistance = 24;
 
+    internal static void ReserveShieldChargeStart(Player player, double at, ushort sequence) =>
+        PendingShieldCharges.AddOrUpdate(player, new(at + 0.5, sequence));
+
+    internal static void ClearPendingShieldCharge(Player player, ushort? onlySequence = null)
+    {
+        if (onlySequence is ushort seq && PendingShieldCharges.TryGetValue(player, out var cur) && cur.Sequence != seq)
+            return;
+        PendingShieldCharges.Remove(player);
+    }
+
+    internal static bool IsShieldChargePending(Player player, double at, ushort exceptLockstepSequence = 0)
+    {
+        if (!PendingShieldCharges.TryGetValue(player, out var pending)) return false;
+        if (at >= pending.ExpiresAt || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+        {
+            PendingShieldCharges.Remove(player);
+            return false;
+        }
+        if (exceptLockstepSequence != 0 && (exceptLockstepSequence & 0x8000) != 0 && pending.Sequence == exceptLockstepSequence)
+            return false;
+        return true;
+    }
+
+    internal static (int X, int Y)? ShieldChargeStartCell(Player player) =>
+        ShieldChargeRuns.TryGetValue(player, out var run) ? run.Start : null;
+
     public static bool IsShieldChargeActive(Player player) =>
-        ShieldChargeRuns.TryGetValue(player, out var run) && (run.Traveling || run.Percent != 0);
+        (ShieldChargeRuns.TryGetValue(player, out var run) && (run.Traveling || run.Percent != 0))
+        || PendingShieldCharges.TryGetValue(player, out _);
 
     public static void RefreshShieldChargeArrival(Player player)
     {
@@ -166,16 +200,17 @@ public static partial class Game
         run.AttackSpeedMultiplier = 1;
         player.Walk.ChargesThrough = false;
         if (arrivedAt is double at && run.EndAttackSeconds > 0)
-            player.NextAttackAt = Math.Min(player.NextAttackAt, at + run.EndAttackSeconds);
+            player.NextAttackAt = at + run.EndAttackSeconds;
         else if (arrivedAt is null)
             player.NextAttackAt = Math.Min(player.NextAttackAt, AreaTime(player));
         SyncShieldChargeMovementStat(player, arrivedAt ?? AreaTime(player));
     }
 
-    /// <summary>Whether Shield Charge is still in its un-cancellable travel phase (+0x3e5 != 0, 0x141a6fd50) at
+    /// <summary>Whether Shield Charge is still starting or in its un-cancellable travel phase (+0x3e5 != 0, 0x141a6fd50) at
     /// <paramref name="at"/>. Clears the charge movement bonus on arrival or interruption.</summary>
     public static bool ShieldChargeTraveling(Player player, double at)
     {
+        if (IsShieldChargePending(player, at)) return true;
         if (!ShieldChargeRuns.TryGetValue(player, out var run) || !run.Traveling) return false;
         if (run.Interrupted || !PlayerActionCurrent(player, run.ActionToken) || player.Closed || player.PlayerLife == 0)
         {
@@ -205,6 +240,7 @@ public static partial class Game
 
     public static void EndShieldChargeIfInterrupted(Player player)
     {
+        ClearPendingShieldCharge(player);
         if (!ShieldChargeRuns.TryGetValue(player, out var run)) return;
         if (!run.Arrived && !run.EndCompleted) run.Interrupted = true;
         if (run.Traveling || run.Percent != 0 || player.Walk.ChargesThrough)
@@ -222,6 +258,7 @@ public static partial class Game
     public static int BeginShieldCharge(Player player, ushort skillId, int percent, int x, int y, double at, int actionToken, out bool charged,
         uint targetObjectId = 0, double? previousNextAttackAt = null)
     {
+        ClearPendingShieldCharge(player);
         bool hadBonus = player.Walk.ChargesThrough;
         int nextToken = 1;
         if (ShieldChargeRuns.TryGetValue(player, out var previous))

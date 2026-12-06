@@ -469,7 +469,11 @@ public static partial class Game
             RestoreRememberedAuras(player, CharacterSaves.Remembered(CharacterName(player)).Auras);
         SuspendPetrifiedBloodIfUnavailable(player);
         if (!player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0 && !InTown(player))
+        {
             RestoreRememberedPetrifiedBlood(player);
+            if (RestoreRememberedEnergyBlade(player, publishPending: true))
+                player.AuraStatsDirty = true;
+        }
         // Remember the inputs actually checked. If reconciliation mutated auras/pools, the next
         // invocation validates the resulting state once rather than blessing an unchecked result.
         cached.Inputs = inputs;
@@ -523,6 +527,11 @@ public static partial class Game
             player.Area.Buffs.Keep(player.Id, new(PetrifiedBlood.BuffRow, player.Id, petrified.SkillId,
                 ActiveSkill: SkillsFor(player).ActionHash(petrified.Effect) is ushort hash ? (petrified.SkillId, hash) : null));
         else player.Area.Buffs.Clear(player.Id, PetrifiedBlood.BuffRow, player.Id);
+        if (CurrentEnergyBlade(player) is { } energyBlade)
+        {
+            player.Area.Buffs.Keep(player.Id, EnergyBladeBuff(player, energyBlade));
+            StartEnergyBladeWatcher(player, energyBlade);
+        }
         if (Lifetap.PresentationRecords(player) is { } lifetap) packets.AddRange(lifetap);
         packets.AddRange(snapshot());
         return [.. packets.Where(p => p.Length > 0)];

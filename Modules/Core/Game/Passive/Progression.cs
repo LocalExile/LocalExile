@@ -133,6 +133,7 @@ public static partial class Game
                 expected: CharacterSaves.PassiveProgressSnapshot.From(save));
         player.Pools = PoolsFor(player, level);
         RestoreRememberedAuras(player, save?.ActiveAuras ?? []);
+        RestoreRememberedEnergyBlade(player);
         player.ApplyMovementSpeed();
         return level;
     }
@@ -2148,6 +2149,8 @@ public static partial class Game
         int ResolveAccuracy(long basis, long increased) => PlayerAccuracyModifiers.Calculate(basis, increased,
             (int)RawAccuracy(PlayerAccuracyModifiers.BootsMore), blindLess: 0, areaMorePct: areaAccuracy,
             weaponMorePct: weaponAccuracy, chargeMorePct: chargeAccuracyMore);
+        if (ShieldShatteredActive(player, AreaTime(player)))
+            bonus = bonus with { NoShieldDefences = true };
         var pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
         // Life-derived defences use the completed maximum Life. Their flat grants cannot feed back into it.
         int itemReservationPercent = EquipmentStat(LifeReservation.ItemPercentStat);
@@ -2227,18 +2230,21 @@ public static partial class Game
         double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
         if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
             blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
-        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
-        int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
+        bool shieldShattered = ShieldShatteredActive(player, AreaTime(player));
+        int totalAttack = shieldShattered ? 0 : (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
+        int totalSpell = shieldShattered ? 0 : (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
+        bool attackBlockAtMax = !shieldShattered && EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0;
+        bool spellBlockAtMax = !shieldShattered && EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0;
         pools = pools with
         {
             BlockChanceBase = shieldBlock,
             BlockChanceUncapped = Math.Max(0, totalAttack),
-            AttackBlockAtMaximum = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
-            SpellBlockAtMaximum = EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0,
-            BlockChance = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0
-                ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax),
+            AttackBlockAtMaximum = attackBlockAtMax,
+            SpellBlockAtMaximum = spellBlockAtMax,
+            BlockChance = shieldShattered ? 0 : (attackBlockAtMax
+                ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax)),
             SpellBlockChanceUncapped = Math.Max(0, totalSpell),
-            SpellBlockChance = Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
+            SpellBlockChance = shieldShattered ? 0 : Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
         };
         if (sources.GetValueOrDefault(Stat.DisplayBulwarkLinkOverridesAttackBlockAndMaximumAttackBlock) != 0)
         {

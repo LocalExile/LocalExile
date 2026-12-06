@@ -67,7 +67,8 @@ public static partial class Game
             : Math.Max(0, get(Stat.GainMaximumLifeInsteadOfMaximumEsFromArmourAtXPctOfTheValue));
         if (percent == 0) return (0, energyShield);
         bool shieldExcluded = get(Stat.MinionsGetShieldStatsInsteadOfYou) != 0
-            || get(Stat.GainNoDefencesFromEquippedShield) != 0;
+            || get(Stat.GainNoDefencesFromEquippedShield) != 0
+            || ShieldShatteredActive(player, AreaTime(player));
         long life = 0;
         foreach (var (row, defence) in EquippedArmourDefences(player))
             if (row != PlayerInventories.Offhand1 || !shieldExcluded)

@@ -55,6 +55,7 @@ public static partial class Game
             if (activeBuff.Source == player.Id && CancelPactBoon(player, activeBuff.Row)) return true;
             if (activeBuff.Row == EnergyBladeBuffRow && activeBuff.Source == player.Id && ClearEnergyBlade(player))
             {
+                SetEnergyBladeRemembered(CharacterName(player), false);
                 EnergyBladeChanged(player);
                 if (publish) postPublish = () => PublishEnergyBlade(player);
                 return true;

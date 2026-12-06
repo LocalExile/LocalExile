@@ -1026,6 +1026,7 @@ public sealed record BladefallTrarthusState(ushort CostBuff, ushort BladesBuff, 
     public double LifeCostCarry;
     public bool Ended;
     public readonly List<(uint Id, (int X, int Y) At, double Landed, double Gone)> Blades = [];
+    public readonly Dictionary<uint, uint> LandedArtRows = [];
 }
 
 // The last instance list shown (0xae); 0xaf picks a row of it.

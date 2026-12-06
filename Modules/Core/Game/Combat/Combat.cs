@@ -151,6 +151,11 @@ public static partial class Game
                 : StartingAttackSeconds(player, skillId, sequence))
             : SkillAttackSeconds(player, effect, level);
         double now = LockstepScheduledAt(player, AreaTime(player));
+        if (skillId != 0 && ShieldChargeBonusPct(player, skillId, effect) != 0
+            && (IsShieldChargePending(player, now, exceptLockstepSequence: sequence)
+                || (ShieldChargeRuns.TryGetValue(player, out var activeRun) && activeRun.Traveling && !activeRun.Interrupted
+                    && PlayerActionCurrent(player, activeRun.ActionToken) && now < player.Walk.ArrivesAt - 1e-9)))
+            return false;
         return AttackReadyAt(player, now, player.NextAttackAt, seconds);
     }
 
@@ -1409,6 +1414,7 @@ public static partial class Game
             if (lockstep) StepWalkers(player, actionAt);
             AdvanceShieldChargeForUse(player, actionAt, immediateAttack);
             if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
+            else ReserveShieldChargeStart(player, actionAt, use.Sequence);
             castAction = Interlocked.Increment(ref player.ActionCount);
             aim = m.Walk.Position(actionAt);
             double walkAt = flicker && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt;
@@ -1492,12 +1498,21 @@ public static partial class Game
             shieldCharge ? start => startCharge = start : null, use.SkillId, stand, aim,
             use.TargetId, sequence: use.Sequence, actionToken: spellUse?.ActionToken ?? castAction, cooldownUse: spellUse,
             swingAt: immediateSwingAt, leap: leap, movedByCast: movedByCast) : null;
-        if (shieldCharge && !await spellTask!) return;
+        if (shieldCharge && !await spellTask!)
+        {
+            ClearPendingShieldCharge(player, use.Sequence);
+            return;
+        }
         if (spellTask is { IsCompletedSuccessfully: true, Result: false }) return;
         byte[][] ActionRecords()
         {
-            Interlocked.Exchange(ref startCharge, null)?.Invoke();
-            return [InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, aim.X, aim.Y,
+            var chargeStart = stand;
+            if (Interlocked.Exchange(ref startCharge, null) is { } start)
+            {
+                start();
+                chargeStart = ShieldChargeStartCell(player) ?? stand;
+            }
+            return [InstanceProtocol.ActionStarted(player.Id, chargeStart.X, chargeStart.Y, aim.X, aim.Y,
                 use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId), InstanceProtocol.ActionEnded(player.Id)];
         }
         bool Acknowledge() => spellAcknowledged = SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
@@ -1509,7 +1524,11 @@ public static partial class Game
                 atGate: () => LeapSlamAcknowledgement(player, [.. ActionRecords().SelectMany(p => p)]));
         else
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
-        if (shieldCharge && !spellAcknowledged) return;
+        if (shieldCharge && !spellAcknowledged)
+        {
+            ClearPendingShieldCharge(player, use.Sequence);
+            return;
+        }
         if (flickers && spellAcknowledged)
         {
             await FlickerArt(player, gem.Gem, stand, landing);

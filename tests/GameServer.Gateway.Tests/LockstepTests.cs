@@ -637,6 +637,23 @@ public class LockstepTests : IDisposable
         Assert.True(Game.LockstepPlayerFree(player, 1.132));
         Assert.Equal(0, Game.ShieldChargeMovementPct(player));
         Assert.Equal(1.0, Game.MovementSpeedMultiplier(player));
+
+        // Single click in Lockstep: HoldLockstepSkill reserves Shield Charge synchronously so the next 33 ms frame
+        // cannot start a duplicate charge while async StartLockstepSkill/atGate hasn't called BeginShieldCharge yet.
+        player.NextAttackAt = 2.0;
+        player.LockstepBusyUntil = 2.0;
+        player.LockstepActionStartedAt = 2.0;
+        player.LockstepActionScheduledAt = 2.0;
+        player.LockstepActionBackswingUntil = 0;
+        player.Connection.LockstepFrame = (2.0, 2.033);
+        player.LockstepSkill.Press((175, 100), null, chargeId, 0x0409, repeats: true);
+        Game.HoldLockstepSkill(player, 0x8021, 2.0, 2.0);
+        Assert.True(Game.ShieldChargeTraveling(player, 2.033));
+        Assert.False(Game.LockstepPlayerFree(player, 2.033));
+        Assert.True(Game.AttackReady(player, chargeId, scGem.Effect, scGem.Level, out _, 0x8021));
+        Assert.False(Game.AttackReady(player, chargeId, scGem.Effect, scGem.Level, out _, 0x8022));
+        Game.EndShieldChargeIfInterrupted(player);
+        Assert.False(Game.ShieldChargeTraveling(player, 2.033));
     }
 
     [Fact]

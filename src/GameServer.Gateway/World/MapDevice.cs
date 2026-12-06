@@ -378,7 +378,7 @@ public sealed class MapDevice
         if (maps.Count == 0 && _runs.Match([.. slots.Select(s => s.BaseRow)]) is { } earlyRecipe
             && !string.Equals(earlyRecipe.Id, "MaligaroMap", StringComparison.Ordinal)
             && AreaOfWorld(earlyRecipe) is { } earlyArea)
-            return new Opening(earlyArea, mods is null ? MapMods.None : _runs.OfRecipe(earlyRecipe, mods),
+            return new Opening(earlyArea, mods is null ? MapMods.None : _runs.OfRecipe(earlyRecipe, slots, mods),
                 slots.Count > 0 ? slots[0].BaseRow : 0) { PortalVariation = earlyRecipe.PortalVariation };
         if (slots.FirstOrDefault(s => !AcceptsClass(s.Class) && !s.IsMap && s.Class.Length > 0 && !AcceptsItem(s.TypeHash, s.Class, player)) is { Class: not null } wrong)
         {
@@ -444,7 +444,7 @@ public sealed class MapDevice
             return new Opening(area, mods is null ? MapMods.None : _runs.Of(slots, mods)) { PantheonSoul = pantheonSoul };
         }
         if (_runs.Match([.. slots.Select(s => s.BaseRow)]) is { } recipe && AreaOfWorld(recipe) is { } recipeArea)
-            return new Opening(recipeArea, mods is null ? MapMods.None : _runs.OfRecipe(recipe, mods),
+            return new Opening(recipeArea, mods is null ? MapMods.None : _runs.OfRecipe(recipe, slots, mods),
                 slots.Count > 0 ? slots[0].BaseRow : 0) { PortalVariation = recipe.PortalVariation };
         why = maps.Count == 0 && slots.Count > 0
             ? "These items do not open an area."

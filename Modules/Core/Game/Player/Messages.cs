@@ -355,6 +355,7 @@ public static partial class Game
                     if (lockstep) StepWalkers(player, actionAt);
                     AdvanceShieldChargeForUse(player, actionAt, attack);
                     if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
+                    else ReserveShieldChargeStart(player, actionAt, use.Slot);
                     CancelMeleeRepeats(player, at);
                     action = Interlocked.Increment(ref player.ActionCount);
                     (px, py) = inPlace ? player.Walk.Position(actionAt) : player.Walk.Order(use.X, use.Y, actionAt);
@@ -476,7 +477,11 @@ public static partial class Game
                     chargeBonus != 0 ? start => startCharge = start : null, use.SkillId,
                     (px, py), (use.X, use.Y), sequence: use.Slot, actionToken: cooldownUse?.ActionToken ?? action, cooldownUse: cooldownUse,
                     swingAt: swingAt, leap: leap, movedByCast: movedByCast) : null;
-                if (chargeBonus != 0 && !await castTask!) continue;
+                if (chargeBonus != 0 && !await castTask!)
+                {
+                    ClearPendingShieldCharge(player, use.Slot);
+                    continue;
+                }
                 if (castTask is { IsCompletedSuccessfully: true, Result: false }) continue;
                 Mark("cast");
                 bool acknowledged = false;
@@ -491,21 +496,31 @@ public static partial class Game
                     if (predictedLeap)
                         await Send(player, [], echoLog, still: EchoStill, atGate: () =>
                         {
-                            Interlocked.Exchange(ref startCharge, null)?.Invoke();
-                            byte[] reply = [.. InstanceProtocol.ActionStarted(player.Id, px, py, use.X, use.Y, use.SkillId, use.Slot, use.Flags),
+                            var (sx, sy) = (px, py);
+                            if (Interlocked.Exchange(ref startCharge, null) is { } start)
+                            {
+                                start();
+                                (sx, sy) = ShieldChargeStartCell(player) ?? (px, py);
+                            }
+                            byte[] reply = [.. InstanceProtocol.ActionStarted(player.Id, sx, sy, use.X, use.Y, use.SkillId, use.Slot, use.Flags),
                                 .. cast ? InstanceProtocol.ActionEnded(player.Id) : []];
                             return LeapSlamAcknowledgement(player, reply);
                         });
                     else
                         await SendWorldRecords(player, player.Id, () =>
                         {
-                            Interlocked.Exchange(ref startCharge, null)?.Invoke();
+                            var (sx, sy) = (px, py);
+                            if (Interlocked.Exchange(ref startCharge, null) is { } start)
+                            {
+                                start();
+                                (sx, sy) = ShieldChargeStartCell(player) ?? (px, py);
+                            }
                             // A Leap Slam aimed beyond its range is sent with the in-range point it lands toward (LeapSlam.Target,
                             // the client's own clamp): a lockstep client did not play the action at the far aim a zoomed-out
                             // camera allows, and stood still while the server landed it (live 2026-12-01, aim 128 cells away).
-                            var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
+                            var (aimX, aimY) = leapSkill ? LeapSlam.Target((sx, sy), (use.X, use.Y),
                                 SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
-                            var started = InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
+                            var started = InstanceProtocol.ActionStarted(player.Id, sx, sy, aimX, aimY, use.SkillId, use.Slot, use.Flags);
                             return cast ? [started, InstanceProtocol.ActionEnded(player.Id)] : [started];
                         }, echoLog, still: EchoStill);
                     if (acknowledged) await SendNativeCooldownRefresh(player);
@@ -519,7 +534,11 @@ public static partial class Game
                 // and the client never ran the action (live 2026-11-17: 51 of 59 Kinetic Blast casts, no casting animation).
                 await echo();
                 Mark("echo");
-                if (chargeBonus != 0 && !acknowledged) continue;
+                if (chargeBonus != 0 && !acknowledged)
+                {
+                    ClearPendingShieldCharge(player, use.Slot);
+                    continue;
+                }
                 if (!projectileRuntime && !acknowledged) continue;
                 if (!cast && inPlace && use.SkillId == SkillCatalog.FirstSkillId)
                     TriggerStormCascade(player, (use.X, use.Y));
