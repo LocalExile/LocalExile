@@ -113,7 +113,10 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   test monster stood still in both states, so the freeze itself was not proven). Co-op `1_1_2` with two
   Null-renderer clients (`Game_NULLIFIER_ARGS=--lazy-null-buffers 0`): party formed, party travel put both
   in the same instance, the Shaper fight started, and both connections received the same `0x02bc
-  boss_life_bar 1` bytes.
+  boss_life_bar 1` bytes. Co-op Decoy/Enduring Cry on that instance: a second player standing 3-5 cells
+  away and attacking did not steal the monster from the owner's Decoy Totem or Enduring Cry; a temporary
+  probe (reverted) logged `Reject` for the non-owner's selector pass and `Accept` for the owner's, matching
+  the selector tests.
 - Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
   instance; the Vastiri mummy `Use` wave was not repeated; the one-hit King run skipped the
   92/73/55 rituals.
