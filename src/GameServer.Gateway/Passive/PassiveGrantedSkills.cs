@@ -69,18 +69,27 @@ public sealed class PassiveGrantedSkills
     /// <summary>A skill each footstep triggers (its trigger has a runtime: Program.WakeFootsteps).</summary>
     public static bool IsFootstepSkill(string effectId) => effectId == "RepeatingShockwave";
 
-    // The Templar's run animations (Art/Models/CHARACTERS/Templar/rig.amd, all 18 run_* clips): an 800 ms loop with
-    // footstepright at 233 ms and footstepleft at 633 ms.
-    // shortcut: the Templar's timing stands for every class, because only the Templar has a passive that grants a footstep
-    // skill (the other rigs have 800-833 ms loops with other offsets); read the class rig's run_* footstep events
-    // (scripts/re/anim_contacts.py) when another class gets one.
-    const double RunLoopSeconds = .8;
-    static readonly double[] FootstepAt = [.233, .633];
-
     /// <summary>The footsteps the run animation passes from <paramref name="from"/> to <paramref name="to"/> (its own clock:
     /// seconds since the run began at the animation's base rate): every footstep event in (from, to].</summary>
-    public static int Footsteps(double from, double to) => to <= from ? 0
-        : FootstepAt.Sum(at => (int)(Math.Floor((to - at) / RunLoopSeconds) - Math.Floor((from - at) / RunLoopSeconds)));
+    public static int Footsteps(double from, double to, AnimationClip? run = null)
+    {
+        if (to <= from) return 0;
+        // The Templar's 800 ms run is the fallback for an unavailable rig.
+        if (run is not { Length: > 0, Events: { } events }) return CountAt(.233, .8) + CountAt(.633, .8);
+        double period = run.Value.Length / 1000d;
+        int steps = 0;
+        Add("footstepleft");
+        Add("footstepright");
+        return steps;
+
+        void Add(string name)
+        {
+            if (!events.TryGetValue(name, out var times)) return;
+            for (int i = 0; i < times.Count; i++) steps += CountAt(times[i] / 1000d, period);
+        }
+        int CountAt(double at, double cycle) =>
+            (int)(Math.Floor((to - at) / cycle) - Math.Floor((from - at) / cycle));
+    }
 
     /// <summary>
     /// Abberath's Fury's base radius in cells. Its stats have no <c>active_skill_base_area_of_effect_radius</c>, and

@@ -125,6 +125,12 @@ public static partial class Game
             RemovePhysicalEnemyAuras(m, player);
             ForgetMalignantMadnessSource(player, m, now);
             RemovePassiveEnemyAuraStats(m, player.Id);
+            if (SetPlayerTakenDebuffs(m, player.Id, 0, 0, out int maxElem, out int maxCons))
+            {
+                int tauntAll = m.TauntingPlayerId is uint taunterId && m.TauntedUntil > now
+                    && TauntingPlayer(player, taunterId) is { } taunter ? taunter.EnemyDebuffs.TauntedDamageTakenPct : 0;
+                m.TakenFromPlayer = (tauntAll + maxCons, maxElem, m.TakenFromPlayer.Physical);
+            }
             if (SetNearbyAsh(m, player.Id, false)) PresentCoveredInAshLocked(player.Area, m.ObjectId, m, now);
             if (m.TauntingPlayerId == player.Id)
             {
@@ -386,6 +392,49 @@ public static partial class Game
         public Dictionary<uint, int>? Applied;
     }
     static readonly RuleTable<SpawnedMonster, PassiveAuraMonsterState> PassiveAuraStatsOf = new();
+
+    sealed class PlayerTakenDebuffState
+    {
+        public readonly Dictionary<uint, (int Elemental, int Consecrated)> BySource = [];
+    }
+    static readonly RuleTable<SpawnedMonster, PlayerTakenDebuffState> PlayerTakenDebuffsOf = new();
+
+    static bool SetPlayerTakenDebuffs(SpawnedMonster target, uint source, int elemental, int consecrated,
+        out int maxElemental, out int maxConsecrated)
+    {
+        if (!PlayerTakenDebuffsOf.TryGetValue(target, out var state))
+        {
+            if (elemental == 0 && consecrated == 0)
+            {
+                maxElemental = 0;
+                maxConsecrated = 0;
+                return false;
+            }
+            state = PlayerTakenDebuffsOf.GetOrCreateValue(target);
+        }
+        bool changed;
+        if (elemental == 0 && consecrated == 0)
+            changed = state.BySource.Remove(source);
+        else
+        {
+            var next = (elemental, consecrated);
+            changed = !state.BySource.TryGetValue(source, out var prev) || prev != next;
+            if (changed) state.BySource[source] = next;
+        }
+        maxElemental = 0;
+        maxConsecrated = 0;
+        if (state.BySource.Count == 0)
+        {
+            PlayerTakenDebuffsOf.Remove(target);
+            return changed;
+        }
+        foreach (var entry in state.BySource.Values)
+        {
+            if (entry.Elemental > maxElemental) maxElemental = entry.Elemental;
+            if (entry.Consecrated > maxConsecrated) maxConsecrated = entry.Consecrated;
+        }
+        return changed;
+    }
 
     static void SetPassiveEnemyAuraStats(SpawnedMonster target, uint source, Dictionary<uint, int>? stats)
     {
@@ -891,9 +940,18 @@ public static partial class Game
         // Ramako, Sun's Light: while stationary, nearby enemies' Fire Resistance against DoT is -20% (0% Hardmode).
         m.SetSourceValue(player.Id, RamakoFireDotResistKey,
             living && scope.RamakoFireDotResist is int ramako && In(RamakoZone) ? ramako + RamakoResistOffset : 0);
-        // Bottled Faith: consecrated ground created during its effect makes the enemies on it take more damage.
+        // Bottled Faith & passive enemy auras: track per-source so another player stepping the monster never wipes them.
         int consecrated = living ? ConsecratedEnemyDamageTaken(player, id) : 0;
-        m.TakenFromPlayer = (tauntedTaken + consecrated, elemental, m.TakenFromPlayer.Physical);
+        if (!living)
+        {
+            PlayerTakenDebuffsOf.Remove(m);
+            m.TakenFromPlayer = (0, 0, m.TakenFromPlayer.Physical);
+        }
+        else
+        {
+            SetPlayerTakenDebuffs(m, player.Id, elemental, consecrated, out int maxElemental, out int maxConsecrated);
+            m.TakenFromPlayer = (tauntedTaken + maxConsecrated, maxElemental, m.TakenFromPlayer.Physical);
+        }
         m.StepPresence(player.Id, now, scope.TrackPresence && living
             && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone));
         KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);

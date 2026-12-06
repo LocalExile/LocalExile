@@ -1782,6 +1782,14 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        // 3b. Blink Arrow / Mirror Arrow clones (Mercenary bow builds: Manyshot, Sniper, Toxicologist, etc.)
+        if (SkillsFor(player).EffectId(effect) is var arrowCloneId
+            && arrowCloneId is "BlinkArrowMercenary" or "MirrorArrowMercenary")
+        {
+            ExecuteCompanionArrowCloneLocked(player, comp, pending, arrowCloneId == "BlinkArrowMercenary", now);
+            return false;
+        }
+
         // 4. Totems & Summons
         if (attack.Summon is { } summon)
         {
@@ -2071,6 +2079,40 @@ public sealed partial class MercenaryModule
             if (durMs > 0) lifetime = Math.Clamp(durMs / 1000.0, 3.0, 20.0);
         }
         comp.ActiveSummons.Add(new CompanionSummon(effect, bodyAttack, placeAt, now + lifetime, now + 0.3));
+    }
+
+    static void ExecuteCompanionArrowCloneLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        bool isBlink, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var m = comp.Monster;
+        var here = m.Walk.Position(now);
+        var aim = !pending.Target.Dead && MinionMayTarget(pending.Target)
+            ? pending.Target.Walk.Position(now) : pending.Aim;
+        var cloneAt = isBlink ? pending.From : aim;
+        if (isBlink && pending.TravelLanding is null
+            && CompanionTravelLanding(player, m, here, aim) is { } landing)
+        {
+            m.Walk.Teleport(landing.X, landing.Y, now);
+            player.Minions.OutputQueue.Add(new(
+                InstanceProtocol.Teleport(comp.EntityId, landing.X, landing.Y),
+                null, comp.EntityId, m, WorldId: comp.EntityId));
+        }
+        var bowBase = comp.BaseKit.FirstOrDefault(k => k.Effect != effect && k.Attack.Ranged && !k.Attack.Damage.IsZero)?.Attack
+            ?? UnscaledBaseAttack(comp, effect, pending.Skill.Attack) with { Summon = null, Use = null, Ranged = true, Range = 60 };
+        var cloneAttack = bowBase with { Summon = null, Use = null, Trap = null, Strike = null, ComboSteps = null };
+        const int cloneLimit = 3;
+        while (comp.ActiveSummons.Count(s => s.SourceEffect == effect) >= cloneLimit)
+        {
+            int idx = comp.ActiveSummons.FindIndex(s => s.SourceEffect == effect);
+            if (idx >= 0) comp.ActiveSummons.RemoveAt(idx);
+            else break;
+        }
+        double lifetime = 3.0;
+        var native = GolemData.TrySkill(SkillsFor(player), effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : null;
+        if (native is not null && native.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var durMs)
+            lifetime = Math.Clamp(durMs / 1000.0, 2.0, 20.0);
+        comp.ActiveSummons.Add(new CompanionSummon(effect, cloneAttack, cloneAt, now + lifetime, now + 0.35));
     }
 
     static void ExecuteCompanionTrapThrowLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,

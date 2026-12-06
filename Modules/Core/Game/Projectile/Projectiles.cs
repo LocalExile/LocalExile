@@ -473,6 +473,7 @@ public static partial class Game
             ClearThunderstorms();
             ClearStormbindRunes();
             ClearFusillades();
+            ClearSuspendedMirages();
             ClearConflagration();
             ClearExplosiveFuses();
             RetireBannerLocked(Player);

@@ -118,7 +118,8 @@ public static partial class Game
         public ushort Buff, Skill;
         public int Token;
         public int Level;
-        public double Until, Seconds;
+        public int TriggerAction;
+        public double Until, Seconds, TriggerUntil;
         public int LifeDegenPctPerMinute, ShieldDegenPctPerMinute;
         public readonly Dictionary<uint, int> Stats = [];
     }
@@ -156,6 +157,7 @@ public static partial class Game
         AddWitheringStepStats(player, stats);
         AddBerserkStats(player, stats);
         AddPlagueBearerStats(player, stats);
+        AddFocusAffixStats(player, stats);
         if (!SelfBuffs.TryGetValue(player, out var set)) return stats;
         double now = AreaTime(player);
         if (set.EnergyBlade is { } blade)
@@ -175,7 +177,10 @@ public static partial class Game
 
         bool AddRunning(SelfBuff? buff)
         {
-            if (buff is null || now >= buff.Until) return false;
+            if (buff is null) return false;
+            bool active = now < buff.Until
+                || buff.TriggerAction > 0 && player.ActionCount == buff.TriggerAction && now < buff.TriggerUntil;
+            if (!active) return false;
             foreach (var (key, value) in buff.Stats)
                 stats[key] = stats.GetValueOrDefault(key) + value;
             return true;
@@ -273,14 +278,18 @@ public static partial class Game
         double damageSeconds = SkillDurationModifiers.Seconds(GolemStat(own, Stat.BaseSecondarySkillEffectDuration),
             key => GolemStat(playerStats, key), key => GolemStat(own, key));
         var used = SupportedSkill(player, skillId);
-        double swing = attackSeconds ?? (used.Effect >= 0 && SkillsFor(player).IsAttack(used.Effect)
-            ? SupportedAttackSeconds(player, skillId) : 0);
+        bool meleeAttack = attackSeconds.HasValue
+            || used.Effect >= 0 && SkillsFor(player).IsAttack(used.Effect)
+                && (SkillsFor(player).IsMelee(used.Effect) || WeaponProfileFor(player, activeSet: true).Melee);
+        double swing = !meleeAttack ? 0 : attackSeconds ?? SupportedAttackSeconds(player, skillId);
         var damage = set.PhaseRunDamage ??= new();
         if (Math.Abs(player.PhasingUntil - run.Until) < 1e-9) player.PhasingUntil = now;
         run.Until = now;
         damage.Skill = run.Skill;
         damage.Seconds = damageSeconds;
-        damage.Until = now + damageSeconds + Math.Max(0, swing);
+        damage.Until = now + damageSeconds;
+        damage.TriggerAction = swing > 0 ? player.ActionCount : 0;
+        damage.TriggerUntil = swing > 0 ? now + Math.Max(damageSeconds, swing) : 0;
         damage.Stats.Clear();
         damage.Stats[Stat.PhaseRunMeleePhysicalDamagePlusPctFinal] = GolemStat(own, Stat.PhaseRunMeleePhysicalDamagePlusPctFinal);
         if (!player.Connection.Connected) return;

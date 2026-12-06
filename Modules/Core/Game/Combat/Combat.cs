@@ -2475,6 +2475,16 @@ public static partial class Game
             ScheduleVaalArc(player, gem, to, targetId, sequence, arcCast, swingAt ?? AreaTime(player), vaalUse, Current);
             return CompleteSupportedUse(true);
         }
+        if (vaalUse is not null && spellCastMs is int vaalFlameCast && SkillsFor(player).EffectId(gem.Effect) == VaalFlameblastEffect)
+        {
+            ScheduleVaalFlameblast(player, gem, to, sequence, vaalFlameCast, swingAt ?? AreaTime(player), vaalUse, Current);
+            return CompleteSupportedUse(true);
+        }
+        if (vaalUse is not null && spellCastMs is int vaalBlightCast && SkillsFor(player).EffectId(gem.Effect) == VaalBlightEffect)
+        {
+            ScheduleVaalBlight(player, gem, to, vaalBlightCast, swingAt ?? AreaTime(player), vaalUse, Current);
+            return CompleteSupportedUse(true);
+        }
         if (gem.Name is not null && vaalUse is not null && VaalImmortalCallSpell(player, gem.Effect))
         {
             var session = ProjectilesFor(player);
@@ -2743,20 +2753,19 @@ public static partial class Game
                 out from, out to, out _, out monsterTarget)) return;
         }
         else if (!InstantLocationSkill.TryResolve(player, epoch, aim, InTown(player), CurrentStats(), out from, out to)) return;
-        if (!TryBeginSkillCooldownUse(player, skillId, gem.Effect,
-            CooldownForSkill(player, skillId),
-            true, () => { }, out var cooldownUse)) return;
-        if (!await CastGemSkill(player, skillId, from, to, cooldownUse: cooldownUse, locationInstant: true)) return;
+        CooldownUseTicket? cooldownUse = null;
+        (uint Mana, uint Life)? directPaid = null;
         bool accepted = false;
         // Keep the raw aim: IceDash resolves it from the client's position when 0x1ce runs. Sending an already rounded
-        // endpoint can normalize a short diagonal twice and move another cell. Resolve the server copy at this gate too.
+        // endpoint can normalize a short diagonal twice and move another cell. Resolve the server copy at this gate too,
+        // and only reserve cooldown/pay cost after the final endpoint is validated so a failed gate never spends resources.
         await SendWorldRecord(player, player.Id, [],
             $"0x01ce player skill 0x{skillId:x4}: instant {(targetObjectId is uint id ? $"on 0x{id:x}" : $"location ({aim.X}, {aim.Y})")}", atGate: () =>
             {
                 using (ProjectileMutation(player))
                 {
                     var current = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
-                    if (current != gem || cooldownUse?.Current(player) == false
+                    if (current != gem || InTown(player) || player.PlayerLife == 0
                         || GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return null;
                     (int X, int Y) rawAim;
                     bool lockstepFrame = player.Connection.LockstepClient && player.Connection.LockstepFrame is not null;
@@ -2771,27 +2780,26 @@ public static partial class Game
                     from = player.Walk.Position(acceptedAt);
                     if (targetObjectId is uint target)
                     {
-                        if (lockstepFrame)
-                        {
-                            if (!InstantLocationSkill.TryResolveObjectAt(player, epoch, target, InTown(player), CurrentStats(),
-                                acceptedAt, out from, out to, out rawAim, out monsterTarget)) return null;
-                            player.Walk.Teleport(to.X, to.Y, acceptedAt);
-                        }
-                        else if (!InstantLocationSkill.TryCommitObject(player, epoch, target, InTown(player), CurrentStats(),
-                            out rawAim, out to, out monsterTarget)) return null;
+                        if (!InstantLocationSkill.TryResolveObjectAt(player, epoch, target, InTown(player), CurrentStats(),
+                            acceptedAt, out from, out to, out rawAim, out monsterTarget)) return null;
                     }
                     else
                     {
-                        if (lockstepFrame)
-                        {
-                            if (!InstantLocationSkill.TryResolveAt(player, epoch, aim, InTown(player), CurrentStats(),
-                                acceptedAt, out from, out to)) return null;
-                            player.Walk.Teleport(to.X, to.Y, acceptedAt);
-                        }
-                        else if (!InstantLocationSkill.TryCommit(player, epoch, aim, InTown(player), CurrentStats(), out to)) return null;
+                        if (!InstantLocationSkill.TryResolveAt(player, epoch, aim, InTown(player), CurrentStats(),
+                            acceptedAt, out from, out to)) return null;
                         rawAim = ((int)aim.X, (int)aim.Y);
                     }
+                    var cooldownPlan = CooldownForSkill(player, skillId);
+                    if (!TryBeginCooldownUseCore(player, gem.Effect, cooldownPlan, instant: true, () => { },
+                        out cooldownUse, actionToken: null, reserve: true, requestedAt: null, skillId: skillId,
+                        admit: null, reserveAttack: false, triggered: false, advanceProjectiles: false)) return null;
+                    if (cooldownUse is null && PaysOnUse(player, skillId, gem.Effect))
+                    {
+                        if (!PayMana(player, skillId, out uint mana, out uint life)) return null;
+                        directPaid = (mana, life);
+                    }
                     if (cooldownUse?.CommitNativeUse(player, skillId) == false) return null;
+                    player.Walk.Teleport(to.X, to.Y, acceptedAt);
                     if (cooldownUse is { CooldownReset: false, State: { } cooldown })
                     {
                         double now = AreaTime(player);
@@ -2812,6 +2820,7 @@ public static partial class Game
                             if (player.ProjectileActive(epoch)) _ = SendNativeCooldownRefresh(player);
                         });
                     }
+                    ChargesOnSkillUse(player, gem.Effect, false);
                     PhaseRunOnSkillUse(player, skillId);
                     WitheringStepOnSkillUse(player, skillId);
                     accepted = true;
@@ -2821,6 +2830,10 @@ public static partial class Game
             });
         if (accepted)
         {
+            var paid = cooldownUse?.Paid ?? directPaid;
+            if (paid is { } spent && (spent.Mana > 0 || spent.Life > 0))
+                await SendSkillCost(player, spent.Life,
+                    $"0x01b1 player cost {player.PlayerMana} mana, {player.PlayerLife} life (-{spent.Mana} mana, -{spent.Life} life for {gem.Name}) (t={AreaTime(player):0.000})");
             if (player.PlayerLife == 0) return;
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }
             var distiller = await ConsumeMasterDistillerAsync(player, channelled: SkillsFor(player).IsChannelled(gem.Effect));
@@ -3500,7 +3513,8 @@ public static partial class Game
                 ScheduleArcContact(player, session, gem, to, null, () => CanReleaseTimedSpell()
                     && player.ActionInterruptionGeneration == recoveryGeneration
                     && SameTriggerSource(supported, SupportedSkill(player, skillId)), targetId, due, sequence,
-                    criticalRoll ?? CaptureSkillCriticalRoll(player, skillId), sacrifice, more, beidat?.Chains ?? 0, beidat?.More ?? 1, repeat: repeat);
+                    criticalRoll ?? CaptureSkillCriticalRoll(player, skillId), sacrifice, more, beidat?.Chains ?? 0, beidat?.More ?? 1,
+                    repeat: repeat, suspend: release == 0);
                 continue;
             }
             if (timedAreaCast is int timedAreaWindup)
@@ -3508,7 +3522,8 @@ public static partial class Game
                 double windup = sealDelay + timedAreaWindup / 1000d
                     * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
                 var session = ProjectilesFor(player);
-                session.ScheduleTimedAreaSpell(gem, to, targetId, windup, sequence, CanReleaseTimedSpell, criticalRoll, sacrifice, more, repeat);
+                session.ScheduleTimedAreaSpell(gem, to, targetId, windup, sequence, CanReleaseTimedSpell, criticalRoll, sacrifice, more, repeat,
+                    suspendExtraAreas: release == 0 ? cascadeAreas : null);
                 foreach (var area in cascadeAreas)
                     session.ScheduleTimedAreaSpell(gem, area, 0, windup, sequence, CanReleaseTimedSpell, criticalRoll, sacrifice, more, repeat);
                 continue;
@@ -3517,13 +3532,17 @@ public static partial class Game
             {
                 double windup = sealDelay + storm.Cast / 1000d
                     * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
-                foreach (var area in cascadeAreas.Prepend(to))
+                storm.Session.ScheduleFallingStorm(gem, to, windup, CanReleaseTimedSpell, sacrifice, criticalRoll, repeat, more,
+                    suspendExtraAreas: release == 0 ? cascadeAreas : null);
+                foreach (var area in cascadeAreas)
                     storm.Session.ScheduleFallingStorm(gem, area, windup, CanReleaseTimedSpell, sacrifice, criticalRoll, repeat, more);
                 continue;
             }
             if (stormCall)
             {
-                foreach (var area in cascadeAreas.Prepend(to))
+                jobs.Add(PlaceStormCall(player, skillId, gem, to, repeat, actionToken, cooldownUse,
+                    criticalRoll, sacrifice, sealDelay, more, release == 0 ? cascadeAreas : null));
+                foreach (var area in cascadeAreas)
                     jobs.Add(PlaceStormCall(player, skillId, gem, area, repeat, actionToken, cooldownUse,
                         criticalRoll, sacrifice, sealDelay, more));
                 continue;
@@ -3553,7 +3572,8 @@ public static partial class Game
                         targetId: area == to ? targetId : 0);
                 continue;
             }
-            void Hit((int X, int Y) centre) => jobs.Add(AreaSkillHitForUse(repeatRuthless, player, skillId, gem, from,
+            void Hit((int X, int Y) centre, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null) =>
+                jobs.Add(AreaSkillHitForUse(repeatRuthless, player, skillId, gem, from,
                 centre, immediate: channelled, sequence: sequence, actionToken: actionToken, cooldownUse: cooldownUse,
                 criticalRoll: criticalRoll, channelGeneration: channelGeneration, targetId: targetId, repeat: repeat, swingAt: swingAt,
                 repeatDelay: repeat * repeatInterval + sealDelay,
@@ -3562,8 +3582,8 @@ public static partial class Game
                     * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
                 discharge: discharge, cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
                 seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,
-                traumaUse: traumaUse, repeatTargets: repeatTargets));
-            Hit(to);
+                traumaUse: traumaUse, repeatTargets: repeatTargets, suspendExtraAreas: suspendExtraAreas));
+            Hit(to, spell && !channelled && release == 0 ? cascadeAreas : null);
             foreach (var area in cascadeAreas) Hit(area);
         }
         return Task.WhenAll(jobs);
@@ -4221,7 +4241,8 @@ public static partial class Game
         int? rallyingDamage = null, RetainedAreaAttack? retainedAttack = null, IReadOnlyList<uint>? contactTargets = null,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
         TraumaUse? traumaUse = null, SupportedGem? triggeredSpellSource = null, MeleeRepeatTargets? repeatTargets = null,
-        double decayMore = 1, bool projectileImpact = false) =>
+        double decayMore = 1, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null,
+        SuspendedAreaSpell? suspendedSpell = null, bool projectileImpact = false) =>
         AreaSkillHitStrike(player, skillId, gem, from, to, immediate, sequence, actionToken, cooldownUse,
             melee, damageMore, excludeMonster, criticalRoll, channelGeneration, targetId, repeat, radiusOverride, once,
             repeatDelay, radiusMore, sacrifice, swingAt, triggeredCurrent, discharge, 0, null, ruthlessUse, null, scaledBlastChaos,
@@ -4235,7 +4256,7 @@ public static partial class Game
             rallyingDamage: rallyingDamage, contactTargets: contactTargets, hitMore: hitMore, spellMore: spellMore, ailmentMore: ailmentMore,
             forceCritical: forceCritical, incinerateWave: incinerateWave, traumaUse: traumaUse,
             triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets, decayMore: decayMore,
-            projectileImpact: projectileImpact);
+            suspendExtraAreas: suspendExtraAreas, suspendedSpell: suspendedSpell, projectileImpact: projectileImpact);
 
     private static async Task AreaSkillHitStrike(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
@@ -4257,7 +4278,8 @@ public static partial class Game
         LacerateUse? lacerate = null, SupportedGem? triggeredSpellSource = null, bool seismicExerted = false,
         int ancestralTargets = 0, int? rallyingDamage = null, TraumaUse? traumaUse = null, int extraOtherWarcries = 0,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
-        MeleeRepeatTargets? repeatTargets = null, double decayMore = 1, bool projectileImpact = false)
+        MeleeRepeatTargets? repeatTargets = null, double decayMore = 1,
+        IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null, SuspendedAreaSpell? suspendedSpell = null, bool projectileImpact = false)
     {
         var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
@@ -4297,8 +4319,10 @@ public static partial class Game
         using var setupStats = new PlayerStatScope(player);
         var currentGem = SupportedSkill(player, skillId);
         var admittedGem = lacerate?.Source ?? flurryRelease?.Source ?? infernalBlast?.Source ?? retainedAttack?.Gem
-            ?? triggeredSpellSource ?? currentGem;
-        bool ownerContact = retainedAttack?.ProxyActor is null;
+            ?? suspendedSpell?.Source ?? triggeredSpellSource ?? currentGem;
+        var proxyActor = retainedAttack?.ProxyActor
+            ?? (suspendedSpell is { } mirage ? (mirage.Actor, mirage.Origin ?? from) : null);
+        bool ownerContact = proxyActor is null;
         bool linkedSource = ownerContact && (retainedAttack is null && infernalBlast is null && flurryRelease is null && lacerate is null
             || currentGem.Effect == admittedGem.Effect
             && currentGem.Host == admittedGem.Host && ReferenceEquals(currentGem.SourceGem, admittedGem.SourceGem));
@@ -4623,7 +4647,7 @@ public static partial class Game
         Dictionary<int, double>? splashIndexMore = null;
         // Ice Nova's ring reaches each victim in turn (IceNovaRing) and Ground Slam's wave does the same by distance
         // (GroundSlamWave). Incinerate sweeps immediately while held and travels on release.
-        bool ring = !immediate && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action;
+        bool ring = (!immediate || suspendedSpell is not null) && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action;
         bool travellingSweep = ring || wave || vaalWave || fissure || incinerateWave is not null;
         TectonicFissureUse? tectonic = null;
         int frostboltCap = ring ? Stat(global::Stat.IceNovaNumberOfFrostBoltsToCastOn) : 0;
@@ -4656,6 +4680,10 @@ public static partial class Game
             if (effectId == VaalReapEffect && repeat == 0)
                 ReleasePlayerVaalReapLocked(player, admittedGem, skillId, centre, radius, damageMore, now);
             addedChaos = sacrifice?.AddedChaos() ?? 0;
+            if (suspendExtraAreas is not null && ownerContact && triggeredCurrent is null
+                && player.ActionInterruptionGeneration == interruption)
+                (scheduledSession ?? ProjectilesFor(player)).SuspendAreaSpell(gem, admittedGem, from, to, radius,
+                    suspendExtraAreas, damageMore, hitAndAilmentMore, addedChaos, discharge);
             // A freeze or stun that landed after this stage was paid interrupts it before the sweep.
             if (channelGeneration is not null
                 && PlayerActionBlocked(player, AreaTime(player), AreaTime(player))) return;
@@ -4888,13 +4916,23 @@ public static partial class Game
             }
             bool shapeUsesNearby = boneshatter is not null || lacerate is not null
                 || cleave is not null || reaveArc is not null || crushingFist || nearbyOnly || shockConduit;
+            bool flameDashSegment = spell && IsFlameDashEffect(effectId) && from != centre && contactTargets is null;
+            static double PointToSegmentDistance((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
+            {
+                double dx = b.X - a.X, dy = b.Y - a.Y;
+                double lenSq = dx * dx + dy * dy;
+                if (lenSq <= 0) return Dist(p, a);
+                double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0, 1);
+                double px = a.X + t * dx - p.X, py = a.Y + t * dy - p.Y;
+                return Math.Sqrt(px * px + py * py);
+            }
             IEnumerable<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)> TargetsAt((int X, int Y) c) =>
                 (contactTargets is null
                     ? (shapeUsesNearby ? player.Area.MonstersNear(c, radius) : player.Area.Monsters)
                     : contactTargets.Select(id => new KeyValuePair<uint, SpawnedMonster>(id, player.Area.Monsters.GetValueOrDefault(id)!))
                         .Where(entry => entry.Value is not null))
                 .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-                .Select(e => (e.Key, e.Value, e.At, Distance: Dist(e.At, c)))
+                .Select(e => (e.Key, e.Value, e.At, Distance: flameDashSegment ? PointToSegmentDistance(e.At, from, c) : Dist(e.At, c)))
                 .Where(e => e.Key != excludeMonster && e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null
                     && (singleStrikeTarget is null || e.Key == singleStrikeTarget)
                     && (e.Distance <= reachLimit + (crushingFist ? LivingCollision.Size(e.Value) : 0)
@@ -5052,7 +5090,8 @@ public static partial class Game
             if (hexblast)
             {
                 var primary = targetId != 0 ? found.Find(entry => entry.Key == targetId)
-                    : found.OrderBy(entry => entry.Distance).ThenBy(entry => entry.Key).FirstOrDefault();
+                    : found.OrderByDescending(entry => HexblastHex(entry.Value, now) is not null)
+                        .ThenBy(entry => entry.Distance).ThenBy(entry => entry.Key).FirstOrDefault();
                 found.Clear();
                 if (primary.Value is not null)
                 {
@@ -5371,14 +5410,18 @@ public static partial class Game
                     bool freshPlayer = playerStats is null;
                     if (playerStats is null)
                     {
-                        playerStats = new Dictionary<uint, int>(CharacterPlayerStats(player));
-                        if (bloodSpell)
-                            bloodDebuff = CaptureBloodSpell(player, skillId, reap, playerStats, skillStats,
-                                bloodMore * damageMore, ProjectileWorldTime(player));
+                        if (suspendedSpell is { } saved) playerStats = saved.HitInputs.Caster;
+                        else
+                        {
+                            playerStats = new Dictionary<uint, int>(CharacterPlayerStats(player));
+                            if (bloodSpell)
+                                bloodDebuff = CaptureBloodSpell(player, skillId, reap, playerStats, skillStats,
+                                    bloodMore * damageMore, ProjectileWorldTime(player));
+                        }
                         if (!spell && linkedSource && SkillsFor(player).IsMelee(gem.Effect)
                             && admittedGem.WornGrant is not { EffectId: GoreShockwaveEffect })
                             goreShockwave = GoreShockwaveForHit(player, playerStats);
-                        if (spell) extraArcRolls = ArcExtraRolls(player, effectId, playerStats);
+                        if (spell) extraArcRolls = suspendedSpell?.ExtraDamageRolls ?? ArcExtraRolls(player, effectId, playerStats);
                         // Capture the admitted gem and actual source weapon once. The ordinary main hand keeps its local
                         // sources; a shield skill's off hand intentionally carries none of the main hand's local values.
                         var shield = spell || retainedAttack is not null ? null : ShieldWeapon(player, skillId);
@@ -5400,8 +5443,9 @@ public static partial class Game
                         }
                         bool? hitArea = boneshatter?.Pulse ?? (infernalBlast is not null ? true
                             : infernalStrike || pestilentStrike ? false : IsSmite(gem.Effect) ? singleStrikeTarget is null : (bool?)null);
-                        if (SupportedHitInputsFor(player, skillId, weapon: sourceWeapon, charges: discharge?.Charges, capturedGem: admittedGem, area: hitArea)
-                            is not { } capturedInputs) break;
+                        var capturedInputs = suspendedSpell?.HitInputs ?? SupportedHitInputsFor(player, skillId, weapon: sourceWeapon,
+                            charges: discharge?.Charges, capturedGem: admittedGem, area: hitArea);
+                        if (capturedInputs is null) break;
                         var bothOff = shield is null && hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
                         var offInputs = bothOff is not null
                             ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: discharge?.Charges, capturedGem: admittedGem, area: hitArea)
@@ -5410,7 +5454,8 @@ public static partial class Game
                             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
                         {
                             weaponTriggers = retainedAttack is null
-                                ? CaptureWeaponHitTriggers(player, skillId, hand, sourceWeapon, offInputs is null ? null : bothOff)
+                                ? CaptureWeaponHitTriggers(player, skillId, hand, sourceWeapon, offInputs is null ? null : bothOff,
+                                    meleeHit: SkillsFor(player).IsMelee(gem.Effect))
                                 : retainedAttack.WeaponHitTriggers;
                             TriggerGhostCannonsOnAttackLocked(player, hand, sourceWeapon, offInputs is null ? null : bothOff,
                                 m.Walk.Position(AreaTime(player)), AreaTime(player));
@@ -5518,7 +5563,8 @@ public static partial class Game
                                 + playerStats.GetValueOrDefault(global::Stat.FrostBladesMeleeDamagePenetratesPctColdResistance)
                                 + skillStats.GetValueOrDefault(global::Stat.FrostBladesMeleeDamagePenetratesPctColdResistance)) };
                         mods = HitResistMods(playerStats, skillStats, local);
-                        sweepMultiplier = (retainedAttack?.CriticalMultiplier ?? SupportedCriticalMultiplier(player, skillId, sourceWeapon))
+                        sweepMultiplier = (retainedAttack?.CriticalMultiplier ?? suspendedSpell?.CriticalMultiplier
+                                ?? SupportedCriticalMultiplier(player, skillId, sourceWeapon))
                             + flurryBonus.CriticalMultiplier;
                         if (!spell)
                         {
@@ -5823,6 +5869,11 @@ public static partial class Game
                                 skillStats, attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                             && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                     }
+                    else if (suspendedSpell is { } savedCrit)
+                    {
+                        int chance = CriticalChanceOn(player, id, savedCrit.CriticalChance, savedCrit.CriticalVsBlind, savedCrit.CriticalVsGround);
+                        critical = RollCriticalStrike(player, chance, skillStats, attack: false, skillRoll: criticalRoll, playerStats: playerStats);
+                    }
                     else
                     {
                         if (hasElusiveCrit)
@@ -5983,7 +6034,7 @@ public static partial class Game
                     if (shatterFrozen && !isSplashVictim) cull = cull with { ShatterFrozen = true };
                     if (cleaveAttack && VaalCleaveExecutionerCullingActive(player, at) && !cull.CannotKill)
                         cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
-                    applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, rampagePlayer, allyAt: null,
+                    applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, rampagePlayer, allyAt: proxyActor?.At,
                         cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
                         ignoresProximityShield: ignoresProximityShield,
                         ownHit: ownerContact,
@@ -6133,9 +6184,9 @@ public static partial class Game
                                 skillStats: skillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
                                 attackHit: true, exerted: hitExertWarcries > 0) is { } cut)
                             (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
-                        if (hex is not null)
+                        if (victim == 0 && hex is not null)
                         {
-                            if (victim == 0) hexblastExpanded = true;
+                            hexblastExpanded = true;
                             TryConsumeHexblastHex(player, id, m, hex, Stat(global::Stat.HexblastPctChanceToNotConsumeHex));
                         }
                     }
@@ -6267,7 +6318,7 @@ public static partial class Game
             : "";
         Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: {(hammer is not null ? "holy hammer" : spell ? "spell" : "attack")} hit {targets.Count} monster(s) {shape}{contact}{handNote} (t={AreaTime(player):0.000})");
         // An immediate (triggered) spell has no cast clip to draw Discharge's explosion: the server draws it.
-        if (discharge is not null
+        if (ownerContact && discharge is not null
             && SpendDischargedCharges(player, gem.Name, gem.Gem, discharge, Stat(global::Stat.DischargeChanceNotToConsumeChargesPct), targets.Count)
             && immediate && spell)
             await ShowTriggeredDischarge(player, gem.Gem, discharge, centre, radius);
@@ -6276,7 +6327,7 @@ public static partial class Game
         if (holyHammers is { } hammers)
             _ = RunHolyHammers(player, skillId, gem, hammers, skillStats, from, to, radius,
                 hammerTargets!, damageMore, sequence, repeat, criticalRoll);
-        if (effectId != VaalReapEffect && BloodCharges.Uses(Stat) && playerStats is not null)
+        if (ownerContact && effectId != VaalReapEffect && BloodCharges.Uses(Stat) && playerStats is not null)
         {
             bool changed;
             changed = player.PlayerLife > 0 && SettleBloodChargesLocked(player, playerStats, deaths.Count, landed - deaths.Count);
