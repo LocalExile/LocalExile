@@ -4000,6 +4000,10 @@ public static partial class Game
 
             (int X, int Y) aim;
             bool isMonster = false;
+            int heldEffect = player.LockstepSkill.Held
+                ? GemSkillEffects(player).FirstOrDefault(g => g.Id == player.LockstepSkill.Skill).Effect : -1;
+            var animated = AnimatedCastDefinition(player, heldEffect);
+            bool keepTarget = animated is null && player.LockstepSkill.KeepObjectTarget;
             if (player.Area.Monsters.TryGetValue(targetId, out var monster))
             {
                 if (monster.Dead || monster.Life == 0) return;
@@ -4008,6 +4012,11 @@ public static partial class Game
             }
             else if (targetId == player.Id)
                 aim = player.Walk.Position(at);
+            else if (animated is not null && AnimatedObjectAim(player, animated, targetId) is { } animatedAim)
+            {
+                keepTarget = true;
+                aim = animatedAim;
+            }
             else if (fallbackPos is { } pos)
                 aim = pos;
             else
@@ -4019,7 +4028,7 @@ public static partial class Game
                 player.LockstepHold.Update(aim);
                 if (player.LockstepSkill.Held)
                 {
-                    player.LockstepSkill.Retarget(isMonster ? targetId : null, aim);
+                    player.LockstepSkill.Retarget(isMonster || animated is not null && keepTarget ? targetId : null, aim, keepTarget);
                     if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
                     {
                         ChannelAimedAt(player, aim.X, aim.Y, at);
