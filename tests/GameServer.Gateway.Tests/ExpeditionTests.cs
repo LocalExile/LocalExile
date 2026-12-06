@@ -672,5 +672,21 @@ public sealed class ExpeditionTests
             Assert.DoesNotContain(packets, b => b.Length >= 2 && b[0] == 0x00 && b[1] == 0x17);
         }
         finally { Program.Outgoing = previousOutgoing; }
+
+        // Verify MonsterArtifactIiqScale folds MapMods.QuantityFactor (including implicit map IIQ), BaseItemFoundQuantityPlusPct,
+        // and remnant FromLeagueItemQuantityPlusPctPermyriad multiplicatively with the 0.25 floor.
+        var implicitMap = new MapMods(new Dictionary<uint, int>
+        {
+            [Stat.MapItemDropQuantityPlusPct] = 60,
+            [Stat.MapImplicitItemDropQuantityPlusPct] = 40,
+        });
+        int RemnantStats(uint s) => s switch
+        {
+            Stat.BaseItemFoundQuantityPlusPct => 50,
+            Stat.FromLeagueItemQuantityPlusPctPermyriad => 4000, // +40% monster quantity remnant
+            _ => 0,
+        };
+        Assert.Equal(2.0 * 1.9, ExpeditionEncounter.MonsterArtifactIiqScale(implicitMap, RemnantStats), 6);
+        Assert.Equal(0.25, ExpeditionEncounter.MonsterArtifactIiqScale(MapMods.None, s => s == Stat.FromLeagueItemQuantityPlusPctPermyriad ? -9500 : 0), 6);
     }
 }

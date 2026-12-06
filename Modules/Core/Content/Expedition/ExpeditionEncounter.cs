@@ -827,6 +827,14 @@ public sealed class ExpeditionEncounter : IDisposable
     }
 
     // The client data exposes the Infusion switch, not its scaling curve. These values are server calibration.
+    public static double MonsterArtifactIiqScale(MapMods? mapMods, Func<uint, int> monsterStat)
+    {
+        double mapIiq = mapMods?.QuantityFactor ?? 1.0;
+        double monsterIiq = Math.Max(0.0, 1.0
+            + (monsterStat(Stat.BaseItemFoundQuantityPlusPct) + monsterStat(Stat.FromLeagueItemQuantityPlusPctPermyriad) / 100.0) / 100.0);
+        return Math.Max(0.25, mapIiq * monsterIiq);
+    }
+
     public static IReadOnlyList<(uint Stat, int Value)> Enhancement(int remnants) =>
         remnants <= 0 ? [] : [(Stat.MaximumLifePlusPct, remnants * 20), (Stat.DamagePlusPct, remnants * 10),
             (Stat.BaseItemFoundQuantityPlusPct, remnants * 20), (Stat.BaseItemFoundRarityPlusPct, remnants * 20)];
@@ -847,7 +855,7 @@ public sealed class ExpeditionEncounter : IDisposable
             ? Math.Max(0, Array.IndexOf(ExpeditionTables.FactionIds, fid)) : 0;
         int level = Math.Clamp(roll.Monster.Level, 1, 100);
         double levelScale = ExpeditionTables.ArtifactLevelScale(level);
-        double iiqScale = Math.Max(0.25, (100.0 + mapStat(Stat.MapItemDropQuantityPlusPct) + mStat(Stat.BaseItemFoundQuantityPlusPct)) / 100.0);
+        double iiqScale = MonsterArtifactIiqScale(mapMods, mStat);
         double currencyScale = Math.Max(0.0, 100.0 + mStat(Stat.ExpeditionMonstersCurrencyDropQuantityPlusPct)) / 100.0;
         double monsterArtInc = Math.Max(0.0, 100.0 + mStat(Stat.ExpeditionMonstersCurrencyDropQuantityPlusPct)
             + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
