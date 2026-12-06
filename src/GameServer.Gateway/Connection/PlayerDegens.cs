@@ -127,6 +127,7 @@ public sealed class PlayerDegens
     void Set(object source, Rate next, Element element, double fire = 0, double cold = 0, double lightning = 0)
     {
         int index = Find(source);
+        double typedChaos = 0;
         if (next.Total > 0)
         {
             if (index < 0)
@@ -169,7 +170,6 @@ public sealed class PlayerDegens
             removed.NextFree = free;
             free = index;
         }
-        double typedChaos = 0;
         double physical = 0, elemental = 0, other = 0;
         for (int i = 0; i < used; i++)
         {
