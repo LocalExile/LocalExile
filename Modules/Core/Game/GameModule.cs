@@ -282,7 +282,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, MapBeyond.PlayerStats);
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapBeyond.Describe);
         module.Lifetime.Own(IncomingResourceDefences.HandOverFinalTaken([MapBeyond.BossLessDamageStat, Stat.SoulLinkGrantsDamageTakenPlusPctFinal,
-            Stat.DamageTakenPlusPctIfNotHitRecentlyFinal, Rules.NaturesPatienceDamageTaken]));
+            Stat.DamageTakenPlusPctIfNotHitRecentlyFinal]));
         module.Lifetime.Own(IncomingResourceDefences.HandOverOverTimeMoreStat(Stat.PassiveMasteryDamageTakenOverTimePlusPctFinal));
         module.Lifetime.Own(IncomingResourceDefences.HandOverOverTimeMoreStat(Stat.DamageTakenOverTimePlusPctFinal));
         module.Lifetime.Own(EnergyShield.HandOverRechargeMoreStat(Stat.UniqueSoullessEleganceEnergyShieldRechargeRatePlusPctFinal));
@@ -301,8 +301,6 @@ public sealed class GameModule : IModule, IDisposable
         Program.SetGameLogic(new GameLogic(module.Lifetime));
         module.Lifetime.Own(Rules.InstallJoining());
         string id = module.Manifest.Id;
-        GameEvents.AreaTick.Add(id, GameEvents.Always(Rules.TickNaturesPatience));
-        GameEvents.PlayerStatSources.Add(id, Rules.NaturesPatienceStats);
         GameEvents.PlayerLeaving.Add(id, Rules.EndOutgoingPlayerLinksOnLeave);
         GameEvents.PlayerLeaving.Add(id, Rules.ClearDepartingCombatState);
         GameEvents.AreaTick.Add(id, GameEvents.Always(Rules.TickInextricableFate));

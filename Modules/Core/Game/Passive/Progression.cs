@@ -2123,9 +2123,9 @@ public static partial class Game
         // Every such stat multiplies (a tether's tethered_movement_speed_+%_final, Bear Trap's
         // bear_trap_movement_speed_+%_final, Toxic Rain's vines'); no_movement_speed (Bear Trap's beartrap_debuff) stops it.
         foreach (uint finalKey in BuffRows.FinalMovementKeys)
-            if (sources.GetValueOrDefault(finalKey) is int slowFinal and not 0)
+            if (finalKey != Stat.GraspingVinesMovementSpeedPlusPctFinal && sources.GetValueOrDefault(finalKey) is int slowFinal and not 0)
                 bonus = bonus with { MovementVelocityPct = (int)Math.Round((100.0 + bonus.MovementVelocityPct) * Math.Max(0, 100 + slowFinal) / 100) - 100 };
-        int vineSlow = PlayerGraspingVinesMovementPct(player);
+        int vineSlow = CombinedGraspingVinesMovementPct(player, sources.GetValueOrDefault(Stat.GraspingVinesMovementSpeedPlusPctFinal));
         if (vineSlow != 0)
             bonus = bonus with { MovementVelocityPct = (int)Math.Round((100.0 + bonus.MovementVelocityPct) * (100 + vineSlow) / 100) - 100 };
         int fixedMovement = EquipmentInput(Stat.MovementSpeedIsPctOfBase);
