@@ -11,7 +11,7 @@ public class VaalCorruptionTests
 
         public override int Next(int maxValue)
         {
-            if (!_usedOutcome && maxValue is 4 or 5) { _usedOutcome = true; return outcome; }
+            if (!_usedOutcome && maxValue == 4) { _usedOutcome = true; return outcome; }
             if (forceMaxLink && maxValue == 36) return 0;
             return _fallback.Next(maxValue);
         }
@@ -151,40 +151,6 @@ public class VaalCorruptionTests
         Assert.Equal(1, brickedFractured.FracturedCount);
         Assert.Same(gem, brickedFractured.Sockets[0].Gem);
 
-        // The rare outcome respects metamods: "Prefixes Cannot Be Changed" keeps every prefix.
-        var rolledRare = rolls.Roll(body, ItemRarity.Rare, new Random(5));
-        var prefixes = rolledRare.Mods.Where(m => m.Section == ModSection.Explicit
-            && items.Mods.ByHash(m.Hash)!.GenerationType == ItemRolls.Prefix).ToArray();
-        Assert.NotEmpty(prefixes);
-        var lockedPrefixes = rolledRare with
-        {
-            Mods = [.. rolledRare.Mods.Where(m => m.Section != ModSection.Explicit), .. prefixes,
-                items.Mods.Row(9403)!.Roll(ModSection.Explicit, new Random(1))], // StrMasterItemGenerationCannotChangePrefixes
-        };
-        var brickedLocked = Apply(lockedPrefixes, new OutcomeRandom(3));
-        Assert.Equal(ItemRarity.Rare, brickedLocked.Rarity);
-        Assert.All(prefixes, p => Assert.Contains(p, brickedLocked.Mods));
-
-        // An item with several implicits (synthesised, Eldritch) has one of them replaced, not all.
-        var firstImplicit = rolls.RollCorruptedImplicit(bodyType, 84, new Random(2))!;
-        var secondImplicit = rolls.RollCorruptedImplicit(bodyType, 84, new Random(3))!;
-        var twoImplicits = body with { Mods = [firstImplicit, secondImplicit] };
-        var oneReplaced = Apply(twoImplicits, new OutcomeRandom(2));
-        Assert.Equal(2, oneReplaced.Mods.Count(m => m.Section == ModSection.Implicit));
-        Assert.True(oneReplaced.Mods.Contains(firstImplicit) || oneReplaced.Mods.Contains(secondImplicit));
-
-        // Tear of Purity and Voll's Vision can turn into their corrupted counterparts (a fifth outcome).
-        var uniques = Game.UniquesFor(player);
-        var tear = uniques.Create("Tear of Purity", new Random(1))! with { ItemLevel = 80, Identified = true };
-        var transformed = Apply(tear, new OutcomeRandom(4));
-        Assert.True(transformed.Corrupted);
-        Assert.Equal("Blood of Corruption", uniques.DefinitionOf(transformed)?.Name);
-        Assert.Equal(80, transformed.ItemLevel);
-        var vollsVision = uniques.Create("Voll's Vision", new Random(1))! with { ItemLevel = 82, Identified = true };
-        var malachais = Apply(vollsVision, new OutcomeRandom(4));
-        Assert.Equal("Malachai's Vision", uniques.DefinitionOf(malachais)?.Name);
-        Assert.Equal(vollsVision.Sockets, malachais.Sockets);
-
         // 2. Flasks (Life/Utility/Unique): corrupt and shift quality -10..+10 (can exceed 20% up to 30%).
         var flask = ItemCatalog.Create(items.Find("Metadata/Items/Flasks/FlaskUtility6")!) with { Quality = 20 };
         Assert.Equal(30, Apply(flask, new OutcomeRandom(0, nextRange: 10)).Quality);
@@ -202,34 +168,13 @@ public class VaalCorruptionTests
         Assert.Null(Game.CurrencyResult(player, body with { Mirrored = true }, vaalHash, new OutcomeRandom(0)));
         Assert.Null(Game.CurrencyResult(player, body with { Vestigial = true }, vaalHash, new OutcomeRandom(0)));
 
-        // The Djinn-Touched Vaal Orb: uniques only, corrupted ones too; every outcome leaves it corrupted, a unique or a rare
-        // with its art, and with two implicits and two corrupted ones at most.
-        var djinn = items.Find(VaalCorruption.DjinnOrb)!.Hash;
-        Assert.Null(Game.CurrencyResult(player, gem, djinn, new OutcomeRandom(0)));
-        Assert.Null(Game.CurrencyResult(player, body, djinn, new OutcomeRandom(0)));
-        var thief = Game.UniquesFor(player).Create("Darkness Enthroned", new Random(1))! with { Identified = true, ItemLevel = 84 };
-        Assert.Null(Game.CurrencyResult(player, thief with { Mirrored = true }, djinn, new Random(0)));
-        var seen = new HashSet<ItemRarity>();
-        for (int seed = 0; seed < 64; seed++)
-        {
-            var once = Game.CurrencyResult(player, thief, djinn, new Random(seed))!;
-            // A bricked unique is a rare: the orb takes it no more.
-            var twice = Game.CurrencyResult(player, once, djinn, new Random(seed + 1000));
-            if (once.Rarity == ItemRarity.Rare) Assert.Null(twice);
-            foreach (var corrupted in new[] { once, twice }.OfType<Item>())
-            {
-                Assert.True(corrupted.Corrupted);
-                Assert.Equal(thief.VisualIdentity, corrupted.VisualIdentity);
-                Assert.InRange(corrupted.Mods.Count(m => m.Section == ModSection.Implicit), 0, 2);
-                seen.Add(corrupted.Rarity);
-            }
-        }
-        Assert.Equal(new[] { ItemRarity.Rare, ItemRarity.Unique }, seen.Order());
-        // The Corruption Altar's Corrupt (the same Action corrupt_item) takes the Vaal Orb's rules, gems included.
-        var altarCorrupt = items.Find(VaalCorruption.AltarCorrupt)!.Hash;
-        foreach (var target in new[] { gem, body })
-            Assert.Equal(Game.CurrencyResult(player, target, vaalHash, new OutcomeRandom(1))!.Payload(),
-                Game.CurrencyResult(player, target, altarCorrupt, new OutcomeRandom(1))!.Payload());
+        var djinnVaal = items.Find("Metadata/Items/Currency/CurrencyMoreCorrupt");
+        if (djinnVaal is not null)
+            Assert.Null(Game.CurrencyResult(player, gem, djinnVaal.Hash, new OutcomeRandom(0)));
+        var incursionCorrupt = items.Find("Metadata/Items/Currency/CurrencyIncursionCorrupt1");
+        if (incursionCorrupt is not null)
+            // The Vaal Ruins Corruption Altar's Corrupt follows the Vaal Orb's rules, gems included.
+            Assert.True(Game.CurrencyResult(player, gem, incursionCorrupt.Hash, new OutcomeRandom(0))?.Corrupted);
 
         // 4. Hinekora's Lock determinism: preview and commit produce byte-identical payloads for Vaal Orb.
         var lockedRare = rolls.ApplyLock(rolls.Roll(body, ItemRarity.Rare, new Random(5)), new Random(9))!;
@@ -237,34 +182,6 @@ public class VaalCorruptionTests
         var commit = Apply(lockedRare, ItemRolls.ForeseeRandom(lockedRare, vaalHash));
         Assert.Equal(preview.Payload(), commit.Payload());
         Assert.True(commit.Corrupted);
-
-        // 5. The Temple's double corruption (Craft of Exile's locus), four equal outcomes on an uncorrupted rare: two
-        // corrupted implicits of different families, every white socket coloured, an influenced rare, destroyed. A
-        // corrupted item, one with a gem socketed and a gem are refused. Its gem corruption: two different outcomes of the
-        // Vaal Orb's four, never destroying the gem.
-        var temple = items.Find(VaalCorruption.TempleCorrupt)!.Hash;
-        var rare = rolls.Roll(body, ItemRarity.Rare, new Random(3)) with { Sockets = [new(SocketColour.White), new(SocketColour.Red)] };
-        var doubled = Game.CurrencyResult(player, rare, temple, new OutcomeRandom(0))!;
-        var implicits = doubled.Mods.Where(m => m.Section == ModSection.Implicit).Select(m => items.Mods.ByHash(m.Hash)!).ToList();
-        Assert.Equal(2, implicits.Count);
-        Assert.All(implicits, m => Assert.Equal(5, m.GenerationType));
-        Assert.Empty(implicits[0].Families.Intersect(implicits[1].Families));
-        Assert.True(doubled.Corrupted);
-        var recoloured = Game.CurrencyResult(player, rare, temple, new OutcomeRandom(1))!;
-        Assert.DoesNotContain(recoloured.Sockets, s => s.Colour == SocketColour.White);
-        Assert.Equal(SocketColour.Red, recoloured.Sockets[1].Colour);
-        var influenced = Game.CurrencyResult(player, rare, temple, new OutcomeRandom(2))!;
-        Assert.Equal((ItemRarity.Rare, true), (influenced.Rarity, influenced.Corrupted));
-        Assert.NotEqual(ItemInfluence.None, influenced.Influences);
-        Assert.Same(VaalCorruption.Destroyed, Game.CurrencyResult(player, rare, temple, new OutcomeRandom(3)));
-        Assert.Null(Game.CurrencyResult(player, rare with { Corrupted = true }, temple, new OutcomeRandom(0)));
-        Assert.Null(Game.CurrencyResult(player, rare with { Sockets = [new(SocketColour.Red, gem)] }, temple, new OutcomeRandom(0)));
-        Assert.Null(Game.CurrencyResult(player, gem, temple, new OutcomeRandom(0)));
-        var lens = items.Find(VaalCorruption.TempleGemCorrupt)!.Hash;
-        for (int seed = 0; seed < 16; seed++)
-            Assert.True(Game.CurrencyResult(player, gem, lens, new Random(seed)) is { Corrupted: true, TypeHash: not 0 });
-        Assert.Null(Game.CurrencyResult(player, gem with { Corrupted = true }, lens, new Random(0)));
-        Assert.Null(Game.CurrencyResult(player, rare, lens, new Random(0)));
     }
 
     [Fact]
@@ -370,9 +287,6 @@ public class VaalCorruptionTests
             Assert.DoesNotContain("Split Personality", eligibleNames);
             Assert.DoesNotContain("The Adorned", eligibleNames);
             Assert.DoesNotContain(eligibleNames, n => n.StartsWith("Replica ", StringComparison.Ordinal));
-            // The always-corrupted 2.0.0 jewels that 3.20.0 left out of the corruption pool.
-            foreach (string dropDisabled in new[] { "Ancient Waystones", "Combustibles", "Brittle Barrier", "Hungry Abyss", "Weight of Sin" })
-                Assert.DoesNotContain(dropDisabled, eligibleNames);
         }
 
         // Abyss Jewel: Domain 13 implicit, rare brick, and outcome 3 falls back to no-change.

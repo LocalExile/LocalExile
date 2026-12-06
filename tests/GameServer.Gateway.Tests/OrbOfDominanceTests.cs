@@ -34,7 +34,7 @@ public class OrbOfDominanceTests
         [.. item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => Program.Items.Mods.ByHash(m.Hash)!.Row)];
 
     [Fact]
-    public async Task Dominance_and_awakening_through_the_currency_use_follow_their_rules_and_spend_one_orb()
+    public async Task Dominance_through_the_currency_use_upgrades_by_the_client_table_and_spends_one_orb()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;
@@ -93,6 +93,51 @@ public class OrbOfDominanceTests
             Assert.Equal(0, spent);
             Assert.Equal(Rows(refused), rows);
         }
+    }
+
+    [Fact]
+    public void Dominance_picks_the_removed_and_the_upgraded_mod_uniformly()
+    {
+        // Three spawnable Hunter body armour mods from the client table, each upgrading to a row none of the others is.
+        var upgrades = new List<(int From, int To)>();
+        foreach (var r in GameServer.Core.ClientTables.Table("InfluenceModUpgrades"))
+        {
+            int from = r.Int("InfluenceMod"), to = r.Int("UpgradedMod");
+            if (upgrades.Count < 3 && Mod(from).SpawnWeights.Any(w => w.Tag == "body_armour_basilisk" && w.Weight > 0)
+                && upgrades.All(u => u.To != to && u.From != to && u.To != from))
+                upgrades.Add((from, to));
+        }
+        Assert.Equal(3, upgrades.Count);
+        var item = HunterBodyArmour([.. upgrades.Select(u => u.From)]);
+        var random = new Random(12345);
+        var removed = new Dictionary<int, int>();
+        var upgraded = new Dictionary<int, int>();
+        const int Trials = 6000;
+        for (int i = 0; i < Trials; i++)
+        {
+            var rows = Rows(OrbOfDominance.Apply(Program.Items, item, random)!);
+            Assert.Equal(2, rows.Length);
+            foreach (var (from, to) in upgrades)
+            {
+                if (!rows.Contains(from) && !rows.Contains(to)) removed[from] = removed.GetValueOrDefault(from) + 1;
+                if (rows.Contains(to)) upgraded[from] = upgraded.GetValueOrDefault(from) + 1;
+            }
+        }
+        // Three eligible mods: each is removed and each is upgraded one time in three (±3 %).
+        foreach (var (from, _) in upgrades)
+        {
+            Assert.InRange(removed.GetValueOrDefault(from) / (double)Trials, 1 / 3.0 - 0.03, 1 / 3.0 + 0.03);
+            Assert.InRange(upgraded.GetValueOrDefault(from) / (double)Trials, 1 / 3.0 - 0.03, 1 / 3.0 + 0.03);
+        }
+    }
+
+    [Fact]
+    public async Task Awakening_keeps_one_influenced_mod_of_each_item_for_one_orb_and_refuses_the_rest()
+    {
+        using var f = new TriggeredSummonTests.Fixture();
+        var player = f.Player;
+        var items = Game.ItemsOf(player);
+        uint inventory = PlayerInventories.InventoryId(PlayerInventories.MainInventory);
 
         // Awakener's Orb (C→S 0x73): the first item is destroyed and the second comes back rare with both influences, one
         // influenced mod of each that share no family (Craft of Exile's awaken) and new mods to 4-6, for one orb. The Hunter
@@ -145,42 +190,6 @@ public class OrbOfDominanceTests
             Assert.Equal(0, spent);
             Assert.Equal(Rows(donor), Rows(Assert.IsType<Item>(donorAfter)));
             Assert.Equal(Rows(target), Rows(targetAfter));
-        }
-    }
-
-    [Fact]
-    public void Dominance_picks_the_removed_and_the_upgraded_mod_uniformly()
-    {
-        // Three spawnable Hunter body armour mods from the client table, each upgrading to a row none of the others is.
-        var upgrades = new List<(int From, int To)>();
-        foreach (var r in GameServer.Core.ClientTables.Table("InfluenceModUpgrades"))
-        {
-            int from = r.Int("InfluenceMod"), to = r.Int("UpgradedMod");
-            if (upgrades.Count < 3 && Mod(from).SpawnWeights.Any(w => w.Tag == "body_armour_basilisk" && w.Weight > 0)
-                && upgrades.All(u => u.To != to && u.From != to && u.To != from))
-                upgrades.Add((from, to));
-        }
-        Assert.Equal(3, upgrades.Count);
-        var item = HunterBodyArmour([.. upgrades.Select(u => u.From)]);
-        var random = new Random(12345);
-        var removed = new Dictionary<int, int>();
-        var upgraded = new Dictionary<int, int>();
-        const int Trials = 6000;
-        for (int i = 0; i < Trials; i++)
-        {
-            var rows = Rows(OrbOfDominance.Apply(Program.Items, item, random)!);
-            Assert.Equal(2, rows.Length);
-            foreach (var (from, to) in upgrades)
-            {
-                if (!rows.Contains(from) && !rows.Contains(to)) removed[from] = removed.GetValueOrDefault(from) + 1;
-                if (rows.Contains(to)) upgraded[from] = upgraded.GetValueOrDefault(from) + 1;
-            }
-        }
-        // Three eligible mods: each is removed and each is upgraded one time in three (±3 %).
-        foreach (var (from, _) in upgrades)
-        {
-            Assert.InRange(removed.GetValueOrDefault(from) / (double)Trials, 1 / 3.0 - 0.03, 1 / 3.0 + 0.03);
-            Assert.InRange(upgraded.GetValueOrDefault(from) / (double)Trials, 1 / 3.0 - 0.03, 1 / 3.0 + 0.03);
         }
     }
 }

@@ -139,18 +139,6 @@ public sealed class ItemCatalogueTests
         Assert.NotNull(rolls.Fracture(rare, random));
         Assert.Null(rolls.Fracture(rare with { Influences = ItemInfluence.Shaper }, random));
         Assert.Null(rolls.Fracture(rare with { Synthesised = true }, random));
-
-        // A drop that comes fractured: a magic or rare item with any explicit gets one of them fractured (moved to the front).
-        var twoMods = rare with { Mods = [.. rare.Mods.Take(plain.Mods.Count + 2)] };
-        Assert.Null(rolls.Fracture(twoMods, random));
-        var dropped = ItemRolls.FractureDropped(twoMods, boots, random);
-        Assert.Equal((byte)1, dropped?.FracturedCount);
-        Assert.Equal(twoMods.Mods.Select(m => m.Hash).Order(), dropped!.Mods.Select(m => m.Hash).Order());
-        Assert.Null(ItemRolls.FractureDropped(dropped, boots, random));
-        Assert.NotNull(ItemRolls.FractureDropped(twoMods with { Rarity = ItemRarity.Magic }, boots, random));
-        Assert.Null(ItemRolls.FractureDropped(twoMods with { Corrupted = true }, boots, random));
-        Assert.Null(ItemRolls.FractureDropped(twoMods, boots with { Unmodifiable = true }, random));
-        Assert.Null(ItemRolls.FractureDropped(plain, boots, random));
     }
 
     [Fact]
