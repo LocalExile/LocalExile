@@ -54,7 +54,7 @@ public sealed class BreachMetaProgressionTests
         Assert.Equal(0x12345678u, skillEntityId);
 
         // 4. BrequelFruit Component 170 (u32 LE fleshgraftLevel), Foulborn Mods bit 9 (0x0200), SQLite save round-trip,
-        //    UniqueCatalog.Reforge refusal, Foulborn orbs, and MutatedUniqueCatalog (365 mods).
+        //    UniqueCatalog.Reforge of a Foulborn unique, Foulborn orbs, and MutatedUniqueCatalog (365 mods).
         var items = Program.Items;
         var fruitType = items.ById("Metadata/Items/Chayula/EquipmentFruit");
         Assert.NotNull(fruitType);

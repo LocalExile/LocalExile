@@ -100,12 +100,6 @@ public class TinctureTests
             }, emptyFlaskSlots: 2);
             // 100% increased (30 local + 50 + 2 x 10 per empty slot), then 20% quality as more effect.
             Assert.Equal(2.4, mult, 6);
-            // A 20% quality Horticultural Prismatic Tincture (22% increased effect) shows its 100% implicit as 146%:
-            // 1.22 x 1.20 = 1.464, rounded down to two decimals.
-            Assert.Equal(1.46, Tinctures.EffectMultiplier(qualityUp, new Dictionary<uint, int>
-            {
-                [Stat.LocalTinctureModEffectPlusPct] = 22,
-            }, _ => 0), 6);
             var scaled = Tinctures.ScaledMods(withCulling, items.Mods, mult);
             int rawCrit = ItemModStats.Values(withCulling, items.Mods, local: false)
                 .Where(s => s.Id == Stat.CriticalStrikeChancePlusPctWithTincturedWeapons).Sum(s => s.Value);

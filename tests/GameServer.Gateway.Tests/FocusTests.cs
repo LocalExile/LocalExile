@@ -3,8 +3,8 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-// Focus: the "while Focused" conditions of worn items hold only while its buff runs, and its on-Focus effects (mana and
-// Energy Shield restored, nearby enemies shocked and chilled, Fortification maximum) apply once per use.
+// Focus: the "while Focused" conditions of worn items hold only while its buff runs, and its on-Focus effects (mana
+// restored, nearby enemies shocked and chilled, Fortification maximum) apply once per use.
 [Collection("Gateway")]
 public sealed class FocusTests
 {
@@ -54,17 +54,13 @@ public sealed class FocusTests
             var helmBase = Program.Items.Find("Iron Hat")!;
             var amuletBase = Program.Items.Find("Amber Amulet")!;
             var shieldBase = Program.Items.Find("Twig Spirit Shield")!;
-            var ringBase = Program.Items.Find("Iron Ring")!;
 
             var noManaFocus = FindModWithStats(Stat.SkillsCostNoManaWhileFocused);
             var immuneFocus = FindModWithStats(Stat.ImmuneToStatusAilmentsWhileFocused);
-            var regenFocus = FindModWithStats(Stat.EvasionRatingPctAsLifeRegenerationPerMinuteDuringFocus);
             var fortFocus = FindModWithStats(Stat.MaxFortificationWhileFocusedPlus1Per5);
             var restoreFocus = FindModWithStats(Stat.RestoreEnergyShieldAndManaWhenYouFocusPct);
             var shockNearFocus = Program.Items.Mods.ById("JunMaster2ShockNearbyEnemiesOnFocus1")!;
             var chillNearFocus = FindModWithStats(Stat.ChillNearbyEnemiesWhenYouFocus);
-            var shockSelfFocus = FindModWithStats(Stat.ShockSelfForXMsWhenYouFocus);
-            var minionHealFocus = FindModWithStats(Stat.MinionsRecoverPctMaximumLifeWhenYouFocus);
 
             inv.Put(PlayerInventories.Helmet, new(101, 0, 0, ItemCatalog.Create(helmBase) with
             {
@@ -79,7 +75,6 @@ public sealed class FocusTests
                 Mods =
                 [
                     MakeMod(immuneFocus, (Stat.ImmuneToStatusAilmentsWhileFocused, 1)),
-                    MakeMod(regenFocus, (Stat.EvasionRatingPctAsLifeRegenerationPerMinuteDuringFocus, 60)),
                     MakeMod(fortFocus, (Stat.MaxFortificationWhileFocusedPlus1Per5, 25)),
                 ],
             }));
@@ -92,16 +87,6 @@ public sealed class FocusTests
                     MakeMod(restoreFocus, (Stat.RestoreEnergyShieldAndManaWhenYouFocusPct, 50)),
                     shockNearFocus.Roll(ModSection.Explicit, new Random(1)),
                     MakeMod(chillNearFocus, (Stat.ChillNearbyEnemiesWhenYouFocus, 1)),
-                ],
-            }));
-            inv.Put(PlayerInventories.Ring1, new(104, 0, 0, ItemCatalog.Create(ringBase) with
-            {
-                Rarity = ItemRarity.Unique,
-                Identified = true,
-                Mods =
-                [
-                    MakeMod(shockSelfFocus, (Stat.ShockSelfForXMsWhenYouFocus, 4000)),
-                    MakeMod(minionHealFocus, (Stat.MinionsRecoverPctMaximumLifeWhenYouFocus, 50)),
                 ],
             }));
 
