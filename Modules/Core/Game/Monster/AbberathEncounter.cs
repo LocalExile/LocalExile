@@ -171,6 +171,10 @@ internal sealed class AbberathEncounter : IEncounter
         public async Task Step(Player runner, double now)
         {
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
+            // Base order: the old per-player Tick bound the jump-out markers before Step created the gates. Keep the
+            // area broadcast once per frame and ahead of gatesInit, so a first engagement sends marker creates first.
+            if (jumpOutMarkers.Count > 0)
+                await BindSceneMarkers(runner, jumpOutMarkers, "[Abberath] jump-out marker");
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             hoofBurns.RemoveAll(b => now >= b.Ends);
@@ -187,9 +191,6 @@ internal sealed class AbberathEncounter : IEncounter
                     if (await CreateGate(runner, DoorPhase2Type, gp, startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
                         p2Gates.Add(g);
             }
-            // The area broadcast, once per area frame; the old per-player Tick called it for every player.
-            if (jumpOutMarkers.Count > 0)
-                await BindSceneMarkers(runner, jumpOutMarkers, "[Abberath] jump-out marker");
 
             var p1Entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Phase1);
             var p2Entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Phase2);
