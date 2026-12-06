@@ -209,7 +209,9 @@ public static partial class Game
             k => playerStats.GetValueOrDefault(k), k => gem.Stats.GetValueOrDefault(k),
             DurationKinds(player, gem.Effect)));
         int rateMs = gem.Stats.GetValueOrDefault(Stat.BarnacleSnapBaseActivateRateMs, BarnacleSnapBaseRateMs);
-        double speedFactor = Math.Max(0.2, 1 + playerStats.GetValueOrDefault(Stat.AttackSpeedPlusPct) / 100.0);
+        double attackSpeed = (double)playerStats.GetValueOrDefault(Stat.AttackSpeedPlusPct)
+            + gem.Stats.GetValueOrDefault(Stat.AttackSpeedPlusPct);
+        double speedFactor = Math.Max(0.2, 1 + attackSpeed / 100.0);
         double interval = Math.Max(0.15, (rateMs > 0 ? rateMs : BarnacleSnapBaseRateMs) / 1000.0 / speedFactor);
         int baseRadius = gem.Stats.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius, BarnacleSnapBaseRadius);
         int radius = SkillRadius(player, baseRadius > 0 ? baseRadius : BarnacleSnapBaseRadius, gem.Stats, spell: false, gem.Effect, playerStats);
