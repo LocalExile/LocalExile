@@ -44,7 +44,8 @@ public static partial class Game
         }
         foreach (var (name, stat, value) in JourneyTattoos)
         {
-            int total = PerTattoo(name, value);
+            int copies = tattoos.Count(entry => allocated.Contains(entry.Key) && entry.Value == name);
+            int total = ActorScale.Saturate((long)PerTattoo(name, value) * copies);
             if (total != 0) Add(stat, total);
         }
         bool ancestral = tattoos.Any(kv => allocated.Contains(kv.Key)
