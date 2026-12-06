@@ -1320,6 +1320,7 @@ public static partial class Game
         {
             aim = locusAim
                 ? player.Walk.Position(now)
+                : placed.Mine && effect == "RainOfArrows" ? placed.At
                 : player.Area.MonstersNear(placed.At, 60)
                     .Where(m => m.Value is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, WorldHidden: false }
                         && !MonsterAsleep(player, m.Key))
