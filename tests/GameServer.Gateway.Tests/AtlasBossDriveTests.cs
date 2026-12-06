@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
@@ -9,8 +10,8 @@ namespace GameServer.Gateway.Tests;
 // spawn in MapWorldsShapersRealm looked like it worked, but its swings still never reached the player). The controller
 // is driven in both places: it reaches Act and orders its first swing. One guard between the controller and the client
 // then swallows every ordered swing while the player still has entry protection: Game.InGracePeriod in
-// Monsters.MonsterSwing (Monsters.cs:1426), which the ordinary monsters' AI passes through as well. These two tests
-// drive Step with a hand-set clock and a real socket, so the two halves are told apart.
+// Monsters.MonsterSwing (Monsters.cs:1426), which the ordinary monsters' AI passes through as well. These tests
+// drive Bind/Step with a hand-set clock and a real socket, so the halves are told apart.
 public sealed class AtlasBossDriveTests
 {
     const uint BossId = 0x80000d4;
@@ -50,6 +51,46 @@ public sealed class AtlasBossDriveTests
             Assert.Equal(0x01ab, (ushort)(header[0] << 8 | header[1]));
             // MonsterSwing's own order (Monsters.MonsterSwingOrderLocked) is what stamps these.
             Assert.True(boss.SwingGeneration > 0, "the swing never went through the send gate");
+        }
+        finally
+        {
+            lifetime.Stop(ex => throw ex);
+            Game.CombatLifetime = previousLifetime;
+            Program.SetGameLogic(previousLogic!);
+        }
+    }
+
+    // The creator is already in the fight's player list when the fight is built, so the old constructor added it to
+    // `bound` too and the first Bind returned early: the creator never received the one bar the other viewers get.
+    // This drives the first host Bind with a real socket and checks the 0x02bc state-machine record itself.
+    [Fact]
+    public async Task The_creator_gets_the_boss_bar_on_the_first_bind()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new TcpClient();
+        var accepting = listener.AcceptTcpClientAsync();
+        client.Connect(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var server = await accepting;
+
+        var serverCiphers = new ConnectionCiphers(new byte[64], isClient: false);
+        var clientCiphers = new ConnectionCiphers(new byte[64], isClient: true);
+        var previousLogic = Program.GameLogicOrNull;
+        var previousLifetime = Game.CombatLifetime;
+        var lifetime = new ModuleLifetime("Game");
+        try
+        {
+            Game.CombatLifetime = lifetime;
+            Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
+
+            var (player, boss) = MeleeSetup(server.GetStream(), serverCiphers);
+            boss.States = new StateMachineData([0, 0], 0, ["boss_life_bar", "aggro"]);
+            var fight = new ShaperFight(BossId, boss, player);
+
+            await fight.Bind(player);
+
+            var header = await ReadFrame(client.GetStream(), clientCiphers, 2);
+            Assert.Equal(0x02bc, (ushort)(header[0] << 8 | header[1]));
         }
         finally
         {
