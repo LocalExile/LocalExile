@@ -107,7 +107,8 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   start on this client build): Gruthkul `2_7_9` controller active, Upheaval/Despair Wave/Earthquake casts,
   and the sub-50% enrage after damage; Abberath `2_6_8` phase 1 controller and Meteor Upheaval casts; a
   `Game` module hot reload unloaded/loaded while the client stayed in the area; `Game_TRACE=ai` reported
-  `host=... invariant=ok` with `rejected=0`/`cancelled=0`.
+  `host=... invariant=ok` with `rejected=0`/`cancelled=0`; `pause` (C→S 0x01d4) answered 0x01d3
+  paused/resumed, and `/ai off`/`/ai on` toggled the crowd.
 - Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
   instance; the Vastiri mummy `Use` wave was not repeated; the one-hit King run skipped the
   92/73/55 rituals.
