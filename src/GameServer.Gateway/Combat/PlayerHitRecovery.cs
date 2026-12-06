@@ -17,6 +17,14 @@ public sealed class PlayerHitRecovery
         bool Attack = true, bool Spell = false, bool Suppressed = false, bool OnlyPhysical = true,
         bool Blocked = false, bool HasCurrentEnergyShield = false, bool AlwaysStun = false)
     {
+        public bool HadRecentHit { get; init; }
+        public HitContext(bool hadRecentHit, bool Melee, double PhysicalShare, bool Attack, bool Spell, bool Suppressed,
+            bool OnlyPhysical, bool Blocked, bool HasCurrentEnergyShield, bool AlwaysStun)
+            : this(Melee, PhysicalShare, Attack, Spell, Suppressed, OnlyPhysical, Blocked, HasCurrentEnergyShield, AlwaysStun)
+        {
+            HadRecentHit = hadRecentHit;
+        }
+
         public uint MaximumEnergyShield { get; init; }
 
         public static readonly HitContext Default = new(Melee: true, PhysicalShare: 1.0);
