@@ -165,14 +165,19 @@ public static partial class Game
                         CleanupDeadMonsterLocked(player.Area, id.Value, m);
                         CollectVaalSoulAtDeathLocked(player, m);
                         ShockOnKillLocked(player, m, stats, now);
-                        if (aura.Marks.Remove(id.Value, out ushort b)) aura.Left.Add((id.Value, b));
+                        aura.IndependentCarry?.Remove(id.Value);
+                        if (aura.Marks.Remove(id.Value, out ushort b) && aura.ShowBuff) aura.Left.Add((id.Value, b));
                         TriggerElementalRelicLocked(player, m, hit: false, killed: true);   // damage over time is no hit
                     }
                     hits.Add((id.Value, m, m.Life, damage));
                     if (stageStarts) CommitBossStage(player, id.Value, m, now);
                 }
             }
-            else aura.Applications.Clear();
+            else
+            {
+                aura.Applications.Clear();
+                aura.IndependentCarry?.Clear();
+            }
             left = [.. aura.Left];
             if (aura.Totem is { } buffTotem)
             {
