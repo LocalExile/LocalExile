@@ -30,9 +30,6 @@ public sealed class FixtureDrainRaceTests
         {
             escaped = ex.GetType().FullName + ": " + ex.Message.Replace("\r", " ").Replace("\n", " ");
         }
-        var outPath = @"H:\workspace\New project\PoE-PrivateServer\data\llm_tasks\integration\LD-3861\out\fixture_drain_race.txt";
-        Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
-        File.WriteAllText(outPath, "escaped=" + escaped + "");
         Assert.Equal("false", escaped);   // FIXED shape mirrors the Fixture: the filter must catch this
     }
 
