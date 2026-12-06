@@ -19,6 +19,7 @@ static partial class QuestobjectsRules
         public int X, Y;
         public float Rotation;
         public bool Opened;
+        public bool Opening;
     }
 
     static readonly RuleTable<InstanceState, List<IzaroChest>> IzaroChests = new();
@@ -46,7 +47,8 @@ static partial class QuestobjectsRules
         return picked;
     }
 
-    // The chamber's chests, placed once per instance and sent to whoever enters.
+    // The chamber's chests, placed once as the instance is generated (GameEvents.AreaGenerated): shared area objects
+    // that a party member entering later is replayed with the area.
     internal static async Task SpawnIzaroChests(Player player)
     {
         if (!LabyrinthDay.IsChamber(player.Layout.Id) || LabyrinthDay.DifficultyOf(player.Layout.Id) is not int tier
@@ -54,18 +56,16 @@ static partial class QuestobjectsRules
         List<IzaroChest> placed;
         lock (IzaroChests)
         {
-            if (!IzaroChests.TryGetValue(instance, out placed!))
+            if (IzaroChests.TryGetValue(instance, out _)) return;
+            var markers = player.Layout.Level?.RoomObjects.Where(o => o.Type == IzaroChestMarker).ToList() ?? [];
+            var types = RollIzaroChestTypes(tier, LeagueFor(player).HardMode, markers.Count, AreaRng(player));
+            placed = [.. markers.Zip(types, (m, type) => new IzaroChest
             {
-                var markers = player.Layout.Level?.RoomObjects.Where(o => o.Type == IzaroChestMarker).ToList() ?? [];
-                var types = RollIzaroChestTypes(tier, LeagueFor(player).HardMode, markers.Count, AreaRng(player));
-                placed = [.. markers.Zip(types, (m, type) => new IzaroChest
-                {
-                    Id = player.TakeObjectId(), Type = type, X = m.X, Y = m.Y, Rotation = m.Rotation,
-                })];
-                IzaroChests.AddOrUpdate(instance, placed);
-                Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's Treasure: {placed.Count} chest(s) of tier {tier} "
-                    + $"on {markers.Count} marker(s): {string.Join(", ", placed.Select(c => c.Type[(c.Type.LastIndexOf('/') + 1)..]))}");
-            }
+                Id = player.TakeObjectId(), Type = type, X = m.X, Y = m.Y, Rotation = m.Rotation,
+            })];
+            IzaroChests.AddOrUpdate(instance, placed);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's Treasure: {placed.Count} chest(s) of tier {tier} "
+                + $"on {markers.Count} marker(s): {string.Join(", ", placed.Select(c => c.Type[(c.Type.LastIndexOf('/') + 1)..]))}");
         }
         foreach (var chest in placed) await SendIzaroChest(player, chest, "placed");
     }
@@ -83,38 +83,59 @@ static partial class QuestobjectsRules
             $"0x02bb Izaro's Treasure 0x{chest.Id:x} {what} at ({chest.X}, {chest.Y})", wake: true);
     }
 
-    // Opening a chest takes one Treasure Key from the main or expanded inventory.
+    // Opening a chest takes one Treasure Key from the main or expanded inventory, once Izaro is beaten (the chamber's
+    // chests stand behind his arena's locked door). The chest is reserved before the key is taken, so two players
+    // clicking it at once spend one key; the opening finishes for the party even if the opener leaves meanwhile.
     internal static async Task<bool> OpenIzaroChest(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (player.Instance is not { } instance || !IzaroChests.TryGetValue(instance, out var chests)) return false;
         IzaroChest? chest;
         lock (IzaroChests) chest = chests.FirstOrDefault(c => c.Id == use.TargetId);
         if (chest is null) return false;
-        if (chest.Opened) return true;
+        if (chest.Opened || !instance.HasState(IzaroFights.Beaten)) return true;
         if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, IzaroChestReach, out var walk)) return true;
-        var (action, now, _, _, arrive) = walk;
-        if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
-        if (!await TakeTreasureKey(player))
+        var (action, now, here, _, arrive) = walk;
+        if (!use.Started)
+            await SendWorldRecord(player, player.Id,
+                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, chest.X, chest.Y, use.SkillId, use.Sequence, use.Flags,
+                    targetObjectId: chest.Id), null, still: () => PlayerActionCurrent(player, action));
+        try
         {
-            await PlayerOf(player).Tell("Izaro's Treasure needs a Treasure Key.");
+            if (arrive > now) await AreaDelay(player, arrive - now);
+            if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea
+                || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (chest.X, chest.Y), IzaroChestReach))
+                return true;
+            lock (IzaroChests)
+            {
+                if (chest.Opened || chest.Opening) return true;
+                chest.Opening = true;
+            }
+            if (!await TakeTreasureKey(player))
+            {
+                lock (IzaroChests) chest.Opening = false;
+                await PlayerOf(player).Tell("Izaro's Treasure needs a Treasure Key.");
+                return true;
+            }
+            uint oldId;
+            lock (IzaroChests)
+            {
+                chest.Opened = true;
+                chest.Opening = false;
+                oldId = chest.Id;
+                chest.Id = player.TakeObjectId();
+            }
+            await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1), $"0x02bc Izaro's Treasure 0x{oldId:x} opens");
+            await AreaDelay(player, 0.6);
+            if (LiveAreaPlayer(player, instance) is not { } live) return true;
+            await SendWorldRemoval(live, oldId, null);
+            await SendIzaroChest(live, chest, "opened");
+            await DropIzaroChestLoot(live, chest);
             return true;
         }
-        uint oldId;
-        lock (IzaroChests)
+        finally
         {
-            if (chest.Opened) return true;
-            chest.Opened = true;
-            oldId = chest.Id;
-            chest.Id = player.TakeObjectId();
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null, still: () => PlayerActionCurrent(player, action));
         }
-        await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1), $"0x02bc Izaro's Treasure 0x{oldId:x} opens");
-        await AreaDelay(player, 0.6);
-        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return true;
-        await SendWorldRemoval(player, oldId, null);
-        await SendIzaroChest(player, chest, "opened");
-        await DropIzaroChestLoot(player, chest);
-        return true;
     }
 
     static async Task<bool> TakeTreasureKey(Player player)
@@ -122,13 +143,14 @@ static partial class QuestobjectsRules
         var items = ItemsOf(player);
         if (ItemsFor(player).Find(TreasureKeyType) is not { } key) return false;
         foreach (byte row in new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory })
-        {
-            if (items.Items(row).FirstOrDefault(i => i.Item.TypeHash == key.Hash) is not { } found) continue;
-            if (items.ConsumeOne(row, found.Id) is not { } taken) continue;
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row),
-                [found.Id], taken.Left is { } left ? [left] : []), "0x00bf Treasure Key used on Izaro's Treasure");
-            return true;
-        }
+            foreach (var found in items.Items(row).Where(i => i.Item.TypeHash == key.Hash).ToList())
+            {
+                // An offered stack (in a trade window) is refused: the next one in the row is tried.
+                if (items.ConsumeOne(row, found.Id) is not { } taken) continue;
+                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row),
+                    [found.Id], taken.Left is { } left ? [left] : []), "0x00bf Treasure Key used on Izaro's Treasure");
+                return true;
+            }
         return false;
     }
 

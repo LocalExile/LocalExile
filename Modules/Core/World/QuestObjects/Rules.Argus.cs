@@ -59,9 +59,15 @@ static partial class QuestobjectsRules
         return (room.X + (turned ? room.Height : room.Width) / 2, room.Y + (turned ? room.Width : room.Height) / 2);
     }
 
-    internal static async Task ArgusKilled(MonsterKill kill)
+    const string ArgusKeyDropped = "labyrinth.argusTreasureKey";
+
+    // Every kill of Argus (by the player, a minion, a totem, a trap or a mine) drops his one Treasure Key: GameEvents.Kill
+    // fires for all of them, and the instance claim keeps a Gravebind party member's shared kill from dropping another.
+    internal static void ArgusKilled(KillContext kill)
     {
-        if (kill.Monster.VarietyId != ArgusVariety || LabyrinthDay.DifficultyOf(kill.Player.Layout.Id) is null) return;
-        await DropTreasureKeysAt(kill.Player, (kill.Monster.X, kill.Monster.Y), 1, "Argus drops a Treasure Key");
+        if (kill.VarietyId != ArgusVariety || kill.CreditedByGravebind || LabyrinthDay.DifficultyOf(kill.Player.Layout.Id) is null
+            || !kill.Player.Instance.SetState(ArgusKeyDropped)) return;
+        var player = kill.Player;
+        kill.Later(() => DropTreasureKeysAt(player, kill.At, 1, "Argus drops a Treasure Key"));
     }
 }
