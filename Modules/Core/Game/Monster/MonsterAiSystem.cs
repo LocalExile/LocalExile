@@ -15,7 +15,7 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     // The area-owned pass: one AI cadence, one budget, and one serialized send per area.
-    sealed class AreaAiRuntime
+    internal sealed class AreaAiRuntime
     {
         public readonly MonsterAiCadence Cadence = new();
         public readonly AiTickBudget Budget = new();
@@ -32,7 +32,7 @@ public static partial class Game
     internal static IntentExecutor ExecutorFor(GameArea area) =>
         AreaExecutors.GetOrCreateValue(area);
 
-    static AreaAiRuntime RuntimeFor(GameArea area) => AreaRuntimes.GetOrCreateValue(area);
+    internal static AreaAiRuntime RuntimeFor(GameArea area) => AreaRuntimes.GetOrCreateValue(area);
 
     /// <summary>Cancels the action a body still owns and its cadence marker, for an interrupt that bumps
     /// <see cref="SpawnedMonster.ActionGeneration"/> or drops the target. Uses only live per-area state: a scripted
@@ -108,12 +108,7 @@ public static partial class Game
         if (!CurrentGameWork) return;
         var runtime = RuntimeFor(area);
         // One pass at a time per area: its orders wait at their frame's gates, and the next pass waits for the last.
-        if (!runtime.Pass.IsCompleted)
-        {
-            // The scheduler already moved these deadlines; keep the due set for the next frame.
-            SchedulerFor(area).DeferDue(area.Time);
-            return;
-        }
+        if (DeferAreaPass(area, runtime)) return;
         List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)>? plans = null;
         runtime.Budget.Begin();
         runtime.Cadence.Paths.Begin();
@@ -131,6 +126,16 @@ public static partial class Game
             runtime.Budget.End();
         }
         if (plans is not null) runtime.Pass = SendMonsterAiArea(runtime, plans);
+    }
+
+    /// <summary>Keeps the frame's due brains for the next frame when the area's previous pass still runs. Returns true
+    /// when this frame is deferred; false when the pass may run.</summary>
+    internal static bool DeferAreaPass(GameArea area, AreaAiRuntime runtime)
+    {
+        if (runtime.Pass.IsCompleted) return false;
+        // The scheduler already moved these deadlines; keep the due set for the next frame.
+        SchedulerFor(area).DeferDue(area.Time);
+        return true;
     }
 
     static bool AreaAiPlayerCurrent(Player peer, out PlayerUpdatesState updates)
@@ -154,16 +159,20 @@ public static partial class Game
         {
             using (ProjectileMutation(peer, phase: "ai"))
                 return MonsterAiPass.Run(peer, runtime.Cadence, now, clocked: false,
-                    think: (_, m) =>
-                    {
-                        if (!ThinkNow(scheduler, m, now)) return false;
-                        if (runtime.Budget.Allow()) return true;
-                        // Budget spent: keep the brain due for the next frame instead of its LOD interval.
-                        if (MonsterBrains.Find(m) is { } brain) scheduler.Defer(brain, now);
-                        return false;
-                    });
+                    think: (_, m) => AiThinkAllowed(runtime.Budget, scheduler, m, now));
         }
         finally { (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value) = (context, guard); }
+    }
+
+    /// <summary>Whether the scheduler has this monster's think this frame and the frame's budget can still plan it. A
+    /// budget-denied brain is put back at <paramref name="now"/>, so it keeps its place for the next frame instead of
+    /// waiting out its LOD interval.</summary>
+    internal static bool AiThinkAllowed(AiTickBudget budget, AreaAiScheduler scheduler, SpawnedMonster monster, double now)
+    {
+        if (!ThinkNow(scheduler, monster, now)) return false;
+        if (budget.Allow()) return true;
+        if (MonsterBrains.Find(monster) is { } brain) scheduler.Defer(brain, now);
+        return false;
     }
 
     /// <summary>Whether the area scheduler has this monster's think this frame. Monsters without a brain entry (minions,

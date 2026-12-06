@@ -238,6 +238,75 @@ public sealed class AreaAiSchedulerTests
     }
 
     [Fact]
+    public void Busy_pass_defers_the_due_brain_to_the_next_frame()
+    {
+        var area = new GameArea(1);
+        var monster = new SpawnedMonster("busy", new PlayerWalk(0, 0, 8), 60, 2, 100);
+        area.Monsters[1] = monster;
+        var brain = MonsterBrains.Of(monster);
+        var scheduler = Game.SchedulerFor(area);
+        scheduler.Register(brain, monster, 1, 0);
+        scheduler.Tick(0, (b, now) => b.NextThinkAt = now + 10);
+        var runtime = Game.RuntimeFor(area);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.Pass = gate.Task;
+
+        Assert.True(Game.DeferAreaPass(area, runtime));
+        Assert.True(brain.NextThinkAt <= area.Time);
+        Assert.True(scheduler.IsDue(brain, area.Time));
+
+        gate.SetResult();
+        Assert.False(Game.DeferAreaPass(area, runtime));
+    }
+
+    [Fact]
+    public void Budget_denial_defers_the_brain_instead_of_spending_its_lod_interval()
+    {
+        var scheduler = new AreaAiScheduler();
+        var monster = new SpawnedMonster("budget", new PlayerWalk(0, 0, 8), 60, 2, 100);
+        var brain = MonsterBrains.Of(monster);
+        scheduler.Register(brain, monster, 0);
+        scheduler.Tick(0, (b, now) => b.NextThinkAt = now + 10);
+        var budget = new AiTickBudget { Milliseconds = 0 };
+        budget.Begin();
+
+        Assert.True(Game.AiThinkAllowed(budget, scheduler, monster, 0));
+        Assert.False(Game.AiThinkAllowed(budget, scheduler, monster, 0));
+        Assert.True(brain.NextThinkAt <= 0);
+
+        budget.End();
+        Assert.Equal(1, budget.Overruns);
+    }
+
+    [Fact]
+    public void Chase_retry_deadline_is_not_spent_when_the_path_budget_denies_the_repath()
+    {
+        var cadence = new MonsterAiCadence();
+        cadence.Paths.Begin();
+        for (int i = 0; i < 32; i++)
+        {
+            var filler = new SpawnedMonster($"filler-{i}", new PlayerWalk(0, 0, 8), 60, 2, 100);
+            Assert.True(cadence.TryChase(filler, (10, 10), 0));
+        }
+        var monster = new SpawnedMonster("retry", new PlayerWalk(0, 0, 8), 60, 2, 100)
+        {
+            LastTarget = (10, 10),
+            NextChaseRetryAt = double.NegativeInfinity,
+        };
+
+        Assert.False(cadence.TryChase(monster, (10, 10), 0, retryAfterArrival: true));
+        Assert.Equal(1, cadence.Paths.Deferred);
+        Assert.Equal(double.NegativeInfinity, monster.NextChaseRetryAt);
+
+        // The next frame serves the retry and only then spends the retry deadline.
+        cadence.Paths.End();
+        cadence.Paths.Begin();
+        Assert.True(cadence.TryChase(monster, (10, 10), 0.5, retryAfterArrival: true));
+        Assert.Equal(0.5 + MonsterAiCadence.RetrySeconds, monster.NextChaseRetryAt);
+        cadence.Paths.End();
+    }
+
+    [Fact]
     public void Scheduler_drops_a_dead_body_before_planning()
     {
         var scheduler = new AreaAiScheduler();

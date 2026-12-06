@@ -56,19 +56,21 @@ public sealed class MonsterAiCadence
     {
         var schedule = monsters.GetValue(monster, _ => new());
         if (!Due(now, schedule.NextChase)) return false;
+        bool retry = false;
         if (monster.LastTarget is { } previous
             && Math.Abs(previous.X - target.X) + Math.Abs(previous.Y - target.Y) < TargetChangeCells)
         {
             // The native path budget can end a walk short of its cell: a monster that has arrived may retry the same
             // target, at most every RetrySeconds; a target that only jittered keeps the current walk, ordered again on
             // the chase cadence while it lasts.
-            bool retry = retryAfterArrival && Due(now, monster.NextChaseRetryAt);
+            retry = retryAfterArrival && Due(now, monster.NextChaseRetryAt);
             bool again = walking && Due(now, schedule.LastChase + AttackChaseSeconds);
             if (!retry && !again) return false;
-            if (retry) monster.NextChaseRetryAt = now + RetrySeconds;
         }
-        // Only a request that actually repaths spends the frame's path budget.
+        // Only a request that actually repaths spends the frame's path budget; a refusal must not consume the retry
+        // deadline either, or the monster waits RetrySeconds for a repath that never happened.
         if (!Paths.TryTake()) return false;
+        if (retry) monster.NextChaseRetryAt = now + RetrySeconds;
         schedule.NextChase = now + RepathSeconds;
         schedule.LastChase = now;
         return true;
