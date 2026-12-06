@@ -142,11 +142,14 @@ public static partial class Game
 
     // Shared attack-damage area hit helper for item-triggered attack payloads (Void Shot, Tentacle Whip, Fiery Impact).
     internal static int ApplyWeaponAreaTriggerHitLocked(Player player, ProjectileSession session, ushort skillId,
-        SupportedGem gem, (int X, int Y) centre, int baseRadius, double now, AttackHand hand, string label) =>
-        ApplyWeaponAreaTriggerHitsLocked(player, session, skillId, gem, [centre], baseRadius, now, hand, label);
+        SupportedGem gem, (int X, int Y) centre, int baseRadius, double now, AttackHand hand, string label,
+        bool useSkillCoefficients = false) =>
+        ApplyWeaponAreaTriggerHitsLocked(player, session, skillId, gem, [centre], baseRadius, now, hand, label,
+            useSkillCoefficients);
 
     static int ApplyWeaponAreaTriggerHitsLocked(Player player, ProjectileSession session, ushort skillId,
-        SupportedGem gem, ReadOnlySpan<(int X, int Y)> centres, int baseRadius, double now, AttackHand hand, string label)
+        SupportedGem gem, ReadOnlySpan<(int X, int Y)> centres, int baseRadius, double now, AttackHand hand,
+        string label, bool useSkillCoefficients = false)
     {
         var playerStats = CharacterPlayerStats(player);
         var combined = MergeSkillStats(playerStats, gem.Stats);
@@ -155,6 +158,11 @@ public static partial class Game
             ? WeaponIn(player, ActiveOffHand(player)) ?? WeaponFor(player)
             : WeaponFor(player);
         var baseDamage = weapon.HitDamage(playerStats);
+        if (useSkillCoefficients)
+        {
+            var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
+            baseDamage = SupportedAttackDamage.Raw(weapon, Get, new(0), coefficients.Base, coefficients.Added, melee: true);
+        }
         if (baseDamage.IsZero) return 0;
 
         int radius = SkillRadius(player, baseRadius, gem.Stats, spell: false, gem.Effect, playerStats);
