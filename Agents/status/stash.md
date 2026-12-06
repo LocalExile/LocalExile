@@ -7,6 +7,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - **Stash deposit audio and guild peer sync.** Unopened stash tabs exclude newly deposited items from `0x00c0` and preloaded currency tabs bind `0x00c8` before `0x00bf` so `InventoryView::OnItemAdded` plays `BaseItemTypes.SoundEffect`, and guild stash item/tab updates broadcast to open guild peers ([31](../docs/protocol/31-presentation-audio-and-polish.md) §1).
 - Campaign towns in Acts 2–9 have personal and guild stashes at player-confirmed positions.
+- A hideout's stash and guild stash still open after a Game module hot reload (found again among the area's objects).
 - Delve stash correction: publishes the native 41 × 4 inventory bounds;
   all fossil/resonator slots retain the 5000 limit.
   Empty legacy resonators migrate to stackable types with 1–4 independent yellow/orange Delve sockets.
