@@ -291,9 +291,9 @@ public static partial class Game
     public static int SocketedVoidstoneMask(Player player) =>
         MapBossFights.CachedVoidstoneMask(PersonalStashOf(player), ItemsFor(player));
 
-    /// <summary>Divination Scarab of Plenty extra magic-pack card drops, scaled cleanly by Area/Player/Party IIQ,
-    /// Card Increased/More multipliers, and over-level penalty (T17/Chisel More Currency/Scarabs/Cards now apply
-    /// multiplicatively inside <see cref="ItemDrops.Roll"/> via <see cref="CategoryMultipliersFor"/>).</summary>
+    /// <summary>Divination Scarab of Plenty adds a card to each monster in the selected magic packs.
+    /// Callers without pack data use the estimated pack share. Regular monster drops apply category multipliers
+    /// through <see cref="CategoryMultipliersFor"/> and <see cref="ItemDrops.Roll"/>.</summary>
     internal static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
         DropWeights? weights = null, string? areaId = null, int mapTier = 0, double dropPenalty = 1.0,
         DropContext? context = null, LootModifiers? loot = null, DropCategoryMultipliers? categoryMults = null,

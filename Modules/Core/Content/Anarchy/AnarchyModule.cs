@@ -252,13 +252,13 @@ public sealed class AnarchyModule : IModule
             exile = found;
             if (!roll.IsPreview) placed.Exiles.Remove(exile.Id);
         }
-        if (exile is null) return;
         // An exile drops as a rare monster does, more richly: increased × final rarity multipliers (never summed).
         roll.Rarity *= Math.Max(0, 1 + S(Stat.MapWildRogueExileDroppedItemRarityPlusPct) / 100.0)
             * Math.Max(0, 1 + S(Stat.MapLeaguestoneRogueExilesDroppedItemRarityPlusPctFinal) / 100.0);
         // Exile Currency Chance: each 100% one currency item, subject to over-level drop penalty in low campaign areas.
         int currency = S(Stat.MapRogueExilesChanceToDropAdditionalCurrencyPct);
-        int currencies = currency / 100 + (rng.Next(100) < currency % 100 ? 1 : 0) + S(Stat.MapRogueExilesDropAdditionalCurrencyItemsWithQuality);
+        int currencies = currency / 100 + (rng.Next(100) < currency % 100 ? 1 : 0)
+            + S(Stat.MapRogueExilesDropAdditionalCurrencyItemsWithQuality) + (exile.Special ? 1 : 0);
         double dropPenalty = ItemDrops.DropPenaltyMultiplier(player.Pools.Level, roll.Monster.Level);
         var drops = global::Game.DropsFor(player);
         for (int i = 0; i < currencies; i++)
@@ -266,15 +266,13 @@ public sealed class AnarchyModule : IModule
                 && drops.CurrencyDrop(roll.Monster.Level, rng, excludeScrolls: true) is { } cur) roll.Items.Add(cur.Type.Id);
         if (S(Stat.MapRogueExileDropSkillGemWithQuality) > 0 && drops.GemDrop(roll.Monster.Level, rng) is { } qualityGem)
             roll.Made.Add(qualityGem.Item with { Quality = (byte)rng.Next(5, 21) });
-        // Rogue Trader's special reward and the Exceptional exile's (what they are is not in the tables): richer drops.
+        // The special reward's exact pool is unavailable. Give one extra currency roll and improve rarity.
         if (exile.Special) roll.Rarity *= 2;
         if (exile.Exceptional) { roll.Quantity *= 2; roll.Rarity *= 2; }
         // The Anarchy scarabs' and leaguestones' rewards: additional jewels, rolled as the exile's own drops are.
         var jewels = JewelBases(player);
         for (int i = S(Stat.MapRogueExilesDropXAdditionalJewels); i > 0 && jewels.Count > 0; i--)
             roll.RolledItems.Add(jewels[rng.Next(jewels.Count)]);
-        // The client does not specify the extra reward pool. Use one ordinary currency item for now.
-        if (exile.Special) roll.Items.Add(Currency(rng));
         // What the exile's items drop as: fully linked, fractured, corrupted, then duplicated (a mirrored copy as well).
         if (S(Stat.MapRogueExilesDroppedItemsAreFullyLinked) > 0) roll.Changes.Add((d, _) => [FullyLinked(d)]);
         int fractured = S(Stat.MapRogueExilesDroppedItemsAreFracturedChancePct);
