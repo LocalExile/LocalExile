@@ -45,7 +45,7 @@ public static partial class Game
         }
 
         byte level = (byte)Math.Clamp(Packs.For(player.Layout.Id)?.AreaLevel ?? Math.Max(1, (int)item.Item.ItemLevel), 1, 100);
-        uint id = await PlaceItemisedCorpse(player, variety, at, level, SpectralCorpseStats, Current, TakeItem);
+        uint id = await PlaceSpectralCorpse(player, variety, at, level, Current, TakeItem);
         if (id == 0 || consumed is not { } taken) return true;
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [item.Id],
             taken.Left is { } left ? [left] : []), $"0x00bf {type.Name} used to place corpse 0x{id:x}");
@@ -56,10 +56,12 @@ public static partial class Game
     public static bool IsItemisedCorpseBody(MonsterCatalog.Variety variety) => ItemisedCorpses.Bodies.Contains(variety.Row);
 
     /// <summary>Places a spectral corpse as a corpse item does: the new corpse's id, 0 when none was placed.
-    /// <paramref name="current"/>, when given, must still hold when the spawn goes out (a stale placement is dropped).</summary>
+    /// <paramref name="current"/>, when given, must still hold when the spawn goes out (a stale placement is dropped);
+    /// <paramref name="admission"/>, when given, is asked before the corpse is placed and places none when false (a
+    /// corpse item takes itself there).</summary>
     public static Task<uint> PlaceSpectralCorpse(Player player, MonsterCatalog.Variety variety, (int X, int Y) at, byte level,
-        Func<bool>? current = null) =>
-        PlaceItemisedCorpse(player, variety, at, level, SpectralCorpseStats, current);
+        Func<bool>? current = null, Func<bool>? admission = null) =>
+        PlaceItemisedCorpse(player, variety, at, level, SpectralCorpseStats, current, admission);
 
     static Task<uint> PlaceItemisedCorpse(Player player, MonsterCatalog.Variety variety, (int X, int Y) at, byte level,
         MonsterModSet mods, Func<bool>? current = null, Func<bool>? admission = null)
@@ -84,7 +86,7 @@ public static partial class Game
     {
         foreach (var corpse in monsters)
             if (corpse.CreatedAsCorpse && corpse.Dead && !corpse.CorpseConsumed && IsSpectreCorpse(corpse)
-                && corpse.Variety is { } body && ItemisedCorpses.Bodies.Contains(body.Row))
+                && corpse.Variety is { } body && IsItemisedCorpseBody(body))
             {
                 var at = corpse.Walk.Position(now);
                 yield return new(body.Row, corpse.Level, MonsterRarity.Normal, true, at.X, at.Y, 0) { Mods = corpse.Mods };

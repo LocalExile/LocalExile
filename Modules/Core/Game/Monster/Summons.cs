@@ -919,7 +919,7 @@ public static partial class Game
             actorLevel = SkillsFor(player).PlayerLevelReq(gem.Effect, gem.Level);
         byte level = spectreChild?.Parent.Monster.Level ?? (byte)Math.Clamp(actorLevel, 1, 100);
         if (inheritedMods is null && (definition.Family is "RagingSpirit" or "Spider"
-            || definition.Family == "Spectre" && ItemisedCorpses.Bodies.Contains(variety.Row) || spectreChild is not null))
+            || definition.Family == "Spectre" && IsItemisedCorpseBody(variety) || spectreChild is not null))
             inheritedMods = MonsterModRolls.Create(MonsterModRolls.Species(variety.SpeciesModsOrEmpty, AreaRng(player)),
                 [], MonsterRarity.Normal, level);
         var native = new GolemCatalog.Definition(gem.Effect, definition.Id, definition.Family, path, 0, [], false, false, false);
@@ -1132,8 +1132,8 @@ public static partial class Game
                 }
             });
         if (id != 0 && definition.Family == "Spectre" && !pools.Fatal
-            && !ItemisedCorpses.Bodies.Contains(variety.Row)
-            && (corpseVariety is null || !ItemisedCorpses.Bodies.Contains(corpseVariety.Row)))
+            && !IsItemisedCorpseBody(variety)
+            && (corpseVariety is null || !IsItemisedCorpseBody(corpseVariety)))
             RememberSpectreVariety(player, corpseVariety?.Id ?? variety.Id);
         if (id != 0 && !arrival && replacingOld is null && spectreChild is null && !pools.Fatal)
             await UseParentFlasksOnSummon(player, fighter);
