@@ -91,20 +91,20 @@ static partial class Game
             var to = (X: (int)Math.Round(landing.X + dx / directionLength * separation),
                 Y: (int)Math.Round(landing.Y + dy / directionLength * separation));
             if (to == at || !player.Layout.WalkableFor(to.X, to.Y, size) || player.Barrier.Contains(to)) continue;
-            KnockbackCommitLocked(m, to, now);
+            KnockbackCommitLocked(m, to, now, player.Area);
         }
     }
 
     /// <summary>Commits a validated knockback destination and invalidates the interrupted action. Call under the
     /// Monsters lock; the next AI tick presents <see cref="SpawnedMonster.KnockbackPending"/>.</summary>
-    public static void KnockbackCommitLocked(SpawnedMonster m, (int X, int Y) to, double now)
+    public static void KnockbackCommitLocked(SpawnedMonster m, (int X, int Y) to, double now, GameArea? area = null)
     {
         m.Walk.Teleport(to.X, to.Y, now);
         m.KnockbackPending = (to.X, to.Y);
         m.NativeKnockbackPending = null;
         m.LastTarget = null;
-        m.SwingGeneration = null;
         m.ActionGeneration++;
+        if (area is not null) CancelMonsterAction(area, m);
         m.BusyUntil = Math.Max(m.BusyUntil, now + KnockbackDelaySeconds);
     }
 

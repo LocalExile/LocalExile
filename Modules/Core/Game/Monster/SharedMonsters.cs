@@ -177,8 +177,8 @@ public static partial class Game
                 m.Leg = null;
                 m.ClientChase = null;
                 m.LastTarget = null;
-                m.SwingGeneration = null;
                 m.ActionGeneration++;
+                CancelMonsterAction(area, m);
             }
             area.Delta.Add(id, InstanceProtocol.LeaveWakeZone(id), $"0x01aa monster 0x{id:x} leaves the area's wake zone");
         }

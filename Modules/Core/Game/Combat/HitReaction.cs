@@ -110,8 +110,8 @@ public static class HitReaction
         if (!m.Walk.OnFrames(now)) m.Walk.Cancel(now);
         m.LastTarget = null;   // after recovery the chase must acquire a fresh path, even to the same target cell
         if (m.SwingGeneration == m.ActionGeneration && !m.StageRunning) m.BusyUntil = now;
-        m.SwingGeneration = null;
         m.ActionGeneration++;
+        if (hit.Owner is { } stunOwner) Game.CancelMonsterAction(stunOwner.Area, m);
         m.FlinchUntil = nextUntil;
         // An act boss's row states its own repeat immunity (2 s after the stun ends); a unique without one keeps the wiki's 4 s.
         double immunity = BossMods.StunImmunityMilliseconds(m.Variety) is int ms ? ms / 1000d

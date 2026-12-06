@@ -152,4 +152,28 @@ public sealed class IntentExecutorTests
         Assert.False(executor.IsActive(monster));
         Assert.Equal(0, executor.ActiveCount);
     }
+
+    [Fact]
+    public void Cancel_monster_action_releases_the_executor_and_the_cadence()
+    {
+        using var harness = new MonsterAiHarness();
+        var monster = harness.AddMonster(0x500, new PlayerWalk(0, 0, 8));
+        var cadence = new MonsterAiCadence();
+        var executor = Game.ExecutorFor(harness.Player.Area);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        cadence.BeginSwing(monster, monster.ActionGeneration);
+        Assert.True(executor.Start(monster, monster.ActionGeneration, () => gate.Task));
+        Assert.True(cadence.SwingPending(monster));
+        Assert.True(executor.IsActive(monster));
+
+        Game.CancelMonsterAction(harness.Player.Area, monster, cadence);
+
+        Assert.False(cadence.SwingPending(monster));
+        Assert.False(executor.IsActive(monster));
+        Assert.Null(monster.SwingGeneration);
+        Assert.Equal(1, executor.Cancelled);
+
+        gate.SetResult();
+    }
 }

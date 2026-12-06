@@ -131,8 +131,8 @@ public static partial class Game
                     && now - m.SwingOrderedAt < SwingOrderSeconds && d > ordered.Range)
                 {
                     m.BusyUntil = now;
-                    m.SwingGeneration = null;
                     m.ActionGeneration++;
+                    CancelMonsterAction(player.Area, m);
                 }
                 if (player.Minions.Attacks.TryGetValue(id, out var pendingMinion))
                 {

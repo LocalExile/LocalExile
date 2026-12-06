@@ -34,6 +34,17 @@ public static partial class Game
 
     static AreaAiRuntime RuntimeFor(GameArea area) => AreaRuntimes.GetOrCreateValue(area);
 
+    /// <summary>Cancels the action a body still owns and its cadence marker, for an interrupt that bumps
+    /// <see cref="SpawnedMonster.ActionGeneration"/> or drops the target. Uses only live per-area state: a scripted
+    /// actor with no runtime pays nothing.</summary>
+    internal static void CancelMonsterAction(GameArea area, SpawnedMonster m, MonsterAiCadence? cadence = null)
+    {
+        if (AreaExecutors.TryGetValue(area, out var executor)) executor.CancelOwned(m);
+        if (cadence is null && AreaRuntimes.TryGetValue(area, out var runtime)) cadence = runtime.Cadence;
+        cadence?.ClearPendingSwing(m);
+        m.SwingGeneration = null;
+    }
+
     /// <summary>A periodic live proof that the executor's ownership counts add up. It is opt-in through
     /// `Game_TRACE=ai` and runs once per ten seconds at the standard frame rate.</summary>
     static void TraceOwnership(GameArea area)
@@ -294,14 +305,16 @@ public static partial class Game
                     break;
                 case MonsterActionIntentKind.Swing:
                     var (swingId, swingMonster, swingAction) = (intent.Id, intent.Monster!, intent.Action);
-                    executor.Start(swingMonster, swingAction,
-                        () => RunPlannedMonsterSwing(player, cadence, swingId, swingMonster, swingAction));
+                    if (!executor.Start(swingMonster, swingAction,
+                            () => RunPlannedMonsterSwing(player, cadence, swingId, swingMonster, swingAction)))
+                        CompleteInterruptedPlannedSwing(cadence, swingMonster, swingAction);
                     break;
                 case MonsterActionIntentKind.ArrivedSwing:
                     var (arrivedId, arrivedMonster, arrivedAction, begunAt) =
                         (intent.Id, intent.Monster!, intent.Action, intent.BegunAt);
-                    executor.Start(arrivedMonster, arrivedAction,
-                        () => RunPlannedMonsterSwing(player, cadence, arrivedId, arrivedMonster, arrivedAction, begunAt));
+                    if (!executor.Start(arrivedMonster, arrivedAction,
+                            () => RunPlannedMonsterSwing(player, cadence, arrivedId, arrivedMonster, arrivedAction, begunAt)))
+                        CompleteInterruptedPlannedSwing(cadence, arrivedMonster, arrivedAction);
                     break;
                 case MonsterActionIntentKind.MinionSwing:
                     StartMinionSwing(player, intent.Minion!);

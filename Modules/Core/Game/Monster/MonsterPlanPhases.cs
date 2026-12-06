@@ -150,12 +150,11 @@ public static partial class Game
             return false;
         MonsterBrains.SetAggro(m, false);
         MonsterBrains.SetTarget(m, null);
-        m.SwingGeneration = null;
+        CancelMonsterAction(player.Area, m, cadence);
         m.LastTarget = null;
         m.ClientChase = null;
         m.ClientChaseAttack = null;
         m.ClientSwingAt = null;
-        cadence.ClearPendingSwing(m);
         if (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 6 && !m.Walk.MovementBlocked(now))
         {
             MonsterBrains.SetReturningHome(m, true, now);

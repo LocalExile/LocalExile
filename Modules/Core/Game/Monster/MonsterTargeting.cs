@@ -55,9 +55,9 @@ public static partial class Game
         // decoy/taunt branch, which also reset a monster that had none.
         if (forceReset || m.Target is not null)
         {
-            (m.LastTarget, m.SwingGeneration) = (null, null);
+            m.LastTarget = null;
             m.ActionGeneration++;
-            ExecutorFor(player.Area).CancelOwned(m);
+            CancelMonsterAction(player.Area, m);
             if (double.IsPositiveInfinity(m.BusyUntil) && !(m.ScriptHeld && m.EntranceGrace))
                 (m.BusyUntil, m.ScriptHeld) = (now, false);
         }
