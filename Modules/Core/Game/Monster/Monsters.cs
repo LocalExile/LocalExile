@@ -3641,6 +3641,12 @@ public static partial class Game
         }
     }
 
+    static void ApplyMonsterCullLocked(Player player, Func<uint, int> get)
+    {
+        if (get(Stat.ImmuneToCullingStrike) != 0) return;
+        player.PlayerLife = 0;
+    }
+
     static int DamageTakenFromMonster(SpawnedMonster? monster, IReadOnlyDictionary<uint, int> stats)
     {
         if (monster?.Variety is not { } variety) return 0;
@@ -4003,18 +4009,18 @@ public static partial class Game
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
         if (player.PlayerLife > 0 && report.LifeLeech > 0)
             ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
+        // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
+        // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
+        if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
+            && (long)player.PlayerLife * 5 <= player.PlayerMaxLife)
+            ApplyMonsterCullLocked(player, StatOf);
         if (!blocked)
         {
             ApplyEqualisingHitLocked(player, m);
             ApplyCurrentResourceLossOnHitLocked(player, m);
-        }
-        // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
-        // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
-        if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
-            && (long)player.PlayerLife * 5 <= player.PlayerMaxLife && StatOf(Stat.ImmuneToCullingStrike) == 0)
-            player.PlayerLife = 0;
-        if (!blocked)
-        {
+            if (player.PlayerLife > 0 && (long)player.PlayerLife * 5 <= player.PlayerMaxLife
+                && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0)
+                ApplyMonsterCullLocked(player, StatOf);
             if (player.PlayerLife > 0)
             {
                 ApplyMonsterManaRemovalLocked(player, m);
