@@ -59,7 +59,8 @@ public static partial class Game
         {
             var leech = LeechOf(player);
             long mana = (long)player.Pools.Mana * restorePct / 100;
-            if (mana > 0)
+            // Soul Catcher's and a Mana Siphoner's "no mana recovery" stop the mana part only.
+            if (mana > 0 && !ManaRecoveryBlocked(player, now))
             {
                 uint beforeMana = player.PlayerMana;
                 player.PlayerMana = RecoveryPool.Advance(beforeMana, (uint)UnreservedMana(player), mana, ref leech.ManaInstantCarry);
@@ -80,14 +81,9 @@ public static partial class Game
 
         int minionHealPct = Get(Stat.MinionsRecoverPctMaximumLifeWhenYouFocus);
         if (minionHealPct > 0)
+            // As other non-leech minion recovery: its restrictions apply and full life ends the minion's leech.
             foreach (var g in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).Concat(player.Summons.Fighters.Values))
-            {
-                if (g.Monster.Dead || g.Monster.Life == 0 || g.Monster.Life >= g.Monster.MaxLife) continue;
-                uint before = g.Monster.Life;
-                g.Monster.Life = (uint)Math.Min(g.Monster.MaxLife, (long)g.Monster.Life + (long)g.Monster.MaxLife * minionHealPct / 100);
-                if (g.Monster.Life != before)
-                    player.Minions.OutputQueue.Add(new([], "minion recovers life on focus", g.Id, g.Monster, PlayerMinions.OutputKind.Life));
-            }
+                RecoverMinionLifeLocked(player, g, (long)g.Monster.MaxLife * minionHealPct / 100);
 
         int shockMs = Get(Stat.ShockNearbyEnemiesForXMsWhenYouFocus);
         bool chillNearby = Get(Stat.ChillNearbyEnemiesWhenYouFocus) != 0;
