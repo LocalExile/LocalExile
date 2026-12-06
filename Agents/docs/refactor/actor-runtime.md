@@ -143,6 +143,11 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   Creates (`21:06:15.778`), restoring the base order; Vilenta's controller ran without errors, but its
   current layout had no door placements, so the gate-create check was `not-reproduced`. `invariant=ok`,
   no `intent action failed`/`encounter pass failed`/`fight failed`; database restored.
+- Final base-timing/kill-hook smoke (head `0bba80982`, `-PortBase 25300`, Nullifier): settings default is
+  `base`; `Game_TRACE=ai` showed `planned` growing by ~19-20 per frame, `budgetHits=0`, `hostSkipped=0`,
+  `invariant=ok`; five Lingering Aberrations killed -> one Towering Aberration at `(564,951)` (the last
+  listed kill, no duplicate); two Gemling deaths in one frame produced two `GemlingRestoreLife`/tier
+  triggers, not one batch; Gruthkul controller and casts and area re-entry were error-free.
 - Re-verified on the review-fix head (2026-12-06, DirectX 11 session; the `-Nullifier` path did not
   start on this client build): Gruthkul `2_7_9` controller active, Upheaval/Despair Wave/Earthquake casts,
   and the sub-50% enrage after damage; Abberath `2_6_8` phase 1 controller and Meteor Upheaval casts; the
