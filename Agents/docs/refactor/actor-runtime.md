@@ -103,6 +103,11 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   executor-wiring regressions; `mod-compat` 9 published mods, 0 missing. `PerfBench boss`: host pass **0.021
   ms average / 0.586 ms peak**; `busy` **151.488 ms per game second**; `planner` **677-695 us/step and
   80.086 KB/step** after the first shared-machine run settled.
+- Re-verified on the review-fix head (2026-12-06, DirectX 11 session; the `-Nullifier` path did not
+  start on this client build): Gruthkul `2_7_9` controller active, Upheaval/Despair Wave/Earthquake casts,
+  and the sub-50% enrage after damage; Abberath `2_6_8` phase 1 controller and Meteor Upheaval casts; a
+  `Game` module hot reload unloaded/loaded while the client stayed in the area; `Game_TRACE=ai` reported
+  `host=... invariant=ok` with `rejected=0`/`cancelled=0`.
 - Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
   instance; the Vastiri mummy `Use` wave was not repeated; the one-hit King run skipped the
   92/73/55 rituals.
