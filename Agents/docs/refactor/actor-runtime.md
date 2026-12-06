@@ -134,8 +134,9 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   per-viewer boss bar; `mod-compat`
   checked all 9 published mods with 0 missing before the upstream `pob-1.0.5` asset was removed (the final rerun
   stopped at its GitHub 404 after six mods, all six with 0 missing). `PerfBench boss` on the Base default:
-  host pass **0.022 ms average / 0.631 ms peak**; `planner` **735.971 us/step and 80.088 KB/step**;
-  `busy` **143.598 / 167.075 / 216.935 ms per game second** (median 167.075) in three runs on a shared machine.
+  host pass **0.022-0.026 ms average / 0.631-1.184 ms peak**; `planner` **730.649-735.971 us/step and
+  80.088 KB/step**; `busy` **157.680 / 170.169 / 198.433 ms per game second** (median 170.169) in three runs on
+  a shared machine.
   The previous `Budgeted` opt-in measured **0.021-0.024 ms / 0.52-0.725 ms** host, **681.948-708.545 us/step**,
   and **102.999 / 132.672 / 145.162 ms/s** (median 132.672). Neither busy range has a same-run upstream
   baseline and both spreads are wider than the +/-20% band, so they are ranges, not regression/improvement claims.
