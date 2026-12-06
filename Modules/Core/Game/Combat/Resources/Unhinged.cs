@@ -104,13 +104,17 @@ public static partial class Game
         return UnhingedCorpseDestroy is var key && stats.GetValueOrDefault(key) != 0;
     }
 
+    static bool CanDestroyCorpse(Player player, SpawnedMonster m) => m.Hostile
+        && m.Effects[Stat.CorpseCannotBeDestroyed] == 0 && !IsSpectreCorpse(m)
+        && (MapModsOf(player)?.Get(Stat.MapCorpseCannotBeDestroyed) ?? 0) == 0;
+
     static bool HitKillDestroysCorpseLocked(Player player, SpawnedMonster m, bool directPlayerHit,
         IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (!m.Hostile || m.Effects[Stat.CorpseCannotBeDestroyed] != 0 || IsSpectreCorpse(m)
-            || (MapModsOf(player)?.Get(Stat.MapCorpseCannotBeDestroyed) ?? 0) != 0)
-            return false;
+        if (!CanDestroyCorpse(player, m)) return false;
         var stats = playerStats ?? PlayerStatValues(player);
+
+        if (CorpseDestructionPrevented(m)) return false;
         if (stats.GetValueOrDefault(Stat.EnemiesExplodeOnKill) != 0) return true;
         if (directPlayerHit && UnhingedCorpseDestruction(player)) return true;
         if (m.Ignites.IgnitedAt(ProjectileWorldTime(player)) || m.Ignites.DiedBurning)
@@ -154,8 +158,13 @@ public static partial class Game
     /// shattered natively).</summary>
     internal static bool DestroyHitKillCorpseLocked(Player player, uint id, SpawnedMonster m)
     {
-        if (m.CorpseConsumed) return false;
+        if (m.CorpseConsumed || !CanDestroyCorpse(player, m)) return false;
         m.CorpseConsumed = true;
+        if (CorpseDestructionPrevented(m))
+        {
+            m.CorpseConsumed = false;
+            return false;
+        }
         player.Area.Monsters.Remove(id);
         player.ReleaseCorpseBody(id, m);
         foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
