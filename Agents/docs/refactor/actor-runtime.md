@@ -96,7 +96,8 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   and the Tier 2 casts, so the host applied the deaths on its next step.
 - Review fixes (2026-12-06, head after the review): a rejected `IntentExecutor.Start` completes the planned
   swing, and every interrupt of an executor-owned action (stun, ordinary knockback, Rampage's `AlwaysStun`, sleep,
-  leash, target change, Conversion Trap end and a travel landing) releases the executor and the cadence marker; `KnockbackCommitLocked` keeps its public three-argument signature and the area-aware overload is
+  leash, target change, Conversion Trap end and a travel landing) releases the executor and the cadence marker;
+  `KnockbackCommitLocked` keeps its public three-argument signature and the area-aware overload is
   internal; decoy/taunt ownership is a tri-state, and a grace-period taunter is ignored before the foreign-owner
   reject; the nearest rule uses the base notice/leash ranges, so the 2,285 varieties with MinAgroRange below
   MaxAgroRange keep the base chase distance; a chase spends the path budget and its retry deadline only when it
@@ -113,9 +114,17 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   **0.021-0.023 ms average / 0.52-0.725 ms peak**; `planner` **681.948-708.545 us/step and
   80.086-80.089 KB/step**; `busy` **102.999 / 132.672 / 145.162 ms per game second** (median 132.672) in three runs
   on a shared machine. The busy figure has no same-run upstream baseline and its spread is wider than the +/-20%
-  band, so it is a range, not a regression or an improvement claim. The final review-fix head (ordinary knockback,
-  Rampage stun, grace taunt and base targeting) was not re-run in the live client; its evidence is the deterministic
-  Gateway regressions above.
+  band, so it is a range, not a regression or an improvement claim.
+- Review-fix live runs (2026-12-06, Nullifier clients with lazy buffers off): the first run (head `b6df8cfd7`)
+  reproduced ordinary combat and ownership (`invariant=ok`), Leap Slam knockback (nine shoves, no wedge), a
+  Rampage tier-15 stun nova, a Primeval Watcher notice at about 16 cells but not at about 35, one King fight start
+  and a `Game` hot reload without a duplicate, Gruthkul casts and area re-entry. The second run (head `cc5b4d6b9`)
+  put two clients in one `1_1_2` instance: a real Enduring Cry taunt with the owner in grace did not hold the
+  monster (it targeted the other player), and with grace off the same taunt targeted the owner. The grace was set
+  by a temporary test mod after the cast because casting ends entry grace; the targeting code was unchanged. The
+  exact chance-on-hit knockback path, an isolated Rampage cancel count, the 135/270 leash distance and the
+  concurrent duplicate-start race were not reproduced live. Both runs restored the database, stopped their
+  processes and left `git status` clean.
 - Re-verified on the review-fix head (2026-12-06, DirectX 11 session; the `-Nullifier` path did not
   start on this client build): Gruthkul `2_7_9` controller active, Upheaval/Despair Wave/Earthquake casts,
   and the sub-50% enrage after damage; Abberath `2_6_8` phase 1 controller and Meteor Upheaval casts; the
