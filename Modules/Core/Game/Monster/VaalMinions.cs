@@ -57,7 +57,9 @@ public static partial class Game
         }
         var body = living.Where(g => absolution ? g.Definition.Kind == regular
                 : g.Definition.Kind.StartsWith(regular, StringComparison.Ordinal))
-            .OrderByDescending(g => g.Id == target).FirstOrDefault(g => SameSummonGem(player, g, gem));
+            .OrderByDescending(g => g.Id == target)
+            .ThenByDescending(g => absolution ? MonsterRarity.Normal : g.Monster.Rarity)
+            .FirstOrDefault(g => SameSummonGem(player, g, gem));
         return (body, null, family, limit);
     }
 

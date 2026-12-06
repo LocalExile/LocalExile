@@ -175,9 +175,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   costs, death/resurrection and slow destination loading ([27](../docs/protocol/27-vaal-souls.md)).
   Validate the [modular Behemoth candidate](../docs/game/behemoth.md) natively; other Vaal executors and official
   distribution/capacity parity remain open.
-  Vaal minion casts linked to a totem, trap or mine support still need a proxy executor.
   Check Vaal Sweep push reach, Vaal Lightning Warp timing and Warchief's slam coverage with the client.
-  Vaal Animate Weapon, full ascended special attacks and minion stance targeting remain open.
+  Verify the ascended Dominance Sunder stages, Absolution's emergence and the official sentinel AI cadence.
 
 ### Death screen variants
 
