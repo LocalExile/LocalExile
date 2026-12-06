@@ -397,6 +397,7 @@ public class DeliriumHeistTests
             AreaStats = new Dictionary<uint, int>
             {
                 [Stat.MapAfflictionLeague] = 1, [Stat.MapAfflictionEncounterRewardTypesPlus] = 2,
+                [Stat.MapDeliriumSplinterAmountPlusPct] = 18,
                 [Stat.MapAfflictionContainsBosses] = 1,
                 [Stat.MapAfflictionPctChanceAdditionalRewardOnAfflictionUniqueMonsterKilled] = 100,
             },
