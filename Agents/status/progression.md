@@ -81,8 +81,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - A descendancy node's gold refund (1x a node's gold; statically traced in the client, not checked live).
 - Scion's Reliquarian options: Elevore's Life on suppressing spell damage, Ahn's Might's accuracy, Polaric
   Devastation's Ash and Frost, Al Dhih's 4-second warcry cooldown (the client's too) and Vaal Caress's Onslaught on
-  using a Vaal skill (checked live); Gloomfang's chaos after a chain (a share of the resolved hit) checked offline,
-  not live.
+  using a Vaal skill (checked live); Gloomfang's chaos after a chain (through the hit's chaos modifiers) checked
+  offline, not live.
 - Main-tree keystones The Agnostic, Solipsism, Runebinder (-1 maximum summoned totems), Ghost Dance and Divine Shield
   (not checked live). Docs: [15](../docs/protocol/15-progression.md) §2.
 - Berserker's Defy Pain: Defiance for 10 seconds on losing Life to an enemy hit (at most once per 0.3 s),

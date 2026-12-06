@@ -154,6 +154,22 @@ public sealed class DamagePacket
         return new(ranges, physical);
     }
 
+    /// <summary>Add <paramref name="percent"/>% of <see cref="PendingChaosGain"/> to the chaos range and keep the pending
+    /// gain, for a gain with its own condition (a projectile that has chained) beside the rolled chances.</summary>
+    public DamagePacket WithPendingChaosShare(int percent)
+    {
+        var pending = PendingChaosGain;
+        if (pending.IsZero || percent <= 0) return this;
+        int i = Index(DamageType.Chaos);
+        double share = percent / 100.0;
+        var ranges = (DamageRange[])_ranges.Clone();
+        ranges[i] = ranges[i].Add(pending.Scale(share));
+        var extra = (DamageRange[])_physicalOrigin!.Clone();
+        if (extra.Length > PendingPhysicalSlot)
+            extra[i] = extra[i].Add(extra[PendingPhysicalSlot].Scale(share));
+        return new(ranges, extra);
+    }
+
     private static int Index(DamageType type) => (int)type;
 
     public static DamagePacket Of(DamageType type, DamageRange range)
