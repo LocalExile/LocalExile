@@ -100,8 +100,9 @@ static partial class Game
             var m = minion.Monster;
             if (m.Dead || m.Life == 0 || player.Summons.Definitions.GetValueOrDefault(minion.Id) is { Follows: false }
                 || OwnedFighter(player, minion.Id) is { } whispering && HearsWhispers(whispering, now)) continue;
-            var at = NextToPlayer(player);
-            m.Walk = player.NewMonsterWalk(minion.Id, at.X, at.Y, Math.Max(m.Walk.Speed, 1), LivingCollision.Size(m), false);
+            int bodySize = LivingCollision.Size(m);
+            var at = NextToPlayer(player, bodySize, minion.Id);
+            m.Walk = player.NewMonsterWalk(minion.Id, at.X, at.Y, Math.Max(m.Walk.Speed, 1), bodySize, false);
             m.ActionGeneration++; m.LastTarget = null; m.BusyUntil = now;
             if (OwnedFighter(player, minion.Id) is { } fighter)
             {

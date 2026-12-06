@@ -20,7 +20,14 @@ public sealed class MinionUtilityTests
         source=f.Equip(("Convocation",20)).Single();
         var gem=Game.SupportedSkill(f.Player,source);
         relic.Monster.Life=relic.Monster.MaxLife/2;
+        var large = new SpawnedMonster("large follower", new(160, 160, 0), 0, 0, 100)
+        {
+            Life = 100, Variety = relic.Monster.Variety! with { ObjectSize = 12 },
+        };
+        f.Player.Minions.Add(new(999, large, "RaiseSpectre", "Spectre"));
         Game.RecallMinionsLocked(f.Player,gem,10);
+        Assert.True(Game.Dist(large.Walk.Position(10), f.Player.Walk.Position(10))
+            > LivingCollision.Size(large) + LivingCollision.PlayerSize);
         Assert.True(Game.Dist(relic.Monster.Walk.Position(10),f.Player.Walk.Position(10))<20);
         Assert.Equal(stationary,f.Player.Summons.Fighters[skeleton].Monster.Walk.Position(10));
         Assert.Equal(12,relic.RecallUntil);Assert.Equal(99,relic.RecallRate);
@@ -35,6 +42,17 @@ public sealed class MinionUtilityTests
         Assert.DoesNotContain(f.Player.Minions.OutputQueue,o=>o.Log=="Convocation recall"&&o.TargetId==skeleton);
         Assert.Equal(3000,Program.Skills.CooldownMs(gem.Effect,gem.Level));
     }
+    [Fact]
+    public async Task A_direct_offering_requires_a_corpse_before_spending_mana()
+    {
+        using var f = new Fixture();
+        ushort source = Assert.Single(f.Equip(("Flesh Offering", 20)));
+        uint mana = f.Player.PlayerMana;
+        Assert.False(await Game.CastGemSkill(f.Player, source, (100, 100), (100, 100)));
+        Assert.Equal(mana, f.Player.PlayerMana);
+        Assert.Empty(f.Player.Summons.Offerings);
+    }
+
     internal sealed class Fixture : IDisposable
     {
         readonly string save = Path.Combine(Path.GetTempPath(), $"animated-admission-{Guid.NewGuid():N}.db");
