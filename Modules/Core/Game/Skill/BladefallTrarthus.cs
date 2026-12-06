@@ -29,7 +29,7 @@ public static partial class Game
         bool freeMana = NoManaCostFor(player, stats.GetValueOrDefault(Stat.NoManaCost));
         if (paysLife ? player.PlayerLife <= 1 : !freeMana && player.PlayerMana == 0) return false;
         int percent = Own(Stat.BaseManaCostPctPerMinute);
-        int rate = BladefallVolleys.ManaPerMinute(percent, paysLife ? player.Pools.Life : player.Pools.Mana);
+        int rate = BladefallVolleys.ManaPerMinute(percent, player.Pools.Mana);
         state = new(player.NextBuff++, player.NextBuff++, skillId)
         {
             PaysLife = paysLife, CostPerMinute = rate, ManaCostPctPerMinute = paysLife ? null : percent,

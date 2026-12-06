@@ -1589,7 +1589,7 @@ public static partial class Game
     // ---- 4. Wintertide Brand (Stacking Cold DoT + Wintertide's End) -----------------------------------------------------
 
     static double WintertideDpsFor(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats,
-        int stages, double now, PlacedAreaHit? placement)
+        int stages, double now, PlacedAreaHit? placement, bool totem)
     {
         var caster = placement is null ? playerStats : placement.Device.Offense?.Caster ?? TotemCasterStats(playerStats);
         var merged = MergeSkillStats(caster, gem.Stats);
