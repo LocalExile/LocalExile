@@ -736,6 +736,14 @@ public static partial class Game
                 rate *= Math.Max(0, 1 + PlayerStat(player, Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) / 100.0);
             rates[(int)type] += rate;
         }
+        // Typed ground settlement applies the combined chaos damage-taken modifiers.
+        // Remove the Caustic Cloud factor already applied while collecting debuff rates.
+        if (player.InCausticCloud && rates[(int)DamageType.Chaos] > 0)
+        {
+            double causticFactor = 1 + PlayerStat(player, Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) / 100d;
+            if (causticFactor > 0) rates[(int)DamageType.Chaos] /= causticFactor;
+        }
+
         player.Degens.Set(set, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
             rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
     }
