@@ -2394,7 +2394,7 @@ public static partial class Game
         { DetonateMinesLocked(player, AreaTime(player), to); return true; }
         if (placedAdmission is { } placed)
             return await PlaceSkill(player, TryTriggerSocketedFlameDash(player, skillId, gem.Effect, to) ?? from,
-                to, placed, recoveryGeneration, Current);
+                to, placed, recoveryGeneration, Current, vaalUse);
         if (gem.Name is not null)
         {
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }
@@ -2411,7 +2411,7 @@ public static partial class Game
         if (gem.Name is not null && CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(gem.Effect) ?? "")
             && !IsTotemSkill(player, skillId))
             return CompleteSupportedUse(await CastCurse(player, skillId, to, targetId, recoveryGeneration, Current));
-        if (gem.Name is not null && IsVaalMinion(SkillsFor(player).EffectId(gem.Effect)))
+        if (gem.Name is not null && !IsTotemSkill(player, skillId) && IsVaalMinion(SkillsFor(player).EffectId(gem.Effect)))
             return await RepeatSummonCast(player, skillId, recoveryGeneration, Current, false,
                 () => ReleaseVaalMinions(player, skillId, to, Current, targetId));
         if (gem.Name is not null && MinionUtility(SkillsFor(player).EffectId(gem.Effect)) && !IsTotemSkill(player, skillId))

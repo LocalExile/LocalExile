@@ -5,6 +5,9 @@ using GameServer.Core.Protocol.Login;
 public static partial class Game
 {
     static bool IsVaalMinion(string? effect) => effect is "VaalSummonSkeletons" or "VaalAbsolution" or "VaalDomination" or "VaalAnimateWeapon";
+
+    static bool VaalMinionTotem(string? effect) => effect is "VaalSummonSkeletons" or "VaalAnimateWeapon";
+
     static Dictionary<uint, int> MergeSummonStats(IReadOnlyDictionary<uint,int> source, IReadOnlyDictionary<uint,int> retained)
     {
         var result = new Dictionary<uint,int>(source);
@@ -16,8 +19,12 @@ public static partial class Game
     {
         if (!IsVaalMinion(SkillsFor(player).EffectId(effect)) || source is not ushort skill) return null;
         var gem = SupportedSkill(player, skill);
-        return gem.Effect == effect && (GolemStat(gem.Stats, Stat.IsTotem) != 0 || PlacedKind(gem) is not (false, false))
-            ? "Vaal minion skills through totems, traps or mines are not implemented" : null;
+        if (gem.Effect != effect) return null;
+        string? id = SkillsFor(player).EffectId(effect);
+        if (PlacedKind(gem) is not (false, false) && id != "VaalSummonSkeletons"
+            || GolemStat(gem.Stats, Stat.IsTotem) != 0 && !VaalMinionTotem(id))
+            return "This Vaal minion skill has no executor for the linked proxy";
+        return null;
     }
 
     static bool SameSummonGem(Player player, GolemState.Golem minion, SupportedGem vaal)

@@ -388,6 +388,13 @@ public static partial class Game
                 summonTarget = source.Id;
                 aim = source.Ground is { } item ? (item.GridX, item.GridY) : source.BladeAt ?? totem.At;
             }
+            else if (effect == "VaalAnimateWeapon")
+            {
+                var spell = SupportedSkill(player, totem.SkillId);
+                if (VaalWeaponSources(player, spell, totem.At, range)
+                    .MinBy(source => Dist(totem.At, source.At)) is not { } candidate) continue;
+                aim = candidate.At;
+            }
             if (CooldownForSkill(player, totem.SkillId) is { } cooldown)
             {
                 totem.Cooldown ??= new(now, cooldown.RecoveryRate);
@@ -421,6 +428,15 @@ public static partial class Game
                     if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem))
                         ReleaseVaalWarchiefSlam(player, session, totem, aim, sequence);
                 });
+                continue;
+            }
+            if (VaalMinionTotem(effect))
+            {
+                long due = ProjectileRuntime.Time(totem.NextCast);
+                totem.NextCast = double.PositiveInfinity;
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(due, Current, () =>
+                    session.Enqueue(() => ReleaseVaalMinions(player, totem.SkillId, aim, Current)));
                 continue;
             }
             if (summon is not null || golem is not null)
