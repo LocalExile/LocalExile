@@ -632,7 +632,7 @@ public partial class Program
     /// <summary>Whether a message is about one entity (null: not known yet, its bytes are made at the gate).</summary>
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is
         InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or InstanceProtocol.ActionHitId
-        or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ActorAnimationId
+        or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ChestUpdateId or InstanceProtocol.ActorAnimationId
         or InstanceProtocol.AnimatedSwapRowId or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId
         or InstanceNpcs.ConversationId
         or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId or InstanceProtocol.TeleportId or InstanceProtocol.MoveToId

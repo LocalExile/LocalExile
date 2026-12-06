@@ -11,6 +11,9 @@ using DamagePacket = GameServer.Core.World.DamagePacket;
 
 public static partial class Game
 {
+    // Camp guards held in EntranceGrace while the Act 2 bandit leader waits for the kill/help decision.
+    static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> HeldBanditGuards = new();
+
     // Cached level-scaled native stats for ordinary monster skills (avoids re-interpolating per monster in a pack;
     // RuleTable releases on hot reload).
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int Effect, byte Level), IReadOnlyDictionary<uint, int>?>> MonsterNativeSkillStats = new();
@@ -1393,16 +1396,44 @@ public static partial class Game
             List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? decoyChasers = null;
             var bandit = BanditChoices.In(player);
             bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
+            (int X, int Y)? banditLeaderAnchor = null;
+            if (bandit is not null)
+            {
+                if (banditHeld)
+                {
+                    foreach (var bm in player.Area.Monsters.Values)
+                        if (bm.Hostile && bm.Variety?.Id == bandit.Variety)
+                        {
+                            banditLeaderAnchor = bm.SpawnAnchor;
+                            break;
+                        }
+                }
+                else if (HeldBanditGuards.TryGetValue(player.Area, out var heldGuards) && heldGuards.Count > 0)
+                {
+                    foreach (var guard in heldGuards) guard.EntranceGrace = false;
+                    heldGuards.Clear();
+                }
+            }
             // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
             // gets no order (below), and one that targets another player acts on that player's pass. The query is a
             // Euclid radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
             foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
             {
-                if (bandit is not null && m.Variety?.Id == bandit.Variety && m.Hostile)
+                if (bandit is not null && m.Hostile)
                 {
-                    m.EntranceGrace = banditHeld && !m.Aggro
-                        && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
-                    if (m.EntranceGrace) continue;
+                    if (m.Variety?.Id == bandit.Variety)
+                    {
+                        m.EntranceGrace = banditHeld && !m.Aggro
+                            && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
+                        if (m.EntranceGrace) continue;
+                    }
+                    else if (banditHeld && banditLeaderAnchor is { } campCenter && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
+                    {
+                        m.EntranceGrace = true;
+                        m.Aggro = false;
+                        HeldBanditGuards.GetOrCreateValue(player.Area).Add(m);
+                        continue;
+                    }
                 }
                 // Out of the wake zone the client's copy stands frozen (07 §3); the server's stands too (KeepWakeZone
                 // ended its walk) and gets no order until it is back, or the return's 0x128 would put the copy wherever
@@ -1519,6 +1550,14 @@ public static partial class Game
                 {
                     m.BossBarShown = true;
                     plan.BossBars.Add((id, m));
+                    // Merveil Form 1's Transitionable 1 -> 2 plays speech_intro ("This is love's true face!"):
+                    // hold her immediately on this tick and start FinishIntro before any awaited send so a disconnect
+                    // cannot leak EntranceGrace or CannotBeDamagedBuff.
+                    if (m.Variety.Id == "Metadata/Monsters/seawitchillusion/BossMerveil")
+                    {
+                        BossForms.BeginIntro(player, id, m, BossForms.MerveilIntroSeconds);
+                        continue;
+                    }
                 }
                 // A flee walk is not cut short. A minion or temporary ally keeps its own target policy.
                 // Retail leash: break pursuit when the player pulls beyond MonsterLeashRange OR when an ordinary monster
@@ -2161,6 +2200,7 @@ public static partial class Game
         {
             bytes.Add(InstanceProtocol.ActionEnded(id));
             m.StageRunning = false;
+            CampaignBossHelpers.SetInvulnerable(player, id, m, false, BossForms.CannotBeDamagedBuff);
         }
         return bytes.Count > 0 ? bytes.ToArray() : null;
     }

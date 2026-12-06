@@ -382,10 +382,9 @@ public static class BlightChests
             {
                 if (!owner.Chests.TryGetValue(oldId, out var live) || live.Opened) return true;
                 reopened = reopenChance > 0 && live.ReopenCount < MaxReopensPerChest && rng.Next(100) < reopenChance;
-                owner.Chests.Remove(oldId);
                 nextState = new BlightChestState
                 {
-                    Id = player.Instance.World.TakeObjectId(),
+                    Id = oldId,
                     Lane = live.Lane,
                     X = live.X,
                     Y = live.Y,
@@ -398,18 +397,27 @@ public static class BlightChests
                     SalvagedRank = live.SalvagedRank,
                     ReopenCount = reopened ? live.ReopenCount + 1 : live.ReopenCount,
                 };
-                owner.Chests[nextState.Id] = nextState;
+                owner.Chests[oldId] = nextState;
             }
-            foreach (var member in membersOf(player)) member.RemoveBlocker(oldId);
-            await shared(player, member => SendWorldRemoval(member, oldId, $"Blight chest 0x{oldId:x} opened{(reopened ? " (re-closed by Bounty/Epidemiology)" : "")}"));
-            await ShowChest(player, nextState, shared, membersOf);
-            await DropChestLoot(player, owner, nextState);
+            if (!reopened)
+            {
+                foreach (var member in membersOf(player)) member.RemoveBlocker(oldId);
+                if (info?.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+                    await shared(player, member => SendWorldRecord(member, oldId, InstanceEntities.HideMinimapIcon(oldId, (byte)miIdx), null));
+                await shared(player, member => ChestAnimations.Open(member, oldId, openerId: player.Id));
+            }
+            else if (!chest.IsSalvagedTower && info?.Components.Contains("Animated") == true)
+            {
+                // Reopened by Bounty/Epidemiology: keep the chest closed and clickable while playing the open clip.
+                await shared(player, member => ChestAnimations.PlayOpen(member, oldId, 1));
+            }
+            var placed = PlaceChestLoot(player, owner, nextState);
+            if (placed.Count > 0)
+                await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+                    viewer => PresentPlacedLoot(viewer, placed));
             if (!reopened && onChestOpened is not null)
                 await onChestOpened(player, owner);
             save(player, run);
-            // The fungal rigs have idle_01 at 0 and open at 1. The salvaged tower has no open clip.
-            if (!reopened && !chest.IsSalvagedTower && info?.Components.Contains("Animated") == true)
-                await shared(player, member => ChestAnimations.PlayOpen(member, nextState.Id, 1));
         }
         finally
         {
@@ -824,9 +832,9 @@ public static class BlightChests
         return null;
     }
 
-    static async Task DropChestLoot(Player player, Defence d, BlightChestState chest)
+    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceChestLoot(Player player, Defence d, BlightChestState chest)
     {
-        if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         var rng = AreaRng(player);
         int level = Math.Clamp((int)d.Level, 1, 100);
         int kills;
@@ -834,11 +842,13 @@ public static class BlightChests
         lock (d) { kills = d.KilledCount; uber = d.UberBlighted; }
         var items = RollChestItems(player, chest.RewardId, level, rng,
             lucky: chest.IsLucky, uberBlighted: uber, giga: chest.IsGiga, gigaKills: kills, salvagedRank: chest.SalvagedRank);
-        await DropItemsAround(player, chest.X, chest.Y, items, $"Blight chest 0x{chest.Id:x} ({chest.RewardId})", rng);
+        return PlaceItemsAround(player, chest.X, chest.Y, items, $"Blight chest 0x{chest.Id:x} ({chest.RewardId})", rng);
     }
 
-    static async Task DropItemsAround(Player player, int x, int y, IReadOnlyList<Item> items, string label, Random rng)
+    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceItemsAround(Player player, int x, int y,
+        IReadOnlyList<Item> items, string label, Random rng)
     {
+        var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(items.Count);
         for (int i = 0; i < items.Count; i++)
         {
             double angle = i * 2.399963229728653 + rng.NextDouble();
@@ -847,7 +857,17 @@ public static class BlightChests
             var ground = new WorldItemObject(at.X, at.Y, items[i]);
             uint id = player.Instance.Ground.Add(ground, player);
             string name = ItemsFor(player).ByHash(items[i].TypeHash)?.Name ?? "item";
-            await SendGroundItem(player, id, ground, $"{label} drops {name} x{items[i].StackSize}", justDropped: true);
+            placed.Add((id, ground, $"{label} drops {name} x{items[i].StackSize}"));
         }
+        return placed;
+    }
+
+    static Task DropItemsAround(Player player, int x, int y, IReadOnlyList<Item> items, string label, Random rng) =>
+        PresentPlacedLoot(player, PlaceItemsAround(player, x, y, items, label, rng));
+
+    static async Task PresentPlacedLoot(Player viewer, IReadOnlyList<(uint Id, WorldItemObject Ground, string Log)> placed)
+    {
+        foreach (var (id, ground, log) in placed)
+            await SendGroundItem(viewer, id, ground, log, justDropped: true);
     }
 }

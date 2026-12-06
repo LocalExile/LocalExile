@@ -426,21 +426,14 @@ public static class BreachTables
         };
     }
 
-    /// <summary>Shows a Breach chest opened: the client's Chest component has no 0x02bc update reader (CampaignChests.Open),
-    /// so a state update left it closed and clickable with its label (live 2026-11-30, Hive Fortress coffers). The closed
-    /// object goes and an opened one comes under a new id, which is returned for the chest to keep.</summary>
+    /// <summary>Shows a Breach chest opened in place via S→C 0x01bd (<see cref="ChestAnimations.Open"/>) and its
+    /// StateMachine's <c>open</c> state: no entity removal/recreation flash, plays the native open animation, and
+    /// drops the nameplate.</summary>
     public static async Task<uint> ShowChestOpened(Player player, uint oldId, int x, int y, float rotation, string model)
     {
-        uint id = player.Instance!.World.TakeObjectId();
-        string log = $"0x02bb Breach chest 0x{oldId:x} opened as 0x{id:x} at ({x}, {y})";
-        await global::Game.SendToAreaMembers(Members(player), async member =>
-        {
-            await SendWorldRemoval(member, oldId, null);
-            await CreateWorldObject(member, id, ChestBaseType, x, y, rotation, model: model, opened: true,
-                log: log, states: [("open", 1)]);
-            await ChestAnimations.PlayOpen(member, id, 0);
-        });
-        return id;
+        await SetObjectStates(player, oldId, ChestBaseType, ("open", 1));
+        await global::Game.SendToAreaMembers(Members(player), member => ChestAnimations.Open(member, oldId, openerId: player.Id));
+        return oldId;
     }
 
     public static async Task<bool> CreateWorldObject(Player player, uint id, string type, int x, int y,
@@ -552,8 +545,9 @@ public static class BreachTables
         WombgiftLarge = new("breach.wombgift.base_chance.large", 0.40), WombgiftSmall = new("breach.wombgift.base_chance.small", 0.14),
         WombgiftMax = new("breach.wombgift.max_chance", 0.95);
 
-    /// <summary>Drops loot from a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>).</summary>
-    public static async Task DropBreachChestRewards(Player player, (int X, int Y) cell, int level,
+    /// <summary>Commits Hiveblood and ground loot for a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>)
+    /// synchronously into the instance so deferred wire presentation cannot lose rewards.</summary>
+    public static async Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceBreachChestRewards(Player player, (int X, int Y) cell, int level,
         BreachAtlas atlas, Random rng, int brokenSpawners = 0, bool isLarge = false, bool isFortress = false)
     {
         // Hiveblood reward (boosted if map_breach_hive_chests_grant_hiveblood_instead_of_gold or large/fortress chest)
@@ -561,6 +555,7 @@ public static class BreachTables
         if (atlas.HiveChestsGrantHivebloodInsteadOfGold) baseBlood = (int)Math.Round(baseBlood * 1.65);
         await GiveHiveblood(player, atlas.ScaleHiveblood(player, baseBlood, brokenSpawners));
 
+        var placed = new List<(uint Id, WorldItemObject Ground, string Log)>();
         // Wombgift roll
         double baseGiftChance = isFortress ? WombgiftFortress.Value : isLarge ? WombgiftLarge.Value : WombgiftSmall.Value;
         double giftChance = Math.Min(WombgiftMax.Value, baseGiftChance * atlas.WombgiftChanceFactor(brokenSpawners, fortressChest: isFortress));
@@ -568,7 +563,11 @@ public static class BreachTables
         {
             string giftId = atlas.RollWombgiftBaseId(player, rng);
             if (MakeWombgift(player, giftId, level, rng) is { } gift)
-                await DropGroundItem(player, cell, gift, "Breach chest Wombgift");
+            {
+                var at = player.Layout.Near(cell);
+                var ground = new WorldItemObject(at.X, at.Y, gift);
+                placed.Add((player.Instance.Ground.Add(ground, player), ground, "Breach chest Wombgift"));
+            }
         }
 
         // Standard container items (respecting Ruthless scarcity; do not leak monster-only BrequelMonsterRarityPct into chests).
@@ -580,9 +579,26 @@ public static class BreachTables
         foreach (var drop in items)
         {
             double angle = idx * 2.399963229728653, radius = 5 + Math.Sqrt(idx) * 2;
-            var at = ((int)Math.Round(cell.X + Math.Cos(angle) * radius), (int)Math.Round(cell.Y + Math.Sin(angle) * radius));
-            await DropGroundItem(player, at, drop.Item, "Breach chest drop");
+            var near = ((int)Math.Round(cell.X + Math.Cos(angle) * radius), (int)Math.Round(cell.Y + Math.Sin(angle) * radius));
+            var at = player.Layout.Near(near);
+            var ground = new WorldItemObject(at.X, at.Y, drop.Item);
+            placed.Add((player.Instance.Ground.Add(ground, player), ground, "Breach chest drop"));
             idx++;
         }
+        return placed;
+    }
+
+    public static async Task PresentBreachChestRewards(Player viewer, IReadOnlyList<(uint Id, WorldItemObject Ground, string Log)> placed)
+    {
+        foreach (var (id, ground, log) in placed)
+            await SendGroundItem(viewer, id, ground, log, justDropped: true);
+    }
+
+    /// <summary>Drops loot from a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>).</summary>
+    public static async Task DropBreachChestRewards(Player player, (int X, int Y) cell, int level,
+        BreachAtlas atlas, Random rng, int brokenSpawners = 0, bool isLarge = false, bool isFortress = false)
+    {
+        var placed = await PlaceBreachChestRewards(player, cell, level, atlas, rng, brokenSpawners, isLarge, isFortress);
+        await PresentBreachChestRewards(player, placed);
     }
 }
