@@ -583,7 +583,7 @@ public static partial class Game
         bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true,
         bool areaHit = false, int glacialFreezeMore = 0, int sourceEffect = -1, bool? ownHit = null,
         SkillPoisonStats poisonSkill = default, bool kineticismKnockback = false, bool meleeSplashHit = false,
-        int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
+        bool targetLowLifeBeforeHit = false, int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
         bool meleeStrike = false, bool fleeFromHitOrigin = false, bool defaultWeaponAttack = false,
         bool weaponAllDamageChills = false)
@@ -701,6 +701,7 @@ public static partial class Game
         }
         bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
+        poison = poison with { MeleeAttack = ownMeleeHit };
         bool meleeKnockback = ownMeleeHit && (Player(Stat.MeleeKnockback) != 0
             || (Player(Stat.StrikeSkillsKnockbackOnMeleeHit) != 0 || Skill(Stat.StrikeSkillsKnockbackOnMeleeHit) != 0)
                 && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsStrike(sourceEffect)));
@@ -714,6 +715,7 @@ public static partial class Game
         if (cascadeBurst != CascadeBurst.Final
             && (!limitCascadeKnockback || !CascadeKnockbacks.TryGetValue(m, out var last) || now >= last.ReadyAt)
             && KnockbackOnHitLocked(player, m, playerStats, skill, now, random, hitOrigin,
+                powerChargeChance: ownMeleeHit && m.Hostile ? Player(Stat.UniqueAddPowerChargeOnMeleeKnockbackPct) : 0,
                 attackerSize: attackerSize, attackerHasReversedStat: attackerHasReversedStat,
                 guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
                 area: areaHit, spell: spell)
@@ -912,6 +914,7 @@ public static partial class Game
                 CaptureEquippedHitExplosionLocked(m, playerStats);
             // Shatter (wiki Shatter, Freeze): a non-unique monster a hit kills while frozen, the killing hit's own freeze
             // included, leaves no corpse, so nothing spreads from it and the kill's shock has nothing to land on.
+            bool previouslyShattered = m.Ailments.Shattered;
             bool shatterByState = (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
                     && m.Bleeds.IgnitedAt(now)
                 || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
@@ -923,6 +926,9 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
             }
             else ShockOnKillLocked(player, m, playerStats, now);
+            if (!previouslyShattered && m.Ailments.Shattered && owned && m.Hostile
+                && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
+                CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
             return froze;
         }
         ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);
