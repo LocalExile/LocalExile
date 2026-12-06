@@ -910,7 +910,7 @@ public static partial class Game
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
                 (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage,
                     Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources), rampageSource, playerStats);
-                ReplicaHallowOnHitLocked(player, m, contactAt);
+                ReplicaHallowOnHitLocked(player, m, contactAt, playerStats);
                 ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
                     playerStats, ownPenetration);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
@@ -6901,7 +6901,7 @@ public static partial class Game
                 AlchemistChargeOnHitLocked(player, m, hitNow);
                 NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, playerStats);
-                if (allyAt is null) ReplicaHallowOnHitLocked(player, m, hitNow);
+                if (allyAt is null) ReplicaHallowOnHitLocked(player, m, hitNow, playerStats ?? PlayerStatValues(player));
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
             PenanceMarkOnHitLocked(player, m, hitNow);

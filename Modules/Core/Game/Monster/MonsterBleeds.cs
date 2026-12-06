@@ -318,7 +318,7 @@ public static partial class Game
         bool WearsBootsHere(Player player) =>
             !player.Closed && !player.LeavingArea && player.Connection.PlayerSent && player.PlayerLife > 0
             && ReferenceEquals(player.Area, presence.Area) && Dist(at, player.Walk.Position(now)) <= PresenceRadius
-            && StatSourceValues(player).GetValueOrDefault(Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments) != 0;
+            && PlayerStat(player, Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments) != 0;
     }
 
     static void SettleBleedingBeforeIgniteExpiry(SpawnedMonster target, double now)

@@ -185,7 +185,7 @@ public static partial class Game
         var timed = owner.ResourceEffectsState is ResourceEffectsState effects && ResourceEffectsCurrent(owner, effects)
             && effects.Targets.TryGetValue(id, out var entry) && ReferenceEquals(entry.Target, target)
             ? entry.Blind.Read(at) : (0, 0);
-        int area = (auraBlinded ?? HasAreaBlind(owner, id)) ? smokeLess ?? BlindEffectLess(StatSourceValues(owner)) : 0;
+        int area = (auraBlinded ?? HasAreaBlind(owner, id)) ? smokeLess ?? BlindEffectLess(PlayerStatValues(owner)) : 0;
         return area > timed.Item1 ? (area, 0) : timed;
     }
     public static int MonsterBlindRating(Player player, uint id, SpawnedMonster target, int rating, double at,
@@ -193,7 +193,7 @@ public static partial class Game
     {
         // The synchronous caller reuses its captured sources. Never build a full player panel for each target.
         bool auraBlinded = HasAreaBlind(player, id);
-        int smoke = !auraBlinded ? 0 : BlindEffectLess(playerStats ?? StatSourceValues(player));
+        int smoke = !auraBlinded ? 0 : BlindEffectLess(playerStats ?? PlayerStatValues(player));
         return TimedBlind.Apply(rating, MonsterBlindValue(player, id, target, at, smoke, auraBlinded).Less);
     }
     public static (int Chance, int Effect, double Seconds) BlindInputs(IReadOnlyDictionary<uint, int> player,
@@ -355,7 +355,7 @@ public static partial class Game
     public static bool Blinded(Player player, uint monster, double at) =>
         player.Area.Monsters.TryGetValue(monster, out var target)
         && MonsterBlindValue(player, monster, target, at,
-            HasAreaBlind(player, monster) ? BlindEffectLess(StatSourceValues(player)) : 0).Less > 0;
+            HasAreaBlind(player, monster) ? BlindEffectLess(PlayerStatValues(player)) : 0).Less > 0;
 
     static IEnumerable<TimedBlind> TimedBlindsFromArea(Player viewer, SpawnedMonster source)
     {
@@ -372,7 +372,7 @@ public static partial class Game
             || TimedBlindsFromArea(viewer, source).Any(blind => blind.ActiveAt(at))
             || !source.Dead && (SandstormBlindLess(source) > 0 || AreaPlayers(viewer).Any(owner =>
                 ReferenceEquals(owner.Area, viewer.Area) && !owner.Closed && !owner.LeavingArea && owner.PlayerLife > 0
-                && HasAreaBlind(owner, source.ObjectId) && BlindEffectLess(StatSourceValues(owner)) > 0)));
+                && HasAreaBlind(owner, source.ObjectId) && BlindEffectLess(PlayerStatValues(owner)) > 0)));
 
     static double? BlindSourceDeathTime(SpawnedMonster source) =>
         source.Dead || source.Life == 0 ? source.LastLifeEndedAt : null;

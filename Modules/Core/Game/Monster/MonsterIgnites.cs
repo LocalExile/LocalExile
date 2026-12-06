@@ -344,19 +344,18 @@ public static partial class Game
                 settings = weapon with { Seconds = weapon.Seconds * targetDuration };
             }
         }
-        double freshRecovery = playerIgnite && ownIgnite ? LifeOnFreshIgnite(player, target, now) : 0;
-        int physicalConversion = playerIgnite && ownIgnite
-            ? (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire) : 0;
+        bool owned = playerIgnite && ownIgnite;
+        double freshRecovery = owned ? LifeOnFreshIgnite(player, target, now) : 0;
+        int physicalConversion = owned
+            ? (playerStats ?? PlayerStatValues(player)).GetValueOrDefault(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire) : 0;
         int flaskIgnitedTaken = playerIgnite ? UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat) : 0;
         bool maledictionIgnite = playerIgnite
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
         if (!target.Ignites.TryApply(settings, critical, now, MonsterIgniteAvoidance(e), immune, player.IgniteRandom,
-                flaskIgnitedTaken, out igniteDps, player, physicalConversion, maledictionIgnite)) return null;
+                flaskIgnitedTaken, out igniteDps, player, physicalConversion, maledictionIgnite, owned ? player.Id : 0)) return null;
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
-        if (playerIgnite)
-            target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds);
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (playerIgnite && target.Hostile)

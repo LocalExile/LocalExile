@@ -1465,10 +1465,11 @@ public static partial class Game
                         double pauseSeconds = elapsed * Math.Clamp(-expirePct / 100.0, 0, 1);
                         if (pauseSeconds > 0)
                         {
+                            var witherResistances = CurrentWitherResistances(m);
                             for (int wi = 0; wi < m.Withered.Count; wi++)
                             {
                                 var stack = m.Withered[wi];
-                                if (stack.Until > from) m.Withered[wi] = stack with { Until = stack.Until + pauseSeconds };
+                                if (stack.Until > from) ExtendTimedWitherStack(m, wi, pauseSeconds, witherResistances);
                             }
                         }
                     }

@@ -958,9 +958,10 @@ public static partial class Game
         SetHallowingFlameLocked(player, m, now, seconds, magnitude, playerStats);
     }
 
-    static void ReplicaHallowOnHitLocked(Player player, SpawnedMonster m, double now)
+    static void ReplicaHallowOnHitLocked(Player player, SpawnedMonster m, double now, IReadOnlyDictionary<uint, int> stats)
     {
-        if (player.PlayerLife == 0 || m is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0 }) return;
+        if (stats.GetValueOrDefault(Stat.InflictHallowingFlameOnHitWhileOnConsecratedGround) <= 0
+            || player.PlayerLife == 0 || m is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0 }) return;
         var at = player.Walk.Position(now);
         foreach (var source in AreaPlayers(player))
         {
@@ -969,9 +970,7 @@ public static partial class Game
             {
                 if (ground.Kind != FlaskGrounds.Kind.ConsecratedGround || ground.Ends <= now || !ground.Covers(at)
                     || ground.SourceAlive?.Invoke(now) == false) continue;
-                var stats = StatSourceValues(player);
-                if (stats.GetValueOrDefault(Stat.InflictHallowingFlameOnHitWhileOnConsecratedGround) > 0)
-                    SetHallowingFlameLocked(player, m, now, 6, stats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct), stats);
+                SetHallowingFlameLocked(player, m, now, 6, stats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct), stats);
                 return;
             }
         }
