@@ -98,7 +98,7 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   next frame; executor and King work run outside their locks and `IntentExecutor.Run` observes faults;
   `Leaving` drops the per-player encounter entries; the all-area encounter scan allocates only when a boss is
   present; `Monsters.cs` UTF-8 is restored.
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1496 passed, 1 skipped,
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1497 passed, 1 skipped,
   0 failed**, including the co-op decoy/taunt ownership, stealth-companion, reach-boundary, path-budget and
   executor-wiring regressions; `mod-compat` 9 published mods, 0 missing. `PerfBench boss`: host pass **0.021
   ms average / 0.586 ms peak**; `busy` **151.488 ms per game second**; `planner` **677-695 us/step and
