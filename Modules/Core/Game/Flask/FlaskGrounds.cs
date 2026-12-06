@@ -178,6 +178,7 @@ public static partial class Game
             }));
     }
 
+
     // Whether a ground of the kind covers the monster.
     static bool InFlaskGround(Player player, FlaskGrounds.Kind kind, uint id) =>
         player.FlaskGrounds.Grounds.Any(g => g.Kind == kind && InZone(player, player.Id, FlaskGroundZones, g.Id, id));
@@ -351,5 +352,33 @@ public static partial class Game
         if (player.FlaskGrounds.NextChangeAt(now) is double next) PresentIn(player, next - now + 1e-6);
         if (!PlayerUpdatesCurrent(player, updates)) return;
         await PublishFlaskChanges(player);
+    }
+
+    static void CreateFreezeRewardGroundLocked(Player player, SpawnedMonster target, FlaskGrounds.Kind kind, double now,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var at = target.Walk.Position(now);
+        const int radius = 14;
+        var ground = kind == FlaskGrounds.Kind.ConsecratedGround
+            ? CreateOwnConsecratedGroundLocked(player, at, radius, now + 3, stats)
+            : new FlaskGrounds.Ground(kind, at.X, at.Y, radius, now + 3, QueueGroundArtLocked(player, kind, at, radius));
+        player.FlaskGrounds.Add(ground);
+        PresentNearby(player);
+    }
+    internal static class GroundCoverage
+    {
+        internal static IEnumerable<FlaskGrounds.Ground> CoveringConsecratedGrounds(Player player, double now, (int X, int Y) here)
+        {
+            // Fresh grounds cover their cells before the zone publishes its members.
+            foreach (var owner in AreaPlayers(player))
+            {
+                if (owner.Closed || owner.LeavingArea || !ReferenceEquals(owner.Area, player.Area)) continue;
+                foreach (var ground in owner.FlaskGrounds.Grounds)
+                    if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround
+                        && ground.Ends > now && ground.SourceAlive?.Invoke(now) != false && ground.Covers(here))
+                        yield return ground;
+            }
+        }
     }
 }

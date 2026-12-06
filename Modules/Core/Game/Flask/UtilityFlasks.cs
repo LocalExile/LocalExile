@@ -234,6 +234,10 @@ public static partial class Game
             ? monster.SourceMarks(InflictedKeys[(int)AilmentType.Bleed])
                 .Where(mark => mark.Until > now).Select(mark => mark.Source).ToArray()
             : [];
+
+        monster.HadElementalAilmentAtDeath = monster.ShockedAtDeath == true || monster.FrozenAtDeath == true
+            || AilmentOn(monster, AilmentType.Ignite, now) || AilmentOn(monster, AilmentType.Chill, now)
+            || AlternateAilments.Any(ailment => monster.RuleAilments.Magnitude((int)ailment.Kind, now) > 0);
     }
 
     /// <summary>The one area quantity and rarity (percent) rule: map mods, Eldritch altars, Meticulous Appraiser (altar
@@ -314,6 +318,13 @@ public static partial class Game
                 + monster.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] / 100.0
                 + extraRareMods * RareAffixIirPct.Value;
             monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
+            monsterIiq *= Math.Max(0, 100.0 + monster.Effects[Stat.MapIncursionItemQuantityPlusPct]) / 100.0;
+            if (monster.Rarity == MonsterRarity.Unique && mapMods is not null)
+            {
+                double packSize = Math.Max(0, mapMods.PackSize) / 10000.0;
+                monsterIiq *= Math.Max(0, 1 + mapMods.Get(Stat.MapUniqueMonsterItemQuantityPlusPctPermyriadPerPackSize) * packSize);
+                monsterIir *= Math.Max(0, 1 + mapMods.Get(Stat.MapUniqueMonsterItemRarityPlusPctPermyriadPerPackSize) * packSize);
+            }
         }
 
         int resolvedAreaLevel = areaLevel ?? (ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : monster?.Level ?? 0);
@@ -400,6 +411,26 @@ public static partial class Game
         active.PeriodicThrough = clock.Through = last + elapsed;
         int count = ActorScale.Saturate((long)elapsed * active.LocalStats!.GetValueOrDefault(stat));
         ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, count, "utility flask periodic effect"));
+    }
+
+    static void ShareQuicksilverFlaskLocked(Player player, InventoryItem flask, ItemCatalog.BaseType type,
+        UtilityFlasks.Utility utility, IReadOnlyDictionary<uint, int> local, Func<uint, int> character, double now)
+    {
+        var origin = player.Walk.Position(now);
+        var (stats, seconds) = ItemUtilityFlaskFor(utility, flask.Item, local,
+            key => key is Stat.FlaskEffectPlusPct or Stat.MagicUtilityFlaskEffectPlusPct ? 0 : character(key),
+            finalMultiplier: MapFlaskEffectMultiplier(player));
+        foreach (var ally in AreaPlayers(player))
+        {
+            if (ally != player && (!LinkPeerPresent(player, ally) || ally.PlayerLife == 0)) continue;
+            if (ally != player && Dist(ally.Walk.Position(now), origin) <= AuraCatalog.BaseRadius
+                && PlayerStat(ally, Stat.CannotBeAffectedByFlasks) == 0)
+                ApplyLinkedPeerFlaskLocked(player, ally, utility, stats, seconds, now);
+            foreach (var minion in FlaskMinions(ally, raisedOnly: false))
+                if (Dist(minion.Monster.Walk.Position(now), origin) <= AuraCatalog.BaseRadius
+                    && minion.Monster.Effects[Stat.CannotBeAffectedByFlasks] == 0)
+                    ApplyMinionUtilityFlaskLocked(ally, minion, flask, type, utility, local, character, now);
+        }
     }
 
     static bool IsProtectedMagicUtilityEffect(UtilityFlasks.Active effect, IReadOnlyList<InventoryItem> bar, ItemCatalog catalog)
