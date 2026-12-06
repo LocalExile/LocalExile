@@ -55,6 +55,39 @@ public sealed class MonsterAiCadenceTests
     }
 
     [Fact]
+    public void Base_plan_pass_hands_the_chase_clock_to_the_new_owner()
+    {
+        using var harness = new MonsterAiHarness(instance: new InstanceState());
+        var incumbent = harness.Player;
+        var peer = new Player(harness.Layout, 1, 1)
+        {
+            Id = 0x1001,
+            Pools = new(1, 1000, 100, 2, 0),
+            PlayerLife = 500,
+            Connection = { PlayerSent = true },
+            Character = { Name = "peer" },
+            Instance = incumbent.Instance,
+        };
+        incumbent.Instance.AddPlayer(peer);
+        try
+        {
+            var monster = harness.AddMonster(0x3000, new PlayerWalk(180, 100, 8), MonsterAiHarness.Melee(),
+                aggroRange: 200);
+            monster.Target = incumbent;
+            var cadence = new MonsterAiCadence(AiTimingOptions.Base);
+
+            var first = Game.PlanMonsterAi(incumbent, cadence, 0);
+            Assert.NotEmpty(first.Legs.Concat(first.Chases));
+            // The co-op handoff: the new owner's first pass must not be blocked by the old owner's chase deadline.
+            peer.Walk.Teleport(175, 100, 0.033);
+            var second = Game.PlanMonsterAi(peer, cadence, 0.05);
+            Assert.Same(peer, monster.Target);
+            Assert.NotEmpty(second.Chases);
+        }
+        finally { peer.Closed = true; }
+    }
+
+    [Fact]
     public void Base_attack_chase_and_overdue_follow_the_owner_clock()
     {
         var cadence = new MonsterAiCadence(AiTimingOptions.Base);
