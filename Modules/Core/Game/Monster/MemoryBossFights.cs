@@ -246,7 +246,9 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     /// <summary>A thrown spear: released at <c>At</c> from <c>From</c> toward where its target stands then.</summary>
     readonly List<(double At, (int X, int Y) From)> spears = [];
     double beamFrom, beamUntil, beamAngle, beamTickAt;
-    MonsterAttack? beamTick;
+    Player? beamTarget;
+    DamagePacket beamDamage = DamagePacket.Empty;
+    readonly Dictionary<Player, ArenaHazards.Exposure> beamExposures = [];
     readonly Dictionary<Player, ArenaHazards.Exposure> exposures = [];
 
     protected override async Task Ticks(Player player, double now)
@@ -316,7 +318,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
         {
             nextBeam = now + 23;
             await Say(BeamLines, now);
-            await Beam(player, pos, playerAt, now, barrages: 3);
+            await AimBeam(player, target, pos, now);
             return;
         }
         // Create Orb Fire ("Overwhelming terror!"/"Consumed by fear!"): up to three orbs at the arena's edge.
@@ -521,27 +523,29 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
         await Speak(id, lines[Random.Shared.Next(lines.Length)], FearSpeaker);   // which line is flavour, not a roll
     }
 
-    /// <summary>Rapture Beam: <c>AngerBossGigaBeam</c>'s clip (the client draws the beam) charges for
-    /// <see cref="BeamCharge"/>, then the beam sweeps for its 3 s duration, turning after the nearest player at
-    /// <see cref="BeamTurn"/> radians a second; whoever stands in it takes Anger's Intensity's fire each half second.
-    /// <c>GTAngerBossBarrageLeft</c>/<c>Right</c> drop <c>MMSAngerBossBeamBarrage</c> salvos in front of it.</summary>
-    async Task Beam(Player player, (int X, int Y) pos, (int X, int Y) playerAt, double now, int barrages)
+    async Task AimBeam(Player player, Player target, (int X, int Y) pos, double now)
     {
-        var dot = AtlasBosses.DamageOverTime(player, AtlasBosses.FearGigaBeamEffect, boss.Level);
-        var beam = dot.MaxTotal > 0
-            ? new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.FearGigaBeamEffect), 1.5, 60, dot.Scale(0.5)) { Spell = true, Scripted = true }
-            : Attack(player, AtlasBosses.FearBeamBarrageEffect);
-        // The boss stays in tendril_attack_02 (7866 ms) until it ends: an order sooner is dropped by the client.
-        // AngerBossGigaBeam carries no uses_animation_length stat, so its cast time (1 s) is not the clip's: the client
-        // dropped the orders sent 4.2 s in (live 2026-12-02, 16:58:43).
-        double clip = AtlasBosses.ClipSeconds(player, Variety, AtlasBosses.FearGigaBeamEffect) ?? 0;
-        SwingWith(player, beam with { NoContact = true, Seconds = Math.Max(BeamCharge + BeamSeconds, clip) }, AtlasBosses.FearGigaBeamEffect);
-        await Effect(player, pos, AimBeamArt, BeamCharge, 1.3f);
-        beamTick = beam;
+        beamTarget = target;
         beamFrom = now + BeamCharge;
-        beamUntil = beamFrom + BeamSeconds;
-        beamTickAt = beamFrom;
+        var aim = Attack(player, AtlasBosses.FearAimBeamEffect);
+        SwingWith(target, aim with { NoContact = true }, AtlasBosses.FearAimBeamEffect);
+        busyUntil = Math.Max(busyUntil, beamFrom);
+        await Effect(player, pos, AimBeamArt, BeamCharge, 1.3f);
+    }
+
+    async Task StartBeam(Player player, Player target, (int X, int Y) pos, double now)
+    {
+        var playerAt = target.Walk.Position(now);
+        var beam = Attack(player, AtlasBosses.FearGigaBeamEffect);
+        double clip = AtlasBosses.ClipSeconds(player, Variety, AtlasBosses.FearGigaBeamEffect) ?? 0;
+        SwingWith(target, beam with { NoContact = true, Seconds = Math.Max(BeamSeconds, clip) },
+            AtlasBosses.FearGigaBeamEffect);
+        beamDamage = AtlasBosses.DamageOverTime(player, AtlasBosses.FearGigaBeamEffect, boss.Level);
+        beamExposures.Clear();
+        beamUntil = now + BeamSeconds;
+        beamTickAt = now;
         beamAngle = Math.Atan2(playerAt.Y - pos.Y, playerAt.X - pos.X);
+        const int barrages = 3;
         var mortar = Attack(player, AtlasBosses.FearBeamBarrageEffect);
         var rng = AreaRng(player);
         for (int i = 0; i < barrages * 2; i++)
@@ -549,40 +553,38 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
             double angle = beamAngle + (i % 2 == 0 ? -1 : 1) * (0.25 + 0.15 * (i / 2));
             double reach = 12 + rng.Next(22);
             var at = player.Layout.Near(((int)(pos.X + Math.Cos(angle) * reach), (int)(pos.Y + Math.Sin(angle) * reach)));
-            double lands = beamFrom + 0.4 + 0.5 * (i / 2);
+            double lands = now + 0.4 + 0.5 * (i / 2);
             await Effect(player, at, AimBeamArt, lands - now, 0.8f);
             pending.Add((lands, at, 7, mortar, SolarPulseArt));
         }
     }
 
-    const double BeamCharge = 1.0, BeamSeconds = 3.0, BeamTurn = 0.6, BeamLength = 70, BeamWidth = 5;
+    const double BeamCharge = 1.0, BeamSeconds = 3.0, BeamLength = 70, BeamWidth = 5;
 
     const double BeamDebuffSeconds = 3;
 
     async Task BeamSweep(Player player, double now)
     {
-        if (beamTick is not { } tick || now < beamFrom) return;
-        if (now >= beamUntil) { beamTick = null; return; }
         var from = boss.Walk.Position(now);
-        if (Watchers().MinBy(p => Distance(from, p.Walk.Position(now))) is { } prey)
+        var watchers = Watchers();
+        if (beamTarget is { } target && now >= beamFrom)
         {
-            var at = prey.Walk.Position(now);
-            double want = Math.Atan2(at.Y - from.Y, at.X - from.X);
-            double turn = Math.IEEERemainder(want - beamAngle, Math.Tau);
-            double step = BeamTurn * 0.1;   // the fight steps about ten times a second
-            beamAngle += Math.Clamp(turn, -step, step);
+            beamTarget = null;
+            if (watchers.Contains(target)) await StartBeam(player, target, from, now);
         }
-        if (now < beamTickAt) return;
-        beamTickAt = now + 0.5;
+        if (now >= beamUntil) return;
         var end = ((int)(from.X + Math.Cos(beamAngle) * BeamLength), (int)(from.Y + Math.Sin(beamAngle) * BeamLength));
-        foreach (var peer in Watchers())
-            if (LineDistance(peer.Walk.Position(now), from, end) <= BeamWidth)
-            {
-                // Anger's Intensity (anger_boss_beam) for AngerBossGigaBeam's base_skill_effect_duration (3000 ms); its
-                // fire per minute is not in the client's tables, so the damage stays the beam's own ticks.
+        bool Inside((int X, int Y) at) => LineDistance(at, from, end) <= BeamWidth;
+        bool applyBuff = now >= beamTickAt;
+        if (applyBuff) beamTickAt = now + 0.5;
+        foreach (var peer in watchers)
+        {
+            if (applyBuff && Inside(peer.Walk.Position(now)))
                 peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.FearBeamDebuffRow, id, U68: Buff.Seconds(BeamDebuffSeconds)));
-                await Hit(peer, tick, from);
-            }
+            if (beamDamage.IsZero) continue;
+            if (!beamExposures.TryGetValue(peer, out var exposure)) beamExposures[peer] = exposure = new();
+            await DamageOverTime(peer, exposure, beamDamage, now, Inside);
+        }
     }
 
     /// <summary>How long a combo fissure travels before it lands under its target.</summary>
@@ -713,7 +715,9 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
         pending.Clear();
         homing.Clear();
         spears.Clear();
-        beamTick = null;
+        beamTarget = null;
+        beamUntil = 0;
+        beamExposures.Clear();
         exposures.Clear();
         await OrbFire(AreaTime(player));
     }
