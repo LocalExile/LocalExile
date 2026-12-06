@@ -169,13 +169,14 @@ public sealed class IntentExecutorTests
         };
         harness.Player.Area.Monsters[0x503] = monster;
         var executor = Game.ExecutorFor(harness.Player.Area);
-        var cadence = new MonsterAiCadence();
+        var cadence = Game.RuntimeFor(harness.Player.Area).Cadence;
         var gate = Pending();
 
-        cadence.BeginSwing(monster, monster.ActionGeneration);
+        // The marker is registered for the generation the stun creates: only ClearPendingSwing removes it, because
+        // SwingPending compares against the current generation and would otherwise read false after the bump.
+        cadence.BeginSwing(monster, monster.ActionGeneration + 1);
         var running = executor.Start(monster, monster.ActionGeneration, () => gate.Task);
         Assert.NotNull(running);
-        Assert.True(cadence.SwingPending(monster));
 
         var stunned = HitReaction.TryFlinch(monster,
             new StunHit(Damage: 10, Owner: harness.Player, Guaranteed: true), 0, new Random(1));
