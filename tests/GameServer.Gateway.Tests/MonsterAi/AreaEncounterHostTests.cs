@@ -69,6 +69,30 @@ public sealed class AreaEncounterHostTests
     }
 
     [Fact]
+    public async Task Context_is_created_once_for_a_live_encounter_across_two_frames()
+    {
+        var runtime = new Game.AreaEncounterRuntime();
+        var player = NewPlayer(5);
+        var fake = new FakeEncounter();
+        var rows = new[] { new EncounterRegistration("test", "fake", _ => fake) };
+        int contexts = 0;
+
+        await Game.RunEncounterRows(runtime, rows, [player], player, now: 0, context: () =>
+        {
+            contexts++;
+            return null!;
+        });
+        await Game.RunEncounterRows(runtime, rows, [player], player, now: 1, context: () =>
+        {
+            contexts++;
+            return null!;
+        });
+
+        Assert.Equal(1, contexts);
+        Assert.Equal(["bind:5", "step", "bind:5", "step"], fake.Calls);
+    }
+
+    [Fact]
     public async Task Cleanup_stops_each_live_encounter_once_and_clears_the_store()
     {
         var runtime = new Game.AreaEncounterRuntime();

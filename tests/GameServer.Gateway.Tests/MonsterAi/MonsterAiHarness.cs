@@ -18,7 +18,8 @@ internal sealed class MonsterAiHarness : IDisposable
     public Player Player { get; }
     public AreaLayout Layout { get; }
 
-    public MonsterAiHarness(bool lockstep = false, AreaLayout? layout = null, string character = "monster-ai")
+    public MonsterAiHarness(bool lockstep = false, AreaLayout? layout = null, string character = "monster-ai",
+        InstanceState? instance = null)
     {
         Game.CombatLifetime = lifetime;
         Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
@@ -32,7 +33,9 @@ internal sealed class MonsterAiHarness : IDisposable
             PlayerLife = 500,
             Connection = { PlayerSent = true, LockstepClient = lockstep },
             Character = { Name = character },
+            Instance = instance!,
         };
+        instance?.AddPlayer(Player);
     }
 
     public SpawnedMonster AddMonster(uint id, PlayerWalk walk, MonsterAttack? attack = null,

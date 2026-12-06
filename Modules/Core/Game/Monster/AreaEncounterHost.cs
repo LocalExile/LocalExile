@@ -134,20 +134,16 @@ public static partial class Game
         double? now = null;
         foreach (var row in rows)
         {
-            if (!runtime.Live.TryGetValue(row.Name, out var encounter))
+            // A new encounter pays for its context; a live one does not allocate one every frame.
+            var encounter = LiveEncounter(runtime, row, () => new EncounterContext
             {
-                // A new encounter pays for its context; a live one does not allocate one every frame.
-                encounter = row.Factory(new EncounterContext
-                {
-                    Area = area,
-                    Instance = runner.Instance,
-                    Rng = new(runner.Frames.Rng),
-                    Output = new(),
-                    Formulas = new(),
-                    Combat = new(),
-                });
-                runtime.Live[row.Name] = encounter;
-            }
+                Area = area,
+                Instance = runner.Instance,
+                Rng = new(runner.Frames.Rng),
+                Output = new(),
+                Formulas = new(),
+                Combat = new(),
+            });
 
             viewers ??= CampaignBossHelpers.ActivePlayers(runner);
             now ??= AreaTime(runner);
