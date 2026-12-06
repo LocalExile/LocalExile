@@ -272,6 +272,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
   Code: `Modules/Core/Game/Monster/PinnacleBosses/`, `ItemDrops.cs`, `sql/updates/pending_world/`.
   Docs: [21](../docs/protocol/21-hideouts.md).
+- Incarnation of Fear (verified live in 3.29.3d): Valdo's study memory (props dissolving, young Zana's and Valdo's
+  lines, the boss hidden and untargetable until the transform) and its poewiki kit on the `PrisonerBoss.act` clips,
+  each held for its clip's length; Crush, Scorch, Ignite and fire conversion from its skill stats; Orb Fire stops life
+  and energy shield recovery (its fire and maximum-resistance values are not in the client tables); `world.db` drop
+  pool (guaranteed unique by its poewiki shares, Bound By Destiny, Greater Devour, Orb of Intention, guaranteed
+  Astrolabe, and Uber Traumatic Reliquary Key).
+  Code: `MemoryBossFights.cs`, `MemoryBossFight.cs`, `MemoryArena.cs`, `AtlasBosses.Drops`.
+- Incarnation of Dread (not yet verified live in full): the Moment of Reverence memory (Valdo's speech, the crowd and
+  railings dissolving at the boss clip's `dissolve` event) and its poewiki kit on the `SpectacularDemonBoss.act` clips;
+  rose phases at 75/50/25% (uber 90/60/30%) with portal volleys, both roses ending each phase, and Harness Memory after
+  the first; the uber's 8 eyebeams, rose-carrying Neglect and Fear, stacking hazards, random roses with their burst and
+  lasting ground; `world.db` drop pool (poewiki shares, Bound By Destiny, Congregation, Orb of Unravelling, Astrolabe,
+  Reverent Reliquary Key, Memory Strand equipment; the uber's Mantle of Dreams is not in the 3.29 client).
+  Code: `MemoryBossFights.cs` (`DreadFight`), `MemoryTears.cs`, `AtlasBosses.Drops`.
 
 - Enemy Ancestral Protector attacks use the native parent range ([14](../docs/protocol/14-monster-packs.md)).
 
@@ -322,6 +336,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (not all verified live).
 - Act 5 Kitava: body/heart sequence and rescue; AI tuning provisional ([Act 5](../docs/game/campaign/act5.md)).
 - Doedre: cauldron and effluent modes; AI tuning provisional ([Act 8](../docs/game/campaign/act8.md)).
+- Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones
+  around the arena middle and curses players inside; the zones' layout follows a live-game screenshot.
 
 - Vaal Oversoul: campaign encounter; AI timing uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
 - Act bosses' own row mods (not yet played against the real client): `ImmuneToKnockback` stops knockback;

@@ -230,6 +230,14 @@ public static partial class Game
         }
         // A ranged attack's repeats (RangedAttackRepeats, Fatal Flourish) restart the paid action a full attack time
         // apart, each releasing at its contact with the use's critical roll; the last takes the final-repeat more.
+        // Vaal Ice Shot's paid release is checked against its Vaal use, as the other Vaal projectile skills are.
+        VaalUseReservation? paidIceShot = null;
+        if (effect == VaalIceShotEffect)
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            paidIceShot = paid;
+        }
         int repeats = attack ? RangedAttackRepeats(player, skillId) : SpellRepeats(player, skillId, gem.Effect);
         double repeatSeconds = attack ? attackSeconds : cast.Value / 1000d;
         var intensity = CastingIntensity(player, skillId);
@@ -249,18 +257,27 @@ public static partial class Game
         {
             int ordinal = Math.Max(0, release - seals);
             int left = repeats - ordinal;
-            double more = release > 0 && release <= seals ? reoccurrenceMore : 1;
+            double more = (release > 0 && release <= seals ? reoccurrenceMore : 1) * (paidIceShot?.PactDamageMore ?? 1);
             double releaseMore = (beidat?.More ?? 1) * (attack ? RangedRepeatDamageMore(player, ordinal, repeats) : 1);
             double castOffset = ordinal + Math.Min(release, seals) * .1;
             // A new action ends an attack's remaining repeats, as it ends the client's (the melee repeats' rule), though
             // the paid first release survives a Move.
             Func<bool> current = attack && ordinal > 0 ? () => PlayerActionCurrent(player, action) && Valid() : Valid;
+            bool first = release == 0;
+            if (first && paidIceShot is { } paidUse)
+            {
+                var valid = current;
+                current = () => valid() && VaalAdmissionCurrent(player, paidUse);
+            }
             session.Schedule(ProjectileRuntime.Time(acceptedAt + castOffset * repeatSeconds + delay), current,
                 () =>
                 {
                     using var scope = intensity is null ? null : new IntensityScope(intensity);
                     using var pact = ghorr is null ? null : new GhorrCastScope(ghorr);
                     using var beidatScope = beidat is null ? null : new BeidatCastScope(beidat);
+                    // Vaal Ice Shot's paid release summons its Mirage Sharpshooters; the player's Ice Shot makes them fire.
+                    if (first && effect == VaalIceShotEffect) session.SummonSharpshooters(skillId, aim);
+                    else if (first && TriggersSharpshooters(effect)) session.SharpshootersFire(aim);
                     return ClientDrawnVolley(player, session, skillId, gem,
                         CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence, (uint)left, delay,
                             cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal, reoccurrenceMore: more,

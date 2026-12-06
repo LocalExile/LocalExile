@@ -378,6 +378,9 @@ public static partial class Game
             if (bladeEnded) EnergyBladeChanged(player);
         }
         EndTimedSkillBuffs(player);
+        if (player.ProjectileRuntime is ProjectileSession { Active: true } sharpshooterSession)
+            using (ProjectileMutation(player, advance: false))
+                sharpshooterSession.EndSharpshootersOnDeath();
         player.WitchbaneImmunityUntil = 0;
         ClearMomentum(player);
         ClearDoubleStrikeMomentum(player);
