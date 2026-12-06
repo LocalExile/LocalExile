@@ -309,15 +309,20 @@ public static partial class Game
     }
     sealed class ConditionalItemPoolState
     {
+        public ConditionalItemPoolState() => AppliedEverlastingSacrifice = false;
+
         public StatSourcesResult? Applied;
         public bool Building;
         public long Revision, Presented;
+        public int AppliedSigilCriticalIncrease;
+        public (int Attack, int Spell) AppliedMaximumChargeBlock;
+        public int AppliedChannellingBlock;
         public (int Movement, int Avoid) AppliedElusive;
         public int AppliedOnslaughtEffect;
         public bool AppliedTotemPlacementCritical;
-        public bool HasBastionBlock;
-        public bool AppliedBastionAttackedRecently;
-        public bool AppliedBastionCastSpellRecently;
+        public bool AppliedEverlastingSacrifice;
+        public (int Attack, int Spell) OwnBastionModifiers;
+        public (int Attack, int Spell) AppliedBastionBlock;
         public bool AppliedAugyreCriticalWindow;
         // The poison count the pools were last built with (-1 before any build through PoolsFor).
         // The sources sum never reads the count, so the cached key keeps the count from the last sum
@@ -339,6 +344,30 @@ public static partial class Game
     }
 
     static readonly Store<Player, ConditionalItemPoolState> ConditionalItemPools = new();
+
+    static (int Attack, int Spell) BastionBlockAt(Player player, double now, (int X, int Y) recipient,
+        int ownAttack, int ownSpell)
+    {
+        int attack = 0, spell = 0;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return (attack, spell);
+        Read(player, ownAttack, ownSpell);
+        if (player.Frames.MemberCount > 1)
+            foreach (var ally in player.Frames.Players())
+            {
+                if (ReferenceEquals(ally, player) || ally.Closed || ally.LeavingArea || ally.PlayerLife == 0
+                    || !ReferenceEquals(ally.Area, player.Area)
+                    || !ConditionalItemPools.TryGetValue(ally, out var source)) continue;
+                Read(ally, source.OwnBastionModifiers.Attack, source.OwnBastionModifiers.Spell);
+            }
+        return (attack, spell);
+
+        void Read(Player source, int attackBonus, int spellBonus)
+        {
+            if ((attackBonus <= attack && spellBonus <= spell) || Dist(source.Walk.Position(now), recipient) > Slayer.NearbyRadius) return;
+            if (attackBonus > attack && source.RecentEvents.Happened(StatConditions.UsedAttack, now)) attack = attackBonus;
+            if (spellBonus > spell && source.RecentEvents.Happened(StatConditions.CastSpell, now)) spell = spellBonus;
+        }
+    }
 
     /// <summary>Whether any of the given items carries a mod with a nonzero
     /// <c>local_influence_mod_requires_celestial_boss_presence</c> (Stats 15802, IsLocal): the one
@@ -442,14 +471,14 @@ public static partial class Game
         // -1: the pools were never built through PoolsFor, which as before this record means "no poison seen" (the old
         // first-build shortcut required a zero count), not a change: a rebuild here would reset a fresh player's pools.
         bool samePoison = state.AppliedPoisonStacks < 0 ? poisonStacks == 0 : poisonStacks == state.AppliedPoisonStacks;
+        bool sameZoneCritical = state.AppliedSigilCriticalIncrease == SigilCriticalIncrease(player, now);
+        bool sameChargeAndChannellingBlock = state.AppliedMaximumChargeBlock == BlockAtMaximumCharges(player, cached?.Sources)
+            && state.AppliedChannellingBlock == ChannellingAttackBlock(player, cached?.Sources, now);
         bool sameTotemCritical = state.AppliedTotemPlacementCritical
             == player.RecentEvents.Happened(TotemPlacementCriticalEvent, now);
-        bool hasBastion = state.HasBastionBlock
-            || cached is not null && (cached.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) != 0
-                || cached.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) != 0);
-        bool sameBastion = !hasBastion
-            || state.AppliedBastionAttackedRecently == player.RecentEvents.Happened(StatConditions.UsedAttack, now)
-                && state.AppliedBastionCastSpellRecently == player.RecentEvents.Happened(StatConditions.CastSpell, now);
+        var (ownBastionAttack, ownBastionSpell) = state.OwnBastionModifiers;
+        bool sameBastion = state.AppliedBastionBlock == BastionBlockAt(player, now, player.Walk.Position(now),
+            ownBastionAttack, ownBastionSpell);
 
         // The equipment snapshot can remain unchanged while Augyre opens or closes its attack crit window.
         bool augyreActive = (cached?.Sources.GetValueOrDefault(Stat.ElementalOverloadRotationActive) ?? 0) != 0
@@ -478,7 +507,7 @@ public static partial class Game
             && !HasAnyBeastCompanionState(player)
             && state.AppliedElusive == elusive
             && GameEvents.ExemptItems(player).Count == 0
-            && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion)
+            && samePoison && sameStationaryArmour && sameTotemCritical && sameZoneCritical && sameChargeAndChannellingBlock && sameAugyreCriticalWindow && sameBastion)
             return false;
         state.ItemStatRevision = itemStatRevision;
         EquipmentStatSources(player, EquipmentForStats(player));
@@ -554,7 +583,7 @@ public static partial class Game
         bool sameSourceOnslaught = (before?.Key.Flags?.GetValueOrDefault("source_onslaught") == true)
             == (current.Key.Flags?.GetValueOrDefault("source_onslaught") == true);
         if (!providersChanged && sameElusive && sameHerEmbrace && sameSourcePhasing && sameSourceOnslaught && sameOnslaughtEffect
-            && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion
+            && samePoison && sameStationaryArmour && sameTotemCritical && sameZoneCritical && sameChargeAndChannellingBlock && sameAugyreCriticalWindow && sameBastion
             && (before is null && !conditionalEquipment
             || before is not null && before.Attributes == current.Attributes
             && before.Inactive.SetEquals(current.Inactive)
