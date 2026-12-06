@@ -28,7 +28,7 @@ public sealed class StatRound2KeystonesAscendancyTests
         player.Character.Passives.Add(Game.PassivesFor(player).JewelNodeForSlot(20)!.Value);
         player.Character.ClusterPassives.Add(199);
         player.StatSourcesCache = null;
-        Assert.Equal(1, Game.CharacterStatSources(player).GetValueOrDefault(Stat.KeystoneNaturesPresence));
+        Assert.Equal(1, Game.CharacterStatSources(player).Stats.GetValueOrDefault(Stat.KeystoneNaturesPresence));
 
         Game.StepKeystoneMechanicsLocked(player, now);
         Game.StepKeystoneMechanicsLocked(player, now + 1.1);
@@ -37,7 +37,7 @@ public sealed class StatRound2KeystonesAscendancyTests
         var definition = BuffRows.Of(row);
         Assert.NotNull(definition);
         Assert.Equal("nature_grasping_vines_buff", definition.Id);
-        Assert.Equal(Stat.YourTravelSkillsAreDisabled, definition.GrantedStats[3] + 1u);
+        Assert.Equal(Stat.YourTravelSkillsAreDisabled, definition.GrantedStats[3]);
         var buff = player.Area.Buffs.Get(player.Id, row, player.Id);
         Assert.NotNull(buff);
         uint[] values = [unchecked((uint)-16), 0u, 0u, 1u];
