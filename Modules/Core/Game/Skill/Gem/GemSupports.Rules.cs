@@ -1178,7 +1178,8 @@ public static partial class Game
         int Get(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
         int life = Get(Stat.KillingBlowConsumesCorpseRestoreXLife);
         int mana = Get(Stat.KillingBlowConsumesCorpseRestoreXMana);
-        if (life > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
+        if (life > 0 && player.PlayerLife > 0
+            && !LifeRecovery.NonLeechBlocked(CharacterPlayerStats(player).GetValueOrDefault))
         {
             double carry = 0;
             player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref carry);
