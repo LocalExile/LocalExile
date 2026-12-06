@@ -22,7 +22,7 @@ public static class StrongboxLoot
     };
 
     static readonly HashSet<string> ArmourClasses = new(StringComparer.Ordinal) { "Body Armour", "Helmet", "Gloves", "Boots", "Shield" };
-    static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet" };
+    static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet", "Belt" };
 
     /// <summary>The scarab stats of the "of Scarabs" suffixes (chest_drop_additional_&lt;word&gt;_scarabs) and the
     /// BaseItemTypes family (Metadata/Items/Scarabs/Scarab&lt;family&gt;…) each names.</summary>
@@ -56,17 +56,32 @@ public static class StrongboxLoot
     /// <summary>A divination card's reward as world.db's divination_card_rewards gives it.</summary>
     public sealed record CardReward(string Card, string Kind, bool Corrupted);
 
-    static IReadOnlyList<CardReward> CardRewards() => GameData.Store is not { } store ? [] :
-        [.. store.LoadRows("divination_card_rewards", "card_id")
-            .Where(r => Convert.ToInt64(r["enabled"]) != 0)
-            .Select(r => new CardReward((string)r["card_id"]!, (string)r["reward_kind"]!, Convert.ToInt64(r["corrupted"]) != 0))];
+    // One immutable record, so a reader never sees a new snapshot with the old rows (or none).
+    sealed record CardRewardsCache(object Snapshot, IReadOnlyList<CardReward> Rows);
+
+    static CardRewardsCache? _cardRewardsCache;
+
+    static IReadOnlyList<CardReward> CardRewards()
+    {
+        if (GameData.Store is not { } store) return [];
+        var snapshot = DropDataProvider.Default.Current;
+        if (Volatile.Read(ref _cardRewardsCache) is { } cached && ReferenceEquals(cached.Snapshot, snapshot)) return cached.Rows;
+        CardReward[] loaded =
+        [
+            .. store.LoadRows("divination_card_rewards", "card_id")
+                .Where(r => Convert.ToInt64(r["enabled"]) != 0)
+                .Select(r => new CardReward((string)r["card_id"]!, (string)r["reward_kind"]!, Convert.ToInt64(r["corrupted"]) != 0)),
+        ];
+        Volatile.Write(ref _cardRewardsCache, new CardRewardsCache(snapshot, loaded));
+        return loaded;
+    }
 
     /// <param name="corrupted">The box is corrupted (a Vaal Orb, <c>map_strongboxes_are_corrupted</c>): its non-stackable
     /// contents roll Vaal corruption outcomes (including white sockets, Vaal implicits, bricked rares with a 1/144
     /// corrupted 6-link chance on eligible 6-socket bases, corrupted maps, and corrupted/Vaal gems).</param>
     /// <param name="boxStat">A stat of the box's own mods (its implicits and rolled explicits).</param>
     public static List<ItemDrops.Drop> Roll(Player player, Definition box, Func<string, int> boxStat, int level,
-        MapMods stats, Random rng, bool corrupted = false)
+        MapMods stats, Random rng, bool corrupted = false, (int X, int Y)? at = null)
     {
         int Stat(string name) => Stats.Key(name) is uint key ? stats.Get(key) : 0;
         var catalog = ItemsFor(player);
@@ -75,14 +90,31 @@ public static class StrongboxLoot
         var league = LeagueFor(player);
         var rules = league.Rules;
         var boxContext = DropContext.Strongbox(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
+        // The over-level penalty compares the character with the area's level, not with the box's raised item level.
+        double dropPenalty = ItemDrops.DropPenaltyMultiplier(player.Pools.Level, level);
         level = Math.Clamp(level + Math.Max(0, boxStat("chest_dropped_item_level_+")), 1, 100);
-        double quantity = box.Items * Math.Max(0, 100 + Stat("map_strongbox_item_quantity_+%") + boxStat("chest_item_quantity_+%") + boxStat("chest_hidden_item_quantity_+%")) / 100.0
+        // Official PoE: Area/Map IIQ and IIR (including additive Eldritch Altars) scale Strongboxes; Player IIQ/IIR
+        // NEVER apply to chests or strongboxes. Party quantity applies to eligible strongboxes except Cartographer's
+        // (Map), Diviner's (Card), and fixed-content unique boxes (e.g. Vaults of Atziri).
+        var (areaIiq, areaIir) = AreaQuantityRarityPct(stats, player.Instance);
+        var boxLoot = LootModifiers.Neutral with { AreaIiqPct = areaIiq, AreaIirPct = areaIir };
+        bool partyExempt = box.Kind is Contents.Map or Contents.Card || boxStat("chest_no_regular_drops") != 0
+            || boxStat("map_disable_chest_drop_scaling") != 0;
+        var scale = ContainerLoot.Of(player, boxLoot, partyExempt, at: at);
+        int boxIiqPct = Stat("map_strongbox_item_quantity_+%") + boxStat("chest_item_quantity_+%") + boxStat("chest_hidden_item_quantity_+%");
+        double quantity = box.Items
+            * scale.Quantity(boxIiqPct)
             * Math.Max(0, rules.ItemDropMultiplier);
+        // Items that ignore quantity bonuses keep a chance of 1 / (area and box quantity), without the base count.
+        double nonPartyQuantity = scale.Quantity(boxIiqPct) / scale.Party.Quantity * Math.Max(0, rules.ItemDropMultiplier);
         int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
-        // The box's "more rarity" on top of its hidden rarity: one increased value for the drop table.
+        // The box's "more rarity" on top of its hidden rarity, multiplied by Area/Map IIR (never Player IIR).
         double moreRarity = 1 + boxStat("chest_item_rarity_+%_final_from_mod") / 100.0;
-        int increasedRarity = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity) - 100;
-        var chances = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Rare), increasedRarity, rules.EquipmentRarityMultiplier);
+        int boxIirPct = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity) - 100;
+        int increasedRarity = boxLoot.ContainerIncreasedRarityPct(boxIirPct);
+        var chances = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Rare), increasedRarity,
+            rules.EquipmentRarityMultiplier);
+        double uniqueDropScale = SystemSettings.Default.DropUniqueChanceMultiplier * SystemSettings.Default.DropMultiplier("unique_rarity");
         var result = new List<ItemDrops.Drop>();
         bool supportsOnly = boxStat("chest_drops_only_support_gems") != 0;
         ItemCatalog.BaseType[] bases = box.Kind switch
@@ -98,14 +130,25 @@ public static class StrongboxLoot
         bool uniformScarabs = boxStat("chest_all_dropped_scarabs_are_same_content_type") != 0;
         ItemCatalog.BaseType? sameScarab = null;
         // "Contains no regular drops" (the unique boxes that hold only their own contents).
+        int scaledCount = int.MaxValue;
         if (boxStat("chest_no_regular_drops") != 0) { }
-        else if (box.Kind == Contents.General) result.AddRange(drops.Container(level, count, increasedRarity, rng, accepts: null, context: boxContext));
+        else if (box.Kind == Contents.General)
+        {
+            result.AddRange(drops.Container(level, count, increasedRarity, rng, null, boxContext, out int regular,
+                rules.EquipmentRarityMultiplier, scale.UniqueChanceRatio));
+            scaledCount = regular;
+        }
         else
         {
             for (int i = 0; i < count; i++)
                 if (One() is { } drop) result.Add(drop);
+            scaledCount = result.Count;
             result.AddRange(drops.RollSourceExtras(level, rng, boxContext, increasedRarity, rules.EquipmentRarityMultiplier));
         }
+        // The party bonus covers only the listed item classes; the rest stay at the solo rate.
+        // The source extras and chance overlays were never party-scaled, so they are skipped.
+        scale.KeepSoloRate(result, rng, drops, level, boxContext,
+            accepts: box.Kind == Contents.QualityCurrency ? t => QualityCurrency.Contains(t.Id) : null, scaledCount: scaledCount);
 
         // The contents the box's mods and the area add.
         int normal = boxStat("chest_drop_additional_normal_items_up_to"), magic = boxStat("chest_drop_additional_magic_items_up_to");
@@ -123,7 +166,7 @@ public static class StrongboxLoot
             for (int i = 0; i < boxStat(stat); i++)
                 if (Unique(_ => true, u => names.Contains(u.Name)) is { } d) result.Add(d);
         for (int i = 0; i < boxStat("chest_drop_additional_unique_maps"); i++)
-            if (Unique(t => t.Class == "Map") is { } d) result.Add(d);
+            if (drops.UniqueMapDrop(level, rng, itemLevel: level) is { } d) result.Add(d);
         for (int i = 0; i < boxStat("chest_drop_additional_rare_maraketh_weapons"); i++)
             if (Equipment(Bases(t => t.Components.Contains("Weapon") && t.Tags.Contains("maraketh")), ItemRarity.Rare) is { } d) result.Add(d);
         // Diviner's suffixes: cards whose reward is a unique item, a corrupted item, or currency (divination_card_rewards).
@@ -202,18 +245,15 @@ public static class StrongboxLoot
         if (corrupted)
             for (int i = 0; i < result.Count; i++)
                 if (result[i].Type.MaxStack <= 1 && !result[i].Item.Corrupted)
-                    result[i] = CorruptDrop(result[i], catalog, rolls, level, rng);
-        // Copies: "Contains Mirrored Items" (Kalandra) and the area's mirrored drops copy every item, mirrored where it
-        // can be; the atlas's duplication stats copy their kind.
+                    result[i] = CorruptOneDrop(catalog, rolls, UniquesFor(player), MapDevices, drops.UniqueWeight, result[i], rng);
+        // Copies: "Contains Mirrored Items" (Kalandra) drops each item alongside a mirrored copy (only the duplicate
+        // is marked Mirrored, keeping the original modifiable as in retail PoE); atlas duplication stats copy their kind.
         bool mirrored = boxStat("dropped_items_are_duplicated") != 0 || Stat("map_strongbox_items_dropped_are_mirrored") != 0;
         var copies = result.Where(d => mirrored
             || d.Type.Class == "StackableCurrency" && Stat("map_strongboxes_currency_is_duplicated") != 0
             || d.Type.Class is "Map" or "MapKey" && Stat("map_strongboxes_maps_are_duplicated") != 0
             || d.Type.Class == "DivinationCard" && Stat("map_strongboxes_divination_cards_are_duplicated") != 0
             || catalog.Gem(d.Type) is not null && Stat("map_strongboxes_gems_are_duplicated") != 0).ToList();
-        if (mirrored)
-            for (int i = 0; i < result.Count; i++)
-                if (result[i].Type.MaxStack <= 1) result[i] = result[i] with { Item = result[i].Item with { Mirrored = true } };
         result.AddRange(copies.Select(c => mirrored && c.Type.MaxStack <= 1 ? c with { Item = c.Item with { Mirrored = true } } : c));
         return result;
 
@@ -221,7 +261,9 @@ public static class StrongboxLoot
         {
             switch (box.Kind)
             {
-                case Contents.Card: return drops.Card(rng, level, factors: null, context: boxContext);
+                case Contents.Card:
+                    if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
+                    return drops.Card(rng, level, factors: null, context: boxContext);
                 case Contents.Scarab:
                 {
                     if (ScarabsDisabled(stats)) return null;
@@ -232,14 +274,23 @@ public static class StrongboxLoot
                 }
                 case Contents.Map: return Map();
                 case Contents.Currency:
-                    return drops.CurrencyDrop(level, rng, weights: null, context: boxContext);
+                    if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
+                    return ThinQuantityIgnoring(drops.CurrencyDrop(level, rng, weights: null, context: boxContext));
                 case Contents.QualityCurrency:
-                    return drops.CurrencyDrop(level, rng, weights: null, context: boxContext,
-                        accepts: t => QualityCurrency.Contains(t.Id));
+                    if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
+                    return ThinQuantityIgnoring(drops.CurrencyDrop(level, rng, weights: null, context: boxContext,
+                        accepts: t => QualityCurrency.Contains(t.Id)));
                 case Contents.Gem:
                     return drops.GemDrop(level, rng, supportsOnly, boxContext);
                 default: return Equipment(bases, null);
             }
+        }
+
+        // Items that ignore quantity bonuses (Cartographer's Chisel, Orb of Horizons) are thinned by the area and box
+        // quantity; the party's part is thinned by KeepSoloRate.
+        ItemDrops.Drop? ThinQuantityIgnoring(ItemDrops.Drop? drop)
+        {
+            return drop is { Type.IgnoreQuantBonus: true } && nonPartyQuantity > 1.0 && rng.NextDouble() >= 1.0 / nonPartyQuantity ? null : drop;
         }
 
         // A piece of equipment of these bases: of the given rarity, or by the box's rarity chances (unique, rare, else magic).
@@ -248,15 +299,16 @@ public static class StrongboxLoot
             if (pool.Length == 0) return null;
             var type = ItemDrops.PickLevelWeighted(pool, level, rng);
             var (socketList, links) = catalog.DropSockets(type, level, rng);
-            var item = ItemCatalog.Create(type, socketList, links, random: rng) with { ItemLevel = (byte)level };
+            byte naturalQuality = type.Components.Contains("Quality")
+                && rng.NextDouble() < SystemSettings.Default.DropNaturalQualityChancePct / 100.0
+                ? (byte)Math.Clamp(1 + (int)(Math.Pow(rng.NextDouble(), 1.5) * 20), 1, 20)
+                : (byte)0;
+            var item = ItemCatalog.Create(type, socketList, links, random: rng) with { ItemLevel = (byte)level, Quality = naturalQuality };
             if (rarity is null)
             {
-                bool rolledUnique = rng.NextDouble() < chances.Unique * SystemSettings.Default.DropUniqueChanceMultiplier;
-                if (rolledUnique && drops.TryUnique(type, level, level, rng, context: boxContext) is { } unique)
-                {
-                    var uniqueType = catalog.ByHash(unique.TypeHash) ?? type;
-                    return new(unique with { Identified = false }, uniqueType);
-                }
+                bool rolledUnique = rng.NextDouble() < chances.Unique * uniqueDropScale * scale.UniqueChanceRatio;
+                if (rolledUnique && drops.UniqueDrop(level, rng, acceptsBase: KindClass, itemLevel: level, inMap: level >= 68, context: boxContext) is { } uniqueDrop)
+                    return uniqueDrop;
                 if (type.Class.EndsWith("Flask", StringComparison.Ordinal))
                     rarity = rolledUnique || rng.NextDouble() < chances.Magic ? ItemRarity.Magic : ItemRarity.Normal;
                 else if (type.Class is "Jewel" or "AbyssJewel")
@@ -330,6 +382,8 @@ public static class StrongboxLoot
             Contents.Armour => ArmourClasses.Contains(t.Class),
             Contents.Weapon => t.Components.Contains("Weapon"),
             Contents.Jewellery => JewelleryClasses.Contains(t.Class),
+            Contents.Jewel => t.Class is "Jewel" or "AbyssJewel",
+            Contents.Flask => t.Class.EndsWith("Flask", StringComparison.Ordinal) || t.Class == "Tincture",
             Contents.Map => t.Class is "Map" or "MapKey",
             _ => true,
         };
@@ -340,155 +394,31 @@ public static class StrongboxLoot
             if (sameScarab is { } same)
                 return new(ItemCatalog.Create(same) with { StackSize = 1, ItemLevel = (byte)level }, same);
             string prefix = "Metadata/Items/Scarabs/Scarab" + family;
-            // The current scarabs, not the retired Rusted / Polished / Gilded / Winged tiers.
-            var pool = catalog.All.Where(t => t.Supported && t.DropLevel <= level && t.Id.StartsWith(prefix, StringComparison.Ordinal)
-                && t.Name.Split(' ')[0] is not ("Rusted" or "Polished" or "Gilded" or "Winged")).ToArray();
-            if (pool.Length == 0)
-            {
-                var fallback = drops.Scarab(rng, level, stats, factors: null, context: boxContext);
-                if (fallback is not null && uniformScarabs) sameScarab = fallback.Type;
-                return fallback;
-            }
-            var type = pool[rng.Next(pool.Length)];
-            if (uniformScarabs) sameScarab = type;
-            return new(ItemCatalog.Create(type) with { StackSize = 1, ItemLevel = (byte)level }, type);
+            var picked = drops.ScarabByFilter(rng, level, t => t.Id.StartsWith(prefix, StringComparison.Ordinal), stats, context: boxContext)
+                ?? drops.Scarab(rng, level, stats, factors: null, context: boxContext);
+            if (picked is not null && uniformScarabs) sameScarab = picked.Type;
+            return picked;
         }
 
         ItemCatalog.BaseType[] Bases(Func<ItemCatalog.BaseType, bool> kind) =>
             [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && ItemDrops.EquipmentClasses.Contains(t.Class) && kind(t))];
 
-        // A generic map key of the open map's tier (the area level's in the campaign: level 68 is tier 1).
+        // A generic map key honoring Voidstones, Atlas completion bonus, map drop rarity, 8-mod corruption, and Nightmare conversion.
         ItemDrops.Drop? Map()
         {
             int tier = MapRunOf(player)?.Area.Tier is int open and > 0 ? open : Math.Clamp(level - 67, 1, 16);
-            if (MapDevices.Atlas?.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type) return null;
-            var item = ItemCatalog.Create(type) with { ItemLevel = (byte)level };
-            if (Stat("map_dropped_maps_are_corrupted_with_8_mods") != 0)
-                item = rolls.Pool(type, item).Count > 0
-                    ? rolls.Roll(item, ItemRarity.Rare, rng, shape: (8, 4), respectMetamods: false) with { Corrupted = true, Identified = true }
-                    : item with { Corrupted = true };
-            return new(item, type);
+            int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
+            int upgrade = stats.Get(global::Stat.MapTierBonusPermillage);
+            int mapRarity = stats.Get(global::Stat.MapDroppedMapsRarityPlusPct);
+            int uniqueMapPermillage = stats.Get(global::Stat.MapDroppedMapAsRandomUniqueMapPermilliage);
+            bool corruptEight = Stat("map_dropped_maps_are_corrupted_with_8_mods") != 0;
+            return drops.Map(level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: 1000,
+                tierUpgradePermillage: upgrade, increasedRarity: mapRarity, corruptEightMods: corruptEight,
+                nightmareChancePermyriad: 0, elevatedRegion: stats.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant),
+                uniqueMapPermillage: uniqueMapPermillage,
+                nightmareDroppedInArea: LootStateIfAny(player.Instance)?.NightmareMapsDropped ?? 0,
+                goldQuantityFactor: boxLoot.AreaQuantityFactor, goldIncreasedRarity: boxLoot.AreaIirPct,
+                equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null);
         }
-    }
-
-    static ItemDrops.Drop CorruptDrop(ItemDrops.Drop drop, ItemCatalog catalog, ItemRolls rolls, int level, Random rng)
-    {
-        var (item, type) = (drop.Item, drop.Type);
-        if (CurrencyEffects.IsMap(item, type))
-            return new(rolls.Vaal(item, type, default, rng) ?? (item with { Corrupted = true }), type);
-
-        if (catalog.Gem(type) is { } gem)
-        {
-            switch (rng.Next(4))
-            {
-                case 0:
-                    return new(item with { Corrupted = true }, type);
-                case 1:
-                {
-                    int delta = rng.Next(2) == 0 ? rng.Next(1, 11) : -rng.Next(1, 11);
-                    return new(item with { Quality = (byte)Math.Clamp(item.Quality + delta, 0, 23), Corrupted = true }, type);
-                }
-                case 2:
-                {
-                    int current = gem.Level(item.GemExperience);
-                    int next = rng.Next(2) == 0 ? Math.Min(gem.MaxLevel, current + 1) : Math.Max(1, current - 1);
-                    return new(item with { GemExperience = gem.ExperienceFor(next), Corrupted = true }, type);
-                }
-                default:
-                {
-                    if (gem.VaalBaseRow is int vaalRow && catalog.Row(vaalRow) is { Supported: true } vaalType)
-                        return new(ItemCatalog.Create(vaalType, random: rng) with
-                        {
-                            ItemLevel = item.ItemLevel,
-                            Quality = item.Quality,
-                            GemExperience = item.GemExperience,
-                            Corrupted = true,
-                        }, vaalType);
-                    return new(item with { Corrupted = true }, type);
-                }
-            }
-        }
-
-        if (ItemDrops.EquipmentClasses.Contains(type.Class) && item.Components.Contains("Mods"))
-        {
-            switch (rng.Next(4))
-            {
-                case 0:
-                    // No change beyond the corrupted flag.
-                    return new(item with { Corrupted = true }, type);
-                case 1:
-                {
-                    // 1-3 white sockets on socketed equipment.
-                    var ordinary = Enumerable.Range(0, item.Sockets.Count)
-                        .Where(idx => item.Sockets[idx].Colour != SocketColour.Abyss).ToList();
-                    if (ordinary.Count > 0)
-                    {
-                        var sockets = item.Sockets.ToArray();
-                        int whiteCount = 1;
-                        while (whiteCount < 3 && whiteCount < ordinary.Count && rng.Next(10) == 0) whiteCount++;
-                        for (int w = 0; w < whiteCount; w++)
-                        {
-                            int pick = rng.Next(ordinary.Count);
-                            int slot = ordinary[pick];
-                            ordinary.RemoveAt(pick);
-                            sockets[slot] = sockets[slot] with { Colour = SocketColour.White };
-                        }
-                        item = item with { Sockets = sockets };
-                    }
-                    return new(item with { Corrupted = true }, type);
-                }
-                case 2:
-                {
-                    // Vaal corrupted implicit (Mods.dat GenerationType = 5).
-                    var implicitPool = new List<(ModCatalog.Mod Mod, int Weight)>();
-                    int totalWeight = 0;
-                    foreach (var mod in catalog.Mods.All)
-                    {
-                        if (mod.GenerationType != 5 || mod.Domain != type.ModDomain || mod.Level > item.ItemLevel) continue;
-                        int weight = mod.WeightFor(type.Tags);
-                        if (weight <= 0) continue;
-                        implicitPool.Add((mod, weight));
-                        totalWeight += weight;
-                    }
-                    if (totalWeight > 0)
-                    {
-                        int roll = rng.Next(totalWeight);
-                        ModCatalog.Mod chosen = implicitPool[^1].Mod;
-                        for (int idx = 0; idx < implicitPool.Count; idx++)
-                        {
-                            if ((roll -= implicitPool[idx].Weight) < 0) { chosen = implicitPool[idx].Mod; break; }
-                        }
-                        var kept = item.Mods.Where(m => m.Section != ModSection.Implicit).ToList();
-                        kept.Insert(0, chosen.Roll(ModSection.Implicit, rng));
-                        item = item with { Mods = kept };
-                    }
-                    return new(item with { Corrupted = true }, type);
-                }
-                default:
-                {
-                    // Brick into a corrupted Rare item; 1/36 of bricks (= 1/144 overall) become a corrupted 6-link on 6S-capable bases.
-                    var baseItem = item.Rarity == ItemRarity.Unique
-                        ? ItemCatalog.Create(type, item.Sockets, item.Links, random: rng) with
-                        {
-                            ItemLevel = item.ItemLevel,
-                            Quality = item.Quality,
-                        }
-                        : item;
-                    var bricked = rolls.Roll(baseItem, ItemRarity.Rare, rng);
-                    if (type.Components.Contains("Sockets") && !type.HasOneSocket
-                        && CurrencyEffects.SocketCapacity(bricked, type) >= 6 && rng.Next(36) == 0)
-                    {
-                        var requirements = catalog.Requirements(type);
-                        var sixSockets = Enumerable.Range(0, 6)
-                            .Select(_ => new ItemSocket(SocketColours.Roll(requirements, level, bricked.Quality, rng)))
-                            .ToArray();
-                        bricked = bricked with { Sockets = sixSockets, Links = [6] };
-                    }
-                    return new(bricked with { Corrupted = true, Identified = true }, type);
-                }
-            }
-        }
-
-        return new(item with { Corrupted = true }, type);
     }
 }

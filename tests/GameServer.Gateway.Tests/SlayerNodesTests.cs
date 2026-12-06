@@ -38,6 +38,25 @@ public sealed class SlayerNodesTests
         Assert.Equal(10, Slayer.UpToCap(15, 10, 100));
         Assert.Equal(7, Slayer.UpToCap(7, 10, 100));
         Assert.Equal(17, Slayer.UpToCap(40, 3, 50));
+        var solaris = Keyed((Stat.PhysicalDamageReductionPctIfOnlyOneEnemyNearby, 6));
+        Assert.False(Slayer.NearbyEffectsChanged(0, 12, 0, solaris));
+        Assert.True(Slayer.NearbyEffectsChanged(2, 1, 0, solaris));
+        Assert.False(Slayer.NearbyEffectsChanged(1, 1, 0, solaris));
+        var fivePlus = Keyed((Stat.AdditionalBlockPctWith5OrMoreNearbyEnemies, 6));
+        Assert.False(Slayer.NearbyEffectsChanged(0, 4, 0, fivePlus));
+        Assert.True(Slayer.NearbyEffectsChanged(4, 5, 0, fivePlus));
+        Assert.False(Slayer.NearbyEffectsChanged(20, 5, 0, fivePlus));
+        var cappedSpeed = Keyed((Stat.AttackAndCastSpeedPlusPctPerNearbyEnemyUpTo30Pct, 6));
+        Assert.False(Slayer.NearbyEffectsChanged(5, 14, 0, cappedSpeed));
+        Assert.True(Slayer.NearbyEffectsChanged(5, 4, 0, cappedSpeed));
+        foreach (uint stat in new[] { Stat.PhysicalDamageReductionPctPerNearbyEnemy, Stat.MovementSpeedPlusPctPerNearbyEnemy })
+        {
+            var lunaris = Keyed((stat, 1));
+            Assert.True(Slayer.NearbyEffectsChanged(7, 8, 0, lunaris));
+            Assert.False(Slayer.NearbyEffectsChanged(8, 13, 0, lunaris));
+            Assert.True(Slayer.NearbyEffectsChanged(8, 13, 10, lunaris)); // Overwhelm still changes up to ten enemies.
+            Assert.True(Slayer.NearbyEffectsChanged(12, 13, -10, lunaris)); // A negative product has no lower cap.
+        }
         var state = new Slayer.State();
         foreach (double at in new[] { 0.0, 1, 3.9 }) state.Kills.Enqueue(at);
         Assert.Equal(3, state.KilledWithin(3.95));
@@ -122,5 +141,34 @@ public sealed class SlayerNodesTests
         await Slayer.Tick(player);
         Assert.Equal(0, Slayer.Of(player).Close);
         Assert.Equal(baseSpeed, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.AttackSpeedPlusPct));
+
+        player.PlayerLife = 1000;
+        uint nearbyStat = 0;
+        using var nearbySource = GameEvents.PlayerStatSources.Add("Game", (owner, sources) =>
+            owner == player && nearbyStat != 0 ? new Dictionary<uint, int>(sources) { [nearbyStat] = 1 } : sources);
+        void SetNearbyStat(uint stat)
+        {
+            nearbyStat = stat;
+            Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+            Game.StepPlayerStats(player);
+        }
+        // Losing the last nearby reader clears the published count even while the monsters stay in range.
+        SetNearbyStat(Stat.PhysicalDamageReductionPctPerNearbyEnemy);
+        await Slayer.Tick(player);
+        Assert.Equal(2, Slayer.Of(player).Nearby);
+        SetNearbyStat(0);
+        await Slayer.Tick(player);
+        Assert.Equal(0, Slayer.Of(player).Nearby);
+        Assert.Equal(0, Game.CharacterPlayerStats(player).GetValueOrDefault(Slayer.NearbyEnemies));
+
+        // Leaving close range publishes two nearby enemies. Death must clear those two even though neither count grants block.
+        SetNearbyStat(Stat.AdditionalBlockPctWith5OrMoreNearbyEnemies);
+        player.Walk.Teleport(95, 100, Game.AreaTime(player));
+        await Slayer.Tick(player);
+        Assert.Equal(2, Slayer.Of(player).Nearby);
+        Assert.Equal(0, Slayer.Of(player).Close);
+        player.PlayerLife = 0;
+        await Slayer.Tick(player);
+        Assert.Equal(0, Slayer.Of(player).Nearby);
     }
 }

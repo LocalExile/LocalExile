@@ -26,8 +26,16 @@ public static partial class Game
             if (!MonsterPresent(player, id, m)) return null;
             double now = AreaTime(player);
             uint marker = player.TakeObjectId();
-            MonsterMarkers.GetOrCreateValue(player.Area).Markers[marker] =
-                new(marker, id, m, effect, a with { Strike = null }, strike, aim, now + strike.Seconds);
+            var payload = a with { Strike = null };
+            if (strike.PulseSeconds > 0)
+            {
+                double areaScale = m.Effects.AreaScaleFactor;
+                strike = strike with { PulseRadius = strike.PulseRadius * areaScale, TargetRadius = strike.TargetRadius * areaScale };
+            }
+            MonsterMarkers.GetOrCreateValue(player.Area).Markers[marker] = new(marker, id, m, effect, payload, strike, aim, now + strike.Seconds)
+            {
+                NextPulseAt = now + strike.PulseSeconds,
+            };
             placed = marker;
             if (strike.MarkerArt is not { } art) return null;
             var bytes = new WorldRecordBuilder(player, admission);
@@ -65,25 +73,39 @@ public static partial class Game
             {
                 if (!placed.Markers.ContainsKey(marker.Id)) continue;
                 bool owner = MarkerOwnerPresent(area, marker);
-                if (owner && now < marker.StrikeAt) continue;
+                if (owner && now < marker.StrikeAt)
+                {
+                    double interval = marker.Strike.PulseSeconds;
+                    if (interval > 0 && now >= marker.NextPulseAt)
+                    {
+                        marker.NextPulseAt += (1 + Math.Floor((now - marker.NextPulseAt) / interval)) * interval;
+                        if (MonsterMarkerPulseTarget(player, marker, now) is { } target)
+                            Strike(marker with { At = target, Payload = marker.Payload with { AreaRadius = marker.Strike.PulseRadius } });
+                    }
+                    continue;
+                }
                 var going = !owner || !marker.Strike.StrikesTogether ? [marker]
                     : placed.Markers.Values.Where(o => o.Owner == marker.Owner && o.Effect == marker.Effect).ToList();
                 foreach (var gone in going)
                 {
                     placed.Markers.Remove(gone.Id);
                     if (gone.Strike.MarkerArt is not null) bytes.Remove(gone.Id);
-                    if (!owner) continue;
-                    struck.Add(gone);
-                    if (gone.Strike.ImpactArt is not { } art) continue;
-                    uint impact = player.TakeObjectId();
-                    placed.Impacts[impact] = now + gone.Strike.ImpactSeconds;
-                    bytes.Create(impact, InstanceEntities.CreateObject(impact, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                        new EffectObject(gone.At.X, gone.At.Y, art)
-                        { Flags0 = EffectObject.FixedRotation, Scale = AreaArtScale(gone.Payload.AreaRadius, art) }.Blob()));
-                    bytes.Presentation(impact, InstanceProtocol.EnterWakeZone(impact));
+                    if (owner) Strike(gone);
                 }
             }
             return bytes.Count > 0 ? bytes.Build() : null;
+
+            void Strike(MonsterPlacedObjects.Marker going)
+            {
+                struck.Add(going);
+                if (going.Strike.ImpactArt is not { } art) return;
+                uint impact = player.TakeObjectId();
+                placed.Impacts[impact] = now + going.Strike.ImpactSeconds;
+                bytes.Create(impact, InstanceEntities.CreateObject(impact, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(going.At.X, going.At.Y, art)
+                    { Flags0 = EffectObject.FixedRotation, Scale = AreaArtScale(going.Payload.AreaRadius, art) }.Blob()));
+                bytes.Presentation(impact, InstanceProtocol.EnterWakeZone(impact));
+            }
         });
         if (struck.Count == 0) return;
         Console.WriteLine($"[gateway] {player.Connection.Remote} monster markers strike: " + string.Join(", ", struck.Select(s => $"0x{s.Id:x} of 0x{s.Owner:x}")));
@@ -109,6 +131,21 @@ public static partial class Game
     static bool MarkerOwnerPresent(GameArea area, MonsterPlacedObjects.Marker marker) =>
         ReferenceEquals(area.Monsters.GetValueOrDefault(marker.Owner), marker.Monster)
         && !marker.Monster.Dead && marker.Monster.Life > 0;
+    static (int X, int Y)? MonsterMarkerPulseTarget(Player player, MonsterPlacedObjects.Marker marker, double now)
+    {
+        if (InGracePeriod(player)) return null;
+        List<(int X, int Y)> targets = [];
+        if (player.PlayerLife > 0) Consider(player.Walk.Position(now));
+        var fighters = player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).Concat(player.Summons.Fighters.Values);
+        foreach (var fighter in fighters.DistinctBy(fighter => fighter.Id))
+            if (fighter.Monster.Life > 0 && !fighter.Monster.Dead) Consider(fighter.Monster.Walk.Position(now));
+        return targets.Count == 0 ? null : targets[AreaRng(player).Next(targets.Count)];
+
+        void Consider((int X, int Y) at)
+        {
+            if (Dist(marker.At, at) <= marker.Strike.TargetRadius) targets.Add(at);
+        }
+    }
 
     const ushort ScaleOverTimeTaskId = 0xe6d1;
 
@@ -168,34 +205,49 @@ public static partial class Game
         if (removeId == 0 && impactArt is null && endActionActorId == 0) return 0;
         bool sent = false;
         uint createdId = 0;
-        await SendWorldBatch(player, [], admission =>
+        var sender = !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area)
+            ? player
+            : player.Instance is { } inst && LiveAreaPlayer(player, inst) is { } live && ReferenceEquals(live.Area, area)
+                ? live : null;
+        if (sender is not null)
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area))
-                return null;
-            var placed = MonsterMarkers.GetOrCreateValue(area);
-            var bytes = new WorldRecordBuilder(player, admission);
-            if (removeId != 0 && placed.Impacts.Remove(removeId))
-                bytes.Remove(removeId);
-            if (impactAt is { } at && impactArt is not null && impactSeconds > 0)
+            await SendWorldBatch(sender, [], admission =>
             {
-                uint impactId = player.TakeObjectId();
-                placed.Impacts[impactId] = AreaTime(player) + impactSeconds;
-                createdId = impactId;
-                bytes.Create(impactId, InstanceEntities.CreateObject(impactId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                    new EffectObject(at.X, at.Y, impactArt)
-                    { Flags0 = EffectObject.FixedRotation, Scale = AreaArtScale(impactRadius, impactArt) }.Blob()));
-                bytes.Presentation(impactId, InstanceProtocol.EnterWakeZone(impactId));
+                if (!CurrentGameWork || sender.Closed || sender.LeavingArea || !ReferenceEquals(sender.Area, area))
+                    return null;
+                var placed = MonsterMarkers.GetOrCreateValue(area);
+                var bytes = new WorldRecordBuilder(sender, admission);
+                if (removeId != 0 && placed.Impacts.Remove(removeId))
+                    bytes.Remove(removeId);
+                if (impactAt is { } at && impactArt is not null && impactSeconds > 0)
+                {
+                    uint impactId = sender.TakeObjectId();
+                    placed.Impacts[impactId] = AreaTime(sender) + impactSeconds;
+                    createdId = impactId;
+                    bytes.Create(impactId, InstanceEntities.CreateObject(impactId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                        new EffectObject(at.X, at.Y, impactArt)
+                        { Flags0 = EffectObject.FixedRotation, Scale = AreaArtScale(impactRadius, impactArt) }.Blob()));
+                    bytes.Presentation(impactId, InstanceProtocol.EnterWakeZone(impactId));
+                }
+                if (endActionActorId != 0 && !sender.Connection.LockstepClient)
+                    bytes.Presentation(endActionActorId, InstanceProtocol.ActionEnded(endActionActorId));
+                sent = true;
+                return bytes.Count > 0 ? bytes.Build() : null;
+            });
+        }
+        // If no live connection sent the removal (e.g. player disconnected mid-cast while peers may remain), defer
+        // expiry onto the area frame so AreaMarkers.Impacts is never mutated concurrently off-frame.
+        if (!sent && removeId != 0)
+        {
+            void Expire(GameArea targetArea)
+            {
+                if (MonsterMarkers.TryGetValue(targetArea, out var leftover)
+                    && leftover.Impacts.ContainsKey(removeId))
+                    leftover.Impacts[removeId] = double.NegativeInfinity;
             }
-            if (endActionActorId != 0 && !player.Connection.LockstepClient)
-                bytes.Presentation(endActionActorId, InstanceProtocol.ActionEnded(endActionActorId));
-            sent = true;
-            return bytes.Count > 0 ? bytes.Build() : null;
-        });
-        // If the initiating player already left the area while peers remain, expire the telegraph immediately so
-        // MonsterMarkersTick strips it on the next frame.
-        if (!sent && removeId != 0 && MonsterMarkers.TryGetValue(area, out var leftover)
-            && leftover.Impacts.ContainsKey(removeId))
-            leftover.Impacts[removeId] = double.NegativeInfinity;
+            if (area.Driven && !area.Owned) area.Defer(Expire);
+            else Expire(area);
+        }
         return createdId;
     }
 }

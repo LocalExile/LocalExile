@@ -1,12 +1,29 @@
 using System.Net.Sockets;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    static HashSet<(int Class, ushort Visual)> VaalAnimatedWeaponPool = [];
+
+    static void LoadVaalAnimatedWeaponPool()
+    {
+        VaalAnimatedWeaponPool = [];
+        if (!ClientTables.Has("ItemVisualIdentity")) return;
+        var visuals = ClientTables.Table("ItemVisualIdentity");
+        foreach (var row in ClientTables.TableOrEmpty("AnimateWeaponUniques"))
+            if (row.IntOrNull("ItemVisualIdentity") is int visual && visual >= 0 && visual < visuals.Count
+                && row.IntOrNull("ItemClass") is int itemClass && visuals[visual].Int("HASH16") is > 0 and <= ushort.MaxValue and var hash)
+                VaalAnimatedWeaponPool.Add((itemClass, (ushort)hash));
+    }
+
     static bool ConsumeAnimatedSourceLocked(Player player, AnimatedSource? source, Func<bool>? admit = null)
     {
-        if (source?.Ground is { } ground) return player.Instance.Ground.Take(source.Id, ground, admit) is not null;
+        // An item held for another party member (party loot allocation) is not theirs to animate.
+        if (source?.Ground is { } ground)
+            return !player.Instance.Ground.AllocatedToOther(source.Id, player)
+                && player.Instance.Ground.Take(source.Id, ground, admit) is not null;
         if (source?.BladeSource is not { } blades) return admit is null;
         if (!player.LingeringBladeSources.Contains(blades)) return false;
         double now = AreaTime(player);
@@ -27,7 +44,8 @@ public static partial class Game
         foreach (var definition in definitions)
         {
             if (uniques.Create(definition, AreaRng(player)) is not { } item || items.ByHash(item.TypeHash) is not { } type
-                || type.Class is "Bow" or "Wand" || skills.WeaponBase(type.Row) is null) continue;
+                || type.Class is "Bow" or "Wand" || skills.WeaponBase(type.Row) is null
+                || !VaalAnimatedWeaponPool.Contains((type.ClassRow, item.VisualIdentity))) continue;
             int required = ItemModStats.LevelRequirement(item, type.DropLevel, items.Mods);
             if (required >= minimum && required <= maximum) yield return item;
         }
@@ -48,7 +66,7 @@ public static partial class Game
                 ground => AnimatedItemSlot(player, definition, gem, ground.Item) != 0))
             {
                 var origin = player.Instance.Ground.Origin(id);
-                if (origin.Shared || ReferenceEquals(origin.By, player))
+                if ((origin.Shared || ReferenceEquals(origin.By, player)) && !player.Instance.Ground.AllocatedToOther(id, player))
                     candidates.Add((id, (ground.GridX, ground.GridY), ground, null));
             }
             foreach (var state in player.LingeringBladeSources)

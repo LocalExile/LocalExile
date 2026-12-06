@@ -28,6 +28,33 @@ public sealed class RedSupportMechanicsTests
         Assert.Equal(115, affected[DamageType.Cold].Max);
         Assert.Equal(55, affected[DamageType.Fire].Max);
         Assert.Equal(190, Hit(projectile).MaxTotal);
+
+        // A Heavy Strike linked to Bloodlust gets the same physical-origin bonus with Harness as with a fixed gain.
+        using var fixture = new TriggeredSummonTests.Fixture();
+        ushort strike = Assert.Single(fixture.Equip(("Heavy Strike", 20), ("Bloodlust Support", 20)));
+        var supported = Game.SupportedSkill(fixture.Player, strike);
+        var inputs = Assert.IsType<Game.SupportedHitInputs>(Game.SupportedHitInputsFor(fixture.Player, strike));
+        Assert.True(inputs.Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) > 0);
+        var mixed = inputs with { Raw = DamagePacket.Of(DamageType.Physical, 100, 100).Add(DamageType.Cold, new(40, 40)) };
+        var fixedGain = mixed.Conversion.Clone().AddGain(DamageType.Physical, DamageType.Chaos, 100)
+            .AddGain(DamageType.Cold, DamageType.Chaos, 100);
+        var harness = mixed with { Get = key => key == Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage ? 100 : mixed.Get(key) };
+        DamagePacket BleedingHit(Game.SupportedHitInputs attack)
+        {
+            var hit = HitRollModifiers.From(attack.Get).RollOutgoingHit(Game.SupportedHitFrom(attack, false), new Random(1));
+            return Game.WithConditionalSupportDamageLocked(fixture.Player, supported.Stats, true, target, hit, 0);
+        }
+        var expected = BleedingHit(mixed with { Conversion = fixedGain });
+        Assert.True(expected[DamageType.Chaos].Min > 0);
+        Assert.Equal(expected[DamageType.Chaos], BleedingHit(harness)[DamageType.Chaos]);
+
+        // A prohibition on the source type can leave the chance-based chaos as the only possible damage.
+        var chaosOnly = harness with { Raw = DamagePacket.Of(DamageType.Physical, 100, 100),
+            Get = key => key == Stat.BaseDealNoPhysicalDamage ? 1 : harness.Get(key) };
+        var possible = Game.SupportedHitFrom(chaosOnly, false);
+        Assert.Equal(0, possible.MaxTotal);
+        Assert.False(possible.IsZero);
+        Assert.True(BleedingHit(chaosOnly)[DamageType.Chaos].Max > 0);
     }
 
     static Func<uint, int> Stats(params (string Name, int Value)[] stats) =>
@@ -112,6 +139,18 @@ public sealed class RedSupportMechanicsTests
                 new Random(4));
         Assert.All(new[] { immune, avoid, dead, lifeless, friendly },
             target => Assert.Equal(double.NegativeInfinity, target.MaimedUntil));
+
+        static int MinionMaim(uint key) => key == Stat.MinionMaimOnHitPct ? 100 : 0;
+        var ownerTarget = new SpawnedMonster("owner attack", new(105, 100, 100), 0, 0, 1000) { Hostile = true };
+        Game.HitDebuffsOnHitLocked(ownerTarget, MinionMaim, spell: false, critical: false, now: 10, new Random(4));
+        Assert.Equal(double.NegativeInfinity, ownerTarget.MaimedUntil);
+        foreach (var (spell, minionAttack, expected) in new[] { (false, true, true), (true, false, false), (false, false, false) })
+        {
+            var target = new SpawnedMonster("minion-maim", new(105, 100, 100), 0, 0, 1000) { Hostile = true };
+            Game.HitDebuffsOnHitLocked(target, MinionMaim, spell, critical: false, now: 10, new Random(4),
+                targetWasFullLife: false, minionAttack: minionAttack);
+            Assert.Equal(expected, target.MaimedUntil > 10);
+        }
 
         // The support benefit cannot outlive Maim when enemy-debuff cleanup ends movement first.
         monster.MaimedUntil = double.NegativeInfinity;

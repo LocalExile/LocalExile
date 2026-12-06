@@ -80,6 +80,8 @@ public static class ActionClasses
         new("RainOfArrows") { BaseRadius = 24 },
         new("BlastRain") { BaseRadius = 24 },
         new("VaalColdSnap") { BaseRadius = 60 },
+        new("RigwaldWolfBarrage") { Projectile = _ => "Metadata/Projectiles/GreustBarrageSpear" },
+        new("CurseNova") { Projectile = _ => "Metadata/Projectiles/CurseNovaFire" },
         new("TrapGroundFire") { BaseRadius = 16, Ground = new("Fire", null, GroundAt.Trap) },
         new("TrapGroundCausticCloud") { BaseRadius = 16, Ground = new("CausticCloud", Stat.GroundCausticArtVariation, GroundAt.Trap) },
         new("TrapGroundIce") { BaseRadius = 16, Ground = new("Ice", Stat.GroundIceArtVariation, GroundAt.Trap) },

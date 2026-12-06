@@ -62,6 +62,13 @@ public static partial class BossMoves
     public static bool IsBarrage(SkillCatalog catalog, int effect) =>
         IsSequentialBarrage(catalog, effect) || BarrageOf(catalog, effect) is not null;
 
+    public const int GreustSpearBarrageEffect = 5623;
+    public const int ForemanGroundSlamEffect = 6038;
+
+    // The twelve spear-throw events of attack_barrage_01 in the Greust rig, in milliseconds.
+    internal static readonly IReadOnlyList<int> GreustSpearThrowTimes = [997, 1197, 1399, 1598, 1832, 2032,
+        2231, 2431, 2630, 2832, 3031, 3231];
+
     /// <summary>A boss skill that raises a hazard under the player which strikes a moment later: the art, the wait, the
     /// radius it hits within, the stat that says how many come up (0: one) and how far around the first the others
     /// scatter (cells). The object and its timing are the official server's; the client has only the art

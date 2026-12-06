@@ -31,19 +31,32 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     // "X% of Overkill Damage is Leeched as Life" (Slayer's Endless Hunger): the share of a killing hit's damage beyond
     // the target's remaining Life.
     public int OverkillLifePct { get; init; }
-    internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool attack, Func<uint, int>? local)
+
+    // These stat IDs are shared by attacks, spells and secondary hits, including every corpse in an explosion chain.
+    sealed class PoolStats(string pool)
     {
+        public readonly uint Any = Stat.Of($"{pool}_leech_from_any_damage_permyriad");
+        public readonly uint Elemental = Stat.Of($"base_{pool}_leech_from_elemental_damage_permyriad");
+        public readonly uint[] Typed = [.. DamageTypes.ConversionOrder.Select(type =>
+            Stat.Of($"base_{pool}_leech_from_{type.ToString().ToLowerInvariant()}_damage_permyriad"))];
+    }
+    static readonly PoolStats LifeStats = new("life"), ManaStats = new("mana"), ShieldStats = new("energy_shield");
+    static readonly uint[] FractionalLife = [.. DamageTypes.ConversionOrder.Select(type =>
+        Stat.Of($"horrible_ugly_life_leech_from_{type.ToString().ToLowerInvariant()}_damage_perhundredthousand"))];
+
+    internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool? attack, Func<uint, int>? local)
+    {
+        var stats = pool switch { "life" => LifeStats, "mana" => ManaStats, "energy_shield" => ShieldStats,
+            _ => throw new ArgumentOutOfRangeException(nameof(pool)) };
+        int any = get(stats.Any), elemental = get(stats.Elemental);
         var result = DamagePacket.Empty;
         foreach (var type in DamageTypes.ConversionOrder)
         {
-            string name = DamageTypes.Name(type).ToLowerInvariant();
-            double coefficient = (double)get(Stat.Of($"{pool}_leech_from_any_damage_permyriad"))
-                + get(Stat.Of($"base_{pool}_leech_from_{name}_damage_permyriad"));
-            if (type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)
-                coefficient += get(Stat.Of($"base_{pool}_leech_from_elemental_damage_permyriad"));
-            if (pool == "life") coefficient += get(Stat.Of($"horrible_ugly_life_leech_from_{name}_damage_perhundredthousand")) / 10.0;
-            if (!attack) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
-            else
+            double coefficient = (double)any + get(stats.Typed[(int)type]);
+            if (DamageTypes.IsElemental(type)) coefficient += elemental;
+            if (pool == "life") coefficient += get(FractionalLife[(int)type]) / 10.0;
+            if (attack == false) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
+            if (attack == true)
             {
                 coefficient += get(Stat.Of($"base_{pool}_leech_from_attack_damage_permyriad"))
                     + (local?.Invoke(Stat.Of($"local_{pool}_leech_from_any_damage_permyriad")) ?? 0);
@@ -56,7 +69,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
                         + (local?.Invoke(Stat.LocalLifeAndManaLeechFromPhysicalDamagePermyriad) ?? 0);
                 }
             }
-            if (coefficient > 0) result = result.Add(DamagePacket.Of(type, coefficient, coefficient));
+            if (coefficient > 0) result = result.Add(type, new(coefficient, coefficient));
         }
         return result;
     }

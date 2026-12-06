@@ -43,6 +43,8 @@ Envelope: `u16be opcode, u8 0x9b, compact_uint len, u8[len]`. All integer fields
 - **S→C `0x0293` (7B):** `u16be 0x0293, u8 mode, u32be chanceBasisPoints` (`chanceBasisPoints / 100.0`%).
 - **S→C `0x0291` (5B):** `u16be 0x0291, u8 successBool, u16le errorOrStatusCode`.
 - **C→S `0x010b` (9B):** `u16be 0x010b, u32be itemId, u8 sourceFlag, u8 intoRecombinator, u8 isOutputInv93`.
+- **C→S `0x0109` (8B, live 2026-12-04):** Ctrl+click in Rog's disenchanting window (row 87): `u16be 0x0109, u32be itemId, u8 fromExpanded, u8 into`.
+- **C→S `0x010a` (9B, live 2026-12-04):** Ctrl+click in a map device (row 88, one grid row per device): `u16be 0x010a, u32be itemId, u8 fromExpanded, u8 into, u8 device` (the open device for a move into it; `0` was seen for a move out).
 
 ## 4. Hub Objects, Persistence & Waypoint Settings
 

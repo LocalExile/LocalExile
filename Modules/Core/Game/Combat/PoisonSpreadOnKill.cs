@@ -128,7 +128,7 @@ public static partial class Game
             int avoid = m.Effects[Stat.AvoidPoisonPct];
             if (avoid > 0 && RandomRolls.Chance(avoid, 100, AreaRng(player))) continue;
             double lasts = seconds * MonsterPoisons.SelfDuration(name => m.Effects[name]);
-            if (m.Poisons.Add(now, dps, lasts))
+            if (m.Poisons.Add(now, dps, lasts, default, player))
             {
                 player.Area.ActivePoisonMonsters.Add(mid);
                 InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate);

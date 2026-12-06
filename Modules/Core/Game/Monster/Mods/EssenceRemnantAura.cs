@@ -141,7 +141,7 @@ public static partial class Game
         double physReduction = PlayerDamageReduction(conn, player).Physical;
         double amount = raw * GuardDamageOverTime(conn, DamageType.Physical).Seconds(from, until)
             * Math.Max(0, 1 - physReduction / 100d)
-            * PlayerAilmentDamageTakenFactor(conn, until, 0) * lethe + state.Carry;
+            * PlayerAilmentDamageTakenFactor(conn, until, 0) * lethe * MonsterPrideTakenFactorLocked(conn, until) + state.Carry;
         int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
         state.Carry = amount - damage;
         damage = PlayerTakenOverTime(conn, damage, Get, ref state.TakenCarry,
