@@ -32,6 +32,11 @@ public static class PartyRoster
         Keep("Invites", () => new Dictionary<(uint, string), (Player, Player)>());
     static readonly Dictionary<uint, HashSet<Player>> Removed = Keep("Removed", () => new Dictionary<uint, HashSet<Player>>());
     static readonly Dictionary<uint, string> PublicDescriptions = Keep("PublicDescriptions", () => new Dictionary<uint, string>());
+    // The party's item allocation mode and level scaling (C→S 0x99 from its leader), and what each player last asked for:
+    // a new party starts with its leader's preference. BCL-only types, so they survive a Social reload.
+    static readonly Dictionary<uint, (byte Mode, byte Scaling)> Options = Keep("Options", () => new Dictionary<uint, (byte, byte)>());
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, byte[]> Preferences =
+        Keep("Preferences", () => new System.Runtime.CompilerServices.ConditionalWeakTable<Player, byte[]>());
     static uint nextId = 0x100;
 
     static bool Same(Player a, Player b) => ReferenceEquals(a, b)
@@ -61,11 +66,54 @@ public static class PartyRoster
         Humans.Remove(id);
         Companions.Remove(id);
         PublicDescriptions.Remove(id);
+        Options.Remove(id);
         foreach (var key in Invites.Keys.Where(k => k.Party == id).ToArray())
         {
             Forget(id, Invites[key].To);
             Invites.Remove(key);
         }
+    }
+
+    /// <summary>The party's allocation mode and level scaling (call under <see cref="Gate"/>).</summary>
+    static (byte Mode, byte Scaling) OptionsOf(uint party)
+    {
+        if (Options.TryGetValue(party, out var set)) return set;
+        var leader = Humans.GetValueOrDefault(party)?.FirstOrDefault();
+        var derived = leader is not null && Preferences.TryGetValue(leader, out var asked) ? (asked[0], asked[1]) : ((byte)0, (byte)0);
+        // Pinned on first use, so a later Promote cannot change the party's mode without a 0x99 from its leader.
+        if (leader is not null) Options[party] = derived;
+        return derived;
+    }
+
+    /// <summary>C→S 0x0099: the player's loot allocation mode and level scaling. As the party's leader (bit 7) it changes the
+    /// party now, and every member hears it (0xa9); otherwise it is only the preference for a party the player will lead.
+    /// Ruthless is always free for all: a mode other than 0 is refused with BackendErrors 590.</summary>
+    public static async Task SetPartyOptions(Player player, bool leader, byte mode, byte scaling)
+    {
+        if (mode > 2) mode = 1; // the client shows anything above 2 as Short
+        if (scaling > 1) scaling = 1;
+        if (LeagueFor(player).HardMode && mode != 0)
+        {
+            // The client sends its stored mode on every area entry; only a leader's change in a party is refused out loud.
+            if (leader && PartyOf(player) != 0)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0099 allocation mode {mode} refused: Ruthless is free for all");
+                await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                    InstanceProtocol.BackendErrorId.LootAllocationOptionDisabledInHardMode));
+            }
+            mode = 0;
+        }
+        Preferences.AddOrUpdate(player, [mode, scaling]);
+        if (!leader) return;
+        uint party;
+        lock (Gate)
+        {
+            party = Find(player);
+            if (party == 0 || !IsLeader(player, party) || OptionsOf(party) == (mode, scaling)) return;
+            Options[party] = (mode, scaling);
+        }
+        Console.WriteLine($"[gateway] <= 0x0099 {CharacterName(player)} sets party 0x{party:x} allocation mode {mode}, level scaling {scaling}");
+        await Publish(party);
     }
 
     public static uint PartyOf(Player c) { lock (Gate) return Find(c); }
@@ -179,7 +227,7 @@ public static class PartyRoster
                 }
                 if (minLevel == byte.MaxValue) { minLevel = 1; maxLevel = 1; }
                 candidates.Add((members[0].Character.Account,
-                    new InstanceSocial.PublicPartyEntry(partyId, description, (byte)Math.Clamp(Count(partyId), 1, Capacity), minLevel, maxLevel)));
+                    new InstanceSocial.PublicPartyEntry(partyId, description, (byte)Math.Clamp(Count(partyId), 1, Capacity), minLevel, maxLevel, FlagsA: OptionsOf(partyId).Mode)));
             }
         }
         // Check ignore lists outside Gate: cache misses read AccountStash/SQLite.
@@ -256,15 +304,17 @@ public static class PartyRoster
             Player[] removed, humans;
             (string Account, string Character, byte[] Known)[] guests;
             string? description;
+            (byte Mode, byte Scaling) options;
             lock (Gate)
             {
+                options = OptionsOf(party);
                 removed = Removed.Remove(party, out var pending) ? [.. pending] : [];
                 humans = Humans.TryGetValue(party, out var list) ? [.. list] : [];
                 guests = Companions.TryGetValue(party, out var extra) ? [.. extra] : [];
                 description = PublicDescriptions.GetValueOrDefault(party);
             }
             foreach (var c in removed)
-                await Deliver(c, async () => { await Send(c, InstanceSocial.PartyRemove(party)); await SetPartySize(c, 1); });
+                await Deliver(c, async () => { await Send(c, InstanceSocial.PartyRemove(party)); if (c.PartyId == party) { await SetPartySize(c, 1); c.PartyId = 0; c.PartyAllocationMode = 0; } });
             if (humans.Length == 0) return;
             var leader = humans[0];
             string title = description ?? CharacterName(leader);
@@ -278,9 +328,11 @@ public static class PartyRoster
                 {
                     foreach (var human in humans) await Send(to, Known(human));
                     foreach (var guest in guests) await Send(to, [.. guest.Known]);
+                    to.PartyId = party;
+                    to.PartyAllocationMode = options.Mode;
                     await SetPartySize(to, entries.Length);
                     await Send(to, InstanceSocial.PartyInfo(party, title, leader.Character.Account ?? CharacterName(leader),
-                        ownIndex, 0, 0, 0, entries));
+                        ownIndex, options.Mode, options.Scaling, 0, entries));
                 });
             }
         }
@@ -493,6 +545,26 @@ public static class PartyRoster
         if (!RemoveHuman(c, party)) return false;
         await Publish(party);
         await BanditChoices.OnPartyChanged(c);
+        return true;
+    }
+
+    public static async Task<bool> Promote(Player actor, string name)
+    {
+        uint party;
+        lock (Gate)
+        {
+            party = Find(actor);
+            if (party == 0) return false;
+            var members = Humans[party];
+            if (!ReferenceEquals(members[0], actor) || !Available(actor)) return true;
+            int target = members.FindIndex(1, member => Available(member) && InGame.ContainsKey(member)
+                && string.Equals(CharacterName(member), name, StringComparison.OrdinalIgnoreCase));
+            if (target < 0) return true;
+            var leader = members[target];
+            members.RemoveAt(target);
+            members.Insert(0, leader);
+        }
+        await Publish(party);
         return true;
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -33,11 +34,11 @@ public sealed class MasterDistillerTests
             return updated;
         });
 
-        var packets = new List<byte[]>();
+        var packets = new ConcurrentQueue<byte[]>();
         var outgoing = Program.Outgoing;
         Program.Outgoing = (p, bytes) =>
         {
-            if (ReferenceEquals(p, player)) lock (packets) packets.Add(bytes.ToArray());
+            if (ReferenceEquals(p, player)) packets.Enqueue(bytes.ToArray());
             else outgoing?.Invoke(p, bytes);
         };
         try
@@ -110,9 +111,8 @@ public sealed class MasterDistillerTests
                 .. InstanceItems.FlaskCharges(diamondId, 7),
                 .. InstanceItems.FlaskCharges(amethystId, 7),
             ];
-            byte[][] sentPackets;
-            lock (packets) sentPackets = [.. packets];
-            Assert.Contains(sentPackets, p => p.AsSpan().IndexOf(expectedChargeSync) >= 0);
+            await Drain(fixture.Session);
+            Assert.Contains(packets, p => p.AsSpan().IndexOf(expectedChargeSync) >= 0);
 
             Step(2.0);
             await Drain(fixture.Session);

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
+using GameServer.Core.World;
 
 
 /// <summary>One sale quote: ingredients are consumed once, outputs are rolled once and retained until acceptance.</summary>
@@ -23,6 +24,7 @@ sealed partial class VendorRecipes
     readonly List<ItemCatalog.BaseType> _types;
     readonly Dictionary<string, ItemCatalog.BaseType> _byId;
     readonly Dictionary<string, ItemCatalog.BaseType> _byName;
+    readonly Dictionary<int, (ItemCatalog.BaseType Type, int Variant, ItemCatalog.GemType Gem)> _hungryLoopGems = [];
 
     public VendorRecipes(ItemCatalog catalog, string folder = "data") : this(catalog, folder, null, null) { }
 
@@ -42,6 +44,10 @@ sealed partial class VendorRecipes
             _types.Add(t);
             _byId.TryAdd(t.Id, t);
             _byName.TryAdd(t.Name, t);
+            if (catalog.Gem(t) is { IsSupport: true } supportGem)
+                for (int v = 0; v < supportGem.Variants.Count; v++)
+                    if (supportGem.Variants[v].ConsumedModRow is int consumedRow)
+                        _hungryLoopGems.TryAdd(consumedRow, (t, v, supportGem));
         }
         _catalysts = _types.Where(t => t.Stackable && catalog.CurrencyAction(t) == "add_jewellery_quality").ToArray();
         var modTypes = Read("ModType");
@@ -234,11 +240,35 @@ sealed partial class VendorRecipes
 
         RecipeUniques(pool, rewards, rng, Has, Spend, Use);
 
+        // The Hungry Loop: vendoring the ring returns every consumed support gem at max level (0% quality) and consumes the ring.
+        foreach (var ring in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && i.Item.Identified).ToList())
+        {
+            List<Item>? gems = null;
+            foreach (var mod in ring.Item.Mods)
+            {
+                if (_catalog.Mods.ByHash(mod.Hash) is not { } def
+                    || !def.Stats.Any(stat => stat.Id == Stat.LocalUniqueHungryLoopHasConsumedGem)) continue;
+                if (_hungryLoopGems.TryGetValue(def.Row, out var match))
+                {
+                    gems ??= [];
+                    gems.Add(ItemCatalog.Create(match.Type) with
+                    {
+                        GemVariant = match.Variant,
+                        GemExperience = match.Gem.ExperienceFor(match.Gem.MaxLevel),
+                        Quality = 0,
+                    });
+                }
+            }
+            if (gems is not { Count: > 0 }) continue;
+            Use("The Hungry Loop consumed support gems", ring);
+            rewards.AddRange(gems);
+        }
+
         // Gem transformations must run before currency downgrades or quality recipes.
         foreach (var gem in pool.Where(i => i.Type.Components.Contains("SkillGem")))
         {
             if (gem.Left == 0 || gem.Item.Corrupted || gem.Item.Mirrored || _catalog.Gem(gem.Type) is not { } info) continue;
-            if (info.Variant(gem.Item.GemVariant).Effect2 >= 0) continue;
+            if (info.IsVaal) continue;
             int level = info.Level(gem.Item.GemExperience);
             int target = level;
             bool quality = false;
@@ -294,7 +324,7 @@ sealed partial class VendorRecipes
         // Seven Vaal gems and one Sacrifice fragment (never Mortal fragments).
         while (true)
         {
-            var gems = pool.Where(i => i.Left > 0 && _catalog.Gem(i.Type) is { } g && g.Variant(i.Item.GemVariant).Effect2 >= 0).Take(7).ToArray();
+            var gems = pool.Where(i => i.Left > 0 && _catalog.Gem(i.Type) is { IsVaal: true }).Take(7).ToArray();
             var fragment = Find(i => i.Type.Id.Contains("VaalFragment") && !i.Type.Id.Contains("VaalFragment2"));
             if (gems.Length != 7 || fragment is null) break;
             Use("Vaal Orb", [.. gems, fragment]); Money("Vaal Orb");

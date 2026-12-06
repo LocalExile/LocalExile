@@ -5,6 +5,54 @@ namespace GameServer.Gateway.Tests;
 
 public sealed class IncomingHitEventsTests
 {
+    [Fact]
+    public void Defy_pain_stacks_expire_before_the_next_enemy_hit_recovers_life()
+    {
+        var clock = new AutomationTests.ManualClock(1);
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.Character.Passives.Add(9271); // Defy Pain
+        player.MarkStatsDirty(StatInput.Passives);
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            Game.SyntheticEnemyHit Hit(int amount = 200)
+            {
+                Assert.True(Game.TrySyntheticEnemyHit(player, DamageType.Physical, amount,
+                    block: false, spell: false, suppress: false, out var hit));
+                return hit;
+            }
+            ushort? Stacks() => player.Area.Buffs.Get(player.Id, Game.DefianceBuffRow, player.Id)?.Stacks;
+
+            var first = Hit();
+            Assert.True(first.Damage > 0);
+            Assert.Equal((ushort)1, Stacks());
+            clock.At += 10;
+            var second = Hit();
+            Assert.Equal(first.Life - (uint)second.Damage, second.Life);
+            Assert.Equal((ushort)1, Stacks());
+
+            clock.At += 0.25;
+            var insideCooldown = Hit();
+            uint gained = (Game.LifeCap(player) - second.Life) * 3 / 100;
+            Assert.Equal(second.Life + gained - (uint)insideCooldown.Damage, insideCooldown.Life);
+            Assert.Equal((ushort)1, Stacks());
+            clock.At += 0.25;
+            Hit(0);
+            Assert.Equal((ushort)1, Stacks());
+            for (ushort count = 2; count <= 9; count++)
+            {
+                Hit();
+                Assert.Equal(count, Stacks());
+                clock.At += 0.5;
+            }
+            Hit();
+            Assert.Null(Stacks());
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
     sealed class LowRolls : Random
     {
         public override int Next(int maxValue) => 0;
@@ -175,6 +223,38 @@ public sealed class IncomingHitEventsTests
             Program.SetGameLogic(previousLogic!);
             TestEnvironment.ReleaseSaves(path);
         }
+    }
+
+    [Fact]
+    public void Monster_hit_event_reports_mitigation_and_actual_pool_loss_for_direct_and_essence_hits()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
+        var player = battle.Player;
+        player.Clock.Start();
+        var hitEvents = new List<MonsterHitTaken>();
+        using var subscription = GameEvents.MonsterHitTaken.Add("Game", hitEvents.Add);
+        double now = Game.AreaTime(player);
+        Assert.True(Game.FortificationOf(player).State.GrantExplicitStacks(now, 20));
+        player.Ward.SetMaximum(100);
+        var attack = new MonsterAttack(0, 1, 10, DamagePacket.Of(DamageType.Physical, 100, 100)) { Secondary = true };
+        Assert.NotNull(Game.CommitMonsterHitLocked(player, 200, battle.Enemy, attack, now, (100, 100), (100, 100), false));
+        var warded = Assert.Single(hitEvents);
+        Assert.Same(battle.Enemy, warded.Attacker);
+        Assert.Equal(200u, warded.AttackerId);
+        Assert.Equal(100, warded.Incoming[DamageType.Physical].Min);
+        Assert.Equal(80, warded.Taken[DamageType.Physical].Min);
+        Assert.Equal(0, warded.Damage);
+
+        player.EnergyShield.SetMaximum(30, refill: true);
+        uint before = player.PlayerLife;
+        Assert.True(Game.TrySyntheticEnemyHit(player, DamageType.Physical, 100, block: false, spell: true, suppress: false,
+            out _, battle.Enemy));
+        Assert.Equal(2, hitEvents.Count);
+        Assert.Same(battle.Enemy, hitEvents[1].Attacker);
+        Assert.Equal(80, hitEvents[1].Taken[DamageType.Physical].Min);
+        Assert.Equal(80, hitEvents[1].Damage);
+        Assert.Equal(50u, before - player.PlayerLife);
+        Assert.Equal(0u, player.EnergyShield.Current);
     }
 
     static void VerifySocketedSpellOnBlock()

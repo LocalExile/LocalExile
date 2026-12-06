@@ -49,6 +49,16 @@ public static partial class Game
         var support = source.Supports.FirstOrDefault(s => IsPhantasmSupport(s.Effect.Id));
         var stats = new Dictionary<uint, int>(source.Stats);
         void Set(uint name, int value) { if (name is var key) stats[key] = value; }
+        const uint minionDamage = Stat.ActiveSkillMinionDamagePlusPctFinal;
+        if (SkillsFor(player).EffectStats(source.Effect, source.Level, source.Quality)
+            .Any(stat => stat.Item1 == minionDamage && stat.Item2 != 0))
+        {
+            stats.Remove(minionDamage);
+            double multiplier = 1;
+            foreach (var link in source.Supports)
+                multiplier *= 1 + link.Stats.Where(stat => stat.Key == minionDamage).Sum(stat => stat.Value) / 100d;
+            if (multiplier != 1) Set(minionDamage, (int)Math.Round(100 * (multiplier - 1)));
+        }
         Set(Stat.BaseSkillEffectDuration, GolemStat(stats, Stat.SupportGhostBaseDuration));
         Set(Stat.BaseDisplayMinionActorLevel, support is null ? 0 : SkillsFor(player).PlayerLevelReq(support.Gem.Effect, support.Gem.Level));
         return source with { Stats = stats };

@@ -79,6 +79,7 @@ public static partial class Game
         public Action<uint>? OnHit { get; init; }
         public Action<uint>? OnDirectHit { get; init; }
         public ProjectileSession? ScheduledSession { get; init; }
+        public bool ProjectileImpact { get; init; }
     }
 
     /// <summary>
@@ -144,6 +145,8 @@ public static partial class Game
         public AttackAccuracyProfile Accuracy { get; init; }
         public LeechSources? Leech { get; init; }
         public bool WeaponAttack { get; init; }
+        public bool ClawAttack { get; init; }
+        public int TotalExertWarcries { get; init; }
         public Item? WeaponContactSource { get; init; }
         public Item? SecondWeaponContactSource { get; init; }
         public WeaponHitTrigger[]? WeaponTriggers { get; init; }
@@ -235,6 +238,8 @@ public static partial class Game
         public SupportedGem AdmittedGem = default!;
         public bool OwnerContact;
         public bool LinkedSource;
+        public bool MirageProxy;
+        public bool PresentAttacker;
         public LinkedTriggerSource? CriticalTrigger;
         public LinkedTriggerSource? MeleeKillTrigger;
         public LinkedTriggerSource[]? ItemCriticalTrigger;
@@ -300,6 +305,7 @@ public static partial class Game
         public int Radius;
         public bool Wave;
         public bool VaalSlam;
+        public bool VaalSweep;
         public bool VaalWave;
         public bool Fissure;
         public double WaveLength;

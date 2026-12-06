@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
-using System.Reflection;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -8,6 +7,13 @@ using GameServer.Storage;
 
 namespace GameServer.Gateway.Tests;
 
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class GlobalSingletonTests
+{
+    public const string Name = "GlobalSingletons";
+}
+
+[Collection(GlobalSingletonTests.Name)]
 public sealed class CoreEngineAndHardeningIntegrationTests
 {
     [Fact]
@@ -16,8 +22,8 @@ public sealed class CoreEngineAndHardeningIntegrationTests
         // (a) 14 Harvest alt-quality weapon/armour stats (strictly local per hand, no spell leak).
         VerifyHarvestAltQualityStats();
 
-        // (b) fx_rules Steps 2-4, per-actor active sets, and Disciple of Kitava RemoveObject.
-        VerifyEffectRulesAndKitavaCorpseConsume();
+        // (b) fx_rules Steps 2-4 and per-actor active sets.
+        VerifyEffectRulesAndPerActorActiveSets();
 
         // (c) Expanded StatConditions (ring slot, socket color, arcane surge, tincture, unencumbered, thresholds).
         VerifyExpandedStatConditions();
@@ -141,7 +147,7 @@ public sealed class CoreEngineAndHardeningIntegrationTests
             afterStats.GetValueOrDefault(Stat.BaseLightningDamageResistancePct));
     }
 
-    static void VerifyEffectRulesAndKitavaCorpseConsume()
+    static void VerifyEffectRulesAndPerActorActiveSets()
     {
         // fx_rules Steps 2-4 compiled rules and per-actor active-rule sets.
         var rules = ItemEffectRules.Current;
@@ -150,7 +156,6 @@ public sealed class CoreEngineAndHardeningIntegrationTests
         Assert.NotEmpty(rules.BlockRecoveryRules);
         Assert.NotEmpty(rules.BlockBuffRules);
         Assert.NotEmpty(rules.BlockDebuffRules);
-        Assert.NotEmpty(rules.HitDebuffRules);
         Assert.NotEmpty(rules.NearbyEnemyKillBuffRules);
 
         var empty = new PlainStatMap([]);
@@ -190,50 +195,6 @@ public sealed class CoreEngineAndHardeningIntegrationTests
         Assert.Equal(2, viaRules.When.LifePctPerWither);
         Assert.Equal(7, viaRules.LifeLossPct);
         Assert.Equal(8, viaRules.EnergyShieldLossPct);
-
-        // Disciple of Kitava consumes a nearby corpse, removes from Area.Monsters/MonsterOrigins, and emits RemoveObject.
-        using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
-        var player = battle.Player;
-        var prevOwned = GameArea.Own(player.Area);
-        try
-        {
-            player.Pools = player.Pools with { Life = 1000, Mana = 400 };
-            player.PlayerLife = 500;
-            player.PlayerMana = 100;
-            const uint corpseId = 0x08001234;
-            var here = player.Walk.Position(1.5);
-            var corpsePos = (here.X + 2, here.Y);
-            var usableVariety = Game.Monsters.Find("Metadata/Monsters/Zombies/ZombieBite")!;
-            var corpse = new SpawnedMonster(usableVariety.Id, new(corpsePos.Item1, corpsePos.Item2, 0), 0, 0, 200)
-            {
-                ObjectId = corpseId,
-                Variety = usableVariety,
-                Hostile = true,
-                Life = 0,
-                Dead = true,
-            };
-            corpse.Walk.Teleport(corpsePos.Item1, corpsePos.Item2, 0);
-            player.Area.Monsters[corpseId] = corpse;
-            player.Area.Grid.Set(new(corpseId), corpsePos);
-            player.Area.Delta.Take();
-            Assert.False(Game.InTown(player));
-            Assert.True(Game.CorpseTypeAllowsUse(corpse));
-
-            var kitavaStats = new Dictionary<uint, int> { [Stat.KeystoneDiscipleOfKitava] = 1 };
-            Game.AdvanceKeystoneRecovery(player, from: 0.0, now: 1.5, needsLife: true, kitavaStats.GetValueOrDefault);
-
-            Assert.True(corpse.CorpseConsumed);
-            Assert.False(player.Area.Monsters.ContainsKey(corpseId));
-            Assert.True(player.RecentEvents.Happened(StatConditions.ConsumedCorpse, 1.5));
-            Assert.True(player.PlayerLife > 500);
-            Assert.True(player.PlayerMana > 100);
-            var removed = Assert.Single(player.Area.Delta.Take(), r => r.Entity == corpseId && r.Kind == AreaDelta.Kind.Remove);
-            Assert.Equal(InstanceProtocol.RemoveObject(corpseId)[..6], removed.Bytes[..6]);
-        }
-        finally
-        {
-            GameArea.Own(prevOwned);
-        }
     }
 
     static void VerifyExpandedStatConditions()
@@ -363,12 +324,7 @@ public sealed class CoreEngineAndHardeningIntegrationTests
         string lruArea = "IntegrLru_" + Guid.NewGuid().ToString("N")[..6];
         for (uint seed = 1; seed <= inserted; seed++)
             ServerLevels.PlayAtLevel(lruArea, seed, 68);
-        var playedField = typeof(ServerLevels).GetField("PlayedLevels", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var playedLevels = (System.Collections.IDictionary)playedField.GetValue(null)!;
-        int lruCount = 0;
-        foreach (object key in playedLevels.Keys)
-            if (key is ValueTuple<string, uint> pair && pair.Item1 == lruArea) lruCount++;
-        Assert.InRange(lruCount, 1, 256);
+        Assert.InRange(ServerLevels.PlayedCountForArea(lruArea), 1, 256);
 
         // 3. AreaBuffs & AreaStats entity removal cleans per-entity indices.
         var area = new GameArea(1);
@@ -392,28 +348,18 @@ public sealed class CoreEngineAndHardeningIntegrationTests
         var frames = new AreaFrames(() => Stopwatch.StartNew());
         var p1 = new Player(new(1, "coop-pause-test", 100, 100, 0, 0, null, []), 1, 1) { Id = 0x20000101 };
         var p2 = new Player(new(1, "coop-pause-test", 100, 100, 0, 0, null, []), 1, 1) { Id = 0x20000102 };
-        var membersField = typeof(AreaFrames).GetField("members", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var memberType = typeof(AreaFrames).GetNestedType("Member", BindingFlags.NonPublic)!;
-        var memberCtor = memberType.GetConstructors()[0];
-        var firstField = memberType.GetField("First")!;
-        var isPaused = typeof(AreaFrames).GetMethod("IsPaused", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var membersList = (System.Collections.IList)membersField.GetValue(frames)!;
-        object m1 = memberCtor.Invoke([p1, null, null, 0]);
-        object m2 = memberCtor.Invoke([p2, null, null, 1]);
-        firstField.SetValue(m1, 0.0);
-        firstField.SetValue(m2, 0.0);
-        membersList.Add(m1);
-        membersList.Add(m2);
+        frames.AddFramedMemberForTest(p1);
+        frames.AddFramedMemberForTest(p2);
 
         p1.Clock.Stop();
         p2.Clock.Start();
         Assert.True(p1.Paused);
         Assert.False(p2.Paused);
-        Assert.False((bool)isPaused.Invoke(frames, null)!);
+        Assert.False(frames.IsPaused());
         p2.Clock.Stop();
-        Assert.True((bool)isPaused.Invoke(frames, null)!);
+        Assert.True(frames.IsPaused());
         p1.Clock.Start();
-        Assert.False((bool)isPaused.Invoke(frames, null)!);
+        Assert.False(frames.IsPaused());
 
         // 5. Late-joiner object snapshot replay (Create + Life + direct Buff + direct Stats).
         var replayArea = new GameArea(1);

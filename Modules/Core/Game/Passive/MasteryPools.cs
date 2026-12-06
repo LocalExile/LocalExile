@@ -116,10 +116,6 @@ public static partial class Game
             && !flags.GetValueOrDefault("_while_no_mana_reserved", true);
         int maximum = reserved ? get(Stat.AdditionalMaximumAllElementalResistancesPctWithReservedLifeAndMana) : 0;
         var alt = EquippedAltQuality(player);
-        // Phase Acrobatics keystone: +30% chance to dodge spell hits.
-        int phaseAcrobaticsDodge = get(Stat.KeystonePhaseAcrobatics) != 0 ? 30 : 0;
-        // Hollow Palm Technique keystone: count as dual wielding while Unencumbered (+20% inherent attack block).
-        int hollowPalmBlock = get(Stat.KeystoneHollowPalmTechnique) != 0 && IsUnencumbered(player) ? 20 : 0;
         // Staff Mastery 4 & Two-Hand Mastery 3 socket-color bonuses.
         int staffLifeMana = get(Stat.MaximumLifeAndManaPlusPctIfRedAndBlueSocketOnStaff);
         int mainArmourEvasion = get(Stat.ArmourAndEvasionPlusPctIfRedAndGreenSocketOnMainHandWeapon);
@@ -130,10 +126,7 @@ public static partial class Game
             if (staffRedBlue && staffLifeMana != 0) { extraLifePct += staffLifeMana; extraManaPct += staffLifeMana; }
             if (mainRedGreen && mainArmourEvasion != 0) { extraArmourPct += mainArmourEvasion; extraEvasionPct += mainArmourEvasion; }
         }
-        // Tincture Mastery 2: increased Evasion Rating while a Tincture is active.
-        if (player.TinctureEffects.AnyActive && get(Stat.EvasionRatingPlusPctWhileTinctureActive) is int tinctureEvasion and not 0)
-            extraEvasionPct += tinctureEvasion;
-        if (multiplier == 0 && maximum == 0 && !alt.AnyArmour && phaseAcrobaticsDodge == 0 && hollowPalmBlock == 0
+        if (multiplier == 0 && maximum == 0 && !alt.AnyArmour
             && extraLifePct == 0 && extraManaPct == 0 && extraArmourPct == 0 && extraEvasionPct == 0)
             return bonus;
         return bonus with
@@ -155,8 +148,6 @@ public static partial class Game
             FireMaxResistance = bonus.FireMaxResistance + maximum,
             ColdMaxResistance = bonus.ColdMaxResistance + maximum,
             LightningMaxResistance = bonus.LightningMaxResistance + maximum,
-            BlockChance = ActorScale.Saturate((long)bonus.BlockChance + hollowPalmBlock),
-            BaseSpellDodgeChance = ActorScale.Saturate((long)bonus.BaseSpellDodgeChance + phaseAcrobaticsDodge),
         };
     }
 }

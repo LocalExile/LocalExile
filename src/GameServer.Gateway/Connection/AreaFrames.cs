@@ -847,7 +847,12 @@ public sealed class AreaFrames
         return count;
     }
 
-    bool IsPaused()
+    internal void AddFramedMemberForTest(Player player, double firstFrame = 0)
+    {
+        lock (gate) members.Add(new Member(player, null, null, members.Count) { First = firstFrame });
+    }
+
+    internal bool IsPaused()
     {
         lock (gate)
         {

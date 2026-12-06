@@ -150,7 +150,8 @@ public static partial class Game
                     AddTo(stats, Stat.PoisonDotMultiplierPlus, poisonMultiplier);
             }
             if (GetIn(stats, Stat.AdditiveLifeModifiersApplyToAttackDamageAt30PctValue) != 0)
-                AddTo(stats, Stat.AttackDamagePlusPct, GetIn(stats, Stat.MaximumLifePlusPct) * 30L / 100);
+                AddTo(stats, Stat.AttackDamagePlusPct, ((long)GetIn(stats, Stat.MaximumLifePlusPct)
+                    + GetIn(stats, Stat.MaximumLifeManaAndEnergyShieldPlusPct)) * 30 / 100);
             if (GetIn(stats, Stat.AttackDamagePlusPctPer75ArmourOrEvasionOnShield) is int shieldDamage and not 0
                 && ActiveShieldDefences(player) is { } shield)
                 AddTo(stats, Stat.AttackDamagePlusPct, (long)((shield.Armour + shield.Evasion) / 75) * shieldDamage);
@@ -169,8 +170,6 @@ public static partial class Game
                 if (mainRedGreen && mainSocketArmourEvasion != 0)
                     AddTo(stats, Stat.EvasionAndPhysicalDamageReductionRatingPlusPct, mainSocketArmourEvasion);
             }
-            if (player.TinctureEffects.AnyActive && GetIn(stats, Stat.EvasionRatingPlusPctWhileTinctureActive) is int tinctureEvasion and not 0)
-                AddTo(stats, Stat.EvasionRatingPlusPct, tinctureEvasion);
             int arcaneSpellDmg = GetIn(stats, Stat.SpellDamagePlusPctWhileYouHaveArcaneSurge);
             int arcaneManaRegen = GetIn(stats, Stat.RegenerateXManaPerMinuteWhileYouHaveArcaneSurge);
             int arcaneAilmentImmune = GetIn(stats, Stat.ImmuneToElementalAilmentsWhileYouHaveArcaneSurge);
@@ -186,6 +185,7 @@ public static partial class Game
                     stats[Stat.BaseImmuneToShock] = 1;
                 }
             }
+            MasteryMechanics.ApplyManaModifiersToShockEffect(stats);
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);
@@ -201,6 +201,7 @@ public static partial class Game
             AddPlayerNecromancerCorpseAuras(player, stats, now);
             DynamicScalingStats.ApplyElementalConflux(stats);
             if (DynamicScalingStats.ApplyCorpseStats(player, stats, now)) StatsChangeIn(0.5);
+            ApplyCurseCastDamageBonuses(player, stats, now);
             if (GetIn(stats, Stat.LifeRegenerationPctPerMinuteIfPlayerMinionDiedRecently) is int minionDiedRegen and not 0
                 && player.RecentEvents.Happened(StatConditions.OwnedMinionDied, now))
                 AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, minionDiedRegen);
@@ -277,6 +278,9 @@ public static partial class Game
         });
         Step(PlayerStatStep.Auras, (player, stats, _) =>
         {
+            ApplyCraftedAspectStats(player, stats);
+            ApplyShieldShatterStats(player, stats);
+            ApplyDancingDervishStats(player, stats);
             ApplyThirstForBloodStats(player, stats);
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
@@ -381,8 +385,24 @@ public static partial class Game
                 if (stat is var key) AddTo(stats, key, value);
         });
         // The class's attributes and the pools replace what the sources gave for those ids (the first of a repeated id).
-        Step(PlayerStatStep.ClassAttributes, (player, stats, _) =>
+        Step(PlayerStatStep.ClassAttributes, (player, stats, outputs) =>
         {
+            var sourceStats = outputs.Sources;
+            uint soulConversion = Stat.AdditiveEnergyShieldModifiersApplyToSpellDamageAt30PctValue;
+            bool convertsEnergyShield = GetIn(stats, soulConversion) != 0;
+            bool convertedSource = sourceStats is not null && sourceStats.GetValueOrDefault(soulConversion) != 0;
+            if (convertsEnergyShield || convertedSource)
+            {
+                long sourceContribution = convertedSource
+                    ? sourceStats!.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct) * 30L / 100 : 0;
+                long fullContribution = convertsEnergyShield
+                    ? ((long)GetIn(stats, Stat.MaximumEnergyShieldPlusPct)
+                        + GetIn(stats, Stat.MaximumLifeManaAndEnergyShieldPlusPct)
+                        + player.Pools.SpellBlockEnergyShieldIncrease) * 30 / 100
+                    : 0;
+                if (fullContribution != sourceContribution)
+                    AddTo(stats, Stat.SpellDamagePlusPct, fullContribution - sourceContribution);
+            }
             var seen = new HashSet<uint>();
             foreach (var (k, v) in ClassAttributes(player.Character.ClassRow, player.Pools with
             {
@@ -400,17 +420,6 @@ public static partial class Game
                 GetIn(stats, Stat.IncreaseCritChanceByLowestOfStrOrInt));
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
-            // Hollow Palm Technique: while Unencumbered, 40% more melee attack speed and 14 to 20 added attack phys per 10 Dex.
-            if (GetIn(stats, Stat.KeystoneHollowPalmTechnique) != 0 && IsUnencumbered(player))
-            {
-                long dexGroups = Math.Max(0, player.Pools.Dexterity) / 10;
-                if (dexGroups > 0)
-                {
-                    AddTo(stats, Stat.AttackMinimumAddedPhysicalDamage, 14L * dexGroups);
-                    AddTo(stats, Stat.AttackMaximumAddedPhysicalDamage, 20L * dexGroups);
-                }
-                AddTo(stats, Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal, 40);
-            }
             DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
         });
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
@@ -519,6 +528,11 @@ public static partial class Game
             double statsAt = AreaTime(player);
             if (Get(Stat.ManaRegenerationRatePlusPctPer1PctSpellBlockChance) is int regenPerBlock and not 0)
                 AddTo(stats, Stat.ManaRegenerationRatePlusPct, (long)regenPerBlock * player.Pools.SpellBlockChance);
+            if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
+            {
+                AddTo(stats, Stat.LifeRecoveryRatePlusPct, sharedRecovery);
+                AddTo(stats, Stat.EnergyShieldRecoveryRatePlusPct, sharedRecovery);
+            }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPctIfStoppedTakingDamageOverTimeRecently) is int stoppedDotRec and not 0
                 && statsAt - player.LastStoppedTakingDotAt <= RecentEvents.WindowSeconds)
             {
@@ -528,6 +542,8 @@ public static partial class Game
             }
             bool moving = player.Walk.Moving(statsAt);
             var recovery = PanelStats.WhileMoving(Get, moving);
+            if (player.Pools.ArmourWhileMoving is not null)
+                stats[Stat.PhysicalDamageReductionRating] = player.Pools.ArmourAt(moving);
             if (Stat.EvasionRating is var evasionKey)
                 stats[evasionKey] = PlayerEvasion(player, statsAt, stats);
             WithLeechConditions(player, stats);
@@ -586,6 +602,7 @@ public static partial class Game
             int remoraDamage = GetIn(stats, Stat.RemoraLinkGrantsDamagePlusPctWhenOnFullLife);
             if (remoraDamage != 0 && CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats))
                 AddTo(stats, Stat.DamagePlusPct, remoraDamage);
+            DynamicScalingStats.ApplyActiveBuffStats(player, stats, AreaTime(player));
             ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Offence);
         });
         Step(PlayerStatStep.TailCritical, (player, stats, _) =>

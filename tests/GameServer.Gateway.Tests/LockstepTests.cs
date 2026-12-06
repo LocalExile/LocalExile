@@ -729,6 +729,53 @@ public class LockstepTests : IDisposable
     }
 
     [Fact]
+    public async Task A_buffered_slam_waits_for_the_frame_that_releases_an_accelerated_warcry()
+    {
+        const double start = 10;
+        var clock = new AutomationTests.ManualClock(start);
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        using var speed = GameEvents.PlayerStatSources.Add("Game", (owner, stats) =>
+        {
+            if (owner == player) stats[Stat.WarcrySpeedPlusPct] = 100;
+            return stats;
+        });
+        var ids = fixture.Equip(("Seismic Cry", 1), ("Ground Slam", 1));
+        ushort cry = ids[0], slam = ids[1];
+        var gem = Game.SupportedSkill(player, cry);
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            double frame = Program.FrameMs / 1000d;
+            double release = start + Math.Ceiling(.400 / frame) * frame;
+            player.Connection.LockstepClient = true;
+            player.Connection.LockstepFrame = (start, start + frame);
+            player.LockstepSkill.Press((105, 100), null, cry, 1, repeats: false);
+            Game.HoldLockstepSkill(player, 0x8001, start, start);
+            Assert.True(Game.UseWarcryInstance(player, cry, gem.Effect));
+
+            // The queue looks a frame ahead. At 33 ms/frame, the 400 ms cast grants its exertions at 429 ms.
+            clock.At = release - frame;
+            player.Connection.LockstepFrame = (clock.At, release);
+            player.LockstepSkill.Press((105, 100), null, slam, 1, repeats: false);
+            await Game.StartLockstepActions(player, clock.At);
+            Assert.True(player.LockstepSkill.Pending);
+
+            clock.At = release;
+            player.Connection.LockstepFrame = (release, release + frame);
+            await Game.StartLockstepActions(player, release);
+            Assert.Equal(1, player.LockstepSequence);
+        }
+        finally
+        {
+            player.Closed = true;
+            clock.Release();
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
+    [Fact]
     public async Task Rejected_ground_charge_leaves_the_newer_charge_running()
     {
         using var fixture = new TriggeredSummonTests.Fixture();

@@ -26,6 +26,13 @@ public class BladefallTrarthusTests
         var conn = new Player(new(1, "bladefall", 100, 100, 100, 100, null, []), 1, 1);
         var state = conn.BladefallTrarthus = new(1, 2, 3) { CostPerMinute = 300 };
         Assert.Equal(5, Game.BladefallManaSpent(conn, 1));
+        state.ManaCostPctPerMinute = 300;
+        conn.Pools = conn.Pools with { Mana = 600 };
+        Assert.Equal(30, Game.BladefallManaSpent(conn, 1));
+        conn.Pools = conn.Pools with { Mana = 900 };
+        Assert.Equal(45, Game.BladefallManaSpent(conn, 1));
+        conn.Pools = conn.Pools with { Mana = 600 };
+        Assert.Equal(30, Game.BladefallManaSpent(conn, 1));
         state.PaysLife = true;
         Assert.Equal(0, Game.BladefallManaSpent(conn, 1));
         Assert.Equal(0u, Lifetap.PayOngoingLife(4, .75, ref state.LifeCostCarry, out bool exhausted));

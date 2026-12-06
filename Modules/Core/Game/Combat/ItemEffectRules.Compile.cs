@@ -89,12 +89,6 @@ sealed partial class ItemEffectRules
                 case ("kill", "buff", "nearby_enemies"):
                     CompileNearbyEnemyKillBuff(args, timers, Take("chance", """{"percent":{"from":"roll"}}"""), Sources("stat"));
                     break;
-                case ("hit", "debuff", "enemy"):
-                    CompileHitDebuff(args, timers, conditions, Take("chance", """{"percent":{"from":"roll"}}"""), Sources("stat"));
-                    break;
-                case ("hit", "ailment", "enemy"):
-                    CompileHitAilment(args, timers, Take("chance", """{"percent":{"from":"roll"}}"""), Sources("stat"));
-                    break;
                 case (_, "charge", "self") when ChargeEvents.Contains(trigger):
                     CompileCharges(row, trigger, actors, conditions, Take("chance", """{"percent":{"from":"roll"}}"""),
                         Sources("stat"), charges);
@@ -302,27 +296,6 @@ sealed partial class ItemEffectRules
             throw new FormatException("unsupported nearby-enemy kill buff");
         var (seconds, _, _) = Duration(timers);
         foreach (uint stat in sources) nearbyEnemyKillBuffs.Add(new(stat, (string)obj["buff"]!, seconds));
-    }
-
-    void CompileHitDebuff(string args, string timers,
-        Dictionary<string, (int Group, string Condition, bool Negate, string Args)> conditions, bool chance, uint[] sources)
-    {
-        if (JsonNode.Parse(args) is not JsonObject obj || obj.Count != 1 || (string?)obj["debuff"] is not { Length: > 0 } debuff)
-            throw new FormatException("expected a hit debuff name");
-        bool requiresIgnite = conditions.Remove("inflicted_ignite", out var ig)
-            && ig.Group == 0 && !ig.Negate && Matches(ig.Args, "{}");
-        bool requiresFreeze = conditions.Remove("inflicted_freeze", out var fr)
-            && fr.Group == 0 && !fr.Negate && Matches(fr.Args, "{}");
-        var (seconds, _, _) = Duration(timers);
-        foreach (uint stat in sources) hitDebuffs.Add(new(stat, debuff, chance, seconds, requiresIgnite, requiresFreeze));
-    }
-
-    void CompileHitAilment(string args, string timers, bool chance, uint[] sources)
-    {
-        if (JsonNode.Parse(args) is not JsonObject obj || obj.Count != 1 || (string?)obj["ailment"] is not { Length: > 0 } ailment)
-            throw new FormatException("expected a hit ailment name");
-        double seconds = Matches(timers, "[]") ? 0 : Duration(timers).Seconds;
-        foreach (uint stat in sources) hitAilments.Add(new(stat, ailment, chance, seconds));
     }
 
     // A charge rule: one rule per source stat and action, at the rule's position in its event for each actor. Without a

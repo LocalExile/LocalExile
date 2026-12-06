@@ -17,6 +17,7 @@ public static partial class Game
     // refused (GemDisabled).
     public static IReadOnlyList<GrantedSkill> PlayerSkills(Player player)
     {
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
         ReconcileBeastCompanionsLocked(player);
         // Headhunter, Rage, Fortification and charge changes call this many times a second. A short cache keeps the
         // client's skill records at most a frame or two stale while preventing a full build inside the send gate per
@@ -134,8 +135,6 @@ public static partial class Game
         player.FlaskGrounds.Configure(FlaskGrounds.StationaryRadius(Sent), Sent(FlaskGrounds.LingerStat),
             Sent(FlaskGrounds.ProfaneLingerStat));
         // So do the player's debuffs on monsters (EnemyDebuffsTick): his passives' enemy auras and his taunt's increase.
-        ushort[] nodes;
-        nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
         player.EnemyDebuffs = new(Sent(Stat.TauntedEnemiesDamageTakenPlusPct));
         return [];
     }
@@ -531,6 +530,20 @@ public static partial class Game
                 // Bladestorm's native action (0x141b5ea30) reads in_sand_stance directly from the skill stats to pick Sand vs Blood spin visuals.
                 stats[Stat.InSandStance] = player.Stance == StanceCatalog.SandSelection ? 1 : 0;
             }
+            // A melee Strike's spirit strikes (0x1428b7e90 → 0x141c9d7c0) and its splash are drawn by the client from these
+            // virtual stats, which network stats do not calculate: without them it drew neither while the server's
+            // spirit strikes and splash hit (live 2026-12-01, Frida: melee_attack_number_of_spirit_strikes 1 and
+            // melee_splash 1, virtual_number_of_spirit_strikes 0 in the melee action).
+            if (skills.IsStrike(effect) && MeleeAttack(player, effect))
+            {
+                int spirit = StrikeTargets.SpiritStrikes(stats.GetValueOrDefault, strike: true, skills.IsVaal(effect), melee: true);
+                if (spirit > 0) stats[Stat.VirtualNumberOfSpiritStrikes] = spirit;
+                if (MeleeSplash.Settings(stats.GetValueOrDefault) is not null) stats[Stat.VirtualMeleeSplash] = 1;
+                // Ancestral Fury / Ancestral Echo: the client strikes and draws the previous location from this calculated
+                // count (0x14289ced0), which the record did not carry: the server hit the old centre and nothing was drawn.
+                if (StrikesPreviousLocation(stats))
+                    stats[Stat.MeleeStrikeSkillNumberOfPreviousLocationsToStrike] = 1;
+            }
             bool perforate = skills.ActionHash(effect) == PerforateAction;
             if (perforate) PublishPerforateStats(player, skills, effect, stats);
             if (gatheringLightning)
@@ -625,11 +638,15 @@ public static partial class Game
             // came with the player's stats.
             int Get(uint k) => stats.GetValueOrDefault(k);
             // The client's spell action repeats the cast this many times (SpellRepeats); the server repeats its hits as many.
-            if (SpellRepeats(player, effect, Get) is > 0 and int repeats && Stat.SpellRepeatCount is var repeatKey)
-                stats[repeatKey] = repeats;
-            // Network stats run no calculators. The native melee action reads this final count (0x141b71600).
+            int repeats = SpellRepeats(player, id, effect, Get);
+            if (repeats > 0)
+                stats[Stat.SpellRepeatCount] = repeats;
+            else if (stats.ContainsKey(Stat.SpellRepeatCount))
+                stats[Stat.SpellRepeatCount] = 0;
+            // Network stats run no calculators. The native melee action (0x141b71600) and the bow base (0x141b6eb70)
+            // read this final count.
             if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
-                stats[attackRepeatKey] = MeleeAttackRepeats(player, id);
+                stats[attackRepeatKey] = AttackRepeatCount(skills, supported, characterInputs);
             if (IsBladeFlurry(player, effect))
                 stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
             // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.
@@ -680,6 +697,12 @@ public static partial class Game
                 int baseRadius = perforate ? PerforateBaseRadius(sand, skills.BehaviourVariation(effect) == 3)
                     : SkillArea.BaseRadius(skills.EffectId(effect), AreaGet);
                 double areaMore = sand ? PerforateSandAreaMore(AreaGet) : 1;
+                // An exerted slam's art grows with Seismic Cry's more area, as its hit does (radiusMore in Combat): the
+                // client read the same area stats before and after the cry and drew the wave unchanged (live 2026-12-01,
+                // Frida: total_skill_area_of_effect_radius_+%_including_final; server wave 79.8 → 96.6 cells).
+                if (skills.HasType(effect, "Slam") && SeismicSlamArea(player) is var seismicArea and not 0
+                        && WarcryCanExert(player, id, effect))
+                    areaMore *= Math.Max(0, 1 + seismicArea / 100.0);
                 if (Stat.ActiveSkillAreaOfEffectRadius is var finalRadius)
                     stats[finalRadius] = SkillArea.Radius(baseRadius, AreaGet, spellArea, areaMore);
                 if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey)
@@ -1321,7 +1344,7 @@ public static partial class Game
     {
         if (held is null || !(ItemModStats.EquipmentRows.Contains(row) || row is 14 or 15)) return null;
         if (ItemsFor(player).ByHash(held.TypeHash) is not { } t) return null;
-        int needs = ItemModStats.LevelRequirement(held, t.DropLevel, ItemsFor(player).Mods);
+        int needs = SentLevelRequirement(held, t.DropLevel, ItemsFor(player).Mods);
         return player.Pools.Level < needs ? $"{t.Name} requires level {needs} (character is {player.Pools.Level})" : null;
     }
 
@@ -1408,11 +1431,9 @@ public static partial class Game
     }
 
     // The value the client's requirement checks compare (virtual_*_for_requirements, 13-items.md §2d): what /set_stat set,
-    // else the character's attribute.
-    public static int RequirementAttribute(Player player, uint attribute, int value)
-    {
-        return value;
-    }
+    // else the character's attribute, overridable via GameEvents.RequirementAttribute.
+    public static int RequirementAttribute(Player player, uint attribute, int value) =>
+        GameEvents.ResolveRequirementAttribute(player, attribute, value);
 
     // Actor restrictions use the actual caster's current sources, never a skill overlay (which may replace a key).
     // CharacterPlayerStats does not build PlayerSkills or call GemDisabled, so this cannot recurse through admission.
@@ -1507,6 +1528,8 @@ public static partial class Game
     // A second gem with the same GrantedEffects row may have a different level or link group.
     public static string? GemSkillInstanceDisabled(Player player, int effect, ushort skillId, bool triggered = false)
     {
+        if (!LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(effect)))
+            return $"This skill is unavailable in {LeagueFor(player).Name}";
         var gem = SupportedSkill(player, skillId);
         if (gem.Effect != effect || gem.SourceGem is null && !gem.Granted && gem.WornGrant is null)
             return "skill is unavailable";
@@ -1527,7 +1550,7 @@ public static partial class Game
         }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
-        if ((TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
+        if ((AllTravelSkillsDisabled(player, effect) ?? TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
         if (gem.Supports.Any(s => s.Effect.Added.Contains(36))
             && !TriggeredSpellExecutable(player, skillId, gem)
             && !CooldownTriggerExecutable(player, gem)
@@ -1567,6 +1590,11 @@ public static partial class Game
             return "this skill requires a bow";
         return null;
     }
+
+    static string? AllTravelSkillsDisabled(Player player, int effect) =>
+        SkillsFor(player).IsTravel(effect)
+        && CharacterPlayerStats(player).GetValueOrDefault(Stat.YourTravelSkillsAreDisabled) != 0
+            ? "travel skills are disabled" : null;
 
     static string? TravelSkillsExceptDashDisabled(Player player, int effect, ushort skillId)
     {
@@ -2092,7 +2120,6 @@ public static partial class Game
             RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
             RetireGolemWithDeathEffectsLocked(player, golem, now);
-        player.Golems.Waiting.RemoveAll(w => gone.Contains(w.Saved.Skill));
         foreach (var placed in player.Placed.All.Values.Where(p => gone.Contains(p.Skill)).ToArray())
         {
             player.Placed.All.Remove(placed.Id);

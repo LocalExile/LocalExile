@@ -89,6 +89,9 @@ public static partial class Game
         if (overlay.RetainedAttack is null && overlay.InfernalBlast is null)
             state.Sacrifice ??= new SacrificeUse(player, skillId, gem.Effect, gem.Gem, triggered: context.TriggeredCurrent is not null);
         state.SkillStats = state.AdmittedGem.Stats;
+        state.MirageProxy = overlay.RetainedAttack?.MirageProxy == true;
+        state.PresentAttacker = !state.MirageProxy || overlay.RetainedAttack?.ProxyActor is { } mirageActor
+            && player.Area.Monsters.ContainsKey(mirageActor.Id);
         state.ShockwaveSupport = state.LinkedSource && !state.Spell
             && state.SkillStats.GetValueOrDefault(global::Stat.SupportBluntChanceToTriggerShockwaveOnHitPct) > 0;
         state.PyreSupport = state.LinkedSource && !state.Spell && state.SkillStats.GetValueOrDefault(PyreTriggerChance) > 0;
@@ -268,6 +271,7 @@ public static partial class Game
 
         state.Wave = !context.Immediate && !state.Spell && state.AreaAction == GroundSlamWave.Action;
         state.VaalSlam = SkillsFor(player).EffectId(gem.Effect) == "VaalGroundSlam";
+        state.VaalSweep = state.EffectId == "VaalSweep";
         state.VaalWave = !context.Immediate && !state.Spell && state.VaalSlam;
         state.Fissure = !context.Immediate && IsVolcanicFissure(gem.Effect);
         state.WaveLength = state.Wave ? GroundSlamWave.Length(state.Radius, state.SkillStats.GetValueOrDefault(global::Stat.ActiveSkillBaseRadiusPlus)) : 0;
@@ -280,7 +284,7 @@ public static partial class Game
         state.Centre = shieldWaves is { } shieldArea ? shieldArea.Origin
             : state.KatabasisStrike || state.FlickerStrike || overlay.ContactTargets is not null || overlay.InfernalBlast is not null
                 || state.Swordstorm && overlay.RetainedAttack is not null || IsSmite(gem.Effect) && overlay.SingleStrikeTarget is null ? state.To
-            : state.Wave || state.VaalSlam || state.Bladestorm || state.EffectId == "VaalSweep" ? state.From
+            : state.Wave || state.VaalSlam || state.Bladestorm || state.VaalSweep ? state.From
             : state.Spell ? SpellCentre(player, gem.Effect, state.From, state.To)
             : MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), state.From, state.To,
                 state.Radius + MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats));
@@ -347,7 +351,10 @@ public static partial class Game
                 () => state.Current() && (context.CooldownUse?.Instant == true || player.ActionCount == state.Action)));
         if (!context.Immediate)
         {
-            if (!state.CrushingFist || state.Delay > 0) await AreaDelay(player, state.CrushingFist ? state.Delay : Math.Max(0.05, state.Delay));
+            // Respect AttackTiming.ContactDelay (already 0 at high APS) for Flicker Strike instead of imposing a
+            // 50 ms floor per swing that stretches 4-hit Multistrike sequences far past NextAttackAt.
+            bool exactDelay = state.CrushingFist || state.FlickerStrike;
+            if (!exactDelay || state.Delay > 0) await AreaDelay(player, exactDelay ? state.Delay : Math.Max(0.05, state.Delay));
             await WhilePaused(player);
             if (state.Replaced() || player.Closed || !state.Current()) return false;
         }
@@ -454,6 +461,10 @@ public static partial class Game
                 CreateBladestormLocked(player, gem, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical, state.From, state.To,
                     interval, context.Sequence, now, state.RadiusMore * state.ChargeRadius, state.DamageMore * state.HitAndAilmentMore,
                     state.Ruthless, state.CryExerted, state.RallyingDamage, state.OtherWarcries, state.CriticalRoll);
+            if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && IsRageVortex(state.EffectId))
+                TryCreateRageVortexLocked(player, gem, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical, state.From, state.To,
+                    SupportedAttackSeconds(player, skillId, state.Hand), context.Sequence, now, state.RadiusMore * state.ChargeRadius,
+                    state.DamageMore * state.HitAndAilmentMore, state.Ruthless, state.CryExerted, state.RallyingDamage, state.OtherWarcries, state.CriticalRoll);
             if (state.Swordstorm && overlay.RetainedAttack is null)
             {
                 ScheduleSwordstormLocked(player, gem, state.AdmittedGem, state.Weapon, state.CriticalRoll, state.To, context.Sequence,
@@ -599,6 +610,9 @@ public static partial class Game
                 {
                     state.AdmittedGem = ReaveConversion(player, state.AdmittedGem, conversion);
                     state.SkillStats = state.AdmittedGem.Stats;
+        state.MirageProxy = overlay.RetainedAttack?.MirageProxy == true;
+        state.PresentAttacker = !state.MirageProxy || overlay.RetainedAttack?.ProxyActor is { } mirageActor
+            && player.Area.Monsters.ContainsKey(mirageActor.Id);
                 }
             }
             double reachLimit = state.Wave ? state.WaveLength : state.Radius;
@@ -821,6 +835,13 @@ public static partial class Game
                     state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage);
             }
             state.Targets = [.. found.Select(f => (f.Key, f.Value))];
+            if (state.VaalSweep && state.OwnerContact && state.SkillStat(global::Stat.VaalSweepAdditionalBaseRadiusForPush) is > 0 and var extraPushRadius)
+            {
+                var pushStats = SkillAreaStats(player, state.AreaStats, gem.Effect);
+                int pushBase = SkillArea.BaseRadius(state.EffectId, pushStats.GetValueOrDefault) + extraPushRadius;
+                double pushRadius = SkillArea.Radius(pushBase, pushStats.GetValueOrDefault, spell: false) * state.RadiusMore * state.ChargeRadius;
+                PushVaalSweepOuterRingLocked(player, state.Centre, state.Radius, pushRadius, now, state.SkillStats);
+            }
             if (!state.TravellingSweep && state.TargetId == 0 && overlay.ContactTargets is null && overlay.TargetFilter is null
                 && state.OwnerContact && player.ProjectileRuntime is { Active: true } hydroRuntime)
                 hydroRuntime.HydrospheresInArea(skillId, gem.Effect, state.Centre, state.Radius, state.Spell, state.CriticalRoll);

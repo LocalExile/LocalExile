@@ -160,6 +160,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   encounters, Lost Shipments, Kalguuran Scarabs, Refiner's Bargain, Prospecting Astrolabe integration, 3 boss arenas
   (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
+  Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
+  Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
+  Ctrl+click moves items into and out of Rog's disenchanting (`0x0109`) and the map devices (`0x010a`).
 - Act 11 Atlas endgame progression (verified live in 3.29.3d): unconditional endgame flag bypass removed (kept as
   `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
@@ -201,11 +204,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
   (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
   vaults stay empty.
-- Named scarabs: Domination/Cloister, Ambush boxes, Essence release/Ascent/Calcification/Stability, Terrors bosses,
+- Named scarabs: Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
   Bestiary's additional red beasts/family lures/Shadowed Crow/capture copies and Sulphite's owner yield/Fumes.
   Delirium, Shaper/Elder influence, Legion, Abyss, Mercenary, Expedition, Incursion, Betrayal and Pandemonium inputs
   use their existing encounter paths
   ([encounters](../docs/game/league-encounters.md)); remaining families still report provider diagnostics.
+  Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary captures persist per account and league; mission identities and claims survive module reload.
   The Bestiary book, itemisation and Blood Altar remain unimplemented; capture storage alone does not expose those UIs.
@@ -225,10 +229,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   chilled-ground Maelströms and periodic Endurance/Frenzy/Power charges, Delirium's piercing caustic chaos projectile,
   Explosive Crawlers and on-death insect, Desolation's poison flesh boulder and Remnant of Corruption's slow/physical
   aura and on-death Fleshmonsters.
-  Not right yet: crystal/statue visuals (`rig.ao` state-1 shards) and Adaptation's per-essence scaling (#505, #1206).
+  Adaptation enhances each essence's difficulty and ordinary loot; its extra coefficient uses local balance (#505).
+  Not right yet: crystal/statue visuals (`rig.ao` state-1 shards).
 - Tormented Spirits in maps and the campaign: touch, possession, rewards, the Torment scarabs, the Atlas tree's stats
   and the Idols' once they reach maps (#1091) (name plate update: [14](../docs/protocol/14-monster-packs.md) §5).
-  Not yet: the spirits' and Grips' own skills, possessed Rogue Exiles, scarab weights, Refiner's Bargain (#1129).
+  Not yet: the spirits' and Grips' own skills (#1129).
 - Beyond in maps (3.29 Scourge rework, #1156): kill-triggered blood orbs (`BeyondPortal1`) merge into pack
   (`BeyondPortal2`) and boss (`BeyondPortal3`) portals for the rolled `BeyondFactions` faction (Demon, Flesh, Pale),
   spawning packs and bosses (K'Tash, Ghorr, Beidat) and shutting down further portals once a boss spawns.

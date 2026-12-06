@@ -133,6 +133,15 @@ public class InflictedAilmentTests
         Assert.Equal(0, Magnitude(Shock, Taken(lightning: 1), With(), critical: false));
         Assert.Equal(7, Magnitude(Shock, Taken(lightning: 1), With(("always_shock", 1)), critical: false));
 
+        // The seeded chance roll is 24 for each fresh hit. The combined stat feeds both totals once.
+        foreach (int chance in new[] { 20, 25 })
+        {
+            int RawChance(uint stat) => stat == Stat.ChanceToFreezeShockIgnitePct ? chance : 0;
+            int Resolved(uint stat) => PanelStats.Of(stat, RawChance);
+            Assert.Equal(chance > 24, Hit(Freeze, Taken(cold: 10), Resolved, critical: false) is not null);
+            Assert.Equal(chance > 24, Hit(Shock, Taken(lightning: 10), Resolved, critical: false) is not null);
+        }
+
         // The caps: 30% chill, 40% with Shaper of Winter; 50% shock, 90% with Voltaxic Rift's +40%, whose stat is stored
         // as 100.
         Assert.Equal(30, Magnitude(Chill, Taken(cold: 100), With()));

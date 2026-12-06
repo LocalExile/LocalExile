@@ -45,7 +45,7 @@ public static partial class Game
     static readonly Func<Player, Task>[] NearbyPresentations =
     [
         SendNearbyAuras, SendReceivedTotemAura, TickPassiveAuras, SendBlind, SendPushOut, SendNearbyWorld,
-        SendQuestThresholds, SendFlaskGrounds, SendThirstForBlood,
+        SendQuestThresholds, SendFlaskGrounds, SendCraftedAspects, SendThirstForBlood,
     ];
 
     // A monster that never dies reached its quest threshold (its PresentationChanged).

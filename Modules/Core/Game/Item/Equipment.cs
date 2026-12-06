@@ -5,12 +5,16 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    static bool IncompatibleWithChaosInoculation(Item item, ModCatalog mods) =>
+        ItemModStats.LocalValue(item.OriginalItem ?? item, mods, Stat.LocalCannotBeUsedWithChaosInnoculation) != 0;
+
     static bool IsTwoHandMeleeClass(string? itemClass) => itemClass is "Two Hand Sword" or "Two Hand Axe"
         or "Two Hand Mace" or "Staff" or "Warstaff";
 
     // Pools and published stats already include effective item ES. Raw bases would count suppressed/converted ES.
     public static bool PlayerHasEnergyShieldForRecovery(Player player, Func<uint, int> get) =>
-        player.Pools.EnergyShield > 0 || PlayerHitRecovery.EnergyShieldPresent(get);
+        get(Stat.KeystoneEldritchBattery) == 0
+        && (player.Pools.EnergyShield > 0 || PlayerHitRecovery.EnergyShieldPresent(get));
 
     public static PlayerInventories ItemsOf(Player player)
     {
@@ -94,7 +98,8 @@ public static partial class Game
         OffHandForAttack(ActiveMainHand(player), ActiveOffHand(player), ItemsFor(player));
 
     public static (Item Item, ItemCatalog.BaseType? Type)? ActiveHand(Player player, byte row) =>
-        ActiveHandIn(EnergyBladeRow(player, row, ItemsOf(player).Items(row)), id => IsInactive(player, id), ItemsFor(player));
+        DancingDervishManifested(player) && row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1 ? null
+            : ActiveHandIn(EnergyBladeRow(player, row, ItemsOf(player).Items(row)), id => IsInactive(player, id), ItemsFor(player));
 
     // ActiveHand from a row read once, with the items whose requirements are not met (the stat snapshot's tail inputs).
     public static (Item Item, ItemCatalog.BaseType? Type)? ActiveHandIn(IEnumerable<InventoryItem> row, Func<uint, bool> inactive,
@@ -202,8 +207,9 @@ public static partial class Game
     public static WeaponProfile WeaponProfileFor(Player player, bool activeSet = true)
     {
         var items = ItemsOf(player);
-        return WeaponProfileFrom(row => EnergyBladeRow(player, row, items.Items(row)),
+        var weapons = WeaponProfileFrom(row => EnergyBladeRow(player, row, items.Items(row)),
             id => IsInactive(player, id), ItemsFor(player), activeSet, () => HasShield(player));
+        return weapons.Unarmed && IsHollowPalmUnencumbered(player) ? weapons.WithHollowPalm(true) : weapons;
     }
 
     // Animation suffixes and contact geometry use the physical weapon, not its additional gameplay identities.

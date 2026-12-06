@@ -3,11 +3,12 @@ using GameServer.Gateway.Tests.Harness;
 namespace GameServer.Gateway.Tests;
 
 /// <summary>
-/// End-to-end headless simulated PoE binary client suite (single [Fact] to stay strictly within the PR test budget):
+/// End-to-end headless simulated PoE binary client suite:
 /// exercises real TCP Auth + Gateway + Salsa20 + HNC + AreaFrames lockstep wire protocol, Acts 1–10 Campaign ->
 /// Labyrinth -> Epilogue/Kirac -> Atlas, Core Gameplay (gems, crafting, Orb of Chance, MonsterMods, ordinary totem
 /// targeting), and 2-client TCP co-op party sync.
 /// </summary>
+[Collection(GlobalSingletonTests.Name)]
 public sealed class SimulatedClientEndToEndTests
 {
     [Fact]

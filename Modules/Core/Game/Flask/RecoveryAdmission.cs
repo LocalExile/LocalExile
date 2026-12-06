@@ -38,6 +38,7 @@ public static partial class Game
             PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used (native use sound)"));
         double now = AreaTime(player);
         QueueMapFlaskMeteor(player, now);
+        TriggerTauntingContraptionOnFlaskUseLocked(player, now);
         QueueWrithingWorms(player, local.GetValueOrDefault(Stat.LocalNumberOfBloodwormsToSpawnOnFlaskUse), now);
         TryRestoreBrokenWard(player, now, character(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
         if (appliesToPlayer) ProtectFlaskMovementDebuffsLocked(player, local, now);
@@ -65,6 +66,7 @@ public static partial class Game
         // Liveness and the exact source/generation were admitted by 'still' before the charge deduction.
         var (life, mana) = FlaskRecovery.Instant(recovery, lifeBefore, manaBefore, player.PlayerMaxLife,
             LifeCap(player), UnreservedMana(player))!.Value;
+        if (ManaRecoveryBlocked(player, now)) mana = Math.Min(manaBefore, mana);
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRemovesPctMaximumLife) is > 0 and var removeLife)
         {
             uint removed = (uint)Math.Min(life, ((long)player.PlayerMaxLife * removeLife + 99) / 100);

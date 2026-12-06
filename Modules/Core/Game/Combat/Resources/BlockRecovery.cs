@@ -38,7 +38,8 @@ public static partial class Game
     // pool is lost. Commit all three pools in the area's frame before routing the hit through ES/Mana/Life. Reaching full here
     // ends leech even though this same hit lowers the pool again: GGG's servers remove the leech buff between those two
     // updates (5 of 5 blocks that filled Life while leeching), and leech runs on after blocks that do not fill it.
-    static void RecoverOnBlockLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now, bool attack)
+    static void RecoverOnBlockLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now, bool attack,
+        SpawnedMonster? attacker = null)
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
@@ -88,7 +89,8 @@ public static partial class Game
 
         uint shield = (uint)Math.Min(uint.MaxValue, Math.Max(0, shieldTotal));
         if (life > 0) player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref leech.LifeInstantCarry, minimum: 1);
-        if (mana > 0) player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, (uint)UnreservedMana(player), mana, ref leech.ManaInstantCarry);
+        if (mana > 0 && !ManaRecoveryBlocked(player, now))
+            player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, (uint)UnreservedMana(player), mana, ref leech.ManaInstantCarry);
         if (shield > 0) player.EnergyShield.Gain(shield, EnergyShieldCapForKeystones(player, player.EnergyShield.Maximum, stats));
 
         if (ItemEffectRules.Enabled && ItemEffectRules.Current is { HasBlockRecoveryRules: true } activeRules)
@@ -133,19 +135,11 @@ public static partial class Game
                 if (value <= 0) continue;
                 if (d.RequiresShield && !Weapon().Shield) continue;
                 if (d.ChanceRoll && !RandomRolls.Chance(value, 100, player.IncomingHitRandom)) continue;
-                if (d.Debuff == "intimidate" && d.Seconds > 0)
+                if (d.Debuff == "intimidate" && d.Seconds > 0
+                    && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
                 {
-                    var origin = player.Walk.Position(now);
                     int stunDur = Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct);
-                    SpawnedMonster? nearest = null;
-                    double bestDist = double.PositiveInfinity;
-                    foreach (var (_, enemy) in player.Area.MonstersNear(origin, 60))
-                    {
-                        if (enemy.Dead || enemy.Life == 0 || !enemy.Hostile) continue;
-                        double dist = Dist(origin, enemy.Walk.Position(now));
-                        if (dist < bestDist) { bestDist = dist; nearest = enemy; }
-                    }
-                    if (nearest is not null) ApplyIntimidateLocked(nearest, now, now + d.Seconds, stunDur);
+                    ApplyIntimidateLocked(attacker, now, now + d.Seconds, stunDur);
                 }
             }
         }
@@ -154,6 +148,19 @@ public static partial class Game
             if (RandomRolls.Chance(Get(Stat.EnergyShieldRechargesOnBlockPct), 100, player.IncomingHitRandom))
                 player.EnergyShield.StartRecharge(now, Get);
             TryRestoreBrokenWard(player, now, Get(Stat.RestoreWardOnBlockPct), player.IncomingHitRandom);
+            int unholyChance = Get(Stat.ChanceToGainUnholyMightOnBlockPct);
+            if (unholyChance > 0 && RandomRolls.Chance(unholyChance, 100, player.IncomingHitRandom))
+            {
+                int ms = Get(Stat.ChanceToGainUnholyMightOnBlockMs);
+                GrantTimedUnholyMightLocked(player, now, ms > 0 ? ms / 1000d : 4.0);
+            }
+            int elusiveChance = Get(Stat.ChanceToGainElusiveWhenYouBlockWhileDualWieldingPct);
+            if (elusiveChance > 0 && Weapon().DualWield && RandomRolls.Chance(elusiveChance, 100, player.IncomingHitRandom))
+                TryGainElusiveOnBlockLocked(player, stats, now, player.IncomingHitRandom);
+            if (Get(Stat.IntimidateEnemiesFor4SecondsOnBlockWhileHoldingAShield) > 0 && Weapon().Shield
+                && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
+                ApplyIntimidateLocked(attacker, now, now + HitDebuffSeconds,
+                    Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
         }
         TrimLeechLocked(player);
     }

@@ -107,7 +107,8 @@ public sealed class PortalsModule : IModule
             }
             if (player.ReturnPortal is { } back && use.TargetId == back.Id)
             {
-                await UseMapReturnPortal(player, use, (back.X, back.Y), requestedAt);
+                await UseMapReturnPortal(player, use, (back.X, back.Y), requestedAt,
+                    portalStillOpen: () => player.ReturnPortal?.Id == use.TargetId);
                 return true;
             }
             (string Owner, int X, int Y, ushort ReturnToTown)? peerPortal = null;
@@ -115,7 +116,13 @@ public sealed class PortalsModule : IModule
                 if (player.PeerPortals.TryGetValue(use.TargetId, out var pp)) peerPortal = pp;
             if (peerPortal is { } clickedPeer)
             {
-                await UseMapReturnPortal(player, use, (clickedPeer.X, clickedPeer.Y), requestedAt, clickedPeer.ReturnToTown);
+                await UseMapReturnPortal(player, use, (clickedPeer.X, clickedPeer.Y), requestedAt, clickedPeer.ReturnToTown,
+                    portalStillOpen: () =>
+                    {
+                        lock (player.PeerPortals)
+                            return player.PeerPortals.TryGetValue(use.TargetId, out var live)
+                                && live.X == clickedPeer.X && live.Y == clickedPeer.Y;
+                    });
                 return true;
             }
             (int X, int Y, int Index)? portal;

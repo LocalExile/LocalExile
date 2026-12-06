@@ -19,8 +19,6 @@ sealed partial class ItemEffectRules
     internal sealed record BlockBuffRule(uint Stat, BlockBuffKind Buff, bool ChanceRoll, double Seconds, uint? DurationStat, bool RequiresDualWield);
     internal sealed record BlockDebuffRule(uint Stat, string Debuff, bool ChanceRoll, double Seconds, bool RequiresShield);
     internal sealed record NearbyEnemyBuffRule(uint Stat, string Buff, double Seconds);
-    internal sealed record HitDebuffRule(uint Stat, string Debuff, bool ChanceRoll, double Seconds, bool RequiresIgnite, bool RequiresFreeze);
-    internal sealed record HitAilmentRule(uint Stat, string Ailment, bool ChanceRoll, double Seconds);
 
     readonly List<OnslaughtRule> onKill = [];
     readonly List<uint> onHitOnslaughtMs = [];
@@ -32,8 +30,6 @@ sealed partial class ItemEffectRules
     readonly List<BlockRecoveryRule> blockRecovery = [];
     readonly List<BlockBuffRule> blockBuffs = [];
     readonly List<BlockDebuffRule> blockDebuffs = [];
-    readonly List<HitDebuffRule> hitDebuffs = [];
-    readonly List<HitAilmentRule> hitAilments = [];
     readonly List<MarkRule> onHit = [];
     readonly HashSet<uint> blockSupportStats = [];
     readonly ConcurrentDictionary<(SkillCatalog Skills, int Effect, int Level), MarkRule[]> grantedMarks = new();
@@ -41,7 +37,7 @@ sealed partial class ItemEffectRules
     internal readonly ChargeGains.Rule[] MinionKillCharges, MinionHitCharges;
     internal readonly ChargeGains.Rule[] TotemKillCharges, TotemHitCharges, TotemWhenHitCharges;
     internal readonly (uint Stat, ChargeType Type)[] MonsterHitCharges, MonsterWhenHitCharges;
-    readonly ActorActiveRules emptyPlayer, emptyMinion, emptyTotem, emptyMonster;
+    readonly ActorActiveRules emptyPlayer, emptyMinion, emptyTotem;
     internal readonly bool NeedsRareHit;
     internal readonly bool HasConditionalKillRecovery;
     internal readonly bool HasBlockRecoveryRules;
@@ -156,7 +152,7 @@ sealed partial class ItemEffectRules
                 Filter(MinionKillCharges, stats), Filter(MinionHitCharges, stats), [], [], [], []),
             Actor.Totem => Build(emptyTotem,
                 Filter(TotemKillCharges, stats), Filter(TotemHitCharges, stats), Filter(TotemWhenHitCharges, stats), [], [], []),
-            _ => emptyMonster,
+            _ => throw new ArgumentOutOfRangeException(nameof(actor), actor, "Per-actor active rules apply to Player, Minion, and Totem."),
         };
 
         ActorActiveRules Build(ActorActiveRules empty,
@@ -190,7 +186,7 @@ sealed partial class ItemEffectRules
                 Filter(MinionKillCharges, get), Filter(MinionHitCharges, get), [], [], [], []),
             Actor.Totem => Build(emptyTotem,
                 Filter(TotemKillCharges, get), Filter(TotemHitCharges, get), Filter(TotemWhenHitCharges, get), [], [], []),
-            _ => emptyMonster,
+            _ => throw new ArgumentOutOfRangeException(nameof(actor), actor, "Per-actor active rules apply to Player, Minion, and Totem."),
         };
 
         ActorActiveRules Build(ActorActiveRules empty,
@@ -230,7 +226,6 @@ sealed partial class ItemEffectRules
         emptyPlayer = new(this, Actor.Player, [], [], [], [], [], []);
         emptyMinion = new(this, Actor.Minion, [], [], [], [], [], []);
         emptyTotem = new(this, Actor.Totem, [], [], [], [], [], []);
-        emptyMonster = new(this, Actor.Monster, [], [], [], [], [], []);
         NeedsRareHit = onHit.All(rule => rule.RareOrUnique);
         HasConditionalKillRecovery = conditionalKillRecovery.Count != 0 || lossOnKill.Count != 0;
         HasBlockRecoveryRules = blockRecovery.Count != 0;
@@ -245,8 +240,6 @@ sealed partial class ItemEffectRules
     internal IReadOnlyList<BlockRecoveryRule> BlockRecoveryRules => blockRecovery;
     internal IReadOnlyList<BlockBuffRule> BlockBuffRules => blockBuffs;
     internal IReadOnlyList<BlockDebuffRule> BlockDebuffRules => blockDebuffs;
-    internal IReadOnlyList<HitDebuffRule> HitDebuffRules => hitDebuffs;
-    internal IReadOnlyList<HitAilmentRule> HitAilmentRules => hitAilments;
     internal IReadOnlyList<NearbyEnemyBuffRule> NearbyEnemyKillBuffRules => nearbyEnemyKillBuffs;
 
     sealed class RecoveryPool

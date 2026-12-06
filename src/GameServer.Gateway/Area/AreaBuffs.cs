@@ -57,17 +57,40 @@ public sealed class AreaBuffs(GameArea area)
     readonly Dictionary<uint, HashSet<Key>> pendingByEntity = [];
     readonly Lock gate = new();
     volatile bool publishing;
-    ushort next = 1;
+    Dictionary<uint, RowChanges>? rowObservers;
 
-    /// <summary>True while <see cref="Publish"/> is emitting area-managed buff records into <see cref="GameArea.Delta"/>.</summary>
-    internal bool IsPublishing => publishing;
-
-    void SetPendingLocked(Key key, Buff? buff)
+    /// <summary>Changes to an observed entity's active buff rows, including countdown expiry.</summary>
+    public sealed class RowChanges
     {
+        internal long Revision;
+        public long Version => Volatile.Read(ref Revision);
+    }
+
+    public RowChanges ObserveRows(uint entity)
+    {
+        lock (gate)
+        {
+            rowObservers ??= [];
+            if (!rowObservers.TryGetValue(entity, out var changes))
+                rowObservers[entity] = changes = new();
+            return changes;
+        }
+    }
+
+    void Stage(Key key, Buff? buff)
+    {
+        if (rowObservers is not null && rowObservers.TryGetValue(key.Entity, out var changes)
+            && (Current(key) is null) != (buff is null))
+            Interlocked.Increment(ref changes.Revision);
         pending[key] = buff;
         if (!pendingByEntity.TryGetValue(key.Entity, out var keys)) pendingByEntity[key.Entity] = keys = [];
         keys.Add(key);
     }
+
+    ushort next = 1;
+
+    /// <summary>True while <see cref="Publish"/> is emitting area-managed buff records into <see cref="GameArea.Delta"/>.</summary>
+    internal bool IsPublishing => publishing;
 
     void SetWrittenLocked(Key key, (ushort Instance, Buff Buff, double Ends) entry)
     {
@@ -102,7 +125,7 @@ public sealed class AreaBuffs(GameArea area)
     Buff? Current(Key key) => pending.TryGetValue(key, out var set) ? set
         : written.TryGetValue(key, out var was) && was.Ends > area.Time ? was.Buff : null;
 
-    public void Set(uint entity, Buff buff) { lock (gate) SetPendingLocked(KeyOf(entity, buff), buff); }
+    public void Set(uint entity, Buff buff) { lock (gate) Stage(KeyOf(entity, buff), buff); }
 
     static Key KeyOf(uint entity, Buff buff) => new(entity, buff.Row, buff.Source, buff.AuraSource, buff.Tag);
 
@@ -112,12 +135,12 @@ public sealed class AreaBuffs(GameArea area)
     {
         var key = KeyOf(entity, buff);
         lock (gate)
-            if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) SetPendingLocked(key, buff);
+            if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) Stage(key, buff);
     }
 
     public void Clear(uint entity, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0)
     {
-        lock (gate) SetPendingLocked(new(entity, row, source, auraSource, tag), null);
+        lock (gate) Stage(new(entity, row, source, auraSource, tag), null);
     }
 
     /// <summary>Whether the entity has that buff now (as set this frame, or written and not run out).</summary>
@@ -145,6 +168,25 @@ public sealed class AreaBuffs(GameArea area)
                     if (key.Row == row && written[key].Ends > now && !pending.ContainsKey(key)) return true;
             }
             return false;
+        }
+    }
+
+    /// <summary>Sets one bit per active buff definition on the entity. Bit N corresponds to buff row N.</summary>
+    public void CopyActiveRowBits(uint entity, Span<ulong> rows)
+    {
+        lock (gate)
+        {
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+                foreach (var key in pKeys)
+                    if (pending[key] is not null && (key.Row >> 6) < rows.Length)
+                        rows[key.Row >> 6] |= 1UL << (key.Row & 63);
+            if (writtenByEntity.TryGetValue(entity, out var wKeys))
+            {
+                double now = area.Time;
+                foreach (var key in wKeys)
+                    if (written[key].Ends > now && !pending.ContainsKey(key) && (key.Row >> 6) < rows.Length)
+                        rows[key.Row >> 6] |= 1UL << (key.Row & 63);
+            }
         }
     }
 
@@ -192,12 +234,12 @@ public sealed class AreaBuffs(GameArea area)
         {
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
                 foreach (var key in wKeys)
-                    if (group(written[key].Buff) && !now.ContainsKey(key)) SetPendingLocked(key, null);
+                    if (group(written[key].Buff) && !now.ContainsKey(key)) Stage(key, null);
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (pending[key] is { } buff && group(buff) && !now.ContainsKey(key)) pending[key] = null;
+                    if (pending[key] is { } buff && group(buff) && !now.ContainsKey(key)) Stage(key, null);
             foreach (var (key, buff) in now)
-                if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) SetPendingLocked(key, buff);
+                if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) Stage(key, buff);
         }
     }
 
@@ -207,9 +249,6 @@ public sealed class AreaBuffs(GameArea area)
 
     /// <summary>The entity's buffs from a source end (the source left: a minion's aura on its owner).</summary>
     public void ClearSource(uint entity, uint source) => ClearEntityWhere(entity, k => k.Source == source);
-
-    /// <summary>The entity's buff that a system tagged with its own application number ends, whatever its row and source.</summary>
-    public void ClearTag(uint entity, ushort tag) => ClearEntityWhere(entity, k => k.Tag == tag);
 
     /// <summary>Every buff the entity has ends (a player's combat retired: its death, a reload); the systems state theirs
     /// again.</summary>
@@ -221,10 +260,10 @@ public sealed class AreaBuffs(GameArea area)
         {
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
                 foreach (var key in wKeys)
-                    if (which(key)) SetPendingLocked(key, null);
+                    if (which(key)) Stage(key, null);
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (which(key)) pending[key] = null;
+                    if (which(key)) Stage(key, null);
         }
     }
 
@@ -233,6 +272,7 @@ public sealed class AreaBuffs(GameArea area)
     {
         lock (gate)
         {
+            if (rowObservers?.Remove(entity, out var changes) == true) Interlocked.Increment(ref changes.Revision);
             if (writtenByEntity.Remove(entity, out var wKeys))
                 foreach (var key in wKeys) written.Remove(key);
             if (pendingByEntity.Remove(entity, out var pKeys))
@@ -259,6 +299,8 @@ public sealed class AreaBuffs(GameArea area)
                     if (!written.TryGetValue(expired.Key, out var current)
                         || current.Instance != expired.Instance || current.Ends != deadline) continue;
                     RemoveWrittenLocked(expired.Key);
+                    if (rowObservers?.TryGetValue(expired.Key.Entity, out var changes) == true)
+                        Interlocked.Increment(ref changes.Revision);
                     area.Delta.Add(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
                 }
                 foreach (var (key, buff) in pending)

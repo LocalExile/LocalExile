@@ -18,6 +18,7 @@ public static partial class Game
         double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
         if (shot.ActualCaster is null)
         {
+            target.PlayerHitAt = Math.Max(target.PlayerHitAt, now);
             RecordOwnerEnemyHitLocked(player, target, now);
             // The "recently" stats (issue #504): a projectile hit is an enemy hit, and a critical one is a crit.
             player.RecentEvents.RecordHit(now, critical, attack: !shot.Spell && !shot.FromTrapOrMine && !shot.Mirage
@@ -133,21 +134,27 @@ public static partial class Game
     }
 
     public static void CommitProjectileKill(ProjectileSession session, uint id, SpawnedMonster monster, long at, Random random,
-        bool playerKill = true, IReadOnlyDictionary<uint, int>? skillStats = null)
+        bool playerKill = true, IReadOnlyDictionary<uint, int>? skillStats = null) =>
+        CommitProjectileKill(session, id, monster, at, random, playerKill, skillStats, meleeKill: false);
+
+    public static void CommitProjectileKill(ProjectileSession session, uint id, SpawnedMonster monster, long at, Random random,
+        bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill)
     {
         var player = session.Player;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
-        if (!playerKill && GravebindCreditsKill(player, position, now)) playerKill = true;
+        bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
+        if (playerKill) RecordVaalDeathFortification(player, monster);
+        playerKill |= creditedByGravebind;
         // The projectile's lethal hit froze this decision before the output queue can publish it.
         TinctureKillBonus? tinctureKill;
         bool destroyCorpse;
         tinctureKill = playerKill ? TakeTinctureKill(player, monster) : null;
         destroyCorpse = playerKill && TakeUnhingedHitKillLocked(player, monster);
-        if (playerKill) QueueMadnessExplosionLocked(player, id, monster);
         QueueEssenceDeathSpawnLocked(player, id, monster);
+        if (playerKill) QueueMadnessExplosionLocked(player, id, monster);
         if (!destroyCorpse || HardcoreProgressBlocked(player) || monster.Variety is null || !monster.Hostile)
             StopCorpseBlocking(player, id, monster);
         DetonateExplosiveFusesOnDeath(monster, session);
@@ -188,7 +195,7 @@ public static partial class Game
         var killer = PlayerOf(player);
         var modMonster = ModMonster(monster, position);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKill(player, id, monster, variety, position, partyShares);
+        ShareKill(player, id, monster, variety, position, partyShares, now);
         if (playerKill)
         {
             WitchbaneOnKill(player, monster, now);
@@ -201,7 +208,7 @@ public static partial class Game
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 session.EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
-            if (AdrenalineOnKillLocked(player, now))
+            if (GrantKillBuffsLocked(player, monster, meleeKill, now, random))
                 session.EnqueueLater(() => SendWardBreak(player));
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);
             ChargesOnKill(player, monster, killSkill);
@@ -226,7 +233,7 @@ public static partial class Game
         bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
             session.EnqueueLater(() => PublishQuestFlags(player, quest));
-        var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill };
+        var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind };
         foreach (var run in GameEvents.Kill.For(player)) run(kill);
         foreach (var send in kill.Afterwards) session.EnqueueLater(send);
         uint xp = 0, gemXp = 0;

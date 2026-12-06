@@ -290,10 +290,17 @@ public static partial class Game
 
     // One Atlas preset, sorted (the client diffs and binary-searches the list): u28 the respec points, u2a the points
     // before what allocated nodes grant. Bit 0 is set only when the character has an unused free full reset.
-    public static byte[] AtlasSlots(Player player, int preset) =>
-        InstanceEntities.PassiveSlots(AtlasRespecPoints(player), player.Character.AtlasPassivePoints,
+    // Mod-provided Atlas trees (e.g. Atlas Tree Expansion) deduct their spent points from u2a so vanilla & expansion share one pool.
+    public static byte[] AtlasSlots(Player player, int preset)
+    {
+        int extraSpent = GameEvents.ResolveAtlasExtraPointsSpent(player, preset);
+        ushort effectiveTotal = extraSpent <= 0
+            ? player.Character.AtlasPassivePoints
+            : (ushort)Math.Max(0, (int)player.Character.AtlasPassivePoints - extraSpent);
+        return InstanceEntities.PassiveSlots(AtlasRespecPoints(player), effectiveTotal,
             (byte)((1 << (2 + preset)) | (HasAtlasFreeReset(player) ? InstanceEntities.PassiveFreeResetFlag : 0)),
             [.. player.Character.AtlasPassives[preset].Order()]);
+    }
 
     /// <summary>The three presets, the active one last: a single-preset 0x3d also makes that preset the client's active
     /// one, which the client never changes by itself.</summary>
@@ -314,24 +321,28 @@ public static partial class Game
     }
 
     /// <summary>The allocated Atlas passives' composed stats of the active preset (applying Small node effect scaling,
-    /// Wandering Path / Grand Design notable/small suppression, and per-notable pack size).</summary>
+    /// Wandering Path / Grand Design notable/small suppression, per-notable pack size, and HardMode tree selection).</summary>
     public static Dictionary<uint, int> AtlasStats(Player player)
     {
         int preset = AtlasActivePreset(player);
         if (preset < 0 || preset >= player.Character.AtlasPassives.Length) return [];
         var allocated = player.Character.AtlasPassives[preset];
         if (allocated.Count == 0) return [];
+        var catalog = LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
         List<AtlasPassives.Node> nodes = new(allocated.Count);
         foreach (ushort graphId in allocated)
-            if (AtlasPassiveNodes.Find(graphId) is { } node)
+            if (catalog.Find(graphId) is { } node)
                 nodes.Add(node);
         return global::AtlasStats.Compose(nodes);
     }
 
     /// <summary>The stats of the area the player is in that league mechanics read: a map's own (its affixes, scarabs and
-    /// fragments) and, in a map, the Atlas passives'. Empty outside a map.</summary>
+    /// fragments) and, in a map, the Atlas passives'. Uses <see cref="InstanceState.KeptAreaStats"/> directly when
+    /// populated so Atlas passives are never double-counted on top of composed map area stats.</summary>
     public static Dictionary<uint, int> AreaLeagueStats(Player player)
     {
+        if (MapRunOf(player) is not null && player.Instance?.KeptAreaStats is { Count: > 0 } kept)
+            return new Dictionary<uint, int>(kept);
         Dictionary<uint, int> stats = [];
         if (MapModsOf(player) is { } mods)
             foreach (var (name, value) in mods.Stats) stats[name] = stats.GetValueOrDefault(name) + value;

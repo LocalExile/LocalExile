@@ -34,6 +34,12 @@ public sealed class TormentTests
         MapTorment.Opening(opening);
         Assert.Contains("Torment", opening.HandledContent);
         Assert.Empty(opening.UnhandledContent);
+        opening.Opening = opening.Opening! with
+        {
+            Mods = mods.WithFragmentStats(new Dictionary<uint, int> { [Stat.MapTormentScarabMoreLikelyPct] = 100 }),
+        };
+        MapTorment.Opening(opening);
+        Assert.Empty(opening.UnhandledContent); // ItemDrops consumes ScarabTypes.MoreLikely for this type.
 
         var instance = new InstanceState();
         var stats = instance.AreaStats(() => Game.ComposeMapAreaStats(mods, 3, new Dictionary<uint, int>(), new HashSet<string>(), -1));

@@ -202,12 +202,22 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// precedence over <see cref="NameWords"/> when non-null.</summary>
     public string? CustomName { get; init; }
 
-    /// <summary>Server-side data a module or mod keeps with this item (never sent directly to the client): what an item
-    /// needs to remember beyond its mods, keyed by the owner. Saved with the item.</summary>
+    /// <summary>Server-side data a module or mod keeps with this item: what an item needs to remember beyond its mods,
+    /// keyed by the owner. Saved with the item. Sent to the client only as the SanctumKey component's bytes
+    /// (<see cref="SanctumKeyContentKey"/>).</summary>
     public IReadOnlyDictionary<string, string>? ContentData { get; init => field = Owned.StringMap(value); }
 
     /// <summary>The MapKey component's optional fields (<see cref="MapKeyData"/>); null for a plain map key.</summary>
     public MapKeyData? MapKey { get; init; }
+
+    /// <summary><see cref="ContentData"/> key holding the SanctumKey component's bytes (hex), as the module that owns the
+    /// item wrote them; absent: an empty component.</summary>
+    public const string SanctumKeyContentKey = "SanctumKey";
+
+    /// <summary>The SanctumKey component (165, the "Sanctum … Research" items: reader slot 5 0x1423f9840, writer
+    /// 0x1423f9730): u8 +0x2e, u8 +0x2d, u32 +0x1c, +0x20, +0x24, +0x18, 17 bytes +0x50, then u8 n and n u8 rows
+    /// (0x1424dc030). The bytes come from <see cref="ContentData"/>[<see cref="SanctumKeyContentKey"/>].</summary>
+    public const int SanctumKeyEmptySize = 36;
 
     /// <summary>A vendor price: (item type hash, amount) entries, Base flag bit 7 (17-npcs.md §5). Empty for items not
     /// in a shop.</summary>
@@ -223,7 +233,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -324,6 +334,11 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     break;
                 }
                 case "Quality": w.U8(AlternateQualityType is null ? Quality : (byte)0); break; // 0x1424b5720
+                // Imprint (0x1424aefb0): u8 flags (bit 0: an imprinted item payload follows).
+                case "Imprint":
+                    w.U8((byte)(OriginalItem is null ? 0 : 1));
+                    if (OriginalItem is { } imprinted) w.Bytes(imprinted.Payload());
+                    break;
                 // The transformed original uses an unframed ordinary item payload.
                 case "Transformed":
                     if (OriginalItem is { } original) w.Bytes(original.Payload());
@@ -376,6 +391,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // BrequelFruit (Component 170, reader 0x141ebaec0 / writer 0x141ebae80): u32 LE fleshgraftLevel (+0x18, default 1).
                 case "BrequelFruit":
                     w.U32(Math.Max(1u, BrequelFruitLevel ?? 1u));
+                    break;
+                case "SanctumKey":
+                    // Saved data: a malformed value is written as an empty key rather than failing the whole inventory.
+                    if (ContentData?.GetValueOrDefault(SanctumKeyContentKey) is { Length: > 0 } sanctumHex
+                        && sanctumHex.Length % 2 == 0 && sanctumHex.All(char.IsAsciiHexDigit))
+                        w.Bytes(Convert.FromHexString(sanctumHex));
+                    else
+                        w.Bytes(new byte[SanctumKeyEmptySize]);
                     break;
                 // 0x1424755d0: i32 experience (-1: one level over the cap), u32 +0x3c the variant (the copy 0x142476520
                 // checks it against the GemVariants count and sets +0x10 bit 5 when it is not 0), u8 +0x10, u16 +0x40 an
@@ -519,13 +542,15 @@ public sealed record WorldItemObject(int GridX, int GridY, Item Item)
     /// later S→C <c>0x2c3</c> <see cref="InstanceEntities.UpdateTask"/> can trigger them (e.g.
     /// <c>AutoPickupWorldItem</c>, <c>0x9c67</c>).
     /// </summary>
-    public byte[] Blob(bool justDropped, IReadOnlyList<ushort>? tasks = null)
+    public byte[] Blob(bool justDropped, IReadOnlyList<ushort>? tasks = null, uint owner = 0, uint remainingMs = 0)
     {
         var w = new BlobWriter();
         w.U8(0).U8(0);                                   // object flags, base data entry count
         w.I32(GridX).I32(GridY).F32(0).U16(0).U8(0).U8(0); // Positioned
         w.U8(0);                                         // Animated: none
-        w.U32(0).U8(justDropped ? (byte)1 : (byte)0).U32(0).Bytes(Item.Payload()); // WorldItem
+        w.U32(owner);                                    // WorldItem: the allocation owner (Player.Id; 0 = free for all)
+        if (owner != 0) w.U32(remainingMs & 0x7fffffff); // ... then the milliseconds left
+        w.U8(justDropped ? (byte)1 : (byte)0).U32(0).Bytes(Item.Payload());
         w.U8(0);                                         // InteractionAction
         w.U8(checked((byte)(tasks?.Count ?? 0)));        // tasks (0x141ee6950): u8 count, then u16 LE hash16 per task
         if (tasks is not null)
@@ -565,9 +590,10 @@ public static class InstanceItems
     public const ushort MissionSlotMoveId = 0x010e, CraftingSlotMoveId = 0x010f,
         LockerMoveId = 0x0111, ExtractionMoveId = 0x0112, CollectionTakeId = 0x0113, SocketStorageMoveId = 0x0115;
     /// <summary>Ctrl + click quick-move opcodes (8-byte <see cref="LeagueWindowMove"/>) for Expedition Map (row 41),
-    /// Expedition Locker (row 69), Sentinel Locker (row 73), and Necropolis Locker (row 85).</summary>
+    /// Expedition Locker (row 69), Sentinel Locker (row 73), Necropolis Locker (row 85), and Kingsmarch Disenchanting
+    /// (row 87, live 2026-12-04).</summary>
     public const ushort ExpeditionMapMoveId = 0x00ff, ExpeditionLockerMoveId = 0x0100,
-        SentinelLockerMoveId = 0x0105, NecropolisLockerMoveId = 0x0108;
+        SentinelLockerMoveId = 0x0105, NecropolisLockerMoveId = 0x0108, KalguurDisenchantingMoveId = 0x0109;
     /// <summary>C→S 0x00da (3 bytes): refresh an Expedition vendor's stock (u8 mode: 0/1/2); C→S 0x0177 (11 bytes): Tujen haggle offer.</summary>
     public const ushort ExpeditionVendorRerollId = 0x00da, ExpeditionHaggleId = 0x0177;
     public const int LeagueWindowMoveLength = 8, CollectionTakeLength = 6;
@@ -576,6 +602,17 @@ public static class InstanceItems
 
     public static LeagueWindowMove ReadLeagueWindowMove(byte[] m) =>
         new(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)), m[6] != 0, m[7] != 0);
+
+    /// <summary>
+    /// C→S 0x010a (9 bytes, live 2026-12-04): Ctrl + click quick-move into or out of the Kingsmarch map devices (row 88, one
+    /// grid row per device). A <see cref="LeagueWindowMove"/> plus u8 device: the open device's index for a move into it.
+    /// </summary>
+    public const ushort KalguurMappingMoveId = 0x010a;
+    public const int KalguurMappingMoveLength = 9;
+    public readonly record struct KalguurMappingMove(uint ItemId, bool FromExpanded, bool Into, byte Device);
+
+    public static KalguurMappingMove ReadKalguurMappingMove(byte[] m) =>
+        new(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)), m[6] != 0, m[7] != 0, m[8]);
 
     public static uint ReadCollectionTake(byte[] m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2));
 

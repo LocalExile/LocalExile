@@ -306,7 +306,10 @@ public sealed class MonsterEmerge
         foreach (var (id, m, _, _) in risen)
         {
             if (player.Area.DormantMonsters.Remove(id))
+            {
                 player.Area.Monsters[id] = m;
+                if (m.Mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0) MapWisps.Show(player, id, m);
+            }
         }
         foreach (var (_, m, _, seconds) in risen)
         {

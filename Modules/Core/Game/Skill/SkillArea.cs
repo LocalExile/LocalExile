@@ -77,7 +77,9 @@ public static class SkillArea
     /// <summary>The combined increased-area input before more multipliers: a skill's own base (when the stats hold
     /// one) plus the player's total, with the spell-only increase for spells.</summary>
     public static int Increased(Func<uint, int> get, bool spell) =>
-        get(Stat.BaseSkillAreaOfEffectPlusPct) + get(Stat.SkillAreaOfEffectPlusPct) + (spell ? get(Stat.SpellAreaOfEffectPlusPct) : 0);
+        get(Stat.BaseSkillAreaOfEffectPlusPct) + get(Stat.SkillAreaOfEffectPlusPct)
+        + (spell ? get(Stat.SpellAreaOfEffectPlusPct)
+            + (get(Stat.IsNotHandCast) == 0 ? get(Stat.FanaticismHandCastAreaOfEffectPlusPct) : 0) : 0);
 
     /// <summary>The client's precomputed radius percentage (0x1591), not the increased area percentage.</summary>
     public static int RadiusPercent(Func<uint, int> get, bool spell) => RadiusPercent(get, spell, 1);

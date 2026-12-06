@@ -7,7 +7,9 @@ How many of a league mechanic an area gets, and where the server places it. Code
 ## The roll (client `0x141ea8800` → `0x141ea8cb0`)
 
 The area's WorldAreas row points to two WorldAreaLeagueChances rows: `LeagueChance1` (+0x22a) and `LeagueChance2` (+0x23e,
-used when world +0xd7 is set; the second rows are the `*HardMode` ones, so presumably Ruthless: not checked).
+the `*HardMode` rows, used when world +0xd7 is set: 0x1d's HardMode flag, which the server sends in Ruthless leagues,
+[03](../protocol/03-area-and-world.md) §1). The server's own rolls take the same row (`alternate`,
+`AreaInfo.HardMode`).
 `0x141ea8800` reads each CoreLeagues row's chance from that row by byte offset (a 30-entry jump table at `0x141ea8ac4`):
 
 | CoreLeagues | Chance | Repeat | | CoreLeagues | Chance | Repeat |
@@ -25,8 +27,9 @@ used when world +0xd7 is set; the second rows are the `*HardMode` ones, so presu
 
 The chance is then `chance × (100 + stat 0x3fd5) / 100 + stat 0x3fe5` (two area stats, 0 without map mods). One roll at
 the chance, then rolls at the repeat chance while they succeed, up to CoreLeagues +0x8a (most per area, `__col11`).
-+0x8e (`__col12`) needs a chance; +0xa0 (`__col15`) is never rolled here. Each roll is `0x14205b2a0`: at least 1, and 100
-or `Next(100)` below it.
++0x8e (`__col12`) needs a chance; +0xa0 (`__col15`) is never rolled here: rows 4, 21, 24 and 28 compute their chance in
+their modules (Beyond's row reads stats only: `map_league_content_additional_chance_%` + `map_beyond_rules_chance_%`).
+Each roll is `0x14205b2a0`: at least 1, and 100 or `Next(100)` below it.
 
 The level generator rolls only the mechanics that change the terrain (shrines, Legion, Blight, Breach, Harvest, Settlers:
 [re/011](../re/011-level-generation.md) §3b). The others are the official server's, which is taken to use the same
@@ -63,8 +66,11 @@ of 10 to twice the skill's radius from the geyser; it does not aim at anyone. It
 
 ## Ultimatum
 
-The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, selecting the Vaal kill,
-survival, altar defence or stone-circle row using the four objective chance stats.
+The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, or rolls one where random league
+content may spawn. Row 24 is "not rolled", so the chance is Expedition's: WorldAreaLeagueChances +0x74 (8 in a map
+area; the Ruthless row in a HardMode league), the map's league stats, then `map_ultimatum_encounter_additional_chance_%`,
+`map_ultimatum_encounter_chance_+%` and `map_disable_ultimatum_from_chance`. The trial uses the Vaal kill, survival, altar
+defence or stone-circle row, picked by the four objective chance stats.
 The Trialmaster, altar and runes have scoped connection views; trial progress, spawned actors and banked rewards belong to the instance.
 The NPC's native `in_area` state shows choices, hides him during combat and restores him at the result.
 Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
@@ -237,6 +243,16 @@ Neuroses uses the existing boss kits and places both bosses in the first spawned
 reward types uniformly; the client tables supply their identities and 20% layer size, not the retail distribution.
 Permanent Delirium-map gameplay is a separate engine from this scarab's found-item enchant.
 
+## Essence Adaptation
+
+The client flag `map_essence_imprisoned_monsters_enhanced_for_each_essence` enhances the released rare for every
+essence it currently holds, including transfers and corruption. One additional roll of each essence's native common
+damage/toughness and quantity/rarity rows supplies the extra scaling. This doubling of the common contributions is
+local balance, not an exported retail coefficient. Aura/daemon and display rows stay single, and guaranteed essence
+items keep their identity and count. The release snapshot retains the rolled mods through reentry and module reload;
+it does not recompute the enhancement on entry. Encased previews, magic guards and Crystal Resonance's map boss do
+not receive the scarab's enhancement.
+
 ## Influence, Legion, Abyss and Mercenary scarabs
 
 The twelve Shaper/Elder/current Influence inputs use the client fragment flags, pack lists and monster drop mods.
@@ -289,3 +305,47 @@ counts; Ember-specific reward and behaviour scripts are separate from this count
 Pandemonium rolls per non-unique population pack and replaces the entire selected pack with one supported standalone
 Atlas boss. Existing uniques remain in their packs; ordinary instance population retains the replacements and final
 map-boss modifiers apply. The selection pool is the existing supported standalone pool, not every Atlas boss script.
+
+## Miscellaneous scarab encounters
+
+Adversaries adds the fragment's four packs per scarab using the instance's ordinary weighted pack pool, with a pair
+of rare members of the same variety and the same rolled affixes/name in each pack. The native `MonsterTagMirrored`
+modifier identifies these rares. Pack size scales the original pack before its rare is copied. Shared rolls are
+retained for distant members before reveal and for living members across reentry; both rares use ordinary drops.
+Additional-pack provenance excludes these scarab packs from Calcification and Allflame substitution. Failed pair
+placement removes the incomplete pack and tries another centre. Existing terrain/clearance limits still bound counts.
+
+Legacy Hunted Traitors has an explicit missing-provider diagnostic with its actual item and stats. Its native pack
+uses team 15, so ordinary hostile copies do not reproduce it. The scarab stopped dropping in 3.28; old item rows remain.
+
+## Resplendent Tempests
+
+The Radiant Storms scarab periodically creates the native yellow TempestStorm object. Contacts apply the separate
+`uber_uber_rarity_storm_player` and `uber_uber_rarity_storm_monster` templates from `BuffTemplates`, using
+`BuffDefinitions` 445. The player receives rarity and toughness, with zero item quantity; the monster receives
+league rarity/quantity and toughness. These are the current client values rather than the pre-3.26 player quantity
+bonus. Player toughness feeds the existing final damage-taken pass; monster toughness and loot use their normal paths.
+Sources refresh without stacking and clear on expiration, player death/departure and module unload.
+
+Placement near active players, a four-second cadence, two-second warning, ten-cell contact radius and twenty-second
+linear decay are replica calibration. Exported buff values establish the amplitudes; they do not establish the retail
+placement or decay schedule. The opening log states this boundary. Tempests pause with the world clock and share one
+controller across the party; late entrants see retained objects rather than creating another storm sequence.
+
+## Wildwood Wisp empowerment
+
+`AzmeriWoodsDustType`, the three `AzmeriDust*` monster mods and their visual templates define the colour-specific
+stats. Scarab amounts feed a deterministic per-pack roll, also used for late monsters. Both positive and unsuccessful
+evaluations persist with the monster's modifier state, so movement and reentry do not roll again. Existing empowered
+or dust-immune monsters retain their own state. The native visual buff overrides identify the colours to each viewer.
+
+Each scarab rolls each colour independently and can grant 2000 of all three colours to one monster.
+Toughness is 0.04 per wisp and changes damage taken. [Community observations](https://www.poewiki.net/wiki/Scarab_of_Wisps#Mechanics)
+
+The replica uses a 25% chance per colour. Other coefficients also use replica balance. Per 1000 wisps, Vivid adds 10%
+attack/cast/movement speed and 25% league quantity; Wild adds 10% more area and 50% league rarity, plus one projectile
+per 2000; Primal adds 50% more critical chance, 25 critical multiplier and a 5% extra currency chance per non-gold drop.
+Common damage/experience stay at the exported zero values. The client's dynamic mod rows contain stat keys and zero
+runtime values, so these non-toughness coefficients are not presented as exported retail values. Opening logs say so.
+Primal rewards use the existing level-aware currency pool and its weights. Colour speed and native more area/critical
+chance enter existing monster-kit inputs once; ordinary drop, co-op and retained-monster paths own the results.

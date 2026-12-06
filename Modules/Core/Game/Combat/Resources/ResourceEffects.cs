@@ -8,7 +8,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public IModuleLifetime? Rules { get; } = rules;
     public IModuleLifetime? Source { get; } = source;
     public long Generation;
-    public readonly ManaRecoupState Mana = new();
+    public readonly ManaRecoupState Mana = new(player?.UtilityFlaskEffects);
     internal readonly PriorityQueue<uint, double> DelayedHitLifeLoss = new();
     public readonly TimedBlind PlayerBlind = new();
     internal FlameTouchedState? FlameTouched;
@@ -174,6 +174,7 @@ public static partial class Game
         if (amount == 0 || player.LeavingArea || player.PlayerLife == 0 || !CurrentGameRules) return;
         player.RecentEvents.RecordAmount(StatConditions.SpentMana, ResourceEffectsTime(player), amount);
         SigilManaSpent(player, amount, AreaTime(player));
+        RecordArcaneWakeManaSpentLocked(player, amount, AreaTime(player));
         var state = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, state)) return;
         int Get(uint key) => playerStats.GetValueOrDefault(key);
@@ -237,7 +238,7 @@ public static partial class Game
         if (raw.GetValueOrDefault(Stat.Recover10PctManaOnSkillUsePctChanceWhileAffectedByClarity) is int clarity and not 0
             && AffectingAuras(player).Any(a => a.AffectsSelf && a.EffectId == "Clarity"))
             chance = ActorScale.Saturate((long)chance + clarity);
-        if (chance <= 0) return;
+        if (chance <= 0 || ManaRecoveryBlocked(player, now)) return;
 
         uint cap = (uint)UnreservedMana(player);
         if (player.PlayerMana < cap && RandomRolls.Chance(chance, 100, AreaRng(player)))
@@ -250,7 +251,12 @@ public static partial class Game
         { state.Mana.Take(now); state.Mana.DiscardRecoveryFraction(); }
     }
     public static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
-        IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry)
+        IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry) =>
+        CompleteResourceRecoveryLocked(player, from, now, stats, earnedMana, manaBefore, manaCap, ref manaCarry, 0);
+
+    static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
+        IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry,
+        double manaSpent, bool manaIntegratedBySource = false)
     {
         if (player.WitchbaneImmunityUntil is > 0 and var expiry && now >= expiry)
         {
@@ -276,9 +282,16 @@ public static partial class Game
             player.EnergyShield.Empty(); ClearWardBreakOnDeath(player); return false;
         }
         var state = ResourceEffectsOf(player);
-        double recoup = ResourceEffectsCurrent(player, state) ? state.Mana.Take(now) : 0;
+        double recoup = ResourceEffectsCurrent(player, state) ? state.Mana.Take(now)
+            * PanelStats.FinalRecoverySpeedMultiplier(stats.GetValueOrDefault, Stat.ManaRecoverySpeedPlusPctFinalFromMap) : 0;
+        if (manaIntegratedBySource ? SiphonBlocksManaRecovery(player) : ManaRecoveryBlocked(player, now))
+        {
+            recoup = 0;
+            earnedMana = Math.Min(earnedMana, 0);
+            manaCarry = Math.Min(manaCarry, 0);
+        }
         // Advance from live PlayerMana so Chaos DoT Mana-before-Life drain applied above is preserved.
-        player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup, ref manaCarry);
+        player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
         if (player.PlayerMana >= manaCap && ResourceEffectsCurrent(player, state)) state.Mana.DiscardRecoveryFraction();
         return true;
     }

@@ -441,7 +441,7 @@ public static class CurrencyEffects
     /// AlternateQualityTypes row, up to 20%. A different type replaces the old one. Refused for non-maps, or at 20% of
     /// the same type.</summary>
     public static Item? Chisel(Item item, ItemCatalog.BaseType type, byte qualityType) =>
-        !IsMap(item, type) ? null
+        !IsMap(item, type) || item.Corrupted || item.Mirrored ? null
         : item.Quality >= MaximumQuality && item.AlternateQualityType == qualityType ? null
         : item with
         {
@@ -536,7 +536,8 @@ public static class CurrencyEffects
     /// normal non-magic-only item becomes rare (30%: 4-6 affixes and a rare name) or magic (2-4 affixes, at most
     /// two of each kind), identified. Flasks/tinctures, corrupted/mirrored/unsupported/unmodifiable targets and empty
     /// pools are refused before the inventory handler spends an orb.</summary>
-    public static Item? Chance(Item item, ItemRolls rolls, Random random) => rolls.Chance(item, random);
+    public static Item? Chance(Item item, ItemRolls rolls, Random random, UniqueCatalog? uniques = null, bool hardMode = false) =>
+        rolls.Chance(item, random, uniques, hardMode);
 
     public const string BlacksmithsWhetstone = "Metadata/Items/Currency/CurrencyWeaponQuality";
 

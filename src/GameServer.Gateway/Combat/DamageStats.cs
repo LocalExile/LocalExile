@@ -54,15 +54,15 @@ public static class DamageStats
         bool retaliation = false) => ArcaneMight.Increase(stats, wieldingWand, retaliation);
 
     /// <summary>Strength's attack-damage contribution from Iron Grip and/or Iron Will (via Arcane Might),
-    /// excluding melee physical portions where Strength's inherent bonus already applies directly.</summary>
+    /// subtracting the inherent Strength already included in melee physical portions.</summary>
     public static double AttackStrengthBonus(Func<uint, int> get, bool melee, bool projectile, bool physicalHistory,
         bool wieldingWand = false, bool retaliation = false)
     {
-        if (melee && physicalHistory) return 0;
         double strength = StrengthDamageBonus(get);
         if (strength == 0) return 0;
         double ironWill = get(Stat.StrongCasting) != 0
             ? strength * (ArcaneMight.RatioPercent(get, wieldingWand, retaliation) / 100.0) : 0;
+        if (melee && physicalHistory) return Math.Max(0, ironWill - strength);
         double ironGrip = !melee && projectile && physicalHistory && get(Stat.KeystoneStrongBowman) != 0
             ? strength : 0;
         return Math.Max(ironWill, ironGrip);
@@ -100,7 +100,8 @@ public static class DamageStats
     /// <summary>Strength's damage bonus as PoB's actor.strDmgBonus does it: floor(Strength / 5), 0 with
     /// gain_no_inherent_bonus_from_strength.</summary>
     public static double StrengthDamageBonus(Func<uint, int> get) =>
-        get(Stat.GainNoInherentBonusFromStrength) != 0 ? 0 : Math.Max(0, get(Stat.Strength)) / 5;
+        get(Stat.GainNoInherentBonusFromStrength) != 0 ? 0
+            : Math.Max(0L, (long)get(Stat.Strength) + get(Stat.MeleeDamageBonusAttributesFromJewels)) / 5;
 
     /// <summary>"Attack skills have added lightning damage equal to % of maximum mana" (Stats.dat row 11881, client key
     /// 11882): PassiveSkills.dat graph id 22720, Whisperer "we know all", grants row 11881 with the value 6.</summary>
@@ -219,6 +220,19 @@ public static class DamageStats
         return false;
     }
 
+    static DamageRange GlobalAdded(string slug, Func<uint, int> get) =>
+        new(get(Stat.Of($"global_minimum_added_{slug}_damage")), get(Stat.Of($"global_maximum_added_{slug}_damage")));
+
+    public static DamagePacket AddGlobalBaseDamage(DamagePacket hit, Func<uint, int> get)
+    {
+        foreach (var type in Types)
+        {
+            var added = GlobalAdded(Slug(type), get);
+            if (!added.IsZero) hit = hit.Add(type, added);
+        }
+        return hit;
+    }
+
     /// <summary>Raw added damage, with effectiveness but without increased/more modifiers or conversion.</summary>
     public static DamagePacket RawAdded(DamagePacket hit, Func<uint, int> get, bool spell, double effectiveness = 1)
     {
@@ -228,7 +242,7 @@ public static class DamageStats
             // Global added damage applies to attacks and spells alike (a ring's "Adds # to # Fire Damage"); the
             // attack-/spell-specific stats are extra on top, not a replacement.
             var range = new DamageRange(get(Stat.Of($"{prefix}_minimum_added_{slug}_damage")), get(Stat.Of($"{prefix}_maximum_added_{slug}_damage")))
-                .Add(new DamageRange(get(Stat.Of($"global_minimum_added_{slug}_damage")), get(Stat.Of($"global_maximum_added_{slug}_damage"))));
+                .Add(GlobalAdded(slug, get));
             // The charm's "Adds X to Y Physical Damage if you've dealt a Critical Strike Recently" is a global physical
             // added range whose id keeps its condition, so StatConditions leaves it under that id.
             if (type == DamageType.Physical)
@@ -270,6 +284,7 @@ public static class DamageStats
     }
     private static readonly DamageType[] Types =
         [DamageType.Physical, DamageType.Lightning, DamageType.Cold, DamageType.Fire, DamageType.Chaos];
+
 
     private static string Slug(DamageType type) => type switch
     {

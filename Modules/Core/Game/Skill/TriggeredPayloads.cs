@@ -6,7 +6,7 @@ public static partial class Game
     static bool TriggerAreaSpell(Player player, SupportedGem gem)
     {
         string? effect = SkillsFor(player).EffectId(gem.Effect);
-        return effect is "IceNova" or "IceNovaAltX" or "IceNovaAltY" or "BladeBlastAltY"
+        return effect is "IceNova" or "IceNovaAltX" or "IceNovaAltY" or IceNovaTriggeredEffect or "BladeBlastAltY"
             || ConsumesConduitShock(effect) || IsBloodSpell(effect) || IsHexblastEffect(effect) || IsDischarge(effect) || IsAbsolutionHitSpell(player, gem.Effect);
     }
 
@@ -26,7 +26,8 @@ public static partial class Game
         if (gem.WornGrant is { EffectId: JunBloodRageEffect })
             return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
         if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
-        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect
+        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect or AmbushEffect
+            or MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect or BloodSandTriggeredEffect or BoneCorpsesTriggeredEffect
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
         if (TriggerGuardSpell(player, gem) || TriggerSummonSpell(player, gem)
@@ -100,7 +101,14 @@ public static partial class Game
                 CaptureSkillCriticalRoll(player, id), triggered: true);
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
             return PrepareTriggeredAmbush(player, session, gem, id, preferredTarget, aim, current);
-        if (SkillsFor(player).EffectId(gem.Effect) == CorpseBodyswapEffect)
+        if (SkillsFor(player).EffectId(gem.Effect) is MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect)
+            return PrepareCrucibleCloneArrow(player, session, id, gem, aim, current,
+                blink: SkillsFor(player).EffectId(gem.Effect) == BlinkArrowTriggeredEffect);
+        if (SkillsFor(player).EffectId(gem.Effect) == BloodSandTriggeredEffect)
+            return PrepareCrucibleStanceSwap(player, session, current);
+        if (SkillsFor(player).EffectId(gem.Effect) == BoneCorpsesTriggeredEffect)
+            return PrepareCrucibleBoneCorpses(player, session, gem, aim, current);
+        if (SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapTriggeredEffect)
         {
             var point = player.Area.Monsters.GetValueOrDefault(preferredTarget)?.Walk.Position(ProjectileWorldTime(player)) ?? aim;
             return PrepareTriggeredCorpseBodyswap(player, session, skill, gem, point, current);
@@ -139,7 +147,16 @@ public static partial class Game
         {
             var use = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
-            return () => session.ScheduleFallingStorm(skill, aim, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true, allowDead: allowDead);
+            return () =>
+            {
+                Schedule(aim);
+                var origin = brandOrigin ?? player.Walk.Position(AreaTime(player));
+                foreach (var area in SpellCascadeAreas(player, skill.Effect, gem.Stats, origin, aim))
+                    Schedule(area);
+
+                void Schedule((int X, int Y) at) =>
+                    session.ScheduleFallingStorm(skill, at, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true, allowDead: allowDead);
+            };
         }
         if (UsesProjectileRuntime(gem.Effect))
         {
@@ -231,7 +248,7 @@ public static partial class Game
         }
         else if (!fromPlacement && IsBaneEffect(effect))
             BaneContactLocked(player, id, gem, aim, 1, ProjectileWorldTime(player));
-        else if (ContagionCast(player, id, gem.Effect, gem) is { } contagion)
+        else if (ContagionCast(player, id, gem.Effect, gem, fromPlacement) is { } contagion)
             ApplyContagionLocked(player, aim, contagion with
             {
                 DamagePerSecond = contagion.DamagePerSecond * damageMore,

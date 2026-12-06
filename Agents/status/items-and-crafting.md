@@ -38,11 +38,17 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party
+  and monster quantity/rarity buckets, over-level penalty, tiered unique pools, boss pools and future league reward
+  pools; party allocation modes (0x99, 0x2bb owner).
+  Docs: [drop data](../docs/dev/drop-data-schema.md).
 - Voidbringer loses mana after a successful skill use, independently of the skill cost.
 - Equipped jewel, weapon and flask modifiers affect qualifying hits, projectiles and recovery.
 - Read-only inventories emit `0x00c2` permissions; Heist NPC equipment handles `0x00fd` and controller `0x002d` moves.
 - Soul Ripper spends charges for Vaal souls when allowed, and Forbidden Taste applies its recovery and chaos damage.
-- Forbidden Flame/Flesh roll a class ascendancy notable and a matching socketed pair grants its stats (checked offline).
+- Forbidden Flame/Flesh roll a class (or Uber Eldritch) ascendancy notable, and a matching pair in tree or open cluster
+  sockets grants its stats, attributes, buffs, auras and skills (checked offline). Harness the Void's chaos goes through
+  the hit's conversion; Fatal Flourish also repeats ranged attacks (not Barrage, rains, totems, traps or mines yet).
 - The Wise Oak, Taste of Hate and Soul Catcher apply their qualified damage modifiers during the flask effect.
 - Map flask penalties apply to utility and recovery flask effects and to awarded charges.
 - Alchemist's Genius: flask use rolls grant (10% effect, 20% charges, 4 s from ReminderText 189), rescaling flasks.
@@ -135,6 +141,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Binding, the Eldritch Orb of Annulment and the Tainted family** (local rules; the Tainted orbs live 2026-11-14).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
+- **Veiled Chaos/Exalted Orb and Jun's Unveiling** (live 2026-12-04): the orbs add a Veiled prefix or suffix to rare
+  items of classes with ItemClasses `CanHaveVeiledMods` (the Exalted one refuses an item that has one), only where
+  Betrayal is loaded (`VeiledOrbs`); Jun's "Unveil Items" opens her window (0x7b kind 0x21), where Unveil (C→S 0x243 →
+  S→C 0x244, choice in C→S 0x245, shared with the Divine Font) offers three domain-28 mods drawn from the veiled mod's
+  seed and teaches their Jun bench crafts (`Unveiling` in the Betrayal module).
 - **Orb of Dominance** (live 2026-11-29): on influenced armour one influenced mod leaves and another goes a tier up,
   the top tier to its Elevated mod, by the client's InfluenceModUpgrades table (`OrbOfDominance` in the Core Game
   module); refusing corrupted and mirrored items is the general currency rule.
@@ -158,7 +169,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Hinekora's Lock** (server rules verified live; dual-item 0x29e and type 0x29f foresight wired, live check pending).
   Docs: [13](../docs/protocol/13-items.md), "Hinekora's Lock", [evidence](../docs/re/hinekora-lock.md).
 - Labyrinth Divine Font crafting (0x246/0x2a2/0x245/0x247/0x2a3) and bench craft award toasts (0x1d6) are wired.
-  Live client checks are pending; docs: [21](../docs/protocol/21-hideouts.md).
+  The font opens its window with S→C 0x7b kind 7 after Izaro (verified live 2026-12-04: window shown,
+  +3% quality applied). Docs: [21](../docs/protocol/21-hideouts.md).
 - **Orb of Fusing** (verified live). Docs: [13](../docs/protocol/13-items.md), "Orb of Fusing".
 - Currency metamods: prefix/suffix locks and attack/caster restrictions.
   Docs: [13](../docs/protocol/13-items.md), "Currency metamod protection".

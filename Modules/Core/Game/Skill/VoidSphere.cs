@@ -5,7 +5,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    static bool VoidSphereEffect(string? effect) => effect is "VoidSphere" or "VoidSphereAltX" or "VoidSphereRoyale";
+    static bool VoidSphereEffect(string? effect) => effect is "VoidSphere" or "VoidSphereAltX" or "VoidSphereRoyale"
+        or GravitySphereTriggeredEffect;
 
     sealed record VoidSphere(ProjectileSession Source, uint Caster, uint Id, (int X, int Y) Centre,
         int Radius, int Hinder, double Start, double End, Func<bool> Current)
@@ -65,7 +66,9 @@ public static partial class Game
             double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                 stats.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(Player, effect));
             int milliseconds = own.GetValueOrDefault(Stat.BaseBlackholeTickRateMs);
-            int radius = SkillRadius(Player, own, spell: true, effect);
+            int baseRadius = own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
+            int radius = baseRadius > 0 ? SkillRadius(Player, own, spell: true, effect)
+                : SkillRadius(Player, 38, own, spell: true, effect);
             if (duration <= 0 || milliseconds <= 0 || radius <= 0) return;
             double rate = 1 + ((double)stats.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)
                 + own.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)) / 100;

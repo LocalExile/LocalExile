@@ -173,7 +173,7 @@ public static partial class Game
     {
         var player = session.Player;
         string id = SkillsFor(player).EffectId(gem.Effect)!;
-        // from: where the volley leaves when it is not the player or a totem (a trap or mine).
+        // from: where the volley leaves when it is not the player or a totem (a trap or mine, or a detached Mirage Archer).
         var use = CaptureGemProjectile(player, session, skill, gem, aim, critical, sequence, from: from, totem: totem,
             fromMirage: mirage, capturedSkill: capturedSkill);
         var shot = (ProjectileOffense)use.Payload!;
@@ -194,10 +194,10 @@ public static partial class Game
         if (transform is not null) shot = transform(shot);
         use = use with { Payload = shot with { AreaVisual = null, Presentation = new(), ClientPredicted = true,
             VoidstormDriver = transform is null ? shot.VoidstormDriver : null,
-            FromTrapOrMine = shot.FromTrapOrMine || from is not null,
+            FromTrapOrMine = shot.FromTrapOrMine || from is not null && !mirage,
             FromMine = shot.FromMine || placedKind.Mine,
-            Penetration = placedKind.Mine && !shot.FromMine
-                ? WithMinePenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own) : shot.Penetration } };
+            Penetration = fromPlaced && !shot.FromTrapOrMine
+                ? WithPlacedPenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own, placedKind.Mine) : shot.Penetration } };
         if (id == ConflagrationEffect)
         {
             ReleaseConflagration(session, use, skill, gem.Effect, own, playerStats,
@@ -416,8 +416,8 @@ public static partial class Game
             + (totem ? get(Stat.TotemDamagePlusPct) : 0)
             + (trap || mine ? (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + get(Stat.TrapOrMineDamagePlusPct) + (recentMine ? get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0) : 0)
-            + (skillIncrease is uint key ? get(key) : 0);
-        double more = 1;
+            + get(Stat.DamageOverTimePlusPctWithBowSkills) + (skillIncrease is uint key ? get(key) : 0);
+        double more = Math.Max(0, 1 + own(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d);
         foreach (var stat in ChaosGroundMoreStats) more *= Math.Max(0, 1 + own(stat) / 100d);
         if (trap || mine)
         {

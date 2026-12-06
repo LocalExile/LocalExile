@@ -25,6 +25,19 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
     public ushort TerrainPlugin { get; init; }
     public string? TerrainPluginId { get; init; }
 
+    /// <summary>World +0xd7, the HardMode (Ruthless) flag 0x1d sets (flag 0x22.6): the league rolls read
+    /// <see cref="HardModeLeagueChance"/> (WorldAreas +0x23e) instead of <see cref="LeagueChance"/> (+0x22a), the Vaal side
+    /// area is not rolled and <c>map_hard_mode_leagues</c> forces its CoreLeagues rows (<see cref="ExtraTerrainFeatures"/>).</summary>
+    public bool HardMode { get; init; }
+
+    /// <summary>The area's HardMode WorldAreaLeagueChances row (WorldAreas +0x23e, <c>LeagueChance2</c>), read by byte
+    /// offset as <see cref="LeagueChance"/>.</summary>
+    public Func<int, int>? HardModeLeagueChance { get; init; }
+
+    /// <summary>The league-chances row the rolls read: <see cref="HardModeLeagueChance"/> in <see cref="HardMode"/>, else
+    /// <see cref="LeagueChance"/> (<c>0x142051018</c>, <c>0x141ea8820</c>).</summary>
+    public Func<int, int>? RolledLeagueChance => HardMode ? HardModeLeagueChance : LeagueChance;
+
     /// <summary>The TerrainPlugins Id of a u16 plugin id (<c>__col1</c>), null for none: how a plugin state 0x1d lists is
     /// told apart (<see cref="LevelGenerator.LeaguePluginFeature"/>). <see cref="Load"/> reads it from the game's
     /// TerrainPlugins when the pack has it.</summary>
@@ -48,13 +61,16 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
         List<TopologyInfo> Tops(int r) => areas.RefList(r, 0x68)
             .Select(t => new TopologyInfo(topologies.String(t, 8), topologies.I32List(t, 0x1c), topologies.I32(t, 0x2c))).ToList();
         var tops = Tops(row);
-        int chancesRow = areas.Ref(row, 0x22a);
-        Func<int, int>? chance = null;
-        if (chancesRow >= 0)
+        RawDat? chances = null;
+        Func<int, int>? ChancesAt(int column)
         {
-            var chances = Dat("WorldAreaLeagueChances");
-            chance = at => chances.I32(chancesRow, at);
+            int chancesRow = areas.Ref(row, column);
+            if (chancesRow < 0) return null;
+            var table = chances ??= Dat("WorldAreaLeagueChances");
+            return at => table.I32(chancesRow, at);
         }
+        var chance = ChancesAt(0x22a);
+        var hardModeChance = ChancesAt(0x23e);
         var leagues = Dat("CoreLeagues");
         var hideouts = Dat("Hideouts");
         int hideout = hideouts.Find(h => hideouts.RefList(h, 0x1a).Contains(row));
@@ -74,6 +90,7 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
         {
             TerrainPlugin = plugins is null ? (ushort)0 : (ushort)plugins.I32(plugin, 8),
             TerrainPluginId = plugins?.String(plugin, 0),
+            HardModeLeagueChance = hardModeChance,
             PluginName = allPlugins is null ? null
                 : id => allPlugins.Find(r => (ushort)allPlugins.I32(r, 8) == id) is var found and >= 0 ? allPlugins.String(found, 0) : null,
             SubAreaWorldAreaRow = id => areas.Find(r => areas.String(r, 0) == id),
@@ -118,7 +135,7 @@ public static class LevelGenerator
     public static Action<string, TileGrid>? HeightStage;
 
     /// <summary>The terrain plugins (TerrainPlugins Id) whose generation is ported, so a state for them can be sent.</summary>
-    public static bool PortsPlugin(string? pluginId) => pluginId == DeepwaterGeneration.PluginId;
+    public static bool PortsPlugin(string? pluginId) => pluginId is DeepwaterGeneration.PluginId or "SanctumPlugin";
 
     /// <summary>
     /// The <c>ExtraTerrainFeatures</c> row a listed terrain plugin that is not the area's own pushes for its state, or
@@ -211,11 +228,13 @@ public static class LevelGenerator
         bool dgr = topology.Graph.EndsWith(".dgr", StringComparison.OrdinalIgnoreCase) || secondaries.Count != 0;
         TileGrid grid;
         IReadOnlyList<DoodadRecord> records;
+        var sanctumState = area.TerrainPluginId == "SanctumPlugin" ? pluginStates?.GetValueOrDefault(area.TerrainPlugin) : null;
         if (dgr)
         {
             var tiler = new DungeonTiler(files, rng, notes, pool)
             {
-                Hideout = hideout, Labyrinth = labyrinth, Delve = delve, Deepwater = deepwater, Secondaries = secondaries, Master = area.Master, Town = area.IsTown,
+                Hideout = hideout, Labyrinth = labyrinth, Delve = delve, Deepwater = deepwater, SanctumState = sanctumState,
+                Secondaries = secondaries, Master = area.Master, Town = area.IsTown,
                 VaalSideArea = features.Any(f => f.Name == ExtraTerrainFeatures.VaalSideArea),
             };
             grid = tiler.Generate(topology.Graph, orientation);
@@ -308,6 +327,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
 {
     public DelveGeneration? Delve { get; init; }
     public DeepwaterGeneration? Deepwater { get; init; }
+    /// <summary>SanctumPlugin state bytes (first room row, second/reward room row in Data/SanctumRooms), when sent by the server.</summary>
+    public byte[]? SanctumState { get; init; }
     /// <summary>The discoverable hideout rolled (generator +0xb).</summary>
     public bool Hideout { get; init; }
 
@@ -729,17 +750,24 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             _view.X1 - r.X, _view.Y1 - r.Y, _store, _fills, notes).Run();
     }
 
-    /// <summary>The tag of a Sanctum floor's rooms when the server sends none: SanctumRooms row 0's room
-    /// (Cellar_Explore_1_1, Id +0, ArmFile +8), on every floor. Null when no SanctumRooms row lies beside
-    /// <paramref name="masterPath"/> (not a Sanctum floor).</summary>
-    string? SanctumRoomTag(string masterPath)
+    /// <summary>The tags of a Sanctum floor's rooms: when <see cref="SanctumState"/> carries 1-2 room row indices
+    /// (SanctumPlugin +0x20, +0x21 into Data/SanctumRooms), resolves those exact encounter and reward room tags;
+    /// otherwise falls back to SanctumRooms row 0 (Cellar_Explore_1_1) as the client does without server data.
+    /// Null when no SanctumRooms row lies beside <paramref name="masterPath"/> (not a Sanctum floor).</summary>
+    (string First, string? Second)? SanctumRoomTags(string masterPath)
     {
         if (files.Raw("Data/SanctumRooms.datc64") is not { } data) return null;
         var rooms = new RawDat(data);
         string folder = masterPath[..(masterPath.LastIndexOf('/') + 1)];
         if (rooms.Find(r => rooms.String(r, 8).StartsWith(folder, StringComparison.OrdinalIgnoreCase)) < 0) return null;
-        string arm = rooms.String(0, 8);
-        return (files.Room(arm) ?? throw new FileNotFoundException(arm)).Tag;
+        int firstRow = SanctumState is { Length: 3 } && SanctumState[0] < rooms.Count ? SanctumState[0] : 0;
+        string firstArm = rooms.String(firstRow, 8);
+        string firstTag = (files.Room(firstArm) ?? throw new FileNotFoundException(firstArm)).Tag;
+        if (SanctumState is not { Length: 3 }) return (firstTag, firstTag);
+        if (SanctumState[1] == 0xff || SanctumState[1] >= rooms.Count) return (firstTag, null);
+        string secondArm = rooms.String(SanctumState[1], 8);
+        string secondTag = (files.Room(secondArm) ?? throw new FileNotFoundException(secondArm)).Tag;
+        return (firstTag, secondTag);
     }
 
     /// <summary><c>0x142043150</c> for a graph of several nodes: the exist rolls (as for tile graphs), then the rooms
@@ -755,10 +783,12 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         // second (0x141f65300: the room's .arm tag, any orientation). Without server data both are SanctumRooms row 0,
         // and every floor fails as the client does: the Crypt has no room of that tag ("No possible rooms found for room
         // at (0, 0)"), the others find no free cells for the second ("No suitable room found for room at (4, 2)").
-        if (primary && graph.Nodes.Any(n => n.Tag == "land") && SanctumRoomTag(masterPath) is { } land)
+        if (primary && graph.Nodes.Any(n => n.Tag == "land") && SanctumRoomTags(masterPath) is { } sanctum)
         {
             (graph.Width, graph.Height) = (6, 4);
-            graph.Nodes = [new GraphNode { Tag = land, Descriptions = ["default"] }, new GraphNode { X = 4 * 23, Y = 2 * 23, Tag = land }];
+            graph.Nodes = sanctum.Second is { } rewardTag
+                ? [new GraphNode { Tag = sanctum.First, Descriptions = ["default"] }, new GraphNode { X = 4 * 23, Y = 2 * 23, Tag = rewardTag }]
+                : [new GraphNode { Tag = sanctum.First, Descriptions = ["default", "sideentrancedisabled"] }];
         }
         // 0x142038560: the Vaal side area pick, as on tile graphs; the first graph that keeps an entrance clears it.
         if (TileGraphGenerator.Prepare(graph, rng, VaalSideArea, Hideout, primary, pool, Labyrinth)) VaalSideArea = false;

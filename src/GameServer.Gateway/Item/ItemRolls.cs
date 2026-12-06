@@ -32,12 +32,14 @@ public sealed class ItemRolls
 
     readonly SystemSettings _settings;
     readonly Lock _tablesLock = new();
+    sealed record CachedRareNames(uint[] PrefixKeys, long[] PrefixCum, uint[] SuffixKeys, long[] SuffixCum);
     sealed record RollTables(
         long ItemRevision,
         long ModRevision,
         Dictionary<int, ModCatalog.Mod[]> AffixesByDomain,
         Dictionary<int, ModCatalog.Mod[]> CorruptedImplicitsByDomain,
-        System.Collections.Concurrent.ConcurrentDictionary<(int Row, int Level, ItemInfluence Influences, string? Tag), IReadOnlyList<(ModCatalog.Mod, int)>> Pools);
+        System.Collections.Concurrent.ConcurrentDictionary<(int Row, int Level, ItemInfluence Influences, string? Tag), IReadOnlyList<(ModCatalog.Mod, int)>> Pools,
+        System.Collections.Concurrent.ConcurrentDictionary<string, CachedRareNames> RareNames);
     RollTables _tables;
 
     RollTables CurrentTables()
@@ -71,7 +73,7 @@ public sealed class ItemRolls
             .Where(m => m.GenerationType == CorruptedImplicit)
             .GroupBy(m => m.Domain)
             .ToDictionary(g => g.Key, g => g.ToArray());
-        return new(itemRev, modRev, affixes, corrupted, new());
+        return new(itemRev, modRev, affixes, corrupted, new(), new(StringComparer.Ordinal));
     }
 
     public const int Prefix = 1, Suffix = 2;
@@ -375,8 +377,10 @@ public sealed class ItemRolls
     (int Count, int MaxPrefix, int MaxSuffix) RarePlan(ItemCatalog.BaseType type, Item item, Random rng)
     {
         bool jewel = SmallAffixClass(type.Class);
-        int weighted = jewel ? (rng.Next(20) < 13 ? 3 : 4) : rng.Next(12) switch { < 8 => 4, < 11 => 5, _ => 6 };
         var (maxPrefix, maxSuffix) = MaxAffixesPerSide(type, item);
+        if (type.Tags.Contains("map_force_6_mods"))
+            return (maxPrefix + maxSuffix, maxPrefix, maxSuffix);
+        int weighted = jewel ? (rng.Next(20) < 13 ? 3 : 4) : rng.Next(12) switch { < 8 => 4, < 11 => 5, _ => 6 };
         return (RareAffixCount(weighted, maxPrefix, maxSuffix, jewel ? 4 : 6), maxPrefix, maxSuffix);
     }
 
@@ -492,24 +496,26 @@ public sealed class ItemRolls
     const double MaxChanceUniqueRate = 0.25;
     UniqueCatalog? _uniques;
 
-    UniqueCatalog Uniques() => _uniques ??= new UniqueCatalog(catalog, folder, implicitRolls: this);
+    /// <summary>Wires the startup-loaded <see cref="UniqueCatalog"/> used by <see cref="Chance"/>.</summary>
+    public void AttachUniques(UniqueCatalog uniques) => _uniques = uniques;
 
-    Item? TryChanceUnique(Item item, ItemCatalog.BaseType type, Random random)
+    Item? TryChanceUnique(Item item, ItemCatalog.BaseType type, Random random, UniqueCatalog? uniques, bool hardMode)
     {
-        var uniques = Uniques();
+        var catalogUniques = uniques ?? _uniques ?? (ReferenceEquals(catalog, Program.Items) ? Program.UniqueItems : null);
+        if (catalogUniques is null) return null;
+        var byBase = catalogUniques.ForBaseType(type.Id);
+        if (byBase.Count == 0) return null;
         var weights = UniqueWeightProvider.Default;
         List<(UniqueCatalog.Definition Definition, double Weight)>? candidates = null;
         double totalWeight = 0;
-        var all = uniques.All;
-        for (int i = 0; i < all.Count; i++)
+        for (int i = 0; i < byBase.Count; i++)
         {
-            var def = all[i];
+            var def = byBase[i];
             if (def.EncounterOnly || def.Corrupted || def.Mirrored
-                || def.Name.StartsWith("Replica ", StringComparison.Ordinal)
-                || !string.Equals(def.BaseTypeId, type.Id, StringComparison.OrdinalIgnoreCase))
+                || def.Name.StartsWith("Replica ", StringComparison.Ordinal))
                 continue;
-            double weight = uniques.OverlayWeight(def.Name, hardMode: false)
-                ?? (weights.HasTable ? weights.Weight(def.Name, ruthless: false) : 0);
+            double weight = catalogUniques.OverlayWeight(def.Name, hardMode)
+                ?? (weights.HasTable ? weights.Weight(def.Name, ruthless: hardMode) : 0);
             if (weight <= 0) continue;
             (candidates ??= []).Add((def, weight));
             totalWeight += weight;
@@ -524,7 +530,7 @@ public sealed class ItemRolls
             if (pick < candidates[i].Weight) { chosen = candidates[i].Definition; break; }
             pick -= candidates[i].Weight;
         }
-        if (uniques.Create(chosen, random) is not { } created) return null;
+        if (catalogUniques.Create(chosen, random) is not { } created) return null;
         var result = created with
         {
             ItemLevel = item.ItemLevel,
@@ -545,11 +551,11 @@ public sealed class ItemRolls
     /// <c>unique_weights</c> (excluding encounter-only, corrupted, mirrored, and Replica uniques), otherwise rare
     /// (30%, 4-6 affixes and a rare name) or magic (2-4 affixes, at most two of each side). Refused targets return
     /// null before rolling or spending, including missing/empty pools.</summary>
-    public Item? Chance(Item item, Random random)
+    public Item? Chance(Item item, Random random, UniqueCatalog? uniques = null, bool hardMode = false)
     {
         if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) ||
             !TryModifiable(item, out var type) || Pool(type, item).Count == 0) return null;
-        if (TryChanceUnique(item, type, random) is { } unique) return unique;
+        if (TryChanceUnique(item, type, random, uniques, hardMode) is { } unique) return unique;
         return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random)
             : Roll(item, ItemRarity.Magic, random, (random.Next(2, 5), 2))) with { Identified = true };
     }
@@ -690,33 +696,99 @@ public sealed class ItemRolls
             : rarity == ItemRarity.Magic
                 ? t.Class == "AnimalCharm" ? (1, 1, 1) : (rng.Next(1, 3), 1, 1)
                 : RarePlan(t, item, rng);
-        var generation = new MetacraftRules(item with { Mods = kept }, catalog.Mods);
+        // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
+        var generation = requiredTag is not null ? rules : new MetacraftRules(item with { Mods = kept }, catalog.Mods);
         var pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
-            .Where(p => (!respectMetamods || generation.Allows(p.Mod)) && (allow is null || allow(p.Mod))).ToList();
-        var chosen = kept.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
+            .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
+                && (allow is null || allow(p.Mod))).ToList();
+        var chosen = new List<ModCatalog.Mod>(count + 2);
+        var usedHashes = new HashSet<uint>();
+        var usedFamilies = new HashSet<int>();
+        int prefixCount = 0, suffixCount = 0;
+        void Track(ModCatalog.Mod mod)
+        {
+            chosen.Add(mod);
+            usedHashes.Add(mod.Hash);
+            if (mod.GenerationType == Prefix) prefixCount++;
+            else if (mod.GenerationType == Suffix) suffixCount++;
+            for (int f = 0; f < mod.Families.Count; f++) usedFamilies.Add(mod.Families[f]);
+        }
+        for (int i = 0; i < kept.Count; i++)
+            if (kept[i].Section == ModSection.Explicit && catalog.Mods.ByHash(kept[i].Hash) is { } km)
+                Track(km);
         int keptCount = chosen.Count;
-        if (guaranteed is not null) chosen.Add(guaranteed);
-        bool Fits(ModCatalog.Mod mod) => chosen.Count(c => c.GenerationType == mod.GenerationType) <
-            (mod.GenerationType == Prefix ? maxPrefix : maxSuffix) &&
-            !chosen.Any(c => c.Hash == mod.Hash || c.Families.Intersect(mod.Families).Any());
+        if (guaranteed is not null) Track(guaranteed);
+
+        bool Fits(ModCatalog.Mod mod)
+        {
+            if (mod.GenerationType == Prefix ? prefixCount >= maxPrefix : suffixCount >= maxSuffix) return false;
+            if (usedHashes.Contains(mod.Hash)) return false;
+            for (int f = 0; f < mod.Families.Count; f++)
+                if (usedFamilies.Contains(mod.Families[f])) return false;
+            return true;
+        }
         if (requiredTag is not null)
         {
-            var required = pool.Where(p => p.Mod.Tags.Contains(requiredTag) && Fits(p.Mod)).ToList();
-            if (required.Count == 0) return null;
-            chosen.Add(Pick(required, rng));
+            long reqTotal = 0;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var p = pool[i];
+                if (p.Weight > 0 && p.Mod.Tags.Contains(requiredTag) && Fits(p.Mod))
+                    reqTotal += p.Weight;
+            }
+            if (reqTotal <= 0) return null;
+            long pick = rng.NextInt64(reqTotal);
+            ModCatalog.Mod? picked = null;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var p = pool[i];
+                if (p.Weight <= 0 || !p.Mod.Tags.Contains(requiredTag) || !Fits(p.Mod)) continue;
+                picked = p.Mod;
+                if (pick < p.Weight) break;
+                pick -= p.Weight;
+            }
+            if (picked is null) return null;
+            Track(picked);
         }
         // The affinity recipes weight the rest of the pool by whether it shares a tag with the item's current affixes.
-        var affinityTags = affinityPercent is null ? null
-            : item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>()
-                .SelectMany(m => m.Tags).ToHashSet();
+        HashSet<string>? affinityTags = null;
+        if (affinityPercent is not null)
+        {
+            affinityTags = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < item.Mods.Count; i++)
+                if (item.Mods[i].Section == ModSection.Explicit && catalog.Mods.ByHash(item.Mods[i].Hash) is { } am)
+                    foreach (string tag in am.Tags) affinityTags.Add(tag);
+            if (affinityTags.Count == 0) affinityTags = null;
+        }
         while (chosen.Count < count)
         {
-            var allowed = pool.Where(p => Fits(p.Mod)).ToList();
-            if (affinityPercent is { } percent && affinityTags is { Count: > 0 })
-                allowed = [.. allowed.Select(p => (p.Mod, Weight: affinityTags.Overlaps(p.Mod.Tags)
-                    ? Math.Max(1, p.Weight * (100 + percent) / 100) : p.Weight))];
-            if (allowed.Count == 0 || allowed.All(p => p.Weight <= 0)) break;
-            chosen.Add(Pick(allowed, rng));
+            long total = 0;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var p = pool[i];
+                if (!Fits(p.Mod)) continue;
+                int w = affinityPercent is { } percent && affinityTags is not null && affinityTags.Overlaps(p.Mod.Tags)
+                    ? Math.Max(1, p.Weight * (100 + percent) / 100)
+                    : p.Weight;
+                if (w > 0) total += w;
+            }
+            if (total <= 0) break;
+            long pick = rng.NextInt64(total);
+            ModCatalog.Mod? picked = null;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var p = pool[i];
+                if (!Fits(p.Mod)) continue;
+                int w = affinityPercent is { } percent && affinityTags is not null && affinityTags.Overlaps(p.Mod.Tags)
+                    ? Math.Max(1, p.Weight * (100 + percent) / 100)
+                    : p.Weight;
+                if (w <= 0) continue;
+                picked = p.Mod;
+                if (pick < w) break;
+                pick -= w;
+            }
+            if (picked is null) break;
+            Track(picked);
         }
         // Prefixes first, as the tooltip lists them.
         var explicits = chosen.Skip(keptCount).OrderBy(m => m.GenerationType).Select(m => m.Roll(ModSection.Explicit, rng));
@@ -819,7 +891,13 @@ public sealed class ItemRolls
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
-        var added = Pick(allowed, rng);
+        return AddExplicit(item, Pick(allowed, rng), rng);
+    }
+
+    /// <summary>The item with <paramref name="added"/> rolled as one more explicit, in its place on the tooltip (prefixes
+    /// before suffixes, never before the fractured mods). No cap or family check: the caller decides it fits.</summary>
+    public Item AddExplicit(Item item, ModCatalog.Mod added, Random rng)
+    {
         // Prefixes before suffixes, as Roll orders them.
         var mods = item.Mods.ToList();
         int at = added.GenerationType == Prefix
@@ -835,13 +913,49 @@ public sealed class ItemRolls
     /// <summary>Two Words.dat keys (prefix from list 1, suffix from list 2) for the base's tags; empty without Words.dat.</summary>
     public IReadOnlyList<uint> RareName(ItemCatalog.BaseType t, Random rng)
     {
-        uint? Draw(int list)
+        var cached = CurrentTables().RareNames.GetOrAdd(t.Id, (_, bt) => BuildRareNames(bt), t);
+        if (cached.PrefixKeys.Length == 0 || cached.SuffixKeys.Length == 0) return [];
+        return [DrawCached(cached.PrefixKeys, cached.PrefixCum, rng), DrawCached(cached.SuffixKeys, cached.SuffixCum, rng)];
+    }
+
+    CachedRareNames BuildRareNames(ItemCatalog.BaseType t)
+    {
+        var pKeys = new List<uint>();
+        var pCum = new List<long>();
+        var sKeys = new List<uint>();
+        var sCum = new List<long>();
+        long pSum = 0, sSum = 0;
+        for (int i = 0; i < _words.Count; i++)
         {
-            var words = _words.Where(w => w.List == list)
-                .Select(w => (w, w.SpawnWeights.FirstOrDefault(s => t.Tags.Contains(s.Tag)).Weight)).Where(p => p.Weight > 0).ToList();
-            return words.Count == 0 ? null : Pick(words, rng).Key;
+            var w = _words[i];
+            if (w.List is not (1 or 2)) continue;
+            int weight = 0;
+            for (int j = 0; j < w.SpawnWeights.Count; j++)
+            {
+                if (t.Tags.Contains(w.SpawnWeights[j].Tag))
+                {
+                    weight = w.SpawnWeights[j].Weight;
+                    break;
+                }
+            }
+            if (weight <= 0) continue;
+            if (w.List == 1) { pSum += weight; pKeys.Add(w.Key); pCum.Add(pSum); }
+            else { sSum += weight; sKeys.Add(w.Key); sCum.Add(sSum); }
         }
-        return Draw(1) is uint a && Draw(2) is uint b ? [a, b] : [];
+        return new([.. pKeys], [.. pCum], [.. sKeys], [.. sCum]);
+    }
+
+    static uint DrawCached(uint[] keys, long[] cum, Random rng)
+    {
+        long pick = rng.NextInt64(cum[^1]);
+        int lo = 0, hi = cum.Length - 1;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            if (pick < cum[mid]) hi = mid;
+            else lo = mid + 1;
+        }
+        return keys[lo];
     }
 
     /// <summary>Vaal Orb on a rare item: <paramref name="count"/> random explicit affixes leave and as many new ones come

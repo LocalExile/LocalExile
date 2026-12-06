@@ -142,6 +142,7 @@ public static class StatConditions
     };
 
     const string FullShieldSuppression = "spell_damage_%_suppressed_while_on_full_energy_shield";
+    const string StaffCastSpeed = "cast_speed_+%_while_holding_staff";
     public const string DuringAnyFlaskEffect = "_during_any_flask_effect";
 
     static readonly string[] StateSuffixes =
@@ -217,8 +218,11 @@ public static class StatConditions
             or "extra_damage_taken_from_crit_while_no_power_charges_+%"
             or "no_extra_bleed_damage_while_moving";
 
-    static string? StateSuffix(string statId) =>
-        IsRecipientRule(statId) ? null : StateSuffixes.FirstOrDefault(s => EndsWithCondition(statId, s));
+    static string? StateSuffix(string statId) => statId switch
+    {
+        "damage_+%_on_consecrated_ground" => "_on_consecrated_ground",
+        _ => IsRecipientRule(statId) ? null : StateSuffixes.FirstOrDefault(s => EndsWithCondition(statId, s)),
+    };
 
     /// <summary>The plain stat a conditional id names: <c>spell_damage_+%_while_dual_wielding</c> →
     /// <c>spell_damage_+%</c>, and <c>damage_+%_if_you_have_frozen_enemy_recently</c> → <c>damage_+%</c>. Null when the
@@ -261,6 +265,7 @@ public static class StatConditions
 
     static string? ParsePlainName(string statId)
     {
+        if (statId == StaffCastSpeed) return "cast_speed_+%";
         if (PrideStat(statId) is { } pride) return pride;
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
@@ -376,6 +381,10 @@ public static class StatConditions
         if (DedicatedConsumers.Contains(statId) || Program.Stats.Key(statId) is uint id
             && (ChargeEffects.Expands(id) || IncomingAilmentEffects.Expands(id))) return null;
         if (candidate is not { } plain) return null;
+        if (statId == "additional_physical_damage_reduction_%_while_affected_by_determination")
+            plain = "base_additional_physical_damage_reduction_%";
+        if (statId == "physical_damage_while_dual_wielding_+%")
+            plain = "physical_attack_damage_+%";
         // Table spellings shared by several conditional rolls, mapped to the existing unconditional consumer.
         plain = plain switch
         {
@@ -458,6 +467,7 @@ public static class StatConditions
             "burning_damage_+%" => "burn_damage_+%",
             "attacks_bleed_on_hit" => "global_bleed_on_hit",
             "gain_crimson_dance" => "keystone_crimson_dance",
+            "gain_vaal_pact" => "keystone_vaal_pact",
             "gain_iron_reflexes" => "keystone_iron_reflexes",
             "you_have_zealots_oath" => "keystone_zealots_oath",
             "life_leech_from_fire_damage_permyriad" => "base_life_leech_from_fire_damage_permyriad",
@@ -650,7 +660,8 @@ public static class StatConditions
         ("dealt_non_crit", NonCrit, false), ("dealt_non_critical_strike", NonCrit, false),
         ("taunted_an_enemy", TauntedEnemy, false), ("detonated_mines", DetonatedMine, false),
         ("detonated_mine", DetonatedMine, false),
-        ("frozen_enemy", FrozeEnemy, false), ("shocked", ShockedEnemy, false), ("ignited_an_enemy", IgnitedEnemy, false),
+        ("frozen_enemy", FrozeEnemy, false), ("enemy_frozen", FrozeEnemy, false),
+        ("shocked", ShockedEnemy, false), ("ignited_an_enemy", IgnitedEnemy, false),
         ("enemy_chilled", ChilledEnemy, false), ("enemy_shocked", ShockedEnemy, false), ("enemy_ignited", IgnitedEnemy, false),
         ("placed_trap_or_mine", PlacedTrapOrMine, false),
         ("gained_frenzy_charge", GainedFrenzyCharge, false), ("gained_power_charge", GainedPowerCharge, false),
@@ -704,7 +715,8 @@ public static class StatConditions
         GainedFrenzyCharge = "gained_frenzy_charge", GainedPowerCharge = "gained_power_charge",
         GainedEnduranceCharge = "gained_endurance_charge",
         BlockedAttack = "blocked_attack", BlockedSpell = "blocked_spell", ShockedEnemy = "shocked_enemy", IgnitedEnemy = "ignited_enemy";
-    public const string ChilledEnemy = "chilled_enemy", PlacedTrapOrMine = "placed_trap_or_mine";
+    public const string ChilledEnemy = "chilled_enemy", PlacedTrapOrMine = "placed_trap_or_mine",
+        TriggeredTrap = "triggered_trap";
 
     /// <summary>
     /// The condition of one stat id against one subject.
@@ -924,8 +936,11 @@ public static class StatConditions
             return static subject => subject.OneHanded is bool o ? (o ? State.Holds : State.Fails) : State.NotModelled;
 
         if (StateSuffix(statId) is { } stateSuffix)
-            return subject => subject.Flags is { } stateFlags && stateFlags.TryGetValue(stateSuffix, out bool stateActive)
+        {
+            string flag = stateSuffix == "_on_consecrated_ground" ? "_while_on_consecrated_ground" : stateSuffix;
+            return subject => subject.Flags is { } stateFlags && stateFlags.TryGetValue(flag, out bool stateActive)
                 ? stateActive ? State.Holds : State.Fails : State.NotModelled;
+        }
 
         // "while affected by X": X is a buff the character may carry. Only an ordinary aura the server already runs can
         // be answered; a shrine or a league buff is a subject it does not model yet, so those stats keep their

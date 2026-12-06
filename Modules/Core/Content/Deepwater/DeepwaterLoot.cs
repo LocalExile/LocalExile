@@ -754,7 +754,7 @@ internal static class DeepwaterLoot
         {
             case Kind.SunkenLoot:
             {
-                var drops = RollSunkenCurrency(catalog, level, rng);
+                var drops = RollSunkenCurrency(player, level, rng);
                 // G: special-room Sunken Loot Ducat drops (Anchorfield -> Kishara, Lost Ruins -> Tzamoto; other rooms small chance for Changeling/Telesia).
                 int room = thing.Cell >= 0 && thing.Cell < run.Board.Cells.Count ? run.Board.Cells[thing.Cell].Room : -1;
                 string? bonusDucat = room switch
@@ -800,7 +800,7 @@ internal static class DeepwaterLoot
             }
             case Kind.RotmothersStash:
             {
-                var drops = RollSunkenCurrency(catalog, level, rng);
+                var drops = RollSunkenCurrency(player, level, rng);
                 if (catalog.Find(DeepwaterDucats.Rotmother) is { Supported: true } rotType)
                     drops.Add(new(ItemCatalog.Create(rotType) with { StackSize = 1, ItemLevel = (byte)level }, rotType));
                 await Drop(player, thing, ItemDrops.Stacked(drops));
@@ -849,7 +849,7 @@ internal static class DeepwaterLoot
             }
             case Kind.IzaroAltar:
             {
-                var drops = RollSunkenCurrency(catalog, level, rng);
+                var drops = RollSunkenCurrency(player, level, rng);
                 if (catalog.Find(OfferingToTheGoddessId) is { Supported: true } offering)
                     drops.Add(new(ItemCatalog.Create(offering) with { StackSize = 1, ItemLevel = (byte)level }, offering));
                 if (DeepwaterChartStats.RollSupportGem(level, rng, LeagueFor(player).Rules) is { } gem
@@ -867,6 +867,13 @@ internal static class DeepwaterLoot
         }
     }
 
+    // loot_constants (deepwater.rare_chest.*): rolls (inclusive range) and increased rarity of the class and jewellery chests.
+    static readonly LootConstant RareChestItemsMinC = new("deepwater.rare_chest.items_min", 2),
+        RareChestItemsMaxC = new("deepwater.rare_chest.items_max", 3),
+        RareChestRarityPct = new("deepwater.rare_chest.rarity_pct", 100);
+    static int RareChestItemsMin => (int)RareChestItemsMinC.Value;
+    static int RareChestItemsMax => Math.Max((int)RareChestItemsMaxC.Value, RareChestItemsMin);
+
     static List<ItemDrops.Drop> RollTreasureAnchorLoot(Player player, ItemCatalog catalog, string chestType, int level)
     {
         var rng = AreaRng(player);
@@ -875,8 +882,8 @@ internal static class DeepwaterLoot
         // jewellery chest below, and the currency.
         if (RareChestClasses(chestType) is { } classes)
         {
-            drops.AddRange(DropsFor(player).Container(level, rng.Next(2, 4), 100, rng, t => classes.Contains(t.Class)));
-            drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            drops.AddRange(DropsFor(player).Container(level, rng.Next(RareChestItemsMin, RareChestItemsMax + 1), (int)RareChestRarityPct.Value, rng, t => classes.Contains(t.Class)));
+            drops.AddRange(RollSunkenCurrency(player, level, rng));
             return drops;
         }
         if (chestType.Contains("DeepwaterChestMaps", StringComparison.Ordinal))
@@ -885,7 +892,7 @@ internal static class DeepwaterLoot
             int tier = Math.Clamp(level - 67, 1, 16);
             for (int i = rng.Next(2, 4); i > 0; i--)
                 if (DropsFor(player).Map(level, MonsterRarity.Unique, tier, rng, chanceFactor: 1000) is { } map) drops.Add(map);
-            if (drops.Count == 0) drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            if (drops.Count == 0) drops.AddRange(RollSunkenCurrency(player, level, rng));
             return drops;
         }
         if (chestType.EndsWith("AllflameEmbers", StringComparison.Ordinal))
@@ -897,7 +904,7 @@ internal static class DeepwaterLoot
                 var ember = embers[rng.Next(embers.Count)];
                 drops.Add(new(ItemCatalog.Create(ember) with { ItemLevel = (byte)level }, ember));
             }
-            else drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            else drops.AddRange(RollSunkenCurrency(player, level, rng));
             return drops;
         }
         if (chestType.EndsWith("StackedDecks", StringComparison.Ordinal))
@@ -921,40 +928,20 @@ internal static class DeepwaterLoot
                 : chestType.EndsWith("Weapon", StringComparison.Ordinal)
                     ? t.Components.Contains("Weapon")
                     : t.Class is "Ring" or "Amulet" or "Belt";
-            var uniques = UniquesFor(player);
-            var weightOf = DropsFor(player).UniqueWeight;
-            var candidates = new List<(UniqueCatalog.Definition Def, double Weight)>();
-            double total = 0;
-            foreach (var d in uniques.All)
-            {
-                if (d.EncounterOnly) continue;
-                if (catalog.Find(d.BaseTypeId) is not { Supported: true } bt || bt.DropLevel > level || !Matches(bt)) continue;
-                double w = weightOf(d.Name);
-                if (!double.IsFinite(w) || w <= 0) continue;
-                candidates.Add((d, w));
-                total += w;
-            }
-            if (candidates.Count > 0)
-            {
-                double pick = rng.NextDouble() * total;
-                var chosen = candidates[^1].Def;
-                foreach (var (d, w) in candidates) { if ((pick -= w) < 0) { chosen = d; break; } }
-                if (uniques.Create(chosen with { ItemLevel = (byte)level }, rng) is { } item
-                    && catalog.ByHash(item.TypeHash) is { } uType)
-                    drops.Add(new(item with { Identified = false }, uType));
-            }
-            drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            if (DropsFor(player).UniqueDrop(level, rng, acceptsBase: Matches, itemLevel: level, inMap: level >= 68) is { } uDrop)
+                drops.Add(uDrop);
+            drops.AddRange(RollSunkenCurrency(player, level, rng));
             return drops;
         }
         if (chestType.EndsWith("RareJewellery", StringComparison.Ordinal))
         {
-            drops.AddRange(DropsFor(player).Container(level, rng.Next(2, 4), 100, rng, t => t.Class is "Ring" or "Amulet" or "Belt"));
-            drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            drops.AddRange(DropsFor(player).Container(level, rng.Next(RareChestItemsMin, RareChestItemsMax + 1), (int)RareChestRarityPct.Value, rng, t => t.Class is "Ring" or "Amulet" or "Belt"));
+            drops.AddRange(RollSunkenCurrency(player, level, rng));
             return drops;
         }
         // CurrencyTreasureChestOpulent / fallback: richer currency + small Ducat chance.
-        drops.AddRange(RollSunkenCurrency(catalog, level, rng));
-        drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+        drops.AddRange(RollSunkenCurrency(player, level, rng));
+        drops.AddRange(RollSunkenCurrency(player, level, rng));
         if (rng.Next(100) < SettingOr("deepwater_sunken_ducat_chance", 8))
         {
             string id = DeepwaterDucats.AllDucats[rng.Next(DeepwaterDucats.AllDucats.Length)];
@@ -985,19 +972,14 @@ internal static class DeepwaterLoot
         };
     }
 
-    // G: 3-6 currency items by the server's currency weights (ItemDrops.Currency) at the run's level.
-    static List<ItemDrops.Drop> RollSunkenCurrency(ItemCatalog catalog, int level, Random rng)
+    // 3-6 DropDataProvider-backed non-scroll currency items respecting drop_level.
+    static List<ItemDrops.Drop> RollSunkenCurrency(Player player, int level, Random rng)
     {
-        var pool = ItemDrops.Currency.Select(c => (Type: catalog.Find(c.Id), c.Weight))
-            .Where(c => c.Type is { Supported: true } && c.Type.DropLevel <= level).ToList();
+        var roller = DropsFor(player);
         var drops = new List<ItemDrops.Drop>();
-        for (int i = rng.Next(3, 7); i > 0 && pool.Count > 0; i--)
-        {
-            double roll = rng.NextDouble() * pool.Sum(p => p.Weight);
-            var pick = pool[^1];
-            foreach (var p in pool) if ((roll -= p.Weight) < 0) { pick = p; break; }
-            drops.Add(new(ItemCatalog.Create(pick.Type!) with { StackSize = 1, ItemLevel = (byte)level }, pick.Type!));
-        }
+        for (int i = rng.Next(3, 7); i > 0; i--)
+            if (roller.CurrencyDrop(level, rng, excludeScrolls: true) is { } cur)
+                drops.Add(cur);
         return drops;
     }
 

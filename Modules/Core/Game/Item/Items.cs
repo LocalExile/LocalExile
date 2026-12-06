@@ -525,30 +525,106 @@ public static partial class Game
     public static ushort? AdornedModHash => Items.Mods.ById("CorruptedMagicJewelModEffectUnique__1")?.Hash;
 
     /// <summary>The total increased effect The Adorned gives to corrupted magic jewels in passive tree sockets.</summary>
-    public static int AdornedPercent(IEnumerable<InventoryItem> treeJewels)
+    public static int AdornedPercent(IEnumerable<InventoryItem> treeJewels) =>
+        AdornedPercent(treeJewels, Items.Mods);
+
+    /// <summary>The total increased effect The Adorned gives to corrupted magic jewels in passive tree sockets.</summary>
+    public static int AdornedPercent(IEnumerable<InventoryItem> treeJewels, ModCatalog mods)
     {
-        ushort? adorned = AdornedModHash;
-        int total = 0;
+        const uint modEffectStat = Stat.LocalUniqueJewelPassiveJewelSocketModEffectPlusPctWithCorruptedMagicJewelSocketed;
+        ushort? adorned = mods.ById("CorruptedMagicJewelModEffectUnique__1")?.Hash;
+        long total = 0;
         foreach (var jewel in treeJewels)
         {
             if (jewel.Item.Rarity != ItemRarity.Unique) continue;
-            foreach (var mod in jewel.Item.Mods)
-                if (adorned is ushort hash && mod.Hash == hash && mod.Values.Count > 0) total += mod.Values[0];
+            foreach (var mod in ItemModStats.AllMods(jewel.Item))
+            {
+                if (mods.ByHash(mod.Hash) is { } row)
+                {
+                    int count = Math.Min(row.Stats.Count, mod.Values.Count);
+                    for (int s = 0; s < count; s++)
+                        if (row.Stats[s].Id == modEffectStat)
+                            total += mod.Values[s];
+                }
+                else if (adorned is ushort hash && mod.Hash == hash && mod.Values.Count > 0)
+                {
+                    total += mod.Values[0];
+                }
+            }
         }
-        return total;
+        return (int)Math.Clamp(total, int.MinValue, int.MaxValue);
     }
 
+    static bool IsClusterJewelType(ItemCatalog.BaseType type) =>
+        type.Id.StartsWith("Metadata/Items/Jewels/JewelPassiveTreeExpansion", StringComparison.Ordinal);
+
     /// <summary>A corrupted magic jewel's mods scaled by The Adorned's increased effect. Non-magic, uncorrupted and
-    /// other jewels are unchanged; the scaling is the game's increased-effect multiplication on each integer value.</summary>
-    public static Item AdornedJewel(Item item, int percent)
+    /// non-jewel items are unchanged; ordinary and Abyss jewels scale implicit and explicit modifiers, while cluster
+    /// jewels scale implicit modifiers only. Each integer value is multiplied and truncated toward zero.</summary>
+    public static Item AdornedJewel(Item item, int percent) =>
+        AdornedJewel(item, percent, Items);
+
+    /// <summary>A corrupted magic jewel's mods scaled by The Adorned's increased effect using <paramref name="catalog"/>.</summary>
+    public static Item AdornedJewel(Item item, int percent, ItemCatalog? catalog)
     {
-        if (percent == 0 || item.Rarity != ItemRarity.Magic || !item.Corrupted) return item;
+        if (percent == 0 || item.Rarity != ItemRarity.Magic || !item.Corrupted || item.Mods.Count == 0) return item;
+        bool scaleExplicit;
+        if (catalog is not null && catalog.ByHash(item.TypeHash) is { } type)
+        {
+            if (type.Class is not ("Jewel" or "AbyssJewel")) return item;
+            scaleExplicit = !IsClusterJewelType(type);
+        }
+        else
+        {
+            scaleExplicit = true;
+        }
         // One scaled copy per jewel and percentage: the stat sources' cache compares worn items by reference (and then
         // their mod lists), so a new copy at every build missed it each time.
         if (AdornedJewels.TryGetValue(item, out var kept) && kept.Percent == percent) return kept.Item;
-        var scaled = ScaledModifiers(item, percent);
+        bool Scales(ModSection section) => section == ModSection.Implicit || (scaleExplicit && section == ModSection.Explicit);
+        bool anyScalable = false;
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (Scales(item.Mods[i].Section) && item.Mods[i].Values.Count > 0) { anyScalable = true; break; }
+        if (!anyScalable) return item;
+        var mods = new ItemMod[item.Mods.Count];
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var mod = item.Mods[i];
+            if (!Scales(mod.Section) || mod.Values.Count == 0) { mods[i] = mod; continue; }
+            var values = new int[mod.Values.Count];
+            for (int v = 0; v < mod.Values.Count; v++)
+                values[v] = (int)Math.Clamp((long)mod.Values[v] * Math.Max(0, 100 + percent) / 100, int.MinValue, int.MaxValue);
+            mods[i] = mod with { Values = values };
+        }
+        var scaled = item with { Mods = mods };
         AdornedJewels.AddOrUpdate(item, new(percent, scaled));
         return scaled;
+    }
+
+    static readonly RuleTable<Item, Item> ClusterImplicitViews = new();
+
+    /// <summary>Whether <paramref name="item"/> carries any <see cref="ModSection.Implicit"/> modifier.</summary>
+    public static bool HasImplicitMods(Item item)
+    {
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (item.Mods[i].Section == ModSection.Implicit) return true;
+        return false;
+    }
+
+    /// <summary>Implicit-only item view of a socketed cluster jewel (with corrupted-magic implicits scaled by The Adorned),
+    /// keeping cluster explicit modifiers out of <see cref="ItemModStats.Global"/> so they stay unscaled in
+    /// <see cref="ClusterJewelStats"/>. Reference-cached for <c>StatSourcesKey</c> reuse.</summary>
+    public static Item AdornedClusterImplicitJewel(Item item, int percent, ItemCatalog? catalog)
+    {
+        var source = AdornedJewel(item, percent, catalog);
+        if (ClusterImplicitViews.TryGetValue(source, out var cached)) return cached;
+        var implicits = new List<ItemMod>(source.Mods.Count);
+        for (int i = 0; i < source.Mods.Count; i++)
+            if (source.Mods[i].Section == ModSection.Implicit)
+                implicits.Add(source.Mods[i]);
+        var view = source with { Mods = [.. implicits], OriginalItem = item };
+        ClusterImplicitViews.AddOrUpdate(source, view);
+        return view;
     }
 
     /// <summary>Every modifier of one item raised by an increased-modifier-effect percentage, in every list (implicit,
@@ -607,7 +683,7 @@ public static partial class Game
             if (charmType.Class != "AnimalCharm") return "only a Wildwood charm goes in a charm socket";
             if (!player.Character.Passives.Contains(charmNode) && !player.Character.DescendancyNodes.Contains(charmNode))
                 return "the charm socket is not allocated";
-            int charmNeeds = ItemModStats.LevelRequirement(item, charmType.DropLevel, ItemsFor(player).Mods);
+            int charmNeeds = SentLevelRequirement(item, charmType.DropLevel, ItemsFor(player).Mods);
             return player.Pools.Level < charmNeeds
                 ? $"{charmType.Name} requires level {charmNeeds} (character is {player.Pools.Level})" : null;
         }
@@ -698,7 +774,7 @@ public static partial class Game
                 return $"only {limit} {limited.Name} can be socketed";
         }
         if (!JewelFitsCell(x, item)) return $"{type.Name} does not fit this socket";
-        int needs = ItemModStats.LevelRequirement(item, type.DropLevel, ItemsFor(player).Mods);
+        int needs = SentLevelRequirement(item, type.DropLevel, ItemsFor(player).Mods);
         return player.Pools.Level < needs ? $"{type.Name} requires level {needs} (character is {player.Pools.Level})" : null;
     }
 
@@ -914,9 +990,7 @@ public static partial class Game
         bool canRecover, copyLife;
         FlaskRecovery.Use r;
         ResourceEffectsState recoveryOwner;
-        int adjacentEffect = AdjacentTinctureFlaskEffect(player, (byte)slot, Get, AreaTime(player));
-        Func<uint, int> flaskCharacter = adjacentEffect == 0 ? Get
-            : stat => stat == Stat.FlaskEffectPlusPct ? Get(stat) + adjacentEffect : Get(stat);
+        var flaskCharacter = WithFlaskSlotEffect(player, (byte)slot, flask.Item, Get);
         double finalMultiplier = MapFlaskEffectMultiplier(player);
         recoveryOwner = ResourceEffectsOf(player);
         r = FlaskRecovery.For(use, flask.Item, local,
@@ -1066,6 +1140,8 @@ public static partial class Game
                 await Game.SendWorldRemoval(player, id, $"0x02bd remove quest item 0x{id:x}: {questFlags.Remove} is set");
             return;
         }
+        // Held for another party member (party loot allocation): refused without a word; the held button asks again.
+        if (player.Instance.Ground.AllocatedToOther(id, player)) return;
         int tolerance = PickupToleranceOf(player, ground.Item);
         if (!TryBeginObjectWalk(player, requestedAt, ground.GridX, ground.GridY, PickupReach, out var objectWalk, centreRange: true, tolerance: tolerance)) return;
         var (action, now, here, stop, arrive) = objectWalk;
@@ -1157,6 +1233,9 @@ public static partial class Game
                     inventoryFull = true;
                 }
             }
+            // A failed save puts the item back as it was: its owner, privacy and party allocation.
+            var origin = player.Instance.Ground.Origin(id);
+            var held = player.Instance.Ground.AllocationOf(id);
             if (!inventoryFull && player.Instance.Ground.Take(id) is not null)
             {
                 // The start weapon stops waiting; the Put below saves both changes at once.
@@ -1180,7 +1259,7 @@ public static partial class Game
                             if (player.Instance.IsStartWeapon(TutorialObjects.DropKey(CharacterName(player), tutorial, support), id))
                                 return TutorialObjects.Claim(CharacterName(player), support, ground.Item, Put);
                     return questFlags is not null ? QuestItems.Claim(CharacterName(player), questFlags, Put, HasLeague) : Put();
-                }, id);
+                }, id, origin, held);
                 if (placed is not null)
                 {
                     if (isEquipment)
@@ -1252,9 +1331,17 @@ public static partial class Game
         return AutoEquipRequirementsMetLocked(player, catalog, item, type) ? target : null;
     }
 
+    /// <summary>The level requirement the client was sent with the item: its recorded one, else
+    /// <see cref="Item.LevelRequirementOf"/> (which a mod may wrap to waive it), so server-side checks stay in step with
+    /// the byte sent to the client.</summary>
+    internal static int SentLevelRequirement(Item item, int dropLevel, ModCatalog mods) =>
+        item.RequiredLevel ?? (Item.LevelRequirementOf is { } sent ? sent(item) : ItemModStats.LevelRequirement(item, dropLevel, mods));
+
     static bool AutoEquipRequirementsMetLocked(Player player, ItemCatalog catalog, Item item, ItemCatalog.BaseType type)
     {
-        int reqLevel = ItemModStats.LevelRequirement(item, type.DropLevel, catalog.Mods);
+        if (IncompatibleWithChaosInoculation(item, catalog.Mods) && PlayerStat(player, Stat.KeystoneChaosInoculation) != 0)
+            return false;
+        int reqLevel = SentLevelRequirement(item, type.DropLevel, catalog.Mods);
         var (rawStr, rawDex, rawInt) = ItemModStats.AttributeRequirements(catalog, item, type);
         int reqPct = AttributeRequirementsPct(player);
         int reqStr = ScaledRequirement(rawStr, reqPct);
@@ -1265,7 +1352,7 @@ public static partial class Game
         foreach (var socket in item.Sockets)
         {
             if (socket is { Colour: SocketColour.Abyss, Gem: { } jewel } && catalog.ByHash(jewel.TypeHash) is { Class: "AbyssJewel" } eye)
-                reqLevel = Math.Max(reqLevel, ItemModStats.LevelRequirement(jewel, eye.DropLevel, catalog.Mods));
+                reqLevel = Math.Max(reqLevel, SentLevelRequirement(jewel, eye.DropLevel, catalog.Mods));
             else if (socket.Gem is { } gem)
             {
                 if (catalog.ByHash(gem.TypeHash) is { } gemBase && !LeagueFor(player).Rules.AllowsGemBase(gemBase.Id))
@@ -1357,7 +1444,7 @@ public static partial class Game
                     || HardcoreProgressBlocked(player) || !GameEvents.AllowsLoot(player)) return null;
                 var here = player.Walk.Position(AreaTime(player));
                 double radius = SystemSettings.Default.GoldAutoLootRadius;
-                List<(uint Id, WorldItemObject Gold, WorldObject Target, (object? By, bool Shared) Origin)>? taken = null;
+                List<(uint Id, WorldItemObject Gold, WorldObject Target, (object? By, bool Shared) Origin, GroundAllocation? Held)>? taken = null;
                 long added = 0;
                 for (int i = 0; i < ready.Count; i++)
                 {
@@ -1365,8 +1452,10 @@ public static partial class Game
                     if (!IsGold(gold) || DistanceToPath((gold.GridX, gold.GridY), pathFrom, here) > radius) continue;
                     var origin = player.Instance.Ground.Origin(id);
                     if (!origin.Shared && !ReferenceEquals(origin.By, player)) continue;
+                    if (player.Instance.Ground.AllocatedToOther(id, player)) continue;
+                    var held = player.Instance.Ground.AllocationOf(id);
                     if (player.Instance.Ground.Take(id, gold) is null) continue;
-                    (taken ??= new(ready.Count)).Add((id, gold, target, origin));
+                    (taken ??= new(ready.Count)).Add((id, gold, target, origin, held));
                     added += gold.Item.StackSize;
                 }
                 if (taken is null) return null;
@@ -1375,7 +1464,7 @@ public static partial class Game
                 catch
                 {
                     for (int i = 0; i < taken.Count; i++)
-                        player.Instance.Ground.Restore(taken[i].Id, taken[i].Gold, taken[i].Origin.By, taken[i].Origin.Shared);
+                        player.Instance.Ground.Restore(taken[i].Id, taken[i].Gold, taken[i].Origin.By, taken[i].Origin.Shared, taken[i].Held);
                     throw;
                 }
                 int popupAmount = (int)Math.Min(added, int.MaxValue);
@@ -1460,6 +1549,7 @@ public static partial class Game
             }
             var (by, shared) = player.Instance.Ground.Origin(id);
             if (!shared && !ReferenceEquals(by, player)) return null;
+            if (player.Instance.Ground.AllocatedToOther(id, player)) return null;
             if (TakeGroundStack(player, id, ground) is not { } pickup) return null;
             return [.. pickup.Update, .. InstanceEntities.WorldPopupIcon(ground.GridX, ground.GridY, player.Id, WorldPopupGoldCoin, ground.Item.StackSize)];
         }
@@ -1485,8 +1575,9 @@ public static partial class Game
         if (IsTrackedGroundDrop(player, id)) return;
         var origin = player.Instance.Ground.Origin(id);
         if (!origin.Shared && !ReferenceEquals(origin.By, player)) return;
+        var held = player.Instance.Ground.AllocationOf(id); // a re-drop keeps the owner and the time left
         if (player.Instance.Ground.Take(id, ground) is null) return;
-        uint redroppedId = player.Instance.Ground.Add(ground, origin.By, shared: origin.Shared, justDropped: true);
+        uint redroppedId = player.Instance.Ground.Redrop(ground, origin.By, origin.Shared, held);
         await SendWorldRemoval(player, id, $"0x02bd remove world item 0x{id:x} (inventory full re-drop)");
         await SendGroundItem(player, redroppedId, ground,
             $"0x02bb re-drop world item 0x{redroppedId:x} at ({ground.GridX}, {ground.GridY}) (inventory full)", justDropped: true);
@@ -1499,7 +1590,7 @@ public static partial class Game
     {
         if (pickup.Rest is { } rest)
             await SendWorldCreate(player, pickup.RestId,
-                InstanceEntities.CreateObject(pickup.RestId, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), rest.Blob()),
+                InstanceEntities.CreateObject(pickup.RestId, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), GroundBlob(player, pickup.RestId, rest, justDropped: false)),
                 $"0x02bb create remainder 0x{pickup.RestId:x} from 0x{id:x}");
         await SendWorldRemoval(player, id, $"0x02bd remove world item 0x{id:x} (pickup)");
         await Send(player, pickup.Update, pickup.Log);
@@ -1514,12 +1605,14 @@ public static partial class Game
         inventoryFull = false;
         var origin = player.Instance.Ground.Origin(id);
         if ((!origin.Shared && !ReferenceEquals(origin.By, player)) || HardcoreProgressBlocked(player)) return null;
+        if (player.Instance.Ground.AllocatedToOther(id, player)) return null;
         if (!IsGold(ground) && ShapeOf(ground.Item) is not { MaxStack: > 1 }) return null;
         if (IsGold(ground))
         {
+            var heldGold = player.Instance.Ground.AllocationOf(id);
             if (player.Instance.Ground.Take(id, ground) is null) return null;
             uint total = KeepOnGroundIfNotSaved(player, ground,
-                () => PersonalStashOf(player).AddGold(ground.Item.StackSize), id, origin);
+                () => PersonalStashOf(player).AddGold(ground.Item.StackSize), id, origin, heldGold);
             return new(InstanceEntities.Gold(total), $"0x02aa gold: {total} (+{ground.Item.StackSize})");
         }
         var items = ItemsOf(player);
@@ -1530,9 +1623,10 @@ public static partial class Game
             inventoryFull = ReferenceEquals(player.Instance.Ground.Get(id), ground);
             return null;
         }
+        var held = player.Instance.Ground.AllocationOf(id);
         if (player.Instance.Ground.Take(id, ground) is null) return null;
         var stacked = KeepOnGroundIfNotSaved(player, ground,
-            () => items.StackAcross(rows, ground.Item, ShapeOf), id, origin);
+            () => items.StackAcross(rows, ground.Item, ShapeOf), id, origin, held);
         WorldItemObject? rest = null;
         uint restId = 0;
         int left = stacked.Values.First().Left;
@@ -1540,6 +1634,7 @@ public static partial class Game
         {
             rest = ground with { Item = ground.Item with { StackSize = (ushort)left } };
             restId = player.Instance.Ground.Add(rest, origin.By, shared: origin.Shared, justDropped: false);
+            player.Instance.Ground.Allocate(restId, held); // the remainder stays the owner's until the time is up
         }
         return new([.. stacked.Where(p => p.Value.Any).SelectMany(p =>
             InstanceItems.InventoryChange(PlayerInventories.InventoryId(p.Key),
@@ -1553,12 +1648,12 @@ public static partial class Game
         => KeepOnGroundIfNotSaved(player, ground, pickUp, originalId, (null, true));
 
     static T KeepOnGroundIfNotSaved<T>(Player player, WorldItemObject ground, Func<T> pickUp, uint? originalId,
-        (object? By, bool Shared) origin)
+        (object? By, bool Shared) origin, GroundAllocation? held = null)
     {
         try { return pickUp(); }
         catch
         {
-            if (originalId is uint id) player.Instance.Ground.Restore(id, ground, origin.By, origin.Shared);
+            if (originalId is uint id) player.Instance.Ground.Restore(id, ground, origin.By, origin.Shared, held);
             else player.Instance.Ground.Add(ground, player);
             throw;
         }
@@ -2014,6 +2109,20 @@ public static partial class Game
         return true;
     }
 
+    static bool HasFixedWhiteSockets(Item item, ModCatalog mods)
+    {
+        uint whiteStat = Stat.Of("local_all_sockets_are_white");
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var mod = item.Mods[i];
+            if (mods.ByHash(mod.Hash) is not { } def) continue;
+            for (int s = 0; s < def.Stats.Count; s++)
+                if (def.Stats[s].Id == whiteStat && (s < mod.Values.Count ? mod.Values[s] : def.Stats[s].Min) != 0)
+                    return true;
+        }
+        return false;
+    }
+
     /// <summary>The result of applying a currency to an item, or null when the currency refuses the target. The random is
     /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit.</summary>
     internal static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
@@ -2025,6 +2134,7 @@ public static partial class Game
         {
             Wisdom => target.Identified || !target.Components.Contains("Mods") ? null : target with { Identified = true },
             CurrencyEffects.ChromaticOrb => ItemsFor(player).ByHash(target.TypeHash) is { } targetType
+                && !HasFixedWhiteSockets(target, ItemsFor(player).Mods)
                 ? CurrencyEffects.Chromatic(target, ItemsFor(player).Requirements(targetType), random) : null,
             CurrencyEffects.JewellersOrb => ItemsFor(player).ByHash(target.TypeHash) is { } socketType
                 ? CurrencyEffects.Jewellers(target, socketType, random) : null,
@@ -2057,7 +2167,8 @@ public static partial class Game
             CurrencyEffects.SacredOrb => ItemsFor(player).ByHash(target.TypeHash) is { } defenceType
                 ? CurrencyEffects.Sacred(target, ItemsFor(player).Defences(defenceType), random) : null,
             CurrencyEffects.BlacksmithsWhetstone => CurrencyEffects.Whetstone(target, random),
-            CurrencyEffects.OrbOfChance => CurrencyEffects.Chance(target, RollsFor(player), random),
+            CurrencyEffects.OrbOfChance => CurrencyEffects.Chance(target, RollsFor(player), random,
+                UniquesFor(player), hardMode: LeagueFor(player).HardMode),
             CurrencyEffects.AncientOrb => UniquesFor(player).Reforge(target, DropsFor(player).UniqueWeight, random),
             FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling => ItemsFor(player).ByHash(target.TypeHash) is { } flaskType
                 ? FlaskEnchantments.Apply(target, flaskType, ItemsFor(player).Mods, type.Id == FlaskEnchantments.Instilling, random) : null,
@@ -2219,6 +2330,8 @@ public static partial class Game
         if (targetTab is null && targetRow == PlayerInventories.Flask)
             await ReconcileTincturesAfterFlaskBarChange(player);
         await CheckCraftingAchievements(player, type!.Id, target.Item, identified.Item);
+        if (type.Id == CurrencyEffects.ChromaticOrb)
+            await AdvanceAchievementCounter(player, "DeepwaterCraftingChromatic1_1");
         if (type.Id == CurrencyEffects.FacetorsLens)
             await CheckGemLevelAchievements(player, identified.Item, ItemsFor(player).GemLevel(identified.Item));
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} ({used.Id}) on item {target.Id}: " + (type.Id == CurrencyEffects.SacredOrb ? $"defence base roll {target.Item.DefenceBaseRoll} -> {identified.Item.DefenceBaseRoll}"
@@ -2425,6 +2538,7 @@ public static partial class Game
         {
             await SendPassiveJewelStats(player);
             if (spentClusterRemoval) await SendPassives(player);
+            await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
     }
@@ -2551,6 +2665,7 @@ public static partial class Game
         {
             await SendPassiveJewelStats(player);
             if (spentClusterRemoval) await SendPassives(player);
+            await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
     }

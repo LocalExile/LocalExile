@@ -14,6 +14,7 @@ public static partial class Game
             + Get(Stat.BarrageNumOfAdditionalProjectiles), 1, 256);
         int extra = Math.Clamp(Get(Stat.BarrageFinalVolleyFiresXAdditionalProjectilesSimultaneously), 0, 255);
         bool spread = Get(Stat.NoBarrageProjectileSpread) == 0;
+        bool returnAtEdges = Get(Stat.FirstAndFinalBarrageProjectilesReturn) != 0;
         var (first, interval) = BarrageReleaseTiming(player, attackSeconds, count);
         ProjectileUse? captured = null;
         for (int i = 0; i < count; i++)
@@ -23,7 +24,11 @@ public static partial class Game
             session.Schedule(ProjectileRuntime.Time(startedAt + first + i * interval), valid, () =>
             {
                 var use = captured ??= capture(first);
-                var profile = use.Profile with { Count = groupCount };
+                var profile = use.Profile with
+                {
+                    Count = groupCount,
+                    Returns = use.Profile.Returns || returnAtEdges && (ordinal == 0 || ordinal == count - 1),
+                };
                 if (profile.NativeVolley is { Angles: not null })
                     profile = profile with { NativeVolley = profile.NativeVolley with
                     {

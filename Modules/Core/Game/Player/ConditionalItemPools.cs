@@ -531,7 +531,9 @@ public static partial class Game
             == (current.Key.Flags?.GetValueOrDefault("_while_in_her_embrace") == true);
         bool sameSourcePhasing = (before?.Key.Flags?.GetValueOrDefault("source_phasing") == true)
             == (current.Key.Flags?.GetValueOrDefault("source_phasing") == true);
-        if (!providersChanged && sameElusive && sameHerEmbrace && sameSourcePhasing && sameOnslaughtEffect
+        bool sameSourceOnslaught = (before?.Key.Flags?.GetValueOrDefault("source_onslaught") == true)
+            == (current.Key.Flags?.GetValueOrDefault("source_onslaught") == true);
+        if (!providersChanged && sameElusive && sameHerEmbrace && sameSourcePhasing && sameSourceOnslaught && sameOnslaughtEffect
             && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion
             && (before is null && !conditionalEquipment
             || before is not null && before.Attributes == current.Attributes

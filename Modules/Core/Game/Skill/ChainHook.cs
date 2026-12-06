@@ -16,6 +16,32 @@ public static partial class Game
 
     static bool IsBaseChainHook(string? effect) => effect is "ChainHook" or "ChainHookRoyale";
 
+    static bool IsAnglingChainHook(string? effect) => effect == "ChainHookAltX";
+
+    static bool ChainHookPullable(SpawnedMonster m) =>
+        ChainHookTarget(m) && m.Rarity != MonsterRarity.Unique && !m.Scripted && !m.StageRunning
+        && m.Variety is not { MovementSpeed: 0 } and not { Immobile: true };
+
+    static (int X, int Y)? ChainHookPullLanding(Player player, (int X, int Y) playerAt,
+        (int X, int Y) monsterAt, int monsterSize)
+    {
+        double dist = Dist(playerAt, monsterAt);
+        const int standOff = 6;
+        if (dist <= standOff) return null;
+        var dir = GroundSlamWave.Direction(playerAt, monsterAt);
+        var destination = (X: playerAt.X + (int)Math.Floor(dir.X * standOff + .5),
+            Y: playerAt.Y + (int)Math.Floor(dir.Y * standOff + .5));
+        foreach (var cell in ClientPathfinder.Line(destination, monsterAt))
+        {
+            if (cell == monsterAt) break;
+            if (!player.Layout.WalkableFor(cell.X, cell.Y, monsterSize)
+                || player.Barrier.Contains(cell)
+                || !ChainHookSight(player, playerAt, cell)) continue;
+            if (Dist(playerAt, cell) < dist - 1) return cell;
+        }
+        return null;
+    }
+
     // ChainStrike and ChainGrab clamp the aim to 60 cells before searching in a 55-degree sector.
     static int ChainHookRange(int increase) => (int)Math.Clamp(ChainHookBaseRange * (100L + increase) / 100, 0, 512);
 
@@ -174,6 +200,106 @@ public static partial class Game
                             && ChainHookInSector(centre, targetAt, direction, distance, ChainHookImpactCosine);
                     });
                 if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Chain Hook contact must not yield.");
+                hit.GetAwaiter().GetResult();
+            });
+        });
+        return Task.CompletedTask;
+    }
+
+    static Task ScheduleAnglingChainHook(Player player, ushort skillId,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
+        uint targetId, int recovery, int action, ushort sequence, double? swingAt, CooldownUseTicket? ticket,
+        SkillCriticalRoll critical, bool cryExerted, int? rallyingDamage)
+    {
+        var session = ProjectilesFor(player);
+        session.Advance();
+        var source = SupportedSkill(player, skillId);
+        double began = swingAt ?? AreaTime(player);
+        var hand = AttackHandFor(player, skillId, sequence);
+        double seconds = SupportedAttackSeconds(player, skillId, hand);
+        bool Current() => session.Active && PlayerStateAllowsAction(player) && player.ActionCount == action
+            && player.ActionInterruptionGeneration == recovery && (ticket?.Current(player) ?? true)
+            && SameTriggerSource(source, SupportedSkill(player, skillId))
+            && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
+
+        session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(began)), () =>
+        {
+            if (!Current()) return;
+
+            using var statScope = new PlayerStatScope(player, fresh: true);
+            double now = ProjectileWorldTime(player);
+            var origin = player.Walk.Position(now);
+            var stats = SkillAreaStats(player, source.Stats, gem.Effect);
+            int StatValue(uint stat) => stats.GetValueOrDefault(stat);
+            int range = ChainHookRange(StatValue(Stat.ChainHookRangePlusPct));
+            int maxTargets = StatValue(Stat.Of("chain_grab_number_of_targets"));
+            if (maxTargets <= 0) maxTargets = 7;
+            var direction = origin == aim ? (0d, -1d) : GroundSlamWave.Direction(origin, aim);
+
+            var selected = new List<(uint Id, double Distance)>();
+            SpawnedMonster? direct = player.Area.Monsters.GetValueOrDefault(targetId);
+            if (ChainHookTarget(direct))
+            {
+                var at = direct!.Walk.Position(now);
+                double distance = Dist(origin, at);
+                if (distance <= range && ChainHookSight(player, origin, at))
+                    selected.Add((targetId, distance));
+            }
+            var candidates = new List<(uint Id, double Distance)>();
+            foreach (var (id, m) in player.Area.MonstersNear(origin, range))
+            {
+                if (id == targetId && selected.Count > 0 || !ChainHookTarget(m)) continue;
+                var at = m.Walk.Position(now);
+                double distance = Dist(origin, at);
+                if (distance > range
+                    || !ChainHookInSector(origin, at, direction, distance, ChainHookSearchCosine)
+                    || !ChainHookSight(player, origin, at)) continue;
+                candidates.Add((id, distance));
+            }
+            candidates.Sort(static (a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Id.CompareTo(b.Id));
+            for (int i = 0; i < candidates.Count && selected.Count < maxTargets; i++)
+                selected.Add(candidates[i]);
+
+            if (selected.Count == 0) return;
+            double maxDistance = selected.Max(s => s.Distance);
+            double rawAttack = seconds * PlayerActionFactor(player);
+            double delay = maxDistance > ChainHookMaximumCloseRange
+                ? seconds + ChainHookFlight(maxDistance, range, rawAttack)
+                : Animations.SingleMeleeContactSeconds(
+                    SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject,
+                    AnimationWeaponProfileFor(player), sequence, seconds);
+            player.NextAttackAt = Math.Max(player.NextAttackAt, began + delay + seconds * AttackTiming.EarlyAllowance);
+
+            var hookedIds = selected.Select(s => s.Id).ToHashSet();
+            long due = ProjectileRuntime.Time(began + delay);
+            session.Runtime.Schedule(Math.Max(session.Runtime.Now, due), () =>
+            {
+                if (!Current()) return;
+                using var hitScope = new PlayerStatScope(player, fresh: true);
+                double at = ProjectileWorldTime(player);
+                var centre = player.Walk.Position(at);
+                var activeIds = new HashSet<uint>();
+                foreach (uint id in hookedIds)
+                {
+                    if (!player.Area.Monsters.TryGetValue(id, out var monster) || !ChainHookTarget(monster)) continue;
+                    var point = monster.Walk.Position(at);
+                    double distance = Dist(centre, point);
+                    if (distance > range || !ChainHookSight(player, centre, point)) continue;
+                    activeIds.Add(id);
+                    if (distance > ChainHookMaximumCloseRange && ChainHookPullable(monster)
+                        && ChainHookPullLanding(player, centre, point, LivingCollision.Size(monster)) is { } landing)
+                    {
+                        monster.Walk.Teleport(landing.X, landing.Y, at);
+                        session.World(id, InstanceProtocol.Teleport(id, landing.X, landing.Y), "Chain Hook of Angling pull");
+                    }
+                }
+                if (activeIds.Count == 0) return;
+                var hit = AreaSkillHitForUse(null, player, skillId, gem, centre, centre, immediate: true,
+                    sequence: sequence, criticalRoll: critical, radiusOverride: range,
+                    triggeredCurrent: Current, scheduledSession: session, cryExerted: cryExerted,
+                    rallyingDamage: rallyingDamage, nearbyOnly: true,
+                    targetFilter: (id, _) => activeIds.Contains(id));
+                if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Chain Hook of Angling contact must not yield.");
                 hit.GetAwaiter().GetResult();
             });
         });

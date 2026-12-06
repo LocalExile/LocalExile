@@ -45,16 +45,8 @@ static partial class Game
         var state = ElementalHitElements.GetOrCreateValue(player);
         if (!player.Area.Buffs.Has(player.Id, ElementalHitMemoryBuff, player.Id)) state.Last = 3;
 
-        var stats = CharacterPlayerStats(player);
         Span<int> pool = stackalloc int[3];
-        int count = 0, fallback = 3;
-        for (int i = 0; i < ElementalHitBans.Length; i++)
-        {
-            uint ban = ElementalHitBans[i];
-            if (stats.GetValueOrDefault(ban) != 0 || gem.Stats.GetValueOrDefault(ban) != 0) continue;
-            if (i == state.Last) fallback = i;
-            else pool[count++] = i;
-        }
+        int count = ElementalHitPool(CharacterPlayerStats(player), gem.Stats, pool, state.Last, out int fallback);
         int repeatsLeft = Math.Max(0, MeleeAttackRepeats(player, skillId) - repeat);
         // 3.29.3c FUN_141acd990: action sequence, child, owner, repeat counter, auxiliary index and three zeros.
         var roll = new AnimationVariantSelector.NativeRandom([sequence, 0, player.Id, (uint)repeatsLeft, 0, 0, 0, 0]);
@@ -63,6 +55,33 @@ static partial class Game
         // SourceSkill reaches the buff's action-sequence field (+0x42). The client dereferences list element 0.
         player.Area.Buffs.Set(player.Id, new(ElementalHitMemoryBuff, player.Id, sequence, List: [(uint)selected]));
         return selected;
+    }
+
+    static int ElementalHitPool(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skill,
+        Span<int> pool, int last, out int fallback)
+    {
+        int count = 0;
+        fallback = ElementalHitOnly.Length;
+        for (int i = 0; i < ElementalHitBans.Length; i++)
+        {
+            uint ban = ElementalHitBans[i];
+            if (stats.GetValueOrDefault(ban) != 0 || skill.GetValueOrDefault(ban) != 0) continue;
+            if (i == last) fallback = i;
+            else pool[count++] = i;
+        }
+        return count;
+    }
+
+    static SupportedGem? MirageElementalHit(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> stats,
+        out int element)
+    {
+        Span<int> pool = stackalloc int[3];
+        int count = ElementalHitPool(stats, gem.Stats, pool, last: -1, out _);
+        element = count == 0 ? -1 : pool[AreaRng(player).Next(count)];
+        return element < 0 ? null : gem with
+        {
+            Stats = new Dictionary<uint, int>(gem.Stats) { [ElementalHitOnly[element]] = 1 },
+        };
     }
 
     [Flags]

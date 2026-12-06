@@ -118,40 +118,32 @@ INSERT INTO fx_rule_do (rule, ord, action, args, target, target_args, value, tim
 ('elusive_on_block_dual_wield', 0, 'buff', '{"buff":"elusive"}', 'self', '{}', '{}', '[]'),
 ('intimidate_on_block_shield', 0, 'debuff', '{"debuff":"intimidate"}', 'attacker', '{}', '{}', '[{"timer":"duration","seconds":{"fixed":4}}]');
 
--- Remaining Onslaught & nearby-enemy kill buffs, plus hit debuff rules (Step 2).
+-- Remaining Onslaught & nearby-enemy kill buffs (Step 2).
 INSERT INTO fx_rules (id, book, title, replaces, status) VALUES
 ('onslaught_on_hit_duration', 'items', 'Gain Onslaught for X seconds on Hit', 'gain_onslaught_on_hit_duration_ms', 'built'),
 ('onslaught_on_taunted_kill', 'items', 'Gain Onslaught for X seconds on Killing a Taunted Enemy', 'onslaught_buff_duration_on_killing_taunted_enemy_ms', 'built'),
 ('nearby_enemies_onslaught_on_kill', 'items', 'Chance to grant nearby Enemies Onslaught on Kill', 'chance_to_grant_nearby_enemies_onslaught_on_kill_%', 'built'),
-('nearby_enemies_chaotic_might_on_kill', 'items', 'Chance to grant nearby Enemies Unholy Might on Kill', 'chance_to_grant_nearby_enemies_old_unholy_might_on_kill_%', 'built'),
-('polaric_ash_on_ignite', 'items', 'Cover Enemies in Ash when you Ignite them', 'cover_in_ash_for_x_seconds_when_igniting_enemy', 'built'),
-('polaric_frost_on_freeze', 'items', 'Cover Enemies in Frost when you Freeze them', 'cover_in_frost_for_x_seconds_when_freezing_enemy', 'built');
+('nearby_enemies_chaotic_might_on_kill', 'items', 'Chance to grant nearby Enemies Unholy Might on Kill', 'chance_to_grant_nearby_enemies_old_unholy_might_on_kill_%', 'built');
 
 INSERT INTO fx_rule_sources (rule, kind, key)
 SELECT id, 'stat', replaces FROM fx_rules WHERE id IN (
     'onslaught_on_hit_duration', 'onslaught_on_taunted_kill', 'nearby_enemies_onslaught_on_kill',
-    'nearby_enemies_chaotic_might_on_kill', 'polaric_ash_on_ignite', 'polaric_frost_on_freeze'
+    'nearby_enemies_chaotic_might_on_kill'
 );
 
 INSERT INTO fx_rule_when (rule, trigger) VALUES
 ('onslaught_on_hit_duration', 'hit'),
 ('onslaught_on_taunted_kill', 'kill'),
 ('nearby_enemies_onslaught_on_kill', 'kill'),
-('nearby_enemies_chaotic_might_on_kill', 'kill'),
-('polaric_ash_on_ignite', 'hit'),
-('polaric_frost_on_freeze', 'hit');
+('nearby_enemies_chaotic_might_on_kill', 'kill');
 
 INSERT INTO fx_rule_if (rule, grp, ord, condition, negate, args) VALUES
 ('onslaught_on_taunted_kill', 0, 0, 'enemy_taunted', 0, '{}'),
 ('nearby_enemies_onslaught_on_kill', 0, 0, 'chance', 0, '{"percent":{"from":"roll"}}'),
-('nearby_enemies_chaotic_might_on_kill', 0, 0, 'chance', 0, '{"percent":{"from":"roll"}}'),
-('polaric_ash_on_ignite', 0, 0, 'inflicted_ignite', 0, '{}'),
-('polaric_frost_on_freeze', 0, 0, 'inflicted_freeze', 0, '{}');
+('nearby_enemies_chaotic_might_on_kill', 0, 0, 'chance', 0, '{"percent":{"from":"roll"}}');
 
 INSERT INTO fx_rule_do (rule, ord, action, args, target, target_args, value, timers) VALUES
 ('onslaught_on_hit_duration', 0, 'buff', '{"buff":"onslaught"}', 'self', '{}', '{}', '[{"timer":"duration","seconds":{"from":"roll","scale":0.001}}]'),
 ('onslaught_on_taunted_kill', 0, 'buff', '{"buff":"onslaught"}', 'self', '{}', '{}', '[{"timer":"duration","seconds":{"from":"roll","scale":0.001}}]'),
 ('nearby_enemies_onslaught_on_kill', 0, 'buff', '{"buff":"onslaught"}', 'nearby_enemies', '{}', '{}', '[{"timer":"duration","seconds":{"fixed":4}}]'),
-('nearby_enemies_chaotic_might_on_kill', 0, 'buff', '{"buff":"chaotic_might"}', 'nearby_enemies', '{}', '{}', '[{"timer":"duration","seconds":{"fixed":4}}]'),
-('polaric_ash_on_ignite', 0, 'debuff', '{"debuff":"ash"}', 'enemy', '{}', '{}', '[{"timer":"duration","seconds":{"from":"roll"}}]'),
-('polaric_frost_on_freeze', 0, 'debuff', '{"debuff":"frost"}', 'enemy', '{}', '{}', '[{"timer":"duration","seconds":{"from":"roll"}}]');
+('nearby_enemies_chaotic_might_on_kill', 0, 'buff', '{"buff":"chaotic_might"}', 'nearby_enemies', '{}', '{}', '[{"timer":"duration","seconds":{"fixed":4}}]');

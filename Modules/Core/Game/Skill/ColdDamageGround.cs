@@ -23,7 +23,8 @@ public static partial class Game
         Stat.SupportBonechillColdDamagePlusPctFinal, Stat.UniqueRingSupportEffectDamagePlusPctFinal,
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.SupportTrapAndMineDamagePlusPctFinal,
         Stat.SupportTrapDamagePlusPctFinal, Stat.SupportRemoteMine2DamagePlusPctFinal, Stat.SupportDivineCryDamagePlusPctFinal,
-        Stat.SupportCrabTotemDamagePlusPctFinal,
+        Stat.SupportCrabTotemDamagePlusPctFinal, Stat.SupportReducedDurationDamagePlusPctFinal,
+        Stat.SupportGemElementalDamagePlusPctFinal,
     ];
 
     static bool ChillingAreaIncreasesColdTaken(IReadOnlyDictionary<uint, int> stats) =>
@@ -40,7 +41,7 @@ public static partial class Game
         ProjectilesFor(player).AddChillingGround(at, radius, duration, stats);
     }
 
-    static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap)
+    static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap, bool totem = false)
     {
         if (DamageStats.Prohibited(DamageType.Cold, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct)
@@ -49,10 +50,14 @@ public static partial class Game
         if (spell && own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);
         if (mine || trap)
             increased += (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);
+        if (totem) increased += get(Stat.TotemDamagePlusPct);
         double more = ColdGroundMore.Aggregate(1d, (value, stat) => value * Math.Max(0, 1 + own(stat) / 100d));
+        if (mine || trap)
+            more *= Math.Max(0, 1 + get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
         double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return Math.Max(0, own(Stat.BaseColdDamageToDealPerMinute) / 60d) * Math.Max(0, 1 + increased / 100) * more * multiplier
-            * DamageStats.SkillDotMore(DamageType.Cold, get);
+            * DamageStats.SkillDotMore(DamageType.Cold, get)
+            * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
     }
 
     public sealed partial class ProjectileSession
@@ -77,7 +82,8 @@ public static partial class Game
             coldSnapGrounds.RemoveAll(snap => !LiveColdSnap(snap));
             if (coldSnapGrounds.Count == 0) return;
             var point = Vector(monster.Walk.Position(at));
-            int chance = coldSnapGrounds.Where(snap => GroundCoversPoint(snap.Ground, point))
+            long atQuanta = ProjectileRuntime.Time(at);
+            int chance = coldSnapGrounds.Where(snap => GroundCoversPoint(snap.Ground, point, GroundRadiusAt(snap.Ground, atQuanta)))
                 .Select(snap => snap.KillChance).DefaultIfEmpty(0).Max();
             if (chance <= 0 || chance < 100 && AreaRng(Player).Next(100) >= chance) return;
             ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Cold Snap ground kill"));
@@ -89,8 +95,9 @@ public static partial class Game
             var snap = coldSnapGrounds.FirstOrDefault(s => ReferenceEquals(s.Ground, ground));
             if (snap is not { EachSecond: true } || at < snap.NextFrenzy) return;
             var centre = ground.CurrentCentre;
-            if (!area.MonstersNear((centre.X, centre.Y), ground.Radius).Any(p => DamageGroundTarget(p.Value)
-                    && GroundCoversPoint(ground, Vector(p.Value.Walk.Position(at))))) return;
+            double radius = GroundRadiusAt(ground, ProjectileRuntime.Time(at));
+            if (!area.MonstersNear((centre.X, centre.Y), radius).Any(p => DamageGroundTarget(p.Value)
+                    && GroundCoversPoint(ground, Vector(p.Value.Walk.Position(at)), radius))) return;
             snap.NextFrenzy = at + 1;
             ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Vaal Cold Snap"));
             if (GameServer.Core.Diagnostics.ServerTrace.Skills)
@@ -114,13 +121,24 @@ public static partial class Game
                 stat => stat == Stat.SkillEffectDurationPlusPct ? Own(stat) + Get(Stat.ArcticBreathDurationPlusPct) : Own(stat));
             int secondary = Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius);
             int radius = SkillArea.Radius(secondary > 4 ? secondary : 18 + secondary, Get, spell: true);
-            double dps = new SkillDamageContext(SkillHitKind.Spell, caster).Suppressed ? 0
-                : ColdGroundDps(Get, Own, spell: true, shot.FromMine, trap: shot.FromTrapOrMine && !shot.FromMine) * shot.GhorrDotMore;
+            double baseDps = ColdGroundDps(Get, Own, spell: true, shot.FromMine,
+                trap: shot.FromTrapOrMine && !shot.FromMine, totem: shot.FromTotem);
+            double releaseMore = shot.FromTotem || shot.FromTrapOrMine ? shot.DotProfileMore : 1;
+            double dps = new SkillDamageContext(SkillHitKind.Spell, caster)
+                .OverTime(new(DamageType.Cold, baseDps * shot.GhorrDotMore * releaseMore, duration)).DamagePerSecond;
             // Local starting speed for the chilling ground. The Floes gem's native movement modifier applies to it.
             double increase = (long)Get(Stat.ArcticBreathChillingAreaMovementVelocityPlusPct)
                 + Get(Stat.ChillingAreaMovementVelocityPlusPct);
             double pace = 10 * Math.Max(0, 1 + increase / 100);
             int limit = Own(Stat.ArcticBreathMaximumNumberOfSkullsAllowed);
+            double now = ProjectileWorldTime(Player);
+            if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+            {
+                dps *= PlayerHitDamage.SpellDamageMore(Source, DamageTypeHistory.Cold);
+                if (ArcaneSurgeActive(Player, now))
+                    dps *= Math.Max(0, 1 + Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
+            }
+            dps *= LifetapDamageOverTimeMore(Player, now, Own);
             PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(shot.Effect, pace, limit), KillLootSupport.Read(own));
         }
 
@@ -134,10 +152,25 @@ public static partial class Game
             double duration = placed?.EffectDurationSeconds
                 ?? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own);
             double dps = ColdGroundDps(Get, Own, spell: true, mine: placed is { Mine: true }, trap: placed is { Mine: false });
-            if (placed is null)
-                dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, duration)).DamagePerSecond;
+            dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, duration)).DamagePerSecond;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,
+                chillStats: area, loot: KillLootSupport.Read(own));
+        }
+
+        internal void PlaceKatabasisGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster)
+        {
+            var area = SkillAreaStats(Player, own, effect, caster);
+            int Own(uint key) => own.GetValueOrDefault(key);
+            int Get(uint key) => area.GetValueOrDefault(key);
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own);
+            if (duration <= 0) return;
+            double dps = new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(
+                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: false, mine: false, trap: false), duration)).DamagePerSecond;
+            int baseRadius = Own(Stat.ActiveSkillBaseAreaOfEffectRadius) is > 0 and var br ? br : 16;
+            int radius = SkillArea.Radius(baseRadius, Get, spell: false);
+            PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps, Runtime.Now,
                 chillStats: area, loot: KillLootSupport.Read(own));
         }
 
@@ -150,7 +183,7 @@ public static partial class Game
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
                 key => caster.GetValueOrDefault(key), Own);
             double dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(
-                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine: false, trap: false), duration)).DamagePerSecond
+                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine: false, trap: false, totem: true), duration)).DamagePerSecond
                 * damageMore;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(centre), radius, duration, DamageType.Cold, dps, Runtime.Now,
@@ -199,9 +232,9 @@ public static partial class Game
             }
         }
 
-        // Cold Snap's second part: chilled ground at the burst that deals cold damage over time. Live it grows from the
-        // secondary radius to the tertiary one (Cold Snap 15 -> 30, Vaal 20 -> 36 at base), but its art (grd_fx.ao: no
-        // default animation, no growth) is drawn at one size and cannot be rescaled, so the ground covers the final radius.
+        // Cold Snap's second part: chilled ground at the burst that deals cold damage over time. Gameplay coverage grows
+        // linearly from the secondary radius to the tertiary one (Cold Snap 15 -> 30, Vaal 20 -> 36 at base) over its
+        // duration; its art (grd_fx.ao: no default animation, no growth) stays drawn at the final scale.
         internal void PlaceColdSnapGround((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) at, SupportedGem source, double damageMore) =>
             PlaceColdSnapGroundCore(gem.Effect, gem.Gem, at, source.Stats, CharacterPlayerStats(Player), damageMore,
@@ -215,11 +248,11 @@ public static partial class Game
         internal void PlaceColdSnapTotemGround((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) at, SupportedGem source, IReadOnlyDictionary<uint, int> caster, double damageMore) =>
             PlaceColdSnapGroundCore(gem.Effect, gem.Gem, at, source.Stats, caster, damageMore,
-                mine: false, trap: false, durationOverride: null);
+                mine: false, trap: false, durationOverride: null, totem: true);
 
         void PlaceColdSnapGroundCore(int effectRow, uint gemHash, (int X, int Y) at,
             IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, double damageMore,
-            bool mine, bool trap, double? durationOverride)
+            bool mine, bool trap, double? durationOverride, bool totem = false)
         {
             if (!Active) return;
             var area = SkillAreaStats(Player, own, effectRow, caster);
@@ -228,7 +261,7 @@ public static partial class Game
             int Caster(uint key) => caster.GetValueOrDefault(key);
             double duration = durationOverride ?? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Caster, Own);
             double dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(
-                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine: mine, trap: trap), duration)).DamagePerSecond
+                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine, trap, totem), duration)).DamagePerSecond
                 * damageMore;
             int start = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             int end = Math.Max(start, SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius)), Get, spell: true));
@@ -252,7 +285,8 @@ public static partial class Game
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             AddDamageGround(Vector(at), end, duration, DamageType.Cold, dps, Runtime.Now, visual, area,
-                vaal ? new GroundMovement(effectRow, 0, 0, FollowsOwner: true) : null, loot: KillLootSupport.Read(own));
+                vaal ? new GroundMovement(effectRow, 0, 0, FollowsOwner: true) : null, loot: KillLootSupport.Read(own),
+                startRadius: start);
             coldSnapGrounds.RemoveAll(snap => !LiveColdSnap(snap));
             if (DamageGroundsByArea.TryGetValue(Player.Area, out var grounds)
                 && grounds.Grounds.LastOrDefault(g => ReferenceEquals(g.Visual, visual)) is { } placed)

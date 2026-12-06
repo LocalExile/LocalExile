@@ -145,26 +145,24 @@ public static partial class Game
     static bool InFlaskGround(Player player, FlaskGrounds.Kind kind, uint id) =>
         player.FlaskGrounds.Grounds.Any(g => g.Kind == kind && InZone(player, player.Id, FlaskGroundZones, g.Id, id));
 
-    // Bottled Faith checks the target's ground independently of who created it.
-    static bool EnemyOnConsecratedGround(Player player, uint id)
+    static IEnumerable<FlaskGrounds.Ground> EnemyConsecratedGrounds(Player player, uint id, Player? excluding = null)
     {
-        if (!player.Area.Monsters.ContainsKey(id)) return false;
+        if (!player.Area.Monsters.ContainsKey(id)) yield break;
         foreach (var owner in AreaPlayers(player))
         {
-            if (owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
+            if (owner == excluding || owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
             double now = AreaTime(owner);
             foreach (var ground in owner.FlaskGrounds.Grounds)
                 if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends
                     && (ground.SourceAlive?.Invoke(now) ?? true) && InZone(owner, owner.Id, FlaskGroundZones, ground.Id, id))
-                    return true;
+                    yield return ground;
         }
-        return false;
     }
 
-    // The increased damage taken a monster gets from the consecrated grounds covering it: the strongest one.
-    static int ConsecratedEnemyDamageTaken(Player player, uint id) => player.FlaskGrounds.Grounds
-        .Where(g => g is { Kind: FlaskGrounds.Kind.ConsecratedGround, EnemyDamageTakenPct: > 0 } && InZone(player, player.Id, FlaskGroundZones, g.Id, id))
-        .Select(g => g.EnemyDamageTakenPct).DefaultIfEmpty(0).Max();
+    static bool EnemyOnConsecratedGround(Player player, uint id) => EnemyConsecratedGrounds(player, id).Any();
+
+    static int ConsecratedEnemyDamageTaken(Player player, uint id, Player? excluding = null) =>
+        EnemyConsecratedGrounds(player, id, excluding).Select(g => Math.Max(0, g.EnemyDamageTakenPct)).DefaultIfEmpty(0).Max();
 
     internal static bool OnConsecratedGround(FlaskGrounds.State state, bool alive, IEnumerable<FlaskGrounds.Ground> covering, double now)
     {
@@ -287,8 +285,9 @@ public static partial class Game
             SyncFlaskGroundZones(player);
         }
         // A ground placed this step has its members from the next movement update; until then its cells decide.
-        var covering = state.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround
-            && (InZone(player, player.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here)));
+        var covering = AreaPlayers(player).Where(owner => !owner.Closed && !owner.LeavingArea)
+            .SelectMany(owner => owner.FlaskGrounds.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround
+                && (InZone(owner, owner.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here))));
         bool wasCurseImmune = state.CurseImmune;
         int previousRegen = state.EnhancedLifeRegenerationPerMinutePct;
         bool consecratedChanged = SetConsecratedGroundBuff(player, OnConsecratedGround(state, alive, covering, now));

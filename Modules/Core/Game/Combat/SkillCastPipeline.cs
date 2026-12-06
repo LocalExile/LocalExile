@@ -147,7 +147,8 @@ public static partial class Game
         state.MomentumTravel = player.Walk.ObserveTravel(AreaTime(player));
         var baseSkill = BaseSupportedSkill(player, skillId);
         if (SkillsFor(player).EffectId(baseSkill.Effect) is TwisterEffect or CatStealthCryEffect or KineticAnomalyEffect
-            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect)
+            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect
+            || IsCrucibleWeaponTriggerEffect(SkillsFor(player).EffectId(baseSkill.Effect)))
             return false;
         if (state.ActionToken is not null
             && (player.ActionCount != state.Action
@@ -351,19 +352,31 @@ public static partial class Game
         if (gem.Name is not null && BannerAuraRow(SkillsFor(player).EffectId(gem.Effect)) != 0)
         {
             var (accepted, activated) = await ToggleBanner(player, skillId, state.Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            }
             return accepted;
         }
         if (gem.Name is not null && CooldownTriggerController(SkillsFor(player).EffectId(gem.Effect)) != 0)
         {
             var (accepted, activated) = await ToggleCooldownTrigger(player, skillId, state.Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            }
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ApproachingFlamesEffect)
         {
             var (accepted, activated) = await ToggleApproachingFlames(player, skillId, state.Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            }
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == UnhingeEffect)
@@ -371,7 +384,11 @@ public static partial class Game
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == MadnessEffect)
         {
             var (accepted, activated) = await ToggleMadnessWithActivation(player, skillId, gem.Effect, state.Current, state.CooldownUse);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            }
             return accepted;
         }
         // Paid Vaal admission already reserved this swing atomically with its cost, before the native echo.
@@ -385,10 +402,10 @@ public static partial class Game
         {
             double duration = ShieldWeapon(player, skillId) is { } shieldWeapon
                 ? SupportedOffHandAttackSeconds(player, skillId, shieldWeapon)
-                : StartingAttackSeconds(player, skillId, state.Sequence);
+                : PreBypassOrAttackSeconds(player, skillId, state.Sequence, state.CooldownUse, starting: true);
             double now = state.Context.SwingAt ?? AreaTime(player);
             double next = player.NextAttackAt;
-            bool ready = AttackTiming.Ready(now, next, duration);
+            bool ready = AttackReadyAt(player, now, next, duration);
             if (ready)
             {
                 state.ReservedNextAttackAt = next;
@@ -428,6 +445,11 @@ public static partial class Game
                 accepted = await TogglePetrifiedBlood(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
             }
+            else if (IsCraftedAspectEffect(effectId))
+            {
+                activated = !CraftedAspectActive(player, effectId!);
+                accepted = await ToggleCraftedAspect(player, skillId, gem.Effect, gem.Name, reservation);
+            }
             else if (effectId == ThirstForBloodEffect)
             {
                 activated = !ThirstForBloodActive(player);
@@ -438,8 +460,14 @@ public static partial class Game
                 activated = effectId == "TemporalRift" || !player.Auras.ContainsKey(skillId);
                 accepted = await ToggleAura(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
+                if (accepted) RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+                return accepted;
             }
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            }
             return accepted;
         }
         state.Dash = gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect));
@@ -530,7 +558,7 @@ public static partial class Game
                         state.DoubleStrikePairs = BeginDoubleStrikeUse(player, skillId, paymentGem, state.Sequence,
                             state.CooldownUse?.Attack?.At ?? context.SwingAt ?? AreaTime(player), previous);
                     if (state.DoubleStrikePairs is null)
-                        ReserveMeleeRepeats(player, skillId, SupportedAttackSeconds(player, skillId, state.Sequence));
+                        ReserveMeleeRepeats(player, skillId, PreBypassOrAttackSeconds(player, skillId, state.Sequence, state.CooldownUse, starting: false));
                 }
             }
             if (paid && cost > 0)
@@ -598,8 +626,8 @@ public static partial class Game
                 using (ProjectileMutation(player, advance: false))
                     TryTriggerTawhoasChosenLocked(player, skillId, state.From, state.To, state.TargetId, ProjectileWorldTime(player));
             PhaseRunOnSkillUse(player, skillId);
+            WitheringStepOnSkillUse(player, skillId);
         }
-        if (gem.Name is not null) WitheringStepOnSkillUse(player, skillId);
         return null;
     }
 
@@ -767,6 +795,8 @@ public static partial class Game
                 () => Task.FromResult(ReleaseAffliction(player, SupportedSkill(player, skillId), state.To, state.TotemPlacementCurrent))));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ShaperMemoryEffect)
             return CompleteSupportedUse(await CastShaperMemory(player, skillId, state.To, state.Current));
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == PetrificationStatueEffect)
+            return CompleteSupportedUse(await CastPetrificationStatue(player, skillId, state.To, state.Current));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == QueensDemandEffect && state.SpellCastMs is int queenCast)
             return CompleteSupportedUse(ScheduleQueensDemand(player, skillId, state.To, queenCast,
                 context.SwingAt ?? AreaTime(player), state.RecoveryGeneration, state.Current));

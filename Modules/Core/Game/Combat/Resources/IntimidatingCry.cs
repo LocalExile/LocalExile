@@ -34,6 +34,8 @@ public static partial class Game
         internal readonly ConcurrentQueue<CryGift> Inbox = new();
         internal readonly List<CryGift> Gifts = [];
         internal int Exerts, SeismicExerts, SeismicArea, AncestralExerts, AncestralTargets, PresentedMovement;
+        // The Seismic Cry area last folded into the client's slam skill records (SeismicSlamArea).
+        internal int PresentedSeismicArea;
         internal int RallyingExerts, RallyingDamage;
         internal int InfernalExerts, BattlemagesExerts;
         internal (ushort Id, ushort Action) IntimidatingDisplay, SeismicDisplay, AncestralDisplay,
@@ -56,6 +58,7 @@ public static partial class Game
             state.Epoch = player.ProjectileEpoch;
             state.Sources.Clear(); state.Pending.Clear(); state.Gifts.Clear();
             state.Exerts = state.SeismicExerts = state.AncestralExerts = state.RallyingExerts = 0;
+            state.SeismicArea = state.PresentedSeismicArea = 0;
             state.InfernalExerts = state.BattlemagesExerts = 0;
             state.IntimidatingDisplay = state.SeismicDisplay = state.AncestralDisplay = default;
             state.RallyingDisplay = state.InfernalDisplay = state.BattlemagesDisplay = default;
@@ -99,6 +102,20 @@ public static partial class Game
         Sync(RallyingExertTag, cry.RallyingExerts, cry.RallyingDisplay);
         Sync(InfernalExertTag, cry.InfernalExerts, cry.InfernalDisplay);
         Sync(BattlemagesExertTag, cry.BattlemagesExerts, cry.BattlemagesDisplay);
+        // The client sizes a slam's art from its skill record's area stats (GemSkills), not from the exertion buff:
+        // resend the records when Seismic Cry's more area starts or ends.
+        if (SeismicSlamArea(player) is var seismic && seismic != cry.PresentedSeismicArea)
+        {
+            cry.PresentedSeismicArea = seismic;
+            ProjectilesFor(player).Enqueue(() => SendSkills(player));
+        }
+    }
+
+    /// <summary>Seismic Cry's more area for the player's next exerted slam, 0 when no slam is exerted by it.</summary>
+    internal static int SeismicSlamArea(Player player)
+    {
+        var cry = CryOf(player);
+        return cry.SeismicExerts > 0 ? cry.SeismicArea : 0;
     }
 
     static void ReconcileCatCrySourcesLocked(Player player, double now)
@@ -444,15 +461,20 @@ public static partial class Game
         if (warcries == 0 && !ambush)
             return ((playerStats?.GetValueOrDefault(Stat.NonExertedAttacksDealNoDamage) ?? 0) != 0
                 || (skill?.GetValueOrDefault(Stat.NonExertedAttacksDealNoDamage) ?? 0) != 0) ? 0 : 1;
-        double warcryMore = Math.Max(0, 1 + (skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalPerWarcryExertingAction) ?? 0) / 100d * warcries);
-        double exertedMore = Math.Max(0, 1 + (skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalIfExerted) ?? 0) / 100d);
         long globalMorePct = (long)(playerStats?.GetValueOrDefault(Stat.EmpoweredAttackDamagePlusPctFinal) ?? 0)
             + (skill?.GetValueOrDefault(Stat.EmpoweredAttackDamagePlusPctFinal) ?? 0);
         double globalMore = globalMorePct == 0 ? 1 : Math.Max(0, 1 + globalMorePct / 100d);
         long helmetPerCry = (long)(playerStats?.GetValueOrDefault(Stat.UniqueHelmetDamagePlusPctFinalPerWarcryExertingAction) ?? 0)
             + (skill?.GetValueOrDefault(Stat.UniqueHelmetDamagePlusPctFinalPerWarcryExertingAction) ?? 0);
         double helmetMore = helmetPerCry == 0 ? 1 : Math.Max(0, 1 + helmetPerCry / 100d * warcries);
-        return warcryMore * exertedMore * globalMore * helmetMore * (1 + rallyingDamage.GetValueOrDefault() / 100d);
+        return OverexertionDamageMore(skill, warcries) * globalMore * helmetMore * (1 + rallyingDamage.GetValueOrDefault() / 100d);
+    }
+
+    static double OverexertionDamageMore(IReadOnlyDictionary<uint, int>? skill, int warcries)
+    {
+        int perWarcry = skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalPerWarcryExertingAction) ?? 0;
+        int ifExerted = skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalIfExerted) ?? 0;
+        return Math.Max(0, 1 + perWarcry / 100d * warcries) * Math.Max(0, 1 + ifExerted / 100d);
     }
 
     static DamagePacket WithExertedAttackDamage(DamagePacket hit, IReadOnlyDictionary<uint, int>? skill, bool exerted,

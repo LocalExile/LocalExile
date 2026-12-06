@@ -98,7 +98,8 @@ Nothing yet.
   for gems in their source item, independently of links; automated tests cover their addition and removal.
   Every third Ruthless-supported use is a Ruthless Blow ([25](../docs/protocol/25-gem-supports.md)).
   Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, with damage and resistance
-  bonuses from the lowest counter ([25](../docs/protocol/25-gem-supports.md)).
+  bonuses from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each counter's buff carries its amount,
+  which fills the Resonance ring.
   Local socketed level/quality bonuses apply to physical gems, including support gems, without raising requirements.
   Cast when Damage Taken checks its level cap against an equipment-granted skill's level; Varunastra fits one-hand
   melee skill and support restrictions.
@@ -122,6 +123,9 @@ Nothing yet.
   Multistrike repeats full swings within one paid use, cancels remaining repeats with the action, and keeps
   the native panel's per-hit damage convention.
   Melee Splash checks the radius of each strike before counting its targets, and `melee_splash` (Tribal Fury, items/enchants) plus `melee_splash_area_of_effect_+%` apply to Melee Strike skills only ([25](../docs/protocol/25-gem-supports.md)).
+  A melee Strike's skill record carries `virtual_number_of_spirit_strikes` and `virtual_melee_splash`,
+  from which the client draws its spirit strikes and splash.
+  With `melee_strike_skill_strike_previous_location` it also carries the number of previous locations to strike.
   Maim, Bloodlust for melee physical-origin damage, Pulverise, Rage, Power Charge on Critical, Volatility, Combustion, Item Quantity, Item Rarity,
   Iron Grip and Iron Will apply their stats as well ([25](../docs/protocol/25-gem-supports.md)).
   Manaforged Arrows triggers off paid bow uses and channelled bow ticks and scales supported hit and ailment damage.
@@ -189,6 +193,9 @@ Nothing yet.
   to grant a timed aura that removes mana costs for the caster and nearby allies while preserving other skill costs.
   Rejuvenation Totem regenerates life for nearby players and minions; the Vaal version also redirects part of allies'
   hit damage into the totem's life.
+  Vaal Ice Shot fires Ice Shot's arrow and summons its Mirage Sharpshooters for the skill duration; each of the
+  player's Ice Shot uses makes them fire Vaal Ice Shot at the target from where they stand, without projectile-count
+  modifiers. Their shooting animation is not played (as with Mirage Archer).
   Offline regressions cover Vaal Heavy Strike contact and knockback, Vaal Arctic Armour mitigation, Blazing Salvo
   impacts and the three Spectral Shield Throw variants.
   Unsupported Vaal casts remain refused even with souls; see [27](../docs/protocol/27-vaal-souls.md).
