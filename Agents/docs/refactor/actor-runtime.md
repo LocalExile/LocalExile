@@ -50,10 +50,14 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 - `SpawnedMonster` stays the actor. No ECS and no universal `Entity`.
 - New mobs stay data-first (`MonsterKit`/`MonsterKitHooks`); a code-only mob uses a small controller
   hook, not the encounter lifecycle. `IEncounter` is for multi-actor authored fights.
+- AI timing is one area mode: `Base` (default) keeps the legacy step cadence with no plan/path caps;
+  `Budgeted` opts into LOD, the 4 ms planning cap and 32 paths/frame. `aiTimingMode` is read once
+  when the module loads; each area snapshots it, so a reload never flips a running area.
 - No published `Game` signature breaks: `KnockbackCommitLocked` is the original three-argument method again, and the
   area-aware overload is internal. `mod-compat` resolves 9 published mods with 0 missing; the campaign encounter hook
   classes are internal `IEncounter` objects no published mod uses, and new diagnostics (`MonsterAiSnapshot`,
-  `MonsterAiTrace`) and ability types are additive.
+  `MonsterAiTrace`) are additive. `PathRequestQueue`, `MonsterAiCadence.Paths` and `KingInMists.CleanupOnUnload`
+  are internal.
 - Exact-area rows run before `AllAreas` rows, so packet order is unchanged.
 - Kill hooks only report to the live encounter; the host's next `Step` applies the change.
 - On unload, `StopEncounters`/`CleanupEncounters` stop every live encounter before `RuleTables.Empty`.
@@ -106,16 +110,24 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   launching, and `IntentExecutor.Run` observes faults; `Leaving` drops the per-player encounter entries, including
   `Act6To8SideBossPolish`'s magma exposure; the encounter host creates one context per live object and allocates
   its scan list and viewers only when a boss is found; `Monsters.cs` UTF-8 is restored.
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1508 passed, 1 skipped,
+- Parity pass (2026-12-06, after the architecture audit): `AiTimingMode` defaults to `Base` and
+  `Budgeted` is opt-in; `PathRequestQueue`/`MonsterAiCadence.Paths`/`KingInMists.CleanupOnUnload` are
+  internal; SideBoss selects the giant trigger from the event that saw all aberrations dead at report
+  time, Gemling applies each reported death separately (scan deaths stay one batch), and
+  `EncounterLeaving`/`StopEncounters` isolate a throwing encounter so the rest still clean up. The
+  exact chance-on-hit knockback path, isolated Rampage cancel count, 135/270 leash distance and the
+  concurrent duplicate-start race remain live-evidence gaps.
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1520 passed, 1 skipped,
   0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
-  concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key and the base MinAgroRange targeting, plus
-  coverage of `RetireMonsters`, one-context-per-encounter and busy-pass/budget deferral; `mod-compat`
+  concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key, the base MinAgroRange targeting,
+  SideBoss/Gemling kill semantics, both AI timing modes and encounter leaving/stop isolation; `mod-compat`
   checked all 9 published mods with 0 missing before the upstream `pob-1.0.5` asset was removed (the final rerun
-  stopped at its GitHub 404 after six mods, all six with 0 missing). `PerfBench boss`: host pass
-  **0.021-0.024 ms average / 0.52-0.725 ms peak**; `planner` **681.948-708.545 us/step and
-  80.086-80.089 KB/step**; `busy` **102.999 / 132.672 / 145.162 ms per game second** (median 132.672) in three runs
-  on a shared machine. The busy figure has no same-run upstream baseline and its spread is wider than the +/-20%
-  band, so it is a range, not a regression or an improvement claim.
+  stopped at its GitHub 404 after six mods, all six with 0 missing). `PerfBench boss` on the Base default:
+  host pass **0.022 ms average / 0.631 ms peak**; `planner` **735.971 us/step and 80.088 KB/step**;
+  `busy` **143.598 / 167.075 / 216.935 ms per game second** (median 167.075) in three runs on a shared machine.
+  The previous `Budgeted` opt-in measured **0.021-0.024 ms / 0.52-0.725 ms** host, **681.948-708.545 us/step**,
+  and **102.999 / 132.672 / 145.162 ms/s** (median 132.672). Neither busy range has a same-run upstream
+  baseline and both spreads are wider than the +/-20% band, so they are ranges, not regression/improvement claims.
 - Review-fix live runs (2026-12-06, Nullifier clients with lazy buffers off): the first run (head `b6df8cfd7`)
   reproduced ordinary combat and ownership (`invariant=ok`), Leap Slam knockback (nine shoves, no wedge), a
   Rampage tier-15 stun nova, a Primeval Watcher notice at about 16 cells but not at about 35, one King fight start
@@ -126,6 +138,11 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   exact chance-on-hit knockback path, an isolated Rampage cancel count, the 135/270 leash distance and the
   concurrent duplicate-start race were not reproduced live. Both runs restored the database, stopped their
   processes and left `git status` clean.
+- Post-parity live smoke (head `a194079c8`, `-PortBase 25200`, Nullifier): Gruthkul controller/casts ran
+  without errors; Abberath sent the jump-out marker `0x02bb` Creates before the `DoorAbberathPhase1/2`
+  Creates (`21:06:15.778`), restoring the base order; Vilenta's controller ran without errors, but its
+  current layout had no door placements, so the gate-create check was `not-reproduced`. `invariant=ok`,
+  no `intent action failed`/`encounter pass failed`/`fight failed`; database restored.
 - Re-verified on the review-fix head (2026-12-06, DirectX 11 session; the `-Nullifier` path did not
   start on this client build): Gruthkul `2_7_9` controller active, Upheaval/Despair Wave/Earthquake casts,
   and the sub-50% enrage after damage; Abberath `2_6_8` phase 1 controller and Meteor Upheaval casts; the
