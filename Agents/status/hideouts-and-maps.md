@@ -162,6 +162,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
   Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
+  Ctrl+click moves items into and out of Rog's disenchanting (`0x0109`) and the map devices (`0x010a`).
 - Act 11 Atlas endgame progression (verified live in 3.29.3d): unconditional endgame flag bypass removed (kept as
   `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
@@ -199,10 +200,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Valdo's Oubliette (live 2026-11-27: box, mods, name/layout/reward lines). Of the modifiers, the "contains …" bosses,
   inhabitants, extra packs, extra random mods, rare-mods-on-kill and the player/monster stat ones act; the daemons,
   apparitions, Maven, fatal timer, portal decay, solo mode, Void on death and league-completion requirements do not.
-- Voidborn Reliquary (Atlas module, `VoidbornReliquary`): the key's recipe opens `ClassicTreasury_Cosmic`, where a Relic
-  Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
-  (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
-  vaults stay empty.
+- Reliquary Vaults (Atlas module, `VoidbornReliquary`): 14 vaults (`ClassicTreasury_Cosmic`, Ancient, Timeworn, Vaal,
+  and 10 Uber Pinnacle vaults) backed by world.db (`voidborn_reliquary_outcomes`, `reliquary_vaults`,
+  `reliquary_vault_rewards`); each opens a Relic Vault chest dropping a themed foil unique (not checked live).
 - Named scarabs: Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
   Bestiary's additional red beasts/family lures/Shadowed Crow/capture copies and Sulphite's owner yield/Fumes.
   Delirium, Shaper/Elder influence, Legion, Abyss, Mercenary, Expedition, Incursion, Betrayal and Pandemonium inputs

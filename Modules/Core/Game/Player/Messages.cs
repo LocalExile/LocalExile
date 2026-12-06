@@ -368,7 +368,12 @@ public static partial class Game
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
                     // there at its own speed instead (ShieldCharge.cs).
                     if (leap is not null) { CommitLeapSlam(player, leap); movedByCast = leap.Landing != leap.From; }
-                    else if (flicker && flickerTo is { } to) { player.Walk.Teleport(to.Landing.X, to.Landing.Y, at); movedByCast = to.Landing != (px, py); }
+                    else if (flicker && flickerTo is { } to)
+                    {
+                        player.Walk.Teleport(to.Landing.X, to.Landing.Y, lockstep ? ProjectileWorldTime(player) : actionAt);
+                        player.Walk.Face(to.Landing, to.At);
+                        movedByCast = to.Landing != (px, py);
+                    }
                     else if (resolvedTravel && travelTo is { } fd)
                     {
                         player.Walk.Teleport(fd.X, fd.Y, at);
@@ -388,10 +393,16 @@ public static partial class Game
                 }
                 // With no monster in range, Flicker Strike is not used: no cost, cooldown use or charge.
                 bool noFlickerTarget = false;
+                (int X, int Y)? flickerFrom = null;
                 bool FlickerAdmit()
                 {
-                    double t = Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
-                    flickerTo = FlickerDestination(player, gem.Effect, use.SkillId, player.Walk.Position(t), (use.X, use.Y), 0, t);
+                    double t = ProjectileWorldTime(player);
+                    // Predictive PlayerWalk runs on ClockAt (Move / ApplyMovementSpeed); match that clock for the
+                    // player's cell while querying monster positions on AreaTime (swingAt stays clamped to AreaTime).
+                    double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
+                    var playerAt = player.Walk.Position(walkAt);
+                    flickerFrom = playerAt;
+                    flickerTo = FlickerDestination(player, gem.Effect, use.SkillId, playerAt, (use.X, use.Y), 0, t);
                     noFlickerTarget = flickerTo is null;
                     return !noFlickerTarget;
                 }
@@ -431,7 +442,7 @@ public static partial class Game
                                 (use.X, use.Y)) is not null
                             : null))
                     {
-                        if (noFlickerTarget) await FlickerRefused(player, gem.Name);
+                        if (noFlickerTarget) await FlickerRefused(player, gem.Name, flickerFrom);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
                         else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
                         else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
@@ -457,7 +468,10 @@ public static partial class Game
                 }
                 Mark("begin");
                 bool projectileRuntime = cast && gem.Name is not null && (UsesProjectileRuntime(gem.Effect) || leapSkill || chargeBonus != 0);
-                double? swingAt = attack || player.Connection.LockstepClient ? LockstepScheduledAt(player, at) : null;
+                // Clamp predictive ground-attack swingAt to AreaTime so wall-clock ClockAt ahead of lagged area frames
+                // never schedules hits or NextAttackAt into the future (stalling follow-up attacks).
+                double? swingAt = attack || player.Connection.LockstepClient
+                    ? LockstepScheduledAt(player, leap?.At ?? Math.Min(at, AreaTime(player))) : null;
                 Action? startCharge = null;
                 Task<bool>? castTask = projectileRuntime ? CastGemSkillWithAdmission(player,
                     chargeBonus != 0 ? start => startCharge = start : null, use.SkillId,
@@ -536,7 +550,7 @@ public static partial class Game
                     await FlickerArt(player, gem.Gem, (px, py), flickerDestination.Landing);
                     await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, flickerDestination.Landing.X, flickerDestination.Landing.Y),
                         $"0x01b7 {gem.Name} to ({flickerDestination.Landing.X}, {flickerDestination.Landing.Y}) for monster 0x{flickerDestination.Id:x} "
-                        + $"at ({flickerDestination.At.X}, {flickerDestination.At.Y}) (t={at:0.000})");
+                        + $"at ({flickerDestination.At.X}, {flickerDestination.At.Y}) (t={swingAt ?? at:0.000})");
                 }
                 if (flicker) await GrantFlickerSpeed(player, use.SkillId);
                 if (flameDash && movedByCast)

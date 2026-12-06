@@ -313,20 +313,6 @@ public static class CharacterSaves
     public static void SetPetrifiedBlood(string character, bool active) =>
         Update(character, save => save with { PetrifiedBlood = active });
 
-    const string EnergyBladeModuleKey = "core.energy_blade";
-
-    /// <summary>Whether Energy Blade should be restored when entering a non-town area.</summary>
-    public static bool EnergyBladeRemembered(string character) =>
-        Saves.IsOpen && !string.IsNullOrEmpty(character) && ModuleData(character, EnergyBladeModuleKey) == "1";
-
-    /// <summary>Persists Energy Blade toggle intent across areas, relogs, and server restarts.</summary>
-    public static void SetEnergyBlade(string character, bool active)
-    {
-        if (!Saves.IsOpen || string.IsNullOrEmpty(character)) return;
-        if (active) ChangeModuleData(character, EnergyBladeModuleKey, _ => "1");
-        else RemoveModuleData(character, EnergyBladeModuleKey);
-    }
-
     /// <summary>What the character's save remembers to restore outside a town: the auras that were on (GrantedEffects
     /// Ids), the stance and whether Petrified Blood was on.</summary>
     public static (IReadOnlyList<string> Auras, string? Stance, bool PetrifiedBlood) Remembered(string character) =>

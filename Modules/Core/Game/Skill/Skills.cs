@@ -2084,6 +2084,7 @@ public static partial class Game
         ClearInstantBuffSkillsLocked(player, gone);
         if (CurrentEnergyBlade(player) is { } blade && gone.Contains(blade.Skill) && ClearEnergyBlade(player))
         {
+            if (!InTown(player)) SetEnergyBladeRemembered(CharacterName(player), false);
             EnergyBladeChanged(player);
             _ = PublishEnergyBlade(player);
         }

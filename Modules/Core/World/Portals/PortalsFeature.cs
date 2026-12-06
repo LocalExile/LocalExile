@@ -162,146 +162,6 @@ static class PortalsFeature
             activate.Target, activate.Index, $"0x00d8 activate the map device (target 0x{activate.Target:x4}, index {activate.Index})",
             allowCampaign: true);
 
-    /// <summary>Returns a button label (e.g. <c>"Open: Incandescent Invitation"</c>) when the player is at a Map Device
-    /// and has a standalone non-Atlas invitation, boss key, Reliquary Key, or fragment set sitting in its slots (including
-    /// the scarab/fragment slots); null otherwise.</summary>
-    internal static string? OpenableNonAtlasLabel(Player player)
-    {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return null;
-        if (MapDeviceHere(player) is null) return null;
-        var all = ItemsOf(player).Items(PlayerInventories.MapDevice);
-        if (all.Count == 0) return null;
-        var nonMapNonScarab = new List<(InventoryItem Item, ItemCatalog.BaseType Type)>();
-        var rows = new List<int>();
-        foreach (var it in all)
-        {
-            if (Items.ByHash(it.Item.TypeHash) is not { } bt) continue;
-            bool isMap = bt.Class is MapDevice.MapClass or MapDevice.MapKeyClass
-                || bt.Components.Contains("Map") || bt.Components.Contains("MapKey");
-            if (isMap || MapDevice.IsScarab(it.Item.TypeHash)) continue;
-            nonMapNonScarab.Add((it, bt));
-            rows.Add(bt.Row);
-        }
-        if (rows.Count == 0 || !MapDevices.OpensWithoutMap(rows)) return null;
-        if (nonMapNonScarab.Count == 1)
-            return $"Open: {nonMapNonScarab[0].Type.Name}";
-        var slots = nonMapNonScarab.Select(e => new MapDevice.Slot(e.Item.Item.TypeHash, e.Type.Class, e.Type.Name,
-            e.Type.Row, e.Item.Item.Mods, e.Item.Item.Quality)
-        {
-            AlternateQualityType = e.Item.Item.AlternateQualityType,
-            Components = e.Type.Components,
-            Rarity = e.Item.Item.Rarity,
-            Corrupted = e.Item.Item.Corrupted,
-            BaseId = e.Type.Id,
-            NameWords = e.Item.Item.NameWords,
-            SourceItem = e.Item.Item,
-        }).ToArray();
-        if (MapDevices.Check(slots, CharacterName(player), Items.Mods, out _, campaign: false, player: player) is { } opening)
-            return $"Open: {opening.Area.Name}";
-        return "Open Map (/open)";
-    }
-
-    /// <summary>Chat command <c>/open [map | &lt;item name&gt;]</c> / <c>/openmap</c>: activates items currently in the Map
-    /// Device slots (including non-Atlas invitations, boss tokens like The Black Barya, Reliquary Keys, or fragment sets
-    /// placed in the scarab/fragment slots that the 3.29 Atlas Map Device UI will not activate), or a named recipe item
-    /// directly from the Map Device or inventory.</summary>
-    internal static async Task ActivateMapDeviceCommand(Player player, string[] args)
-    {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        Task Tell(string text) => Send(player, InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
-        if (MapDeviceHere(player) is null)
-        {
-            await Tell("There is no Map Device here. Go to your Hideout or Karui Shores first.");
-            return;
-        }
-        var items = ItemsOf(player);
-        string query = string.Join(' ', args).Trim();
-        bool wantsDevice = query.Length == 0
-            || string.Equals(query, "map", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(query, "device", StringComparison.OrdinalIgnoreCase);
-
-        if (!wantsDevice)
-        {
-            InventoryItem? FindNamed(byte row, out ItemCatalog.BaseType? foundType)
-            {
-                foundType = null;
-                InventoryItem? partial = null;
-                ItemCatalog.BaseType? partialType = null;
-                foreach (var it in items.Items(row))
-                {
-                    if (Items.ByHash(it.Item.TypeHash) is not { } t) continue;
-                    if (!MapDevice.AcceptsItem(it.Item.TypeHash, t.Class, player) && !MapDevices.OpensWithoutMap([t.Row])) continue;
-                    if (string.Equals(t.Name, query, StringComparison.OrdinalIgnoreCase))
-                    {
-                        foundType = t;
-                        return it;
-                    }
-                    if (partial is null && t.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    {
-                        partial = it;
-                        partialType = t;
-                    }
-                }
-                foundType = partialType;
-                return partial;
-            }
-
-            if (FindNamed(PlayerInventories.MapDevice, out _) is { } inDevice)
-            {
-                await ActivateDeviceSlots(player, PlayerInventories.MapDevice, [inDevice],
-                    target: 0, bossOptionInput: 0, $"/open \"{query}\" (from Map Device)", allowCampaign: true);
-                return;
-            }
-            if (FindNamed(PlayerInventories.MainInventory, out _) is { } inInv)
-            {
-                await ActivateDeviceSlots(player, PlayerInventories.MainInventory, [inInv],
-                    target: 0, bossOptionInput: 0, $"/open \"{query}\" (from inventory)", allowCampaign: false);
-                return;
-            }
-            await Tell($"No Map Device item matching \"{query}\" was found in your Map Device or inventory.");
-            return;
-        }
-
-        var all = items.Items(PlayerInventories.MapDevice);
-        if (all.Count == 0)
-        {
-            await Tell("Put an invitation, boss key, fragment set, or map in your Map Device (top or scarab slots) first, or run /open <item name>.");
-            return;
-        }
-
-        // If a standalone non-Atlas recipe (e.g. Incandescent Invitation, The Black Barya, Reliquary Key, or boss fragments)
-        // was placed in the scarab/fragment slots while a map or scarabs sit in other slots, open ONLY that recipe set so
-        // the leftover map/scarabs are not consumed or rejected.
-        var nonMapNonScarab = new List<InventoryItem>();
-        var nonMapNonScarabRows = new List<int>();
-        bool hasMapOrScarab = false;
-        foreach (var it in all)
-        {
-            var bt = Items.ByHash(it.Item.TypeHash);
-            bool isMap = bt is not null && (bt.Class is MapDevice.MapClass or MapDevice.MapKeyClass
-                || bt.Components.Contains("Map") || bt.Components.Contains("MapKey"));
-            bool isScarab = MapDevice.IsScarab(it.Item.TypeHash);
-            if (isMap || isScarab)
-            {
-                hasMapOrScarab = true;
-            }
-            else if (bt is not null)
-            {
-                nonMapNonScarab.Add(it);
-                nonMapNonScarabRows.Add(bt.Row);
-            }
-        }
-        if (hasMapOrScarab && nonMapNonScarab.Count > 0 && MapDevices.OpensWithoutMap(nonMapNonScarabRows))
-        {
-            await ActivateDeviceSlots(player, PlayerInventories.MapDevice, nonMapNonScarab,
-                target: 0, bossOptionInput: 0, "/open map (non-Atlas recipe in Map Device slots)", allowCampaign: false);
-            return;
-        }
-
-        await ActivateDeviceSlots(player, PlayerInventories.MapDevice, all,
-            target: 0, bossOptionInput: 0, "/open map (Map Device)", allowCampaign: true);
-    }
-
     // C→S 0x0297, the map receptacle's Memory Line Activate (mode 0x5e, inventory row 94 MemoryLineMaps1).
     internal static Task ActivateMemoryLine(Player player, byte bossOption) =>
         ActivateDeviceSlots(player, PlayerInventories.MemoryLineMaps, ItemsOf(player).Items(PlayerInventories.MemoryLineMaps),
@@ -371,9 +231,74 @@ static class PortalsFeature
             : new MapDevice.Slot(i.Item.TypeHash, "", $"Item 0x{i.Item.TypeHash:x8}", -1, [], 0) { SourceItem = i.Item })];
         byte bossOption = !campaign && bossOptionInput is >= 1 and <= 3 ? bossOptionInput : (byte)0;
         var opening = MapDevices.Check(checkedSlots, CharacterName(player), Items.Mods, out string why, campaign: campaign, player: player);
+        if (opening is not null && !campaign)
+        {
+            // Unwavering Vision (map_device_cannot_augment_maps_with_fragments): refuse maps augmented by scarabs/fragments.
+            if (opening.Mods.FragmentCount > 0 && global::Game.AtlasStats(player).GetValueOrDefault(Stat.MapDeviceCannotAugmentMapsWithFragments) > 0)
+            {
+                opening = null;
+                why = "Unwavering Vision prevents augmenting Maps with Scarabs or Fragments.";
+            }
+            else if (opening.Mods.Get(Stat.MapNumberOfAdditionalMods) is int extraMods and > 0
+                && checkedSlots.FirstOrDefault(s => s.IsMap) is { } mapSlot
+                && Items.ByHash(mapSlot.TypeHash) is { } mapType)
+            {
+                // Cartography Scarab of Risk: roll X additional random map explicit modifiers onto the opened map.
+                var extraExplicit = opening.Mods.ExplicitMods.ToList();
+                var extraKinds = opening.Mods.ExplicitModKinds.ToList();
+                var sum = opening.Mods.Stats.ToDictionary();
+                var rolls = RollsFor(player);
+                var rng = AreaRng(player);
+                var probe = ItemCatalog.Create(mapType) with { ItemLevel = (byte)Math.Clamp(opening.Area.Level, 1, 100), Rarity = ItemRarity.Rare };
+                var rolledExtra = rolls.Roll(probe, ItemRarity.Rare, rng, shape: (extraMods, Math.Max(1, (extraMods + 1) / 2)));
+                foreach (var mod in rolledExtra.Mods.Where(m => m.Section == ModSection.Explicit).Take(extraMods))
+                {
+                    if (Items.Mods.ByHash(mod.Hash) is not { } def) continue;
+                    var own = new Dictionary<uint, int>();
+                    for (int s = 0; s < def.Stats.Count && s < mod.Values.Count; s++)
+                        if (mod.Values[s] != 0)
+                        {
+                            uint st = def.Stats[s].Id;
+                            own[st] = own.GetValueOrDefault(st) + mod.Values[s];
+                            sum[st] = sum.GetValueOrDefault(st) + mod.Values[s];
+                        }
+                    if (own.Count > 0)
+                    {
+                        extraExplicit.Add(own);
+                        extraKinds.Add(def.GenerationType);
+                    }
+                }
+                opening = opening with
+                {
+                    Mods = new MapMods(sum, opening.Mods.Quality)
+                    {
+                        ExplicitMods = extraExplicit, ExplicitModKinds = extraKinds,
+                        Implicit = opening.Mods.Implicit, Fragments = opening.Mods.Fragments,
+                        FragmentCount = opening.Mods.FragmentCount, ScarabCount = opening.Mods.ScarabCount,
+                        ScarabKinds = opening.Mods.ScarabKinds, MapRarity = opening.Mods.MapRarity,
+                        Corrupted = opening.Mods.Corrupted, AtlasFamilies = opening.Mods.AtlasFamilies,
+                        ContentFlags = opening.Mods.ContentFlags,
+                    },
+                };
+            }
+        }
         if (opening is not null && bossOption != 0)
             opening = opening with { BossOption = global::Game.EligibleBossOption(player, opening, bossOption) };
         var request = new MapOpening(player, checkedSlots, campaign, opening, why) { Target = target };
+        // Horned Scarab of Preservation (chance_to_not_consume_other_scarabs_%): preserve other scarabs in the device.
+        if (opening is not null && !campaign && opening.Mods.Get(Stat.ChanceToNotConsumeOtherScarabsPct) is int preservePct and > 0
+            && (preservePct >= 100 || AreaRng(player).Next(100) < preservePct))
+        {
+            var keepConsume = new List<int>(checkedSlots.Length);
+            for (int i = 0; i < checkedSlots.Length; i++)
+            {
+                bool isOtherScarab = checkedSlots[i].BaseId.Contains("/Scarabs/", StringComparison.Ordinal)
+                    && !(MapDevices.Runs.FragmentOf(checkedSlots[i].BaseRow) is { } frag
+                        && frag.ModRows.Any(mr => Items.Mods.Row(mr)?.Stats.Any(st => st.Id == Stat.ChanceToNotConsumeOtherScarabsPct) == true));
+                if (!isOtherScarab) keepConsume.Add(i);
+            }
+            request.ConsumeSlots = keepConsume;
+        }
         GameEvents.ResolveMapOpening(request);
         opening = request.Opening;
         why = request.Reason;

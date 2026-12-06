@@ -26,6 +26,13 @@ public class BladefallTrarthusTests
         var conn = new Player(new(1, "bladefall", 100, 100, 100, 100, null, []), 1, 1);
         var state = conn.BladefallTrarthus = new(1, 2, 3) { CostPerMinute = 300 };
         Assert.Equal(5, Game.BladefallManaSpent(conn, 1));
+        state.ManaCostPctPerMinute = 300;
+        conn.Pools = conn.Pools with { Mana = 600 };
+        Assert.Equal(30, Game.BladefallManaSpent(conn, 1));
+        conn.Pools = conn.Pools with { Mana = 900 };
+        Assert.Equal(45, Game.BladefallManaSpent(conn, 1));
+        conn.Pools = conn.Pools with { Mana = 600 };
+        Assert.Equal(30, Game.BladefallManaSpent(conn, 1));
         state.PaysLife = true;
         Assert.Equal(0, Game.BladefallManaSpent(conn, 1));
         Assert.Equal(0u, Lifetap.PayOngoingLife(4, .75, ref state.LifeCostCarry, out bool exhausted));
@@ -41,11 +48,7 @@ public class BladefallTrarthusTests
         Assert.Equal(Convert.FromHexString(
             "0200" + "82010000" + "41010000" + "2EB75C3F" + "0100" + "0000"
             + "0B" + "651E0000" + "02000000" + "00000000" + "0000803F" + "01" + "01000000" + "00"), blade);
-    }
 
-    [Fact]
-    public void Bladefall_cosmetic_variations_resolve_blades_impacts_and_landed_updates()
-    {
         Assert.Equal([0], GroundBladeObject.Landed());
         Assert.Equal([0x03, 0x98, 0x0f, 0x00, 0x00], GroundBladeObject.Landed(3992));
 

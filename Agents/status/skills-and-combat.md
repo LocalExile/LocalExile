@@ -91,8 +91,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Holy Sweep's art: base `skill_art_variation` 2 plus the worn effect's value.
   Docs: [23](../docs/protocol/23-microtransactions.md) Â§3.
 - Holy Sweep's area: its swings hit around the player. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Flicker Strike: the server teleports the player to the target, with its charge speed and buff; with no monster in
-  range the use is refused and costs nothing.
+- Flicker Strike: teleports to a reachable target with varied landing rings, randomized Multistrike repeat targeting,
+  bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or
+  out-of-range uses are refused and cost nothing.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
@@ -327,8 +328,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Area skills include their dedicated knockback chance on accepted hits (checked offline).
 - Bow arrow counts from bow and quiver modifiers. Docs: [11](../docs/protocol/11-skills.md) Â§10,
   [RE count inputs](../docs/re/projectiles/count-stat-inputs.md) Â§3.
-- Explosive Arrow adds fuses on terminal contacts. The first fuse times the combined blast, and hitting the fuse cap
-  detonates it early.
+- Explosive Arrow adds fuses on terminal contacts. Two players shared one fuse pool in the native client check.
+  The first fuse sets the blast deadline, and reaching the fuse cap detonates it early.
 - Forbidden Rite and Soul Sacrifice lob chaos explosions and apply their caster-specific backlash (checked offline).
 - Ensnaring Arrow tethers a surviving final target until it leaves the anchor's radius. Its projectile attack
   damage taken modifier does not multiply with each additional tether.

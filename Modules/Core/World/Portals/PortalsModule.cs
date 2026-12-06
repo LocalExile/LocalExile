@@ -16,7 +16,6 @@ public sealed class PortalsModule : IModule
     public static void LoadData()
     {
         global::PortalsRules.LoadRulesSettingsData();
-        Item.DefaultNoteForType = MapDevice.DefaultHoverNote;
     }
 
     static readonly string[] FlagNone = [];
@@ -201,17 +200,6 @@ public sealed class PortalsModule : IModule
             await MoveToMapDevice(player, InstanceMapDevice.ReadMove(bytes));
             return true;
         });
-        GameEvents.Command(module.Manifest.Id, "open",
-            "/open [map | <item name>] (activates the Map Device slots, including non-Atlas invitations, boss keys, or Reliquary Keys in scarab slots)",
-            ActivateMapDeviceCommand, "map");
-        GameEvents.Command(module.Manifest.Id, "openmap",
-            "/openmap [<item name>] (activates the Map Device slots, including non-Atlas invitations, boss keys, or Reliquary Keys in scarab slots)",
-            ActivateMapDeviceCommand);
-        Func<Player, string?> openReadyDelegate = OpenableNonAtlasLabel;
-        Func<Player, Task> openActionDelegate = p => ActivateMapDeviceCommand(p, []);
-        AppDomain.CurrentDomain.SetData("localexile.portals.openMapReady", openReadyDelegate);
-        AppDomain.CurrentDomain.SetData("localexile.portals.openMap", openActionDelegate);
-        module.Lifetime.Own(new DomainHookCleanup(openReadyDelegate, openActionDelegate));
         // Ctrl + click with the map device open, for the items that are not Atlas Idols: a map moves with one of these, and
         // without them the click reached no one and the map had to be dragged in.
         foreach (ushort clicked in new[] { InstanceMapDevice.MoveIntoDeviceId, InstanceMapDevice.MoveOutOfDeviceId })
@@ -226,16 +214,5 @@ public sealed class PortalsModule : IModule
                     new InstanceMapDevice.Move(click.ItemId, click.Flags, click.IntoDevice, 0, 0));
                 return true;
             });
-    }
-
-    sealed class DomainHookCleanup(object ready, object action) : IDisposable
-    {
-        public void Dispose()
-        {
-            if (ReferenceEquals(AppDomain.CurrentDomain.GetData("localexile.portals.openMapReady"), ready))
-                AppDomain.CurrentDomain.SetData("localexile.portals.openMapReady", null);
-            if (ReferenceEquals(AppDomain.CurrentDomain.GetData("localexile.portals.openMap"), action))
-                AppDomain.CurrentDomain.SetData("localexile.portals.openMap", null);
-        }
     }
 }

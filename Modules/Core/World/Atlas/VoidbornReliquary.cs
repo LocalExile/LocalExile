@@ -7,19 +7,18 @@ namespace GameServer.Modules.Atlas;
 /// <summary>
 /// Reliquary Vaults (Voidborn, Ancient, Timeworn, Vaal, and all 10 Uber Pinnacle Reliquaries), each opened by its
 /// corresponding Reliquary Key through MapDeviceRecipes: no monsters, one Relic Vault chest
-/// (<c>Metadata/Chests/Legacy/ForgottenReliquary*</c>) holding a foil unique. Voidborn Reliquary draws from world.db's
-/// weighted <c>voidborn_reliquary_outcomes</c> table (ilvl 75, RelicItemEffectVariations 1–6); Ancient, Timeworn, Vaal
-/// (corrupted Ruby foil), and the 10 Uber Boss Reliquaries (ilvl 87, Celestial foils 7–12) draw from their themed pools.
+/// (<c>Metadata/Chests/Legacy/ForgottenReliquary*</c>) holding a foil unique. Vault specs and non-Voidborn reward
+/// pools are loaded from world.db (<c>reliquary_vaults</c>, <c>reliquary_vault_rewards</c>); Voidborn Reliquary draws
+/// from weighted <c>voidborn_reliquary_outcomes</c> (ilvl 75, RelicItemEffectVariations 1–6).
 /// </summary>
 public static class VoidbornReliquary
 {
     public const string AreaId = "ClassicTreasury_Cosmic";
     const string ChestPath = "Metadata/Chests/Legacy/ForgottenReliquaryCosmic";
-    const byte ItemLevel = 75;
 
     sealed record Outcome(string Reward, byte Foil, double Weight);
 
-    sealed record VaultSpec(
+    internal sealed record VaultSpec(
         string AreaId,
         string ChestPath,
         byte ItemLevel,
@@ -28,99 +27,10 @@ public static class VoidbornReliquary
         bool UseVoidbornTable,
         string[] Pool);
 
-    static readonly Dictionary<string, VaultSpec> Vaults = new VaultSpec[]
-    {
-        new(AreaId, ChestPath, ItemLevel, [1, 2, 3, 4, 5, 6], false, true, []),
-        new("3_ClassicTreasury", "Metadata/Chests/Legacy/ForgottenReliquary", 75, [2, 6], false, false,
-        [
-            "Kaom's Heart", "Shavronne's Wrappings", "Soul Taker", "Aegis Aurora", "Brinerot Whalers",
-            "The Bringer of Rain", "Cloak of Defiance", "The Covenant", "Dream Fragments", "Eye of Chayula",
-            "Facebreaker", "Goldwyrm", "Headhunter", "Kintsugi", "Lightning Coil", "Lioneye's Glare",
-            "Maligaro's Virtuosity", "Meginord's Girdle", "Mjölner", "Perandus Blazon", "Prism Guardian",
-            "Quill Rain", "Rainbowstride", "Reach of the Council", "Rumi's Concoction", "Saffell's Frame",
-            "The Searing Touch", "Silverbranch", "Tabula Rasa", "Taste of Hate", "The Anvil",
-            "Thunderfist", "Vessel of Vinktar", "Void Battery", "Voll's Devotion", "Windripper",
-        ]),
-        new("ClassicTreasury_2", "Metadata/Chests/Legacy/ForgottenReliquary2", 75, [2, 1, 6], false, false,
-        [
-            "Headhunter", "Mageblood", "The Squire", "Badge of the Brotherhood", "Berek's Respite",
-            "Xoph's Blood", "Presence of Chayula", "Shadows and Dust", "Unnatural Instinct",
-            "Inspired Learning", "Farrul's Fur", "Craiceann's Carapace", "Rigwald's Quills",
-            "Rigwald's Savagery", "Voll's Devotion", "Perseverance", "Yoke of Suffering",
-            "Aul's Uprising", "Crown of the Tyrant", "Bubonic Trail", "Tombfist",
-            "Darkness Enthroned", "Lightpoacher", "Shroud of the Lightless", "The Surrender",
-            "The Pandemonius", "The Halcyon", "Uul-Netol's Vow", "Megalomaniac", "Voices",
-            "Cinderswallow Urn", "Paradoxica", "Dialla's Malefaction", "Kalandra's Touch",
-            "Original Sin", "Svalinn", "Ralakesh's Impatience", "Defiance of Destiny",
-        ]),
-        new("ClassicTreasury_Vaal", "Metadata/Chests/Legacy/ForgottenReliquaryVaal", 75, [3], true, false,
-        [
-            "Atziri's Acuity", "Atziri's Disfavour", "Atziri's Promise", "Atziri's Reflection",
-            "Atziri's Rule", "Atziri's Splendour", "Atziri's Step", "Doryani's Catalyst",
-            "Doryani's Invitation", "Doryani's Fist", "Doryani's Prototype", "The Vertex",
-            "Pledge of Hands", "Triumvirate Authority", "Apep's Slumber", "Apep's Supremacy",
-            "Architect's Hand", "Slavedriver's Hand", "Mask of the Spirit Drinker", "Mask of the Stitched Demon",
-            "Shadowstitch", "Soul Catcher", "Soul Ripper", "Zerphi's Heart", "String of Servitude",
-            "Story of the Vaal", "Fate of the Vaal", "Coward's Chains", "Coward's Legacy",
-            "Dance of the Offered", "Omeyocan", "Sacrificial Heart", "The Adorned", "Vaal Caress",
-        ]),
-        new("UberVenariusVault", "Metadata/Chests/Legacy/ForgottenReliquaryVenarius", 87, [9], false, false,
-        [
-            "Bottled Faith", "Garb of the Ephemeral", "Nebulis", "Offering to the Serpent",
-            "Rational Doctrine", "Mask of the Tribunal", "Circle of Ambition", "Circle of Anguish",
-            "Circle of Fear", "Circle of Guilt", "Circle of Nostalgia", "Circle of Regret",
-            "Perepiteia", "Storm's Gift",
-        ]),
-        new("UberEaterOfWorldsVault", "Metadata/Chests/Legacy/ForgottenReliquaryEaterOfWorlds", 87, [11], false, false,
-        [
-            "Ashes of the Stars", "Curio of Consumption", "Forbidden Flesh", "Inextricable Fate",
-            "Melding of the Flesh", "Nimis", "Ravenous Passion", "The Gluttonous Tide",
-        ]),
-        new("UberMavenVault", "Metadata/Chests/Legacy/ForgottenReliquaryMaven", 87, [12], false, false,
-        [
-            "Arn's Anguish", "Doppelgänger Guise", "Echoforge", "Grace of the Goddess",
-            "Graven's Secret", "Impossible Escape", "Legacy of Fury", "Olesya's Delight",
-            "Progenesis", "Viridi's Veil",
-        ]),
-        new("UberSearingExarchVault", "Metadata/Chests/Legacy/ForgottenReliquarySearingExarch", 87, [8], false, false,
-        [
-            "Annihilation's Approach", "Crystallised Omniscience", "Curio of Absorption",
-            "Dawnbreaker", "Dawnstrider", "Dissolution of the Flesh", "Forbidden Flame",
-            "The Annihilating Light", "The Celestial Brace",
-        ]),
-        new("UberSirusVault", "Metadata/Chests/Legacy/ForgottenReliquarySirus", 87, [8], false, false,
-        [
-            "Crown of the Inward Eye", "Hands of the High Templar", "Oriath's End",
-            "The Burden of Truth", "The Saviour", "The Tempest Rising", "Thread of Hope",
-        ]),
-        new("UberShaperVault", "Metadata/Chests/Legacy/ForgottenReliquaryShaper", 87, [10], false, false,
-        [
-            "Dying Sun", "Echoes of Creation", "Entropic Devastation", "Shaper's Touch",
-            "Solstice Vigil", "Starforge", "Sublime Vision", "The Tides of Time", "Voidwalker",
-        ]),
-        new("UberUberElderVault", "Metadata/Chests/Legacy/ForgottenReliquaryUberElder", 87, [9], false, false,
-        [
-            "Call of the Void", "Disintegrator", "Impresence", "Indigon",
-            "Mark of the Elder", "Mark of the Shaper", "Sublime Vision",
-            "The Eternity Shroud", "Voidfletcher", "Voidforge", "Watcher's Eye",
-        ]),
-        new("UberNeglectVault", "Metadata/Chests/Legacy/ForgottenReliquaryNeglect", 87, [11], false, false,
-        [
-            "Coiling Whisper", "Enmity's Embrace", "Servant of Decay", "Starcaller",
-            "The Unseen Hue", "Whispers of Infinity",
-        ]),
-        new("UberBenevolenceVault_", "Metadata/Chests/Legacy/ForgottenReliquaryBenevolence", 87, [10], false, false,
-        [
-            "Bonemeld", "Bound By Destiny", "The Dark Monarch", "The Hallowed Monarch",
-            "Wine of the Prophet",
-        ]),
-        new("UberIgnoranceVault", "Metadata/Chests/Legacy/ForgottenReliquaryIgnorance", 87, [12], false, false,
-        [
-            "Betrayal's Sting", "Legacy of the Rose", "Venarius' Astrolabe",
-        ]),
-    }.ToDictionary(v => v.AreaId, StringComparer.Ordinal);
-
+    static Dictionary<string, VaultSpec> _vaults = new(StringComparer.Ordinal);
     static IReadOnlyList<Outcome> _outcomes = [];
+
+    internal static IReadOnlyDictionary<string, VaultSpec> LoadedVaults => _vaults;
 
     /// <summary>The chest's unique name, Words "Voidborn Chest" (row 915, Text2): over the Chests row's "Relic Vault"
     /// it shows the unique nameplate, and the client adds its own FlavourText line (ChestForgottenReliquaryCosmic).</summary>
@@ -142,6 +52,22 @@ public static class VoidbornReliquary
         if (GameData.Store is not { } store) return;
         _outcomes = [.. store.LoadRows("voidborn_reliquary_outcomes", "reward, foil").Select(r => new Outcome(
             (string)r["reward"]!, (byte)Convert.ToInt64(r["foil"]), Convert.ToDouble(r["weight"])))];
+        var rewards = store.LoadRows("reliquary_vault_rewards", "area_id, reward")
+            .GroupBy(r => (string)r["area_id"]!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(r => (string)r["reward"]!).ToArray(), StringComparer.Ordinal);
+        _vaults = store.LoadRows("reliquary_vaults", "area_id").Select(r =>
+        {
+            string areaId = (string)r["area_id"]!;
+            byte[] foils = [.. ((string)r["foils"]!).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(byte.Parse)];
+            return new VaultSpec(
+                areaId,
+                (string)r["chest_path"]!,
+                (byte)Convert.ToInt64(r["item_level"]),
+                foils,
+                Convert.ToInt64(r["corrupted"]) != 0,
+                Convert.ToInt64(r["use_voidborn_table"]) != 0,
+                rewards.GetValueOrDefault(areaId, []));
+        }).ToDictionary(v => v.AreaId, StringComparer.Ordinal);
     }
 
     internal static void ClearTables() => Chests.Clear();
@@ -154,7 +80,7 @@ public static class VoidbornReliquary
 
     static async Task PlaceChest(Player player)
     {
-        if (!Vaults.TryGetValue(player.Layout.Id, out var vault) || player.Instance is not { } instance || Chests.TryGetValue(instance, out _)) return;
+        if (!_vaults.TryGetValue(player.Layout.Id, out var vault) || player.Instance is not { } instance || Chests.TryGetValue(instance, out _)) return;
         string chestPath = vault.ChestPath;
         if (QuestObjectTypes.Find(chestPath) is not { } info || !QuestObject.CanSerialize(info.Components))
         {
@@ -290,12 +216,6 @@ public static class VoidbornReliquary
                 if (Create(player, name, foil, vault.ItemLevel, vault.Corrupted, random) is { } item)
                     return (name, foil, item);
             }
-        }
-        if (RollVoidborn(random) is { } fallback)
-        {
-            byte foil = vault.Foils.Length > 0 ? vault.Foils[random.Next(vault.Foils.Length)] : fallback.Foil;
-            if (Create(player, fallback.Reward, foil, vault.ItemLevel, vault.Corrupted, random) is { } item)
-                return (fallback.Reward, foil, item);
         }
         return null;
     }

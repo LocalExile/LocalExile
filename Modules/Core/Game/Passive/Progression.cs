@@ -2233,16 +2233,18 @@ public static partial class Game
         bool shieldShattered = ShieldShatteredActive(player, AreaTime(player));
         int totalAttack = shieldShattered ? 0 : (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
         int totalSpell = shieldShattered ? 0 : (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
+        bool attackBlockAtMax = !shieldShattered && EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0;
+        bool spellBlockAtMax = !shieldShattered && EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0;
         pools = pools with
         {
             BlockChanceBase = shieldBlock,
             BlockChanceUncapped = Math.Max(0, totalAttack),
-            AttackBlockAtMaximum = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
-            SpellBlockAtMaximum = EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0,
-            BlockChance = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0
-                ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax),
+            AttackBlockAtMaximum = attackBlockAtMax,
+            SpellBlockAtMaximum = spellBlockAtMax,
+            BlockChance = shieldShattered ? 0 : (attackBlockAtMax
+                ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax)),
             SpellBlockChanceUncapped = Math.Max(0, totalSpell),
-            SpellBlockChance = Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
+            SpellBlockChance = shieldShattered ? 0 : Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
         };
         if (sources.GetValueOrDefault(Stat.DisplayBulwarkLinkOverridesAttackBlockAndMaximumAttackBlock) != 0)
         {

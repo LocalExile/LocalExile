@@ -33,6 +33,19 @@ public static partial class Game
         public volatile BladeProjection? Projection;
     }
 
+    const string EnergyBladeModuleKey = "core.energy_blade";
+
+    internal static bool EnergyBladeRemembered(string character) =>
+        Saves.IsOpen && !string.IsNullOrEmpty(character)
+        && CharacterSaves.ModuleData(character, EnergyBladeModuleKey) == "1";
+
+    internal static void SetEnergyBladeRemembered(string character, bool active)
+    {
+        if (!Saves.IsOpen || string.IsNullOrEmpty(character)) return;
+        if (active) CharacterSaves.ChangeModuleData(character, EnergyBladeModuleKey, _ => "1");
+        else CharacterSaves.RemoveModuleData(character, EnergyBladeModuleKey);
+    }
+
     static EnergyBladeState? CurrentEnergyBlade(Player player) =>
         SelfBuffs.TryGetValue(player, out var set) ? set.EnergyBlade : null;
 
@@ -114,7 +127,7 @@ public static partial class Game
         if (!CanUseEnergyBlade(player)) return;
         if (ClearEnergyBlade(player))
         {
-            CharacterSaves.SetEnergyBlade(CharacterName(player), false);
+            SetEnergyBladeRemembered(CharacterName(player), false);
             EnergyBladeChanged(player);
             _ = PublishEnergyBlade(player);
             return;
@@ -122,7 +135,7 @@ public static partial class Game
         if (BuildEnergyBladeState(player, skill, source) is not { } state) return;
         var set = SelfBuffs.GetOrCreateValue(player);
         set.EnergyBlade = state;
-        CharacterSaves.SetEnergyBlade(CharacterName(player), true);
+        SetEnergyBladeRemembered(CharacterName(player), true);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         player.Area.Buffs.Set(player.Id, EnergyBladeBuff(player, state));
         EnergyBladeChanged(player);
@@ -135,7 +148,7 @@ public static partial class Game
     public static bool RestoreRememberedEnergyBlade(Player player, bool publishPending = false)
     {
         if (CurrentEnergyBlade(player) is not null || player.Closed || player.LeavingArea || player.RageRetired
-            || InTown(player) || !CharacterSaves.EnergyBladeRemembered(CharacterName(player))
+            || InTown(player) || !EnergyBladeRemembered(CharacterName(player))
             || !CanUseEnergyBlade(player)) return false;
         var gem = GemSkillEffects(player).FirstOrDefault(g => SkillsFor(player).EffectId(g.Effect) == EnergyBladeEffect
             && GemSkillInstanceDisabled(player, g.Effect, g.Id) is null);
@@ -180,7 +193,7 @@ public static partial class Game
         if (CurrentEnergyBlade(player) is not { } state || EnergyBladeCurrent(player, state)) return false;
         bool cleared = ClearEnergyBlade(player);
         if (cleared && player.PlayerLife > 0 && !InTown(player))
-            CharacterSaves.SetEnergyBlade(CharacterName(player), false);
+            SetEnergyBladeRemembered(CharacterName(player), false);
         return cleared;
     }
 

@@ -186,6 +186,8 @@ public class StatuesAspectsAndGloveEnchantsTests
         Assert.False(Game.TriggerShieldShatterOnBlockLocked(player, tw + 0.3));
         Assert.Equal(0, player.Pools.BlockChance);
         Assert.Equal(0, player.Pools.SpellBlockChance);
+        Assert.False(player.Pools.AttackBlockAtMaximum);
+        Assert.False(player.Pools.SpellBlockAtMaximum);
         Assert.True(player.Pools.Armour < armourBeforeShatter);
         var shatterStats = Game.CharacterPlayerStats(player);
         Assert.True(shatterStats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamage) >= 20 * 23);
