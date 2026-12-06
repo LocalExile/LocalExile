@@ -11,6 +11,9 @@ using DamagePacket = GameServer.Core.World.DamagePacket;
 
 public static partial class Game
 {
+    // Camp guards held in EntranceGrace while the Act 2 bandit leader waits for the kill/help decision.
+    static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> HeldBanditGuards = new();
+
     // Cached level-scaled native stats for ordinary monster skills (avoids re-interpolating per monster in a pack;
     // RuleTable releases on hot reload).
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int Effect, byte Level), IReadOnlyDictionary<uint, int>?>> MonsterNativeSkillStats = new();
@@ -1395,12 +1398,22 @@ public static partial class Game
             bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
             (int X, int Y)? banditLeaderAnchor = null;
             if (bandit is not null)
-                foreach (var bm in player.Area.Monsters.Values)
-                    if (bm.Hostile && !bm.Dead && bm.Life > 0 && bm.Variety?.Id == bandit.Variety)
-                    {
-                        banditLeaderAnchor = bm.SpawnAnchor;
-                        break;
-                    }
+            {
+                if (banditHeld)
+                {
+                    foreach (var bm in player.Area.Monsters.Values)
+                        if (bm.Hostile && bm.Variety?.Id == bandit.Variety)
+                        {
+                            banditLeaderAnchor = bm.SpawnAnchor;
+                            break;
+                        }
+                }
+                else if (HeldBanditGuards.TryGetValue(player.Area, out var heldGuards) && heldGuards.Count > 0)
+                {
+                    foreach (var guard in heldGuards) guard.EntranceGrace = false;
+                    heldGuards.Clear();
+                }
+            }
             // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
             // gets no order (below), and one that targets another player acts on that player's pass. The query is a
             // Euclid radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
@@ -1414,15 +1427,12 @@ public static partial class Game
                             && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
                         if (m.EntranceGrace) continue;
                     }
-                    else if (banditLeaderAnchor is { } campCenter && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
+                    else if (banditHeld && banditLeaderAnchor is { } campCenter && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
                     {
-                        if (banditHeld)
-                        {
-                            m.EntranceGrace = true;
-                            m.Aggro = false;
-                            continue;
-                        }
-                        if (m.EntranceGrace) m.EntranceGrace = false;
+                        m.EntranceGrace = true;
+                        m.Aggro = false;
+                        HeldBanditGuards.GetOrCreateValue(player.Area).Add(m);
+                        continue;
                     }
                 }
                 // Out of the wake zone the client's copy stands frozen (07 §3); the server's stands too (KeepWakeZone
@@ -1541,11 +1551,11 @@ public static partial class Game
                     m.BossBarShown = true;
                     plan.BossBars.Add((id, m));
                     // Merveil Form 1's Transitionable 1 -> 2 plays speech_intro ("This is love's true face!"):
-                    // hold her immediately on this tick so a chase/cast order cannot interrupt the intro clip.
+                    // hold her immediately on this tick and start FinishIntro before any awaited send so a disconnect
+                    // cannot leak EntranceGrace or CannotBeDamagedBuff.
                     if (m.Variety.Id == "Metadata/Monsters/seawitchillusion/BossMerveil")
                     {
-                        m.EntranceGrace = true;
-                        m.BusyUntil = Math.Max(m.BusyUntil, now + BossForms.MerveilIntroSeconds);
+                        BossForms.BeginIntro(player, id, m, BossForms.MerveilIntroSeconds);
                         continue;
                     }
                 }

@@ -1254,9 +1254,11 @@ public sealed class BreachFortress
         chest.Id = await ShowChestOpened(player, chest.Id, chest.X, chest.Y, chest.Rotation, chest.Model);
         var atlas = AtlasOf(player, state);
         int dropLevel = AreaLevel(player);
-        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
-            viewer => DropBreachChestRewards(viewer, (chest.X, chest.Y), dropLevel, atlas, AreaRng(viewer),
-                isLarge: chest.Bonus, isFortress: true));
+        var placed = await PlaceBreachChestRewards(player, (chest.X, chest.Y), dropLevel, atlas, AreaRng(player),
+            isLarge: chest.Bonus, isFortress: true);
+        if (placed.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+                viewer => PresentBreachChestRewards(viewer, placed));
     }
 
     public async Task<bool> OnActivateEncounterSkill(Player player, uint targetOrIndex)

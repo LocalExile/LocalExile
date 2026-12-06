@@ -20,6 +20,17 @@ public static class BossForms
     /// <summary>Client buff row for <c>cannot_be_damaged</c>, matching <c>CampaignBossHelpers</c> and Act 5–10 controllers.</summary>
     public const ushort CannotBeDamagedBuff = 350;
 
+    /// <summary>Starts a boss's invulnerable intro hold immediately and schedules <see cref="FinishIntro"/> before any
+    /// awaited packet send so disconnects or aborted sends can never leak <c>EntranceGrace</c> or
+    /// <see cref="CannotBeDamagedBuff"/>.</summary>
+    public static void BeginIntro(Player player, uint bossId, SpawnedMonster boss, double seconds)
+    {
+        boss.EntranceGrace = true;
+        boss.BusyUntil = Math.Max(boss.BusyUntil, AreaTime(player) + seconds);
+        CampaignBossHelpers.SetInvulnerable(player, bossId, boss, true, CannotBeDamagedBuff);
+        _ = FinishIntro(player, bossId, boss, seconds);
+    }
+
     /// <summary>Holds a boss invulnerable during its intro animation (e.g. Merveil's <c>speech_intro</c>) on the area
     /// game clock so neither AI orders nor player attacks interrupt the intro.</summary>
     public static async Task FinishIntro(Player player, uint bossId, SpawnedMonster boss, double seconds)

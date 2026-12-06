@@ -571,10 +571,16 @@ public static class CampaignChests
             foreach (var member in Members(player)) member.RemoveBlocker(chest.Id);
 
         await ChestAnimations.Open(player, chest.Id);
+        var placed = PlaceLoot(player, chest, def);
         double dropDelay = def.Tier == ChestTier.Breakable
             ? ChestAnimations.BreakableDropDelaySeconds
             : ChestAnimations.ChestDropDelaySeconds;
-        await ChestAnimations.DropAfterOpen(player, dropDelay, viewer => DropLoot(viewer, chest, def));
+        if (placed.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, dropDelay, async viewer =>
+            {
+                foreach (var (id, ground, log) in placed)
+                    await SendGroundItem(viewer, id, ground, log, justDropped: true);
+            });
     }
 
     // loot_constants (campaign_chest.*): per chest tier gold multiplier and chance, and the area level from which maps can drop.
@@ -585,9 +591,9 @@ public static class CampaignChests
         BreakableGoldMultiplier = new("campaign_chest.breakable.gold_multiplier", 0.4),
         BreakableGoldChancePct = new("campaign_chest.breakable.gold_chance_pct", 25);
 
-    static async Task DropLoot(Player player, PlacedChest chest, ChestDef def)
+    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceLoot(Player player, PlacedChest chest, ChestDef def)
     {
-        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
         int level = Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
         int charLevel = player.Pools.Level;
         string areaId = player.Layout.Id;
@@ -636,14 +642,16 @@ public static class CampaignChests
                 break;
         }
         GameEvents.RunChestDrops(player, "chest", def.Id, rolled);
-        if (rolled.Count == 0) return;
+        if (rolled.Count == 0) return [];
         var stacked = ItemDrops.Stacked(rolled);
+        var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(stacked.Count);
         foreach (var drop in stacked)
         {
             var at = player.Layout.Near((chest.X + rng.Next(-3, 4), chest.Y + rng.Next(-3, 4)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"campaign chest {def.Name} drops {drop.Type.Name}", justDropped: true);
+            placed.Add((id, ground, $"campaign chest {def.Name} drops {drop.Type.Name}"));
         }
+        return placed;
     }
 }

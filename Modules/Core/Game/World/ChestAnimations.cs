@@ -31,20 +31,32 @@ public static class ChestAnimations
             $"0x01bd chest 0x{id:x} locked by 0x{opener:x}");
     }
 
-    /// <summary>Runs <paramref name="drop"/> after <paramref name="delaySeconds"/> on live clients so loot drops as the
-    /// opening animation completes rather than before it starts; runs immediately for headless callers/tests. Resolves a
-    /// surviving live party member if the opener leaves during the clip.</summary>
-    public static Task DropAfterOpen(Player player, double delaySeconds, Func<Player, Task> drop)
+    /// <summary>Runs <paramref name="present"/> after <paramref name="delaySeconds"/> on live clients so already-committed
+    /// ground loot appears as the opening animation completes rather than before it starts; runs immediately for headless
+    /// callers/tests. Callers must roll and commit items into <c>instance.Ground</c> before calling this method so leaving,
+    /// disconnecting, or hot-reloading during the clip never loses loot. When <paramref name="personal"/> is true, wire
+    /// presentation targets only the original opener (never another party member).</summary>
+    public static Task DropAfterOpen(Player player, double delaySeconds, Func<Player, Task> present, bool personal = false)
     {
         if (!player.HasClient || !player.Frames.Running || delaySeconds <= 0)
-            return drop(player);
+            return present(player);
         var instance = player.Instance;
         Game.SendAfter(player, delaySeconds, async () =>
         {
             if (instance is null) return;
-            var viewer = instance.PlayersExcept(player.Id).Prepend(player)
-                .FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance) && p.Connection.PlayerSent);
-            if (viewer is not null) await drop(viewer);
+            var viewer = personal
+                ? (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance) && player.Connection.PlayerSent ? player : null)
+                : instance.PlayersExcept(player.Id).Prepend(player)
+                    .FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance) && p.Connection.PlayerSent);
+            if (viewer is null) return;
+            if (personal)
+            {
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = viewer;
+                try { await present(viewer); }
+                finally { Program.ViewOf.Value = previousView; }
+            }
+            else await present(viewer);
         });
         return Task.CompletedTask;
     }

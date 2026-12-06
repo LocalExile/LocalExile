@@ -187,7 +187,12 @@ static class QuestObjectsFeature
         if(Interlocked.Exchange(ref player.TutorialChestOpening,1)==1) return false;
         CharacterSaves.ChangeTutorial(CharacterName(player),t=>t with { ChestOpened=true });
         await ChestAnimations.Open(player, id);
-        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, viewer => DropTutorialGem(viewer, true, chest.X, chest.Y));
+        var outputs = CommitTutorialGem(player, true, chest.X, chest.Y);
+        if (outputs.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
+            {
+                foreach (var output in outputs) await SendWorldReceipt(viewer, output);
+            }, personal: true);
         return true;
     }
 
@@ -220,7 +225,12 @@ static class QuestObjectsFeature
         if (miIdx >= 0)
             await global::Game.SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
         await ChestAnimations.Open(player, id);
-        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, viewer => DropGlyph(viewer, nest));
+        var outputs = CommitQuestItem(player, GlyphQuest.Glyphs[nest.Glyph], (nest.At.X, nest.At.Y), $"the Rhoa Nest at ({nest.At.X}, {nest.At.Y})");
+        if (outputs.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
+            {
+                foreach (var output in outputs) await SendWorldReceipt(viewer, output);
+            }, personal: true);
         return true;
     }
 

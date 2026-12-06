@@ -538,16 +538,22 @@ static partial class LegionMonolith
             foreach (uint symId in oldSymbols)
                 if (symId != 0 && InArea(player, symId)) await LegionOutput.Remove(player, symId);
         await LegionOutput.ToArea(player, member => ChestAnimations.Open(member, targetId, openerId: player.Id));
-        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
-            viewer => DropBox(module, viewer, e, opened, info.Size));
+        var placed = PlaceBox(player, e, opened, info.Size);
+        if (placed.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
+            {
+                foreach (var (id, ground, log) in placed)
+                    await global::Game.SendGroundItem(viewer, id, ground, log, justDropped: true);
+            });
         return true;
     }
 
-    /// <summary>The chest's items on the ground in a ring around it: by its reward types and its faction's splinters (LegionRewards.Chest); an old save
-    /// without rewards keeps the server's container roll at the area level (GUESS for the number of rolls; no per-chest drop table is known).</summary>
-    static async Task DropBox(IModuleContext module, Player player, Encounter e, Box box, int size)
+    /// <summary>Commits the chest's items onto the ground in a ring around it: by its reward types and its faction's
+    /// splinters (LegionRewards.Chest); an old save without rewards keeps the server's container roll at the area level
+    /// (GUESS for the number of rolls; no per-chest drop table is known).</summary>
+    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceBox(Player player, Encounter e, Box box, int size)
     {
-        if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         var rng = global::Game.AreaRng(player);
         int level = Math.Clamp(e.Level, 1, 100);
         List<(Item Item, string Name)> items;
@@ -558,13 +564,15 @@ static partial class LegionMonolith
         }
         else items = [.. global::Game.DropsFor(player).Container(level, box.Hoard ? HoardRolls : ChestRolls, 0, rng).Select(d => (d.Item, d.Type.Name))];
         int ring = Math.Max(2, size / 2 + 2);
+        var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(items.Count);
         for (int i = 0; i < items.Count; i++)
         {
             double angle = i * 2.399963229728653 + rng.NextDouble();
             var at = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(angle) * ring), box.Y + (int)Math.Round(Math.Sin(angle) * ring)));
             var ground = new WorldItemObject(at.X, at.Y, items[i].Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await global::Game.SendGroundItem(player, id, ground, $"Legion chest 0x{box.Id:x} drops {items[i].Name} x{items[i].Item.StackSize}", justDropped: true);
+            placed.Add((id, ground, $"Legion chest 0x{box.Id:x} drops {items[i].Name} x{items[i].Item.StackSize}"));
         }
+        return placed;
     }
 }

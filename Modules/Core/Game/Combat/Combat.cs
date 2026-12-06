@@ -7061,10 +7061,12 @@ public static partial class Game
         {
             // Hold Merveil invulnerable and idle while her Transitionable 1 -> 2 speech_intro + MerveilStartFight
             // ("This is love's true face!") plays so combat orders and player hits cannot cut the intro short.
-            CampaignBossHelpers.SetInvulnerable(player, id, m, true, BossForms.CannotBeDamagedBuff);
+            // If PlanMonsterAi did not already start the intro (e.g. direct ShowBossLifeBar callers), start it before
+            // awaiting SetMonsterTransition so an aborted send cannot leak invulnerability.
+            if (!m.EntranceGrace)
+                BossForms.BeginIntro(player, id, m, BossForms.MerveilIntroSeconds);
             await CampaignBossHelpers.SetMonsterTransition(player, id, m, 2,
                 $"0x02bc Merveil 0x{id:x} fight intro Transitionable → 2");
-            _ = BossForms.FinishIntro(player, id, m, BossForms.MerveilIntroSeconds);
         }
     }
 
