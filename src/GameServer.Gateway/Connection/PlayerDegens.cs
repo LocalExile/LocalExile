@@ -169,15 +169,18 @@ public sealed class PlayerDegens
             removed.NextFree = free;
             free = index;
         }
+        double typedChaos = 0;
         double physical = 0, elemental = 0, other = 0;
         for (int i = 0; i < used; i++)
         {
             ref readonly var entry = ref entries[i].Rate;
+            if (entries[i].Element != Element.Untyped) typedChaos += entry.Other;
             physical += entry.Physical;
             elemental += entry.Elemental;
-            other += entry.Other * (entries[i].Element == Element.Untyped ? 1 : chaosFactor);
+            other += entry.Other;
         }
         elemental *= elementalFactor;
+        other += typedChaos * (chaosFactor - 1);
         Physical = physical;
         Elemental = elemental;
         Other = other;

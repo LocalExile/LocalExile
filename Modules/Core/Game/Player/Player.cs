@@ -1937,7 +1937,6 @@ public static partial class Game
                         equipmentLifeLossCarry = 0;
                         ResetDotRounding(player);
                         lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = chaosHealingCarry = flaskCarry = 0; manaAfter = manaBefore;
-                        manaAfter = manaBefore;
                     }
                     else
                     {
