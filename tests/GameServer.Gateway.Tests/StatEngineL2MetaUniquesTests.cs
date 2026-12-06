@@ -263,16 +263,19 @@ public sealed class StatEngineL2MetaUniquesTests
             if (ReferenceEquals(player, target)) events.Add((type, amount, target.EnergyShield.Current));
         });
 
-        // The original resource writer pays these four simultaneous quarter-point sources together.
+        // Fractional elemental and chaos ground losses keep separate resource carries and typed observations.
         player.Degens.Set(new object(), DamageType.Cold, .25);
         player.Degens.Set(new object(), DamageType.Lightning, .25);
         player.Degens.Set(new object(), DamageType.Chaos, .25);
         player.Degens[new object()] = .25; // legacy source with no damage type
-        double carry = 0, physicalCarry = 0;
+        double carry = 0, physicalCarry = 0, chaosCarry = 0;
+        int lifeLoss = 0;
+        var stats = new Dictionary<uint, int>();
         for (int tick = 0; tick < 4; tick++)
-            Assert.Equal(0, Game.ApplyGroundDegenOverTime(player, now + tick, now + tick + 1, 1, 1, default,
-                false, _ => 0, ref carry, ref physicalCarry, out _));
-        Assert.Equal(496u, player.EnergyShield.Current);
+            lifeLoss += Game.ApplyGroundDegenOverTime(player, now + tick, now + tick + 1, 1, 1, default,
+                false, stats.GetValueOrDefault, ref carry, ref physicalCarry, ref chaosCarry, out _, out _, stats);
+        Assert.Equal(2, lifeLoss);
+        Assert.Equal(498u, player.EnergyShield.Current);
         Assert.Equal(3, events.Count);
         foreach (var type in new[] { DamageType.Cold, DamageType.Lightning, DamageType.Chaos })
             Assert.Equal(1, Assert.Single(events, e => e.Type == type).Amount);
@@ -283,7 +286,7 @@ public sealed class StatEngineL2MetaUniquesTests
             new Dictionary<uint, int> { [Stat.PhysicalDamageOverTimePctTakenAsCold] = 100 });
         var bleed = Assert.Single(events);
         Assert.Equal(DamageType.Cold, bleed.Type);
-        Assert.Equal(496u, bleed.Shield);
+        Assert.Equal(498u, bleed.Shield);
         Assert.Equal(bleed.Shield - (uint)bleed.Amount, player.EnergyShield.Current);
     }
 
@@ -348,20 +351,20 @@ public sealed class StatEngineL2MetaUniquesTests
         Assert.Equal(430u, player.EnergyShield.Current);
         Game.ClearCorruptedBlood(player);
 
-        // Physical Degen split out of groundDamage: Physical bypasses ES (50%), Other stays on ES (0% bypass).
+        // Physical ground damage partially bypasses ES (50%); elemental ground damage stays on ES.
         player.EnergyShield.SetMaximum(500, refill: true);
         player.NonChaosDotBypassCarry = 0;
         var physDegenSource = new object();
-        var otherDegenSource = new object();
+        var fireDegenSource = new object();
         player.Degens.Set(physDegenSource, 100, 0, 0);
-        player.Degens.Set(otherDegenSource, 0, 0, 100);
+        player.Degens.Set(fireDegenSource, DamageType.Fire, 100);
         double trapCarry = 0, physTrapCarry = 0;
         int degenLife = Game.ApplyGroundDegenOverTime(player, now, now + 1.0, 1.0, 1.0, default, false,
             fourthVow50.GetValueOrDefault, ref trapCarry, ref physTrapCarry, out _);
         Assert.Equal(50, degenLife);
         Assert.Equal(350u, player.EnergyShield.Current);
         player.Degens.Set(physDegenSource, 0, 0, 0);
-        player.Degens.Set(otherDegenSource, 0, 0, 0);
+        player.Degens.Set(fireDegenSource, DamageType.Fire, 0);
 
         // 2. Death Rush: gain_adrenaline_for_X_seconds_on_kill.
         var deathRushStats = new Dictionary<uint, int>
