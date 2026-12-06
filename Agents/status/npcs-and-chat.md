@@ -6,8 +6,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Works (verified with the real client)
 
 - Live NPC dialogue refreshes (`S→C 0x0084`) order behind queued `0x02bc` quest/league flag updates inside `AreaDelta`, despawning NPCs send `Talk(0)`, Identify All emits `PlaySoundEffect` (`0x01c9` row 704), and Divination MTX wells pass `NPCDivinationWindowVisuals` plus `0x015c` turn-in reveal ([31](../docs/protocol/31-presentation-audio-and-polish.md) §2–3).
-- Kirac's maps cost Gold by tier and Orbs of Chance by rarity (client costs); stock is normal, magic, rare or corrupted,
-  with no influenced or special maps yet ([17](../docs/protocol/17-npcs.md)).
 - Ordinary vendors/Kirac persist stock with retail-sized inventory and level-up refresh; hideout Lilly serves new
   characters; campaign Lilly saves her account shop unlock after her introduction: [17](../docs/protocol/17-npcs.md).
 - Gold gambling at the gamble NPCs (black-market window, 3.29 prices and rolls): [17](../docs/protocol/17-npcs.md) §5.
@@ -102,6 +100,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - PvP queue bar (`0x118`/`0x119`, `0x11a`/`0x18d`) and duel triggers (`0x155`/`0x156`) in `Modules/Core/Player/Social`
   (not yet checked live).
 - Direct vendor equipment purchases validate placement, preserve payment on failure and refresh equipped items; 3.29.3c belt purchase/swap protocol controls pass; rendered UI checks remain open.
+- Kirac's maps cost Gold by tier and Orbs of Chance by rarity (client costs); stock is normal, magic, rare or corrupted,
+  with no influenced or special maps yet ([17](../docs/protocol/17-npcs.md)); not yet checked in game.
 
 - Faustus's Currency Exchange works with built-in baseline chaos ratios when `liveeconomy` rates are absent,
   distinct `0x2f9` refusal codes for gold/currency/slots/market, `0x2ef` query results, and `0x2ed` claim modes.

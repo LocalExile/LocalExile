@@ -59,10 +59,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   The selected layout is kept in the character save (an AtlasNode Id, `CharacterSaves.SelectedAtlasLayout`, chosen with
   `/atlas <layout>`), and a restarted Gateway reads it back instead of resetting to the starting node (#382). Generic
   maps use their tier as the area level (tier + 67). Layouts marked for a specific item require their designated map key or named map, and special map keys are refused on ordinary layouts.
-  The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it;
-  Astrolabes and Memory Threads are refused on Nightmare and unique nodes. With a Voidstone acquired, Standard
-  completions also
-  complete every normal node of the same or lower tier ([maps](../docs/game/maps.md#in-this-server-today)).
   Atlas progress (2026-11-29): killing the map's final WorldAreas boss completes its AtlasNode, shared per
   account and league (migrated from legacy saves); S→C 0x1a4 and one chat line mark it the first time only. Area entry
   sends one 0x1a3 carrying saved completed
@@ -157,6 +153,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ultimatum: trials, hazards and Inscription; [calibration](../docs/game/league-encounters.md#ultimatum).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
   map (boss fragment sets, invitations); not yet checked in game.
+- The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes and
+  Memory Threads are refused on Nightmare and unique nodes. With a Voidstone acquired, Standard completions also
+  complete every normal node of the same or lower tier ([maps](../docs/game/maps.md#in-this-server-today)); not yet
+  checked in game.
 
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
   Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),
