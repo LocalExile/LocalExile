@@ -499,8 +499,10 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
     }
 
-    // A module with a project is built by it; only a folder of loose files is compiled here.
-    static bool HasProject(string dir) => Directory.Exists(dir) && Directory.GetFiles(dir, "*.csproj").Length > 0;
+    // A module or mod with a project is built by it; only a folder of loose files is compiled here.
+    static bool HasProject(string dir) => Directory.Exists(dir)
+        && (Directory.GetFiles(dir, "*.csproj").Length > 0
+            || (Directory.Exists(Path.Combine(dir, "Server")) && Directory.GetFiles(Path.Combine(dir, "Server"), "*.csproj").Length > 0));
 
     // What a mod is made of, read into memory: its assembly (with symbols), its compiled scripts (last).
     sealed record Images(IReadOnlyList<(byte[] Dll, byte[]? Pdb)> Assemblies, byte[]? Scripts);
