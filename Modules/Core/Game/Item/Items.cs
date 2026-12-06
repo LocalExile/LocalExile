@@ -78,14 +78,17 @@ public static partial class Game
                     // Taken before the jewel leaves its cell: the layout that names its own nodes needs the cell.
                     var subtree = ClusterSubtree(player, leaving!) ?? ([], 0);
                     var sourcesBefore = CaptureGemSourceRowsLocked(player);
+                    // The refund is saved with the pick-up and reaches the character only once both committed.
+                    ClusterSubtreeRefund? refund = null;
                     picked = Saves.Atomically(() =>
                     {
                         var up = items.PickUp(row, pick.ItemId);
-                        if (up is not null && subtree.Ids.Length > 0) RefundClusterSubtree(player, subtree.Ids, subtree.RefundCost);
+                        if (up is not null && subtree.Ids.Length > 0) refund = SaveClusterSubtreeRefund(player, subtree.Ids, subtree.RefundCost);
                         return up;
                     });
                     if (picked is not null)
                     {
+                        if (refund is { } refunded) ApplyClusterSubtreeRefund(player, refunded);
                         refundedSubtree = subtree.Ids.Length > 0;
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
@@ -522,19 +525,28 @@ public static partial class Game
         return false;
     }
 
-    /// <summary>Refunds a leaving cluster jewel's subtree: its allocated nodes go (each returns its passive point) and
-    /// the refund points the dialog named are spent. Saved before it applies; the caller holds the transaction.</summary>
-    static void RefundClusterSubtree(Player player, ushort[] ids, int cost)
+    /// <summary>A leaving cluster jewel's subtree refund: the cluster passives that stay and the refund points left.</summary>
+    sealed record ClusterSubtreeRefund(HashSet<ushort> Kept, ushort RefundPoints, int Nodes, int Cost);
+
+    /// <summary>Saves a leaving cluster jewel's subtree refund: its allocated nodes go (each returns its passive point)
+    /// and the refund points the dialog named are spent. The caller holds the transaction and applies the result to the
+    /// character only after it committed (<see cref="ApplyClusterSubtreeRefund"/>), so a rollback leaves both as they were.</summary>
+    static ClusterSubtreeRefund SaveClusterSubtreeRefund(Player player, ushort[] ids, int cost)
     {
         HashSet<ushort> kept = [.. player.Character.ClusterPassives.Where(id => Array.IndexOf(ids, id) < 0)];
         ushort refunds = (ushort)Math.Max(0, player.Character.RefundPoints - cost);
         CharacterSaves.SetClusterPassives(CharacterName(player), kept);
         if (cost > 0) CharacterSaves.SetRefundPoints(CharacterName(player), refunds);
-        player.Character.ClusterPassives = kept;
-        player.Character.RefundPoints = refunds;
+        return new(kept, refunds, ids.Length, cost);
+    }
+
+    static void ApplyClusterSubtreeRefund(Player player, ClusterSubtreeRefund refund)
+    {
+        player.Character.ClusterPassives = refund.Kept;
+        player.Character.RefundPoints = refund.RefundPoints;
         player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
-            player.Character.Passives, player.Character.MasteryEffects, refunds);
-        Console.WriteLine($"[gateway] {CharacterName(player)}: cluster subtree refunded ({ids.Length} node(s), {cost} refund point(s))");
+            player.Character.Passives, player.Character.MasteryEffects, refund.RefundPoints);
+        Console.WriteLine($"[gateway] {CharacterName(player)}: cluster subtree refunded ({refund.Nodes} node(s), {refund.Cost} refund point(s))");
     }
 
     /// <summary>Every expansion cell a cluster jewel in this pane cell creates, its own sockets' included.</summary>
