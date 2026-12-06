@@ -164,7 +164,7 @@ public sealed class MonsterTargetingTests
     [InlineData(100, true)]
     [InlineData(120, true)]
     [InlineData(121, false)]
-    public void Nearest_selector_uses_the_leash_range_for_a_non_live_chase(double distance, bool accepted)
+    public void Nearest_selector_uses_twice_the_aggro_range_for_a_row_without_min_agro_range(double distance, bool accepted)
     {
         var layout = Layout();
         var player = PlayerAt(layout, 100, 100, "player", 0x200);

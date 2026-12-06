@@ -283,7 +283,7 @@ public sealed class AreaAiSchedulerTests
     {
         var cadence = new MonsterAiCadence();
         cadence.Paths.Begin();
-        for (int i = 0; i < 32; i++)
+        for (int i = 0; i < cadence.Paths.PerFrame; i++)
         {
             var filler = new SpawnedMonster($"filler-{i}", new PlayerWalk(0, 0, 8), 60, 2, 100);
             Assert.True(cadence.TryChase(filler, (10, 10), 0));
