@@ -2651,12 +2651,14 @@ public static partial class Game
         }
         if (gem.Name is null || !ObjectInstantSupported(player, gem.Effect, skillId)) return;
         var cooldownPlan = CooldownForSkill(player, skillId);
+        bool signalPrey = SkillsFor(player).EffectId(gem.Effect) == "SignalPrey";
         int epoch;
         epoch = player.ProjectileEpoch;
         if (!player.ProjectileActive(epoch) || player.Paused || !player.Connection.PlayerSent || player.PendingTransfer is not null) return;
         if (!TryBeginSkillCooldownUse(player, skillId, gem.Effect,
             cooldownPlan,
-            true, () => { }, out var cooldownUse))
+            true, () => { }, out var cooldownUse,
+            admit: signalPrey && targetId is > 0 ? () => SignalPreyTargetAvailable(player, targetId.Value) : null))
         {
             // A press the running guard refuses still made the client predict a sweep of its own; a zero-rate entry
             // that follows it freezes it, as the accepted path's does behind the instant action (issue #1127).
