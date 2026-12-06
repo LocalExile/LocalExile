@@ -299,21 +299,15 @@ public static class KingInMists
             Entry entry;
             lock (fights)
             {
-                if (fights.TryGetValue(id, out var current) && !current.Task.IsCompleted) return null;
+                // Admission is the entry's Active flag, set under this lock: Task.CompletedTask is completed, so the
+                // stored task cannot be the sentinel while Run is still on its way to assigning it.
+                if (fights.TryGetValue(id, out var current) && current.Active) return null;
                 entry = new Entry();
                 fights[id] = entry;
             }
 
             // The fight takes area timers and sends, so it must not start under the host's lock.
-            Task task = Run(id, entry, run);
-
-            lock (fights)
-            {
-                // A synchronous completion removed its own entry; the returned task is still the caller's handle.
-                if (fights.TryGetValue(id, out var current) && ReferenceEquals(current, entry))
-                    entry.Task = task;
-            }
-            return task;
+            return Run(id, entry, run);
         }
 
         /// <summary>Cancels every fight and drops the store. The module's lifetime owns this call.</summary>
@@ -340,14 +334,19 @@ public static class KingInMists
             finally
             {
                 lock (fights)
+                {
+                    entry.Active = false;
                     if (fights.TryGetValue(id, out var current) && ReferenceEquals(current, entry))
                         fights.Remove(id);
+                }
             }
         }
 
         sealed class Entry
         {
-            public Task Task = Task.CompletedTask;
+            // Kept as a distinct object instead of comparing the stored task: the entry exists from admission, before
+            // the fight's task is available outside the lock.
+            public bool Active = true;
         }
     }
 

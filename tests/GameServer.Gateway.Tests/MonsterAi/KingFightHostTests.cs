@@ -21,6 +21,43 @@ public sealed class KingFightHostTests
     }
 
     [Fact]
+    public async Task A_concurrent_start_is_rejected_while_the_first_run_has_not_assigned_its_task()
+    {
+        var host = new KingInMists.FightHost();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int runs = 0;
+
+        // The first run blocks inside TryStart, before the old code assigned the entry's task, so the second call lands
+        // in the window the admission flag closes. Task.Run keeps the test thread free for that call.
+        var firstCall = Task.Run<Task?>(() => host.TryStart(7, _ =>
+        {
+            if (Interlocked.Increment(ref runs) == 1)
+            {
+                started.SetResult();
+                release.Task.GetAwaiter().GetResult();
+            }
+            return Task.CompletedTask;
+        }));
+        await started.Task;
+
+        var second = host.TryStart(7, _ =>
+        {
+            Interlocked.Increment(ref runs);
+            return Task.CompletedTask;
+        });
+        release.SetResult();
+        var first = await firstCall;
+        Assert.NotNull(first);
+        await first!;
+
+        Assert.Null(second);
+        Assert.Equal(1, runs);
+        Assert.Equal(0, host.Count);
+        Assert.NotNull(host.TryStart(7, _ => Task.CompletedTask));
+    }
+
+    [Fact]
     public async Task A_synchronous_fault_is_observed_and_releases_the_actor()
     {
         var host = new KingInMists.FightHost();
