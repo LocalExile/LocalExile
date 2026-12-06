@@ -111,6 +111,8 @@ public static class HitReaction
         m.LastTarget = null;   // after recovery the chase must acquire a fresh path, even to the same target cell
         if (m.SwingGeneration == m.ActionGeneration && !m.StageRunning) m.BusyUntil = now;
         m.ActionGeneration++;
+        // The marker goes even when no area resolves below: an ownerless stun with no target has no area to cancel by.
+        m.SwingGeneration = null;
         // Minions/explosions pass no owner; the monster's target still names the area whose executor it used.
         if ((hit.Owner?.Area ?? m.Target?.Area) is { } stunArea) Game.CancelMonsterAction(stunArea, m);
         m.FlinchUntil = nextUntil;

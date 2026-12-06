@@ -191,6 +191,74 @@ public sealed class IntentExecutorTests
     }
 
     [Fact]
+    public async Task Ownerless_stun_with_a_live_target_releases_the_executor_and_clears_the_swing_marker()
+    {
+        using var harness = new MonsterAiHarness();
+        var monster = new SpawnedMonster("ownerless-stun", new PlayerWalk(10, 10, 8), 60, 2, 100)
+        {
+            HitAnimations = [new HitAnimation(5, 1.0)],
+            Hostile = true,
+            Target = harness.Player,
+        };
+        harness.Player.Area.Monsters[0x504] = monster;
+        var executor = Game.ExecutorFor(harness.Player.Area);
+        var cadence = Game.RuntimeFor(harness.Player.Area).Cadence;
+        var gate = Pending();
+
+        // The marker is registered for the generation the stun creates: only ClearPendingSwing removes it, because
+        // SwingPending compares against the current generation and would otherwise read false after the bump.
+        cadence.BeginSwing(monster, monster.ActionGeneration + 1);
+        monster.SwingGeneration = monster.ActionGeneration;
+        var running = executor.Start(monster, monster.ActionGeneration, () => gate.Task);
+        Assert.NotNull(running);
+
+        // No Owner: the monster's live target is the only thing that names the area.
+        var stunned = HitReaction.TryFlinch(monster, new StunHit(Damage: 10, Guaranteed: true), 0, new Random(1));
+
+        Assert.True(stunned);
+        Assert.False(executor.IsActive(monster));
+        Assert.Equal(1, executor.Cancelled);
+        Assert.False(cadence.SwingPending(monster));
+        Assert.Null(monster.SwingGeneration);
+
+        gate.SetResult();
+        await running!;
+    }
+
+    [Fact]
+    public async Task Ownerless_stun_with_no_target_clears_the_swing_marker_but_leaves_the_executor_active()
+    {
+        using var harness = new MonsterAiHarness();
+        var monster = new SpawnedMonster("ownerless-stun-no-target", new PlayerWalk(10, 10, 8), 60, 2, 100)
+        {
+            HitAnimations = [new HitAnimation(5, 1.0)],
+            Hostile = true,
+        };
+        harness.Player.Area.Monsters[0x505] = monster;
+        var executor = Game.ExecutorFor(harness.Player.Area);
+        var gate = Pending();
+
+        monster.SwingGeneration = monster.ActionGeneration;
+        var running = executor.Start(monster, monster.ActionGeneration, () => gate.Task);
+        Assert.NotNull(running);
+
+        // No Owner and no Target: the stun has no area to resolve the executor by.
+        var stunned = HitReaction.TryFlinch(monster, new StunHit(Damage: 10, Guaranteed: true), 0, new Random(1));
+
+        Assert.True(stunned);
+        // The marker is always cleared, so the old generation cannot revive a queued swing after the stun.
+        Assert.Null(monster.SwingGeneration);
+        // Documented residual (S1-B-HR-01): the executor stays owned until its task completes, because
+        // Game.CancelMonsterAction needs a GameArea and this monster has neither an owner nor a target to name one.
+        Assert.True(executor.IsActive(monster));
+
+        gate.SetResult();
+        await running!;
+        // Its own completion still releases the generation; the residual is bounded by the in-flight task.
+        Assert.False(executor.IsActive(monster));
+    }
+
+    [Fact]
     public async Task Death_cleanup_releases_the_executor_ownership()
     {
         using var harness = new MonsterAiHarness();
