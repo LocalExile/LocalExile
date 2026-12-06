@@ -1959,7 +1959,7 @@ public static partial class Game
                             && ownerStats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
                             && ownerStats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
                         {
-                            player.EnergyShield.Recover((uint)shield);
+                            player.EnergyShield.Recover((uint)shield, EnergyShieldGainCeiling(player, ownerStats));
                             TrimLeechLocked(player);
                         }
                         if (triggeredByEnemy) MasteryMechanics.RecoverOnTrapTriggeredLocked(player, ownerStats);

@@ -14,7 +14,7 @@ static partial class Game
         {
             uint forShield = (uint)Math.Min(caster.PlayerLife - 1, (long)caster.PlayerMaxLife * shieldPercent / 100);
             caster.PlayerLife -= forShield;
-            caster.EnergyShield.Gain(forShield);
+            caster.EnergyShield.Gain(forShield, EnergyShieldGainCeiling(caster, stats));
             sacrificed += forShield;
         }
         return sacrificed;

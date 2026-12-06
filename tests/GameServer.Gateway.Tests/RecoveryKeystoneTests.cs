@@ -170,6 +170,53 @@ public sealed class RecoveryKeystoneTests
     }
 
     [Fact]
+    public void Divine_Shield_stops_energy_shield_recovery_and_the_predicted_rate_at_armour()
+    {
+        using var f = new TriggeredSummonTests.Fixture();
+        var player = f.Player;
+        using var source = GameEvents.PlayerStatSources.Add("Game", (owner, stats) =>
+        {
+            if (!ReferenceEquals(owner, player)) return stats;
+            stats[Stat.KeystoneDivineShield] = 1;
+            stats[Stat.BaseEnergyShieldRegenerationRatePerMinute] = 600;
+            return stats;
+        });
+        player.Pools = player.Pools with { EnergyShield = 400, Armour = 250 };
+        Game.InitializeCharacterVitals(player);
+        var values = Game.CachedPlayerStats(player, out _);
+        int Get(uint key) => values.GetValueOrDefault(key);
+        uint ceiling = Game.EnergyShieldCapForKeystones(player, player.EnergyShield.Maximum, values);
+        Assert.Equal(250u, ceiling);
+
+        // Standing still from 100: recharge and regeneration stop at Armour and the recharge ends, as at the maximum.
+        player.EnergyShield.Damage(300, bypass: false, now: 0);
+        player.EnergyShield.Advance(0, 10, Get, true, ceiling);
+        Assert.Equal(250u, player.EnergyShield.Current);
+        Assert.False(player.EnergyShield.Recharging);
+        player.EnergyShield.Advance(10, 20, Get, true, ceiling);
+        Assert.Equal(250u, player.EnergyShield.Current);
+
+        // The client steps its globe up by the sent rate and stops only at the maximum: 0 at Armour, the real rate below.
+        Assert.True(Game.EnergyShieldRecoveryCapped(player, values, 600));
+        player.EnergyShield.Damage(150, bypass: false, now: 20);
+        Assert.False(Game.EnergyShieldRecoveryCapped(player, values, 600));
+
+        // Instant gains (leech, on kill, on hit, flasks) stop at Armour too.
+        player.EnergyShield.Gain(1000, Game.EnergyShieldGainCeiling(player));
+        Assert.Equal(250u, player.EnergyShield.Current);
+        player.EnergyShield.Damage(50, bypass: false, now: 21);
+        player.EnergyShield.Recover(1000, Game.EnergyShieldGainCeiling(player));
+        Assert.Equal(250u, player.EnergyShield.Current);
+
+        // "Cannot Recover Energy Shield" (Ultimatum aura) and "Cannot gain Energy Shield" (unique masks) stop recharge too.
+        int NoRecovery(uint key) => key == Stat.NoEnergyShieldRecovery ? 1 : Get(key);
+        int CannotRecover(uint key) => key == Stat.CannotRecoverEnergyShield ? 1 : Get(key);
+        Assert.True(EnergyShield.RechargePerMinute(400, Get) > 0);
+        Assert.Equal(0, EnergyShield.ShieldRechargePerMinute(400, NoRecovery));
+        Assert.Equal(0, EnergyShield.ShieldRechargePerMinute(400, CannotRecover));
+    }
+
+    [Fact]
     public void Zealots_oath_and_pious_path_convert_and_mirror_life_regeneration_to_energy_shield()
     {
         // Sorrow of the Divine's local flask mod grants RegenerateEnergyShieldInsteadOfLife during flask effect.
