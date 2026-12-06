@@ -151,6 +151,12 @@ public sealed class SpellTotemExecutionTests
                 if (summon?.Corpse == true)
                     player.Area.Monsters[901] = corpse = new("corpse", new(120, 100, 0), 0, 0, 1000)
                     { Hostile = true, Life = 0, Dead = true, Variety = Game.Monsters.Find("Metadata/Monsters/Zombies/Zombie")!, Level = 20 };
+                if (active == "Raise Spectre" && corpse is not null)
+                    player.Area.Monsters[904] = new("unraisable corpse", new(101, 100, 0), 0, 0, 1000)
+                    {
+                        Hostile = true, Life = 0, Dead = true, Variety = corpse.Variety, Level = 20,
+                        Mods = MonsterModSet.None with { Effects = new(new Dictionary<uint, int> { [Stat.CannotBeUsedAsMinion] = 1 }) },
+                    };
                 if (corpse is not null)
                 {
                     corpse.Ignites.Add(0, 1, 1000);
@@ -196,6 +202,21 @@ public sealed class SpellTotemExecutionTests
                     }
                 }
                 if (ground != 0) Assert.Null(player.Instance.Ground.Get(ground));
+                if (active == "Animate Weapon")
+                {
+                    var blade = new BladefallTrarthusState(0, 0, 0) { Ended = true };
+                    blade.Blades.Add((905, (120, 100), 0, Game.AreaTime(player) + 20));
+                    player.LingeringBladeSources.Add(blade);
+                    totem.NextCast = 0;
+                    Game.TickSpellTotemsLocked(player, new List<byte>());
+                    Assert.True(totem.NextCast > 0);
+                    session.AdvanceTo(ProjectileRuntime.Time(totem.NextCast));
+                    var animated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    session.Enqueue(() => { animated.SetResult(); return Task.CompletedTask; });
+                    await animated.Task;
+                    Assert.Empty(blade.Blades);
+                    Assert.Equal(2, player.Summons.Fighters.Count);
+                }
                 if (Program.Skills.CooldownMs(gem.Effect, gem.Level) > 0)
                 {
                     ushort sequence = totem.Sequence;

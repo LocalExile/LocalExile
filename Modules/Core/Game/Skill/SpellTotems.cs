@@ -376,16 +376,17 @@ public static partial class Game
             {
                 var spell = SupportedSkill(player, totem.SkillId);
                 if (SummonCorpse(player, totem.At, 0, range,
-                    GolemStat(spell.Stats, Stat.CannotUseSpectreCorpses) != 0) is not { } corpse) continue;
+                    GolemStat(spell.Stats, Stat.CannotUseSpectreCorpses) != 0, family: summon.Family) is not { } corpse) continue;
                 summonTarget = player.Area.Monsters.First(p => ReferenceEquals(p.Value, corpse)).Key;
                 aim = corpse.Walk.Position(now);
             }
             else if (summon?.Family is "AnimatedWeapon" or "AnimatedGuardian")
             {
                 if (AnimatedItems(player, summon, SupportedSkill(player, totem.SkillId), totem.At, 0, null, range) is not { } source
-                    || source.Ground is null && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == summon.Family && !g.Monster.Dead)) continue;
+                    || summon.Family == "AnimatedGuardian" && source.Ground is null
+                        && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == summon.Family && !g.Monster.Dead)) continue;
                 summonTarget = source.Id;
-                aim = source.Ground is { } item ? (item.GridX, item.GridY) : totem.At;
+                aim = source.Ground is { } item ? (item.GridX, item.GridY) : source.BladeAt ?? totem.At;
             }
             if (CooldownForSkill(player, totem.SkillId) is { } cooldown)
             {
