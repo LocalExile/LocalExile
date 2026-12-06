@@ -97,7 +97,7 @@ public sealed class SystemSettings
     public int GracePeriodSeconds => Math.Clamp(GetInt("grace_period_seconds"), 0, 3600);
 
     // Campaign loot, drop scaling, and vendor pacing (retail 3.29 fallbacks when unseeded in tests).
-    public double DropNormalChancePct => Math.Clamp(GetOrDefault("drop_normal_chance_pct", 16.0), 0, 100);
+    public double DropNormalChancePct => Math.Clamp(GetOrDefault("drop_normal_chance_pct", 8.0), 0, 100);
     public double DropWeightCurrency => Math.Clamp(GetOrDefault("drop_weight_currency", 40.0), 0, 1000);
     public double DropWeightGems => Math.Clamp(GetOrDefault("drop_weight_gems", 4.0), 0, 1000);
     public double DropWeightFlasks => Math.Clamp(GetOrDefault("drop_weight_flasks", 8.0), 0, 1000);

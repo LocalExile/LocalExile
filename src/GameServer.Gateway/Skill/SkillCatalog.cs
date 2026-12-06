@@ -1160,6 +1160,9 @@ public sealed class SkillCatalog
         ["EtherealKnivesAltX"] = "Metadata/Projectiles/EtherealKnivesProjectile",
         ["EtherealKnivesAltY"] = "Metadata/Projectiles/EtherealKnivesProjectile",
         ["IceShot"] = "Metadata/Projectiles/IceArrow",
+        // Vaal Ice Shot (GrantedEffects 12350) has no row of its own in 3.29 Projectiles.dat; it fires Ice Shot's arrow.
+        // Without it every use was refused as having no projectile (live 2026-12-05).
+        ["VaalIceShot"] = "Metadata/Projectiles/IceArrow",
         ["RampageDaemonStunNova"] = "Metadata/Projectiles/RampageProjectile",
         ["RampageDaemonBlindNova"] = "Metadata/Projectiles/RampageProjectile",
         ["RampageDaemonSuperRepeatNova"] = "Metadata/Projectiles/RampageProjectile",
