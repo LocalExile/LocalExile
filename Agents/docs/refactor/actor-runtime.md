@@ -117,11 +117,11 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   `EncounterLeaving`/`StopEncounters` isolate a throwing encounter so the rest still clean up. The
   exact chance-on-hit knockback path, isolated Rampage cancel count, 135/270 leash distance and the
   concurrent duplicate-start race remain live-evidence gaps.
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1521 passed, 1 skipped,
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1522 passed, 1 skipped,
   0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
   concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key, the base MinAgroRange targeting,
   SideBoss/Gemling kill semantics, both AI timing modes, encounter leaving/stop isolation and the Atlas
-  creator's first-Bind bar; `mod-compat`
+  per-viewer boss bar; `mod-compat`
   checked all 9 published mods with 0 missing before the upstream `pob-1.0.5` asset was removed (the final rerun
   stopped at its GitHub 404 after six mods, all six with 0 missing). `PerfBench boss` on the Base default:
   host pass **0.022 ms average / 0.631 ms peak**; `planner` **735.971 us/step and 80.088 KB/step**;
@@ -149,6 +149,12 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   `invariant=ok`; five Lingering Aberrations killed -> one Towering Aberration at `(564,951)` (the last
   listed kill, no duplicate); two Gemling deaths in one frame produced two `GemlingRestoreLife`/tier
   triggers, not one batch; Gruthkul controller and casts and area re-entry were error-free.
+- Atlas boss-bar recheck (head `3547c9d56`, `-PortBase 25500`, three Nullifier viewers): one fight start and
+  exactly one `0x02bc boss_life_bar 1` per connection; a late third viewer received only its own bar; the
+  creator left and re-entered and received its new connection's bar with no repeat for the others and no
+  second fight start. `invariant=ok`, no host/fight/intent failures. The map-realm path was
+  `not-reproduced` because party travel to a map member is refused; the `1_1_2` spawned-Shaper fallback
+  covered first bind, late join and re-entry.
 - Re-verified on the review-fix head (2026-12-06, DirectX 11 session; the `-Nullifier` path did not
   start on this client build): Gruthkul `2_7_9` controller active, Upheaval/Despair Wave/Earthquake casts,
   and the sub-50% enrage after damage; Abberath `2_6_8` phase 1 controller and Meteor Upheaval casts; the
