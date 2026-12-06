@@ -59,7 +59,8 @@ conquered by a timeless jewel cannot be modified by another jewel; the client en
 radius functions skip `node.conqueredBy` nodes, so the radius layer must do the same. Anoint-only passives
 (`PassiveSkills.IsAnointmentOnly`: Blight's 29 special notables and Worship the Blightheart) sit in a hidden graph
 group inside the tree's area but are not on the drawn tree; no radius counts them (poewiki "Jewel"), so
-`PassiveTree` gives them no position and no radius query or bypass returns them.
+`PassiveTree` gives them no position and no radius query or bypass returns them. A save that allocated one through a
+Passage jewel loads with that point unspent (`SavedOrdinaryPassives`).
 
 **Allocated vs unallocated.** Most radius jewels only change the stats of **allocated** passives. Three mechanics also
 read **unallocated** nodes:

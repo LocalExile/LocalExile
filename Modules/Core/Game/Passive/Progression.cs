@@ -34,9 +34,11 @@ public static partial class Game
     }
 
     // Before 686414176 Intuitive Leap and Impossible Escape also let a jewel socket in their radius stand without a path;
-    // no Passage jewel does now (poewiki "Jewel"). A save holding such a socket would fail validation and lock the
-    // character out, so the saved sockets that only that old rule held are left out as it loads: their points are unspent
-    // again and NormalizePassiveJewels returns their jewels. Any other detached passive still fails validation.
+    // no Passage jewel does now (poewiki "Jewel"). Anoint-only passives once had a tree position too, so a Passage jewel's
+    // radius could reach them; they are off the drawn tree now (PassiveTree.Position). A save holding such a socket or
+    // passive would fail validation and lock the character out, so when they are the only detached allocations they are
+    // left out as it loads: their points are unspent again and NormalizePassiveJewels returns the sockets' jewels. Any
+    // other detached passive still fails validation.
     internal static List<ushort> SavedOrdinaryPassives(Player player, List<ushort> saved, AscendancyProgress ascendancy, bool log)
     {
         var tree = PassivesFor(player);
@@ -56,14 +58,16 @@ public static partial class Game
             foreach (ushort node in reach)
                 if (allocated.Contains(node) && tree.Find(node) is { IsJewelSocket: true }) held.Add(node);
         }
+        foreach (ushort node in saved)
+            if (tree.Find(node) is { IsAnointmentOnly: true }) held.Add(node);
         if (held.Count == 0) return saved;
         var bypass = AllocationBypassNodes(player, saved);
         var detached = OrdinaryPassives.Detached((byte)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId,
             ascendancy.Selection?.Family ?? AscendancyFamily.Normal, saved, ascendancy.Allocated, bypass.Keys.ToHashSet(), bypass);
         if (detached.Length == 0 || !detached.All(held.Contains)) return saved;
         if (log)
-            Console.WriteLine($"[gateway] {CharacterName(player)}: jewel socket(s) {string.Join(", ", detached)} held only by the old "
-                + "Passage rule left the tree; their points are unspent again");
+            Console.WriteLine($"[gateway] {CharacterName(player)}: passive(s) {string.Join(", ", detached)} held only by the old "
+                + "Passage rules left the tree; their points are unspent again");
         return [.. saved.Where(id => Array.IndexOf(detached, id) < 0)];
     }
 
