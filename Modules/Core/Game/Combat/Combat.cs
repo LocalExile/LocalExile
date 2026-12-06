@@ -1221,8 +1221,12 @@ public static partial class Game
         InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt)
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
-        bool vaalAscension = SkillsFor(player).EffectId(gem.Effect) is "VaalAbsolution" or "VaalDomination";
-        if (m.OwnerId is not null && (m.OwnerId != player.Id || !vaalAscension)) return;
+        string? effectId = SkillsFor(player).EffectId(gem.Effect);
+        bool vaalAscension = effectId is "VaalAbsolution" or "VaalDomination";
+        if (m.OwnerId is not null && (m.OwnerId != player.Id
+            || !vaalAscension && (!IsOfferingEffect(effectId)
+                || LivingOfferingZombie(player, m, PlayerStat(player, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0) is null)))
+            return;
         if (gem.Name is null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4}: unknown dynamic skill id (action not started)");
@@ -1854,6 +1858,18 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: no corpse in reach");
             await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
             return false;
+        }
+        if (placedAdmission is null && cooldownUse?.Paid is null && !IsTotemSkill(player, skillId)
+            && IsOfferingEffect(SkillsFor(player).EffectId(gem.Effect)))
+        {
+            bool available;
+            using (ProjectileMutation(player, advance: false))
+                available = CanTriggerOfferingLocked(player, SupportedSkill(player, skillId), to, targetId, ProjectileWorldTime(player));
+            if (!available)
+            {
+                await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no offering corpse, nothing paid)");
+                return false;
+            }
         }
         // Detonate Dead finds its corpse only at release, after the cost is paid: refuse
         // before payment when no usable corpse is in reach of the aim (or any cascade area).
