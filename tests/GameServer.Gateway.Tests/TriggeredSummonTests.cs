@@ -362,6 +362,7 @@ public sealed class TriggeredSummonTests
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
         readonly TcpClient writer = new(), reader;
         readonly Task drain;
+        readonly NetworkStream readerStream;
         internal ModuleLifetime Lifetime => lifetime;
         internal readonly Game.ProjectileSession Session;
         internal readonly ConnectionCiphers Ciphers = new(new byte[64], false);
@@ -397,9 +398,10 @@ public sealed class TriggeredSummonTests
             listener.Start(); var accept = listener.AcceptTcpClientAsync();
             writer.Connect(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
             reader = accept.GetAwaiter().GetResult();
+            readerStream = reader.GetStream();
             Player.Connection.Session = new("test", Stream, Ciphers);
-            drain = Task.Run(async () => { try { var bytes = new byte[65536]; while (await reader.GetStream().ReadAsync(bytes) > 0) { } }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } });
+            drain = Task.Run(async () => { try { var bytes = new byte[65536]; while (await readerStream.ReadAsync(bytes) > 0) { } }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { } });
             // The projectile outbox captures the schedule when the session is created.
             var previousUpdates = Game.AreaUpdateContext.Value;
             if (projectileSchedule is not null) Game.AreaUpdateContext.Value = new(lifetime, projectileSchedule);
@@ -434,3 +436,4 @@ public sealed class TriggeredSummonTests
         }
     }
 }
+
