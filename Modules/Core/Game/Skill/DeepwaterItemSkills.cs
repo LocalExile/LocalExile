@@ -95,23 +95,14 @@ public static partial class Game
 
         int span = gem.Stats.GetValueOrDefault(Stat.ActiveSkillAdditionalProjectilesFireParallelXDist);
         double width = span > 0 ? span : GhostCannonsParallelSpan;
-        int fireConvert = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire), 0, 100);
-        if (fireConvert <= 0) fireConvert = 50;
+        var stats = MergeSkillStats(playerStats, gem.Stats);
+        if (stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire) <= 0)
+            stats[Stat.SkillPhysicalDamagePctToConvertToFire] = 50;
 
         var basePacket = matchingWeapon.LocalDamage
             ?? DamagePacket.Of(DamageType.Physical, matchingWeapon.MinDamage, Math.Max(matchingWeapon.MinDamage, matchingWeapon.MaxDamage));
-        var phys = basePacket[DamageType.Physical];
-        double convertedMin = phys.Min * fireConvert / 100.0;
-        double convertedMax = phys.Max * fireConvert / 100.0;
-        var packet = DamagePacket.Of(DamageType.Physical, phys.Min - convertedMin, phys.Max - convertedMax)
-            .Add(DamageType.Fire, new(convertedMin, convertedMax));
-        foreach (var type in new[] { DamageType.Fire, DamageType.Cold, DamageType.Lightning, DamageType.Chaos })
-            if (!basePacket[type].IsZero) packet = packet.Add(type, basePacket[type]);
-
-        double inc = 1 + (playerStats.GetValueOrDefault(Stat.DamagePlusPct)
-            + playerStats.GetValueOrDefault(Stat.AttackDamagePlusPct)
-            + playerStats.GetValueOrDefault(Stat.FireDamagePlusPct)) / 100.0;
-        packet = packet.Scale(Math.Max(0.1, inc));
+        var packet = PlayerHitDamage.Resolve(basePacket, stats.GetValueOrDefault,
+            DamageStats.Conversion(stats, Stats, attack: true), spell: false, projectile: true);
 
         double range = 90.0;
         var emitter = new ProjectileActorKey(player.Id, 0);
