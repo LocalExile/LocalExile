@@ -603,6 +603,7 @@ public static class InstanceProtocol
     public static class BackendErrorId
     {
         public const ushort PlayerSlain = 198;
+        public const ushort LootAllocationOptionDisabledInHardMode = 590;
         public const ushort FullAtlasPassiveSkillRefund = 236;
         public const ushort ReceivedAtlasRespecPoint1 = 549;
         public const ushort ReceivedAtlasRespecPointN = 550;
@@ -1238,6 +1239,9 @@ public static class InstanceProtocol
 /// bytes, AreaState +0xda via 0x142149670): the hideout is the guild's (0x1421719c0). There the Decorations panel and the
 /// editor read the guild's owned list (0x1f4 flags 3, session +0xd630; 0x1408dc0c0, 0x140204fc6) instead of the
 /// account's (flags 1, +0xd618), so a personal hideout leaves it clear; 0x21's own-hideout bit marks that one.
+/// HardMode sets flag 0x22.6 (bit 14, 0x40; no extra wire bytes): the handler (0x142151044) stores it at world +0xd7
+/// (0x142149600), the client's Ruthless switch: the level generator's league rolls read the WorldAreaLeagueChances
+/// HardMode row, the party panel shows PartyQuantityBonusPerAdditionalPlayerHardMode, NPCs use their ShopRuthless set.
 /// Defaults follow the constructor (0x1421a42b0).
 /// B28 is the league category (world +0xd0, <see cref="GameServer.Core.World.LeagueCategory"/>), 60 for none.
 /// </summary>
@@ -1246,7 +1250,7 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
     IReadOnlyDictionary<uint, int>? LeagueStats = null, byte[]? TerrainData = null,
     IReadOnlyList<byte>? AchievementSets = null, bool GuildHideout = false, ushort? ReturnAreaHash = null,
     IReadOnlyDictionary<uint, int>? DisplayStats = null, IReadOnlyList<byte>? Rulesets = null,
-    IReadOnlyList<byte>? PreloadGroups = null)
+    IReadOnlyList<byte>? PreloadGroups = null, bool HardMode = false)
 {
     /// <summary>B20 of a hideout that is not the player's own. The dispatcher (case 6, 0x1421510e4) copies B20 to session
     /// +0xcf38; the HUD (0x140dba5d0) shows "Leave Hideout" (ClientStrings2 HUDLeaveUnownedHideoutButtonLabel,
@@ -1264,7 +1268,7 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
             .U8(B1e).U8(B20).U8(B1f).U8(B24)
             .Bytes([
                 (byte)((hasStats ? 0x40 : 0) | (hasReturnArea ? 0x08 : 0)),
-                (byte)((hasRulesets ? 1 : 0) | (TerrainData is null ? 0 : 4) | (GuildHideout ? 0x80 : 0)),
+                (byte)((hasRulesets ? 1 : 0) | (TerrainData is null ? 0 : 4) | (HardMode ? 0x40 : 0) | (GuildHideout ? 0x80 : 0)),
                 0,
             ])
             .U8(Level).U8(B1d).U8(B28);

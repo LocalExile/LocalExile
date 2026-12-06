@@ -548,6 +548,10 @@ public static class BreachTables
         await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, update.ToArray(), null));
     }
 
+    static readonly LootConstant WombgiftFortress = new("breach.wombgift.base_chance.fortress", 0.35),
+        WombgiftLarge = new("breach.wombgift.base_chance.large", 0.40), WombgiftSmall = new("breach.wombgift.base_chance.small", 0.14),
+        WombgiftMax = new("breach.wombgift.max_chance", 0.95);
+
     /// <summary>Drops loot from a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>).</summary>
     public static async Task DropBreachChestRewards(Player player, (int X, int Y) cell, int level,
         BreachAtlas atlas, Random rng, int brokenSpawners = 0, bool isLarge = false, bool isFortress = false)
@@ -558,8 +562,8 @@ public static class BreachTables
         await GiveHiveblood(player, atlas.ScaleHiveblood(player, baseBlood, brokenSpawners));
 
         // Wombgift roll
-        double baseGiftChance = isFortress ? 0.35 : isLarge ? 0.40 : 0.14;
-        double giftChance = Math.Min(0.95, baseGiftChance * atlas.WombgiftChanceFactor(brokenSpawners, fortressChest: isFortress));
+        double baseGiftChance = isFortress ? WombgiftFortress.Value : isLarge ? WombgiftLarge.Value : WombgiftSmall.Value;
+        double giftChance = Math.Min(WombgiftMax.Value, baseGiftChance * atlas.WombgiftChanceFactor(brokenSpawners, fortressChest: isFortress));
         if (rng.NextDouble() < giftChance)
         {
             string giftId = atlas.RollWombgiftBaseId(player, rng);
@@ -567,9 +571,11 @@ public static class BreachTables
                 await DropGroundItem(player, cell, gift, "Breach chest Wombgift");
         }
 
-        // Standard container items
-        int want = isFortress ? rng.Next(4, 7) : isLarge ? rng.Next(4, 7) : rng.Next(2, 4);
-        var items = DropsFor(player).Container(level, want, atlas.BrequelMonsterRarityPct, rng);
+        // Standard container items (respecting Ruthless scarcity; do not leak monster-only BrequelMonsterRarityPct into chests).
+        var rules = LeagueFor(player).Rules;
+        int rawWant = isFortress ? rng.Next(4, 7) : isLarge ? rng.Next(4, 7) : rng.Next(2, 4);
+        int want = Math.Max(1, (int)Math.Round(rawWant * Math.Max(LootConstants.Get("breach.chest.item_drop_multiplier_floor", 0.2), rules.ItemDropMultiplier)));
+        var items = DropsFor(player).Container(level, want, 0, rng, null, null, rules.EquipmentRarityMultiplier);
         int idx = 0;
         foreach (var drop in items)
         {
