@@ -168,8 +168,7 @@ public static partial class Game
             || CorpseBodyswapLanding(player, device.Effect, target, from, now, 0) is not { } to) return;
         var session = ProjectilesFor(player);
         int radius = CorpseBodyswapRadius(player, device.Effect, device.Own, target.Corpse, device.Offense?.Caster);
-        bytes.World(device.Id, InstanceProtocol.ActionStarted(device.Id, from.X, from.Y, to.X, to.Y,
-            0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.Id));
+        PlacedActionRecords(bytes, device.Id, from, to, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.Id);
         bytes.World(device.Id, InstanceProtocol.Teleport(device.Id, to.X, to.Y));
         if (target.Corpse) session.ConsumeSpellCorpse(target.Id, target.Monster, now, playerConsumes: false);
         placement.Apply(player, from, radius, now);

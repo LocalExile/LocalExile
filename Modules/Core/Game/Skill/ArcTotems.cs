@@ -36,8 +36,7 @@ public static partial class Game
         var target = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, PlacedArcTargetRange, now);
         if (target.Value is null || !MonsterPresent(player, target.Key, target.Value)) return;
         var at = target.Value.Walk.Position(now);
-        bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-            at.X, at.Y, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.Key));
+        PlacedActionRecords(bytes, placed.Id, placed.At, at, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.Key);
         if (SkillsFor(player).EffectId(placed.Effect) == ArcSurgingEffect)
             ScheduleArcProxyContact(player, session, placed.Skill, placed.Effect, current,
                 () => ReleaseSurgingPlacement(player, session, placed, target.Key, damageMore));

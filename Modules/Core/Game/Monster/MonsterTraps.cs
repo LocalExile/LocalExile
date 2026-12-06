@@ -162,8 +162,8 @@ public static partial class Game
                 if (target is null) continue;
                 var aim = minion?.Monster.Walk.Position(now) ?? target.Walk.Position(now);
                 bool singleTarget = trap.Payload.Effect is int effect && SkillCatalog.ActionTypeId(effect) == "TrapBeartrap";
-                bytes.World(trap.Id, InstanceProtocol.ActionStarted(trap.Id, trap.At.X, trap.At.Y, aim.X, aim.Y,
-                    0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: singleTarget ? minion?.Id ?? target.Id : null));
+                PlacedActionRecords(bytes, trap.Id, trap.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags,
+                    targetObjectId: singleTarget ? minion?.Id ?? target.Id : null);
                 if (trap.Payload.Ground is { ClientDrawn: true } drawn)
                     player.MonsterPlaced.Traps[trap.Id] = trap with { Until = now + drawn.Seconds, Spent = true, Landed = true };
                 else player.MonsterPlaced.Traps.Remove(trap.Id);

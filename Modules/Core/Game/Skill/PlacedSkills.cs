@@ -78,20 +78,34 @@ public static partial class Game
 
     /// <summary>The throw as the client draws it: the object's BeThrown action from the thrower to the aim, which natively
     /// calls Positioned::StartMove to fly to the aim at hit_ground and then plays the arming tail over throw_arm
-    /// (0x141c11350). Only fall back to MoveTo if BeThrown is absent, because sending MoveTo after BeThrown overwrites
-    /// its faster flight speed with a full-duration glide.</summary>
+    /// (0x141c11350). Pairs 0x01ab with 0x01ac so predictive clients release the queued action immediately
+    /// (0x141e9afc0 / 0x14219aa10). Only fall back to MoveTo if BeThrown is absent, because sending MoveTo after
+    /// BeThrown overwrites its faster flight speed with a full-duration glide.</summary>
     public static List<byte[]> PlacedThrowRecords(Player player, uint id, (int X, int Y) from, (int X, int Y) aim, double flight)
     {
         if (SkillsFor(player).ActionSkillId("BeThrown") is ushort thrown)
-            return [InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, thrown, 0xffff, player.MonsterOrderFlags)];
+            return
+            [
+                InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, thrown, 0xffff, player.MonsterOrderFlags),
+                InstanceProtocol.ActionEnded(id),
+            ];
         return [InstanceProtocol.MoveTo(id, aim.X, aim.Y, (float)Math.Max(0, flight), InstanceProtocol.FollowTerrain)];
     }
 
-    /// <summary>The landing once BeThrown's combined throw+arm finishes: balance the action counter and confirm the cell.
+    /// <summary>Starts a non-channelled placed-object action and pairs it with 0x01ac so predictive clients do not
+    /// stall the queued action waiting for release (0x141e9afc0).</summary>
+    static void PlacedActionRecords(WorldRecordBuilder bytes, uint id, (int X, int Y) from, (int X, int Y) aim,
+        ushort skillId, ushort sequence, ushort flags, uint? targetObjectId = null)
+    {
+        bytes.World(id, InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, skillId, sequence, flags,
+            targetObjectId: targetObjectId));
+        bytes.World(id, InstanceProtocol.ActionEnded(id));
+    }
+
+    /// <summary>The landing once BeThrown's combined throw+arm finishes: confirm the cell.
     /// Do not play Arm here. BeThrown already played throw_arm, and Arm is reserved for rearming.</summary>
     static void PlacedLandRecords(uint id, (int X, int Y) at, WorldRecordBuilder bytes)
     {
-        bytes.World(id, InstanceProtocol.ActionEnded(id));
         bytes.World(id, InstanceProtocol.Teleport(id, at.X, at.Y));
     }
 
@@ -887,7 +901,7 @@ public static partial class Game
             if (now < starts) return;
             placed.Landed = true;
             if (SkillsFor(player).ActionSkillId("Arm") is ushort arm)
-                bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y, placed.At.X, placed.At.Y, arm, 0xffff, player.MonsterOrderFlags));
+                PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, arm, 0xffff, player.MonsterOrderFlags);
             return;
         }
         placed.Landed = true;
@@ -1029,29 +1043,25 @@ public static partial class Game
         bool currentSkill = payload.Name is not null && payload.Effect == placed.Effect;
         if (IsSiphoningTrap(effect))
         {
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-                placed.At.X, placed.At.Y, 0x4000, ushort.MaxValue, player.MonsterOrderFlags));
+            PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, ushort.MaxValue, player.MonsterOrderFlags);
             ProjectilesFor(player).StartSiphoningTrap(placed, releaseMore);
             return;
         }
         if (SeismicTraps.TryGetValue(original, out var seismic))
         {
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-                placed.At.X, placed.At.Y, 0x4000, SeismicSequence, player.MonsterOrderFlags));
+            PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, SeismicSequence, player.MonsterOrderFlags);
             StartSeismicTrap(player, placed, seismic, currentSkill, spellDamage, releaseMore);
             return;
         }
         if (LightningSpireTraps.TryGetValue(original, out var strikes))
         {
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-                placed.At.X, placed.At.Y, 0x4000, LightningSpireSequence, player.MonsterOrderFlags));
+            PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, LightningSpireSequence, player.MonsterOrderFlags);
             StartLightningSpireTrap(player, placed, strikes, currentSkill, spellDamage, releaseMore);
             return;
         }
         if (FlamethrowerTraps.TryGetValue(original, out var flames))
         {
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-                placed.At.X, placed.At.Y, 0x4000, 0xffff, player.MonsterOrderFlags));
+            PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, 0xffff, player.MonsterOrderFlags);
             StartFlamethrower(player, placed, flames, currentSkill, spellDamage, releaseMore);
             return;
         }
@@ -1059,22 +1069,19 @@ public static partial class Game
         {
             if (inventionArea != 0)
                 blades = blades with { Radius = SkillRadius(player, placed.Own, spell: false, placed.Effect) };
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-                placed.At.X, placed.At.Y, 0x4000, 0xffff, player.MonsterOrderFlags));
+            PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, 0xffff, player.MonsterOrderFlags);
             StartBladeTrap(player, placed, blades, currentSkill, releaseMore);
             return;
         }
         if (ExplosiveTrapBursts.TryGetValue(original, out var blast))
         {
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-                placed.At.X, placed.At.Y, 0x4000, ExplosiveTrapActionSequence, player.MonsterOrderFlags));
+            PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, ExplosiveTrapActionSequence, player.MonsterOrderFlags);
             ReleaseExplosiveTrap(player, placed, blast, radius, now, releaseMore, currentSkill, spellDamage);
             return;
         }
         if (IceTrapLayouts.TryGetValue(original, out var runes))
         {
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-                placed.At.X, placed.At.Y, 0x4000, IceTrapActionSequence, player.MonsterOrderFlags));
+            PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, IceTrapActionSequence, player.MonsterOrderFlags);
             ReleaseIceTrap(player, placed, runes, now, releaseMore, currentSkill, spellDamage);
             return;
         }
@@ -1103,8 +1110,8 @@ public static partial class Game
             if (!currentSkill) return;
             var primary = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, 60, now);
             aim = locusAim ? player.Walk.Position(now) : primary.Value?.Walk.Position(now) ?? placed.At;
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-                aim.X, aim.Y, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: locusAim ? 0 : primary.Key));
+            PlacedActionRecords(bytes, placed.Id, placed.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags,
+                targetObjectId: locusAim ? 0 : primary.Key);
             var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
             var session = ProjectilesFor(player);
             double more = releaseMore * BloodChargeDamageMore(player, placed.Own.GetValueOrDefault);
@@ -1131,8 +1138,8 @@ public static partial class Game
                 animatedTarget = selected[0].Key;
                 if (aim == placed.At) aim = selected[0].Value.Walk.Position(now);
             }
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-                aim.X, aim.Y, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: animatedTarget));
+            PlacedActionRecords(bytes, placed.Id, placed.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags,
+                targetObjectId: animatedTarget);
             PlacedAreaDamageLocked(player, placed, placed.At, BloodTendrilReach, now, releaseMore, currentSkill,
                 spellDamage, selected: selected);
             return;
@@ -1142,8 +1149,8 @@ public static partial class Game
             var origin = locusAim ? player.Walk.Position(now) : placed.At;
             var primary = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, origin, 60, now);
             var hitAt = primary.Value?.Walk.Position(now) ?? origin;
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-                hitAt.X, hitAt.Y, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: primary.Key));
+            PlacedActionRecords(bytes, placed.Id, placed.At, hitAt, 0x4000, 0xffff, player.MonsterOrderFlags,
+                targetObjectId: primary.Key);
             if (primary.Value is not null)
                 PlacedAreaDamageLocked(player, placed, hitAt, radius, now, releaseMore, currentSkill, spellDamage,
                     hexblastTarget: primary);
@@ -1212,7 +1219,7 @@ public static partial class Game
         bool detonateDead = DetonateDeadEffect(effect) && effect != "VaalDetonateDead";
         bool volatileDead = VolatileDeadEffect(effect);
         if (!arc)
-            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y, aim.X, aim.Y, 0x4000, 0xffff, player.MonsterOrderFlags));
+            PlacedActionRecords(bytes, placed.Id, placed.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags);
         if (currentSkill && placed.Source is { } source && SupportedSkill(player, placed.Skill) is var gem
             && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || arc || storm || brand
                 || frostBomb || stormOrb || voidSphere || hydrosphere || tornado || staticOrb || bladefall || detonateDead || volatileDead
