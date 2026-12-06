@@ -1866,9 +1866,11 @@ the landing (`FlickerStrike`); the action still keeps the use's sequence for the
 Where GGG lands the player beside the target is not on the client (nor published); the Gateway's local rule
 (`FlickerDestination`, `PickFlickerLanding`): a random cell in a ring around the target (from just clear of its body to
 `FlickerLandingOuterRadius`) that the player can stand on, in sight of the target and within the strike's reach,
-preferring cells at least three cells from where the player stood, so repeats on one target land around it. A target
+preferring cells at least three cells from where the player stood, so repeats on one target land around it; with no
+fitting ring cell, a cell inside the ring, else the movement landing, the target's cell or a detour's end. A target
 behind a pillar or a corner is reached by a short walkable detour (bounded `ClientPathfinder.FindPath`); one sealed
-behind a wall or a closed door is skipped for the next candidate, and with none reachable the use is refused. A
+behind a wall or a closed door is skipped for the next candidate, and with none reachable the use is refused. The
+client's pick has no line-of-sight test (`0x141a5fa50`): skipping a sealed target is the server's own rule. A
 Multistrike repeat goes to a random reachable monster in range. Not checked live.
 Its buff (BuffDefinitions 1344 `flicker_strike_speed_boost`, `base_movement_velocity_+%`) is the server's too:
 each use gives it for the skill's duration, and its bonus is in the movement speed the Gateway sends; increased buff
