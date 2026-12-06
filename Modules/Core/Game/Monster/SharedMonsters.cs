@@ -78,7 +78,7 @@ public static partial class Game
     public static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d, double now) =>
         MonsterTargetsLocked(player, id, m, at, d, now, m.Aggro ? 1 : PlayerNoticeRangeFactor(player, now));
 
-    public static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d,
+    static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d,
         double now, double playerNoticeFactor) =>
         DefaultTargetSelector.Evaluate(new(player, id, m, at, d, now, playerNoticeFactor)) == TargetDecision.Accept;
 
