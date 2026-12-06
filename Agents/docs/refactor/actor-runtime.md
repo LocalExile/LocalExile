@@ -90,6 +90,18 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 - Ordinary AI: `/ai off` froze the crowd's positions for the checked interval; `/ai on` was accepted.
   Gemling's deferred kill hook: `/kill near 50` produced `3 fallen -> 4 survivors healed -> Tier 2`
   and the Tier 2 casts, so the host applied the deaths on its next step.
+- Review fixes (2026-12-06, head after the review): a rejected `IntentExecutor.Start` completes the planned
+  swing, and every interrupt that bumps `ActionGeneration` (stun, knockback, sleep, leash, target change)
+  releases the executor and the cadence marker; decoy/taunt ownership is a tri-state so another player's claim
+  rejects the pass, and the nearest rule checks the incumbent before reach so the leash phase still runs;
+  a chase spends the path budget only when it repaths, and a budget/pass deferral returns the brain to the
+  next frame; executor and King work run outside their locks and `IntentExecutor.Run` observes faults;
+  `Leaving` drops the per-player encounter entries; the all-area encounter scan allocates only when a boss is
+  present; `Monsters.cs` UTF-8 is restored.
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1487 passed, 1 skipped,
+  0 failed**; `mod-compat` 9 published mods, 0 missing. `PerfBench boss`: host pass **0.021 ms average / 0.586
+  ms peak**; `busy` **151.488 ms per game second**; `planner` **677-695 us/step and 80.086 KB/step** after
+  the first shared-machine run settled.
 - Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
   instance; the Vastiri mummy `Use` wave was not repeated; the one-hit King run skipped the
   92/73/55 rituals.
