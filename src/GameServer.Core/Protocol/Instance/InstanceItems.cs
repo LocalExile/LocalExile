@@ -590,9 +590,10 @@ public static class InstanceItems
     public const ushort MissionSlotMoveId = 0x010e, CraftingSlotMoveId = 0x010f,
         LockerMoveId = 0x0111, ExtractionMoveId = 0x0112, CollectionTakeId = 0x0113, SocketStorageMoveId = 0x0115;
     /// <summary>Ctrl + click quick-move opcodes (8-byte <see cref="LeagueWindowMove"/>) for Expedition Map (row 41),
-    /// Expedition Locker (row 69), Sentinel Locker (row 73), and Necropolis Locker (row 85).</summary>
+    /// Expedition Locker (row 69), Sentinel Locker (row 73), Necropolis Locker (row 85), and Kingsmarch Disenchanting
+    /// (row 87, live 2026-12-04).</summary>
     public const ushort ExpeditionMapMoveId = 0x00ff, ExpeditionLockerMoveId = 0x0100,
-        SentinelLockerMoveId = 0x0105, NecropolisLockerMoveId = 0x0108;
+        SentinelLockerMoveId = 0x0105, NecropolisLockerMoveId = 0x0108, KalguurDisenchantingMoveId = 0x0109;
     /// <summary>C→S 0x00da (3 bytes): refresh an Expedition vendor's stock (u8 mode: 0/1/2); C→S 0x0177 (11 bytes): Tujen haggle offer.</summary>
     public const ushort ExpeditionVendorRerollId = 0x00da, ExpeditionHaggleId = 0x0177;
     public const int LeagueWindowMoveLength = 8, CollectionTakeLength = 6;
@@ -601,6 +602,17 @@ public static class InstanceItems
 
     public static LeagueWindowMove ReadLeagueWindowMove(byte[] m) =>
         new(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)), m[6] != 0, m[7] != 0);
+
+    /// <summary>
+    /// C→S 0x010a (9 bytes, live 2026-12-04): Ctrl + click quick-move into or out of the Kingsmarch map devices (row 88, one
+    /// grid row per device). A <see cref="LeagueWindowMove"/> plus u8 device: the open device's index for a move into it.
+    /// </summary>
+    public const ushort KalguurMappingMoveId = 0x010a;
+    public const int KalguurMappingMoveLength = 9;
+    public readonly record struct KalguurMappingMove(uint ItemId, bool FromExpanded, bool Into, byte Device);
+
+    public static KalguurMappingMove ReadKalguurMappingMove(byte[] m) =>
+        new(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)), m[6] != 0, m[7] != 0, m[8]);
 
     public static uint ReadCollectionTake(byte[] m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2));
 

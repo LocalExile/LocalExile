@@ -1014,15 +1014,10 @@ public static class AreaPopulation
         bool rollRandom = pack.FixedEntries.Count == 0 || (pack.RandomEntries.Count > 0 && pack.MaxCount > 0);
         if (rollRandom)
         {
+            // MinCount..MaxCount is the variable part only: the client's pack size adds the fixed members (__col1) on
+            // top, e.g. Act8-ThugTorch's 2-4 Arsonists + 1 Smuggler + the Firestarter boss shows as 4-6 (#1175).
             int minRoll = pack.MinCount;
             int maxRoll = Math.Max(minRoll, pack.MaxCount);
-            // In mixed fixed + random packs where MinCount already includes the fixed slots (MinCount >= FixedCount),
-            // subtract the fixed count so random rolls don't double-count the fixed members.
-            if (fixedAdded > 0 && pack.FixedCount > 0 && minRoll >= pack.FixedCount)
-            {
-                minRoll = Math.Max(0, minRoll - fixedAdded);
-                maxRoll = Math.Max(minRoll, maxRoll - fixedAdded);
-            }
             int rolled = rng.Next(minRoll, maxRoll + 1);
             int minMembers = fixedAdded > 0 ? 0 : 1;
             int count = Math.Max(minMembers, (int)Math.Round(rolled * SystemSettings.Default.MonsterPackSizeMultiplier * (packSize > 0 ? packSize : 1)));

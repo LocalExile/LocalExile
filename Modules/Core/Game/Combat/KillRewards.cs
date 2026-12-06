@@ -216,7 +216,9 @@ public static partial class Game
             bool sirusClaimed = Sirus.ClaimRewards(player, m);
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
-                drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
+                // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
+                if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss))
+                    drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
                 // Roll world.db drop_boss_items (fragments, crests, memory echoes, Uber fragments, boss-only currency,
                 // and boss unique pools), skipping bosses owned by dedicated module drop handlers.
                 bool hasDedicatedDrops = KingInMists.IsBoss3(boss)
@@ -227,9 +229,15 @@ public static partial class Game
                     // Uber pinnacles run at area level 85+; Uber Atziri is Alluring Abyss (MapAtziri2, area level 80).
                     // Regular Uber Elder (MapWorldsElderArenaUber, area level 84) is distinct from Uber Uber Elder (level 85).
                     // T17 Nightmare map bosses scale their Uber Boss Fragment drops with Area IIQ (map_is_uber_map).
+                    // A gauntlet's Incarnation drops its own Incarnation's pool.
+                    string dropBossId = AtlasBosses.IsFear(boss)
+                        ? (AtlasBosses.IsFearUber(boss) ? AtlasBosses.FearBossUber : AtlasBosses.FearBoss)
+                        : AtlasBosses.IsDread(boss)
+                            ? (AtlasBosses.IsDreadUber(boss) ? AtlasBosses.DreadBossUber : AtlasBosses.DreadBoss)
+                            : boss.Id;
                     bool isUber = areaLevel >= 85 || player.Layout.Id == "MapAtziri2";
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;
-                    drops.AddRange(DropsFor(player).BossDrops(boss.Id, m.Level, rng, isUber: isUber,
+                    drops.AddRange(DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
                         snapshot: DropDataProvider.Default.Current, fragmentQuantityFactor: bossFragIiq));
                 }
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))

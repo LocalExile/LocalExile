@@ -52,38 +52,51 @@ public static partial class Game
 
         void StartMirage(Archer current)
         {
-            string name = Player.Character.ClassRow switch
-            { 0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar" };
-            if (Monsters.Find($"Metadata/Monsters/Mirage/{name}Mirage") is not { Supported: true } variety) return;
-            current.Buff = Player.NextBuff++;
-            Enqueue(async () =>
-            {
-                bool Current() => Active && archers.Contains(current);
-                if (!Current()) return;
-                var at = current.Attached ? Player.Walk.Position(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond) : current.Origin;
-                var stats = new Dictionary<uint, int>(current.Source.Stats);
-                if (Stat.SkillUsedByMirageArcher is var mirage) stats[mirage] = 1;
-                var skill = SkillsFor(Player).FindByRow(current.Skill, current.Source.Effect, current.Source.Level,
-                    [.. stats.Select(p => (p.Key, p.Value))]);
-                await SpawnMonster(Player, variety, (byte)Math.Clamp(Player.Pools.Level, 1, 100),
-                    MonsterRarity.Normal, at.X, at.Y, friendly: true, log: false,
-                    ownedLooks: Looks(Player, ItemsOf(Player)), ownedSkills: skill is null ? [] : [skill],
-                    attachTo: current.Attached ? (Player.Id, "Head_Attachment", 0, 3) : null, ownedCurrent: Current,
-                    owned: (id, actor) =>
-                    {
-                        current.Actor = id;
-                        actor.NoRewards = true; actor.EntranceGrace = true; actor.Attack = null;
-                    });
-                if (current.Actor == 0) return;
-                if (!Current()) return;
-                Player.Area.Buffs.Set(current.Actor, MirageDisplay);
-                if (current.Attached)
+            bool started = SpawnPlayerMirage(current.Skill, current.Source, current.Attached,
+                () => current.Attached ? Player.Walk.Position(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond) : current.Origin,
+                () => Active && archers.Contains(current), id => current.Actor = id, () =>
                 {
+                    if (!current.Attached) return;
                     current.BuffShown = true;
                     // Native MirageArcherVisualBuff reads list[0] in its constructor and destructor.
                     Player.Area.Buffs.Set(Player.Id, new(1017, Player.Id, List: [0]));
-                }
+                });
+            if (started) current.Buff = Player.NextBuff++;
+        }
+
+        /// <summary>Spawns the player's class mirage (Metadata/Monsters/Mirage/&lt;Class&gt;Mirage) in the player's looks,
+        /// carrying one of the player's skills, as Mirage Archer and Vaal Ice Shot's Mirage Sharpshooters do. False when
+        /// the mirage monster is unsupported; the spawn itself is queued and checks <paramref name="current"/>.</summary>
+        bool SpawnPlayerMirage(ushort skillId, SupportedGem source, bool attached, Func<(int X, int Y)> at,
+            Func<bool> current, Action<uint> spawned, Action? shown = null)
+        {
+            string name = Player.Character.ClassRow switch
+            { 0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar" };
+            if (Monsters.Find($"Metadata/Monsters/Mirage/{name}Mirage") is not { Supported: true } variety) return false;
+            Enqueue(async () =>
+            {
+                if (!current()) return;
+                var position = at();
+                var stats = new Dictionary<uint, int>(source.Stats);
+                if (Stat.SkillUsedByMirageArcher is var mirage) stats[mirage] = 1;
+                var skill = SkillsFor(Player).FindByRow(skillId, source.Effect, source.Level,
+                    [.. stats.Select(p => (p.Key, p.Value))]);
+                uint actorId = 0;
+                await SpawnMonster(Player, variety, (byte)Math.Clamp(Player.Pools.Level, 1, 100),
+                    MonsterRarity.Normal, position.X, position.Y, friendly: true, log: false,
+                    ownedLooks: Looks(Player, ItemsOf(Player)), ownedSkills: skill is null ? [] : [skill],
+                    attachTo: attached ? (Player.Id, "Head_Attachment", 0, 3) : null, ownedCurrent: current,
+                    owned: (id, actor) =>
+                    {
+                        actorId = id;
+                        spawned(id);
+                        actor.NoRewards = true; actor.EntranceGrace = true; actor.Attack = null;
+                    });
+                if (actorId == 0 || !current()) return;
+                Player.Area.Buffs.Set(actorId, MirageDisplay);
+                shown?.Invoke();
             });
+            return true;
         }
 
         void EndMirage(Archer current, bool retire = false)
