@@ -571,9 +571,10 @@ A Foulborn unique has one or more of its explicit mods replaced by their own Fou
 counterparts: world.db's `unique_item_foulborn_mods` holds the 363 pairs of poewiki's "Foulborn unique item" table
 (its 3.29 revision) on 248 uniques, and an original with two counterparts (The Red Dream, Inspired Learning, Might of
 the Meek …) takes one of them (`MutatedUniqueCatalog.Mutate`). An original goes to the explicit with its exact Id,
-else to one with the same stats (a definition can name another row of the same mod). Five pairs whose original is
-not on our definition (Alpha's Howl, Asenath's Gentle Touch, Midnight Bargain, Rive, The Squire) never apply, and the 14
-client `MutatedUnique*` rows that the table does not list are never rolled.
+else to one with the same stats (a definition can name another row of the same mod); where the generated unique carries
+another row of the line (Alpha's Howl, Asenath's Gentle Touch, Midnight Bargain, Rive) the pair names that row, and The
+Squire's definition has its "All Sockets are White". Utula's Hunger and Victario's Flight have no definition, and the
+14 client `MutatedUnique*` rows that the table does not list are never rolled.
 Sources: Ancient Wombgifts (about 20%, scaled by the Genesis Tree's mutation chance), Grasping Coffers (the same base
 chance, our rule, as theirs is not published) and the Hive Colony twins, who drop a guaranteed Foulborn Breach unique
 (It That Was Esh's; none of the Breachlord uniques has a Foulborn version, so it is one of the Breach uniques by drop
