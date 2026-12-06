@@ -40,13 +40,21 @@ public static partial class Game
     static readonly RuleTable<LinkSkills.Link, LinkTargetTag> LinkTargetTags = new();
 
     /// <summary>Effective per-minute cost of a Link skill after <c>link_skill_mana_cost_+%</c> and
-    /// <c>link_skill_cost_+%_final</c> (Oath of Fealty: -50% less).</summary>
-    public static int EffectiveLinkCostPerMinute(int baseCostPerMinute, Func<uint, int> playerStats, Func<uint, int> ownStats)
+    /// <c>link_skill_cost_+%_final</c> (Oath of Fealty: -50% less), and Link Mana cost efficiency.</summary>
+    public static int EffectiveLinkCostPerMinute(int baseCostPerMinute, Func<uint, int> playerStats, Func<uint, int> ownStats) =>
+        EffectiveLinkCostPerMinute(baseCostPerMinute, playerStats, ownStats, paysLife: false);
+
+    static int EffectiveLinkCostPerMinute(int baseCostPerMinute, Func<uint, int> playerStats, Func<uint, int> ownStats,
+        bool paysLife)
     {
         if (baseCostPerMinute <= 0) return 0;
-        double increased = Math.Max(0, 1 + ((long)playerStats(Stat.LinkSkillManaCostPlusPct) + ownStats(Stat.LinkSkillManaCostPlusPct)) / 100.0);
-        double more = Math.Max(0, 1 + ((long)playerStats(Stat.LinkSkillCostPlusPctFinal) + ownStats(Stat.LinkSkillCostPlusPctFinal)) / 100.0);
-        return (int)Math.Clamp(Math.Floor(baseCostPerMinute * increased * more), 0, int.MaxValue);
+        long Sum(uint stat) => (long)playerStats(stat) + ownStats(stat);
+        decimal increased = Math.Max(0m, 1 + Sum(Stat.LinkSkillManaCostPlusPct) / 100m);
+        decimal more = Math.Max(0m, 1 + Sum(Stat.LinkSkillCostPlusPctFinal) / 100m);
+        decimal scaled = baseCostPerMinute * increased * more;
+        if (scaled == 0) return 0;
+        long denominator = paysLife ? 100 : 100 + Sum(Stat.BaseManaCostEfficiencyPlusPctOfLinkSkills);
+        return denominator <= 0 ? int.MaxValue : (int)Math.Clamp(scaled * 100 / denominator, 0m, int.MaxValue);
     }
 
     /// <summary>
@@ -101,7 +109,7 @@ public static partial class Game
             }
         }
         bool paysLife = Lifetap.ConvertsCostToLife(gem.Stats, playerStats);
-        int costPerMinute = EffectiveLinkCostPerMinute(Own(Stat.ManaCostPerMinute), Player, Own);
+        int costPerMinute = EffectiveLinkCostPerMinute(Own(Stat.ManaCostPerMinute), Player, Own, paysLife);
         link = new(target, skillId, effectId)
         {
             SkillStats = gem.Stats,
@@ -128,6 +136,7 @@ public static partial class Game
         if (RandomRolls.Chance(Player(Stat.ChanceToStartEnergyShieldRechargePctOnLinkingTarget), 100, AreaRng(player)))
             player.EnergyShield.StartRecharge(now, Player);
         PhaseRunOnSkillUse(player, skillId);
+        WitheringStepOnSkillUse(player, skillId);
         if (effectId == "IntuitiveLink") CaptureIntuitiveLink(player, link, gem);
         uint? buffDuration = infinite ? null : Buff.Seconds(seconds);
         player.Area.Buffs.Set(player.Id, new(rows.Source, player.Id, skillId, U68: buffDuration, Tag: link.SourceBuff));

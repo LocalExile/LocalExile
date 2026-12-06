@@ -6,6 +6,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Works (verified with the real client)
 
 - Ordinary melee with resolved clip metadata follows native timing ([11](../docs/protocol/11-skills.md) §6).
+- Breaker Toruul's spectral hammers return to their caster ([11](../docs/protocol/11-skills.md)).
+- Bearded Skycaller's Orb of Storms can hit party members who enter its range ([11](../docs/protocol/11-skills.md)).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
   the dead stay dead; a new instance gets fresh packs.
   Code: `InstanceStore.cs`, `PopulateArea`, Gateway.
@@ -224,6 +226,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
+  In combat areas, the owner opens the follower's loadout from its portrait.
   Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
   decorations, which the editor moves and turns with their Mercenary in front.
@@ -237,6 +240,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
   Docs: [league encounters](../docs/game/league-encounters.md).
+- Forbidden Sanctum: Foyer (Relic Altar and Locker, slot unlocks by league flag), 4 floors with airlocks and the
+  Sanctum Map, Lycia (two halves, transformation) and Beyond, the final reward room (Gilded Font), Resolve/Inspiration/
+  Aegis, fountains, Merchant, Offer (now/floor/Sanctum)/Pact windows, every Boon/Affliction/Pact
+  (`SanctumPersistentEffects`), and room hazards (server-run approximations of the `.arm` hazards). Not yet: retail
+  numbers for Arcane Aegis, Musty Wine's duration and Lycia's phase timings, which the client data does not give.
 - Population follows local gates and waits for walkability; isolated pockets stay empty and cleared saves stay cleared.
 
 - Native variety weapons, helmets, back attachments, `MonsterArmours` slots, and deterministic non-zero `Actor`

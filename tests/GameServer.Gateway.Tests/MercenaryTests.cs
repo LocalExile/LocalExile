@@ -268,7 +268,11 @@ public sealed class MercenaryTests
             var hired = Read();
             Assert.Equal(MercenaryModule.Stage.Hired, hired.Stage);
             Assert.NotEqual(0u, hired.Hired);
-            Assert.Equal(MercenaryWire.HiredStates, owner.Player.Area.Monsters[hired.Hired].States!.SharedStates);
+            var follower = owner.Player.MinionOrigins[hired.Hired].Object;
+            Assert.Equal(1, follower.StateMachine!.SharedStates[1]);
+            Assert.Equal((byte)0, follower.InteractionFlags);
+            Assert.False(follower.HasDialogue);
+            Assert.False(owner.Player.Npcs.ContainsKey(hired.Hired));
             Assert.Equal(MercenaryWire.AlliedTeam, instance.World.MonsterOrigins[hired.Hired].Object.Team);
         }
         finally

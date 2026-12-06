@@ -30,6 +30,11 @@ public readonly record struct BlindHitInput(long GlobalChance, long AttackChance
         int local = weaponLocal?.GetValueOrDefault(Stat.LocalChanceToBlindOnHitPct) ?? 0;
         return local == 0 ? this : this with { AttackChance = AttackChance + local };
     }
+
+    public static BlindHitInput CaptureSecondary(IReadOnlyDictionary<uint, int> player,
+        IReadOnlyDictionary<uint, int>? skill = null) =>
+        Capture(player, skill) with { AttackChance = 0, AttackVsBleedingChance = 0 };
+
     public static BlindHitInput Capture(Func<uint, int> get) => new(
         get(Stat.GlobalChanceToBlindOnHitPct), get(Stat.AttacksChanceToBlindOnHitPct),
         get(Stat.PctChanceToBlindOnCriticalStrike), get(Stat.BlindEffectPlusPct), Game.BlindSeconds(get))
@@ -73,14 +78,24 @@ public static partial class Game
             || stats.GetValueOrDefault(Stat.YouAreBlind) != 0);
         if ((value.Less > 0 || selfBlinded) && BlindImmune(player, stats))
             return state.PlayerBlind.Read(now, true);
-        return selfBlinded && value.Less < 20 ? (20, double.PositiveInfinity) : value;
+        return selfBlinded && value.Less <= 20 ? (20, double.PositiveInfinity) : value;
     }
+    /// <summary>Effective accuracy/evasion penalty (%) and active Blind expiry, or (0, 0) when clear.
+    /// An unaffected player keeps the expiry with a zero penalty. A permanent self-Blind has infinite expiry.</summary>
+    public static (int Less, double Until) PlayerBlindInfo(Player player)
+    {
+        var stats = player.PlayerLife > 0 ? StatSourceValues(player) : null;
+        var blind = PlayerBlindValue(player, stats);
+        return (EffectiveBlindPenalty(blind.Less, stats), blind.Until);
+    }
+
+    static int EffectiveBlindPenalty(int less, IReadOnlyDictionary<uint, int>? stats) =>
+        less != 0 && stats is not null && stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0 ? 0 : less;
+
     static int PlayerBlindPenalty(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         var stats = playerStats ?? (player.PlayerLife > 0 ? StatSourceValues(player) : null);
-        int less = PlayerBlindValue(player, stats).Less;
-        return less != 0 && stats is not null && stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0
-            ? 0 : less;
+        return EffectiveBlindPenalty(PlayerBlindValue(player, stats).Less, stats);
     }
 
     public static int PlayerBlindAccuracy(Player player, int rating, IReadOnlyDictionary<uint, int>? playerStats = null) =>
@@ -354,6 +369,10 @@ public static partial class Game
         }
         return (int)Math.Clamp(result, 0, 10000);
     }
+
+    static int EnemyCriticalBaseBonus(Player player, uint target) =>
+        player.Area.Monsters.GetValueOrDefault(target) is { } m
+            ? m.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(m, ProjectileWorldTime(player)) : 0;
 
     // The default attack's (and an ordinary bow's) chance against a Blinded target: the main hand's base with the pooled
     // attack increases and the vs-Blinded one, as Pools.AttackCriticalStrikeChance is built. A release keeps the

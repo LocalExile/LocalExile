@@ -400,12 +400,13 @@ public static partial class Game
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget, allowDead: allowDead);
         if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true, allowDead: allowDead)) return false;
         var playerStats = CharacterPlayerStats(player);
-        int milliseconds = TriggeredSpellCooldownMilliseconds(player, gem,
+        int milliseconds = TriggeredSpellCooldownMilliseconds(player, skillId, gem,
             support is { } trigger ? SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level) : 0);
         long speedPct = (long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
-            + WardCooldownRecoveryPct(player, playerStats, gem.Stats);
+            + WardCooldownRecoveryPct(player, playerStats, gem.Stats)
+            + SpellslingerCooldownSpeedBonus(gem, playerStats);
         if (SkillsFor(player).IsSpell(gem.Effect))
             speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
@@ -417,14 +418,17 @@ public static partial class Game
         return true;
     }
 
-    static int TriggeredSpellCooldownMilliseconds(Player player, SupportedGem gem, int triggerMilliseconds)
+    static int TriggeredSpellCastTimeCooldown(Player player, ushort skillId, SupportedGem gem) =>
+        gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) == 0 ? 0
+            : SpellTimingFor(player, gem.Effect, skillId)?.DurationMilliseconds ?? SkillsFor(player).CastTimeMs(gem.Effect);
+
+    static int TriggeredSpellCooldownMilliseconds(Player player, ushort skillId, SupportedGem gem, int triggerMilliseconds)
     {
         var skills = SkillsFor(player);
         long spellMilliseconds = (long)skills.CooldownMs(gem.Effect, gem.Level)
             + gem.Stats.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs);
-        long milliseconds = Math.Max(spellMilliseconds, triggerMilliseconds);
-        if (gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) != 0)
-            milliseconds += skills.CastTimeMs(gem.Effect);
+        long milliseconds = Math.Max(spellMilliseconds, triggerMilliseconds)
+            + TriggeredSpellCastTimeCooldown(player, skillId, gem);
         return ActorScale.Saturate(milliseconds);
     }
 
@@ -434,7 +438,8 @@ public static partial class Game
             + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
-            + WardCooldownRecoveryPct(player, playerStats, gem.Stats)) / 100.0);
+            + WardCooldownRecoveryPct(player, playerStats, gem.Stats)
+            + SpellslingerCooldownSpeedBonus(gem, playerStats)) / 100.0);
 
     public static void TriggerCraftedWeaponSpells(Player player, (int X, int Y) aim, double at)
     {
@@ -490,7 +495,7 @@ public static partial class Game
                 if (supportCdMs <= 0 && gem.Supports.FirstOrDefault(s => s.Effect.Id == "SupportTriggerSpellOnSkillUse") is { } sup)
                     supportCdMs = SkillsFor(player).CooldownMs(sup.Gem.Effect, sup.Gem.Level);
                 if (supportCdMs <= 0) supportCdMs = 4000;
-                int cdMs = TriggeredSpellCooldownMilliseconds(player, gem, supportCdMs);
+                int cdMs = TriggeredSpellCooldownMilliseconds(player, spellId, gem, supportCdMs);
 
                 double rate = TriggerCooldownRate(player, playerStats, gem);
                 bool Current() => state.Epoch == player.ProjectileEpoch && CurrentGameRules

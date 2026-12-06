@@ -91,6 +91,13 @@ public static partial class MapStrongboxes
 
     static async Task Run(Player player, Area area, Box box, string mod, string daemon, string skill, int seed)
     {
+        bool storm = skill is "ChestFirestorm" or "ChestLightningStorm";
+        var instance = player.Instance;
+        var frames = player.Frames;
+        bool InOriginalInstance(Player member) => !member.Closed && !member.LeavingArea
+            && ReferenceEquals(member.Instance, instance);
+        Player? Runner() => InOriginalInstance(player) ? player
+            : storm ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && p.Connection.PlayerSent) : null;
         try
         {
             var catalog = SkillsFor(player);
@@ -117,8 +124,8 @@ public static partial class MapStrongboxes
             // spell appear the moment the box opened (live 2026-11-23). The end comes with the effect, so the client's
             // release animation and the server's hit land together.
             await Task.Delay(TimeSpan.FromSeconds(cast));
-            if (player.Closed || player.LeavingArea) return;
-            await EndAction(player, shown);
+            if (Runner() is not { } runner) return;
+            await EndAction(runner, shown);
             switch (skill)
             {
                 case "ChestIceNova":
@@ -144,13 +151,14 @@ public static partial class MapStrongboxes
                     // The server lands the hits, one per fire_storm_fireball_delay_ms at a random spot in the storm's area. The
                     // falling meteors/bolts are not drawn: the client shows only its own first one, and the server-side
                     // art tried for the rest did not match the game (the issue "Strongbox daemon spells").
-                    for (double t = 0; t < Math.Max(delay, seconds) && !player.Closed && !player.LeavingArea; t += delay)
+                    for (double t = 0; t < Math.Max(delay, seconds); t += delay)
                     {
+                        if (Runner() is not { } member) break;
                         double angle = random.NextDouble() * Math.Tau, d = Math.Sqrt(random.NextDouble()) * area_;
-                        var spot = player.Layout.Near((at.X + (int)Math.Round(Math.Cos(angle) * d), at.Y + (int)Math.Round(Math.Sin(angle) * d)));
-                        await HitPlayers(player, spot, impact, type, Hit("spell"));
-                        if (ground > 0)
-                            AddZone(player, area, new(spot, impact, Now + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
+                        var spot = member.Layout.Near((at.X + (int)Math.Round(Math.Cos(angle) * d), at.Y + (int)Math.Round(Math.Sin(angle) * d)));
+                        await HitPlayers(member, spot, impact, type, Hit("spell"));
+                        if (ground > 0 && Runner() is { } groundRunner)
+                            AddZone(groundRunner, area, new(spot, impact, Now + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
                                 fire ? "Metadata/Effects/Spells/ground_effects/fire/fire1.ao" : "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao");
                         await Task.Delay(TimeSpan.FromSeconds(delay));
                     }
@@ -182,7 +190,8 @@ public static partial class MapStrongboxes
                     break;
             }
             await Task.Delay(TimeSpan.FromSeconds(1));
-            RemoveDaemon(player, shown);
+            if (Runner() is { } cleanupRunner)
+                RemoveDaemon(cleanupRunner, shown);
         }
         catch (Exception ex)
         {
@@ -261,8 +270,10 @@ public static partial class MapStrongboxes
     /// <summary>A spell hit on the players within the radius, through the player's own defences (as a shrine's spell).</summary>
     static async Task HitPlayers(Player source, (int X, int Y) at, double radius, DamageType type, DamagePacket packet)
     {
+        var instance = source.Instance;
         foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
+            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) continue;
             int amount = (int)Math.Clamp(packet.Roll(AreaRng(player)).MinTotal, 0, int.MaxValue);
             if (amount <= 0 || player.Immune || InGracePeriod(player) || !TrySyntheticEnemyHit(player, type, amount, block: true, spell: true, suppress: true, out var hit)) continue;
             if (hit.Damage > 0)
@@ -479,17 +490,18 @@ public static partial class MapStrongboxes
             inside = [.. inside.Where(z => !(unaffected.Burning && z.Type == DamageType.Fire && z.Dps > 0
                 || unaffected.Chilled && z.Ailment == "chill" || unaffected.Shocked && z.Ailment == "shock"))];
         var immune = inside.Length > 0 ? PlayerImmunities(player) : [];
-        double physical = 0, elemental = 0, chaos = 0;
+        Span<double> rates = stackalloc double[5];
+        rates.Clear();
         foreach (var zone in inside)
         {
             if (zone.Dps <= 0 || immune.Contains(zone.Type)) continue;
-            if (zone.Type == DamageType.Physical) { physical += zone.Dps; continue; }
-            double resisted = zone.Dps * (1 - Math.Min(MaxResistance(player, zone.Type), DamageTakenResistance(player, zone.Type)) / 100.0);
-            if (zone.Type == DamageType.Chaos) chaos += resisted;
-            else elemental += resisted;
+            double resisted = zone.Type == DamageType.Physical ? zone.Dps
+                : zone.Dps * (1 - Math.Min(MaxResistance(player, zone.Type), DamageTakenResistance(player, zone.Type)) / 100.0);
+            rates[(int)zone.Type] += resisted;
         }
-        player.Degens.Set(share, physical, elemental, chaos);
-        share.Dps = physical + elemental + chaos;
+        player.Degens.Set(share, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
+            rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
+        share.Dps = player.Degens[share];
         foreach (var zone in inside.Where(z => z.Ailment is not null))
         {
             var kind = zone.Ailment == "chill" ? PlayerElementalAilments.Kind.Chill : PlayerElementalAilments.Kind.Shock;

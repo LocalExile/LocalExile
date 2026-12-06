@@ -124,6 +124,7 @@ Nothing yet.
   Melee Splash checks the radius of each strike before counting its targets, and `melee_splash` (Tribal Fury, items/enchants) plus `melee_splash_area_of_effect_+%` apply to Melee Strike skills only ([25](../docs/protocol/25-gem-supports.md)).
   A melee Strike's skill record carries `virtual_number_of_spirit_strikes` and `virtual_melee_splash`,
   from which the client draws its spirit strikes and splash.
+  With `melee_strike_skill_strike_previous_location` it also carries the number of previous locations to strike.
   Maim, Bloodlust for melee physical-origin damage, Pulverise, Rage, Power Charge on Critical, Volatility, Combustion, Item Quantity, Item Rarity,
   Iron Grip and Iron Will apply their stats as well ([25](../docs/protocol/25-gem-supports.md)).
   Manaforged Arrows triggers off paid bow uses and channelled bow ticks and scales supported hit and ailment damage.

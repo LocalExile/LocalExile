@@ -40,6 +40,7 @@ public static class AilmentPanelStats
         public int BleedMorePct { get; init; }
         public int BleedDotMultiplierPlus { get; init; }
         public int IgniteIncreased { get; init; }
+        public bool Prismatic { get; init; }
     }
 
     public const int BleedPercent = 70, IgnitePercent = 90, PoisonPercent = 30;
@@ -131,6 +132,11 @@ public static class AilmentPanelStats
             ? DamageTypes.ConversionOrder : get(Stat.UniqueColdDamageIgnites) != 0
                 ? [DamageType.Fire, DamageType.Cold] : [DamageType.Fire];
         if (get(Stat.UniqueFireDamageShocks) != 0) ignite = [.. ignite.Where(type => type != DamageType.Fire)];
+        if (get(Stat.BasePhysicalDamageCanIgnite) != 0 && Array.IndexOf(ignite, DamageType.Physical) < 0)
+            ignite = [.. ignite, DamageType.Physical];
+        if ((get(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || get(Stat.BaseChaosDamageCanIgnite) != 0)
+            && Array.IndexOf(ignite, DamageType.Chaos) < 0)
+            ignite = [.. ignite, DamageType.Chaos];
         Add("ignite", DamageType.Fire, ignite, IgnitePercent);
         if (igniteOnly) return rows;
         Add("poison", DamageType.Chaos, get(Stat.AllDamageCanPoison) != 0
@@ -293,6 +299,7 @@ public static class AilmentPanelStats
             double factor = Math.Max(0, 1 + increased / 100) * multiplier * more
                 .Where(m => m.Type == DamageTypeHistory.None || (types & m.Type) != 0)
                 .Aggregate(1.0, (v, m) => v * Math.Max(0, 1 + get(m.Stat) / 100.0));
+            if (context.Prismatic) factor *= Game.CombatFocusMore(types, get);
             // Elemental Overload's window reaches an elemental ailment (ignite) as it reaches the hit; bleed and poison
             // deal physical and chaos damage, whatever their portion converted from.
             if ((DamageTypes.HistoryOf(ailmentType) & DamageTypeHistory.Elemental) != 0)
@@ -328,5 +335,17 @@ public static class AilmentPanelStats
                     if (ailment == "poison") yield return Stat.Of($"{bound}_poison_damage_to_always_deal_per_minute_from_{kind}_{hand}_damage");
                 }
         }
+    }
+}
+
+public static partial class Game
+{
+    internal static double CombatFocusMore(DamageTypeHistory types, Func<uint, int> get)
+    {
+        double more = 1;
+        if ((types & DamageTypeHistory.Fire) != 0 && get(Stat.ElementalHitDeals50PctLessFireDamage) != 0) more *= .5;
+        if ((types & DamageTypeHistory.Cold) != 0 && get(Stat.ElementalHitDeals50PctLessColdDamage) != 0) more *= .5;
+        if ((types & DamageTypeHistory.Lightning) != 0 && get(Stat.ElementalHitDeals50PctLessLightningDamage) != 0) more *= .5;
+        return more;
     }
 }

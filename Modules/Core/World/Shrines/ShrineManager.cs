@@ -45,6 +45,7 @@ public static class ShrineManager
         public readonly Dictionary<ushort, ActiveBuff> Buffs = [];
         public readonly List<int> PendingKillShrineDurations = [];
         public double NextAscendancyShrineAt;
+        public string? LastAscendancyShrine;
         public double NextPeriodicShrineAt;
         public double NextBloodShrineAt;
         public int Token;
@@ -450,21 +451,34 @@ public static class ShrineManager
         foreach (var effect in buff.Shrine.After) await effect.OnExpired(ctx, buff.Shrine);
     }
 
-    public static async Task GrantRandomShrine(Player player, IReadOnlyList<ShrineCatalog.ShrineDefinition> pool,
-        int baseDurationSeconds, ShrineContext ctx)
+    public static Task GrantRandomShrine(Player player, IReadOnlyList<ShrineCatalog.ShrineDefinition> pool,
+        int baseDurationSeconds, ShrineContext ctx) =>
+        GrantRandomShrine(player, pool, baseDurationSeconds, ctx, false, false);
+
+    static async Task GrantRandomShrine(Player player, IReadOnlyList<ShrineCatalog.ShrineDefinition> pool,
+        int baseDurationSeconds, ShrineContext ctx, bool upgrade, bool ascendancy)
     {
         if (pool.Count == 0 || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var state = Of(player);
-        var available = pool.Where(s => !state.Buffs.ContainsKey(s.BuffRow)).ToArray();
-        var choices = available.Length > 0 ? available : pool;
-        var chosen = choices[AreaRng(player).Next(choices.Count)];
+        var eligible = pool.Where(s => !ascendancy || s.Id != state.LastAscendancyShrine)
+            .Select(s => (Kind: s.Id, Definition: upgrade ? GreaterRandomShrine(s) : s)).ToArray();
+        if (eligible.Length == 0) return;
+        var available = eligible.Where(s => !state.Buffs.ContainsKey(s.Definition.BuffRow)).ToArray();
+        var choices = available.Length > 0 ? available : eligible;
+        var chosen = choices[AreaRng(player).Next(choices.Length)];
         var here = player.Walk.Position(ctx.Now);
-        var personal = NewInstance(chosen, here.X, here.Y, 0, null);
+        var personal = NewInstance(chosen.Definition, here.X, here.Y, 0, null);
         personal.State = ShrineState.Used;
         personal.ActivatedAt = ctx.Now;
         personal.Duration = Math.Max(1, baseDurationSeconds);
         await Grant(player, personal, ctx, mapGranted: false);
+        if (ascendancy && state.Buffs.GetValueOrDefault(chosen.Definition.BuffRow)?.Shrine == personal)
+            state.LastAscendancyShrine = chosen.Kind;
     }
+
+    static ShrineCatalog.ShrineDefinition GreaterRandomShrine(ShrineCatalog.ShrineDefinition shrine) =>
+        shrine.Id is "Lightning" or "Cold" or "Skeletons"
+            ? ShrineCatalog.Find("Greater" + shrine.Id) ?? shrine : shrine;
 
     public static void OnKill(KillContext kill)
     {
@@ -530,15 +544,20 @@ public static class ShrineManager
                     state.PendingKillShrineDurations.Clear();
                 }
                 foreach (int seconds in killDurations)
-                    await GrantRandomShrine(player, ShrineCatalog.Standard, seconds, ctx);
+                    await GrantRandomShrine(player, ShrineCatalog.Standard, seconds, ctx, upgrade: true, ascendancy: false);
 
                 var playerStats = CharacterPlayerStats(player);
                 int ascendancyMs = playerStats.GetValueOrDefault(Stat.GainShrineBuffEveryXMsFromAscendancy);
-                if (ascendancyMs <= 0) state.NextAscendancyShrineAt = 0;
+                if (ascendancyMs <= 0)
+                {
+                    state.NextAscendancyShrineAt = 0;
+                    state.LastAscendancyShrine = null;
+                }
                 else if (now >= state.NextAscendancyShrineAt)
                 {
                     state.NextAscendancyShrineAt = now + ascendancyMs / 1000.0;
-                    await GrantRandomShrine(player, ShrineCatalog.Standard, RandomShrineBaseDurationSeconds, ctx);
+                    await GrantRandomShrine(player, ShrineCatalog.Standard, RandomShrineBaseDurationSeconds, ctx,
+                        upgrade: true, ascendancy: true);
                 }
 
                 int periodicMs = playerStats.GetValueOrDefault(Stat.GainShrineBuffEveryXMs);

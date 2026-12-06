@@ -52,6 +52,8 @@ static partial class Game
     {
         if (!m.DevourCorpse) return false;
         m.DevourCorpse = false;
+        int soulChance = m.DevourSoulChancePerPower;
+        m.DevourSoulChancePerPower = 0;
         if (m.Ailments.Shattered || !IsCorpse(m)) return false;
         m.CorpseConsumed = true;
         player.Area.Monsters.Remove(id);
@@ -59,7 +61,13 @@ static partial class Game
         {
             NoteCorpseConsumedLocked(player, m);
             player.RecentEvents.Record(StatConditions.ConsumedCorpse, now);
+            if (player.PlayerLife > 0 && RollDevouredSoul(player, m, soulChance))
+                player.SoulEater.DevourSoul(AreaTime(player));
         }
         return true;
     }
+
+    static bool RollDevouredSoul(Player player, SpawnedMonster corpse, int chancePerPower) =>
+        chancePerPower > 0 && RandomRolls.Chance(
+            ActorScale.Saturate((long)chancePerPower * WarcryPower(corpse.Rarity)), 1000, AreaRng(player));
 }

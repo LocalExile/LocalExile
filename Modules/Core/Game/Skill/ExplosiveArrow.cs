@@ -169,9 +169,7 @@ public static partial class Game
             }
             foreach (var group in owned)
             {
-                group.TryDetonate();
-                if (group.Target is { } target && FusedEnemies.TryGetValue(target, out var fuses))
-                    lock (fuses) fuses.Remove(group);
+                ClaimExplosiveFuses(group);
             }
         }
 
@@ -189,66 +187,67 @@ public static partial class Game
             else if (value.Reason != ProjectileEndReason.Terrain) return;
             if (target is { Invulnerable: true }) return;
 
-            if (target is not null)
+            ExplosiveFuses CreateGroup() => new(this, value.Projectile.Use, fuse, value.Position, target, id);
+            ExplosiveFuses group;
+            bool first;
+            bool immediate;
+            if (target is null)
+            {
+                group = CreateGroup();
+                group.Add(shot, fuse);
+                first = true;
+                immediate = group.Count >= fuse.Limit;
+            }
+            else
             {
                 var fuses = FusedEnemies.GetOrCreateValue(target);
-                ExplosiveFuses? existing = null;
                 lock (fuses)
                 {
-                    for (int i = fuses.Count - 1; i >= 0; i--)
-                    {
-                        var candidate = fuses[i];
-                        if (!candidate.Session.Active || candidate.Detonated)
-                        {
-                            fuses.RemoveAt(i);
-                            continue;
-                        }
-                        if (ReferenceEquals(candidate.Session, this))
-                        {
-                            existing = candidate;
-                            break;
-                        }
-                    }
-                    if (existing is not null)
-                    {
-                        existing.Add(shot, fuse);
-                        if (existing.Count >= existing.Spec.Limit || target.Dead)
-                            fuses.Remove(existing);
-                    }
-                }
-                if (existing is not null)
-                {
-                    if (existing.Count >= existing.Spec.Limit || target.Dead)
-                        Runtime.Schedule(Math.Max(Runtime.Now, value.At),
-                            () => DetonateExplosiveArrow(existing, Runtime.Now));
-                    return;
+                    fuses.RemoveAll(candidate => !candidate.Session.Active || candidate.Detonated);
+                    first = fuses.Count == 0;
+                    group = first ? CreateGroup() : fuses[0];
+                    group.Add(shot, fuse);
+                    immediate = group.Count >= group.Spec.Limit || target.Dead;
+                    if (immediate) fuses.Remove(group);
+                    else if (first) fuses.Add(group);
                 }
             }
 
-            var group = new ExplosiveFuses(this, value.Projectile.Use, fuse, value.Position, target, id);
-            group.Add(shot, fuse);
-            bool immediate = group.Count >= fuse.Limit || target is { Dead: true };
-            if (target is not null && !immediate)
+            if (first)
             {
-                var fuses = FusedEnemies.GetOrCreateValue(target);
-                lock (fuses) fuses.Add(group);
+                lock (activeExplosiveFuses) activeExplosiveFuses.Add(group);
+                Runtime.Schedule(value.At + (immediate ? 0 : fuse.Duration),
+                    () => DetonateExplosiveArrow(group, Runtime.Now));
             }
-            lock (activeExplosiveFuses) activeExplosiveFuses.Add(group);
-            // Even a cap reached or lethal hit runs once the flight's contact resolver has unwound.
-            Runtime.Schedule(value.At + (immediate ? 0 : fuse.Duration),
-                () => DetonateExplosiveArrow(group, Runtime.Now));
+            else if (immediate)
+            {
+                // Let the contact resolver finish before detonating on the first arrow's session.
+                if (ReferenceEquals(group.Session, this))
+                    Runtime.Schedule(Math.Max(Runtime.Now, value.At), () => DetonateExplosiveArrow(group, Runtime.Now));
+                else
+                    group.Session.QueueDeathDetonation(group);
+            }
+        }
+
+        static bool ClaimExplosiveFuses(ExplosiveFuses group)
+        {
+            if (group.Target is not { } target || !FusedEnemies.TryGetValue(target, out var fuses))
+                return group.TryDetonate();
+            lock (fuses)
+            {
+                fuses.Remove(group);
+                return group.TryDetonate();
+            }
         }
 
         internal void DetonateExplosiveArrow(ExplosiveFuses group, long at)
         {
-            if (!Active || !group.TryDetonate()) return;
+            if (!Active || !ClaimExplosiveFuses(group)) return;
             lock (activeExplosiveFuses) activeExplosiveFuses.Remove(group);
             var target = group.Target;
             var centre = group.Position;
             if (target is not null)
             {
-                if (FusedEnemies.TryGetValue(target, out var fuses))
-                    lock (fuses) fuses.Remove(group);
                 if (Player.Area.Monsters.TryGetValue(group.TargetId, out var current) && ReferenceEquals(current, target))
                     centre = Vector(target.Walk.Position(at / (double)ProjectileRuntime.QuantaPerSecond));
             }

@@ -26,6 +26,7 @@ public static partial class Game
         }, at), () => ResourceEffectsTime(player), (from, until) => player.Walk.MovingSeconds(from, until))
         {
             DegenerationDamageTime = () => GuardDamageOverTime(player, DamageType.Fire),
+            ShareCharges = (type, count, at) => ShareConduitChargesLocked(player, type, count, at),
             OnslaughtFromFrenzy = (at, seconds) =>
             {
                 if (player.PlayerLife == 0 || !KillOnslaughtOf(player).Gain(at, seconds)) return;
@@ -33,6 +34,19 @@ public static partial class Game
                 PresentStats(player);
             }
         });
+
+    const int ConduitRadius = 120;
+
+    static void ShareConduitChargesLocked(Player player, ChargeType type, int count, double now)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || HumanPartyMembers(player) is not { } party) return;
+        var at = player.Walk.Position(now);
+        foreach (var member in party)
+            if (!ReferenceEquals(member, player) && ReferenceEquals(member.Instance, player.Instance)
+                && !member.Closed && !member.LeavingArea && member.Connection.PlayerSent && member.PlayerLife > 0
+                && Dist(at, member.Walk.Position(AreaTime(member))) <= ConduitRadius)
+                ChargesOf(member).Enqueue(new ChargeEvent.Grant(type, count, "Conduit") { Shared = true });
+    }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkillCatalog, System.Collections.Concurrent.ConcurrentDictionary<(int Effect, int Level, int Quality), Func<uint, int>>> ChargeHitSkillStats = new();
 
@@ -265,6 +279,16 @@ public static partial class Game
             && Get(Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is int attackPoison && attackPoison != 0)
             finalAdded[Stat.ChanceToPoisonOnHitWithAttacksPct] = ActorScale.Saturate(
                 (long)finalAdded.GetValueOrDefault(Stat.ChanceToPoisonOnHitWithAttacksPct) + attackPoison);
+        if (StandardChargesAtMaximum(counted[ChargeType.Endurance], limits[ChargeType.Endurance].Maximum, converted[ChargeType.Endurance], countsAsMaximum: false))
+        {
+            if (Get(Stat.CannotBeStunnedWhileAtMaxEnduranceCharges) != 0)
+                finalAdded[Stat.BaseCannotBeStunned] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.BaseCannotBeStunned) + 1);
+            if (Get(Stat.GainVaalPactWhileAtMaximumEnduranceCharges) != 0)
+                finalAdded[Stat.KeystoneVaalPact] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.KeystoneVaalPact) + 1);
+        }
+        if (StandardChargesAtMaximum(counted[ChargeType.Power], limits[ChargeType.Power].Maximum, converted[ChargeType.Power], countsAsMaximum: false)
+            && Get(Stat.GainMindOverMatterWhileAtMaximumPowerCharges) != 0)
+            finalAdded[Stat.KeystoneManaShield] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.KeystoneManaShield) + 1);
         foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, t => counted[t], t => converted[t]))
             finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
         foreach (var (stat, value) in ItemChargeDamage.Expand(Coefficient, t => counted[t], t => converted[t]))
@@ -378,7 +402,7 @@ public static partial class Game
             reduction.Physical, reduction.Elemental, effectiveArmour, PlayerHitMitigation.ArmourPercent(player.Pools, type, Get),
             imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0)
             + PlayerDamageTaken.Flat(type, attack, Get));
-        if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && ranged, Get);
+        if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && !spell && ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
             * WindDancerHitFactor(player, attack, now, stats) * hitMore);
@@ -415,7 +439,16 @@ public static partial class Game
         var playerStats = AreaPlayerStats(player);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         double castSeconds = WarcryCastSeconds(player, effect, playerStats, own);
-        double until = AreaTime(player) + castSeconds;
+        double started = AreaTime(player);
+        double until = started + castSeconds;
+        Task? releaseFrame = null;
+        if (!triggered && skillId != 0 && player.Connection.LockstepFrame is not null)
+        {
+            // A buffered attack takes its exertions when admitted. Hold it to the frame that grants them:
+            // a fractional deadline lets Lockstep admit the attack in the preceding frame.
+            player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, started + AreaDelayFrames(castSeconds) * FrameSeconds);
+            releaseFrame = AreaDelay(player, castSeconds);
+        }
         int epoch = player.ProjectileEpoch;
         var bonespire = !triggered && skillId != 0 && Own(Stat.SupportTriggerSeizeTheFleshOnWarcryChancePct) > 0
             ? SupportedSkill(player, skillId) : null;
@@ -427,7 +460,10 @@ public static partial class Game
         _ = AreaFrames.Start(async () =>
         {
             // A triggered warcry has no cast windup. Ordinary casts still release on the area clock.
-            while (!triggered && !player.Closed && AreaTime(player) < until) await AreaDelay(player, 0.016);
+            if (releaseFrame is not null)
+                await releaseFrame;
+            else
+                while (!triggered && !player.Closed && AreaTime(player) < until) await AreaDelay(player, 0.016);
             if (!player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
             int Combined(uint key) => ActorScale.Saturate((long)Player(key) + Own(key));
             double taunt = TauntSeconds(Combined);
@@ -640,16 +676,11 @@ public static partial class Game
         }
         await SendPlayerStatSnapshot(player,
             () => PublishPlayerStats(player), $"0x01b3 player stats ({why})");
-        bool skillsSent = false;
+        // PlayerSkillsBatchesIfChanged already calls RestoreSkillBarAfterActorUpdate whenever it sends the whole list
+        // (0x1b4 records replace no skill record, so no skill-bar restore is due).
         await SendPlayerStatSnapshot(player,
-            () =>
-            {
-                var batches = PlayerSkillsBatchesIfChanged(player, skills, out bool wholeList);
-                skillsSent = wholeList;   // 0x1b4 records replace no skill record, so no skill-bar restore is due
-                return batches;
-            },
+            () => PlayerSkillsBatchesIfChanged(player, skills),
             $"0x02bc player Actor: {skills.Count} skill(s), charge stats");
-        if (skillsSent) await RestoreSkillBarAfterActorUpdate(player);
         await SendPlayerEnergyShield(player);
     }
 }

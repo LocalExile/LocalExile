@@ -55,7 +55,23 @@ public static partial class Game
         if (duration <= 0) return null;
         var (loop, impact) = StormCallArt(Get(Stat.SkillArtVariation));
         return new(SkillDurationModifiers.Seconds(duration, _ => 0, Get), loop, impact,
-            StormCallImpactArtSeconds, StrikesTogether: true);
+            StormCallImpactArtSeconds, StrikesTogether: Get(Stat.MonsterStormcallIndividuallyTrigger) == 0);
+    }
+
+    internal static MonsterDelayedStrike? ExileVaalStormCallStrikeOf(Func<uint, int> get)
+    {
+        int baseDuration = get(Stat.BaseSkillEffectDuration);
+        int baseDelay = get(Stat.VaalStormCallBaseDelayMs);
+        if (baseDuration <= 0 || baseDelay <= 0) return null;
+        double seconds = SkillDurationModifiers.Seconds(baseDuration, _ => 0,
+            stat => get(stat) + (stat == Stat.SkillEffectDurationPlusPct ? get(Stat.StormCallDurationPlusPct) : 0));
+        var (loop, impact) = StormCallArt(get(Stat.SkillArtVariation));
+        return new(seconds, loop, impact, StormCallImpactArtSeconds, StrikesTogether: false)
+        {
+            PulseSeconds = seconds * baseDelay / baseDuration,
+            PulseRadius = SkillArea.Radius(20, get, spell: true),
+            TargetRadius = SkillArea.Radius(46, get, spell: true),
+        };
     }
 
     sealed record StormCallUse(SkillCriticalRoll? Critical, SacrificeUse Sacrifice, double DamageMore, IntensityCast? Intensity,
@@ -302,6 +318,9 @@ public static partial class Game
             if (mine is { } isMine)
                 increased += Get(isMine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
             double more = StormCallGroundMore.Aggregate(damageMore, (m, key) => m * Math.Max(0, 1 + Own(key) / 100d));
+            if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+                more *= PlayerHitDamage.SpellDamageMore(Caster, DamageTypeHistory.Physical);
+            more *= LifetapDamageOverTimeMore(Player, ProjectileWorldTime(Player), Own);
             double multiplier = Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
             double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d
                 * Math.Max(0, 1 + increased / 100d) * more * multiplier

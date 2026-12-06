@@ -22,6 +22,8 @@ public sealed class IncomingDamagingAilments
     // ignite start in PlayerElementalAilments). NegativeInfinity while none has landed.
     double latestStart = double.NegativeInfinity;
     public double LatestStart => latestStart;
+    /// <summary>The mitigated bleed amount passed to the non-chaos resource route in the last Advance. A chaos-converted bleed joins poison.</summary>
+    public int LastBleedTaken { get; private set; }
     long bleedRevision, poisonRevision;
 
     public bool Bleeding(double now) => bleeds.Any(b => Active(b.From, b.Until, now));
@@ -183,8 +185,10 @@ public sealed class IncomingDamagingAilments
         int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
         Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
         DamageTakenWindow physicalDamageTime, double dotTakenFactor = 1,
-        Func<int, double, int>? damageChaos = null, bool inCausticCloud = false)
+        Func<int, double, int>? damageChaos = null, bool inCausticCloud = false,
+        Action<int, double>? observeBleed = null, double physicalTakenFactor = 1)
     {
+        LastBleedTaken = 0;
         Reconcile(get);
         from = Math.Max(from, last);
         Prune(from);
@@ -250,7 +254,8 @@ public sealed class IncomingDamagingAilments
             : DamageModel.Mitigate(bleedFraction, bleedRes, bleedMax);
         double poisonMitigated = unaffectedPoison || chaosImmune ? 0
             : DamageModel.Mitigate(poisonFraction, poisonResistance, poisonMaxResistance);
-        bleedMitigated *= dotTakenFactor;
+        double bleedTakenFactor = dotTakenFactor * (chaosBleed ? 1 : physicalTakenFactor);
+        bleedMitigated *= bleedTakenFactor;
         poisonMitigated *= dotTakenFactor;
         bleedFraction = poisonFraction = 0;
         if (unaffectedBleed || bleedImmune)
@@ -273,7 +278,7 @@ public sealed class IncomingDamagingAilments
             finalTakenPct: get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         if (movingBleed > 0 && !unaffectedBleed && !bleedImmune)
         {
-            double movingMitigated = DamageModel.Mitigate(movingBleed, bleedRes, bleedMax) * dotTakenFactor;
+            double movingMitigated = DamageModel.Mitigate(movingBleed, bleedRes, bleedMax) * bleedTakenFactor;
             int movingTaken = bleedTaken + (chaosBleed ? 0 : get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving));
             int movingRaw = IncomingResourceDefences.TakenOverTime(movingMitigated, get, ref bleedTakenFraction, less,
                 typedIncreasedPct: movingTaken,
@@ -296,8 +301,10 @@ public sealed class IncomingDamagingAilments
             poisonRaw = (int)Math.Min(int.MaxValue, (long)poisonRaw + bleedRaw);
             bleedRaw = 0;
         }
+        LastBleedTaken = Math.Max(0, bleedRaw);
         if (bleedRaw > 0)
         {
+            observeBleed?.Invoke(bleedRaw, until);
             int bleedBypass = ActorScale.Saturate((long)get(IncomingResourceDefences.BypassStat)
                 + get(Stat.PctPhysicalDamageBypassesEnergyShield));
             life += IncomingResourceDefences.DamageOverTime(shield, bleedRaw,

@@ -37,10 +37,13 @@ public static partial class Game
     /// <summary>One frame of the area, in seconds.</summary>
     static double FrameSeconds => Program.FrameMs / 1000.0;
 
+    static long AreaDelayFrames(double seconds) =>
+        Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * 1000 / Program.FrameMs));
+
     /// <summary>Runs <paramref name="work"/> once on the area's timers in <paramref name="seconds"/> (an effect's end).</summary>
     static void AfterSeconds(Player player, double seconds, Action work)
     {
-        long frames = Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * 1000 / Program.FrameMs));
+        long frames = AreaDelayFrames(seconds);
         InArea(player, a => a.Timers.After(a.Frame, frames, _ => { if (!player.Closed && CurrentGameWork) work(); }, source: CombatLifetime));
     }
 
@@ -64,7 +67,7 @@ public static partial class Game
                 ? state.Schedule.Wait((int)Math.Clamp(Math.Ceiling(Math.Max(0, seconds) * 1000), 0, int.MaxValue), stopping)
                 : Task.Delay(TimeSpan.FromSeconds(Math.Max(0, seconds)), stopping);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        long frames = Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * 1000 / Program.FrameMs));
+        long frames = AreaDelayFrames(seconds);
         InArea(player, a => a.Timers.After(a.Frame, frames, _ => done.TrySetResult(), source: CombatLifetime));
         if (stopping.CanBeCanceled) stopping.Register(() => done.TrySetCanceled(stopping));
         return done.Task;
