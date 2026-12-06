@@ -87,15 +87,17 @@ public static partial class Game
             }
         }
         double durationFactor = LetheShadeAilmentDuration(Get);
+        var defenceStats = PlayerElementalDefencesAt(player, now, Get);
         int groundDurationPct = OwnConsecratedDamagingAilmentDurationPct(player, now, Get);
-        var defences = PlayerElementalDefencesAt(player, now, Get);
+        int defences(uint key) => key == Stat.BaseSelfIgniteDurationMinusPct
+            ? ActorScale.Saturate((long)defenceStats(key) - groundDurationPct) : defenceStats(key);
         int reflectChance = Get(Stat.ReflectNonDamagingAilmentsPctChance);
         long chillBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Chill) : 0;
         long freezeBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Freeze) : 0;
         long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
-                durationFactor, groundDurationPct), stats);
+                durationFactor), stats);
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
             && reflectTarget is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })

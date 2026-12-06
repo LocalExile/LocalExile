@@ -595,11 +595,6 @@ public static partial class Game
         DamagePacket? weaponGuaranteedDamage = null, bool weaponAllDamageChills = false)
     {
         bool owned = ownHit ?? playerHit;
-        if (poison.TargetConditions is not null)
-            poison = poison.ForTarget(m.Poisons.Stacks(now) == 0, m.Bleeds.IgnitedAt(now));
-        if (critical && owned && m is { Hostile: true, Life: 0, Dead: true })
-            m.KilledWithCriticalItemRarityPct = ActorScale.Saturate((long)Player(Stat.KilledMonsterDroppedItemRarityPlusPctOnCrit)
-                + Skill(Stat.KilledMonsterDroppedItemRarityPlusPctOnCrit));
         if (owned && !spell && m.Hostile && skill is not null
             && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)
                 || RandomRolls.Chance(skill.GetValueOrDefault(Stat.OffHandChanceToGainPhasingOnHitPct), 100, random)))
@@ -610,6 +605,11 @@ public static partial class Game
             ApplyPlayerAilmentsLocked(player, now, ailments => ailments.Inflict(PlayerElementalAilments.Kind.Chill,
                 magnitude, retaliatoryChill / 1000.0, now, playerStats.GetValueOrDefault, player.IncomingHitRandom));
         }
+        if (poison.TargetConditions is not null)
+            poison = poison.ForTarget(m.Poisons.Stacks(now) == 0, m.Bleeds.IgnitedAt(now));
+        if (critical && owned && m is { Hostile: true, Life: 0, Dead: true })
+            m.KilledWithCriticalItemRarityPct = ActorScale.Saturate((long)Player(Stat.KilledMonsterDroppedItemRarityPlusPctOnCrit)
+                + Skill(Stat.KilledMonsterDroppedItemRarityPlusPctOnCrit));
         int blindChilled = owned && m is { Hostile: true, EntranceGrace: false, Invulnerable: false }
             ? Math.Max(0, playerStats.GetValueOrDefault(Stat.BlindChilledEnemiesOnHitPct)) : 0;
         long Effect(uint key) => (long)playerStats.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0);

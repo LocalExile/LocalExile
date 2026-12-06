@@ -6,7 +6,10 @@ public static partial class Game
     // friendly monsters: an ally coming in or going out presents its auras again (a minion: its owner's stats).
     const ZoneKind SharedAuraZones = ZoneKind.SharedAuras;
 
-    static readonly SharedAura PerquilLuck = new(new(ushort.MaxValue - 2, -1,
+    static bool NonCurseAurasOnlyReachLinks(Player player) =>
+        StatSourceValues(player).GetValueOrDefault(Stat.NonCurseAurasOnlyApplyToYouAndLinkedTargets) != 0;
+
+    static readonly SharedAura PerquilLuck = new(new(ushort.MaxValue - 4, -1,
         AuraCatalog.PerquilAllyLuck, "Perquil's Toe", 0, 1175, 0, 0), 50, 0);
 
     const int GarbCriticalTemplate = 285, GarbAllySpeedTemplate = 286;
@@ -35,9 +38,6 @@ public static partial class Game
             if (mod.Hash == source.Hash && mod.Values is [> 0, ..]) return true;
         return false;
     }
-
-    static bool NonCurseAurasOnlyReachLinks(Player player) =>
-        StatSourceValues(player).GetValueOrDefault(Stat.NonCurseAurasOnlyApplyToYouAndLinkedTargets) != 0;
 
     static void SyncSharedAuraZones(Player player, IReadOnlyList<SharedAura> shared)
     {
@@ -174,10 +174,11 @@ public static partial class Game
     {
         bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
         var skills = SkillsFor(player);
-        var own = player.PlayerLife == 0 || InTown(player) || player.Pools.BuffAurasDoNotReachAllies ? [] : player.Auras.Values
+        var own = player.PlayerLife == 0 || InTown(player) ? [] : player.Auras.Values
             .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
             .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)player.Pools.AuraEffectPct
                 + a.SupportEffectPct + ownEffect) });
+        if (player.Pools.BuffAurasDoNotReachAllies) own = [];
         var directAvian = player.Pools.BuffAurasDoNotReachAllies ? [] : SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
             .Select(a => a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownEffect) });
         var auras = own.Concat(directAvian).Concat(player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0)
