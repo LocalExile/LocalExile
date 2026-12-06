@@ -95,6 +95,15 @@ internal sealed class GruthkulEncounter : IEncounter
     public async Task Leaving(Player player)
     {
         if (player.Layout.Id != Area) return;
+        await ClearPlayerHazards(player);
+        // The area instance outlives the player: do not pin their Player in the per-player dictionaries.
+        fissureExposures.Remove(player);
+        fissureSlows.Remove(player);
+    }
+
+    // A reset on the area frame keeps the player tracked (and the slow fed); only the exit drops the key.
+    async Task ClearPlayerHazards(Player player)
+    {
         if (fissureExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
         if (!player.Closed) player.Area.Buffs.Clear(player.Id, SlowDebuffRow, player.Id);
         if (fissureSlows.TryGetValue(player, out var holder)) await Combat.ReleasePlayerDebuff(player, holder);
@@ -126,7 +135,7 @@ internal sealed class GruthkulEncounter : IEncounter
 
     async Task ResetExposures(Player runner)
     {
-        foreach (var player in ActivePlayers(runner)) await Leaving(player);
+        foreach (var player in ActivePlayers(runner)) await ClearPlayerHazards(player);
     }
 
     sealed record DarkFissure((int X, int Y) At, double Ends, double Radius,

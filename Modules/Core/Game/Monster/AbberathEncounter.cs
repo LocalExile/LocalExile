@@ -76,6 +76,7 @@ internal sealed class AbberathEncounter : IEncounter
     public Task Leaving(Player player)
     {
         if (burnExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
+        burnExposures.Remove(player);
         if (fight is not null) ReleaseGatesForPlayer(player, fight.AllGates);
         return Task.CompletedTask;
     }

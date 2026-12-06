@@ -67,6 +67,7 @@ internal sealed class TolmanEncounter : IEncounter
     public Task Leaving(Player player)
     {
         if (groundExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
+        groundExposures.Remove(player);
         return Task.CompletedTask;
     }
 

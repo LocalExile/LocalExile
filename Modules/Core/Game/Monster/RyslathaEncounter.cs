@@ -60,6 +60,7 @@ internal sealed class RyslathaEncounter : IEncounter
     public Task Leaving(Player player)
     {
         if (chaosExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
+        chaosExposures.Remove(player);
         return Task.CompletedTask;
     }
 

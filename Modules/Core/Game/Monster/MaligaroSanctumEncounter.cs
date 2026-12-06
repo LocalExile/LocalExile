@@ -70,6 +70,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
     public Task Leaving(Player player)
     {
         if (causticExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
+        causticExposures.Remove(player);
         return Task.CompletedTask;
     }
 

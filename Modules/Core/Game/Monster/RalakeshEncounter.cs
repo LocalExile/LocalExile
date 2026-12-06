@@ -85,6 +85,7 @@ internal sealed class RalakeshEncounter : IEncounter
     public Task Leaving(Player player)
     {
         if (desecrateExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
+        desecrateExposures.Remove(player);
         return Task.CompletedTask;
     }
 
