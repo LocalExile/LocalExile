@@ -252,6 +252,10 @@ public sealed class BetrayalEncounter
         if (all.All(l => l.Run.Current >= BetrayalRun.Stage.Chosen) && !ClientHasQuestFlag(player, CompleteFlag))
             (flags ??= []).Add(CompleteFlag);
         if (flags is not null) await SetQuestFlags(player, flags);
+        // A member who was away when the last choice was made (dead, in town) still gets Jun's hideout invite.
+        if (all.All(l => l.Run.Current >= BetrayalRun.Stage.Chosen)
+            && !player.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag))
+            await SetLeagueQuestFlags(player, [JunTutorialCompleteLeagueFlag]);
     }
 
     // ---- the tick ------------------------------------------------------------------------------------------------

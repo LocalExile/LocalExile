@@ -26,6 +26,7 @@ public sealed class BetrayalModule : IModule
         GameEvents.MapOpening.Add(id, Opening);
         module.Lifetime.Own(new Cleanup(encounter.Clear));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
+        module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => UsesLeagueFlags(npc)));
         GameEvents.AreaPopulated.Add(id, encounter.Place);
         GameEvents.EnterMessages.Add(id, encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
@@ -39,6 +40,11 @@ public sealed class BetrayalModule : IModule
         GameEvents.Packet(InstanceUnveiling.ChooseId).Add(id, (player, bytes) =>
             bytes.Length >= 3 ? Unveiling.Choose(player, bytes[2]) : Task.FromResult(false));
     }
+
+    /// <summary>Jun's talk rows read and set league flags: LQF 592 shows Invite to Hideout, Jun's Secret sets 595.</summary>
+    public static bool UsesLeagueFlags(NpcCatalog.Npc npc) => npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal);
+
+    const string NpcPrefix = "Metadata/NPC/League/Betrayal/";
 
     public static void Opening(MapOpening request)
     {
