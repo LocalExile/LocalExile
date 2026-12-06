@@ -1376,29 +1376,24 @@ public static partial class Game
         ref double trapCarry, ref double physicalTrapCarry, out double elementalGroundDamage, out double chaosGroundDamage,
         IReadOnlyDictionary<uint, int>? stats = null)
     {
-        double groundDamage = player.Degens.Other * seconds;
-        bool healsChaos = groundDamage > 0 && PlayerDamageTaken.IsHealingChaosOverTime(player, now, incomingStat);
-        int chaosTaken = groundDamage > 0 ? IncomingResourceDefences.ChaosOverTimeSpecificPct(incomingStat, player.InCausticCloud) : 0;
-        bool observe = (groundDamage > 0 || player.Degens.Elemental > 0) && GameEvents.PlayerDamageOverTime.Any;
-        Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
-        if (healsChaos || chaosTaken != 0 || observe) player.Degens.GetTypedRates(amounts);
-        double chaosFactor = Math.Max(0, 1 + chaosTaken / 100d);
-        double typedChaos = healsChaos || chaosTaken != 0 ? amounts[(int)DamageType.Chaos] * seconds : 0;
-        if (chaosTaken != 0) groundDamage += typedChaos * (chaosFactor - 1);
-        chaosGroundDamage = healsChaos ? typedChaos * chaosFactor : 0;
-        groundDamage = Math.Max(0, groundDamage - chaosGroundDamage);
-        double elementalFinal = PlayerDamageTaken.ElementalFinalFactor(incomingStat);
-        elementalGroundDamage = player.Degens.Elemental * elementalWindow.Seconds(recoveryFrom, now) * elementalFinal;
+        double chaosFactor = Math.Max(0, 1 + IncomingResourceDefences.ChaosOverTimeSpecificPct(incomingStat, player.InCausticCloud) / 100d);
+        using var factors = player.Degens.GroundDamageFactors(PlayerDamageTaken.ElementalFinalFactor(incomingStat), chaosFactor);
+        uint shieldBefore = player.EnergyShield.Current;
+        uint manaBefore = player.PlayerMana;
+        bool healsChaos = PlayerDamageTaken.IsHealingChaosOverTime(player, now, incomingStat);
+        chaosGroundDamage = player.Degens.Other * seconds;
+        double groundDamage = healsChaos ? 0 : chaosGroundDamage;
+        elementalGroundDamage = player.Degens.Elemental * elementalWindow.Seconds(recoveryFrom, now);
         if (!healsElemental) groundDamage += elementalGroundDamage;
         trapCarry += groundDamage * trapTakenFactor;
         double priorPhysicalTrapCarry = physicalTrapCarry;
         int trapWhole = (int)Math.Truncate(trapCarry); trapCarry -= trapWhole;
-        if (trapWhole > 0) player.RecentEvents.Record(StatConditions.TakenAnyDamage, now);
-        if (groundDamage > 0 && trapTakenFactor > 0 && observe)
+        if (groundDamage > 0 && trapTakenFactor > 0 && GameEvents.PlayerDamageOverTime.Any)
         {
-            amounts[(int)DamageType.Chaos] *= healsChaos ? 0 : chaosFactor;
+            Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
+            player.Degens.GetTypedRates(amounts);
             amounts[(int)DamageType.Physical] = 0; // paid separately below
-            double elementalSeconds = healsElemental ? 0 : elementalWindow.Seconds(recoveryFrom, now) * elementalFinal;
+            double elementalSeconds = healsElemental ? 0 : elementalWindow.Seconds(recoveryFrom, now);
             double known = 0;
             for (int i = 0; i < 5; i++)
             {
@@ -1426,6 +1421,8 @@ public static partial class Game
         if (physicalWhole > 0)
             lifeTrap = (int)Math.Min(int.MaxValue,
                 (long)lifeTrap + DamagePlayerNonChaosOverTime(player, DamageType.Physical, physicalWhole, now, incomingStat));
+        if (lifeTrap > 0 || player.EnergyShield.Current < shieldBefore || player.PlayerMana < manaBefore)
+            player.RecentEvents.Record(StatConditions.TakenAnyDamage, now);
         return lifeTrap;
     }
 
@@ -1451,8 +1448,8 @@ public static partial class Game
     {
         ResetDotRounding(player);
         double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
-        double equipmentLifeLossCarry = 0;
         player.FlaskEffects.ResumeAt(last);
+        double equipmentLifeLossCarry = 0;
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
         bool zealotsOath = false, convertLifeRegen = false, vaalPact = false, piousEsActive = false;
         bool recoverySampleMoving = false;
@@ -1714,11 +1711,11 @@ public static partial class Game
                     player.TakingDotLastTick = takingDotNow;
                     double trapTakenFactor = takenFactor
                         * Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
+                    double finalBurnRate = burnPerSecond * PlayerDamageTaken.ElementalFinalFactor(RecoveryStat);
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
-                    burnCarry += (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
-                        * elementalWindow.Seconds(recoveryFrom, now) * takenFactor
-                        * PlayerDamageTaken.ElementalFinalFactor(RecoveryStat);
+                    burnCarry += (InGracePeriod(player) ? 0 : finalBurnRate * PlayerAilmentDamageTakenFactor(player, now))
+                        * elementalWindow.Seconds(recoveryFrom, now) * takenFactor;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
                     if (!healsElemental && burnWhole > 0) GameEvents.RunPlayerDamageOverTime(player, DamageType.Fire, burnWhole, now);
@@ -1932,8 +1929,8 @@ public static partial class Game
                         DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);
                         ailmentDeathEpoch = player.IncomingHitEpoch; dead = true;
                         ResetDotRounding(player);
+                        lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = chaosHealingCarry = flaskCarry = 0; manaAfter = manaBefore;
                         equipmentLifeLossCarry = 0;
-                        lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
                         manaAfter = manaBefore;
                     }
                     else

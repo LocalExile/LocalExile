@@ -33,8 +33,43 @@ public sealed class PlayerDegens
     int used, free = -1;
     public double Total => Physical + Elemental + Other;
     public double Physical { get; private set; }
-    public double Elemental { get; private set; }
-    public double Other { get; private set; }
+    double elemental, other;
+    double elementalFactor = 1, chaosFactor = 1;
+
+    public double Elemental => elemental * elementalFactor;
+    public double Other => chaosFactor == 1 ? other : other + TypedChaos() * (chaosFactor - 1);
+
+    double TypedChaos()
+    {
+        double chaos = 0;
+        for (int i = 0; i < used; i++)
+            if (entries[i].Element != Element.Untyped) chaos += entries[i].Rate.Other;
+        return chaos;
+    }
+
+    /// <summary>Applies current damage-taken modifiers while the caller settles ground damage in the area frame.</summary>
+    public DamageFactors GroundDamageFactors(double elemental, double chaos) => new(this, elemental, chaos);
+
+    public readonly struct DamageFactors : IDisposable
+    {
+        readonly PlayerDegens owner;
+        readonly double elemental, chaos;
+
+        internal DamageFactors(PlayerDegens owner, double elemental, double chaos)
+        {
+            this.owner = owner;
+            this.elemental = owner.elementalFactor;
+            this.chaos = owner.chaosFactor;
+            owner.elementalFactor = elemental;
+            owner.chaosFactor = chaos;
+        }
+
+        public void Dispose()
+        {
+            owner.elementalFactor = elemental;
+            owner.chaosFactor = chaos;
+        }
+    }
 
     int Find(object source)
     {
@@ -138,8 +173,8 @@ public sealed class PlayerDegens
             other += entry.Other;
         }
         Physical = physical;
-        Elemental = elemental;
-        Other = other;
+        this.elemental = elemental;
+        this.other = other;
     }
 
     /// <summary>Copies the known rates by damage type. Legacy elemental and other shares have no specified type.</summary>
@@ -165,5 +200,9 @@ public sealed class PlayerDegens
                     break;
             }
         }
+        rates[(int)DamageType.Fire] *= elementalFactor;
+        rates[(int)DamageType.Cold] *= elementalFactor;
+        rates[(int)DamageType.Lightning] *= elementalFactor;
+        rates[(int)DamageType.Chaos] *= chaosFactor;
     }
 }
