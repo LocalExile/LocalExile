@@ -138,6 +138,20 @@ public static partial class Game
         return 0;
     }
 
+    static (int Count, double NextExpiry) PlayerWitherAt(Player player, double now)
+    {
+        int count = 0;
+        double next = double.PositiveInfinity;
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+            foreach (var debuff in set.Active)
+                if (debuff.Row == WitheredBuffRow && debuff.Until > now)
+                {
+                    count++;
+                    next = Math.Min(next, debuff.Until);
+                }
+        return (count, next);
+    }
+
     /// <summary>All active debuffs currently on the player (curses deduplicated to the strongest active per row).</summary>
     public static IReadOnlyList<PlayerDebuff> ActivePlayerDebuffs(Player player, double now)
     {
