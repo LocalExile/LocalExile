@@ -197,9 +197,13 @@ public static class VaalCorruption
             return item with { Sockets = sockets, Corrupted = true };
         }
         if ((roll -= DjinnImplicitWeight) < 0) return DjinnImplicit(catalog, rolls, type, item, random, keepBase: random.Next(100) < DjinnKeepBaseImplicitPct);
-        // The brick: the unique's hidden mods go, its art stays; its implicits but two at most.
+        // The brick: the unique's hidden mods go, its art stays; its implicits but two at most. A rare is no Foulborn unique.
         var implicits = item.Mods.Where(m => m.Section == ModSection.Implicit).Take(2).ToList();
-        var baseItem = item with { Mods = [.. implicits, .. item.Mods.Where(m => m.Section is not (ModSection.Implicit or ModSection.Hidden))] };
+        var baseItem = item with
+        {
+            Mods = [.. implicits, .. item.Mods.Where(m => m.Section is not (ModSection.Implicit or ModSection.Hidden))],
+            Foulborn = false,
+        };
         if (type.Cluster is { } cluster && !baseItem.Mods.Any(m => m.Section == ModSection.Enchant))
             baseItem = baseItem with { Mods = [.. cluster.Roll(random), .. baseItem.Mods] };
         if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
@@ -749,6 +753,8 @@ public static class VaalCorruption
             : item with { Corrupted = true };
     }
 
+    // A unique bricked into a rare loses its hidden mods and its Foulborn mark (a rare is no Foulborn unique: the client
+    // would still draw the Foulborn icon from the mods flag), as an Ancient Orb's reforge drops it.
     static Item PrepareForRareBrick(ItemCatalog.BaseType type, Item item)
     {
         var mods = item.Rarity == ItemRarity.Unique
@@ -758,6 +764,7 @@ public static class VaalCorruption
         {
             VisualIdentity = type.VisualIdentity,
             Mods = mods,
+            Foulborn = false,
         };
     }
 
