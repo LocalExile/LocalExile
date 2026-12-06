@@ -389,10 +389,16 @@ public static partial class Game
                 }
                 // With no monster in range, Flicker Strike is not used: no cost, cooldown use or charge.
                 bool noFlickerTarget = false;
+                (int X, int Y)? flickerFrom = null;
                 bool FlickerAdmit()
                 {
-                    double t = Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
-                    flickerTo = FlickerDestination(player, gem.Effect, use.SkillId, player.Walk.Position(t), (use.X, use.Y), 0, t);
+                    double t = ProjectileWorldTime(player);
+                    // Predictive PlayerWalk runs on ClockAt (Move / ApplyMovementSpeed); match that clock for the
+                    // player's cell while querying monster positions on AreaTime (swingAt stays clamped to AreaTime).
+                    double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
+                    var playerAt = player.Walk.Position(walkAt);
+                    flickerFrom = playerAt;
+                    flickerTo = FlickerDestination(player, gem.Effect, use.SkillId, playerAt, (use.X, use.Y), 0, t);
                     noFlickerTarget = flickerTo is null;
                     return !noFlickerTarget;
                 }
@@ -433,7 +439,7 @@ public static partial class Game
                             : null))
                     {
                         ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
-                        if (noFlickerTarget) await FlickerRefused(player, gem.Name);
+                        if (noFlickerTarget) await FlickerRefused(player, gem.Name, flickerFrom);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
                         else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
                         else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
@@ -459,7 +465,10 @@ public static partial class Game
                 }
                 Mark("begin");
                 bool projectileRuntime = cast && gem.Name is not null && (UsesProjectileRuntime(gem.Effect) || leapSkill || chargeBonus != 0);
-                double? swingAt = attack || player.Connection.LockstepClient ? LockstepScheduledAt(player, at) : null;
+                // Clamp predictive ground-attack swingAt to AreaTime so wall-clock ClockAt ahead of lagged area frames
+                // never schedules hits or NextAttackAt into the future (stalling follow-up attacks).
+                double? swingAt = attack || player.Connection.LockstepClient
+                    ? LockstepScheduledAt(player, leap?.At ?? Math.Min(at, AreaTime(player))) : null;
                 Action? startCharge = null;
                 Task<bool>? castTask = projectileRuntime ? CastGemSkillWithAdmission(player,
                     chargeBonus != 0 ? start => startCharge = start : null, use.SkillId,
@@ -498,7 +507,12 @@ public static partial class Game
                             if (flicker && flickerTo is { } to)
                             {
                                 using (ProjectileMutation(player, phase: "send"))
-                                    player.Walk.Teleport(to.Landing.X, to.Landing.Y, Math.Max(at, ProjectileWorldTime(player)));
+                                {
+                                    double t = ProjectileWorldTime(player);
+                                    double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
+                                    player.Walk.Teleport(to.Landing.X, to.Landing.Y, walkAt);
+                                    player.Walk.Face(to.Landing, to.At);
+                                }
                                 return [started, InstanceProtocol.ActionEnded(player.Id),
                                     InstanceProtocol.Teleport(player.Id, to.Landing.X, to.Landing.Y)];
                             }

@@ -120,8 +120,13 @@ public static class ServerLevels
     // The terrain plugin states an (area, seed) is played with (0x1d extra data, InstanceEvents.TerrainPluginStates): the
     // client's plugin builds its part of the level from them. Part of the cache key (StatsKey).
     static readonly ConcurrentDictionary<(string Area, uint Seed), IReadOnlyDictionary<ushort, byte[]>> PlayedPluginStates = new();
+    // The (area, seed)s played in a HardMode (Ruthless) league, whose 0x1d sets world +0xd7: the client's extra terrain
+    // feature roll then reads the HardMode WorldAreaLeagueChances row (ExtraTerrainFeatures). Part of the cache key
+    // (StatsKey); only recorded for an area whose generation reads it (ReadsHardMode).
+    static readonly ConcurrentDictionary<(string Area, uint Seed), bool> PlayedHardMode = new();
+    static readonly ConcurrentDictionary<string, bool> HardModeAreas = new(StringComparer.Ordinal);
     static readonly ConcurrentDictionary<(string Area, uint Seed), string> PlayedStatsKeys = new();
-    static readonly Dictionary<(string Area, uint Seed), (int Level, string Stats, int Category, string States)> PlayedContexts = new();
+    static readonly Dictionary<(string Area, uint Seed), (int Level, string Stats, int Category, string States, bool HardMode)> PlayedContexts = new();
     static readonly ConcurrentDictionary<uint, byte[]> DelveTerrains = new();
 
     public static byte[]? DelveTerrain(uint seed) => DelveTerrains.GetValueOrDefault(seed);
@@ -149,15 +154,16 @@ public static class ServerLevels
     /// (LabyrinthDay), so the day's seed is part of it and a new day generates the room again.</summary>
     static string CacheArea(string areaId, LabyrinthNodeKey? node) => node is null ? areaId : $"{areaId}@lab{node.Seed}";
 
-    /// <summary>The cache key's part for the area stats, league category and terrain plugin states (area, seed) is
-    /// played with: precomputed when the seed is reserved or updated so <see cref="For(string, uint, int)"/> does not
-    /// re-sort stats or re-hash plugin states on every lookup.</summary>
+    /// <summary>The cache key's part for the area stats, league category, terrain plugin states and HardMode flag (area,
+    /// seed) is played with: precomputed when the seed is reserved or updated so <see cref="For(string, uint, int)"/> does
+    /// not re-sort stats or re-hash plugin states on every lookup.</summary>
     static string StatsKey(string areaId, uint seed) => PlayedStatsKeys.GetValueOrDefault((areaId, seed), "");
 
-    static string FormatStatsKey(string statsKey, int category, string statesKey) =>
+    static string FormatStatsKey(string statsKey, int category, string statesKey, bool hardMode) =>
         (statsKey.Length > 0 ? "#" + statsKey : "")
         + (category != LeagueCategory.None ? $"@c{category}" : "")
-        + (statesKey.Length > 0 ? "~p" + statesKey : "");
+        + (statesKey.Length > 0 ? "~p" + statesKey : "")
+        + (hardMode ? "!hm" : "");
 
     static void StoreStatsKey(string areaId, uint seed, string fullKey)
     {
@@ -184,7 +190,7 @@ public static class ServerLevels
             if (PlayedContexts.TryGetValue((areaId, seed), out var played))
             {
                 PlayedContexts[(areaId, seed)] = played with { States = "" };
-                StoreStatsKey(areaId, seed, FormatStatsKey(played.Stats, played.Category, ""));
+                StoreStatsKey(areaId, seed, FormatStatsKey(played.Stats, played.Category, "", played.HardMode));
             }
             else PlayedStatsKeys.TryRemove((areaId, seed), out _);
         }
@@ -204,6 +210,15 @@ public static class ServerLevels
     }
 
     static int CategoryOf(string areaId, uint seed) => PlayedCategories.GetValueOrDefault((areaId, seed), LeagueCategory.None);
+
+    /// <summary>Whether the generation of the area reads the HardMode flag: its extra terrain feature roll runs
+    /// (<see cref="ExtraTerrainFeatures.RollsFeatures"/>). Towns, hideouts and areas the Gateway does not generate keep one
+    /// context for every league, so a Ruthless player's town is the same seed as a Standard player's.</summary>
+    static bool ReadsHardMode(string areaId) => IsSupported(areaId) && HardModeAreas.GetOrAdd(areaId, static id =>
+    {
+        try { return ExtraTerrainFeatures.RollsFeatures(AreaInfo.Load(Read, id, 1)); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or KeyNotFoundException) { return true; }
+    });
 
     /// <summary>The area level (area, seed) is generated at: <paramref name="areaLevel"/> when given (above 0), else the
     /// one it was played at (<see cref="PlayedLevels"/>), else its WorldAreas level (what the client takes for a 0x1d
@@ -382,11 +397,19 @@ public static class ServerLevels
     /// <param name="pluginStates">The terrain plugin states 0x1d's extra data sends (TerrainPlugins <c>__col1</c>, bytes),
     /// which the area's plugin builds its part of the level from.</param>
     public static uint PlayableSeed(string areaId, uint seed, int areaLevel, IReadOnlyDictionary<uint, int>? stats, int category,
-        IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates)
+        IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates) =>
+        PlayableSeed(areaId, seed, areaLevel, stats, category, pluginStates, false);
+
+    /// <inheritdoc cref="PlayableSeed(string, uint, int, IReadOnlyDictionary{uint, int}?, int, IReadOnlyList{ValueTuple{ushort, byte[]}}?)"/>
+    /// <param name="hardMode">The instance is played in a HardMode (Ruthless) league, whose 0x1d sets world +0xd7: the
+    /// extra terrain feature roll reads the HardMode league chances.</param>
+    public static uint PlayableSeed(string areaId, uint seed, int areaLevel, IReadOnlyDictionary<uint, int>? stats, int category,
+        IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates, bool hardMode)
     {
         category = LeagueCategory.Clamp(category);
         var states = (pluginStates ?? []).ToDictionary(p => p.Plugin, p => p.State);
         string statesKey = StatesKey(states);
+        hardMode = hardMode && ReadsHardMode(areaId);
         lock (Gate)
         {
             var snapshot = stats is null ? new Dictionary<uint, int>()
@@ -397,14 +420,16 @@ public static class ServerLevels
             if (!exact && seed == 1 && SeedInPlaceOfOne(areaId) is { } seedOneReplacement) seed = seedOneReplacement;
             uint Reserve(uint candidate)
             {
-                while (PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey))
+                while (PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
                     candidate = Replacements(candidate).First();
-                PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey);
+                PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey, hardMode);
                 PlayedPluginStates[(areaId, candidate)] = states;
                 PlayedCategories[(areaId, candidate)] = category;
+                if (hardMode) PlayedHardMode[(areaId, candidate)] = true;
+                else PlayedHardMode.TryRemove((areaId, candidate), out _);
                 PlayedLevels[(areaId, candidate)] = level;
                 PlayedStats[(areaId, candidate)] = snapshot;
-                StoreStatsKey(areaId, candidate, FormatStatsKey(statsKey, category, statesKey));
+                StoreStatsKey(areaId, candidate, FormatStatsKey(statsKey, category, statesKey, hardMode));
                 return candidate;
             }
             seed = Reserve(seed);
@@ -445,6 +470,7 @@ public static class ServerLevels
             var area = AreaInfo.Load(Read, areaId, areaLevel) with { PluginName = AreaTerrainPlugins.NameOf };
             if (PlayedStats.TryGetValue((areaId, seed), out var played) && played.Count > 0)
                 area = area with { Stats = played.ToDictionary(s => (int)s.Key, s => s.Value) };
+            if (PlayedHardMode.ContainsKey((areaId, seed))) area = area with { HardMode = true };
             int category = CategoryOf(areaId, seed);
             var pluginStates = PluginStatesOf(areaId, seed);
             var result = LevelGenerator.Generate(files, area, seed, topologyVariant: category, labyrinthNode: node,
@@ -461,7 +487,7 @@ public static class ServerLevels
             // A room's waypoint line when no tile places one (The Ledge).
             if (!objects.Any(o => o.Type == GameServer.Core.Protocol.Instance.WaypointObject.MetadataPath)) objects.AddRange(AreaObjects.RoomWaypoints(result));
             var start = AreaObjects.Start(result);
-            Console.WriteLine($"[gateway] server levels: generated {areaId} seed {seed} level {areaLevel}{(node is null ? "" : $" labyrinth node {node.Row} of day {node.Seed}")}{(area.Stats is { Count: > 0 } s ? $" with {s.Count} area stat(s)" : "")}{(category == LeagueCategory.None ? "" : $" league category {category}")}{(pluginStates is null ? "" : $" with {pluginStates.Count} terrain plugin state(s)")} ({walk.Width}x{walk.Height} cells, " +
+            Console.WriteLine($"[gateway] server levels: generated {areaId} seed {seed} level {areaLevel}{(node is null ? "" : $" labyrinth node {node.Row} of day {node.Seed}")}{(area.Stats is { Count: > 0 } s ? $" with {s.Count} area stat(s)" : "")}{(category == LeagueCategory.None ? "" : $" league category {category}")}{(pluginStates is null ? "" : $" with {pluginStates.Count} terrain plugin state(s)")}{(area.HardMode ? " in HardMode" : "")} ({walk.Width}x{walk.Height} cells, " +
                 $"{objects.Count} tile object(s), {doodads.Placed.Count} doodads){(start is { } st ? $", start ({st.X}, {st.Y})" : "")}, tile hash {result.Grid.Hash()}, in {clock.ElapsedMilliseconds} ms");
             ConnectionPerformance.Server("LevelGen", clock.Elapsed, areaId);
             var roomLinks = new List<PlacedLink>();
@@ -553,29 +579,34 @@ public static class ServerLevels
         return false;
     }
 
-    // Opened on the first generation and kept.
+    // Opened on the first generation and kept; only used inside Generate under Gate.
     static TerrainCache Files() => _files ??= new TerrainCache(Read);
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DoodadHull?> ModelHulls = new(StringComparer.OrdinalIgnoreCase);
+
+    // Read via GamePack directly (internally locked) so live door/quest hull lookups never race on _files.
+    static DoodadHull? LoadModelHull(string model) => ModelHulls.GetOrAdd(model, static m => DoodadHull.Load(ReadText, m));
+
+    static string? ReadText(string path) => Read(path) is { } data ? GameServer.Data.Terrain.TerrainText.Decode(data) : null;
 
     /// <summary>The cells a model's Hull (its .ao, or the .ao it extends) closes to the player where the object stands, as
     /// the client stamps it (a static object's at its creation, a TriggerableBlockage's when it blocks): the stamped cells
     /// and the ring a stamp gives a value under the player's 2 (<see cref="Walkability.ClosedTo"/>); empty when the model
     /// has none.</summary>
     public static HashSet<(int X, int Y)> ModelWalkCells(string model, int x, int y, float angle, float scale = 1, bool mirrored = false) =>
-        ModelHulls.GetOrAdd(model, m => DoodadHull.Load(Files().Text, m)) is { IsEmpty: false } hull
+        LoadModelHull(model) is { IsEmpty: false } hull
             ? Walkability.ClosedTo(Walkability.WalkCells(hull, new PlacedDoodad(model, x, y, angle, scale, mirrored))) : [];
 
     /// <summary>Whether the model carries a non-empty Hull in its .ao (so walk-only vs projectile-blocking doors can be
     /// distinguished from models that fall back to rectangular door hulls).</summary>
     public static bool HasModelHull(string model) =>
-        !string.IsNullOrEmpty(model) && ModelHulls.GetOrAdd(model, m => DoodadHull.Load(Files().Text, m)) is { IsEmpty: false };
+        !string.IsNullOrEmpty(model) && LoadModelHull(model) is { IsEmpty: false };
 
     /// <summary>The cells a model's Hull closes on the client's projectile/sight layer (layer 1, <c>proj_tri</c> /
     /// <c>proj_circle</c> only, matching <c>0x141d8ad70</c>). Walk-only grate doors return an empty set so blink/dash
     /// travel skills can cross them while walking stays blocked.</summary>
     public static HashSet<(int X, int Y)> ModelSightCells(string model, int x, int y, float angle, float scale = 1, bool mirrored = false) =>
-        ModelHulls.GetOrAdd(model, m => DoodadHull.Load(Files().Text, m)) is { IsEmpty: false } hull
+        LoadModelHull(model) is { IsEmpty: false } hull
             ? Walkability.SightCells(hull, new PlacedDoodad(model, x, y, angle, scale, mirrored)) : [];
 
     static byte[]? Read(string path) => GamePack.Default.TryRead(path);

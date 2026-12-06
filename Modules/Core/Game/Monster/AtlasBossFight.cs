@@ -18,6 +18,8 @@ abstract class AtlasBossFight
 {
     // One step at a time: Tick runs per connection, and the arena's runner and a joining player both reach the fight.
     internal readonly SemaphoreSlim Gate = new(1, 1);
+    /// <summary>When the step holding <see cref="Gate"/> began (wall clock), and when a stuck step was last reported.</summary>
+    internal long StepSince, StuckReported;
     protected readonly uint id;
     protected readonly SpawnedMonster boss;
     protected readonly List<Player> players = [];
@@ -134,6 +136,10 @@ abstract class AtlasBossFight
         boss.Walk.Order(at.X, at.Y, now);
         action = ++boss.ActionGeneration;
         busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
+        var target = Watchers().MinBy(p => Distance(at, p.Walk.Position(now)));
+        Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} skill {effect} (0x{attack.SkillId:x}) from {at}"
+            + (target is null ? "" : $", nearest player at {target.Walk.Position(now)} ({Distance(at, target.Walk.Position(now)):0.#} cells)")
+            + $", busy {attack.Seconds + 0.2:0.##} s");
         _ = Run(player, action, attack, area, radius, effect);
     }
 
@@ -142,7 +148,12 @@ abstract class AtlasBossFight
     {
         try
         {
-            await MonsterSwing(player, id, boss, action, attack, area, radius);
+            bool sent = await MonsterSwingCore(player, id, boss, action, attack, area, radius);
+            // A clip-only action reports whether its order went out: a dropped one leaves the caller's timed parts
+            // (a marker, a blast) playing without the boss's clip.
+            if (attack.NoContact && !sent)
+                Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} skill {effect} clip not sent"
+                    + $" (action {action}/{boss.ActionGeneration}, flinch until {boss.FlinchUntil:0.###}, now {AreaTime(player):0.###})");
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         catch (Exception ex)
@@ -154,12 +165,28 @@ abstract class AtlasBossFight
     protected MonsterAttack Attack(Player player, int effect) =>
         AtlasBosses.Attack(player, Variety, boss.Level, effect, boss.Attack);
 
+    /// <summary>When the last walk order went out (area time).</summary>
+    protected double LastMoveAt { get; private set; } = double.MinValue;
+
     /// <summary>Walks the boss towards the player, one order per call (the step decides when).</summary>
     protected async Task Move(Player player, (int X, int Y) to, double now)
     {
-        boss.Walk.Order(to.X, to.Y, now);
-        await All(InstanceProtocol.ActionStarted(id, boss.Walk.Position(now).X, boss.Walk.Position(now).Y, to.X, to.Y,
-            AtlasBosses.MoveSkill, player.NextActionSequence(), player.MonsterOrderFlags));
+        // As the AI's own Move (Monsters.PlanMoveAtGate): at the send gate, numbered from the actor's own order counter on a
+        // lockstep client (one from the player's counter made the client drop every later skill order as stale), and only
+        // when a lockstep walker takes it (3 cells or more, LockstepTakesMove); a Move sent past the gate, or one it
+        // would not take, left the boss running on the spot while the server's walk went on (live 2026-12-02).
+        int generation = ++boss.ActionGeneration;
+        await SendMonsterAction(player, id, boss, generation, () =>
+        {
+            double at = AreaTime(player);
+            var here = boss.Walk.Position(at);
+            if (player.Connection.LockstepClient && !LockstepTakesMove(here, to)) return null;
+            boss.Walk.Order(to.X, to.Y, at);
+            LastMoveAt = at;
+            ushort sequence = player.Connection.LockstepClient ? boss.NextSequence() : player.NextActionSequence();
+            return InstanceProtocol.ActionStarted(id, here.X, here.Y, to.X, to.Y, AtlasBosses.MoveSkill, sequence,
+                player.MonsterOrderFlags);
+        }, $"{Name} 0x{id:x} moves to {to}");
     }
 
     /// <summary>Blinks the boss (0x1d4): the walk estimate and the client's actor both move, no action is played.</summary>

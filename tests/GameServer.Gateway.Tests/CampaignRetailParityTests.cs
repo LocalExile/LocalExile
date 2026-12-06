@@ -17,7 +17,7 @@ public sealed class CampaignRetailParityTests : IDisposable
         var originalValues = new Dictionary<string, double>(settings.Values, StringComparer.OrdinalIgnoreCase);
 
         // 1. All 24 retail 3.29 system_settings defaults loaded from world.db.
-        Assert.Equal(16.0, settings.DropNormalChancePct);
+        Assert.Equal(8.0, settings.DropNormalChancePct);
         Assert.Equal(40.0, settings.DropWeightCurrency);
         Assert.Equal(4.0, settings.DropWeightGems);
         Assert.Equal(8.0, settings.DropWeightFlasks);

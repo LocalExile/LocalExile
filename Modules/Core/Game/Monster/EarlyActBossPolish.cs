@@ -109,7 +109,7 @@ public static class EarlyActBossPolish
             var ground = new WorldItemObject(spot.X, spot.Y, oni);
             uint gid = player.Instance.Ground.Add(ground, player, shared: true);
             await SendWorldCreate(player, gid, () => InstanceEntities.CreateObject(gid,
-                InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
+                InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), GroundBlob(player, gid, ground, justDropped: true)),
                 $"0x02bb Uber Hillock drops 6W-6L Oni-Goroshi 0x{gid:x} at ({spot.X}, {spot.Y})", wake: true, awaitBirth: false);
         }
 

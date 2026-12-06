@@ -141,6 +141,9 @@ public sealed class BreachWorldHost
 /// </summary>
 public sealed class BreachEncounter
 {
+    static readonly LootConstant StabilisedBonusBase = new("breach.wombgift.stabilised_bonus_chance", 0.75),
+        StabilisedBonusMax = new("breach.wombgift.stabilised_bonus_max", 1.5);
+
     const string StateKey = "Breach.Encounter";
     const uint RollSalt = 0x42726561;
 
@@ -407,13 +410,14 @@ public sealed class BreachEncounter
         });
         if (info is null) return (0, "area row not read");
         var stats = player.Instance.KeptAreaStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
-        return (UnstableBreaches(info with { Stats = stats }, new LevelRandom(unchecked(seed ^ RollSalt), false)), "the area's roll");
+        return (UnstableBreaches(info with { Stats = stats, HardMode = LeagueFor(player).HardMode },
+            new LevelRandom(unchecked(seed ^ RollSalt), false)), "the area's roll");
     }
 
     public static int UnstableBreaches(AreaInfo area, LevelRandom rng)
     {
         if (area.IsTown || area.RandomnessDisabled || area.AreaType is 0x13 or 0x20 or 0xb || area.Hash16 is 0x8f53 or 0x7757
-            || area.LeagueChance is null) return 0;
+            || area.RolledLeagueChance is null) return 0;
         int S(uint id) => area.Stat((int)id);
         if (S(Stat.IsBlightedMap) != 0 || S(Stat.MapNukeEverything) != 0 || S(Stat.GoAwayOtherLeagues) != 0
             || S(Stat.MapDisableBreachAbyss) != 0 || S(Stat.AtlasKeystoneNoExtraContent) != 0
@@ -881,7 +885,7 @@ public sealed class BreachEncounter
             if (stabilised)
             {
                 // Guaranteed Wombgift on stabilised Unstable Breach, plus chance for a second with Atlas bonuses.
-                double bonusChance = Math.Min(1.5, 0.75 * atlas.WombgiftChanceFactor(enragedBonus: true));
+                double bonusChance = Math.Min(StabilisedBonusMax.Value, StabilisedBonusBase.Value * atlas.WombgiftChanceFactor(enragedBonus: true));
                 int drops = bonusChance >= 1.0 ? 1 + (rng.NextDouble() < bonusChance - 1.0 ? 1 : 0) : (rng.NextDouble() < bonusChance ? 1 : 0);
                 for (int d = 0; d < drops; d++)
                 {

@@ -311,7 +311,8 @@ static partial class LegionMonolith
         var near = new List<(Hold Hold, SpawnedMonster Monster)> { (hold, chestMonster) };
         foreach (var m in army)
         {
-            if (m.Chest || m.Tier > 1 || m.Broken) continue;
+            // Breaking a Legion chest frees nearby soldiers, elites, and sergeants (only Generals tier 3 stay independent).
+            if (m.Chest || m.Tier > 2 || m.Broken) continue;
             if (!player.Area.Monsters.TryGetValue(m.Id, out var monster) || monster.Dead || !Holds.TryGetValue(monster, out var h)) continue;
             var (mx, my) = monster.Walk.Position(now);
             if (Math.Abs(mx - x) > radius || Math.Abs(my - y) > radius) continue;   // a square query (0x141c496f0)

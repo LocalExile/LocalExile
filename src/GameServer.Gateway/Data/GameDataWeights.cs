@@ -14,6 +14,8 @@ public static class GameDataWeights
     {
         var reference = store.LoadUniqueWeights();
         var overrides = store.LoadUniqueWeightOverrides();
+        DropDataValidation.Weights(reference, "unique_weights");
+        DropDataValidation.Weights(overrides, "unique_weight_overrides");
         var weights = new Dictionary<string, (double Normal, double Ruthless)>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in reference) weights[row.Name] = (row.Weight, row.RuthlessWeight);
         foreach (var row in overrides) weights[row.Name] = (row.Weight, row.RuthlessWeight);
@@ -38,6 +40,12 @@ public sealed class UniqueWeightProvider
 
     public bool HasTable => Volatile.Read(ref _hasTable) != 0;
     public long Revision => Volatile.Read(ref _revision);
+
+    /// <summary>Opaque reference replaced on every <see cref="Replace"/> call so caches detect live weight reloads.</summary>
+    public object Snapshot => Volatile.Read(ref _weights);
+
+    /// <summary>The published names, as <see cref="UniqueCatalog.NameKey"/>.</summary>
+    public IEnumerable<string> Names => Volatile.Read(ref _weights).Keys;
 
     public double Weight(string name, bool ruthless)
     {
