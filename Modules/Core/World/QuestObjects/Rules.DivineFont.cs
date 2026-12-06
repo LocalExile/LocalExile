@@ -320,6 +320,23 @@ static partial class QuestobjectsRules
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         if (TryGetDivineFontSession(player) is not { } session) return;
+        // The client numbers the offered gems from 1 and sends 0 when the player declines them ("Are you sure you don't
+        // want to transform this gem?"), which still spends the use: read as 0-based, Confirm (1) was ignored and the
+        // decline (0) transformed the gem (live 2026-12-02).
+        if (choiceIndex == 0)
+        {
+            bool declined;
+            lock (session.Gate)
+            {
+                declined = session.RemainingUses > 0 && session.PendingResults.Count > 0;
+                if (declined) session.ConsumeUse();
+            }
+            if (!declined) return;
+            await SendDivineFontOptions(player, session);
+            await SendFont(player, InstanceLabyrinth.CraftResultOptionsList([]), "0x02a2 Divine Font clear results (declined)");
+            return;
+        }
+        choiceIndex--;
         Item chosen;
         uint expectedItemId;
         Item? expectedItem;
