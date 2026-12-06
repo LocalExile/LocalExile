@@ -147,7 +147,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   encounter host: one step per area frame, every viewer bound, no per-player `AreaTick`, no per-fight
   `Gate`, no static fight store. King keeps its stored `FightHost`; Sirus keeps its static home fight
   and `SirusFight` for the Atlas variants. Authored casts, phases and bars are unchanged; the boss
-  scene's host pass is 0.021 ms average / 0.586 ms peak (review-fix run, 2026-12-06).
+  scene's host pass is 0.021-0.023 ms average / 0.586-0.725 ms peak across the review-fix runs (2026-12-06).
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
   Docs: [actor-runtime](../docs/refactor/actor-runtime.md),
   [performance](../docs/dev/performance.md).

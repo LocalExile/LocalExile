@@ -49,7 +49,10 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 - `SpawnedMonster` stays the actor. No ECS and no universal `Entity`.
 - New mobs stay data-first (`MonsterKit`/`MonsterKitHooks`); a code-only mob uses a small controller
   hook, not the encounter lifecycle. `IEncounter` is for multi-actor authored fights.
-- Public `Game` methods and mod-visible types are unchanged; new runtime types are internal.
+- Public `Game` methods keep their signatures: `KnockbackCommitLocked` is the original three-argument method again,
+  and the area-aware overload is internal. Published mod-visible types still resolve (`mod-compat` 9 published mods,
+  0 missing); the campaign encounter hook classes moved from public static hooks to internal `IEncounter` objects,
+  which no published mod uses.
 - Exact-area rows run before `AllAreas` rows, so packet order is unchanged.
 - Kill hooks only report to the live encounter; the host's next `Step` applies the change.
 - On unload, `StopEncounters`/`CleanupEncounters` stop every live encounter before `RuleTables.Empty`.
@@ -91,18 +94,25 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   Gemling's deferred kill hook: `/kill near 50` produced `3 fallen -> 4 survivors healed -> Tier 2`
   and the Tier 2 casts, so the host applied the deaths on its next step.
 - Review fixes (2026-12-06, head after the review): a rejected `IntentExecutor.Start` completes the planned
-  swing, and every interrupt that bumps `ActionGeneration` (stun, knockback, sleep, leash, target change)
-  releases the executor and the cadence marker; decoy/taunt ownership is a tri-state so another player's claim
-  rejects the pass, and the nearest rule checks the incumbent before reach so the leash phase still runs;
-  a chase spends the path budget only when it repaths, and a budget/pass deferral returns the brain to the
-  next frame; executor and King work run outside their locks and `IntentExecutor.Run` observes faults;
-  `Leaving` drops the per-player encounter entries; the all-area encounter scan allocates only when a boss is
-  present; `Monsters.cs` UTF-8 is restored.
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1497 passed, 1 skipped,
-  0 failed**, including the co-op decoy/taunt ownership, stealth-companion, reach-boundary, path-budget and
-  executor-wiring regressions; `mod-compat` 9 published mods, 0 missing. `PerfBench boss`: host pass **0.021
-  ms average / 0.586 ms peak**; `busy` **151.488 ms per game second**; `planner` **677-695 us/step and
-  80.086 KB/step** after the first shared-machine run settled.
+  swing, and every interrupt that bumps `ActionGeneration` (stun, ordinary knockback, Rampage's `AlwaysStun`,
+  sleep, leash, target change, Conversion Trap end and a travel landing) releases the executor and the cadence
+  marker; `KnockbackCommitLocked` keeps its public three-argument signature and the area-aware overload is
+  internal; decoy/taunt ownership is a tri-state, and a grace-period taunter is ignored before the foreign-owner
+  reject; the nearest rule uses the base notice/leash ranges, so the 2,285 varieties with MinAgroRange below
+  MaxAgroRange keep the base chase distance; a chase spends the path budget and its retry deadline only when it
+  repaths; a budget/pass deferral returns the brain to the next frame; executor and King work run outside their
+  locks, `FightHost` admits by an `Active` entry so a duplicate start cannot enter before the first task is stored,
+  and `IntentExecutor.Run` observes faults; `Leaving` drops the per-player encounter entries, including
+  `Act6To8SideBossPolish`'s magma exposure; the encounter host creates one context per live object and scans only
+  when a boss is present; `Monsters.cs` UTF-8 is restored.
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1508 passed, 1 skipped,
+  0 failed**, including the production knockback/Rampage/stun executor wiring, the King concurrent-start race, the
+  grace taunt, the Act 6-8 `Leaving` key, `RetireMonsters`, one-context-per-encounter, busy-pass/budget deferral and
+  the base MinAgroRange targeting regressions; `mod-compat` 9 published mods, 0 missing. `PerfBench boss`: host pass
+  **0.023 ms average / 0.725 ms peak**; `planner` **708.545 us/step and 80.089 KB/step**; `busy`
+  **102.999 / 132.672 / 145.162 ms per game second** (median 132.672) in three runs on a shared machine. The busy
+  figure has no same-run upstream baseline and its spread is wider than the +/-20% band, so it is a range, not a
+  regression or an improvement claim.
 - Re-verified on the review-fix head (2026-12-06, DirectX 11 session; the `-Nullifier` path did not
   start on this client build): Gruthkul `2_7_9` controller active, Upheaval/Despair Wave/Earthquake casts,
   and the sub-50% enrage after damage; Abberath `2_6_8` phase 1 controller and Meteor Upheaval casts; the
