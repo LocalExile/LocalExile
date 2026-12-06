@@ -13,7 +13,10 @@ public sealed class PlayerElementalAilments
     public readonly record struct HitSettings(int IgniteChance, int FreezeChance, int ShockChance,
         int ChillEffectFinalPct, int ShockDurationFinalPct, int IgniteDamageFinalPct)
     {
+        public bool NeverIgnite { get; init; }
         public bool NeverFreeze { get; init; }
+        public int IgniteDurationIncreasePct { get; init; }
+        public int ShockEffectIncreasePct { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
@@ -252,23 +255,39 @@ public sealed class PlayerElementalAilments
 
     public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
         Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
-        Func<Kind, bool>? canInflict)
+        int damagingAilmentDurationPct) =>
+        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor,
+            canInflict: null, damagingAilmentDurationPct: damagingAilmentDurationPct);
+
+    public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
+        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
+        Func<Kind, bool>? canInflict) =>
+        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor, canInflict, 0);
+
+    void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
+        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
+        Func<Kind, bool>? canInflict, int damagingAilmentDurationPct)
     {
         lock (effects)
         {
             Reconcile(get);
+            bool criticalHit = critical;
+            critical &= get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
             // The caller's duration factor scales the ailments a hit puts on you; a reflected one (Inflict) is excluded.
-            int critAvoid = critical ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
+            int critAvoid = criticalHit ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
-                seconds * durationFactor, now, get, random, source, critAvoid, canInflict);
-            double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
-            if (critical || RandomRolls.Chance(settings.IgniteChance, 100, random))
+                seconds * durationFactor, now, get, random, source, critAvoid, canInflict,
+                kind == Kind.Ignite ? damagingAilmentDurationPct : 0);
+            double SourceFactor(uint stat, int additional = 0) =>
+                Math.Max(0, 1 + ((long)(settings.SourceStats?.Invoke(stat) ?? 0) + additional) / 100d);
+            if (!settings.NeverIgnite && (critical || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
-                Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
+                Add(Kind.Ignite, fire * .9 * (criticalHit ? MonsterCriticalAilmentMultiplier : 1)
                     * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
                         + (long)settings.IgniteDamageIncreasedPct) / 100d),
-                    4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal));
+                    4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal)
+                        * SourceFactor(Stat.IgniteDurationPlusPct, settings.IgniteDurationIncreasePct));
             }
             if (maxLife == 0) return;
             double cold = taken[DamageType.Cold].Min / maxLife;
