@@ -1,26 +1,51 @@
 using GameServer.Modules.Betrayal;
 using GameServer.Modules.M_questobjects;
+using League = GameServer.Core.Accounts.League;
 
 namespace GameServer.Gateway.Tests;
 
 public class BetrayalVaultTests
 {
     const string JunTown = "Metadata/NPC/League/Betrayal/BetrayalNinjaCop";
+    const string JunVault = JunTown + "VaultExterior";
     static readonly (string Town, (int X, int Y) At)[] TownJun = [("2_9_town", (197, 480)), ("2_11_endgame_town", (832, 750))];
 
     [Fact]
-    public void Jun_stands_in_The_Oasis_Highgate_and_Karui_Shores_and_can_be_invited()
+    public async Task Jun_stands_in_The_Oasis_Highgate_and_Karui_Shores_and_can_be_invited()
     {
-        using var registration = Quests.Register("betrayal-vault-test", QuestObjectsModule.Acts());
-        var rules = Quests.For(new HashSet<string> { "betrayal-vault-test" });
-        Assert.Contains(Act9Objects.JunVault, rules.PlacedNpcTypes(Act9Areas.Oasis));
-        Assert.True(Game.Npcs.Find(Act9Objects.JunVault)!.Supported);
-
-        foreach (var (town, at) in TownJun)
+        const string campaign = "campaign-vault-test", betrayal = "betrayal-vault-test";
+        using var registration = Quests.Register(campaign, QuestObjectsModule.Acts());
+        using var module = new GameEventsTests.TestModuleContext(betrayal);
+        using var runtime = new PartyFollowerTests.Runtime();
+        using var wire = new PartyFollowerTests.Wire();
+        try
         {
-            var placement = Assert.Single(TownNpcs.Of(AreaTransitionCatalog.HashOf(town)!.Value)!.Placements(1), p => p.Id == JunTown);
-            Assert.Equal(at, (placement.X, placement.Y));
+            new BetrayalModule().Load(module);
+            var league = new League("vault-test", "Standard", false, false);
+            foreach (bool enabled in new[] { false, true })
+            {
+                var modules = new HashSet<string> { campaign };
+                if (enabled) modules.Add(betrayal);
+                Assert.Equal(enabled, Quests.For(modules).ManagesNpc(Act9Areas.Oasis, JunVault));
+                foreach (var (town, at) in TownJun)
+                {
+                    var player = runtime.PlayerOf(new InstanceState(), wire);
+                    player.LeagueModule = new(league, modules);
+                    ushort hash = AreaTransitionCatalog.HashOf(town)!.Value;
+                    player.Use(player.Layout with { Id = town, Hash = hash });
+                    Assert.DoesNotContain(TownNpcs.Of(hash)!.Placements(1), p => p.Id == JunTown);
+                    await GameEvents.RunPlayerEntered(player);
+                    if (enabled)
+                    {
+                        var jun = Assert.Single(player.Npcs.Values, n => n.Npc.Id == JunTown);
+                        Assert.Equal(at, (jun.X, jun.Y));
+                    }
+                    else Assert.DoesNotContain(player.Npcs.Values, n => n.Npc.Id == JunTown);
+                }
+            }
         }
+        finally { GameEventOwners.Release(betrayal, GameEventOwners.ModuleRank); }
+        Assert.True(Game.Npcs.Find(JunVault)!.Supported);
         Assert.True(Game.Npcs.Find(JunTown)!.Supported);
         var invite = Assert.Single(Game.Npcs.TalksOf(Game.Npcs.Find(JunTown)!), t => t.Row == 1891);
         Assert.Equal("Invite to Hideout", invite.Option);
@@ -30,7 +55,7 @@ public class BetrayalVaultTests
 
         // Jun's talk uses league flags, so the invite and the vault lore follow them.
         var junTown = Game.Npcs.Find(JunTown)!;
-        var vault = Game.Npcs.Find(Act9Objects.JunVault)!;
+        var vault = Game.Npcs.Find(JunVault)!;
         Assert.True(BetrayalModule.UsesLeagueFlags(junTown));
         Assert.True(BetrayalModule.UsesLeagueFlags(vault));
         Assert.False(BetrayalModule.UsesLeagueFlags(Game.Npcs.Find("Metadata/NPC/Act1/Tarkleigh")!));
@@ -52,7 +77,7 @@ public class BetrayalVaultTests
         // The vault sub-area's room places her (story_vault.arm).
         var oasis = AreaLayouts.For(AreaTransitionCatalog.HashOf(Act9Areas.Oasis)!.Value, 1);
         Assert.Contains(oasis.Level!.Records, r => r.SubAreaTag == "BetrayalStoryVault");
-        Assert.Contains(oasis.Level.RoomObjects, o => o.Type == Act9Objects.JunVault);
+        Assert.Contains(oasis.Level.RoomObjects, o => o.Type == JunVault);
 
         // The town placements are the town rooms' own lines, as the generated levels place them.
         foreach (var (town, at) in TownJun)

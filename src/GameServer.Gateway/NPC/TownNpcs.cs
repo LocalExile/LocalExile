@@ -7,8 +7,9 @@
 /// its walk-map capture of every town has every plain doodad of the room at exactly <see cref="Room.Cell"/> and
 /// <see cref="Room.Angle"/> of its line. The server objects of those lines (the NPCs) are the server's to create, so they
 /// go through the same placement. The rows below copy the .arm lines; nothing is measured by eye.
-/// <para>Which NPCs: the campaign NPCs of the room (Metadata/NPC/Act*, Epilogue), Jun (Highgate, Karui Shores) and the
-/// Rogue Harbour's. Not placed: other league NPCs (Einhar, Niko, Alva, the Expedition four, Divinia, Cassia, Tane, Johan), the Tutorial NPC and Letters of
+/// <para>Which NPCs: the campaign NPCs of the room (Metadata/NPC/Act*, Epilogue) and the Rogue Harbour's.
+/// The Betrayal module places town Jun from these rooms' transforms. Not placed here: other
+/// league NPCs (Einhar, Niko, Alva, the Expedition four, Divinia, Cassia, Tane, Johan), the Tutorial NPC and Letters of
 /// Exile, quest-stage variants (only the first one is placed: Lady Dialla before she withers, Lilly by her ship in act 6;
 /// a stage a quest's rules pick stands in the list with the others: Oriath Docks' BannonTown and InnocenceTown) and
 /// Kirac and the Karui Shores' HelenaIntro (ControlZone types, which NpcObject writes now; not placed yet).</para>
@@ -182,8 +183,6 @@ public static class TownNpcs
             new(Npc + "Act9/Irasha", 200, 182, 2.04771f, Model: "Metadata/NPC/Act9/Irasha/Irasha.ao", Z: -335.938f),
             new(Npc + "Act9/Tasuni", 311, 407, 0.00824316f, Z: -392.663f),
             new(Npc + "Act9/SinTown", 297, 184, -0.540068f, Z: -319.633f),
-            // Jun (town.arm): her "Invite to Hideout" (NPCTalk 1891) is how she comes to the hideout.
-            new(Npc + "League/Betrayal/BetrayalNinjaCop", 278, 197, 0f),
         ]),
         // ship_town.dgr: I. InnocenceTown stands in Bannon's cell (470, 295) for the later stage.
         new(0x95b0, "2_10_town", new("Metadata/Terrain/Act10/Town/Rooms/dock_town.arm", 851, 851, 0),
@@ -231,7 +230,6 @@ public static class TownNpcs
             new(Npc + "League/Kalguur/VillageMayorTown", 686, 759, 0.830435f),
             // VillageFaustusTown has no .ot of its own (Metadata/NPC/NPC); camp.arm L1148 supplies Faustus.ao.
             new(Npc + "League/Kalguur/VillageFaustusTown", 686, 746, 1.28664f, Model: Npc + "League/Heist/Faustus/Faustus.ao"),
-            new(Npc + "League/Betrayal/BetrayalNinjaCop", 740, 658, 0.870983f),
         ]),
         // The Rogue Harbour (HeistHub). Not a campaign town, but its hub room names its NPCs the same way. hub.dgr places
         // the single node "hub" with rotation I, at (92, 92) on every seed; a version 31 room (no 0 before the angle),

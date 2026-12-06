@@ -27,6 +27,8 @@ public sealed class BetrayalModule : IModule
         module.Lifetime.Own(new Cleanup(encounter.Clear));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => UsesLeagueFlags(npc)));
+        module.Lifetime.Own(Quests.Register(id, [new BetrayalQuests()]));
+        GameEvents.PlayerEntered.Add(id, BetrayalQuests.PlaceTownJun);
         GameEvents.AreaPopulated.Add(id, encounter.Place);
         GameEvents.EnterMessages.Add(id, encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);

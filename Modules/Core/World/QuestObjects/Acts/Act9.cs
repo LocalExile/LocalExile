@@ -41,8 +41,7 @@ static class Act9Objects
         SandBarrier = "Metadata/QuestObjects/Act9/OasisSandBarrier", SandBarrierSeen = "Metadata/QuestObjects/Act9/OasisSandBarrierSeen",
         MembraneAnimated = "Metadata/QuestObjects/Act9/BeastMembraneAnimated", MembraneBlocker = "Metadata/QuestObjects/Act9/BeastMembraneBlocker",
         SinQuarry = "Metadata/NPC/Act9/SinQuarry", SinCore = "Metadata/NPC/Act9/SinCore", Lilly = "Metadata/NPC/Act9/Lilly",
-        SinGarukhan = "Metadata/NPC/Act9/SinGarukhan", SinShakari = "Metadata/NPC/Act9/SinShakari",
-        JunVault = "Metadata/NPC/League/Betrayal/BetrayalNinjaCopVaultExterior";
+        SinGarukhan = "Metadata/NPC/Act9/SinGarukhan", SinShakari = "Metadata/NPC/Act9/SinShakari";
     // sincore.ot (object_types 7960, read=7): wire StateMachine shared states open_portals (0, NPCTalk 1388) and
     // dark_ember (1, NPCTalk 1386). sinquarry.ot (object_types 7962, read=6): open_animation is client-only
     // define_state driven by beastmembranetransition.ot on_transition.
@@ -138,13 +137,6 @@ sealed class Act9 : Act
                 On.Forms(Oasis, [Act9Monsters.Shakari], Act9Monsters.Shakari2, 65),
                 On.Killed(Oasis, Act9Monsters.Shakari2, "a9q5-KilledBoss"),
                 On.Appears(Oasis, Act9Monsters.Shakari2, Act9Objects.SinShakari, "IrashaShakariReward"),
-            },
-            // betrayal "The Immortal Syndicate": The Forbidden Vault (BetrayalStoryVault) is a sub-area of The Oasis
-            // (oasis_foothills_*.tgr node "subarea=BetrayalStoryVault"); its story_vault.arm places Jun (NPCs 363), whose
-            // rows 1944-1950 tell the vault's lore. The quest itself is Jun's mission (Content/Betrayal).
-            new Quest("betrayal")
-            {
-                On.Npc(Oasis, Act9Objects.JunVault, null),
             },
         ];
 }
