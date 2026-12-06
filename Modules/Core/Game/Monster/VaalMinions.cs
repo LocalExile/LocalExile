@@ -43,7 +43,11 @@ public static partial class Game
         var ascended = living.Where(g => g.Definition.Kind == family).ToArray();
         // The ascended limit belongs to the character; an unascended body still comes from this gem.
         if (ascended.Length >= limit)
-            return (null, ascended.MinBy(g => player.Summons.Until.GetValueOrDefault(g.Id, double.PositiveInfinity)), family, limit);
+        {
+            var refresh = ascended.FirstOrDefault(g => g.Id == target && SameSummonGem(player, g, gem))
+                ?? ascended.MinBy(g => player.Summons.Until.GetValueOrDefault(g.Id, double.PositiveInfinity));
+            return (null, refresh, family, limit);
+        }
         var body = living.Where(g => absolution ? g.Definition.Kind == regular
                 : g.Definition.Kind.StartsWith(regular, StringComparison.Ordinal))
             .OrderByDescending(g => g.Id == target).FirstOrDefault(g => SameSummonGem(player, g, gem));
@@ -97,6 +101,7 @@ public static partial class Game
                 }
             return true;
         }
+        if (!VaalMinionTargetAvailable(player, source, target)) return false;
         var plan = VaalAscension(player, gem, target);
         if (plan.Limit<=0) return false;
         if (plan.Refresh is { } refreshed)
