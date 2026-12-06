@@ -23,11 +23,10 @@ public sealed class CombatBugFixesTests
     [Fact]
     public async Task Caustic_cloud_and_chaos_over_time_modifiers_are_added_once()
     {
-        using var wire = new PartyFollowerTests.Wire();
-        var player = CreateTestPlayer("CausticGround");
-        player.Connection.Session = new("caustic-ground", wire.Stream, wire.Ciphers);
+        using var fixture = new TriggeredSummonTests.Fixture(new HeldClock());
+        var player = fixture.Player;
         player.InCausticCloud = true;
-        using var sources = GameEvents.PlayerStatSources.Add("CausticGround", (owner, values) =>
+        using var sources = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
         {
             if (owner != player) return values;
             values[Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud] = 50;
