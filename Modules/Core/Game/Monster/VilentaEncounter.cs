@@ -87,7 +87,8 @@ internal sealed class VilentaEncounter : IEncounter
     BossCombat Combat => context.Combat;
     EncounterRng Rng => context.Rng;
 
-    /// <summary>Per-viewer arena doors, synced before the one host step.</summary>
+    /// <summary>Per-viewer arena doors, synced before the one host step. The step that creates them also syncs
+    /// every current viewer before the step body, covering the frame where <see cref="Bind"/> ran too early.</summary>
     public Task Bind(Player player)
     {
         if (player.Layout.Id == Area && fight is not null)
@@ -100,6 +101,15 @@ internal sealed class VilentaEncounter : IEncounter
         if (!Current(runner)) return;
         fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
         if (fight is null) return;
+        // Base Tick bound the fight's gates before its step. The host creates the fight here, after Bind, so
+        // create the arena doors now and bind them to every viewer before the step body runs. CreateGate already
+        // applied that first (unlocked) state to these viewers and SyncGateForPlayer diffs per gate, so this pass
+        // applies no blocker twice; the door packets themselves come from CreateGate and SetGateLocked.
+        if (!fight.GatesReady && await fight.EnsureGates(runner, now))
+        {
+            foreach (var viewer in ActivePlayers(runner))
+                SyncGatesForPlayer(viewer, fight.Gates);
+        }
         await fight.Step(runner, now);
     }
 
@@ -203,6 +213,31 @@ internal sealed class VilentaEncounter : IEncounter
             await Combat.ReleasePlayerDebuff(p, gasHolder);
         }
 
+        /// <summary>True once the arena doors were created; the creating step binds them to every viewer before
+        /// the step body, so later frames only need <see cref="VilentaEncounter.Bind"/> for late joiners.</summary>
+        public bool GatesReady => gatesInit;
+
+        /// <summary>Creates the arena doors once, before the step body, so the frame that creates them can bind
+        /// them to every viewer as the old per-player Tick did. Returns true only on the frame it creates them.</summary>
+        public async Task<bool> EnsureGates(Player runner, double now)
+        {
+            if (gatesInit || stopped || !Game.CurrentGameWork || runner.Paused) return false;
+            var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Vilenta);
+            if (entry.Value is not { } boss) return false;
+            gatesInit = true;
+            var pos0 = boss.Walk.Position(now);
+            foreach (var (type, dp) in doorPlacements)
+            {
+                if (Distance(pos0, (dp.X, dp.Y)) > 140) continue;
+                bool startsOpen = type == GenericDoorToggleOpenType;
+                byte locked = startsOpen ? (byte)1 : (byte)2;
+                byte unlocked = startsOpen ? (byte)2 : (byte)1;
+                if (await CreateGate(runner, type, dp, startLocked: false, lockedState: locked, unlockedState: unlocked) is { } g)
+                    Gates.Add(g);
+            }
+            return true;
+        }
+
         public async Task Step(Player runner, double now)
         {
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
@@ -214,21 +249,6 @@ internal sealed class VilentaEncounter : IEncounter
             if (entry.Value is not { } boss) return;
             bool rebound = bossId != entry.Key;
             bossId = entry.Key;
-
-            if (!gatesInit)
-            {
-                gatesInit = true;
-                var pos0 = boss.Walk.Position(now);
-                foreach (var (type, dp) in doorPlacements)
-                {
-                    if (Distance(pos0, (dp.X, dp.Y)) > 140) continue;
-                    bool startsOpen = type == GenericDoorToggleOpenType;
-                    byte locked = startsOpen ? (byte)1 : (byte)2;
-                    byte unlocked = startsOpen ? (byte)2 : (byte)1;
-                    if (await CreateGate(runner, type, dp, startLocked: false, lockedState: locked, unlockedState: unlocked) is { } g)
-                        Gates.Add(g);
-                }
-            }
 
             if (!Alive(boss))
             {
