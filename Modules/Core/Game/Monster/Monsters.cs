@@ -313,12 +313,13 @@ public static partial class Game
     public static Task<uint> RestoreMonster(Player player, MonsterCatalog.Variety variety, SavedMonster saved, bool bulk = false) =>
         saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
-                log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk)
+                log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
+                dropsAreaCard: saved.DropsAreaCard)
             : WasItemisedCorpse(saved) ? PlaceItemisedCorpse(player, variety, (saved.X, saved.Y), saved.Level, saved.Mods)
             : SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
                 unrisen: saved.Unrisen, placement: MonsterPlacement.Established, bulk: bulk,
-                scripted: saved.Scripted, ownedLooks: saved.Equipped,
+                scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
                 owned: saved.NoRewards ? (_, m) => m.NoRewards = true : null,
                 shape: o => o with { StateMachine = saved.States ?? o.StateMachine, CurrentAction = saved.CurrentAction, MercenaryBuild = saved.ActorBuild },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
@@ -575,9 +576,9 @@ public static partial class Game
         ActorAction? currentAction = null,
         // No body on the server (no living collision: SpawnedMonster.NonBlocking) until the caller sets NonBlocking false;
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
-        bool noBodyUntilReleased = false,
+        bool noBodyUntilReleased = false, int extraRareMods = 0,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
-        float visualScale = 1)
+        bool dropsAreaCard = false, float visualScale = 1)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -1041,6 +1042,7 @@ public static partial class Game
                 variety.AggroRange, Math.Max(2, variety.ObjectSize + 1), life)
             {
                 PackId = packId,
+                DropsAreaCard = dropsAreaCard,
                 MaxLifeWithoutParty = lifeWithoutParty,
                 SpawnAnchor = (x, y),
                 PresentationChanged = () => { foreach (var p in player.Frames.Players()) MonsterDebuffsChanged(p, id); },
@@ -1175,7 +1177,10 @@ public static partial class Game
             {
                 player.Instance.World.HeldBackMonsters.Add(new(s.Variety, level, s.Rarity, Hostile: true, s.X, s.Y,
                     Life: uint.MaxValue, Unrisen: true)
-                    { Planned = true, PackId = s.PackId, Mods = ModsOf(s) ?? MonsterModSet.None });
+                    {
+                        Planned = true, PackId = s.PackId, DropsAreaCard = s.DropsAreaCard,
+                        Mods = ModsOf(s) ?? MonsterModSet.None,
+                    });
                 continue;
             }
             now.Add(s);
@@ -1185,7 +1190,7 @@ public static partial class Game
         // starts in order, so the ids and rolls are taken in order before its first wait.
         Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety.ToString())!, level,
             s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
-            mods: ModsOf(s), alone: false, bulk: true);
+            mods: ModsOf(s), alone: false, bulk: true, dropsAreaCard: s.DropsAreaCard);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
         else foreach (var s in now) await Spawn(s);
         if (ServerTrace.Latency)
@@ -3649,7 +3654,9 @@ public static partial class Game
         using var defenceTime = FortificationOf(player).Capture(now);
         // Resolve lazy final defences here, never at AI collection or before a queued echo/pause wait.
         var stats = PlayerStatValues(player);
-        int StatOf(uint key) => stats.GetValueOrDefault(key);
+        int StatOf(uint key) => key == Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes
+            ? (PoisonPreventsMonsterCrit(player, m, now, stats) ? 1 : 0)
+            : stats.GetValueOrDefault(key);
         var reduction = PlayerDamageReduction(player, stats);
         if (checkRange && Dist(here, from) > a.Range + 2)
         {
@@ -4049,10 +4056,13 @@ public static partial class Game
         }
         // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
         // including blocked hits; mitigated by monster PDR/resistances; cannot crit/leech/inflict ailments/re-reflect.
-        if (attackHit && !a.Ranged && !projectile)
-            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
+        bool meleeAttacker = attackHit && !a.Ranged && !projectile;
+        int fireOnBlock = blocked ? StatOf(Stat.FireDamageToReturnOnBlock) : 0;
+        if (meleeAttacker || fireOnBlock > 0)
+            ReturnIncomingDamageLocked(player, id, m, stats, now, meleeAttacker, fireOnBlock);
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
+        if (blocked) ApplyPhysicalBlockReflectionLocked(player, m, stats, now);
         PlayerRecoveryIntent? recovery = null;
         bool alwaysStun = a.AlwaysStuns || m.Effects[Stat.AlwaysStun] > 0;
         bool meleeHit = attackHit && !a.Ranged && !projectile;
@@ -4063,7 +4073,7 @@ public static partial class Game
             double physShare = stunDamage > 0 ? Math.Clamp((double)stunPhysical / stunDamage, 0.0, 1.0) : 0.0;
             bool onlyPhysical = stunDamage > 0 && stunPhysical >= stunDamage;
             var hitContext = new PlayerHitRecovery.HitContext(
-                Melee: meleeHit,
+                hadRecentHit, Melee: meleeHit,
                 PhysicalShare: physShare,
                 Attack: attackHit,
                 Spell: spellHit,
@@ -4105,7 +4115,9 @@ public static partial class Game
         var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom) : null;
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         {
-            Debuffs = hitDebuffs is { Count: > 0 } ? (id, hitDebuffs) : null,
+            Debuffs = (!blocked && life > 0
+                ? WithMapHitDebuffs(hitDebuffs, m.Effects, attackHit, spellHit, player.IncomingHitRandom)
+                : hitDebuffs) is { Count: > 0 } debuffs ? (id, debuffs) : null,
             GlaceNovaSource = !blocked && !a.Spell && m.Variety?.Row == 2467 ? m : null,
         };
     }
@@ -4262,6 +4274,18 @@ public static partial class Game
         if (coldExp < 0) list.Add(new(ExposureBuffRows[1], new Dictionary<uint, int> { [Stat.BaseColdDamageResistancePct] = coldExp }, ExposureSeconds));
         if (lightExp < 0) list.Add(new(ExposureBuffRows[2], new Dictionary<uint, int> { [Stat.BaseLightningDamageResistancePct] = lightExp }, ExposureSeconds));
         return list;
+    }
+
+    static IReadOnlyList<MonsterDebuffSpec>? WithMapHitDebuffs(IReadOnlyList<MonsterDebuffSpec>? current,
+        MonsterModEffects effects, bool attack, bool spell, Random random)
+    {
+        bool maim = attack && GameServer.Core.World.RandomRolls.Chance(effects[Stat.MapMonstersMaimOnHitPctChance], 100, random);
+        bool hinder = spell && GameServer.Core.World.RandomRolls.Chance(effects[Stat.MapMonstersSpellsChanceToHinderOnHitPctChance], 100, random);
+        if (!maim && !hinder) return current;
+        List<MonsterDebuffSpec> result = current is null ? [] : [.. current];
+        if (maim) result.Add(new(MaimedBuffRow, new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = -30 }, MaimSeconds));
+        if (hinder) result.Add(new(HinderedBuffRow, new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30 }, HinderSeconds));
+        return result;
     }
 
     // The packets after a committed hit: energy shield, native recovery, the life bar and life, mana, death or flask charges.
