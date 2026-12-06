@@ -166,14 +166,8 @@ public static partial class Game
         if (gem.Name is null) return;
         var stats = channel.Gem.Stats;
         var caster = CharacterPlayerStats(player);
-        int Get(uint key) => stats.GetValueOrDefault(key) + caster.GetValueOrDefault(key);
-        double halfWidth = Math.Max(0, (DivineIreBaseBeamWidth + Get(Stat.DivineTempestBeamWidthPlus))
-            * (1 + Get(Stat.DivineTempestBeamWidthPlusPct) / 100d) / 2);
-        bool beam = Get(Stat.DivineTempestNoBeam) == 0;
-        int extra = channel.Stages - 1;
+        var (beam, halfWidth, hit, ailment) = DivineIreBeam(stats, caster, channel.Stages);
         double more = DivineIreFocusedMore(channel, now, pact);
-        double hit = Math.Max(0, 1 + extra * Get(Stat.DivineTempestHitDamagePlusPctFinalPerStage) / 100d);
-        double ailment = Math.Max(0, 1 + extra * Get(Stat.DivineTempestAilmentDamagePlusPctFinalPerStage) / 100d);
         var critical = CaptureSkillCriticalRoll(player, channel.Skill);
 
         if (beam) Contact(DivineIreBeamLength + (int)Math.Ceiling(halfWidth), hit, ailment, InBeam);
