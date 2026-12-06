@@ -302,6 +302,9 @@ public static class InstanceProtocol
             .U16((ushort)(targetObjectId is null ? flags & 0xff7f : flags | 0x80));
         if (targetObjectId is { } t) w.U32(t);
         CompactInt(w, posX); CompactInt(w, posY); CompactInt(w, targetX); CompactInt(w, targetY);
+        // No payload: the reader (`0x141fe4290`) stops after the skill id and the sequence, so anything appended here
+        // tears the packet stream — it killed the client on the next action (live 2026-12-05). An action whose class
+        // has fields of its own reads them from the action the client builds itself (`game/sirus-client.md`).
         return w.U16(skillId).U16(sequence).ToArray();
     }
 

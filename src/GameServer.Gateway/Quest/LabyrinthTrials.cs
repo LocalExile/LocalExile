@@ -1390,7 +1390,7 @@ public static class LabyrinthTrials
         return w.U8(0).ToArray();                                       // tasks
     }
 
-    /// <summary>The components each type's 0x2bb blob reads, in its order (scripts/re/ot_components.py; BaseEvents reads
+    /// <summary>The components each type's 0x2bb blob reads, in its order (F:/LocalExile-RE-Database/scripts/re/ot_components.py; BaseEvents reads
     /// nothing but counts for the 0x2bc component index).</summary>
     static readonly Dictionary<string, string[]> Components = new(StringComparer.Ordinal)
     {
@@ -1566,7 +1566,7 @@ public static class LabyrinthTrials
     /// int, int, float, float, byte, float?)"/> writes a trial object's: <paramref name="blockage"/> gives Positioned a
     /// dynamic position, so only the TriggerableBlockage (<paramref name="blocked"/>) closes its cells.</summary>
     public static byte[] Blob(IReadOnlyList<string> components, string model, int x, int y, float angle, float scale, byte state,
-        float? height, bool blockage, bool blocked)
+        float? height, bool blockage, bool blocked, StateMachineData? states = null)
     {
         var w = new BlobWriter().U8(0).U8(0);
         foreach (string c in components)
@@ -1587,6 +1587,16 @@ public static class LabyrinthTrials
                 case "Animated": if (model.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)) w.U8(1).WStr32(model); else w.U8(0); break;
                 case "InteractionAction": w.U8(0); break;
                 case "Transitionable": w.U8(state); break;
+                // Read nothing (BaseEvents, Pathfinding, Render: no data; the arena walls of Sirus's corridor carry them).
+                case "Pathfinding": case "Render": break;
+                // Life pool 1, an empty es pool, X times (the same shape MonsterObject.Pool writes): a wall is a body
+                // with one point of life, never damaged.
+                case "Life":
+                    for (int pool = 0; pool < 3; pool++) w.U32(pool == 0 ? 1u : 0u).U32(0).U16(0).U32(0).U32(0);
+                    w.U8(0);
+                    break;
+                // The type's own shared states: the client compares the count and refuses the object without them.
+                case "StateMachine": if (states is null) w.U8(0); else states.Write(w); break;
                 case "TriggerableBlockage": if (blocked) w.U8(1).U8(0); else w.U8(0); break;
                 case "MinimapIcon": w.U8(0); break;
                 case "Stats": w.Stats(null).U32(0).U32(0).U8(0); break;
