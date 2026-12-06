@@ -134,8 +134,11 @@ public static partial class Game
     {
         var (player, id, m, plan, cadence, now, at) = step;
         var (mx, my) = at;
-        // No boss bar during an encounter's entrance: its script shows the bar as the fight starts.
-        if (m.Aggro && !m.BossBarShown && !m.EntranceGrace && m.Variety is { BossHealthBar: true } && m.States?.IndexOf("boss_life_bar") >= 0)
+        // No boss bar during an encounter's entrance: its script shows the bar as the fight starts. An Atlas boss's
+        // bar belongs to its AtlasBossFight: Bind sends one viewer-scoped 0x02bc per viewer, so the generic intent
+        // would only duplicate it.
+        if (m.Aggro && !m.BossBarShown && !m.EntranceGrace && m.Variety is { BossHealthBar: true }
+            && !AtlasBosses.IsBoss(m.Variety) && m.States?.IndexOf("boss_life_bar") >= 0)
         {
             m.BossBarShown = true;
             plan.BossBars.Add((id, m));

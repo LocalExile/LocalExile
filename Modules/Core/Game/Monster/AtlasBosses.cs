@@ -752,6 +752,8 @@ internal sealed class AtlasEncounters : IEncounter
     public Task Leaving(Player player)
     {
         AtlasBosses.ClearPlayerEffects(player);
+        // A later re-entry is a new stay: Bind must send its own bar again.
+        foreach (var fight in fights.Values.ToArray()) fight.Unbind(player);
         return Task.CompletedTask;
     }
 

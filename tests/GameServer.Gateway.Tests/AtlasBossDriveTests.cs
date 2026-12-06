@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
@@ -224,6 +225,88 @@ public sealed class AtlasBossDriveTests
         player.Area.Monsters[BossId] = boss;
         return (player, boss);
     }
+
+    // Two viewers bind on the fight's first pass. ShowBossLifeBar is a world record: an unscoped send is published
+    // once per Bind into AreaDelta, so every viewer received both copies (live 2026-12-06: two identical 0x02bc
+    // lines per connection). Bind owns the per-viewer bar, so each call must be viewer-scoped; a late joiner gets
+    // only its own record and the existing viewers get nothing more.
+    [Fact]
+    public async Task Each_viewer_gets_one_viewer_scoped_boss_bar()
+    {
+        var previousLogic = Program.GameLogicOrNull;
+        var previousLifetime = Game.CombatLifetime;
+        var lifetime = new ModuleLifetime("Game");
+        try
+        {
+            Game.CombatLifetime = lifetime;
+            Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
+
+            var instance = new InstanceState();
+            var layout = new AreaLayout(1, "atlas-bar", 300, 300, 100, 100, (_, _) => true, []);
+            Player Viewer(uint id)
+            {
+                var viewer = new Player(layout, id, 1)
+                {
+                    Instance = instance,
+                    PlayerLife = 1000,
+                    Connection = { PlayerSent = true },
+                    Character = { Name = $"AtlasBar{id}" },
+                };
+                viewer.Connection.WorldOutput.Begin(1);
+                viewer.Walk.Teleport(100, 100, 0);
+                instance.AddPlayer(viewer);
+                return viewer;
+            }
+            var first = Viewer(1);
+            var second = Viewer(2);
+            var variety = new MonsterCatalog().Find(Shaper);
+            Assert.NotNull(variety);
+            var boss = new SpawnedMonster("The Shaper@83", new PlayerWalk(100, 95, 20, null, size: 2), 60, 6, maxLife: 3129484)
+            {
+                Variety = variety, Level = 83, Life = 3129484, MaxLife = 3129484, LifePhases = new([75, 50, 25]),
+                States = new StateMachineData([0, 0], 0, ["boss_life_bar", "aggro"]),
+            };
+            first.Area.Monsters[BossId] = boss;
+            var area = first.Area;
+            var previousOwner = GameArea.Own(area);
+            try
+            {
+                var fight = new ShaperFight(BossId, boss, first);
+                await fight.Bind(first);
+                await fight.Bind(second);
+
+                var bars = BossBars(area.Delta.Take());
+                Assert.Equal(2, bars.Length);
+                Assert.Contains(bars, record => ReferenceEquals(record.Only, first));
+                Assert.Contains(bars, record => ReferenceEquals(record.Only, second));
+                Assert.DoesNotContain(bars, record => record.Only is null);
+
+                // The host binds every viewer every frame: a repeated Bind for an already-bound viewer adds nothing.
+                await fight.Bind(first);
+                Assert.Empty(BossBars(area.Delta.Take()));
+
+                var late = Viewer(3);
+                await fight.Bind(late);
+                Assert.Same(late, Assert.Single(BossBars(area.Delta.Take())).Only);
+
+                // Leaving releases the bind: coming back must show the bar to this viewer again, and only to it.
+                fight.Unbind(first);
+                await fight.Bind(first);
+                Assert.Same(first, Assert.Single(BossBars(area.Delta.Take())).Only);
+            }
+            finally { GameArea.Own(previousOwner); }
+        }
+        finally
+        {
+            lifetime.Stop(ex => throw ex);
+            Game.CombatLifetime = previousLifetime;
+            Program.SetGameLogic(previousLogic!);
+        }
+    }
+
+    static AreaDelta.Record[] BossBars(IReadOnlyList<AreaDelta.Record> records) =>
+        [.. records.Where(record => record.Entity == BossId && record.Bytes.Length >= 2
+            && BinaryPrimitives.ReadUInt16BigEndian(record.Bytes) == 0x02bc)];
 
     static async Task<byte[]> ReadFrame(NetworkStream stream, ConnectionCiphers ciphers, int length)
     {

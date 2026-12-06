@@ -63,17 +63,29 @@ abstract class AtlasBossFight
     /// <summary>Adds a player that just entered (or a second one joining the arena) and gives it the boss bar.</summary>
     internal async Task Bind(Player player)
     {
-        if (!bound.Add(player)) return;
-        // The constructor added the creator, so the first Bind must not append it again: every subclass loops
-        // players/Watchers to land damage and send effects.
-        lock (players) if (!players.Contains(player)) players.Add(player);
+        lock (players)
+        {
+            if (!bound.Add(player)) return;
+            // The constructor added the creator, so the first Bind must not append it again: every subclass loops
+            // players/Watchers to land damage and send effects.
+            if (!players.Contains(player)) players.Add(player);
+        }
         if (boss.Variety is not null)
         {
             // ShowBossLifeBar sends only a bar that is meant to show. Sirus's throne/arena fight shows and hides his own (Sirus.cs).
             if (!AtlasBosses.IsSirus(boss.Variety) || player.Layout.Id != Sirus.Area) boss.BossBarShown = true;
-            await ShowBossLifeBar(id, boss, player);
+            // The bar is one record about this boss, so in an area frame it would normally be published to every viewer.
+            // Bind is called once per viewer, and a late joiner must get the bar without replaying it to the others:
+            // send it as this viewer's view record (AreaDelta.Only) instead of a shared one.
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try { await ShowBossLifeBar(id, boss, player); }
+            finally { Program.ViewOf.Value = previousView; }
         }
     }
+
+    /// <summary>A viewer left the area: its next entry is a new stay and must get the bar (and its effects) again.</summary>
+    internal void Unbind(Player player) { lock (players) bound.Remove(player); }
 
     /// <summary>The runner's step: the phase the boss is in decides what happens, everything else is the rotation of
     /// <see cref="Act"/>.</summary>
@@ -343,8 +355,8 @@ abstract class AtlasBossFight
         {
             actor = players.FirstOrDefault();
             players.Clear();
+            bound.Clear();
         }
-        bound.Clear();
         // The creation area owns the executor slot, even if the player has changed area since the fight began.
         ExecutorFor(area).CancelOwned(boss);
         if (actor is { } player)
