@@ -156,6 +156,9 @@ public static class Machinarium
             var seen = new HashSet<int> { head };
             for (int at = head; railNext.TryGetValue(at, out int next) && seen.Add(next); at = next)
                 path.Add((objs[next].X, objs[next].Y));
+            // The rail ends (Rail_Invisible) inside its arm's base: the client's cart, which follows the terrain, stopped
+            // at the base's edge short of it (live 2026-12-06). The cart's run ends at the last walkable cell instead.
+            TrimToWalkable(player, path);
             var walk = new RailEscort(path, CartSpeed);
             bool done = player.Instance.Transitioned(type, start.X, start.Y);
             if (done) walk.Advance(double.MaxValue, true);
@@ -193,6 +196,24 @@ public static class Machinarium
         run.LastAt = AreaTime(player);
         Console.WriteLine($"[gateway] {Area}: {run.Carts.Count} payload(s) (rails {string.Join("/", run.Carts.Select(c => c.Walk.Path.Count))}), " +
             $"{run.Buttons.Count} arm buttons, {run.Triggers.Count} spawn controllers ({run.Triggers.Sum(t => t.Spawners.Count)} spawners)");
+    }
+
+    static void TrimToWalkable(Player player, List<(int X, int Y)> path)
+    {
+        if (path.Count < 3) return;
+        var (ax, ay) = path[^2];
+        var (bx, by) = path[^1];
+        int steps = Math.Max(Math.Abs(bx - ax), Math.Abs(by - ay));
+        for (int s = 1; s <= steps; s++)
+        {
+            int x = ax + (bx - ax) * s / steps, y = ay + (by - ay) * s / steps;
+            if (player.Layout.WalkableFor(x, y, 0)) continue;
+            int back = Math.Max(0, s - 1);
+            var last = (ax + (bx - ax) * back / steps, ay + (by - ay) * back / steps);
+            if (back == 0) path.RemoveAt(path.Count - 1);
+            else path[^1] = last;
+            return;
+        }
     }
 
     static async Task Create(Player player, Run run)
@@ -392,7 +413,12 @@ public static class Machinarium
         if (!player.Instance.SetState(BossRisen)) return;
         if (Monsters.Find(Boss) is not { Supported: true } boss) return;
         var laser = new Dictionary<uint, int> { [GainStat(run.Choice[0])] = 50 };
-        run.BossId = await Spawn(player, boss, Level(player), MonsterRarity.Unique, run.BossAt, m => m.EncounterStats = laser);
+        // Its .ot creates it untransitioned, paused in its emerge with the body meshes hidden until its "visible" state:
+        // created risen (transitioned, visible 1) it stands at the altar. Without that it fought invisible (live 2026-12-06).
+        var at = player.Layout.WalkableFor(run.BossAt.X, run.BossAt.Y, 1) ? run.BossAt : player.Layout.Near(run.BossAt);
+        run.BossId = await SpawnMonster(player, boss, Level(player), MonsterRarity.Unique, at.X, at.Y, alone: false,
+            shape: m => m with { TransitionState = 2, StateMachine = m.StateMachine?.Set("visible", 1) },
+            owned: (_, m) => { m.Aggro = true; m.EncounterStats = laser; });
         double now = AreaTime(player);
         run.NextMinions = now + 6;
         run.NextGround = now + 4;

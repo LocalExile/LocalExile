@@ -8,8 +8,8 @@ using static Program;
 /// <list type="bullet">
 /// <item><b>The Coward's Trial</b> (<c>MapWorldsCursedCryptUnique</c>): four floors after the entrance, each fought as waves
 /// of undead at the room's own spawner objects (<c>Metadata/Monsters/Skeletons/CowardsTrial/*Spawner*</c>), plus one wave of
-/// each kind the map's <c>map_cowards_trial_extra_*</c> stats switch on. Every wave closes with a rare Necromancer and
-/// rises in magic and rare monsters (the legacy mods: 22-25 waves, 30-50 s apart, +10 magic a wave). The Infector of Dreams
+/// each kind the map's <c>map_cowards_trial_extra_*</c> stats switch on. A wave grows by one monster each time, with a few
+/// magic and rare ones, and the floor's last wave brings a rare Necromancer (our sizes). The Infector of Dreams
 /// stands in the last room; its kill completes the map as before.</item>
 /// <item><b>Oba's Cursed Trove</b> (<c>MapWorldsTortureChamberUnique</c>): five rooms of monsters before the treasure room;
 /// "Area becomes fatal after some time" runs Oba's 9-minute timer (6 in a party) with his lines, then his countdown and
@@ -261,18 +261,23 @@ public static class UniqueMapFloors
         await Tell(player, CowardsNextWave);
         var rng = Random.Shared;
         byte level = (byte)Math.Clamp((MapRunOf(player)?.Area.Level ?? 68) + Math.Max(0, floor.Index - 1), 1, 100);
-        int count = 8 + 2 * w;
+        // Our sizes (no retail count is known): 5 monsters and one more each wave, a few magic and rare ones, and the floor's
+        // rare Necromancer with its last wave. Eight to 24 a wave and a Necromancer each felt far too many (live 2026-12-06).
+        int count = 5 + w;
+        double rareChance = Math.Min(0.10, 0.02 * w), magicChance = 0.15;
         int spawned = 0;
         for (int i = 0; i < count; i++)
         {
             var variety = pool[rng.Next(pool.Length)];
             double roll = rng.NextDouble();
-            var rarity = roll < 0.03 * w ? MonsterRarity.Rare : roll < 0.03 * w + 0.10 * (w + 1) ? MonsterRarity.Magic : MonsterRarity.Normal;
+            var rarity = roll < rareChance ? MonsterRarity.Rare : roll < rareChance + magicChance ? MonsterRarity.Magic : MonsterRarity.Normal;
             if (await SpawnAt(player, floor, variety, level, rarity, spots[rng.Next(spots.Length)])) spawned++;
         }
-        if (Monsters.Find(Necromancer) is { Supported: true } necro)
+        bool last = floor.NextWave == floor.Waves.Count;
+        if (last && Monsters.Find(Necromancer) is { Supported: true } necro)
             await SpawnAt(player, floor, necro, level, MonsterRarity.Rare, spots[rng.Next(spots.Length)]);
-        Console.WriteLine($"[gateway] {player.Layout.Id}: floor {floor.Index} wave {w + 1}/{floor.Waves.Count}: {spawned} monster(s) and a Necromancer");
+        Console.WriteLine($"[gateway] {player.Layout.Id}: floor {floor.Index} wave {w + 1}/{floor.Waves.Count}: {spawned} monster(s)"
+            + (last ? " and a Necromancer" : ""));
     }
 
     static async Task<bool> SpawnAt(Player player, Floor floor, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity, (int X, int Y) spot)

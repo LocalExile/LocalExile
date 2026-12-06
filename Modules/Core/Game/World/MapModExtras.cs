@@ -39,6 +39,49 @@ public static partial class Game
         public readonly HashSet<uint> Risen = [];
         public readonly List<(Player Player, uint Caster)> Curses = [];
         public readonly List<(MonsterCatalog.Variety Variety, byte Level, (int X, int Y) Where, MonsterModSet Mods)> Allies = [];
+        // A boss with a descent intro: when its grace ends (NaN until a player first comes near, 0 once over), by object id.
+        public readonly Dictionary<uint, double> IntroUntil = [];
+        public bool? HasIntroBoss;
+        public bool IntroOver;
+    }
+
+    /// <summary>Bosses whose client plays a descent when they wake (Cortex's Venarius: his emerge clip
+    /// possess_map_device_01, 3 s in monster_takehit). They take no damage until it ends; killed before it, live
+    /// 2026-12-06.</summary>
+    static readonly HashSet<string> DescendingBosses = new(StringComparer.Ordinal)
+    {
+        "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss",
+    };
+    const double IntroWakeCells = 60;
+
+    static void BossIntroGrace(Player player, MapExtrasState state, double now)
+    {
+        // Only an area whose own boss descends looks at its monsters, and only until the intro is over.
+        state.HasIntroBoss ??= Packs.For(player.Layout.Id)?.Bosses
+            .Any(row => Monsters.Find(row.ToString())?.Id is { } id && DescendingBosses.Contains(id)) == true;
+        if (state.HasIntroBoss != true || state.IntroOver) return;
+        foreach (var (id, m) in player.Area.Monsters)
+        {
+            if (m.Dead || m.Variety is not { } v || !DescendingBosses.Contains(v.Id)) continue;
+            if (!state.IntroUntil.TryGetValue(id, out double until))
+            {
+                state.IntroUntil[id] = double.NaN;
+                m.EntranceGrace = true;
+                continue;
+            }
+            if (double.IsNaN(until))
+            {
+                var at = m.Walk.Position(now);
+                if (CampaignBossHelpers.ActivePlayers(player).Any(p => Dist(p.Walk.Position(now), at) <= IntroWakeCells))
+                    state.IntroUntil[id] = now + Emerges.Seconds(v) + 0.5;
+            }
+            else if (until > 0 && now >= until)
+            {
+                m.EntranceGrace = false;
+                state.IntroUntil[id] = 0;
+            }
+        }
+        state.IntroOver = state.IntroUntil.Count > 0 && state.IntroUntil.Values.All(u => u == 0);
     }
 
     static readonly RuleTable<GameArea, MapExtrasState> MapExtras = new();
@@ -73,6 +116,7 @@ public static partial class Game
         await state.Gate.WaitAsync();
         try
         {
+            BossIntroGrace(player, state, now);
             if (!state.GroundsLaid)
             {
                 state.GroundsLaid = true;
