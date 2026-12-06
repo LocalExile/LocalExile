@@ -39,6 +39,8 @@ internal sealed class GemlingLegionEncounter : IEncounter
 
     // Per-instance fight: the host owns one encounter object for the area instance.
     readonly EncounterContext context;
+    // The kill hook only reports; the encounter owns the inbox, so a death reported before the fight exists is kept.
+    readonly System.Collections.Concurrent.ConcurrentQueue<uint> pendingDeaths = new();
     Fight? fight;
 
     public GemlingLegionEncounter(EncounterContext context) => this.context = context;
@@ -71,6 +73,7 @@ internal sealed class GemlingLegionEncounter : IEncounter
     {
         fight?.StopAndClear();
         fight = null;
+        pendingDeaths.Clear();
     }
 
     static bool Current(Player player) =>
@@ -80,16 +83,21 @@ internal sealed class GemlingLegionEncounter : IEncounter
     static bool HasBoss(Player player) =>
         player.Area.Monsters.Values.Any(m => m.Hostile && IsLegionnaire(m.Variety?.Id));
 
-    /// <summary>The kill hook only reports the death; the host pass applies it on the next step.</summary>
+    /// <summary>The kill hook only reports the death; the host pass applies it on the next step, once per reported death
+    /// (base's event semantics), and once for a scan-found batch (base's step fallback).</summary>
     public static Task OnMonsterKilled(MonsterKill kill)
     {
         var player = kill.Player;
         if (player.Layout.Id != Area || !IsLegionnaire(kill.Monster.VarietyId)) return Task.CompletedTask;
         if (Game.TryGetLiveEncounter(player.Area, nameof(GemlingLegionEncounter), out var live)
             && live is GemlingLegionEncounter encounter)
-            encounter.fight?.ReportDeath(kill.Monster.ObjectId);
+            encounter.ReportDeath(kill.Monster.ObjectId);
         return Task.CompletedTask;
     }
+
+    internal void ReportDeath(uint id) => pendingDeaths.Enqueue(id);
+
+    internal bool TryTakeReportedDeath(out uint id) => pendingDeaths.TryDequeue(out id);
 
     sealed class MemberState
     {
@@ -119,7 +127,6 @@ internal sealed class GemlingLegionEncounter : IEncounter
         readonly List<ScheduledHit> hits = [];
         readonly Dictionary<uint, MemberState> members = [];
         readonly HashSet<uint> countedDead = [];
-        readonly System.Collections.Concurrent.ConcurrentQueue<uint> reportedDeaths = new();
 
         bool cleaned, stopped;
 
@@ -134,8 +141,6 @@ internal sealed class GemlingLegionEncounter : IEncounter
                 }
         }
 
-        public void ReportDeath(uint id) => reportedDeaths.Enqueue(id);
-
         public async Task Step(Player runner, double now)
         {
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
@@ -145,13 +150,19 @@ internal sealed class GemlingLegionEncounter : IEncounter
             var all = runner.Area.Monsters.Where(p => p.Value.Hostile && IsLegionnaire(p.Value.Variety?.Id)).ToArray();
             if (all.Length == 0) return;
 
-            // The kill hook only reports ids; the host applies them here, together with deaths found by the scan.
-            bool newDeaths = false;
-            while (reportedDeaths.TryDequeue(out uint reported))
-                if (countedDead.Add(reported)) newDeaths = true;
+            // The kill hook only reports ids; the host applies each reported death as its own event (base's hook path),
+            // before the scan fallback, which stays one batch for every death it alone finds (base's step path).
+            var reported = new List<uint>();
+            while (encounter.TryTakeReportedDeath(out uint reportedId))
+                reported.Add(reportedId);
+            foreach (uint id in reported)
+                if (countedDead.Add(id))
+                    await TriggerRestoreAndEscalate(runner, now);
+
+            bool scanned = false;
             foreach (var (id, m) in all)
                 if (!Alive(m) && countedDead.Add(id))
-                    newDeaths = true;
+                    scanned = true;
 
             var living = all.Where(p => Alive(p.Value)).ToArray();
             if (living.Length == 0)
@@ -160,7 +171,7 @@ internal sealed class GemlingLegionEncounter : IEncounter
                 return;
             }
 
-            if (newDeaths)
+            if (scanned)
                 await TriggerRestoreAndEscalate(runner, now);
 
             int tier = CurrentTier();

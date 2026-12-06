@@ -57,6 +57,9 @@ internal sealed class Act6To8SideBossPolish : IEncounter
     readonly EncounterContext context;
     readonly string area;
     readonly Dictionary<Player, ArenaHazards.Exposure> magmaExposures = [];
+    // The kill hook only reports; the encounter owns the inbox, so a death reported before the first Step (and before
+    // AreaPolish exists) is not lost and the hook never writes authored state.
+    readonly System.Collections.Concurrent.ConcurrentQueue<PendingGiantDeath> pendingGiantDeaths = new();
     AreaPolish? state;
 
     public Act6To8SideBossPolish(EncounterContext context, string area)
@@ -91,6 +94,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
     {
         state?.StopAndClear();
         state = null;
+        pendingGiantDeaths.Clear();
         foreach (var exposure in magmaExposures.Values) exposure.Last = double.NaN;
         magmaExposures.Clear();
     }
@@ -110,7 +114,8 @@ internal sealed class Act6To8SideBossPolish : IEncounter
         foreach (var exposure in magmaExposures.Values) exposure.Last = double.NaN;
     }
 
-    /// <summary>The kill hook only reports the death; the host pass applies it on the next step.</summary>
+    /// <summary>The kill hook only reports the death; the host pass applies it on the next step. The trigger is chosen
+    /// by the event that saw every aberration already dead at report time, not by the first record drained later.</summary>
     public static Task OnMonsterKilled(MonsterKill kill)
     {
         var player = kill.Player;
@@ -118,12 +123,34 @@ internal sealed class Act6To8SideBossPolish : IEncounter
         if (Game.TryGetLiveEncounter(player.Area, nameof(Act6To8SideBossPolish), out var live)
             && live is Act6To8SideBossPolish encounter)
         {
-            encounter.state ??= new AreaPolish(encounter, player, ToxicConduits);
-            encounter.state.ReportLingeringAberrationDeath((kill.Monster.X, kill.Monster.Y),
-                (byte)Math.Clamp(kill.Monster.Level, 1, 100));
+            bool allDead = !player.Area.Monsters.Values.Any(m => m.Variety?.Id == LingeringAberration && Alive(m));
+            encounter.ReportLingeringAberrationDeath((kill.Monster.X, kill.Monster.Y),
+                (byte)Math.Clamp(kill.Monster.Level, 1, 100), allDead);
         }
         return Task.CompletedTask;
     }
+
+    internal void ReportLingeringAberrationDeath((int X, int Y) at, byte level, bool allDeadAtReport) =>
+        pendingGiantDeaths.Enqueue(new(at, level, allDeadAtReport));
+
+    /// <summary>Drains the one inbox and returns the first event that saw all aberrations dead, the one base used to
+    /// spawn the giant. Records after it are still consumed; an earlier non-trigger record never spawns.</summary>
+    internal bool TryTakeGiantDeathTrigger(out (int X, int Y) at, out byte level)
+    {
+        bool found = false;
+        at = default;
+        level = 0;
+        while (pendingGiantDeaths.TryDequeue(out var death))
+        {
+            if (found || !death.AllDeadAtReport) continue;
+            found = true;
+            at = death.At;
+            level = death.Level;
+        }
+        return found;
+    }
+
+    sealed record PendingGiantDeath((int X, int Y) At, byte Level, bool AllDeadAtReport);
 
     sealed record MagmaPatch((int X, int Y) At, double Ends, double Radius);
 
@@ -145,7 +172,6 @@ internal sealed class Act6To8SideBossPolish : IEncounter
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<MagmaPatch> magma = [];
-        readonly System.Collections.Concurrent.ConcurrentQueue<((int X, int Y) At, byte Level)> reportedGiantDeaths = new();
 
         uint tituciusId;
         bool tituciusShielded, giantSpawned, cleaned, stopped;
@@ -163,9 +189,6 @@ internal sealed class Act6To8SideBossPolish : IEncounter
             }
         }
 
-        public void ReportLingeringAberrationDeath((int X, int Y) at, byte level) =>
-            reportedGiantDeaths.Enqueue((at, level));
-
         public async Task Step(Player runner, double now)
         {
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
@@ -173,8 +196,11 @@ internal sealed class Act6To8SideBossPolish : IEncounter
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             magma.RemoveAll(m => now >= m.Ends);
 
-            while (reportedGiantDeaths.TryDequeue(out var death))
-                await CheckToxicConduitsGiant(runner, death.At, death.Level);
+            // Reported deaths are drained here, as the area runner. Only the event that already saw all aberrations dead
+            // spawns the giant, in its own position; the scan below still covers deaths the hook did not report.
+            bool giantTrigger = encounter.TryTakeGiantDeathTrigger(out var deathAt, out byte deathLevel);
+            if (giantTrigger && !giantSpawned)
+                await CheckToxicConduitsGiant(runner, deathAt, deathLevel);
 
             switch (area)
             {
