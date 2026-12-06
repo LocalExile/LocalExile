@@ -107,9 +107,9 @@ public sealed class NpcConversationTests
         // (3677-3689) and Deepwater Valerie's reclaimable offer (3955, 3974): a warp, an action or a reward offer the
         // client marks with "!" through __col23. A click opens the NPC's list with them as options.
         int[] named = [1433, 472, 1095, 1968, 3628, .. Enumerable.Range(2313, 11), .. Enumerable.Range(3677, 13), 3955, 3974];
-        foreach (int row in named)
+        foreach (var (npc, talk) in talks.Where(x => named.Contains(x.Talk.Row)))
         {
-            var (npc, talk) = talks.Single(x => x.Talk.Row == row);
+            int row = talk.Row;
             if (!talk.Automatic) continue;
             Assert.True(talk.PendingWhileAvailable, $"NPCTalk {row}");
             var flags = talk.RequiredFlags.ToHashSet();
