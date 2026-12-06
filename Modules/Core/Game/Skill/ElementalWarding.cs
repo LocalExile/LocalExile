@@ -46,7 +46,10 @@ public static partial class Game
                 if (debuff.Until > now && IsPlayerCurseRow(debuff.Row))
                     return true;
         }
-        return false;
+        var stats = CharacterPlayerStats(player);
+        return stats.GetValueOrDefault(Stat.SelfCursedWithLevelXVulnerability) > 0
+            && stats.GetValueOrDefault(Stat.YouAreCursedWithVulnerability) > 0
+            && !PlayerRejectsCurse(player, now, stats);
     }
 
     static void ClearPlayerCursesForWardingLocked(Player player) => RemovePlayerCurses(player);
