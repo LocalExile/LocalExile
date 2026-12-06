@@ -1,3 +1,5 @@
+using GameServer.Core.Diagnostics;
+
 /// <summary>Owns the one active action per monster body. The brain decides and validates a brain action; the packet
 /// path can also register its action generation. A cancelled action can never contact because contact is forwarded
 /// through the brain's action id. Keying by the body, not the id, keeps two areas with the same object id from sharing
@@ -31,6 +33,7 @@ sealed class IntentExecutor
     /// not by a stale dictionary write.</summary>
     public bool Start(SpawnedMonster monster, int generation, Func<Task> work)
     {
+        Pending entry;
         lock (gate)
         {
             if (!TryBeginGenerationLocked(monster, generation, out _))
@@ -39,12 +42,21 @@ sealed class IntentExecutor
                 return false;
             }
             Started++;
-            var entry = new Pending(monster, generation);
+            entry = new Pending(monster, generation);
             pending[monster] = entry;
-            // The lock is reentrant: a work that completes synchronously removes its own entry before this returns.
-            entry.Task = Run(entry, work);
-            return true;
         }
+
+        // The work runs outside the lock: it may take other locks (the area's monsters, a send gate), and holding
+        // this one would make the lock order depend on the caller and could block CancelOwned/Stop behind it.
+        Task task = Run(entry, work);
+
+        lock (gate)
+        {
+            // A synchronous completion already removed the entry; never resurrect it or overwrite a newer action.
+            if (pending.TryGetValue(monster, out var current) && ReferenceEquals(current, entry))
+                entry.Task = task;
+        }
+        return true;
     }
 
     /// <summary>Waits for the currently tracked tasks; used by tests and a future scheduler-owned drain.</summary>
@@ -64,6 +76,11 @@ sealed class IntentExecutor
     async Task Run(Pending entry, Func<Task> work)
     {
         try { await work(); }
+        catch (Exception ex)
+        {
+            // Nothing awaits this task in production: observe it here or the fault is lost.
+            Console.WriteLine($"[gateway] intent action failed: {ServerLog.Describe(ex)}");
+        }
         finally
         {
             lock (gate)

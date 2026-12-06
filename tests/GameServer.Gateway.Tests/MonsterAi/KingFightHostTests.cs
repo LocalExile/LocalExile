@@ -21,6 +21,19 @@ public sealed class KingFightHostTests
     }
 
     [Fact]
+    public async Task A_synchronous_fault_is_observed_and_releases_the_actor()
+    {
+        var host = new KingInMists.FightHost();
+
+        var task = host.TryStart(9, _ => throw new InvalidOperationException("boom"));
+
+        Assert.NotNull(task);
+        await task!;
+        Assert.Equal(0, host.Count);
+        Assert.NotNull(host.TryStart(9, _ => Task.CompletedTask));
+    }
+
+    [Fact]
     public async Task Stop_cancels_the_running_fight_and_clears_the_host()
     {
         var host = new KingInMists.FightHost();

@@ -296,16 +296,24 @@ public static class KingInMists
         /// <summary>The running task for <paramref name="id"/>, or null when that actor already has a live fight.</summary>
         public Task? TryStart(uint id, Func<CancellationToken, Task> run)
         {
+            Entry entry;
             lock (fights)
             {
                 if (fights.TryGetValue(id, out var current) && !current.Task.IsCompleted) return null;
-                var entry = new Entry();
+                entry = new Entry();
                 fights[id] = entry;
-                // A run that completes synchronously removes its own entry before this assignment; the returned task is
-                // still the caller's handle on the work.
-                entry.Task = Run(id, entry, run);
-                return entry.Task;
             }
+
+            // The fight takes area timers and sends, so it must not start under the host's lock.
+            Task task = Run(id, entry, run);
+
+            lock (fights)
+            {
+                // A synchronous completion removed its own entry; the returned task is still the caller's handle.
+                if (fights.TryGetValue(id, out var current) && ReferenceEquals(current, entry))
+                    entry.Task = task;
+            }
+            return task;
         }
 
         /// <summary>Cancels every fight and drops the store. The module's lifetime owns this call.</summary>

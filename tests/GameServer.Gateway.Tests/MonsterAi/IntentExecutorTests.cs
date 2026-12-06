@@ -176,4 +176,18 @@ public sealed class IntentExecutorTests
 
         gate.SetResult();
     }
+
+    [Fact]
+    public void Executor_observes_a_synchronous_fault_and_releases_the_generation()
+    {
+        var executor = new IntentExecutor();
+        var monster = Monster();
+
+        Assert.True(executor.Start(monster, 7, () => throw new InvalidOperationException("boom")));
+
+        Assert.False(executor.IsActive(monster));
+        Assert.Equal(0, executor.PendingCount);
+        Assert.Equal(1, executor.Started);
+        Assert.Equal(1, executor.Completed);
+    }
 }
