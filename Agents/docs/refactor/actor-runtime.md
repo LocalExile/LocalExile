@@ -52,7 +52,9 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   hook, not the encounter lifecycle. `IEncounter` is for multi-actor authored fights.
 - AI timing is one area mode: `Base` (default) keeps the legacy step cadence with no plan/path caps;
   `Budgeted` opts into LOD, the 4 ms planning cap and 32 paths/frame. `aiTimingMode` is read once
-  when the module loads; each area snapshots it, so a reload never flips a running area.
+  when the module loads; each area snapshots it, so a reload never flips a running area. The cadence is
+  area-wide, so `Base` is not strict per-player parity: a co-op target handoff can delay the new owner's
+  first chase by up to `AttackChaseSeconds` (0.2 s); the in-process differential measured it (S23).
 - No published `Game` signature breaks: `KnockbackCommitLocked` is the original three-argument method again, and the
   area-aware overload is internal. `mod-compat` resolves 9 published mods with 0 missing; the campaign encounter hook
   classes are internal `IEncounter` objects no published mod uses, and new diagnostics (`MonsterAiSnapshot`,
@@ -117,6 +119,12 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   `EncounterLeaving`/`StopEncounters` isolate a throwing encounter so the rest still clean up. The
   exact chance-on-hit knockback path, isolated Rampage cancel count, 135/270 leash distance and the
   concurrent duplicate-start race remain live-evidence gaps.
+- In-process differential (2026-12-07, base `d8f9073fc` vs head `ff1e2a5f0`, one runner built in each
+  worktree, two runs per side): S01-S09, S11, S13 and S14 produced byte-identical normalized traces, so the
+  `Monsters.cs` `PlanMonsterAi` -> `MonsterAiPass`/`MonsterPlanPhases` hunk keeps phase/order/state behavior.
+  S23 found the area-wide cadence residual above. S15-S17/S20-S22 are head-only invariants (host, PhaseController,
+  King host, leaving route, intents); S18/S19 (Abberath/Shaper) and map-realm co-op remain `not-reproduced`.
+  Full report: `artifacts/pr-1914/parity/evidence/03-in-process/03-report.md` (local, not committed).
 - Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1522 passed, 1 skipped,
   0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
   concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key, the base MinAgroRange targeting,
