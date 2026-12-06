@@ -459,7 +459,56 @@ public sealed partial class ShrineTests
             foreach (var effect in shrine.Before) await effect.OnNearbyMonsterEnter(ctx, shrine, 0x7072);
             monster.RebuildStats();
             Assert.Equal(inside, monster.MaxLife);
+            Assert.Equal(inside, monster.Life);
             foreach (var effect in shrine.Before) await effect.OnNearbyMonsterLeave(ctx, shrine, 0x7072);
+            monster.RebuildStats();
+            Assert.Equal(original, monster.MaxLife);
+            Assert.Equal(original, monster.Life);
+        }
+        finally
+        {
+            await ShrineManager.LeaveArea(player);
+            ShrineRegistry.RegisterDefaults();
+        }
+    }
+
+    [Fact]
+    public async Task Overlapping_shrine_stays_exact_on_final_leave()
+    {
+        ShrineRegistry.RegisterDefaults();
+        await using var owner = await ShrineWire.Open(new InstanceState());
+        var player = owner.Player;
+        const uint original = 1_635_156;
+        try
+        {
+            var monster = new SpawnedMonster("overlapping target", new(112, 100, 10, (_, _) => true, 1000, 1000), 20, 5, original);
+            player.Area.Monsters[0x7074] = monster;
+            _ = monster.Effects;
+            monster.StatsByFrame = true;
+            var massive = ShrineCatalog.Find("Massive")!;
+            var acceleration = ShrineCatalog.Find("Acceleration")!;
+            var massiveShrine = new ShrineInstance { Definition = massive, At = (112, 100), Before = ShrineRegistry.Before(massive) };
+            var accelerationShrine = new ShrineInstance { Definition = acceleration, At = (113, 100), Before = ShrineRegistry.Before(acceleration) };
+            var ctx = new ShrineContext(player, 0);
+            // A standing Acceleration aura while the monster crosses the Massive boundary twice.
+            foreach (var effect in accelerationShrine.Before) await effect.OnNearbyMonsterEnter(ctx, accelerationShrine, 0x7074);
+            foreach (var effect in massiveShrine.Before) await effect.OnNearbyMonsterEnter(ctx, massiveShrine, 0x7074);
+            monster.RebuildStats();
+            var inside = monster.MaxLife;
+            // The Massive aura adds its maximum-life contribution on top of the standing Acceleration aura.
+            Assert.True(inside > original);
+            foreach (var effect in massiveShrine.Before) await effect.OnNearbyMonsterLeave(ctx, massiveShrine, 0x7074);
+            monster.RebuildStats();
+            // Leaving Massive while the Acceleration aura is still on must restore the baseline exactly.
+            Assert.Equal(original, monster.MaxLife);
+            foreach (var effect in accelerationShrine.Before) await effect.OnNearbyMonsterLeave(ctx, accelerationShrine, 0x7074);
+            monster.RebuildStats();
+            Assert.Equal(original, monster.MaxLife);
+            // A second Massive crossing must not compound the drift: it restores exactly again.
+            foreach (var effect in massiveShrine.Before) await effect.OnNearbyMonsterEnter(ctx, massiveShrine, 0x7074);
+            monster.RebuildStats();
+            Assert.True(monster.MaxLife > original);
+            foreach (var effect in massiveShrine.Before) await effect.OnNearbyMonsterLeave(ctx, massiveShrine, 0x7074);
             monster.RebuildStats();
             Assert.Equal(original, monster.MaxLife);
         }
@@ -504,8 +553,8 @@ public sealed partial class ShrineTests
             foreach (var effect in accelerationShrine.Before) await effect.OnNearbyMonsterLeave(ctx, accelerationShrine, 0x7073);
             monster.RebuildStats();
             // the final restore must not hand back the stale baseline: it keeps the ratio result.
-            Assert.True(monster.MaxLife > 0);
-            Assert.NotEqual(external, monster.MaxLife);
+            // 100_000/160_000 is the Massive shrine's monster-row life scale (20, 155, 60, 1 => +60%): the external maximum is the base, scaled by the Massive ratio again.
+            Assert.Equal((uint)((long)external * 100_000 / 160_000), monster.MaxLife);
         }
         finally
         {
