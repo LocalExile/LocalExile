@@ -33,14 +33,10 @@ static partial class QuestobjectsRules
                 ? null : "a Corrupt is used only from the Corruption Altar";
         });
         // Any Corrupt used sets the flag, wherever it was (one that left the row before it was kept there included), so a
-        // character gets one corruption. The flag is a save after the use's own: a server failure between the two leaves
-        // the altar to give a Corrupt again.
-        GameEvents.CurrencyUsed.Add(owner, async (player, currency, _, _, _) =>
-        {
-            if (ItemsFor(player).ByHash(currency.TypeHash)?.Id != AltarCorrupt
-                || ClientHasQuestFlag(player, CorruptionAltarUsed)) return;
-            await SetQuestFlags(player, [CorruptionAltarUsed]);
-        });
+        // character gets one corruption. The flag is saved with the corrupted item and the spent Corrupt: both or neither.
+        GameEvents.CurrencyQuestFlags.Add(owner, (player, currency) =>
+            ItemsFor(player).ByHash(currency.TypeHash)?.Id == AltarCorrupt && !ClientHasQuestFlag(player, CorruptionAltarUsed)
+                ? [CorruptionAltarUsed] : null);
     }
 
     // The altar clicked: one Corrupt in its row (what else is there goes), then the window on it.

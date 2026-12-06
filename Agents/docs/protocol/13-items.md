@@ -1266,7 +1266,8 @@ The Corruption Altar in The Vaal Ruins (`CorruptionDevice`, room `corruption_alt
 kind 0x1a; first u32 0 picks its text, 1 the Temple's): it has no slot, only a button that shows while the inventory
 named by the second u32 holds exactly one item and uses that item as currency, so the server keeps one
 `CurrencyIncursionCorrupt1` (Action `corrupt_item`) in row 71 and the client sends an ordinary 0x71 from it. The use
-sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off. The Corrupt never leaves row 71 (no pick,
+sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off; the flag is saved in the use's own
+transaction, with the item and the spent Corrupt (`GameEvents.CurrencyQuestFlags`). The Corrupt never leaves row 71 (no pick,
 place, Ctrl+click, sell or trade offer: `GameEvents.RowHoldsItems`) and nothing else goes in; any Corrupt used sets the
 flag, so a character gets one corruption, and a Corrupt is refused once it is set (`GameEvents.CurrencyRefusal`). The
 Temple's Altar of Corruption is the same window with 1 and one `CurrencyIncursionCorrupt2` (`incursion_corrupt`), its

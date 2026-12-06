@@ -2421,12 +2421,13 @@ public static partial class Game
                     ? "target refused (corrupted / mirrored / identified / wrong rarity / no explicit mods / unsupported sockets / maximum sockets / socketed gems / protected links / fixed defence bases)" : $"not handled: {hex}"));
             return;
         }
-        // The currency and the changed item are saved together.
-        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null) is not { Changed: { } identified }) return;
+        // The currency and the changed item are saved together, with the quest flags the use sets (GameEvents.CurrencyQuestFlags).
+        var useFlags = GameEvents.QuestFlagsOfCurrencyUse(player, used.Item);
+        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags)
+            is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
             await ReconcileTincturesAfterFlaskBarChange(player);
         await CheckCraftingAchievements(player, type!.Id, target.Item, identified.Item);
-        await GameEvents.RunCurrencyUsed(player, used.Item, use.InventoryId, target.Item, identified.Item);
         if (type.Id == CurrencyEffects.ChromaticOrb)
             await AdvanceAchievementCounter(player, "DeepwaterCraftingChromatic1_1");
         if (type.Id == CurrencyEffects.FacetorsLens)
@@ -2528,11 +2529,19 @@ public static partial class Game
     // A currency use (C→S 0x71 / Shift 0x72) committed for any inventory and stash combination (ItemMoves.Use): one 0xbf per
     // place changed, one for both when the currency and the target share it, removing and adding the same ids as the client
     // needs; then the cursor when a new item is held. A tab the panel shows again after a tab switch unloaded it is loaded
-    // again first (SendTabChange, #710). Null when nothing changed.
+    // again first (SendTabChange, #710). Quest flags the use sets are saved in its transaction and set and sent after the
+    // items. Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held)
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
+        IReadOnlyCollection<string>? questFlags = null)
     {
-        if (ItemMoves.Use(items, stash, used, target, change, held) is not var (left, changed, heldItem))
+        bool flagged = questFlags is { Count: > 0 };
+        if (Saves.Atomically(() =>
+            {
+                var moved = ItemMoves.Use(items, stash, used, target, change, held);
+                if (moved is not null && flagged) CharacterSaves.ChangeQuestFlags(CharacterName(player), questFlags!, true);
+                return moved;
+            }) is not var (left, changed, heldItem))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or something is held)");
             return null;
@@ -2555,6 +2564,7 @@ public static partial class Game
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor), items.NextRevision(PlayerInventories.Cursor), [], [heldItem]),
                 $"0x00bf cursor: {name} made item {heldItem.Id}");
         await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name);
+        if (flagged) await SetQuestFlags(player, questFlags!);
         return (changed, heldItem);
     }
 
