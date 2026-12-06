@@ -109,6 +109,10 @@ public sealed class BetrayalEncounter
         return snapshot;
     }
     Live? LiveOf(Player player) => AllOf(player).FirstOrDefault();
+    // A member that failed to spawn also reaches Done during cleanup, but has no id and offered no choice.
+    static bool MissionComplete(Live[] all) => all.All(l => l.Run.Current >= BetrayalRun.Stage.Chosen)
+        && all.Any(l => l.Run.Member != 0);
+
     static byte? RulesetPayload(Live[] all)
     {
         byte? idle = null;
@@ -249,12 +253,12 @@ public sealed class BetrayalEncounter
             (flags ??= []).Add(StartedFlag);
         if (all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated) && !ClientHasQuestFlag(player, ChoicesReadyFlag))
             (flags ??= []).Add(ChoicesReadyFlag);
-        if (all.All(l => l.Run.Current >= BetrayalRun.Stage.Chosen) && !ClientHasQuestFlag(player, CompleteFlag))
+        bool complete = MissionComplete(all);
+        if (complete && !ClientHasQuestFlag(player, CompleteFlag))
             (flags ??= []).Add(CompleteFlag);
         if (flags is not null) await SetQuestFlags(player, flags);
         // A member who was away when the last choice was made (dead, in town) still gets Jun's hideout invite.
-        if (all.All(l => l.Run.Current >= BetrayalRun.Stage.Chosen)
-            && !player.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag))
+        if (complete && !player.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag))
             await SetLeagueQuestFlags(player, [JunTutorialCompleteLeagueFlag]);
     }
 
@@ -605,7 +609,7 @@ public sealed class BetrayalEncounter
             await SendWorldCreate(player, run.Jun, () => jun, $"0x02bb Jun 0x{run.Jun:x} comes back", awaitBirth: false);
             await SayJun(player, JunInterrogateAudio, "interrogate");
         }
-        if (AllOf(player).All(l => l.Run.Current >= BetrayalRun.Stage.Chosen))
+        if (MissionComplete(AllOf(player)))
             foreach (var member in Clients(player))
             {
                 if (ClientHasQuestFlag(member, ChoicesReadyFlag))
