@@ -117,10 +117,11 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   `EncounterLeaving`/`StopEncounters` isolate a throwing encounter so the rest still clean up. The
   exact chance-on-hit knockback path, isolated Rampage cancel count, 135/270 leash distance and the
   concurrent duplicate-start race remain live-evidence gaps.
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1520 passed, 1 skipped,
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1521 passed, 1 skipped,
   0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
   concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key, the base MinAgroRange targeting,
-  SideBoss/Gemling kill semantics, both AI timing modes and encounter leaving/stop isolation; `mod-compat`
+  SideBoss/Gemling kill semantics, both AI timing modes, encounter leaving/stop isolation and the Atlas
+  creator's first-Bind bar; `mod-compat`
   checked all 9 published mods with 0 missing before the upstream `pob-1.0.5` asset was removed (the final rerun
   stopped at its GitHub 404 after six mods, all six with 0 missing). `PerfBench boss` on the Base default:
   host pass **0.022 ms average / 0.631 ms peak**; `planner` **735.971 us/step and 80.088 KB/step**;
