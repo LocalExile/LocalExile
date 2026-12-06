@@ -31,12 +31,13 @@ public sealed class AreaEncounterHostTests
     public async Task Bind_runs_for_each_viewer_before_one_step()
     {
         var runtime = new Game.AreaEncounterRuntime();
+        var area = new GameArea(1);
         var first = NewPlayer(1);
         var second = NewPlayer(2);
         var fake = new FakeEncounter();
         var rows = new[] { new EncounterRegistration("test", "fake", _ => fake) };
 
-        await Game.RunEncounterRows(runtime, rows, [first, second], first, now: 0, context: () => null!);
+        await RunRows(runtime, area, rows, [first, second], first, now: 0);
 
         Assert.Equal(["bind:1", "bind:2", "step"], fake.Calls);
     }
@@ -45,6 +46,7 @@ public sealed class AreaEncounterHostTests
     public async Task Register_replaces_the_factory_in_place_and_reuses_one_instance()
     {
         string area = $"test-encounter-{Guid.NewGuid():N}";
+        var gameArea = new GameArea(1);
         var player = NewPlayer(3);
         var firstFactory = new FakeEncounter();
         var replacement = new FakeEncounter();
@@ -60,8 +62,8 @@ public sealed class AreaEncounterHostTests
         Assert.Equal("other", rows[1].Name);
 
         var runtime = new Game.AreaEncounterRuntime();
-        await Game.RunEncounterRows(runtime, rows, [player], player, now: 0, context: () => null!);
-        await Game.RunEncounterRows(runtime, rows, [player], player, now: 0, context: () => null!);
+        await RunRows(runtime, gameArea, rows, [player], player, now: 0);
+        await RunRows(runtime, gameArea, rows, [player], player, now: 0);
 
         Assert.Empty(firstFactory.Calls);
         Assert.Equal(["bind:3", "step", "bind:3", "step"], replacement.Calls);
@@ -69,42 +71,53 @@ public sealed class AreaEncounterHostTests
     }
 
     [Fact]
-    public async Task Context_is_created_once_for_a_live_encounter_across_two_frames()
+    public async Task StepRows_creates_the_context_once_for_a_live_encounter()
     {
-        var runtime = new Game.AreaEncounterRuntime();
+        var area = new GameArea(1);
         var player = NewPlayer(5);
         var fake = new FakeEncounter();
-        var rows = new[] { new EncounterRegistration("test", "fake", _ => fake) };
         int contexts = 0;
+        var rows = new[] { new EncounterRegistration("test", "fake", _ =>
+        {
+            contexts++;
+            return fake;
+        }) };
 
-        await Game.RunEncounterRows(runtime, rows, [player], player, now: 0, context: () =>
-        {
-            contexts++;
-            return null!;
-        });
-        await Game.RunEncounterRows(runtime, rows, [player], player, now: 1, context: () =>
-        {
-            contexts++;
-            return null!;
-        });
+        // No attached frames, so StepRows binds no viewers; the point is that its production loop asks for the context
+        // once and the live object is reused on the second frame.
+        await Game.StepRows(area, player, rows);
+        await Game.StepRows(area, player, rows);
 
         Assert.Equal(1, contexts);
-        Assert.Equal(["bind:5", "step", "bind:5", "step"], fake.Calls);
+        Assert.Equal(["step", "step"], fake.Calls);
     }
 
     [Fact]
     public async Task Cleanup_stops_each_live_encounter_once_and_clears_the_store()
     {
         var runtime = new Game.AreaEncounterRuntime();
+        var area = new GameArea(1);
         var player = NewPlayer(4);
         var fake = new FakeEncounter();
         var rows = new[] { new EncounterRegistration("test", "fake", _ => fake) };
 
-        await Game.RunEncounterRows(runtime, rows, [player], player, now: 0, context: () => null!);
+        await RunRows(runtime, area, rows, [player], player, now: 0);
         Game.StopEncounters(runtime);
 
         Assert.Equal(["bind:4", "step", "stop"], fake.Calls);
         Assert.Empty(runtime.Live);
+    }
+
+    static async Task RunRows(Game.AreaEncounterRuntime runtime, GameArea area,
+        IReadOnlyList<EncounterRegistration> rows, IReadOnlyList<Player> viewers, Player runner, double now)
+    {
+        foreach (var row in rows)
+        {
+            var encounter = Game.LiveEncounter(runtime, row, area, runner);
+            foreach (var viewer in viewers)
+                await encounter.Bind(viewer);
+            await encounter.Step(runner, now);
+        }
     }
 
     static Player NewPlayer(uint id) =>

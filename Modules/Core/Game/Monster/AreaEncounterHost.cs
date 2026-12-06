@@ -126,7 +126,7 @@ public static partial class Game
         if (everyArea.Count > 0) await StepRows(area, runner, everyArea);
     }
 
-    static async Task StepRows(GameArea area, Player runner, IReadOnlyList<EncounterRegistration> rows)
+    internal static async Task StepRows(GameArea area, Player runner, IReadOnlyList<EncounterRegistration> rows)
     {
         if (rows.Count == 0) return;
         var runtime = HostFor(area);
@@ -134,16 +134,9 @@ public static partial class Game
         double? now = null;
         foreach (var row in rows)
         {
-            // A new encounter pays for its context; a live one does not allocate one every frame.
-            var encounter = LiveEncounter(runtime, row, () => new EncounterContext
-            {
-                Area = area,
-                Instance = runner.Instance,
-                Rng = new(runner.Frames.Rng),
-                Output = new(),
-                Formulas = new(),
-                Combat = new(),
-            });
+            // The context is created only when this row has no live object; a live encounter does not allocate a
+            // delegate or a context every frame.
+            var encounter = LiveEncounter(runtime, row, area, runner);
 
             viewers ??= CampaignBossHelpers.ActivePlayers(runner);
             now ??= AreaTime(runner);
@@ -153,33 +146,22 @@ public static partial class Game
         }
     }
 
-    /// <summary>The pass body: every viewer is bound to each running encounter before that encounter's one step. A row's
-    /// encounter is created on its first pass and reused for the instance's lifetime. Factored out so the fake-encounter
-    /// tests prove the order without a live area.</summary>
-    internal static async Task RunEncounterRows(
-        AreaEncounterRuntime runtime,
-        IReadOnlyList<EncounterRegistration> rows,
-        IReadOnlyList<Player> viewers,
-        Player runner,
-        double now,
-        Func<EncounterContext> context)
-    {
-        foreach (var row in rows)
-        {
-            var encounter = LiveEncounter(runtime, row, context);
-            foreach (var viewer in viewers)
-                await encounter.Bind(viewer);
-            await encounter.Step(runner, now);
-        }
-    }
-
-    /// <summary>The one live object for <paramref name="row"/> in this runtime; a repeated registration does not replace it.
-    /// The context is created when the object is, so it never captures a pass's runner or time.</summary>
+    /// <summary>The one live object for <paramref name="row"/> in this runtime; a repeated registration does not replace
+    /// it. The context is created when the object is, so it never captures a pass's runner or time. A live object is
+    /// returned before this method builds any context or delegate.</summary>
     internal static IEncounter LiveEncounter(AreaEncounterRuntime runtime, EncounterRegistration row,
-        Func<EncounterContext> context)
+        GameArea area, Player runner)
     {
         if (runtime.Live.TryGetValue(row.Name, out var encounter)) return encounter;
-        encounter = row.Factory(context());
+        encounter = row.Factory(new EncounterContext
+        {
+            Area = area,
+            Instance = runner.Instance,
+            Rng = new(runner.Frames.Rng),
+            Output = new(),
+            Formulas = new(),
+            Combat = new(),
+        });
         runtime.Live[row.Name] = encounter;
         return encounter;
     }
