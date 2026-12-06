@@ -345,6 +345,65 @@ public static partial class Game
         AnySolarisExposureActive = false;
     }
 
+    static CraftedAspectSlot? BuildCraftedAspectSlot(Player player, ushort skillId, int effect, string effectId,
+        SkillCatalog.ReservationCost reservation)
+    {
+        var gem = SupportedSkill(player, skillId);
+        if (gem.WornGrant is not { } grant || grant.EffectId != effectId || IsInactive(player, grant.Host))
+            return null;
+        var context = ReservationContext(player, skillId);
+        int reservationPct = context.Life ? reservation.LifePercent : reservation.ManaPercent;
+        if (reservationPct <= 0) reservationPct = Math.Max(reservation.ManaPercent, reservation.LifePercent);
+        if (!ReservationBudgetFits(player, reservationPct, context.Life, context.Efficiency))
+            return null;
+
+        var slot = new CraftedAspectSlot
+        {
+            Active = true,
+            NextPulseAt = AreaTime(player),
+        };
+        PopulateCraftedAspectSlot(player, effectId, skillId, effect, grant.Host, reservation, gem, slot);
+        return slot;
+    }
+
+    internal static WornGrantedSkills.Grant[] CaptureCraftedAspects(Player player)
+    {
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return [];
+        var sources = PlayerSkillSourcesLocked(player);
+        lock (bundle)
+            return [.. from source in sources
+                where source.Active && source.WornGrant.HasValue
+                let grant = source.WornGrant.GetValueOrDefault()
+                where bundle.Active.TryGetValue(grant.EffectId, out var slot) && slot.Active
+                    && slot.SkillId == source.Id && slot.HostId == grant.Host
+                select grant];
+    }
+
+    internal static void RestoreCraftedAspects(Player player, WornGrantedSkills.Grant[] carried)
+    {
+        if (carried.Length == 0 || player.Closed || player.RageRetired || player.PlayerLife == 0 || InTown(player))
+            return;
+        var sources = PlayerSkillSourcesLocked(player);
+        var bundle = CraftedAspectBundles.GetOrCreateValue(player);
+        lock (bundle)
+        {
+            foreach (var grant in carried)
+            {
+                if (bundle.Active.TryGetValue(grant.EffectId, out var existing) && existing.Active)
+                    continue;
+                var source = sources.FirstOrDefault(skill => skill.Active && skill.WornGrant == grant);
+                if (source is null || EternalBlessingDisables(player, source.Id)
+                    || CastingSpell(player, grant.Effect) && SpellsDisabled(player)
+                    || SkillsFor(player).Reservation(grant.Effect, grant.Level) is not { } reservation
+                    || BuildCraftedAspectSlot(player, source.Id, grant.Effect, grant.EffectId, reservation) is not { } slot)
+                    continue;
+                bundle.Active[grant.EffectId] = slot;
+                player.AuraStatsDirty = true;
+                MarkPlayerStats(player, PlayerStatStep.Auras);
+            }
+        }
+    }
+
     public static async Task<bool> ToggleCraftedAspect(Player player, ushort skillId, int effect, string name,
         SkillCatalog.ReservationCost reservation)
     {
@@ -369,22 +428,9 @@ public static partial class Game
             }
             else
             {
-                var gem = SupportedSkill(player, skillId);
-                if (gem.WornGrant is not { } grant || grant.EffectId != effectId || IsInactive(player, grant.Host))
-                    return false;
-                var context = ReservationContext(player, skillId);
-                reservesLife = context.Life;
-                int reservationPct = context.Life ? reservation.LifePercent : reservation.ManaPercent;
-                if (reservationPct <= 0) reservationPct = Math.Max(reservation.ManaPercent, reservation.LifePercent);
-                if (!ReservationBudgetFits(player, reservationPct, context.Life, context.Efficiency))
-                    return false;
-
-                var slot = new CraftedAspectSlot
-                {
-                    Active = true,
-                    NextPulseAt = AreaTime(player),
-                };
-                PopulateCraftedAspectSlot(player, effectId, skillId, effect, grant.Host, reservation, gem, slot);
+                var slot = BuildCraftedAspectSlot(player, skillId, effect, effectId, reservation);
+                if (slot is null) return false;
+                reservesLife = slot.ReservesLife;
                 bundle.Active[effectId] = slot;
                 CharacterSaves.SetCraftedAspectActive(CharacterName(player), effectId, true);
                 ClampReservedResources(player);
