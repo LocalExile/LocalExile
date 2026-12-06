@@ -68,6 +68,21 @@ public static partial class Game
             && s.WornGrant is { EffectId: ThirstForBloodEffect } grant && grant.Host == state.HostId
             && !IsInactive(player, grant.Host));
 
+    static void ReconcileThirstForBloodReservationLocked(Player player)
+    {
+        if (!ThirstForBloodStates.TryGetValue(player, out var state) || !state.Active) return;
+        if (!ThirstForBloodSourceAvailable(player, state)
+            || SupportedReservationCost(player, state.SkillId) is not { } reservation)
+        {
+            SuspendThirstForBloodLocked(player, state);
+            return;
+        }
+        var context = ReservationContext(player, state.SkillId);
+        int percent = reservation.LifePercent > 0 ? reservation.LifePercent : reservation.ManaPercent;
+        if (percent != state.ReservationPercent || context.Efficiency != state.EfficiencyPct)
+            SuspendThirstForBloodLocked(player, state);
+    }
+
     static void SuspendThirstForBloodLocked(Player player, ThirstForBloodState state)
     {
         if (!state.Active) return;
