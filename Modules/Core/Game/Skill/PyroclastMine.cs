@@ -50,6 +50,7 @@ public static partial class Game
         var area = player.Area;
         if (EnemyMineAuras.TryGetValue(area, out var current) && current.ContainsKey(mine.Id)) return;
         int exposure = pyroclast ? mine.Own.GetValueOrDefault(Stat.PyroclastMineAuraFireExposurePctToApply) : 0;
+        if (!pyroclast) KeepIcicleMineAura(player, mine);
         int damageTaken = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.LightningExplosionMineAuraDamageTakenPlusPct);
         int doubleDamage = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.SupportRemoteMine2ChanceToDealDoubleDamagePctAgainstEnemiesNearMines);
         if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0) return;
@@ -115,6 +116,7 @@ public static partial class Game
 
     static void RemoveEnemyMineAura(GameArea area, uint mineId)
     {
+        RemoveIcicleMineAura(area, mineId);
         if (!EnemyMineAuras.TryGetValue(area, out var active) || !active.Remove(mineId, out var aura)) return;
         foreach (var id in aura.Zone.Inside) DropRecipient(area, mineId, id);
         area.Zones.Remove(aura.Zone);
@@ -128,6 +130,7 @@ public static partial class Game
         var area = player.Area;
         void Clear(GameArea oldArea)
         {
+            if (!pyroclastOnly) ClearIcicleMineAuras(player, oldArea);
             if (!EnemyMineAuras.TryGetValue(oldArea, out var active)) return;
             foreach (var (id, _) in active.Where(pair => ReferenceEquals(pair.Value.Owner, player)
                 && (!pyroclastOnly || pair.Value.Exposure < 0)).ToArray())
@@ -165,7 +168,7 @@ public static partial class Game
         return chance;
     }
 
-    static int StormblastDamageTaken(SpawnedMonster monster, double now)
+    static int EnemyMineDamageTaken(SpawnedMonster monster, double now)
     {
         if (double.IsNaN(now) || !EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
             || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
