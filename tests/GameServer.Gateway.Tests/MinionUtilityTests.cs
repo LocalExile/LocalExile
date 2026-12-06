@@ -43,6 +43,27 @@ public sealed class MinionUtilityTests
         Assert.Equal(3000,Program.Skills.CooldownMs(gem.Effect,gem.Level));
     }
     [Fact]
+    public async Task Convocation_regenerates_a_follower_when_no_position_fits()
+    {
+        using var f = new Fixture();
+        ushort source = Assert.Single(f.Equip(("Summon Holy Relic", 20)));
+        uint id = await Game.SummonFighter(f.Player, source, Game.SummonData.Find("SummonHolyRelic")!, (160, 160));
+        var relic = f.Player.Summons.Fighters[id];
+        int size = LivingCollision.Size(relic.Monster);
+        var prior = relic.Monster.Walk.Position(10);
+        f.Player.Use(f.Player.Layout with { GridW = 250, GridH = 250,
+            Clearance = (x, y, body) => body < size || (x, y) == prior });
+
+        ushort convocation = Assert.Single(f.Equip(("Convocation", 20)));
+        Game.RecallMinionsLocked(f.Player, Game.SupportedSkill(f.Player, convocation), 10);
+
+        Assert.Equal(prior, relic.Monster.Walk.Position(10));
+        Assert.Equal(12, relic.RecallUntil);
+        Assert.True(relic.RecallRate > 0);
+        Assert.DoesNotContain(f.Player.Minions.OutputQueue, o => o.Log == "Convocation recall" && o.TargetId == id);
+    }
+
+    [Fact]
     public async Task A_direct_offering_requires_a_corpse_before_spending_mana()
     {
         using var f = new Fixture();
