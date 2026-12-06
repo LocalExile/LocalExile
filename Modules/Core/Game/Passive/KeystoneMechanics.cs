@@ -12,7 +12,7 @@ public static partial class Game
     public const int DiscipleOfKitavaRecoveryPct = 5;
     public const int DiscipleOfKitavaPenaltyMoreDamageTakenPct = 10;
 
-    public const ushort GraspingVinesBuffRow = 981;
+    public const ushort GraspingVinesBuffRow = 2033;
     public const int NaturesPatienceMaxVines = 10;
     public const int NaturesPatienceVinesPerSecond = 2;
     public const int NaturesPatienceDoubleDamagePctPerVine = 2;
@@ -445,7 +445,8 @@ public static partial class Game
                 StatsChangeAt(kitavaExpiry + 1e-6, clock);
         }
 
-        int vineStacks = natures ? UpdateNaturesPatienceStacks(player, state, now) : 0;
+        int keystoneVines = natures ? UpdateNaturesPatienceStacks(player, state, now) : 0;
+        int vineStacks = natures ? Math.Min(NaturesPatienceMaxVines, keystoneVines + EquipmentGraspingVines(player)) : 0;
 
         bool guardActive = false, guardPenalty = false;
         double guardActiveUntil = 0, guardPenaltyUntil = double.PositiveInfinity;
@@ -479,7 +480,7 @@ public static partial class Game
                 (long)merged.GetValueOrDefault(Stat.ChanceToDealDoubleDamagePct)
                 + (long)vineStacks * NaturesPatienceDoubleDamagePctPerVine);
             merged[NaturesPatienceDamageTakenFinalStat] = -vineStacks * NaturesPatienceLessDamageTakenPctPerVine;
-            merged[Stat.GraspingVinesMovementSpeedPlusPctFinal] = -vineStacks * NaturesPatienceLessMovementSpeedPctPerVine;
+            merged[Stat.GraspingVinesMovementSpeedPlusPctFinal] = -keystoneVines * NaturesPatienceLessMovementSpeedPctPerVine;
             merged[Stat.YourTravelSkillsAreDisabled] = 1;
         }
         if (guardActive)
