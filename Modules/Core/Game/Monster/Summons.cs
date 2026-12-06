@@ -3,6 +3,7 @@ using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -659,6 +660,33 @@ public static partial class Game
         return seconds;
     }
 
+    static void RefreshSummonDurationOnHit(Player player, GolemState.Golem minion, SpawnedMonster target,
+        IReadOnlyDictionary<uint, int> owner, double now, Random random)
+    {
+        if (target.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)
+            || !player.Summons.Definitions.TryGetValue(minion.Id, out var definition)
+            || !player.Summons.Until.TryGetValue(minion.Id, out double prior)
+            || !double.IsFinite(prior) || prior <= now) return;
+        int chance = definition.Family switch
+        {
+            "RagingSpirit" => GolemStat(owner, Stat.RagingSpiritsRefreshDurationOnHitVsRareOrUniquePctChance),
+            "Phantasm" => GolemStat(owner, Stat.PhantasmRefreshDurationOnHitVsRareOrUniquePctChance),
+            _ => 0,
+        };
+        if (!RandomRolls.Chance(chance, 100, random)) return;
+
+        var gem = SupportedSkill(player, minion.Source) with { Stats = minion.Own };
+        double until = now + SummonDuration(player, definition, gem);
+        if (until <= prior) return;
+        player.Summons.Until[minion.Id] = until;
+        foreach (var living in player.Minions.All)
+            if (living.Id == minion.Id && ReferenceEquals(living.Monster, minion.Monster))
+            {
+                living.Until = until;
+                break;
+            }
+    }
+
     static bool SummonNeedsCorpse(SummonCatalog.Definition definition, IReadOnlyDictionary<uint, int> playerStats) =>
         definition.Corpse && (definition.Family != "Zombie" || GolemStat(playerStats, Stat.RaiseZombieDoesNotUseCorpses) == 0);
 
@@ -808,7 +836,7 @@ public static partial class Game
         MonsterRarity rarity = MonsterRarity.Normal, IReadOnlyDictionary<uint, int>? retainedStats = null,
         AnimatedSource? preparedEquipment = null, GolemState.Golem? reformingSpectre = null,
         SpectreChildSummon? spectreChild = null, bool arrival = false, SpawnedMonster? plannedCorpse = null,
-        Func<bool>? payForAnimatedSource = null)
+        Func<bool>? payForAnimatedSource = null, bool newbornWithDuration = false)
     {
         int mageVariant = definition.Id == "SummonSkeletonsAltY" ? AreaRng(player).Next(1, 4) : 1;
         if (replacingOld is null)
@@ -923,9 +951,10 @@ public static partial class Game
             inheritedMods = MonsterModRolls.Create(MonsterModRolls.Species(variety.SpeciesModsOrEmpty, AreaRng(player)),
                 [], MonsterRarity.Normal, level);
         var native = new GolemCatalog.Definition(gem.Effect, definition.Id, definition.Family, path, 0, [], false, false, false);
-        double freshMeat = remaining is null && replacement is null && restoredVariety is null && resources is null && !legacyArrival
+        bool newborn = newbornWithDuration || remaining is null && restoredVariety is null;
+        double freshMeat = newborn && !arrival && replacingOld is null && resources is null && !legacyArrival
             && GolemStat(gem.Stats, FreshMeatDurationPercent) > 0
-            ? FreshMeatSeconds(gem.Stats, SummonDuration(player, definition, gem)) : 0;
+            ? FreshMeatSeconds(gem.Stats, remaining ?? SummonDuration(player, definition, gem)) : 0;
         var fighter = new GolemState.Golem(0, null!, native, source,
             definition.Family == "Spectre" ? gemSource : null)
         { GemLevel = gem.Level, Quality = gem.Quality, Own = new(gem.Stats), Player = new(playerStats), Limit = limit,

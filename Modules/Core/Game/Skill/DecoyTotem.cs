@@ -36,7 +36,7 @@ public static partial class Game
             ApplyDecoyTauntLocked(player, totem, now);
         }
         if (!player.Area.Monsters.Values.Any(m => DecoyCanTaunt(m, totem, totem.DecoyRadius, now))
-            || TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
+            || TotemCastSeconds(player, totem, now) is not double seconds) return;
         totem.TauntAt = now + seconds;
         bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, totem.At.X, totem.At.Y,
             totem.GrantedId, ++totem.Sequence, 0x0408));
@@ -218,9 +218,9 @@ public static partial class Game
         var random = player.IncomingHitRandom;
         bool decoy = totem.DecoyRadius > 0;
         double sigil = decoy ? SigilEnemyDamageFactor(player, attacker, now) : 1;
-        var rolled = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
+        var rolled = MonsterModHitWithBlind(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
             totem.Life, totem.MaxLife, random,
-            out bool critical, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack));
+            out bool critical, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack, now), blindViewer: player);
         double incoming = multiplier * SappedDamageFactor(attacker, now);
         if (incoming != 1) rolled = rolled.Scale(incoming);
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances

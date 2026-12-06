@@ -2135,7 +2135,8 @@ public static partial class Game
             Wisdom => target.Identified || !target.Components.Contains("Mods") ? null : target with { Identified = true },
             CurrencyEffects.ChromaticOrb => ItemsFor(player).ByHash(target.TypeHash) is { } targetType
                 && !HasFixedWhiteSockets(target, ItemsFor(player).Mods)
-                ? CurrencyEffects.Chromatic(target, ItemsFor(player).Requirements(targetType), random) : null,
+                ? CurrencyEffects.Chromatic(target, ItemsFor(player).Requirements(targetType), random,
+                    noWhite: ItemModStats.Local(target, ItemsFor(player).Mods).GetValueOrDefault(Stat.LocalSocketsCannotBeWhite) > 0) : null,
             CurrencyEffects.JewellersOrb => ItemsFor(player).ByHash(target.TypeHash) is { } socketType
                 ? CurrencyEffects.Jewellers(target, socketType, random) : null,
             CurrencyEffects.OrbOfFusing => ItemsFor(player).ByHash(target.TypeHash) is { } linkType
@@ -2284,6 +2285,13 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra ({used.Id}) on item {target.Id}: copy {held.Id} on the cursor{where}");
                 return;
             }
+            if (type?.Id == CurrencyEffects.TaintedMythicOrb)
+            {
+                if (RollTaintedMythic(player, target.Item, random) is { } roll)
+                    await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type.Name, roll.Item, null,
+                        expected: target.Item, destroy: roll.Item is null);
+                return;
+            }
             // What the currency makes of the target, or null (nothing happens, nothing is spent).
             // A corrupted item takes no currency but a Scroll of Wisdom and Tainted currency (which needs one). A mirrored item
             // can still be identified with a Scroll of Wisdom (e.g. mirrored drops from strongboxes), and refuses all modifying
@@ -2325,7 +2333,8 @@ public static partial class Game
             return;
         }
         // The currency and the changed item are saved together.
-        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null) is not { Changed: { } identified }) return;
+        var expected = type?.Id == CurrencyEffects.TaintedDivineTeardrop ? target.Item : null;
+        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, expected) is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
             await ReconcileTincturesAfterFlaskBarChange(player);
         await CheckCraftingAchievements(player, type!.Id, target.Item, identified.Item);
@@ -2337,6 +2346,39 @@ public static partial class Game
             : isEssence || type.Id is Wisdom or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or CurrencyEffects.OrbOfAlchemy or CurrencyEffects.ChaosOrb or CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfTransmutation or CurrencyEffects.OrbOfAlteration or CurrencyEffects.OrbOfAugmentation or CurrencyEffects.RegalOrb or CurrencyEffects.ExaltedOrb or CurrencyEffects.OrbOfAnnulment or CurrencyEffects.AncientOrb or CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.OrbOfChance or CurrencyEffects.VaalOrb or CurrencyEffects.GlassblowersBauble or CurrencyEffects.GemcuttersPrism or CurrencyEffects.FracturingOrb or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
             ? string.Join("; ", identified.Item.Mods.Select(ItemsFor(player).Mods.Describe))
             : $"sockets {string.Join(" ", identified.Item.Sockets.Select(k => k.Colour))}; link groups {string.Join(",", identified.Item.Links ?? [])}"));
+    }
+
+    readonly record struct MythicRoll(Item? Item);
+
+    static MythicRoll? RollTaintedMythic(Player player, Item target, Random rng)
+    {
+        if (!target.Corrupted || target.Mirrored || target.Vestigial || target.Rarity == ItemRarity.Unique
+            || target.StackSize > 1 || target.Sockets.Any(socket => socket.Gem is not null)) return null;
+        var items = ItemsFor(player);
+        if (items.ByHash(target.TypeHash) is not { Supported: true, Unmodifiable: false } type) return null;
+        var uniques = UniquesFor(player);
+        var drops = DropsFor(player);
+        var candidates = uniques.All.Where(unique => unique.BaseTypeId == type.Id
+            && !unique.EncounterOnly && !unique.Corrupted && !unique.Mirrored
+            && !unique.Name.StartsWith("Replica ", StringComparison.Ordinal) && drops.UniqueWeight(unique.Name) > 0).ToArray();
+        if (candidates.Length == 0) return null;
+        // The drop catalog's absolute weights leave a failed roll for rare uniques. The extra destruction
+        // gate is a local estimate and gives a destruction outcome even for a base with total weight >= 1.
+        var chosen = rng.Next(2) == 0 ? drops.PickUnique(candidates, rng) : null;
+        if (chosen is null) return new MythicRoll(null);
+        if (uniques.Create(chosen with { ItemLevel = target.ItemLevel }, rng) is not { } item
+            || item.TypeHash != target.TypeHash) return null;
+
+        var implicits = target.Mods.Where(mod => mod.Section == ModSection.Implicit
+            && items.Mods.ByHash(mod.Hash)?.GenerationType == ItemRolls.CorruptedImplicit).ToArray();
+        if (implicits.Length != 0)
+            item = item with { Mods = [.. implicits, .. item.Mods.Where(mod => mod.Section != ModSection.Implicit)] };
+        var local = ItemModStats.Local(item, items.Mods);
+        bool fixedSockets = local.Keys.Any(id => id is Stat.LocalHasNoSockets or Stat.LocalHasXSockets
+            or Stat.LocalHasXAbyssSockets or Stat.LocalCannotHaveNonAbyssalSockets or Stat.LocalSixLinkedRandomSockets
+            or Stat.LocalAllSocketsAreWhite or Stat.LocalSocketsCannotBeWhite);
+        if (!fixedSockets) item = item with { Sockets = target.Sockets, Links = target.Links };
+        return new MythicRoll(item with { Corrupted = true, Quality = target.Quality, Note = target.Note });
     }
 
     // Where an item named by (inventory id, item id) is: a stash tab when the inventory is one (decided by the inventory, not
@@ -2401,9 +2443,10 @@ public static partial class Game
     // needs; then the cursor when a new item is held. A tab the panel shows again after a tab switch unloaded it is loaded
     // again first (SendTabChange, #710). Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held)
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
+        Item? expected = null, bool destroy = false)
     {
-        if (ItemMoves.Use(items, stash, used, target, change, held) is not var (left, changed, heldItem))
+        if (ItemMoves.Use(items, stash, used, target, change, held, expected, destroy) is not var (left, changed, heldItem))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or something is held)");
             return null;
@@ -2416,15 +2459,20 @@ public static partial class Game
         }
         List<InventoryItem> usedNow = left is { } l ? [l] : [];
         string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
-        if (changed is null)
+        if (changed is null && !destroy)
             await SendPlace(used, [used.Id], usedNow, spent);
-        else if (used.Tab == target.Tab && (used.Tab is not null || used.Row == target.Row))
-            await SendPlace(target, [used.Id, target.Id], [.. usedNow, changed], $"item {target.Id} changed, {spent}");
         else
         {
-            await SendPlace(used, [used.Id], usedNow, spent);
-            await SendPlace(target, [target.Id], [changed], $"item {target.Id} changed");
-            if (target.Tab is null && PlayerInventories.ShowsOnModel(target.Row)) await SendEquipment(player, items);
+            string targetResult = $"item {target.Id} {(destroy ? "destroyed" : "changed")}";
+            List<InventoryItem> targetNow = changed is { } updated ? [updated] : [];
+            if (used.Tab == target.Tab && (used.Tab is not null || used.Row == target.Row))
+                await SendPlace(target, [used.Id, target.Id], [.. usedNow, .. targetNow], $"{targetResult}, {spent}");
+            else
+            {
+                await SendPlace(used, [used.Id], usedNow, spent);
+                await SendPlace(target, [target.Id], targetNow, targetResult);
+                if (target.Tab is null && PlayerInventories.ShowsOnModel(target.Row)) await SendEquipment(player, items);
+            }
         }
         if (heldItem is not null)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor), items.NextRevision(PlayerInventories.Cursor), [], [heldItem]),

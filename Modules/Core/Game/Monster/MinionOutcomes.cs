@@ -32,7 +32,8 @@ public static partial class Game
             }
         }
         if (!damageOverTime && monster.Hostile && source is not null)
-            LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player);
+            LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player,
+                fighter is { Definition.Kind: "Zombie" } && ReferenceEquals(source, fighter.Monster));
         CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill,
             extraKillIiq: minionGearIiq, extraKillIir: minionGearIir);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
@@ -150,6 +151,12 @@ public static partial class Game
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, at, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
+        if (playerKill && ExorcisesOnKill(player, monster) && DestroyHitKillCorpseLocked(player, victimId, monster))
+            ProjectilesFor(player).Enqueue(async () =>
+            {
+                await SendDestroyedCorpseArt(player, at);
+                await SendWorldRemoval(player, victimId, $"0x02bd corpse 0x{victimId:x} ({monster.Label}) exorcised on kill");
+            });
         var partyShares = PartyExperienceShares(player, at);
         ShareKill(player, victimId, monster, variety, at, partyShares, now);
         SoulEaterSoul(player, victimId, at);

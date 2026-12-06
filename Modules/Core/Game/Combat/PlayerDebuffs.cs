@@ -20,6 +20,12 @@ public static partial class Game
     const ushort TemporalChainsPlayerBuffRow = 69;
     const ushort VulnerabilityPlayerBuffRow = 79;
     const ushort SilencePlayerBuffRow = 275;
+    internal const ushort PetrifiedBuff = 613;
+    internal static readonly IReadOnlyDictionary<uint, int> PetrifiedFreezeStats = new Dictionary<uint, int>
+    {
+        [Stat.ActionSpeedMinusPct] = 90,
+        [Stat.BaseMovementVelocityPlusPct] = -100,
+    };
     static readonly IReadOnlyDictionary<uint, int> SilencePlayerDebuffStats = new Dictionary<uint, int>
     {
         [Stat.SilenceCannotUseSpellsOrWarcries] = 1,
@@ -263,6 +269,7 @@ public static partial class Game
         double now = AreaTime(player);
         if (row == 207 && DynamicScalingStats.UnaffectedByDesecratedGround(player)) return;
         if (FlaskMovementImmune(player, row, now)
+            || row == PetrifiedBuff && PlayerStat(player, Stat.ImmuneToPetrification) != 0
             || row == MaimedBuffRow && PlayerAvoidsMaim(PlayerStatValues(player).GetValueOrDefault, AreaRng(player)))
             return;
         bool curse = PlayerCurseRows.TryGetValue(row, out var definition);
@@ -581,6 +588,7 @@ public static partial class Game
         double now = AreaTime(player);
         ReconcilePlayerHinders(player, set, now);
         ReconcileActivePlayerCurses(player, set, now);
+        MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
         player.Pools = PoolsFor(player, player.Pools.Level);
         RefreshDebuffDegenerationLocked(player, set);
         if (!PublishByFrame(player, PlayerStatChange.Sources))
@@ -637,6 +645,24 @@ public static partial class Game
             player.Area.Buffs.Set(player.Id, BuffRows.Spec(winner.Row, winner.Caster, winner.Stats,
                 double.IsFinite(winner.Until) ? winner.Until - now : null, winner.Instance));
         }
+    }
+
+    static int CountActivePlayerCurses(Player player, StatMap stats)
+    {
+        double now = AreaTime(player);
+        if (player.PlayerLife == 0 || PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault)
+            || player.FlaskGrounds.CurseImmune || WitchbaneImmunityActive(player, now)) return 0;
+
+        HashSet<ushort>? rows = null;
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+            foreach (var debuff in set.Active)
+                if (debuff.Until > now && IsPlayerCurseRow(debuff.Row))
+                    (rows ??= []).Add(debuff.Row);
+        // Map hexes and gear-applied Vulnerability can have a flag without a timed debuff.
+        foreach (var (_, _, flag, row) in MapHexes)
+            if (stats.GetValueOrDefault(flag) != 0)
+                (rows ??= []).Add(row);
+        return rows?.Count ?? 0;
     }
 
     static PlayerDebuff? StrongestPlayerCurse(PlayerDebuffSet set, ushort row, double now)
@@ -710,6 +736,14 @@ public static partial class Game
                 rate *= Math.Max(0, 1 + PlayerStat(player, Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) / 100.0);
             rates[(int)type] += rate;
         }
+        // Typed ground settlement applies the combined chaos damage-taken modifiers.
+        // Remove the Caustic Cloud factor already applied while collecting debuff rates.
+        if (player.InCausticCloud && rates[(int)DamageType.Chaos] > 0)
+        {
+            double causticFactor = 1 + PlayerStat(player, Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) / 100d;
+            if (causticFactor > 0) rates[(int)DamageType.Chaos] /= causticFactor;
+        }
+
         player.Degens.Set(set, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
             rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
     }

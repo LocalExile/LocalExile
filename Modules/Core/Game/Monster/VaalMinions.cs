@@ -92,8 +92,8 @@ public static partial class Game
                     int variant = AreaRng(player).Next(1, variants + 1);
                     string path = ResolveVaalSkeletonArmyCosmeticVariety(player, source, body, variant)
                         ?? $"Metadata/Monsters/RaisedSkeletons/RaisedSkeleton{body}{variant}Army";
-                    if (await SummonFighter(player,source,definition,aim,restoredVariety:path,
-                        current:Live,remaining:duration,triggered:true)==0) return false;
+                    if (await SummonFighterCore(player, source, definition, aim, restoredVariety: path,
+                        current: Live, remaining: duration, triggered: true, newbornWithDuration: true) == 0) return false;
                 }
             return true;
         }

@@ -104,6 +104,7 @@ public sealed class MapMods
     public AreaPopulation.PackScale Packs =>
         new(PackSizeFactor, ExtraNormalPacks, ExtraMagicPacks, ExtraRarePacks, RarePackIncrease, MagicPackIncrease)
         {
+            AreaCardPacks = Math.Clamp(PacksDropCards, 0, ExtraMagicPacks),
             MagicPackSize = MagicPackSizeFactor,
         };
 

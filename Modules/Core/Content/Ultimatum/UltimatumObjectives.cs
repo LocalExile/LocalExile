@@ -211,13 +211,13 @@ public sealed partial class UltimatumModule
     public static uint AltarHit(SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective, double now, Random rng)
         => AltarDamage(source, attack, objective, now, rng, launched: false);
 
-    static uint AltarDamage(SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective, double now, Random rng, bool launched)
+    static uint AltarDamage(SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective, double now, Random rng, bool launched, Player? blindViewer = null)
     {
         if (!launched && (source.Dead || source.Life == 0 || source.FlinchUntil > now || MonsterActionFactor(source, now) <= 0)
             || source.Effects[Stat.CannotDamageUltimatumAltar] != 0
             || objective.State.Kind != UltimatumObjective.Kind.Defense) return 0;
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, rng).Roll(rng),
-            objective.State.AltarLife, objective.State.AltarMaximum, rng, out _, now: now);
+        var rolled = MonsterModHitWithBlind(source, MonsterTemporaryHit(source, attack.Damage, rng).Roll(rng),
+            objective.State.AltarLife, objective.State.AltarMaximum, rng, out _, now: now, blindViewer: blindViewer);
         uint damage = (uint)Math.Clamp(rolled.MinTotal, 0, int.MaxValue);
         objective.Damage(damage);
         return damage;
@@ -240,7 +240,7 @@ public sealed partial class UltimatumModule
                 continue;
             }
             if (Distance(m.Walk.Position(now), altar) <= hit.Attack.Range + 5)
-                AltarHit(m, hit.Attack, objective, now, p.IncomingHitRandom);
+                AltarDamage(m, hit.Attack, objective, now, p.IncomingHitRandom, launched: false, blindViewer: p);
         }
         if (objective.Destroyed) return;
         var players = Challengers(p, live).Where(peer => peer.PlayerLife > 0 && !InGracePeriod(peer)).ToArray();
@@ -306,7 +306,7 @@ public sealed partial class UltimatumModule
                         await SendWorldRecord(p, live.Altar, [], null, atGate: () =>
                         {
                             if (!stopped && live.Run.Current == UltimatumRun.Stage.Fighting && ReferenceEquals(live.Run.Objective, objective))
-                            { AltarDamage(body, attack, objective, AreaTime(p), p.IncomingHitRandom, launched: true); Keep(p, live); }
+                            { AltarDamage(body, attack, objective, AreaTime(p), p.IncomingHitRandom, launched: true, blindViewer: p); Keep(p, live); }
                             return null;
                         });
                     } },

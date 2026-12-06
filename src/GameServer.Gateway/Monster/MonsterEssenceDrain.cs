@@ -24,7 +24,8 @@ public sealed class MonsterEssenceDrain
     (Cast Cast, double Start, double Until)? diedWith;
 
     /// <summary>The strongest instance affecting the monster at the last advance; null when none is.</summary>
-    public Cast? Active => Strongest(last)?.Cast;
+    public Cast? Active => ActiveAt(last);
+    public Cast? ActiveAt(double now) => Strongest(now)?.Cast;
     public DegenLootSource? DamageLoot { get; private set; }
     public double DamageLootAt { get; private set; }
 

@@ -1005,6 +1005,7 @@ public static class MavenWitnessing
         }
 
         await DropCrescentSplinters(player, fight, dropAt);
+        if (fight?.Id == "Void5") await DropFearedCard(player, dropAt);
     }
 
     internal static async Task ClaimCrucibleReward(Player player, CrucibleState state)
@@ -1075,6 +1076,20 @@ public static class MavenWitnessing
         uint id = player.Instance.Ground.Add(ground, player);
         await global::Game.SendGroundItem(player, id, ground,
             $"Maven Crucible drops {count}× Crescent Splinter", justDropped: true);
+    }
+
+    static async Task DropFearedCard(Player player, (int X, int Y) at)
+    {
+        // The Feared has a dedicated completion roll. The encounter chance is a local estimate.
+        const int cardChance = 5;
+        if (!GameEvents.AllowsLoot(player)
+            || ItemsFor(player).Find("Metadata/Items/DivinationCards/DivinationCardDyingLight") is not { Supported: true } card
+            || !GameServer.Core.World.RandomRolls.Chance(cardChance, 100, AreaRng(player))) return;
+
+        var pos = player.Layout.Near(at);
+        var ground = new WorldItemObject(pos.X, pos.Y, ItemCatalog.Create(card) with { StackSize = 1 });
+        uint id = player.Instance.Ground.Add(ground, player);
+        await global::Game.SendGroundItem(player, id, ground, "The Feared drops Dying Light", justDropped: true);
     }
 
     // ---- MavenBoss ("The Maven's Game", Ruleset 112) -----------------------------------------------------------------

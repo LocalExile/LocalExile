@@ -81,7 +81,10 @@ public static partial class Game
                     : Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct);
             double taken = Math.Max(0, 1 + (typedReflect + (double)effects[Stat.ReflectDamageTakenPlusPct]
                 + Owner(Stat.MinionsReflectedDamageTakenPlusPct) + Owner(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)) / 100d);
-            double reflectable = Math.Max(0, 1 - (Owner(Stat.MinionsHaveMinusPctOfThierDamageCannotBeReflected)
+            long ring = phys
+                ? RingSlotReflectReductionPct(player, RightRing, LeftRing, Stat.LocalRightRingSlotMinusPctOfYourPhysicalDamageCannotBeReflected)
+                : RingSlotReflectReductionPct(player, LeftRing, RightRing, Stat.LocalLeftRingSlotMinusPctOfYourElementalDamageCannotBeReflected);
+            double reflectable = Math.Max(0, 1 - (ring + Owner(Stat.MinionsHaveMinusPctOfThierDamageCannotBeReflected)
                 + Owner(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
                 + Owner(phys ? Stat.PctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
                     : Stat.PctOfYourAndYourMinionsElementalDamageCannotBeReflected)
@@ -101,7 +104,8 @@ public static partial class Game
             }
             int damage = (int)Math.Min(int.MaxValue, Math.Round(mitigated * reflectable * taken
                 * effects.DamageTaken(false, body.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now)
-                    + body.Ailments.ChillDamageTakenPct(now) + HitDebuffTaken(body, false, now))
+                    + body.Ailments.ChillDamageTakenPct(now) + body.Ailments.FrozenDamageTakenPct(now)
+                    + HitDebuffTaken(body, false, now))
                 * MinionFortificationHitFactor(player, minion, now) * GolemMeatShieldDamageFactor(minion)
                 * MinionLinkDamageTaken(player, minion, now) * CompanionshipDamageTaken(player, minion, now)));
             if (damage <= 0) return;

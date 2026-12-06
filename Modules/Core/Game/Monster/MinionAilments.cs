@@ -87,7 +87,7 @@ public static partial class Game
             Min = profile.Ignite.Min * igniteMore, Max = profile.Ignite.Max * igniteMore,
             CriticalMin = profile.Ignite.CriticalMin * igniteMore, CriticalMax = profile.Ignite.CriticalMax * igniteMore,
         };
-        if (target.Ignites.TryApply(ignite, critical, now, target.Effects[Stat.AvoidIgnitePct],
+        if (target.Ignites.TryApply(ignite, critical, now, MonsterIgniteAvoidance(target.Effects),
             target.Effects[Stat.ImmuneToIgnite] != 0 || target.Effects[Stat.CannotBeIgnited] != 0, AreaRng(player)))
         {
             if (controlledBlaze)
@@ -114,7 +114,7 @@ public static partial class Game
             double min = critical ? p.CriticalMin : p.Min, max = critical ? p.CriticalMax : p.Max;
             double dps = min + (Math.Max(min, max) - min) * AreaRng(player).NextDouble();
             if (ApplyHitPoisonsLocked(target.Poisons, now, dps, p.Seconds * MonsterPoisons.SelfDuration(n => target.Effects[n]),
-                profile.AdditionalPoisons, out _, loot: loot, owner: player))
+                profile.AdditionalPoisons, out _, loot: loot, owner: player) > 0)
                 player.Area.ActivePoisonMonsters.Add(id);
         }
         foreach (var packet in packets) player.Minions.OutputQueue.Add(new(packet, null));

@@ -436,25 +436,7 @@ public static class VaalOversoul
 public static partial class Game
 {
     public static void VaalGroundMinionsLocked(Player player, double now, double rawDps,
-        Func<(int X, int Y), bool> inside, Dictionary<uint, double> carry)
-    {
-        foreach (var g in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).ToArray())
-        {
-            var m = g.Monster;
-            if (!GolemCurrent(player, g) || m.Dead || m.Life == 0 || GolemIgnoresDots(g)
-                || !inside(m.Walk.Position(now))) continue;
-            int Player(uint n) => GolemStat(g.Player, n);
-            if (g.Definition.IsGolem && (Player(Stat.GolemImmunityToElementalDamage) != 0
-                || g.Definition.Kind is "Flame" or "Ice" or "Lightning" && Player(Stat.ElementalGolemImmunityToElementalDamage) != 0)) continue;
-            var res = MonsterHitResistance(m, DamageType.Cold, default);
-            double damage = rawDps * .25 * Math.Max(0, 1 - Math.Min(res.Value, res.Maximum) / 100d) + carry.GetValueOrDefault(g.Id);
-            int amount = (int)Math.Floor(damage); carry[g.Id] = damage - amount;
-            amount = (int)Math.Min(int.MaxValue, g.ShieldPool.Damage(amount, false, now));
-            PublishEnergyShieldLocked(player, g);
-            m.Life = (uint)Math.Max(0, (long)m.Life - amount);
-            m.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, .5, now, _ => 0, n => m.Effects[n], stated: 30);
-            player.Minions.OutputQueue.Add(new([], "Vaal chilled ground damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
-            if (m.Life == 0) GolemDieLocked(player, g, now);
-        }
-    }
+        Func<(int X, int Y), bool> inside, Dictionary<uint, double> carry) =>
+        ApplyCampaignMinionGroundLocked(player, now, .25, DamageType.Cold,
+            at => inside(at) ? rawDps : 0, carry, "Vaal chilled ground damages minion", chill: true);
 }

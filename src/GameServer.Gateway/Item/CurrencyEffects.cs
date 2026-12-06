@@ -93,12 +93,14 @@ public static class CurrencyEffects
     public const string TaintedArmourersScrap = "Metadata/Items/Currency/CurrencyHellscapeArmourQuality";
     public const string TaintedBlacksmithsWhetstone = "Metadata/Items/Currency/CurrencyHellscapeWeaponQuality";
     public const string TaintedCatalyst = "Metadata/Items/Currency/CurrencyJewelleryQualityVaal";
+    public const string TaintedMythicOrb = "Metadata/Items/Currency/CurrencyHellscapeUpgradeToUnique";
+    public const string TaintedDivineTeardrop = "Metadata/Items/Currency/CurrencyHellscapeUpgradeModTier";
 
     /// <summary>The Tainted (Scourge) currencies this class applies: the ordinary effect, but only on a corrupted item.</summary>
     public static readonly IReadOnlySet<string> TaintedIds = new HashSet<string>
     {
         TaintedChaosOrb, TaintedExaltedOrb, TaintedChromaticOrb, TaintedOrbOfFusing, TaintedJewellersOrb,
-        TaintedArmourersScrap, TaintedBlacksmithsWhetstone, TaintedCatalyst,
+        TaintedArmourersScrap, TaintedBlacksmithsWhetstone, TaintedCatalyst, TaintedMythicOrb, TaintedDivineTeardrop,
     };
 
     /// <summary>Tainted currency (the client's CurrencyItems descriptions): only on a corrupted item, which stays
@@ -124,6 +126,7 @@ public static class CurrencyEffects
             TaintedArmourersScrap => RandomQuality(plain, "Armour", random),
             TaintedBlacksmithsWhetstone => RandomQuality(plain, "Weapon", random),
             TaintedCatalyst => RandomJewelleryQuality(plain, type, Program.Items.JewelleryCatalystTypes, random),
+            TaintedDivineTeardrop => rolls.ChangeAffixTiers(plain, type, random),
             _ => null,
         };
         return result is { } changed ? changed with { Corrupted = true } : null;
@@ -359,7 +362,7 @@ public static class CurrencyEffects
             or GemcuttersPrism or FacetorsLens or FracturingOrb or CartographersChisel or EldritchChaosOrb or EldritchExaltedOrb
             or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfConflict or OrbOfDominance
             or TaintedChaosOrb or TaintedExaltedOrb or TaintedChromaticOrb or TaintedOrbOfFusing or TaintedJewellersOrb
-            or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst
+            or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst or TaintedMythicOrb or TaintedDivineTeardrop
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
             or LesserEldritchEmber or GreaterEldritchEmber or GrandEldritchEmber or ExceptionalEldritchEmber
             or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling;
@@ -656,18 +659,21 @@ public static class CurrencyEffects
         item.Rarity == ItemRarity.Unique && ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalSocketsCannotBeWhite) > 0
             ? SocketColours.Colour(catalog.Requirements(type), random) : SocketColour.White;
 
+    public static Item? Chromatic(Item item, (int Str, int Dex, int Int) requirements, Random random) =>
+        Chromatic(item, requirements, random, noWhite: false);
+
     /// <summary>
     /// Chromatic Orb (3.29): one socket is forced non-white, the rest roll normally (white, or a colour at the item's
-    /// chance, which the item's quality raises). Gems and links stay.
+    /// chance, which the item's quality raises), unless the item forbids white sockets. Gems and links stay.
     /// </summary>
-    public static Item? Chromatic(Item item, (int Str, int Dex, int Int) requirements, Random random)
+    public static Item? Chromatic(Item item, (int Str, int Dex, int Int) requirements, Random random, bool noWhite)
     {
         var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => item.Sockets[i].Colour != SocketColour.Abyss).ToArray();
         if (ordinary.Length == 0) return null;
         int forced = ordinary[random.Next(ordinary.Length)];
         var sockets = item.Sockets.Select((socket, i) => socket.Colour == SocketColour.Abyss ? socket : socket with
         {
-            Colour = i == forced ? SocketColours.Colour(requirements, random)
+            Colour = noWhite || i == forced ? SocketColours.Colour(requirements, random)
                 : SocketColours.Roll(requirements, item.ItemLevel, item.Quality, random, chromatic: true),
         }).ToArray();
         return item with { Sockets = sockets };

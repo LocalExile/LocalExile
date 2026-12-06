@@ -56,7 +56,21 @@ public sealed class MonsterModEffects
     readonly IReadOnlyDictionary<uint, int> ids;
 
     /// <summary>By stat id (StatCatalog.Id): a monster's stat graph's values, held as they are.</summary>
-    public MonsterModEffects(IReadOnlyDictionary<uint, int> ids) => this.ids = ids;
+    public MonsterModEffects(IReadOnlyDictionary<uint, int> ids)
+    {
+        this.ids = ids;
+        if (this[Stat.PhysicalImmunity] != 0) immunityMask |= 1 << (int)DamageType.Physical;
+        if (this[Stat.BaseFireImmunity] != 0) immunityMask |= 1 << (int)DamageType.Fire;
+        if (this[Stat.BaseColdImmunity] != 0) immunityMask |= 1 << (int)DamageType.Cold;
+        if (this[Stat.BaseLightningImmunity] != 0) immunityMask |= 1 << (int)DamageType.Lightning;
+        if (this[Stat.ChaosImmunity] != 0) immunityMask |= 1 << (int)DamageType.Chaos;
+    }
+
+    readonly int immunityMask;
+    public bool ImmuneTo(DamageType type) => (immunityMask & (1 << (int)type)) != 0;
+
+    public DamagePacket RemoveImmuneDamage(DamagePacket packet) => immunityMask == 0 ? packet
+        : packet.Select((type, range) => ImmuneTo(type) ? default : range);
 
     /// <summary>Monster.ot's <c>base_critical_strike_multiplier</c> (130), the critical multiplier of every monster.
     /// Game.exe (0x141e77eef) gives every monster weapon a 500 permyriad (5.00%) base critical strike chance.</summary>
@@ -288,10 +302,10 @@ public sealed class MonsterModEffects
     /// <summary>The resistance to one damage type the mods give (before the cap; physical has none here).</summary>
     public int Resistance(DamageType type) => type switch
     {
-        DamageType.Fire => this[Stat.BaseFireDamageResistancePct] + this[Stat.BaseResistAllElementsPct],
-        DamageType.Cold => this[Stat.BaseColdDamageResistancePct] + this[Stat.BaseResistAllElementsPct],
-        DamageType.Lightning => this[Stat.BaseLightningDamageResistancePct] + this[Stat.BaseResistAllElementsPct],
-        DamageType.Chaos => this[Stat.BaseChaosDamageResistancePct],
+        DamageType.Fire => this[Stat.BaseFireDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + this[Stat.ResistAllPct],
+        DamageType.Cold => this[Stat.BaseColdDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + this[Stat.ResistAllPct],
+        DamageType.Lightning => this[Stat.BaseLightningDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + this[Stat.ResistAllPct],
+        DamageType.Chaos => this[Stat.BaseChaosDamageResistancePct] + this[Stat.ResistAllPct],
         _ => 0,
     };
 
@@ -333,9 +347,14 @@ public sealed class MonsterModEffects
 
     /// <summary>Also applies the target's increased critical chance to the attacker's other increases.</summary>
     public int CriticalChanceWith(int basePermyriad, int increasedAgainstTarget) =>
+        (int)Math.Min(10_000, UncappedCriticalChanceWith(basePermyriad, increasedAgainstTarget));
+
+    /// <summary>Critical chance before the final cap for effects that multiply the resulting chance.</summary>
+    public long UncappedCriticalChanceWith(int basePermyriad, int increasedAgainstTarget) =>
         this[Stat.AlwaysCrit] > 0 ? 10_000
         : basePermyriad <= 0 ? 0
-        : (int)Math.Clamp(basePermyriad * Math.Max(0L, 100L + this[Stat.CriticalStrikeChancePlusPct] + increasedAgainstTarget) / 100, 0, 10_000);
+        : (long)Math.Floor(basePermyriad * Math.Max(0d,
+            100d + this[Stat.CriticalStrikeChancePlusPct] + increasedAgainstTarget) / 100);
 
     /// <summary>A monster's critical multiplier on the player: Monster.ot's 130%, less the player's
     /// base_self_critical_strike_multiplier_-% (the panel's extra_damage_taken_from_crit_+%), at least 100%.</summary>
@@ -352,7 +371,8 @@ public sealed class MonsterModEffects
     /// taken stats (<see cref="HandOverMore(IReadOnlyCollection{uint}, IReadOnlyCollection{uint}, IReadOnlyCollection{uint})"/>).</summary>
     public double DamageTaken(bool spell, double increasedPct = 0) => Math.Max(0, 1 + (this[Stat.BaseDamageTakenPlusPct] + increasedPct) / 100.0)
         * (spell ? Math.Max(0, 1 + this[Stat.RareMonsterModSpellDamageTakenPlusPctFinal] / 100.0) : 1)
-        * Math.Max(0, 1 + this[Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone] / 100.0) * More(_moreTaken);
+        * Math.Max(0, 1 + this[Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone] / 100.0)
+        * Math.Max(0, 1 + this[Stat.DamageTakenPlusPctFinalFromAfflictionDepth] / 100.0) * More(_moreTaken);
 
     /// <summary>The chance to block an attack (monster_base_block_%), capped at Monster.ot's maximum_block_%.</summary>
     public int BlockChance => (int)Math.Clamp((long)this[Stat.MonsterBaseBlockPct] + this[Stat.ShieldBlockPct], 0,
@@ -447,7 +467,9 @@ public sealed class MonsterModCatalog
         Stat.DealChaosDamagePerSecondFor10SecondsOnHit,
         Stat.NonChaosDamageToAddAsChaosDamagePct, Stat.AttackSpeedPlusPct, Stat.BaseCastSpeedPlusPct, Stat.BaseMovementVelocityPlusPct,
         Stat.BaseFireDamageResistancePct, Stat.BaseColdDamageResistancePct, Stat.BaseLightningDamageResistancePct,
-        Stat.BaseChaosDamageResistancePct, Stat.BaseResistAllElementsPct, Stat.BaseAdditionalPhysicalDamageReductionPct,
+        Stat.BaseChaosDamageResistancePct, Stat.BaseResistAllElementsPct, Stat.ResistAllPct,
+        Stat.BaseAdditionalPhysicalDamageReductionPct,
+        Stat.PhysicalImmunity, Stat.BaseFireImmunity, Stat.BaseColdImmunity, Stat.BaseLightningImmunity, Stat.ChaosImmunity,
         Stat.EvasionRatingPlusPct, Stat.AccuracyRatingPlusPct, Stat.AlwaysCrit,
         Stat.LifeRegenerationRatePerMinutePct, Stat.RareMonsterModSpellDamageTakenPlusPctFinal, Stat.BaseDamageTakenPlusPct,
         Stat.MonsterBaseBlockPct, Stat.BaseCannotBeStunned, Stat.HitDamagePlusPctPer10PctMissingEnemyLife,
@@ -461,6 +483,7 @@ public sealed class MonsterModCatalog
         Stat.ChillEffectivenessOnSelfPlusPct, Stat.BaseSelfFreezeDurationMinusPct,
         Stat.ShockedEffectOnSelfPlusPct, Stat.ActionSpeedCannotBeReducedBelowBase, Stat.MovementSpeedCannotBeReducedBelowBase,
         Stat.ReflectNonDamagingAilmentsPctChance, Stat.MonsterChanceToNotFleePct, Stat.ImmuneToCullingStrike,
+        Stat.KillEnemyOnHitIfUnder20PctLife,
         Stat.GlobalChanceToBlindOnHitPct, Stat.BlindEffectPlusPct, Stat.CriticalStrikeChancePlusPct,
         Stat.MaximumLifePctToAddAsMaximumEnergyShield, Stat.EnergyShieldDelayMinusPct,
         Stat.MaximumEnergyShieldPlusPct, Stat.EnergyShieldRechargeRatePlusPct,
@@ -468,6 +491,8 @@ public sealed class MonsterModCatalog
         Stat.ChanceToCrushOnHitPct,
         Stat.FireExposureOnHitMagnitude, Stat.ColdExposureOnHitMagnitude, Stat.LightningExposureOnHitMagnitude,
         Stat.BaseChanceToFreezePct, Stat.AlwaysIgnite, Stat.AlwaysShock, Stat.AlwaysStun,
+        Stat.IgniteDurationPlusPct, Stat.ShockEffectPlusPct,
+        Stat.BaseAvoidChillPct, Stat.BaseAvoidFreezePct, Stat.BaseAvoidIgnitePct, Stat.BaseAvoidShockPct,
         Stat.LifeLeechFromAnyDamagePermyriad,
         Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently, Stat.AddFrenzyChargeOnSkillHitPct,
         Stat.GainXPowerChargesOnCastingASpell, Stat.AddPowerChargeOnSkillHitPct,

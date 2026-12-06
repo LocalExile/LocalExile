@@ -344,6 +344,10 @@ public static partial class Game
         return Math.Max(0, ActorScale.Saturate(total * (stats.GetValueOrDefault(Stat.WarcriesExertTwiceAsManyAttacks) != 0 ? 2 : 1)));
     }
 
+    static bool HasMeleeWarcryExerts(CryRuntime cry, bool strike, bool slam) =>
+        cry.Exerts > 0 || cry.RallyingExerts > 0 || cry.InfernalExerts > 0 || cry.BattlemagesExerts > 0
+        || (strike && cry.AncestralExerts > 0) || (slam && cry.SeismicExerts > 0);
+
     static bool ExertedAttackKeepsCountLocked(Player player)
     {
         int chance = CharacterPlayerStats(player).GetValueOrDefault(Stat.ChanceForExertedAttacksToNotReduceCountPct);
@@ -368,7 +372,7 @@ public static partial class Game
         var skills = SkillsFor(player);
         bool strike = skills.IsStrike(effect), slam = skills.HasType(effect, "Slam");
         CaptureCorruptingCryExertion(cry, attack, strike, slam);
-        bool consume = !ExertedAttackKeepsCountLocked(player);
+        bool consume = HasMeleeWarcryExerts(cry, strike, slam) && !ExertedAttackKeepsCountLocked(player);
         ConsumeMeleeWarcryTriggers(cry, attack, consume);
         bool intimidating = cry.Exerts > 0;
         if (intimidating && consume) cry.Exerts--;

@@ -47,8 +47,8 @@ public sealed class SupportGemState
     {
         ArcaneSurgeInstance best = default;
         foreach (var (strength, until) in arcaneSurges)
-            if (until > now && (best.Until == 0 || strength.ManaRegenPct > best.ManaRegenPct
-                || strength.ManaRegenPct == best.ManaRegenPct && strength.CastSpeedPct > best.CastSpeedPct))
+            if (until > now && (best.Until == 0 || strength.CastSpeedPct > best.CastSpeedPct
+                || strength.CastSpeedPct == best.CastSpeedPct && strength.ManaRegenPct > best.ManaRegenPct))
                 best = new(strength.CastSpeedPct, strength.ManaRegenPct, until);
         return best;
     }

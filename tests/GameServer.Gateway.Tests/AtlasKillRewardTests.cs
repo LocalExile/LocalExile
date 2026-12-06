@@ -23,6 +23,19 @@ public sealed class AtlasKillRewardTests
         var t16 = drops.Map(83, MonsterRarity.Rare, 16, capped, tierUpgradePermillage: 1000);
         Assert.NotNull(t16);
         Assert.Equal("Metadata/Items/Maps/MapKeyTier16", t16.Type.Id);
+
+        // Four Voidstones guarantee the upgrade, so the next roll is for the Nightmare map.
+        var nightmare = drops.Map(82, MonsterRarity.Rare, 15, new SequenceRoll(0.0, 0.001, 0.5), voidstones: 4);
+        Assert.NotNull(nightmare);
+        Assert.Equal("Metadata/Items/Maps/MapKeyNightmareBoss", nightmare.Type.Id);
+
+        var conversionMiss = drops.Map(82, MonsterRarity.Rare, 15, new SequenceRoll(0.0, 0.5), voidstones: 4);
+        Assert.NotNull(conversionMiss);
+        Assert.Equal("Metadata/Items/Maps/MapKeyTier16", conversionMiss.Type.Id);
+
+        var noStones = drops.Map(82, MonsterRarity.Rare, 15, new SequenceRoll(0.0, 0.5, 0.001, 0.5), tierUpgradePermillage: 1000);
+        Assert.NotNull(noStones);
+        Assert.Equal("Metadata/Items/Maps/MapKeyTier16", noStones.Type.Id);
     }
 
     [Fact]

@@ -251,6 +251,7 @@ public sealed class StatRound2TailUniquesTests
             player.Area.Monsters[501] = igniteTarget;
             Assert.NotNull(Game.IgniteOnHitLocked(player, 501, igniteTarget, igniteSettings, critical: true, clock.At, playerIgnite: true));
             Assert.True(igniteTarget.Ignites.IgnitedAt(clock.At));
+            Assert.True(igniteTarget.Ignites.HasActiveIgniteFrom(player.Id, clock.At));
             Assert.False(igniteTarget.HasCurses);
             Assert.True(igniteTarget.Ignites.HasMalediction(clock.At));
             Assert.Equal(1.10, Game.MonsterDamageTaken(igniteTarget, spell: false, clock.At, elemental: false, hit: true, chaos: false, overTime: false), 6);
@@ -267,6 +268,7 @@ public sealed class StatRound2TailUniquesTests
             miGolem.Player[Stat.RagingSpiritsAlwaysIgnite] = 1;
             Assert.True(Game.MinionInstabilityLocked(player, miGolem, clock.At));
             Assert.True(miTarget.Ignites.IgnitedAt(clock.At));
+            Assert.False(miTarget.Ignites.HasActiveIgniteFrom(player.Id, clock.At));
             Assert.False(miTarget.Ignites.HasMalediction(clock.At));
             Assert.Equal(1.0, Game.MonsterDamageTaken(miTarget, spell: false, clock.At, elemental: false, hit: true, chaos: false, overTime: false), 6);
             player.Area.Monsters.Remove(502);

@@ -76,7 +76,7 @@ public static class HitReaction
             Game.ChargesOf(owner).Enqueue(new ChargeEvent.Stun(hit.Melee, own) { SkillEffect = hit.SkillEffect });
             if (hit.LifeGainedOnStun > 0) Game.GainLifeOnStunLocked(owner, hit.LifeGainedOnStun);
             if (m.Effects[Stat.EnemyGrantXRageOnStun] is > 0 and var rage)
-                Game.RageOnMarkedStunLocked(owner, rage, now);
+                Game.GainRageLocked(owner, rage);
         }
         // Bleeding Mastery ("X% chance to Aggravate Bleeding on targets you Stun with Attack Hits"):
         // settle elapsed bleed damage before aggravating, and only aggravate bleeds that existed before this hit.

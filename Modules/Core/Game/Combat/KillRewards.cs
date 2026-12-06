@@ -192,7 +192,7 @@ public static partial class Game
         var lootStats = PlayerStatValues(player);
         var league = LeagueFor(player);
         var balance = league.Rules;
-        var modded = GameEvents.RunDrops(player, ModMonster(m, at));
+        var modded = GameEvents.RunDrops(player, ModMonster(m, at), preview: !award, sourceMonster: m);
         int areaLevel = ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : m.Level;
         var loot = LootModifiersOf(player, m, areaLevel, at);
         int iir = loot.MonsterIncreasedRarityPct;
@@ -213,7 +213,7 @@ public static partial class Game
 
         if (modded is not { Cancel: true })
         {
-            bool sirusClaimed = Sirus.ClaimRewards(player, m);
+            bool sirusClaimed = Sirus.ClaimRewards(player, m, award);
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
                 // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
@@ -270,15 +270,21 @@ public static partial class Game
                 characterLevel: player.Pools.Level,
                 areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
                 equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity)),
-                categoryMultipliers: catMults));
-            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
+                secondaryCardArea: map?.Area.SecondaryDivinationCardArea, categoryMultipliers: catMults));
+            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1, award) is { } mapDrop)
             {
-                if (mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
+                if (award && mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
                     Interlocked.Increment(ref LootStateOf(player.Instance).NightmareMapsDropped);
                 drops.Add(mapDrop);
                 if (mapDrop.Type.Class != ItemDrops.GoldClass && mapMods is not null && mapMods.Get(Stat.MapDroppedMapsAreDuplicatedChancePermillage) is int dupPerm and > 0
                     && rng.Next(1000) < dupPerm)
                     drops.Add(mapDrop with { Item = mapDrop.Item });
+            }
+            if (!noMaps)
+            {
+                if (RollVividMemoriesMap(player, m, map, mapMods, rng) is { } memory)
+                    drops.Add(memory);
+                AddGuardianMapDrops(player, m, at, map, mapMods, rng, award, drops);
             }
             // Gold scales with Player+Area+Monster(normalized excess)+League IIQ/IIR, Party Currency (+100%/player),
             // map quality (+2%/quality per GameConstants.GoldPlusPercentPerQuality), and native gold stats.
@@ -305,11 +311,11 @@ public static partial class Game
                 drops.Add(new(ItemCatalog.Create(wisdom) with { StackSize = 1 }, wisdom));
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, cardArea, mapTier, dropPenalty, mapCurrencyContext, loot, catMults));
+            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, cardArea, mapTier, dropPenalty, mapCurrencyContext, loot, catMults, m.DropsAreaCard));
             // The Atlas "map boss drops ..." stats belong to the map's own boss, not to every unique in the map (rogue
             // exiles, league uniques).
             if (m.Rarity == MonsterRarity.Unique && mapTier > 0 && MapEssences.IsMapBoss(player, m.Variety))
-                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights));
+                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights, award));
         }
 
         if (modded is { Stacks.Count: > 0 }) drops.AddRange(ModStacks(player, modded));
@@ -335,6 +341,73 @@ public static partial class Game
         var stacked = ItemDrops.Stacked(drops);
         if (award) modded?.Award();
         return stacked;
+    }
+
+    static void AddGuardianMapDrops(Player player, SpawnedMonster monster, (int X, int Y) at, MapDevice.Run? run,
+        MapMods? mods, Random rng, bool award, List<ItemDrops.Drop> drops)
+    {
+        if (run is not { Atlas: true, Area.Tier: >= 14 } || monster.Rarity != MonsterRarity.Unique
+            || mods is null || mods.Get(Stat.MapMonsterNoMapDrops) > 0 || player.Instance is not { } instance) return;
+
+        int shaper = mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad);
+        int elder = mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad);
+        const string rolled = "Atlas.GuardianMapsRolled";
+        if ((shaper <= 0 && elder <= 0) || instance.ContentState.ContainsKey(rolled)
+            || !GameEvents.IsMapCompletionKill(player, run.Area.Id, ModMonster(monster, at))
+            || (award && !instance.ContentState.TryAdd(rolled, "1"))) return;
+
+        var items = ItemsFor(player);
+        bool dropShaper = RandomRolls.Chance(shaper, 10_000, rng);
+        bool dropElder = RandomRolls.Chance(elder, 10_000, rng);
+        if (dropShaper && items.Find("Metadata/Items/Maps/MapKeyShaperGuardian") is { Supported: true } shaperKey)
+            Add(shaperKey);
+        if (dropElder && items.Find("Metadata/Items/Maps/MapKeyTier16") is { Supported: true } elderKey
+            && items.Mods.ById("MapElderContainsBossAny___") is { } guardian)
+            Add(elderKey, guardian.Roll(ModSection.Implicit, rng));
+
+        void Add(ItemCatalog.BaseType type, ItemMod? guardian = null)
+        {
+            var item = ItemCatalog.Create(type, random: rng);
+            if (guardian is not null) item = item with { Mods = [.. item.Mods, guardian] };
+            drops.Add(new(item with { ItemLevel = (byte)Math.Clamp(Math.Max(type.DropLevel, monster.Level), 1, 100) }, type));
+        }
+    }
+
+    static readonly string[] VividMemoriesMaps =
+        ["Cortex", "Altered Distant Memory", "Augmented Distant Memory", "Twisted Distant Memory", "Rewritten Distant Memory"];
+
+    static ItemDrops.Drop? RollVividMemoriesMap(Player player, SpawnedMonster monster, MapDevice.Run? run, MapMods? mods,
+        Random rng)
+    {
+        if (run is not { Atlas: true, Area.IsMapArea: true, Area.IsUniqueMapArea: false }
+            || monster.Rarity != MonsterRarity.Unique || monster.Variety is not { } boss || mods is null
+            || mods.Get(Stat.MapMonsterNoMapDrops) > 0) return null;
+        int chance = mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad);
+        if (chance <= 0 || !CompletionBosses(run.Area.Id).Contains(boss.Row) || !RandomRolls.Chance(chance, 10_000, rng))
+            return null;
+
+        var drops = DropsFor(player);
+        var uniques = UniquesFor(player);
+        var items = ItemsFor(player);
+        List<(ItemDrops.Drop Drop, double Weight)> candidates = [];
+        double total = 0;
+        foreach (string name in VividMemoriesMaps)
+        {
+            if (uniques.NamedMap(name) is not { } item || items.ByHash(item.TypeHash) is not { Supported: true } type)
+                continue;
+            double weight = drops.UniqueWeight(name);
+            if (weight <= 0) continue;
+            candidates.Add((new(item, type), weight));
+            total += weight;
+        }
+        if (candidates.Count == 0) return null;
+        double roll = rng.NextDouble() * total;
+        foreach (var candidate in candidates)
+        {
+            roll -= candidate.Weight;
+            if (roll < 0) return candidate.Drop;
+        }
+        return candidates[^1].Drop;
     }
 
     /// <summary>Scatters a dropped item 3 to 6 cells around <paramref name="at"/>, falling back to <paramref name="at"/>

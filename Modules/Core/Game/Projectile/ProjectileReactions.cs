@@ -152,7 +152,7 @@ public static partial class Game
         TinctureKillBonus? tinctureKill;
         bool destroyCorpse;
         tinctureKill = playerKill ? TakeTinctureKill(player, monster) : null;
-        destroyCorpse = playerKill && TakeUnhingedHitKillLocked(player, monster);
+        destroyCorpse = playerKill && (TakeUnhingedHitKillLocked(player, monster) || ExorcisesOnKill(player, monster));
         QueueEssenceDeathSpawnLocked(player, id, monster);
         if (playerKill) QueueMadnessExplosionLocked(player, id, monster);
         if (!destroyCorpse || HardcoreProgressBlocked(player) || monster.Variety is null || !monster.Hostile)
@@ -199,6 +199,7 @@ public static partial class Game
         if (playerKill)
         {
             WitchbaneOnKill(player, monster, now);
+            GainMaddeningPresenceOnKill(player, monster, now);
             if (MapDeathMarkDuration(player, monster) is > 0 and var markMs)
                 session.EnqueueLater(() => ApplyMapDeathMarkOnKill(player, markMs));
             // The kill's bookkeeping goes behind the presentation queued with it (EnqueueLater): queued in line, it ended

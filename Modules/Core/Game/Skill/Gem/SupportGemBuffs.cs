@@ -20,14 +20,39 @@ public static partial class Game
     // otherwise send a remove and an add for each).
     const double ArcaneSurgeRepresentSeconds = .25;
 
-    /// <summary>Gain or refresh an Arcane Surge instance in the area's frame.</summary>
+    /// <summary>Gain a timed Arcane Surge. Each strength keeps the deadline of its own gain.</summary>
     public static void GainArcaneSurgeLocked(Player player, double now, int durationMs, int castSpeedPct, int manaRegenPct)
     {
+        if (durationMs <= 0) return;
         var state = player.SupportGems;
         if (!state.GainArcaneSurge(now, durationMs, castSpeedPct, manaRegenPct)) return;
         state.RefreshArcaneSurge(now);
         GrantSpectreArcaneSurgeLocked(player, now);
         PresentStats(player);
+    }
+
+    static void RememberArcaneSurge(Dictionary<(int CastSpeed, int ManaRegen), double> instances, double now,
+        double until, int castSpeed, int manaRegen)
+    {
+        foreach (var (strength, ends) in instances)
+            if (ends <= now) instances.Remove(strength);
+        var key = (castSpeed, manaRegen);
+        instances[key] = Math.Max(until, instances.GetValueOrDefault(key, double.NegativeInfinity));
+    }
+
+    static (int CastSpeed, int ManaRegen, double Until) StrongestArcaneSurge(
+        Dictionary<(int CastSpeed, int ManaRegen), double> instances, double now)
+    {
+        (int CastSpeed, int ManaRegen, double Until) best = (0, 0, double.NegativeInfinity);
+        foreach (var ((cast, mana), until) in instances)
+            if (until > now && (best.Until <= now || cast > best.CastSpeed || cast == best.CastSpeed && mana > best.ManaRegen))
+                best = (cast, mana, until);
+        return best;
+    }
+
+    static bool ResolveArcaneSurge(Player player, double now)
+    {
+        return player.SupportGems.RefreshArcaneSurge(now);
     }
 
     /// <summary>Arcane Blessing, "Gain Arcane Surge when you or your Totems Hit an Enemy with a Spell": a spell hit that
@@ -58,6 +83,23 @@ public static partial class Game
                 RecordRighteousFireSupportChangeLocked(player, rf, now);
         }
         SupportManaSpentLocked(player, skill, own, mana, now);
+    }
+
+    static void TawhanukuOnPaidSpellLocked(Player player, int effect, long total, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (stats.GetValueOrDefault(Stat.GainSpellCostAsEnergyShieldEveryFifthCast) <= 0)
+        {
+            if (player.ResourceEffectsState is ResourceEffectsState old && ResourceEffectsCurrent(player, old))
+                old.TawhanukuPaidSpells = 0;
+            return;
+        }
+        if (total <= 0 || player.PlayerLife == 0 || !SkillsFor(player).IsSpell(effect)) return;
+        var state = ResourceEffectsOf(player);
+        // The current client description specifies every third paid upfront spell.
+        if (!ResourceEffectsCurrent(player, state) || ++state.TawhanukuPaidSpells < 3) return;
+        state.TawhanukuPaidSpells = 0;
+        player.EnergyShield.Gain(total);
+        player.Frames.Area?.Life.Resend(player);
     }
 
     /// <summary>Arcane Surge and Inspiration bookkeeping for one paid supported skill. Called in the area's frame,
@@ -231,6 +273,7 @@ public static partial class Game
     {
         var state = player.SupportGems;
         double now = AreaTime(player);
+        ResolveArcaneSurge(player, now);
         var packets = new List<byte[]>();
         state.RefreshArcaneSurge(now);
         foreach (double ends in state.CrueltyInstances.Values.Append(state.ArcaneSurgeUntil)

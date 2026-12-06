@@ -74,7 +74,7 @@ internal static class DeepwaterDredge
 
     /// <summary>Per tick: a noted pickup whose ground item is gone marks the new items of its type, in the save's list and
     /// on the item (re-sent as a removal and an add of the same id). Nothing to do (one table lookup) without a pickup in
-    /// flight. The ground item cannot carry the flag before the pickup: the Game module takes it by reference.</summary>
+    /// flight. Ordinary ground items are marked after pickup. An encounter reward can arrive already marked.</summary>
     public static async Task Tick(IModuleContext module, Player player)
     {
         if (!Pickups.TryGetValue(player, out var list)) return;

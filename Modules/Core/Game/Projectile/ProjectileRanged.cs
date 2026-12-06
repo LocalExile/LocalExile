@@ -85,7 +85,8 @@ public static partial class Game
         int handAccuracy = HandAccuracy(player, hand, character);
         int criticalChance = CriticalProhibited(player, attack: true)
             ? AttackBaseCriticalStrike.Chance(!weapon.Unarmed, HandWeaponCritical(player, hand, character),
-                player.Pools.CriticalStrikeChancePct + distiller.CriticalChancePct, RawCritical)
+                player.Pools.CriticalStrikeChancePct + distiller.CriticalChancePct
+                    + (hand == AttackHand.Main ? MainHandAbyssCriticalIncrease(RawCritical) : 0), RawCritical)
             : HandAttackCriticalChance(player, hand, character, 0, extraIncreasedCrit: distiller.CriticalChancePct);
         var ownStats = SkillsFor(player).EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2);
         if (distiller.Any) AddMasterDistillerStats(ownStats, distiller);
@@ -93,8 +94,10 @@ public static partial class Game
             ? WithDefaultAttackDamageBonuses(character, 0, distiller.PhysicalAsChaosPct)
             : character;
         var impale = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon);
+        int criticalMultiplier = CriticalHitMultiplier((long)player.Pools.CriticalStrikeMultiplier
+            + (hand == AttackHand.Off ? OffHandAbyssCriticalMultiplier(character) : 0), character, ownStats);
         var captured = OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
-            handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base);
+            handAccuracy, criticalChance, criticalMultiplier, impale.Base);
         bool wand = projectileId == OrdinaryRangedAttack.Wand;
         ArrowDistanceCritical? distanceCritical = null;
         int arrowDistanceCrit = Get(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases);
@@ -109,7 +112,7 @@ public static partial class Game
             ? character.GetValueOrDefault(blindedDamageKey) : 0;
         var blindedCapture = additionalBlindedIncreased == 0 ? null
             : OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
-                handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base,
+                handAccuracy, criticalChance, criticalMultiplier, impale.Base,
                 additionalBlindedIncreased);
         if (Get(Stat.KeystoneLightningPurist) != 0)
         {
@@ -120,18 +123,24 @@ public static partial class Game
         var raw = SupportedAttackDamage.Raw(sourceWeapon, Get, new(handAccuracy));
         var conversion = SupportedAttackDamage.WithWeaponGains(
             DamageStats.Conversion(shotCharacter, Stats, attack: true), sourceWeapon, Get);
-        var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false) { WeaponStats = sourceWeapon.LocalSources };
+        var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false)
+        {
+            WeaponStats = sourceWeapon.LocalSources,
+            CapturePoisonAgainstVines = true,
+        };
         var ailmentRows = AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get);
         var blindedRows = blindedCapture is null ? null
             : AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get, additionalBlindedIncreased);
         int damagePerChain = Get(Stat.ProjectileDamagePlusPctPerChain);
         int damagePerPierce = Get(Stat.ProjectileDamagePlusPctPerPiercedEnemy);
         int damagePerRemainingChain = Get(Stat.ProjectileDamagePlusPctPerRemainingChain);
+        var distanceDamage = ProjectileDistanceDamage.Capture(Get, !wand);
         var shot = new ProjectileOffense(captured.Hit, false, captured.Accuracy, captured.CriticalChance,
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
             DistanceCritical = distanceCritical,
             WeaponAttack = true,
+            CloseArrowHitMorePct = wand ? 0 : Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal),
             WeaponClass = sourceWeapon.ItemClass,
             BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
             DirectAttackContact = true,
@@ -140,6 +149,7 @@ public static partial class Game
             TinctureKill = TinctureKillBonusFor(player, character, hand),
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(character),
             TargetCritical = TargetCriticalBonuses.From(character, null),
+            DistanceDamage = distanceDamage,
             DamageIncreasePerChain = damagePerChain,
             DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPierce = damagePerPierce,
@@ -151,6 +161,7 @@ public static partial class Game
             {
                 Armed = WeaponAttributeDamage.Armed(sourceWeapon), OffHand = hand == AttackHand.Off,
                 HasTargetConditions = conversion.HasRandomElementGain || damagePerChain != 0 || damagePerPierce != 0
+                    || distanceDamage.RebuildHit
                     || HasSpiderDamage(Get) || HasLowLifeDamage(Get) || HasTypedTargetDamage(Get)
                     || HasContactDamage(Get) || HasLocalTargetDamage(sourceWeapon.LocalSources)
                     || Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0
@@ -206,8 +217,16 @@ public static partial class Game
             Get(Stat.SkillsFireXAdditionalProjectilesFor4SecondsAfterConsuming8SteelAmmo));
         return new(profile, new(player.Id, session.Player.ProjectileEpoch), new(player.Id, session.Player.ProjectileEpoch), 1,
             origin, target)
-            { Payload = shot, ReturnAnchor = new(player.Id, session.Player.ProjectileEpoch) };
+        {
+            Payload = shot, ReturnAnchor = new(player.Id, session.Player.ProjectileEpoch),
+            TargetPierce = BurningEnemyPierce(player, session, Get(Stat.AlwaysPierceBurningEnemies) != 0),
+        };
     }
+
+    static Func<ProjectileActorKey, bool>? BurningEnemyPierce(Player player, ProjectileSession session, bool enabled) =>
+        enabled ? key => player.Area.Monsters.TryGetValue(key.Id, out var monster)
+            && monster is { Hostile: true, Dead: false, Life: > 0 }
+            && BurningTarget(player, monster, session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond) : null;
 
     // The ordinary shot's flight as the server simulates it, and with it the count the client's record carries.
     static ProjectileProfile OrdinaryRangedProfile(Player player, string projectileId, bool bow, Func<uint, int> get)

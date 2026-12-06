@@ -162,13 +162,12 @@ public static partial class Game
             maximum = Math.Clamp(player.Pools.BlockChanceMax, 0, DamageModel.BlockChanceCap);
             return player.Pools.AttackBlockAtMaximum ? maximum : Math.Clamp(player.Pools.BlockChance, 0, maximum);
         }
+        var bastion = BastionBlockAt(player, now, golem.Monster.Walk.Position(now),
+            GolemStat(golem.Player, Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently),
+            GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently));
         int chance = spell
-            ? GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct]
-                + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
-                    ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
-            : GolemStat(golem.Player, Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct]
-                + (player.RecentEvents.Happened(StatConditions.UsedAttack, now)
-                    ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0);
+            ? GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct] + bastion.Spell
+            : GolemStat(golem.Player, Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct] + bastion.Attack;
         if (GolemBlocks.TryGetValue(golem, out var history)
             && now - (spell ? history.Attack : history.Spell) <= RecentEvents.WindowSeconds)
             chance += effects[spell ? Stat.SpellBlockPctIfBlockedAnAttackRecently : Stat.AttackBlockPctIfBlockedASpellRecently];
@@ -241,13 +240,14 @@ public static partial class Game
         int baseCrit = attack.Secondary ? 0 : !attack.Spell ? MonsterBaseCritChancePermyriad
             : attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0;
         var rolled = reflectedPhysical ? attack.Damage
-            : MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random, BoneFeederHitUnlucky(source, now) ? -1 : 0),
+            : MonsterModHitWithBlind(source, MonsterTemporaryHit(source, attack, random).Roll(random, BoneFeederHitUnlucky(source, now) ? -1 : 0),
             m.Life, m.MaxLife, random, out critical,
             selfCriticalReduction: effects.NoExtraCriticalDamage ? static () => 100 : null,
-            now: now, cannotCrit: MonsterAttackCannotCrit(player, source, attack),
-            additionalCritical: BrittleCriticalChance(m, now), baseCritPermyriad: baseCrit)
+            now: now, cannotCrit: MonsterAttackCannotCrit(player, source, attack, now),
+            additionalCritical: BrittleCriticalChance(m, now), baseCritPermyriad: baseCrit, blindViewer: player)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * TauntedHitAgainstMinion(player, attacker, source, g, now) * SigilEnemyDamageFactor(player, source, now)
+                * BringTheBattleFactor(player, source, g.Id, now)
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         if (!reflectedPhysical && source.Ignites.ActivePhysicalConversion(now) is > 0 and var conversion)
             rolled = rolled.Convert(DamageStats.Conversion(
@@ -263,7 +263,8 @@ public static partial class Game
             + Player(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
             + Player(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct)) : 0;
         double shock = effects[Stat.UnaffectedByShock] == 0 ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0;
-        double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now);
+        double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now)
+            + m.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now);
         double taken = MinionFortificationHitFactor(player, g, now)
             * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
         double generalTaken = effects.DamageTaken(spellHit, increasedTaken);
@@ -532,7 +533,7 @@ public static partial class Game
         MinionShieldLeeches.Remove(g);
         GolemSaneRegeneration.Remove(g);
         GolemBlocks.Remove(g);
-        ClearSpectreArcaneSurgeLocked(player, g);
+        ClearAllyArcaneSurgeLocked(player, g.Monster, g.Id);
         ClearMinionSoulEaterLocked(player, g);
         MinionFortification.Remove(g);
         player.Area.Buffs.Clear(g.Id, FortificationBuffRow, g.Id);

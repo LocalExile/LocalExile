@@ -353,15 +353,19 @@ public static partial class Game
         var raw = targetEffects.AddHitOnlyTo(
             targetEffects.AddBaseTo(SupportedAttackDamage.Raw(weapon, Get, accuracy, melee: melee), 1.0), 1.0);
         if (!addedPhysical.IsZero) raw = raw.Add(DamageType.Physical, addedPhysical);
+        if (melee) raw = PhaseRunMeleePhysical(raw, Get(Stat.PhaseRunMeleePhysicalDamagePlusPctFinal));
         var effectiveConversion = targetEffects.ApplyConversionGain(conversion ?? new());
         var hit = PlayerHitDamage.Resolve(raw, SupportedAttackDamage.HitModifiers(weapon, Get, accuracy.Rating),
             effectiveConversion, spell: false, melee: melee, projectile: !melee, wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand,
-            additionalIncreased: additionalIncreased + targetEffects.HitIncreased + SupportedAttackDamage.WeaponIncrease(weapon, Get),
-            additional: targetEffects.CombineIncreases(WeaponTypeDamage.Of(weapon, Get)));
+            additionalIncreased: additionalIncreased + targetEffects.HitIncreased + SupportedAttackDamage.WeaponIncrease(weapon, Get, melee),
+            additional: targetEffects.CombineIncreases(WeaponTypeDamage.Of(weapon, Get, melee)));
         if (melee) hit = WithVaalWarchiefBuff(hit, Get);
         hit = GameEvents.WithAttackHit(RageStats.ApplyAttack(hit, Get), Get);
         return ApplyRoilingTempest(hit, Get).Scale(HitRollsFor(stats).DamageFactor * targetEffects.GeneralMoreFactor);
     }
+
+    static DamagePacket PhaseRunMeleePhysical(DamagePacket raw, int percent) => percent == 0 ? raw
+        : raw.Add(DamageType.Physical, raw[DamageType.Physical].Scale(Math.Max(-1, percent / 100d)));
 
     public static double AddedEffectiveness(Player player, int effect, int level) => SkillsFor(player).DamageEffectiveness(effect, level) is int value and > 0 ? value / 10000.0 : 1;
 

@@ -175,10 +175,10 @@ public sealed class AnarchyModule : IModule
         used.Add(exile.Id);
         giant = (giant || rng.Next(100) < S(Stat.MapRogueExileGigantifyChancePct)) && RogueExiles.Current.Giant(exile) is not null;
         if (giant) exile = RogueExiles.Current.Giant(exile)!;
-        bool special = rng.Next(100) < S(Stat.MapWildRogueExilesHaveSpecialRewardChancePct);
-        // Their more life: the level's (RogueExileLifeScalingPerLevel), times Rogue Trader's on the special ones.
+        int rewardRoll = rng.Next(100);
+        bool special = kind == "wild" && rewardRoll < S(Stat.MapWildRogueExilesHaveSpecialRewardChancePct);
         double more = (1 + RogueExiles.Current.LifeMore(level) / 100.0)
-            * (special ? 1 + S(Stat.RogueTraderMapRogueExileMaximumLifePlusPctFinal) / 100.0 : 1);
+            * Math.Max(0, 1 + S(Stat.RogueTraderMapRogueExileMaximumLifePlusPctFinal) / 100.0);
         Dictionary<uint, int> effects = [];
         void Add(uint name, int value) { if (value != 0) effects[name] = effects.GetValueOrDefault(name) + value; }
         Add(MonsterModCatalog.EncounterLifeStat, (int)Math.Round((more - 1) * 100));
@@ -243,20 +243,22 @@ public sealed class AnarchyModule : IModule
                 && !RogueExiles.Current.IsExile(boss.Id))
                 for (int i = S(Stat.MapBossDropsXAdditionalScarabsAnarchy); i > 0; i--) roll.Items.Add(AnarchyScarab(rng));
         }
-        if (player.Instance is null || !PlacedExiles.TryGetValue(player.Instance, out var placed)) return;
-        Exile? exile;
+        if (player.Instance is not { } instance || !PlacedExiles.TryGetValue(instance, out var placed)) return;
+        Exile exile;
         lock (placed)
         {
-            if (!placed.Exiles.TryGetValue(roll.Monster.ObjectId, out exile) || exile.VarietyId != roll.Monster.VarietyId) return;
-            placed.Exiles.Remove(exile.Id);
+            if (!placed.Exiles.TryGetValue(roll.Monster.ObjectId, out var found)
+                || found.VarietyId != roll.Monster.VarietyId) return;
+            exile = found;
+            if (!roll.IsPreview) placed.Exiles.Remove(exile.Id);
         }
-        if (exile is null) return;
         // An exile drops as a rare monster does, more richly: increased × final rarity multipliers (never summed).
         roll.Rarity *= Math.Max(0, 1 + S(Stat.MapWildRogueExileDroppedItemRarityPlusPct) / 100.0)
             * Math.Max(0, 1 + S(Stat.MapLeaguestoneRogueExilesDroppedItemRarityPlusPctFinal) / 100.0);
         // Exile Currency Chance: each 100% one currency item, subject to over-level drop penalty in low campaign areas.
         int currency = S(Stat.MapRogueExilesChanceToDropAdditionalCurrencyPct);
-        int currencies = currency / 100 + (rng.Next(100) < currency % 100 ? 1 : 0) + S(Stat.MapRogueExilesDropAdditionalCurrencyItemsWithQuality);
+        int currencies = currency / 100 + (rng.Next(100) < currency % 100 ? 1 : 0)
+            + S(Stat.MapRogueExilesDropAdditionalCurrencyItemsWithQuality) + (exile.Special ? 1 : 0);
         double dropPenalty = ItemDrops.DropPenaltyMultiplier(player.Pools.Level, roll.Monster.Level);
         var drops = global::Game.DropsFor(player);
         for (int i = 0; i < currencies; i++)
@@ -264,7 +266,7 @@ public sealed class AnarchyModule : IModule
                 && drops.CurrencyDrop(roll.Monster.Level, rng, excludeScrolls: true) is { } cur) roll.Items.Add(cur.Type.Id);
         if (S(Stat.MapRogueExileDropSkillGemWithQuality) > 0 && drops.GemDrop(roll.Monster.Level, rng) is { } qualityGem)
             roll.Made.Add(qualityGem.Item with { Quality = (byte)rng.Next(5, 21) });
-        // Rogue Trader's special reward and the Exceptional exile's (what they are is not in the tables): richer drops.
+        // The special reward's exact pool is unavailable. Give one extra currency roll and improve rarity.
         if (exile.Special) roll.Rarity *= 2;
         if (exile.Exceptional) { roll.Quantity *= 2; roll.Rarity *= 2; }
         // The Anarchy scarabs' and leaguestones' rewards: additional jewels, rolled as the exile's own drops are.

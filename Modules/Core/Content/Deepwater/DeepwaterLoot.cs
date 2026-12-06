@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Deepwater;
@@ -12,7 +13,7 @@ namespace GameServer.Modules.Deepwater;
 /// counts, size mix, weights and amounts are guesses (marked G) where the client data gives none.</summary>
 internal static class DeepwaterLoot
 {
-    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop }
+    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop, SunkenGems }
 
     /// <summary>A node, chest or interactable of the run: its type and place, its object id now (an opened chest is created
     /// again under a new id, as Chest has no update reader), a node's Sulphur, and whether it was collected or used.</summary>
@@ -66,6 +67,10 @@ internal static class DeepwaterLoot
     static readonly string[] RareClasses = ["Boots", "Helmets", "Gloves", "BodyArmour", "MeleeWeapon", "RangedWeapon", "Shield", "Jewellery"];
     static readonly string[] UniqueChests = ["DeepwaterAnchorUniqueArmour", "DeepwaterAnchorUniqueWeapon", "DeepwaterAnchorUniqueJewellery"];
     static readonly string[] EndgameChests = ["DeepwaterChestMaps", "DeepwaterChestScarabs", "DeepwaterChestStackedDecks", "DeepwaterChestAllflameEmbers"];
+    // Local spawn chance per eligible room. The client rows don't supply Deepwater strongbox odds.
+    const int DefaultStrongboxChance = 5;
+    static readonly StrongboxCatalog.Contents[] DefaultStrongboxKinds =
+        [StrongboxCatalog.Contents.Card, StrongboxCatalog.Contents.Currency, StrongboxCatalog.Contents.Scarab];
 
     /// <summary>The chest an anchor spawn point holds: Low / Medium / High (Large) the Sunken Loot tiers
     /// (CurrencyTreasureChestLow / Medium / CurrencyTreasureChest), each rare-class anchor its DeepwaterChestRare row,
@@ -119,6 +124,8 @@ internal static class DeepwaterLoot
     static readonly (Kind Kind, string Type, string Fallback, bool VoyageOnly)[] Scattered =
     [
         (Kind.SunkenLoot, Chests + "CurrencyTreasureChest", "deepwater_weight_sunken_loot", false),
+        (Kind.SunkenGems, Chests + "CurrencyGemcuttersChest1", "", false),
+        (Kind.SunkenGems, Chests + "CurrencyGemcuttersChest2", "", false),
         (Kind.GoldPile, Chests + "GoldTreasureChest", "deepwater_weight_gold_pile", false),
         (Kind.Clam, Chests + "ClamTreasureChest", "deepwater_weight_treasure_clam", false),
         (Kind.Bottle, Chests + "BottledItemChest", "deepwater_weight_message_in_a_bottle", false),
@@ -254,6 +261,7 @@ internal static class DeepwaterLoot
         var layout = player.Layout;
         int seed = AreaPopulation.PopulationSeed(layout.Hash, player.Seed);
         var random = new Random(seed ^ 0x44574c54);
+        var defaultBoxes = new Random(seed ^ 0x44574258);
         // The corpses' poses come from their own sequence, so the placement above stays the same. G: uniform over the
         // type's own set_animated brackets (PosesOf); GGG's distribution is unknown.
         var poses = new Random(seed ^ 0x504f5345);
@@ -379,6 +387,14 @@ internal static class DeepwaterLoot
                     taken.Add(at);
                     monoliths.Add(new MapEssences.MonolithRequest(at.X, at.Y, varietyId, run.Level, cellMapMods));
                 }
+            }
+            if (run.Level > 67 && defaultBoxes.Next(100) < DefaultStrongboxChance
+                && Spot(layout, cell, start, taken, ThingsApart, 2, defaultBoxes) is { } boxAt)
+            {
+                var kind = DefaultStrongboxKinds[defaultBoxes.Next(DefaultStrongboxKinds.Length)];
+                taken.Add(boxAt);
+                strongboxes.Add(new(boxAt.X, boxAt.Y, kind, run.Level,
+                    cellStats is null ? MapMods.None : new MapMods(cellStats), cell.BiomeArea));
             }
             notes.Add($"cell {cell.Index}: {placedNodes}/{nodeCount} nodes (found +{cellFound}%), {placedObjects} objects");
         }
@@ -752,6 +768,23 @@ internal static class DeepwaterLoot
         int level = Math.Clamp(run.Level, 1, 100);
         switch (thing.Kind)
         {
+            case Kind.SunkenGems:
+            {
+                var rows = GemSources.DropPool(catalog);
+                var gems = catalog.All.Where(type => type.Supported && type.DropLevel <= level && rows.Contains(type.Row)).ToArray();
+                var drops = new List<ItemDrops.Drop>();
+                // The chest rows supply spawn weights. The reward count follows local policy.
+                if (gems.Length > 0)
+                    for (int i = rng.Next(2, 5); i > 0; i--)
+                    {
+                        var gem = gems[rng.Next(gems.Length)];
+                        drops.Add(new(ItemCatalog.Create(gem) with { ItemLevel = 1 }, gem));
+                    }
+                if (catalog.Find(CurrencyEffects.GemcuttersPrism) is { Supported: true } prism)
+                    drops.Add(new(ItemCatalog.Create(prism) with { StackSize = 1, ItemLevel = (byte)level }, prism));
+                if (drops.Count > 0) await Drop(player, thing, ItemDrops.Stacked(drops));
+                break;
+            }
             case Kind.SunkenLoot:
             {
                 var drops = RollSunkenCurrency(player, level, rng);
@@ -1073,6 +1106,8 @@ internal static class DeepwaterLoot
         DeepwaterCursedDucats.ApplyDropFactors(roll, run.CursedQuantityFactor, run.CursedRarityFactor);
         bool isRare = roll.Monster.Rarity >= MonsterRarity.Rare;
         var rng = AreaRng(roll.Player);
+        if (roll.Monster.VarietyId == DeepwaterCursedDucats.CaptainsbaneVariety)
+            AddCaptainsbaneCutlass(roll, run.Level, rng);
         // Compute cell index once for Voyage cell multipliers, special-room rare Ducats, and per-cell chart/border rules (0 allocs per kill).
         int cell = (run.CellQuantity is not null || run.HasAnyCellDrops || (isRare && run.CellRareDucat is not null))
             ? run.CellIndex(roll.Monster.X, roll.Monster.Y) : -1;
@@ -1145,6 +1180,19 @@ internal static class DeepwaterLoot
         var (rarity, quantity) = LeagueFor(roll.Player).HardMode ? (10, 3) : (30, 10);
         roll.Quantity *= 1 + quantity * stacks / 100.0;
         roll.Rarity *= 1 + rarity * stacks / 100.0;
+    }
+
+    static void AddCaptainsbaneCutlass(DropRoll roll, int level, Random rng)
+    {
+        // The encounter's exact drop chance is unavailable. Use the local encounter weight.
+        const int cutlassChance = 10;
+        var uniques = UniquesFor(roll.Player);
+        if (uniques.Find("Dread Captain's Cutlass") is not { } cutlass
+            || ItemsFor(roll.Player).Find(cutlass.BaseTypeId) is not { Supported: true } type || type.DropLevel > level
+            || !RandomRolls.Chance(cutlassChance, 100, rng)
+            || uniques.Create(cutlass with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, rng) is not { } item) return;
+
+        roll.Made.Add(item with { Identified = false, HeaderFlags = (ushort)(item.HeaderFlags | DeepwaterDredge.DredgeFlags) });
     }
 
     /// <summary>The run's loot for /state.</summary>

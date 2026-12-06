@@ -91,7 +91,7 @@ public static partial class Game
             }
             var animated = new AnimatedSource(entry.Id, entry.Ground, new() { [2] = replacement }, BladeSource: entry.Blades);
             if (await SummonFighterCore(player, source, definition, entry.At,
-                current: current, remaining: duration, triggered: true, preparedEquipment: animated) == 0) continue;
+                current: current, remaining: duration, triggered: true, preparedEquipment: animated, newbornWithDuration: true) == 0) continue;
             replacement = null;
             if (++summoned >= cap) break;
         }

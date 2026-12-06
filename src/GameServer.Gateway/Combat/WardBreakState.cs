@@ -6,8 +6,8 @@ public sealed class WardBreakState
     public bool SustainedAdrenaline { get; private set; }
     public double AdrenalineUntil => SustainedAdrenaline ? double.PositiveInfinity : TimedAdrenalineUntil;
     public bool Adrenaline(double now) => now < AdrenalineUntil;
-    double recoveryAt, recoveryUntil, recoveryPerSecond, pendingRecovery;
-    public double RecoveryPerSecond(double now) => now < recoveryUntil ? recoveryPerSecond : 0;
+    double recoveryStarted, recoveryAt, recoveryUntil, recoveryPerSecond, pendingRecovery;
+    public double RecoveryPerSecond(double now) => now >= recoveryStarted && now < recoveryUntil ? recoveryPerSecond : 0;
     public double RecoveryUntil(double now) => RecoveryPerSecond(now) > 0 ? recoveryUntil : double.NegativeInfinity;
 
     /// <summary>Adrenaline or the stun recovery started or was taken away (the stat steps that read it run again).</summary>
@@ -58,7 +58,7 @@ public sealed class WardBreakState
     public void Stunned(double now, uint maximumLife, int percent)
     {
         Integrate(now);
-        recoveryAt = now; recoveryUntil = now + 1;
+        recoveryStarted = recoveryAt = now; recoveryUntil = now + 1;
         recoveryPerSecond = maximumLife * Math.Max(0d, percent) / 100;
         Changed?.Invoke();
     }
@@ -82,7 +82,7 @@ public sealed class WardBreakState
         TimedAdrenalineUntil = double.NegativeInfinity;
         TimedAdrenalineSource = 0;
         SustainedAdrenaline = false;
-        recoveryAt = recoveryUntil = recoveryPerSecond = pendingRecovery = 0;
+        recoveryStarted = recoveryAt = recoveryUntil = recoveryPerSecond = pendingRecovery = 0;
         if (had) Changed?.Invoke();
     }
 
@@ -101,7 +101,7 @@ public sealed class WardBreakState
     {
         Clear(); TimedAdrenalineUntil = now + state.AdrenalineSeconds;
         TimedAdrenalineSource = state.AdrenalineSource;
-        recoveryAt = now; recoveryUntil = now + state.RecoverySeconds;
+        recoveryStarted = recoveryAt = now; recoveryUntil = now + state.RecoverySeconds;
         recoveryPerSecond = state.RecoveryPerSecond; pendingRecovery = state.PendingRecovery;
         Changed?.Invoke();
     }

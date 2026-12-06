@@ -76,6 +76,9 @@ public static partial class Game
             FlaskToLinkedTargetsLocked(player, flask.Item, local, utility, Get);
             QueueMapFlaskMeteor(player, now);
             TriggerTauntingContraptionOnFlaskUseLocked(player, now);
+            ApplyPaidLionFlaskLocked(player, local, character, now);
+            if (local.GetValueOrDefault(Stat.LocalFlaskInflictFireColdLightningExposureOnNearbyEnemiesOnUse) != 0)
+                ExposeNearbyFlaskEnemiesLocked(player, now, Get);
             TryRestoreBrokenWard(player, now, Get(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
             if (Get(Stat.CannotBeAffectedByFlasks) == 0) ProtectFlaskMovementDebuffsLocked(player, local, now);
             RemoveFlaskMovementDebuffsLocked(player, Get(Stat.RemoveMaimAndHinderOnFlaskUse));
@@ -90,8 +93,10 @@ public static partial class Game
             // The "during effect" suffix buffs this use sends — one buff instance per suffix, on the
             // flask's slot with the flask's duration (UtilityFlasks.ShowBuffs), so the effect carries them and
             // EndBuffs removes exactly those.
-            var suffixBuffs = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows)
-                .Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
+            var suffixRows = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows);
+            bool petrifies = local.GetValueOrDefault(Stat.LocalFlaskIsPetrified) != 0;
+            if (petrifies) suffixRows = [.. suffixRows, BuffRow("flask_petrification", 614)];
+            var suffixBuffs = suffixRows.Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
             var effect = new UtilityFlasks.Active(flask.Id, (byte)slot, type.Name, utility, player.NextBuff++,
                 utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds)
                 {
@@ -102,6 +107,15 @@ public static partial class Game
             if (player.UtilityFlaskEffects.Of(flask.Id) is { } previous)
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
+            if (local.GetValueOrDefault(Stat.LocalUniqueFlaskShockNearbyEnemiesDuringFlaskEffect) != 0)
+                UpdateVinktarShockLocked(player, effect.Ends, now);
+            if (petrifies && EffectivePlayerActionFactor(player) <= 0)
+            {
+                CancelMeleeRepeats(player, now);
+                Interlocked.Increment(ref player.ActionCount);
+                SetChannelSkill(player, 0, now);
+                player.Walk.Cancel(now);
+            }
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalFlaskConsumesXFrenzyChargesOnUse) is > 0 and var frenzyCost)
             {
@@ -136,6 +150,132 @@ public static partial class Game
             await EnemyDebuffsTick(player, AreaTime(player));
         }
         return true;
+    }
+
+    const int LionFlaskUseRadius = 30;
+
+    static IEnumerable<SpawnedMonster> NearbyFlaskEnemies(Player player, (int X, int Y) at, int radius, double now)
+    {
+        foreach (var (_, enemy) in player.Area.MonstersNear(at, radius))
+            if (enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, EntranceGrace: false, WorldHidden: false }
+                && Dist(enemy.Walk.Position(now), at) <= radius)
+                yield return enemy;
+    }
+
+    sealed class VinktarShock(GameArea area)
+    {
+        public GameArea Area { get; } = area;
+        public HashSet<SpawnedMonster> Covered = [];
+        public HashSet<SpawnedMonster> Current = [];
+    }
+    static readonly RuleTable<Player, VinktarShock> VinktarShocks = new();
+
+    static void UpdateVinktarShockLocked(Player player, double ends, double now)
+    {
+        const MonsterElementalAilments.Kind shock = MonsterElementalAilments.Kind.Shock;
+        double remaining = Math.Min(ends - now, 0.25);
+        var area = player.Area;
+        if (VinktarShocks.TryGetValue(player, out var state) && !ReferenceEquals(state.Area, area))
+        {
+            VinktarShocks.Remove(player);
+            state = null;
+        }
+        if (state is null)
+        {
+            if (remaining <= 0) return;
+            state = VinktarShocks.GetValue(player, static owner => new(owner.Area));
+        }
+
+        ulong source = (1UL << 61) | player.Id;
+        if (remaining > 0)
+        {
+            var at = player.Walk.Position(now);
+            var stats = CharacterPlayerStats(player);
+            int AttackerStat(uint stat) => PanelStats.Of(stat, stats.GetValueOrDefault);
+            foreach (var enemy in NearbyFlaskEnemies(player, at, Slayer.NearbyRadius, now))
+            {
+                double before = enemy.Ailments.Magnitude(shock, now);
+                if (enemy.Ailments.ApplyAuraEffect(shock, source, remaining, now, AttackerStat,
+                        stat => enemy.Effects[stat], stated: 10, coldTakenFromChill: false, owner: player.Id) is not null)
+                    state.Current.Add(enemy);
+                if (enemy.Ailments.Magnitude(shock, now) != before)
+                    enemy.PresentationChanged?.Invoke();
+            }
+        }
+        foreach (var enemy in state.Covered)
+        {
+            if (state.Current.Contains(enemy)) continue;
+            double before = enemy.Ailments.Magnitude(shock, now);
+            enemy.Ailments.RemoveAura(shock, source);
+            if (enemy.Ailments.Magnitude(shock, now) != before)
+                enemy.PresentationChanged?.Invoke();
+        }
+        (state.Covered, state.Current) = (state.Current, state.Covered);
+        state.Current.Clear();
+        if (remaining <= 0) VinktarShocks.Remove(player);
+    }
+
+    internal static Task ClearDepartingCombatState(Player player, string reason)
+    {
+        if (!RetaliationStates.TryGetValue(player, out _) && !VinktarShocks.TryGetValue(player, out _))
+            return Task.CompletedTask;
+
+        var frames = player.Frames;
+        if (frames.Area?.Owned != true) return frames.Run(Clear);
+        Clear();
+        return Task.CompletedTask;
+
+        void Clear()
+        {
+            if (!ReferenceEquals(frames, player.Frames)) return;
+            if (RetaliationStates.Remove(player)) MarkPlayerStats(player, PlayerStatStep.Sources);
+            if (!VinktarShocks.TryGetValue(player, out var state)) return;
+            if (!ReferenceEquals(state.Area, frames.Area) || !state.Area.Owned)
+            {
+                VinktarShocks.Remove(player);
+                return;
+            }
+            double now = AreaTime(player);
+            UpdateVinktarShockLocked(player, now, now);
+        }
+    }
+
+    static void RefreshVinktarShockLocked(Player player, double now)
+    {
+        const uint stat = Stat.LocalUniqueFlaskShockNearbyEnemiesDuringFlaskEffect;
+        var active = player.UtilityFlaskEffects.FirstWithLocalStat(stat, effect => effect.Ends > now);
+        if (active is not null || VinktarShocks.TryGetValue(player, out _))
+            UpdateVinktarShockLocked(player, player.PlayerLife > 0 ? active?.Ends ?? now : now, now);
+    }
+
+    static void ApplyPaidLionFlaskLocked(Player player, IReadOnlyDictionary<uint, int> local,
+        IReadOnlyDictionary<uint, int> character, double now)
+    {
+        int chance = local.GetValueOrDefault(Stat.LocalFlaskUseCausesMonsterFleeChancePct);
+        bool knockback = local.GetValueOrDefault(Stat.LocalFlaskUseCausesAreaKnockback) != 0;
+        if (chance <= 0 && !knockback) return;
+        var from = player.Walk.Position(now);
+        var random = AreaRng(player);
+        foreach (var enemy in NearbyFlaskEnemies(player, from, LionFlaskUseRadius, now).ToArray())
+        {
+            if (knockback)
+                KnockbackOnHitLocked(player, enemy, character, null, now, random, origin: from, guaranteed: true, presentNativeHit: false);
+            if (!enemy.Asleep && !enemy.StageRunning && !enemy.Scripted)
+                TryFleeFromHitLocked(player, enemy, from, chance, now);
+        }
+    }
+
+    static void ExposeNearbyFlaskEnemiesLocked(Player player, double now, Func<uint, int> get)
+    {
+        var at = player.Walk.Position(now);
+        var magnitudes = ExposureTypes.Select(type => InflictedExposure(get, type, DefaultExposure)).ToArray();
+        foreach (var enemy in NearbyFlaskEnemies(player, at, Slayer.NearbyRadius, now))
+        {
+            if (enemy.Effects[Stat.ImmuneToExposure] != 0) continue;
+            for (int i = 0; i < magnitudes.Length; i++)
+                if (magnitudes[i] < 0)
+                    Expose(enemy, i, magnitudes[i], now);
+        }
     }
 
     /// <summary>What one use of a utility flask applies, from the character's stats <paramref name="get"/>: the effect's
@@ -227,7 +367,8 @@ public static partial class Game
     {
         monster.ShockedAtDeath = monster.Ailments.ShockedAtDeath(now);
         monster.FrozenAtDeath = monster.Ailments.FrozenAtDeath(now);
-        monster.BleedSourcesAtDeath ??= AilmentOn(monster, AilmentType.Bleed, now)
+        bool bleeding = monster.BleedingAtDeath ??= AilmentOn(monster, AilmentType.Bleed, now);
+        monster.BleedSourcesAtDeath ??= bleeding
             ? monster.SourceMarks(InflictedKeys[(int)AilmentType.Bleed])
                 .Where(mark => mark.Until > now).Select(mark => mark.Source).ToArray()
             : [];
@@ -267,6 +408,7 @@ public static partial class Game
         int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
             + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
             + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0)
+            + (monster?.KilledWithCriticalItemRarityPct ?? 0)
             + (monster?.Rarity is MonsterRarity.Rare or MonsterRarity.Unique ? Get(Stat.RareOrUniqueMonsterDroppedItemRarityPlusPct) : 0)
             + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
             + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
@@ -366,6 +508,7 @@ public static partial class Game
         if (!dead) AdvanceUtilityFlaskChargesLocked(player, now, Gone);
         var ended = UtilityFlasks.EndDue(player, now, dead, Gone,
             () => RecomputePoolsAndSpeed(player), out _);
+        RefreshVinktarShockLocked(player, now);
         bool geniusEnded = EndAlchemistsGeniusIfDue(player, now, dead);
         if (ended.Count == 0 && !geniusEnded) return;
         var state = Automation(player);

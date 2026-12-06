@@ -375,6 +375,21 @@ public static class GameEvents
                 Console.WriteLine($"[map-content] {message}");
     }
 
+    /// <summary>Identifies kills that complete a regular map's boss encounter.</summary>
+    public static readonly GameEvent<Func<Player, string, MonsterInfo, bool>> MapCompletionKill = new();
+
+    public static bool IsMapCompletionKill(Player player, string areaId, MonsterInfo monster)
+    {
+        if (!MapCompletionKill.Any) return false;
+        foreach (var (owner, run) in MapCompletionKill.Subscribers(player))
+        {
+            bool completes = false;
+            if (GameEventOwners.Guard(owner, nameof(MapCompletionKill), () => completes = run(player, areaId, monster))
+                && completes) return true;
+        }
+        return false;
+    }
+
     /// <summary>A monster's name as it is created: the player it is created for, its variety's Id, rarity, level, whether it
     /// is friendly, and the name it would show (a name its spawner gave it, else null: its own, or its rare name words).
     /// Return a name to show instead, or null to keep that one.</summary>
@@ -813,13 +828,20 @@ public static class GameEvents
     }
 
     /// <summary>The subscribers' changes to a kill's drops; null when none of this league's changes drops.</summary>
-    public static DropRoll? RunDrops(Player player, MonsterInfo monster)
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster) => RunDrops(player, monster, preview: false);
+
+    /// <summary>Collects drop changes with the caller's preview or award intent.</summary>
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, bool preview) =>
+        RunDrops(player, monster, preview, sourceMonster: null);
+
+    /// <summary>Collects drop changes with the body retained by the kill, even after corpse removal.</summary>
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, bool preview, SpawnedMonster? sourceMonster)
     {
         if (!Drops.Any) return null;
         DropRoll? roll = null;
         foreach (var (owner, run) in Drops.Subscribers(player))
         {
-            roll ??= new DropRoll(player, monster);
+            roll ??= new DropRoll(player, monster) { IsPreview = preview, SourceMonster = sourceMonster };
             GameEventOwners.Guard(owner, nameof(Drops), () => run(roll));
         }
         return roll;
@@ -1147,8 +1169,10 @@ public static class GameEvents
 
     public static void RunPlayerDamageOverTime(Player player, GameServer.Core.World.DamageType type, int amount, double now)
     {
+        if (amount <= 0) return;
+        player.RecentEvents.Record(StatConditions.TakenAnyDamage, now);
         var snapshot = PlayerDamageOverTime.Snapshot;
-        if (snapshot.IsEmpty || amount <= 0) return;
+        if (snapshot.IsEmpty) return;
         var league = Program.LeagueFor(player);
         foreach (var subscriber in snapshot)
         {

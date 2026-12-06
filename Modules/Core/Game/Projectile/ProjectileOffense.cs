@@ -14,6 +14,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
 {
     internal Game.ArrowDistanceCritical? DistanceCritical { get; init; }
     public bool WeaponAttack { get; init; }
+    internal int CloseArrowHitMorePct { get; init; }
     internal bool FiresWandProjectiles { get; init; }
     internal bool DirectAttackContact { get; init; }
     public GameServer.Core.Protocol.Instance.Item? SkeletonWeaponContactSource { get; init; }
@@ -21,6 +22,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public bool? ProjectileAttack { get; init; }
     public Game.TinctureKillBonus? TinctureKill { get; init; }
     public bool NoExtraCriticalDamage { get; init; }
+    internal bool FinalSpellRepeat { get; init; }
     internal Game.TargetCriticalBonuses TargetCritical { get; init; }
     /// <summary>An optional encounter owner; expired owners cannot commit further contacts.</summary>
     public IReadOnlyDictionary<uint, int>? ActualCaster { get; init; }
@@ -112,6 +114,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal bool FreezingPulseFalloff { get; init; }
     internal int RemainingChainDamagePercent { get; init; }
     internal int CompletedChainDamagePercent { get; init; }
+    internal ProjectileDistanceDamage DistanceDamage { get; init; }
     internal int DamageIncreasePerChain { get; init; }
     internal int DamageIncreasePerRemainingChain { get; init; }
     internal int DamageIncreasePerPreviousHit { get; init; }
@@ -262,11 +265,28 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
 
     static MonsterIgnites.Settings Scale(MonsterIgnites.Settings value, double more) => value.ScaleDamage(more);
 
-    static MonsterPoisons.Settings Scale(MonsterPoisons.Settings value, double more) => value with
+    static MonsterPoisons.Settings Scale(MonsterPoisons.Settings value, double more) => value.ScaleDamage(more);
+}
+
+internal readonly record struct ProjectileDistanceDamage(long FarIncrease, int NearIncrease, int FarMore)
+{
+    internal bool RebuildHit => FarIncrease != 0 || NearIncrease != 0;
+
+    internal static ProjectileDistanceDamage Capture(Func<uint, int> get, bool arrow) =>
+        new((long)get(Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases)
+            + (arrow ? get(Stat.ArrowDamagePlusPctMaxAsDistanceTravelledIncreases) : 0),
+            get(Stat.ProjectileDamagePlusPctMaxBeforeDistanceIncrease),
+            get(Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases));
+
+    static double FarFraction(double distance) => Math.Clamp((distance - 35) / 35, 0, 1);
+
+    internal long IncreasedHit(double distance)
     {
-        Min = value.Min * more, Max = value.Max * more,
-        CriticalMin = value.CriticalMin * more, CriticalMax = value.CriticalMax * more,
-    };
+        double far = FarFraction(distance);
+        return (long)(FarIncrease * far + NearIncrease * (1 - far));
+    }
+
+    internal double More(double distance) => Math.Max(0, 1 + FarMore * FarFraction(distance) / 100);
 }
 
 /// <summary>Claimed once by whichever of a use's projectiles hits first.</summary>

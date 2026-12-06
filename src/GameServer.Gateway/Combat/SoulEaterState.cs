@@ -75,13 +75,16 @@ public sealed class SoulEaterState(bool nonPlayer)
         return stacks;
     }
 
-    /// <summary>Eats one soul, capped, and restarts the Recently window even at the cap.</summary>
+    /// <summary>Eats the given number of souls, capped, and restarts the Recently window even at the cap.</summary>
     public int Soul(double now) => GainSouls(now, 1);
+
+    public int Soul(double now, int count) => GainSouls(now, count);
 
     public int GainSouls(double now, int count)
     {
         Decay(now);
-        stacks += Math.Clamp(count, 0, Limit - stacks);
+        if (count <= 0) return stacks;
+        stacks += Math.Min(count, Limit - stacks);
         lastSoul = now;
         Changed?.Invoke();
         return stacks;

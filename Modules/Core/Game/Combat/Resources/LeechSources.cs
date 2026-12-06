@@ -10,6 +10,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     // Attack but not Melee). Molten Strike's melee hit sets it; its projectiles and other ranged attacks do not.
     public bool Melee { get; init; }
     public bool WeaponLifeLeechInstant { get; init; }
+    public bool NoLifeLeechOnCritical { get; init; }
     public int InstantLeechPerEnemyPower { get; init; }
     public int LifeOnBlindedHit { get; init; }
     public int LifeLeechVsBleeding { get; init; }
@@ -44,7 +45,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     static readonly uint[] FractionalLife = [.. DamageTypes.ConversionOrder.Select(type =>
         Stat.Of($"horrible_ugly_life_leech_from_{type.ToString().ToLowerInvariant()}_damage_perhundredthousand"))];
 
-    internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool? attack, Func<uint, int>? local)
+    internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool? attack, Func<uint, int>? local,
+        bool secondary = false)
     {
         var stats = pool switch { "life" => LifeStats, "mana" => ManaStats, "energy_shield" => ShieldStats,
             _ => throw new ArgumentOutOfRangeException(nameof(pool)) };
@@ -55,7 +57,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             double coefficient = (double)any + get(stats.Typed[(int)type]);
             if (DamageTypes.IsElemental(type)) coefficient += elemental;
             if (pool == "life") coefficient += get(FractionalLife[(int)type]) / 10.0;
-            if (attack == false) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
+            if (attack == false && !secondary) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
             if (attack == true)
             {
                 coefficient += get(Stat.Of($"base_{pool}_leech_from_attack_damage_permyriad"))
@@ -85,11 +87,13 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         long shieldOnHit = get(attack ? Stat.EnergyShieldGainPerTarget : Stat.EnergyShieldGainedOnSpellHit);
         var gain = (Positive(lifeOnHit + get(Stat.LifeGainPerTargetHitWhileAffectedByVitality)), Positive(manaOnHit),
             Positive(shieldOnHit + get(Stat.EnergyShieldGainPerTargetHitWhileAffectedByDiscipline)));
-        return new(Coefficients("life", get, attack, local), Coefficients("mana", get, attack, local),
-            Coefficients("energy_shield", get, attack, local))
+        return new(Coefficients("life", get, attack, local, secondary), Coefficients("mana", get, attack, local, secondary),
+            Coefficients("energy_shield", get, attack, local, secondary))
         {
             Attack = attack, Spell = spell, GainOnHit = gain, OverkillLifePct = Math.Max(0, get(Stat.LifeLeechOnOverkillDamagePct)),
             WeaponLifeLeechInstant = attack && Local(Stat.LocalLifeLeechIsInstant) != 0,
+            NoLifeLeechOnCritical = get(Stat.CannotLeechLifeFromCriticalStrikes) != 0
+                || attack && Local(Stat.CannotLeechLifeFromCriticalStrikes) != 0,
             InstantLeechPerEnemyPower = attack ? Local(Stat.HitsHaveLeechPctIsInstantPerMonsterPower) : 0,
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
             LifeLeechVsBleeding = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsBleedingEnemies)) : 0,

@@ -58,14 +58,13 @@ static partial class Sirus
                     double resistance = type == DamageType.Physical ? PlayerDamageReduction(p, stats).Physical
                         : Math.Min(Resistance(p, type) + (type == DamageType.Chaos
                             ? Get(global::Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), MaxResistance(p, type));
-                    int conditional = type == DamageType.Physical && p.Walk.Moving(now)
-                        ? Get(global::Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving)
-                        : type == DamageType.Chaos && p.InCausticCloud
-                            ? Get(global::Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0;
-                    double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct)
-                        + Get(global::Stat.DegenEffectPlusPct) + conditional
-                        + Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%")))
-                        * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.AnyLife);
+                    int typedTaken = type == DamageType.Chaos ? IncomingResourceDefences.ChaosOverTimeIncreasedPct(Get, p.InCausticCloud)
+                        : Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%"));
+                    double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct) + typedTaken
+                        + Get(global::Stat.DegenEffectPlusPct) + (type == DamageType.Physical && p.Walk.Moving(now)
+                            ? Get(global::Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0))
+                        * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.AnyLife)
+                        * PlayerDamageTaken.TypedFinalFactor(type, Get);
                     double earned = e.DotCarry[slot];
                     if (raw[type].Min > 0 && !immune.Contains(type))
                         earned += raw[type].Min * Math.Max(0, 1 - resistance / 100d)

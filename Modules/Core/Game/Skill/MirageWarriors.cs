@@ -769,7 +769,7 @@ public static partial class Game
                     using var mutation = ProjectileMutation(player, advance: false);
                     ScheduleEarthquakeAftershockLocked(player, skillId, gem, admittedGem, centre, 0xffff, AttackHand.Main,
                         weapon, null, criticalRoll, now, radiusMore: 1, damageMore: factor, ruthlessUse: RuthlessUse.None,
-                        cryExerted: false, seismicExerted: false, rallyingDamage: null, mirage: (w.Id, warriorPos));
+                        cryExerted: false, seismicExerted: false, rallyingDamage: null, areaStats: skillStats, mirage: (w.Id, warriorPos));
                 }
                 var splashMore = new Dictionary<uint, double>();
                 (int Radius, double More)? splash = !isArea && SkillsFor(player).IsStrike(gem.Effect) && MeleeAttack(player, gem.Effect)
@@ -841,6 +841,7 @@ public static partial class Game
                         attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                         && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                     rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
+                    rolled = HitRollModifiers.RestrictCriticalDamage(rolled, critical, playerStats, skillStats);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods,

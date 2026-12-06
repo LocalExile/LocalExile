@@ -5,7 +5,7 @@ namespace GameServer.Modules.Delirium;
 
 public sealed partial class DeliriumModule
 {
-    static readonly int[] RewardKinds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13, 14, 15, 17, 19, 20, 22, 23, 24, 25];
+    static readonly int[] RewardKinds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13, 14, 15, 17, 20, 22, 23, 24, 25];
 
     static double Setting(string key, double fallback) => SystemSettings.Default.Values.TryGetValue(key, out var v) ? v : fallback;
     static int WaveProgressGoal(int wave) => (int)Math.Clamp(Math.Round(SimulacrumRules.Population(wave) * 1.28

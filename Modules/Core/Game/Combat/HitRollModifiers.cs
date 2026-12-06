@@ -156,6 +156,25 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         return RollHitPacket(factor == 1 ? hit : hit.Scale(factor), random);
     }
 
+    internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage, out DamagePacket range)
+    {
+        double factor = DamageFactor * (criticalDoubleDamage == 0 ? RollDamageMultiplier(random) : 1);
+        range = factor == 1 ? hit : hit.Scale(factor);
+        return range.Roll(random, DamageExtraRolls);
+    }
+
+    internal static DamagePacket RestrictCriticalDamage(DamagePacket rolled, bool critical,
+        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? skill)
+    {
+        uint stat = critical ? Stat.CriticalStrikesDealNoDamage : Stat.NonCriticalStrikesDealNoDamage;
+        if (player.GetValueOrDefault(stat) != 0 || (skill?.GetValueOrDefault(stat) ?? 0) != 0)
+            return DamagePacket.Empty;
+        if (critical) return rolled;
+        long nonCritical = (long)player.GetValueOrDefault(Stat.NonCriticalDamageMultiplierPlusPct)
+            + (skill?.GetValueOrDefault(Stat.NonCriticalDamageMultiplierPlusPct) ?? 0);
+        return nonCritical == 0 ? rolled : rolled.Scale(Math.Max(0, 1 + nonCritical / 100d));
+    }
+
     internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
         criticalDoubleDamage == 0 ? rolled
             : (critical ? WithExtraDoubleDamage(criticalDoubleDamage) : this).ApplyDamageMultiplier(rolled, random);

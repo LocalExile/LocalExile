@@ -1,3 +1,5 @@
+using GameServer.Core.Projectiles;
+
 namespace GameServer.Gateway.Tests;
 
 public sealed class SlamSweepTests
@@ -25,9 +27,9 @@ public sealed class SlamSweepTests
     }
 
     [Fact]
-    public void Slam_wave_and_melee_area_scale_with_aoe_and_fist_of_war()
+    public async Task Slam_wave_and_melee_area_scale_with_aoe_and_fist_of_war()
     {
-        // Level 1 (gemBasePlus = 0, radius = 12): 60; +350% AoE -> radius 25 -> >120 cells; Fist of War -> proportional.
+        // Increasing the area radius and the gem's flat extension lengthens the wave.
         Assert.Equal(60, GroundSlamWave.Length(12, 0), 6);
         Assert.Equal(70, GroundSlamWave.Length(22, gemBasePlus: 10), 6);
         Assert.True(GroundSlamWave.Length(46, gemBasePlus: 10) > 140);
@@ -46,5 +48,50 @@ public sealed class SlamSweepTests
         Assert.True(Program.Skills.IsArea(Program.Skills.EffectRow("GroundSlam")));
         Assert.True(Program.Skills.IsArea(Program.Skills.EffectRow("Sunder")));
         Assert.True(Program.Skills.IsArea(Program.Skills.EffectRow("Earthquake")));
+
+        var clock = new ViperStrikeMambaTests.AttackClock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.Use(new(1, "ice-crash-area-test", 350, 350, 100, 100, (_, _) => true, []) { Sight = (_, _) => 2 });
+        player.Walk.Teleport(100, 100, clock.At);
+        player.Connection.LockstepClient = false;
+        player.Connection.PlayerSent = player.Connection.PlayerObjectCreated = true;
+        player.ProjectileRuntimeState = fixture.Session;
+        fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+        using var stats = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+        {
+            if (!ReferenceEquals(owner, player)) return values;
+            values[Stat.GlobalAlwaysHit] = 1;
+            values[Stat.GlobalCannotCrit] = 1;
+            values[Stat.AttackMinimumAddedPhysicalDamage] = values[Stat.AttackMaximumAddedPhysicalDamage] = 1600;
+            return values;
+        });
+        ushort id = Assert.Single(fixture.Equip(("Ice Crash", 1), ("Fist of War Support", 20), ("Increased Area of Effect Support", 20)));
+        var supportStats = Game.SupportedSkill(player, id).Stats;
+        Assert.Equal(59, supportStats.GetValueOrDefault(Stat.SupportAncestralSlamBigHitAreaPlusPct));
+        Assert.Equal(49, supportStats.GetValueOrDefault(SkillArea.BaseIncreased));
+        var inner = Target(901, 125);
+        var inOuterRing = Target(902, 143);
+        var pastOuterRing = Target(903, 147);
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            Assert.True(await Game.CastGemSkill(player, id, (100, 100), (100, 100)));
+            Assert.True(player.FistOfWarAt.ContainsKey(id));
+            Assert.True(inner.Life < inner.MaxLife);
+            Assert.True(inOuterRing.Life < inOuterRing.MaxLife);
+            Assert.Equal(pastOuterRing.MaxLife, pastOuterRing.Life);
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+
+        SpawnedMonster Target(uint id, int x)
+        {
+            var target = new SpawnedMonster("Ice Crash witness", new(x, 100, 0), 0, 0, 100_000)
+                { ObjectId = id, Hostile = true, NoRewards = true };
+            player.Area.Monsters.Add(id, target);
+            player.Area.Grid.Set(new(id), (x, 100));
+            return target;
+        }
     }
 }

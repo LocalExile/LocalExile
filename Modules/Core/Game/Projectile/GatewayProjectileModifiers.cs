@@ -48,12 +48,16 @@ public static class GatewayProjectileModifiers
         int theoreticalForks = Math.Max(get(Stat.TheoreticalNumberOfForks), forkCount);
         int zigZags = Math.Max(0, get(Stat.KineticWandBaseNumberOfZigZags) + (forksApplyToZigZags ? theoreticalForks : 0));
         bool barbedTips = get(Stat.KeystoneBarbedTips) != 0;
+        long terrainPerSearchingEye = (long)get(Stat.ProjecitleChanceToBeAbleToChainFromTerrainPctPerRangedAbyssJewelUpTo20Pct)
+            * get(Stat.NumberOfRangedAbyssJewels);
+        int terrainChainChance = (int)Math.Clamp((long)get(Stat.ProjectileChainFromTerrainChancePct)
+            + Math.Clamp(terrainPerSearchingEye, 0, 20), 0, 100);
         var modifiers = new ProjectileModifiers
         {
             ExtraProjectiles = extra, Pierce = pierce,
             Fork = forkCount, Chain = chains,
             ForkExtraProjectileChance = Math.Clamp(get(Stat.ChanceToForkExtraProjectilePct), 0, 100),
-            TerrainChainChance = Math.Clamp(get(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
+            TerrainChainChance = terrainChainChance,
             Split = Math.Max(splitTargets, get(Stat.IntermediaryProjectileNumberOfTargetsToSplitTo)),
             Returns = get(Stat.ProjectilesReturn) != 0 || attack && get(Stat.AttackProjectilesReturn) != 0
                 || get(Stat.ProjectileReturnPctChance) >= 100,

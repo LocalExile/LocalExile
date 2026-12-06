@@ -238,6 +238,18 @@ public sealed partial class ShrineTests
         Assert.False(trigger.TryUse(400, double.PositiveInfinity));
         trigger.Observe("gull-2", 400, 10);
         Assert.True(trigger.TryUse(405, 10));
+        trigger.SetActiveUntil(415);
+        Assert.False(trigger.TryUse(424.999, 10));
+        Assert.True(trigger.TryUse(425, 10)); // Expiry starts recovery.
+        trigger.SetActiveUntil(435);
+        trigger.Observe("gull-2", 426, 10);
+        trigger.SetActiveUntil(426); // A claim ends the active period early.
+        Assert.False(trigger.TryUse(435.999, 10));
+        Assert.True(trigger.TryUse(436, 10));
+        trigger.SetActiveUntil(446);
+        trigger.Observe("gull-3", 437, 10); // Changing the grant starts its own initial cooldown.
+        Assert.False(trigger.TryUse(446.999, 10));
+        Assert.True(trigger.TryUse(447, 10));
 
         var instance = new InstanceState();
         await using var wire = await ShrineWire.Open(instance);

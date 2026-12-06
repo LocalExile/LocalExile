@@ -289,7 +289,9 @@ public sealed class RecoveryKeystoneTests
             // Standing on Consecrated Ground (adds 300%/min = 5%/s life regen + activates Pious Path via PlayerStatSteps):
             // Base life = 600 + 2000 * (300 + 300)/100 = 12600/min; * 1.5 LifeRegenRate = 18900/min before recovery rate.
             // Life = 18900 * 1.4 * 0.9 = 23814/min; Pious Path ES = 18900 * 1.2 * 0.9 = 20412/min (ignores ES regen rate 80%).
-            player.FlaskGrounds.Configure(0, 4000);
+            var ground = new FlaskGrounds.Ground(FlaskGrounds.Kind.ConsecratedGround, 0, 0, 10, 20)
+                { GrantsShieldRegeneration = true, ShieldRegenerationLingerMs = 4000 };
+            Assert.True(Game.OnConsecratedGround(player.FlaskGrounds, alive: true, [ground], now: 1));
             player.FlaskGrounds.SetConsecrated(true, () => 1);
             var onGround = Game.CachedPlayerStats(player, out _);
             Assert.Equal(1, onGround.GetValueOrDefault(Stat.RecoverEsAsWellAsLifeFromLifeRegeneration));

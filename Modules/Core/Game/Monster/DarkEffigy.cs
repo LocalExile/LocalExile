@@ -121,9 +121,9 @@ public static partial class Game
         int baseCrit = attack.Secondary ? 0 : spell
             ? attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0
             : MonsterBaseCritChancePermyriad;
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random),
+        var rolled = MonsterModHitWithBlind(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random),
             body.Life, body.MaxLife, random, out bool critical, now: now,
-            cannotCrit: MonsterAttackCannotCrit(player, source, attack), baseCritPermyriad: baseCrit)
+            cannotCrit: MonsterAttackCannotCrit(player, source, attack, now), baseCritPermyriad: baseCrit, blindViewer: player)
             .Scale(SappedDamageFactor(source, now) * source.Ailments.ChillDamageDealtFactor(now));
         var taken = DamageModel.Mitigate(rolled, type =>
             MonsterHitResistance(body, type, default, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) });

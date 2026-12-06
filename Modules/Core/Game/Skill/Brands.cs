@@ -1938,6 +1938,7 @@ public static partial class Game
             };
         var resistMods = HitResistMods(playerStats, gem.Stats);
 
+        rolled = HitRollModifiers.RestrictCriticalDamage(rolled, critical, playerStats, gem.Stats);
         int witheredElemental = placement is null ? WitheredElementalHitTaken(m, player.Id, now, playerStats) : 0;
         var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods,
             PenetrationAgainst(player, monsterId, now, pen),
@@ -1951,7 +1952,7 @@ public static partial class Game
         {
             brandTaken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
             var leech = HitLeechSources(playerStats, attack: false, gem.Stats, null, melee: false);
-            LeechOnHitLocked(player, m, brandTaken, damage, leech);
+            LeechOnHitTargetLocked(player, m, brandTaken, damage, leech, monsterId, critical);
         }
         else if (placement.Device.Mine)
             LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, playerStats, monsterId, takenRules);

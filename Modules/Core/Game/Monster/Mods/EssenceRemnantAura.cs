@@ -171,7 +171,8 @@ public static partial class Game
             double raw = m.MaxLife * source.Aura.PhysLifePerMinute / 6000d
                 + g.ShieldPool.Maximum * source.Aura.PhysEsPerMinute / 6000d;
             double amount = raw * Math.Max(0, 1 - m.Effects.PhysicalReduction / 100d)
-                * MonsterDotTaken(m, DamageType.Physical, now) * seconds + state.MinionCarry.GetValueOrDefault(g.Id);
+                * MonsterDotTaken(m, DamageType.Physical, now) * MinionLinkDamageTaken(conn, g, Math.BitDecrement(now))
+                * seconds + state.MinionCarry.GetValueOrDefault(g.Id);
             int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
             state.MinionCarry[g.Id] = amount - damage;
             int life = g.ShieldPool.Damage(damage, false, now);

@@ -92,6 +92,7 @@ public sealed class AnarchyScarabTests : IDisposable
         Assert.Empty(GameEvents.RunDrops(owner.Player, Info(ids[0] + 10000))!.Items);
         Assert.Empty(GameEvents.RunDrops(owner.Player, Info(ids[0], "unrelated-variety"))!.Items);
         owner.Player.Closed = true;
+        Assert.Single(GameEvents.RunDrops(peer.Player, Info(ids[0]), preview: true)!.Items);
         Assert.Single(GameEvents.RunDrops(peer.Player, Info(ids[0]))!.Items);
         Assert.Empty(GameEvents.RunDrops(peer.Player, Info(ids[0]))!.Items);
         Assert.Empty(GameEvents.RunDrops(peer.Player, Info(0))!.Items);

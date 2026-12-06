@@ -24,7 +24,6 @@ public sealed class BlightModule : IModule
         {
             encounter.Runs.Clear();
             BlightTowers.ClearAllImbuements();
-            BlightEncounter.ClearBlightreach();
             BlightSpores.ClearAll();
             BlightChests.ClearCache();
         }));

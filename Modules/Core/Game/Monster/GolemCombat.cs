@@ -104,7 +104,7 @@ public static partial class Game
         if (g.Definition.Kind == "Spectre") recovery += SpectreLifeRecoveryLocked(player, g, elapsed, now);
         g.Regeneration += recovery * recoveryRate;
         int heal = (int)Math.Min(int.MaxValue, g.Regeneration); g.Regeneration -= heal;
-        heal = ActorScale.Saturate((long)heal + TakeMinionLifeLeech(g, now, recoveryRate));
+        heal = ActorScale.Saturate((long)heal + TakeMinionLifeLeech(player, g, now, recoveryRate));
         if (heal > 0 && m.Life < m.MaxLife)
         {
             m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + heal);
@@ -1037,7 +1037,7 @@ public static partial class Game
             && GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) is int cursedPen and not 0)
             penetration = new(penetration.Fire + cursedPen, penetration.Cold + cursedPen, penetration.Lightning + cursedPen,
                 penetration.Chaos, penetration.ColdVsChilled);
-        var mitigated = rolled.Select((type, range) =>
+        var mitigated = target.Effects.RemoveImmuneDamage(rolled).Select((type, range) =>
         {
             if (range.IsZero || AvoidsMonsterDamageType(target, random)) return default;
             var resistance = MonsterHitResistance(target, type, penetration, now);
@@ -1071,7 +1071,7 @@ public static partial class Game
             int markLeech = attackHit && effects[Stat.CannotLeech] == 0 && effects[Stat.BaseCannotLeech] == 0
                 && effects[Stat.CannotLeechLife] == 0 && effects[Stat.BaseCannotLeechLife] == 0
                 ? target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad] : 0;
-            GrantMinionLifeLeech(g, target, profile?.LifeLeech ?? DamagePacket.Empty, mitigated, damage, now, markLeech);
+            GrantMinionLifeLeech(player, g, target, profile?.LifeLeech ?? DamagePacket.Empty, mitigated, damage, now, markLeech);
             if (profile is not null) GrantMinionShieldLeech(g, target, profile.ShieldLeech, mitigated, damage, now);
         }
         if (!target.Dead && damage > 0) MinionExposureOnHitLocked(g.Own, target, mitigated, now, AreaRng(player));
@@ -1123,6 +1123,7 @@ public static partial class Game
         target.Ailments.Inflict(mitigated, critical, target.MaxLife, now, Golem,
             n => target.Effects[n], AreaRng(player), ailmentArea,
             coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
+        RefreshSummonDurationOnHit(player, g, target, currentPlayer, now, random);
         CommitMinionHitLocked(player, id, target, hit, damage, now, $"golem {g.Id:x} {a.Id}", stun, g.Monster, g.Own, g);
         MinionHitChargesLocked(player, g, target, supported.Stats, critical, hit.Life == 0, now, random);
         if (g.Definition.Kind == "Spectre" && damage > 0) SpectreRoleOnHitLocked(player, g, a, id, target, now);
@@ -1423,6 +1424,7 @@ public static partial class Game
 
     public static void GolemHazardsLocked(Player player, GolemState.Golem g, double now)
     {
+        bool onlyCold = GolemStat(player.Golems.OwnerStats, Stat.MinionDealNoNonColdDamage) != 0;
         foreach (var hazard in g.Hazards.ToArray())
         {
             double from = hazard.LastAt;
@@ -1463,10 +1465,11 @@ public static partial class Game
                         double pauseSeconds = elapsed * Math.Clamp(-expirePct / 100.0, 0, 1);
                         if (pauseSeconds > 0)
                         {
+                            var witherResistances = CurrentWitherResistances(m);
                             for (int wi = 0; wi < m.Withered.Count; wi++)
                             {
-                                var (until, pct, owner) = m.Withered[wi];
-                                if (until > from) m.Withered[wi] = (until + pauseSeconds, pct, owner);
+                                var stack = m.Withered[wi];
+                                if (stack.Until > from) ExtendTimedWitherStack(m, wi, pauseSeconds, witherResistances);
                             }
                         }
                     }
@@ -1476,6 +1479,11 @@ public static partial class Game
                             key => key == Stat.WitheredEffectPlusPct ? GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) : 0, now);
                         hazard.Carry[id] = now + .3;
                     }
+                }
+                if (onlyCold && hazard.Type != DamageType.Cold || m.Effects.ImmuneTo(hazard.Type))
+                {
+                    hazard.DamageCarry.Remove(id);
+                    continue;
                 }
                 bool elemental = DamageTypes.IsElemental(hazard.Type), chaos = hazard.Type == DamageType.Chaos;
                 double taken = Taken();

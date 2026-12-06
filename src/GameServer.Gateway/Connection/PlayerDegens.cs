@@ -47,6 +47,46 @@ public sealed class PlayerDegens
         return -1;
     }
 
+    double elementalFactor = 1, chaosFactor = 1;
+
+    /// <summary>Applies current damage-taken modifiers while the caller settles ground damage in the area frame.</summary>
+    public DamageFactors GroundDamageFactors(double elemental, double chaos) => new(this, elemental, chaos);
+
+    public readonly struct DamageFactors : IDisposable
+    {
+        readonly PlayerDegens owner;
+        readonly double elemental, chaos;
+
+        internal DamageFactors(PlayerDegens owner, double elemental, double chaos)
+        {
+            this.owner = owner;
+            this.elemental = owner.elementalFactor;
+            this.chaos = owner.chaosFactor;
+            owner.ApplyFactors(elemental, chaos);
+        }
+
+        public void Dispose()
+        {
+            owner.ApplyFactors(elemental, chaos);
+        }
+    }
+
+    void ApplyFactors(double elemental, double chaos)
+    {
+        if (elemental == elementalFactor && chaos == chaosFactor) return;
+        elementalFactor = elemental;
+        chaosFactor = chaos;
+        double elementalRate = 0, otherRate = 0;
+        for (int i = 0; i < used; i++)
+        {
+            ref readonly var entry = ref entries[i];
+            elementalRate += entry.Rate.Elemental;
+            otherRate += entry.Rate.Other * (entry.Element == Element.Untyped ? 1 : chaos);
+        }
+        Elemental = elementalRate * elemental;
+        Other = otherRate;
+    }
+
     /// <summary>One source's share. A nonpositive amount removes the source.</summary>
     public double this[object source]
     {
@@ -87,6 +127,7 @@ public sealed class PlayerDegens
     void Set(object source, Rate next, Element element, double fire = 0, double cold = 0, double lightning = 0)
     {
         int index = Find(source);
+        double typedChaos = 0;
         if (next.Total > 0)
         {
             if (index < 0)
@@ -133,10 +174,13 @@ public sealed class PlayerDegens
         for (int i = 0; i < used; i++)
         {
             ref readonly var entry = ref entries[i].Rate;
+            if (entries[i].Element != Element.Untyped) typedChaos += entry.Other;
             physical += entry.Physical;
             elemental += entry.Elemental;
             other += entry.Other;
         }
+        elemental *= elementalFactor;
+        other += typedChaos * (chaosFactor - 1);
         Physical = physical;
         Elemental = elemental;
         Other = other;
@@ -165,5 +209,9 @@ public sealed class PlayerDegens
                     break;
             }
         }
+        rates[(int)DamageType.Fire] *= elementalFactor;
+        rates[(int)DamageType.Cold] *= elementalFactor;
+        rates[(int)DamageType.Lightning] *= elementalFactor;
+        rates[(int)DamageType.Chaos] *= chaosFactor;
     }
 }

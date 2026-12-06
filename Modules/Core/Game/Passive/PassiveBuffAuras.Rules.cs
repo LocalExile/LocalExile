@@ -32,8 +32,8 @@ public static partial class Game
     // player at contact (an applied aura's base_physical_damage_%_to_convert_to_fire or Reliquarian Kaom's Binding's
     // base_from_enemy_physical_damage_%_to_convert_to_fire), by the player's own conversion rules
     // (DamageStats.Conversion); null when none applies. Shaper of Flames' "Enemies Ignited by you have 40% of Physical
-    // Damage converted to Fire Damage" joins it while the monster burns with the player's ignite (<paramref name="stat"/>:
-    // the player's merged stats). Call in the area's frame.
+    // Damage converted to Fire Damage" joins it while the monster still carries an ignite from that source.
+    // Call in the area's frame.
     public static DamageConversion? EnemyAuraConversionLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now,
         Func<uint, int>? stat = null)
     {
@@ -51,15 +51,46 @@ public static partial class Game
                     if (target == Stat.BasePhysicalDamagePctToConvertToFire)
                         passivePhysToFire = ActorScale.Saturate((long)passivePhysToFire + value);
                 }
-        ApplyNearbyEnemyPhysicalToFire(stats, at, playerAt, stat, passivePhysToFire);
-        int ignited = stat?.Invoke(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire) ?? 0;
-        if (ignited > 0 && m.Ignites.Burning && Stat.BasePhysicalDamagePctToConvertToFire is var fireKey)
+        const int nearbyRadius = 30;
+        const uint nearbyFire = Stat.LocalNearbyEnemiesBasePhysicalDamagePctToConvertToFire;
+        int beltConversion = 0, shockConversion = 0;
+        AddItemConversions(player, playerAt);
+        foreach (var peer in player.Instance?.PlayersExcept(player.Id) ?? [])
+            if (peer.PlayerLife > 0 && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, player.Area))
+                AddItemConversions(peer, peer.Walk.Position(now));
+
+        int ignited = m.Ignites.ActivePhysicalConversion(now);
+        int ownIgniteConversion = stat?.Invoke(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire) ?? 0;
+        if (ownIgniteConversion > ignited && m.Ignites.HasActiveIgniteFrom(player.Id, now))
+            ignited = ownIgniteConversion;
+        if (ignited > 0 || beltConversion > 0)
         {
-            stats[fireKey] = stats.GetValueOrDefault(fireKey) + ignited;
-            Console.WriteLine($"[gateway] monster ({m.Label}) is ignited: {ignited}% of its physical damage converts to fire");
+            const uint fire = Stat.BasePhysicalDamagePctToConvertToFire;
+            stats[fire] = ActorScale.Saturate((long)stats.GetValueOrDefault(fire) + ignited + beltConversion);
+        }
+        if (shockConversion > 0)
+        {
+            const uint lightning = Stat.BasePhysicalDamagePctToConvertToLightning;
+            stats[lightning] = ActorScale.Saturate((long)stats.GetValueOrDefault(lightning) + shockConversion);
         }
         var conversion = DamageStats.Conversion(stats, Stats, attack: true);
         return conversion.IsEmpty ? null : conversion;
+
+        void AddItemConversions(Player owner, (int X, int Y) position)
+        {
+            bool isDefender = ReferenceEquals(owner, player);
+            int Read(uint key) => isDefender && stat is not null ? stat(key) : PlayerStat(owner, key);
+
+            if (Dist(at, position) <= nearbyRadius)
+            {
+                int nearby = Read(nearbyFire);
+                if (isDefender) nearby -= Math.Max(0, passivePhysToFire);
+                beltConversion = Math.Max(beltConversion, nearby);
+            }
+            if (m.Ailments.HasShockFrom(owner.Id, now))
+                shockConversion = Math.Max(shockConversion,
+                    Read(Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning));
+        }
     }
 
     // The sum of one stat of the player's passive enemy auras on this monster at contact, by the radius at that moment
@@ -114,7 +145,7 @@ public static partial class Game
     public static bool IsMonsterHindered(GameArea area, SpawnedMonster target, double at) =>
         target.HinderedUntil > at || target.TotemHinderedUntil > at
         || target.Effects[Stat.IsHindered] != 0 || SpiderHinder(target, at) > 0 || StormbindHinder(area, target, at) > 0
-        || WitherHinder(target, at) > 0 || BlightHinder(target, at).Slow > 0
+        || VariableHinder(target, at) > 0 || BlightHinder(target, at).Slow > 0
         || VoidSphereHinder(area, target, at) > 0 || TornadoHinder(area, target, at) > 0;
 
     // Whether the server applies this enemy aura: Overwhelm, blind, standard Ascendancy enemy auras, or a module's own.

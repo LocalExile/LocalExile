@@ -135,6 +135,12 @@ public static partial class Game
                 AuraRadius.Of(a, player.Pools.AuraAreaPct, SkillsFor(player), Stats),
                 player.Pools.AuraEffectPct + a.SupportEffectPct)).Concat(SharedAvianAuras(player))];
         player.Fortification = OwnFortificationShareLocked(player, AreaTime(player));
+        if (player.Pools.BuffAurasDoNotReachAllies) player.SharedAuras = [];
+        else
+        {
+            if (HasPerquilAllyLuck(player)) player.SharedAuras = [.. player.SharedAuras, PerquilLuck];
+            if (HasActiveGarbAura(player, GarbAllySpeedTemplate)) player.SharedAuras = [.. player.SharedAuras, GarbAllySpeed];
+        }
         SyncSharedAuraZones(player, player.SharedAuras);
     }
 

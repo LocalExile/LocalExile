@@ -194,6 +194,7 @@ static partial class Game
         using (ProjectileMutation(player))
         {
             double now = ProjectileWorldTime(player);
+            if (!m.EssenceDrain.Idle) CaptureSiphonPulsesBefore(player.Area, now);
             drain = m.EssenceDrain.TakeSpread(now);
             // PoE1: the spread carries the time the dead monster's Contagion had left; nothing spreads with none left.
             cast = m.Contagion.TakeSpread(now);
@@ -221,6 +222,7 @@ static partial class Game
     {
         if (m.Contagion.Idle) return;
         double now = ProjectileWorldTime(player);
+        if (!m.EssenceDrain.Idle) CaptureSiphonPulsesBefore(player.Area, now);
         var drain = m.EssenceDrain.TakeSpread(now);
         var cast = m.Contagion.TakeSpread(now);
         if (cast is null) return;

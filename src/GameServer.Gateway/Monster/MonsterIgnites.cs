@@ -55,9 +55,13 @@ public sealed class MonsterIgnites
         public bool ChaosCanIgnite { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
+        public bool Guaranteed { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
         public KillLootSupport Loot { get; init; }
         public DamageRanges Ranges => new(Min, Max, CriticalMin, CriticalMax);
+
+        public bool PassesChance(bool critical, Random random) =>
+            Guaranteed || critical && !CriticalNeedsIgniteChance || RandomRolls.Chance(Chance, 100, random);
 
         public Settings WithRanges(DamageRanges range) => this with
         {
@@ -132,15 +136,16 @@ public sealed class MonsterIgnites
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
     readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
-        KillLootSupport Loot = default, Player? SpreadOwner = null)
+        KillLootSupport Loot = default, Player? SpreadOwner = null, int PhysicalConversion = 0,
+        Player? EquivalentIgniteOwner = null, uint OwnerId = 0)
     {
         public bool Malediction { get; init; }
-        public int PhysicalConversion { get; init; }
     }
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner)
     {
         public bool Malediction { get; init; }
+        public uint? IgniteOwnerId { get; init; }
     }
 
     public bool HasMalediction(double now)
@@ -249,14 +254,14 @@ public sealed class MonsterIgnites
                 double dps = Effective(ignite);
                 if (dps <= strongest) continue;
                 strongest = dps;
-                spreadOwner = ignite.Proliferated ? ignite.SpreadOwner : null;
+                spreadOwner = ignite.EquivalentIgniteOwner ?? (ignite.Proliferated ? ignite.SpreadOwner : null);
             }
             return strongest;
         }
         double total = 0;
         foreach (var ignite in live.OrderByDescending(Effective).Take(limit))
         {
-            if (total == 0 && ignite.Proliferated) spreadOwner = ignite.SpreadOwner;
+            if (total == 0) spreadOwner = ignite.EquivalentIgniteOwner ?? (ignite.Proliferated ? ignite.SpreadOwner : null);
             total += Effective(ignite);
         }
         return total;
@@ -334,6 +339,14 @@ public sealed class MonsterIgnites
     public bool Burning => active.Count > 0;
     public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
 
+    public bool HasActiveIgniteFrom(uint owner, double now)
+    {
+        if (owner == 0) return false;
+        foreach (var ignite in active)
+            if (ignite.OwnerId == owner && ignite.From <= now && now < ignite.Until) return true;
+        return false;
+    }
+
     int spreadPhysicalConversion;
 
     public void SetLastPhysicalConversion(int percent)
@@ -378,9 +391,21 @@ public sealed class MonsterIgnites
         return false;
     }
 
+    /// <summary>The next start or expiry of an ignite after this time.</summary>
+    public double NextChangeAt(double now)
+    {
+        double next = double.PositiveInfinity;
+        foreach (var ignite in active)
+            if (ignite.From > now) next = Math.Min(next, ignite.From);
+            else if (ignite.Until > now) next = Math.Min(next, ignite.Until);
+        return next;
+    }
+
     /// <summary>The strongest ignite's damage per second at <paramref name="now"/> (0 when none burns; the
     /// <see cref="Stacks"/> strongest together).</summary>
     public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0, out _);
+
+    public double KillingDamagePerSecond { get; private set; }
 
     public double StrongestDamagePerSecond(double now)
     {
@@ -415,18 +440,31 @@ public sealed class MonsterIgnites
         TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out perSecond, spreadOwner: null, malediction: malediction);
 
     public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
-        int damageTakenPct, out double perSecond, Player? spreadOwner, bool malediction)
+        int damageTakenPct, out double perSecond, Player? spreadOwner, bool malediction) =>
+        TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out perSecond, spreadOwner, 0, malediction);
+
+    public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
+        int damageTakenPct, out double perSecond, Player? spreadOwner, int physicalConversion) =>
+        TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out perSecond, spreadOwner, physicalConversion, false);
+
+    public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
+        int damageTakenPct, out double perSecond, Player? spreadOwner, int physicalConversion, bool malediction) =>
+        TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out perSecond,
+            spreadOwner, physicalConversion, malediction, spreadOwner?.Id ?? 0);
+
+    public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
+        int damageTakenPct, out double perSecond, Player? spreadOwner, int physicalConversion, bool malediction, uint igniteOwnerId)
     {
         perSecond = 0;
         if (settings.NeverFromCrit) critical = false;
         if (settings.OnlyFromCrit && !critical) return false;
         if (immune || settings.Seconds <= 0
-            || (!critical || settings.CriticalNeedsIgniteChance) && !RandomRolls.Chance(settings.Chance, 100, random)
+            || !settings.PassesChance(critical, random)
             || avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
         return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
-            settings.Stacks, settings.Loot, spreadOwner, malediction);
+            settings.Stacks, settings.Loot, spreadOwner, physicalConversion, malediction: malediction, igniteOwnerId: igniteOwnerId);
     }
 
     /// <summary>An ignite already worked out (its chance rolled, its damage and duration final). True when added.</summary>
@@ -449,8 +487,15 @@ public sealed class MonsterIgnites
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot) =>
         Add(now, perSecond, seconds, false, 0, 0, 1, loot);
 
+    public bool AddEquivalentOnKill(double now, double perSecond, double seconds, Player owner) =>
+        AddEquivalentOnKill(now, perSecond, seconds, owner, 0);
+
+    public bool AddEquivalentOnKill(double now, double perSecond, double seconds, Player owner, int physicalConversion) =>
+        Add(now, perSecond, seconds, false, 0, 0, 1, physicalConversion: physicalConversion, equivalentIgniteOwner: owner);
+
     bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit,
-        KillLootSupport loot = default, Player? spreadOwner = null, bool malediction = false)
+        KillLootSupport loot = default, Player? spreadOwner = null, int physicalConversion = 0,
+        Player? equivalentIgniteOwner = null, bool malediction = false, uint? igniteOwnerId = null)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
@@ -458,7 +503,9 @@ public sealed class MonsterIgnites
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
-            SpreadOwner: radius > 0 ? spreadOwner : null) { Malediction = malediction });
+            SpreadOwner: radius > 0 ? spreadOwner : null, PhysicalConversion: physicalConversion,
+            EquivalentIgniteOwner: equivalentIgniteOwner, OwnerId: igniteOwnerId ?? (equivalentIgniteOwner ?? spreadOwner)?.Id ?? 0)
+            { Malediction = malediction });
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
@@ -518,6 +565,8 @@ public sealed class MonsterIgnites
                     DamageLoot = EarliestLootAt(mid);
                     DamageSpreadOwner = spreadOwner;
                     DamageLootAt = cuts[k - 1] + Math.Min(seconds, (damageToKill - pending - damage) / mitigated);
+                    if (pending + damage + mitigated * seconds >= damageToKill)
+                        KillingDamagePerSecond = live.Max(ignite => ignite.DamagePerSecond);
                 }
             }
             damage += mitigated * seconds;
@@ -585,7 +634,11 @@ public sealed class MonsterIgnites
     {
         foreach (var i in active.Count > 0 ? active : corpse)
             if (i.Spread > 0 && !i.Proliferated && i.From <= now && now < i.Until)
-                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner) { Malediction = i.Malediction };
+                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
+                {
+                    Malediction = i.Malediction,
+                    IgniteOwnerId = i.OwnerId,
+                };
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -600,20 +653,22 @@ public sealed class MonsterIgnites
 
     public bool ApplySpread(SpreadingIgnite? source, double now)
     {
+        uint igniteOwnerId = source?.IgniteOwnerId ?? source?.Owner?.Id ?? 0;
         int at = active.FindIndex(i => i.Proliferated && i.Until > now);
         if (at >= 0)
         {
             var current = active[at];
             if (source is { } same && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
                 && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
-                && same.Malediction == current.Malediction)
+                && same.Malediction == current.Malediction && igniteOwnerId == current.OwnerId)
                 return false;
             active[at] = current with { Until = now };
         }
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
         active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId, Loot: s.Loot,
-            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner) { Malediction = s.Malediction });
+            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner, OwnerId: igniteOwnerId)
+            { Malediction = s.Malediction });
         return true;
     }
 

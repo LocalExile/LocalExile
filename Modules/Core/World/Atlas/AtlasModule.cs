@@ -192,6 +192,8 @@ public sealed class AtlasModule : IModule
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
+        GameEvents.MapCompletionKill.Add(module.Manifest.Id, static (player, areaId, monster) =>
+            AtlasProgress.OfArea(areaId) is { IsNormalMap: true } node && AtlasProgress.CompletesMap(node, monster, player.Area));
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);

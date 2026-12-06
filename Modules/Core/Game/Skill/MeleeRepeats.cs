@@ -173,9 +173,5 @@ public static partial class Game
     public static MonsterIgnites.Settings RepeatAilment(MonsterIgnites.Settings ailment, double more) =>
         ailment.ScaleDamage(more);
 
-    public static MonsterPoisons.Settings RepeatAilment(MonsterPoisons.Settings ailment, double more) => ailment with
-    {
-        Min = ailment.Min * more, Max = ailment.Max * more,
-        CriticalMin = ailment.CriticalMin * more, CriticalMax = ailment.CriticalMax * more,
-    };
+    public static MonsterPoisons.Settings RepeatAilment(MonsterPoisons.Settings ailment, double more) => ailment.ScaleDamage(more);
 }

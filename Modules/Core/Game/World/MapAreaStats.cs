@@ -21,8 +21,7 @@ public static partial class Game
     // The league blocks a map load carries when the atlas tree holds any node of a family (the node id's atlas_<family>_).
     static readonly Dictionary<string, (uint Stat, int Value)[]> MapLeagueBlocks = new()
     {
-        ["blight"] = [(Stat.BlightPathPieceLengthModifierPct, 20), (Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal, -75),
-            (Stat.MapBlightTowerDamagePlusPctFinalFromAtlasPassive, 300)],
+        ["blight"] = [(Stat.BlightPathPieceLengthModifierPct, 20)],
         ["alva"] = [(Stat.MapIncursionLeague, 1)],
         ["harvest"] = [(Stat.MapHarvestSeedsAreTier1, 1), (Stat.MapHarvestSeedsOfOtherColoursHaveChanceToUpgradeOnCompletingPlot, 1)],
     };
@@ -413,6 +412,11 @@ public static partial class Game
         foreach (string family in mods.AtlasFamilies.Count == 0 ? families : families.Union(mods.AtlasFamilies, StringComparer.Ordinal))
             if (MapLeagueBlocks.TryGetValue(family, out var block))
                 foreach (var (stat, value) in block) Add(stat, value);
+        if (atlas.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0)
+        {
+            Add(Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal, -75);
+            Add(Stat.MapBlightTowerDamagePlusPctFinalFromAtlasPassive, 300);
+        }
         if (Stat.MapIncursionLeague is var incursion && stats.GetValueOrDefault(incursion) > 1) stats[incursion] = 1;
         // The three a map load always carries, 0 when nothing adds to them.
         foreach (uint always in new[] { Stat.MapItemDropQuantityPlusPct, Stat.MapItemDropRarityPlusPct, Stat.MapPackSizePlusPct })

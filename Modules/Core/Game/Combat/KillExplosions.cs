@@ -20,14 +20,14 @@ public static partial class Game
             var corpses = new SortedDictionary<uint, SpawnedMonster>();
             foreach (var (id, corpse) in world.Monsters)
                 if ((corpse.Dead || corpse.Life == 0) && !corpse.CorpseConsumed
-                    && corpse.Curses.All.Values.Any(c => c.RemainsOnDeath))
+                    && corpse.HasCurses && corpse.Curses.Applications.Any(c => c.RemainsOnDeath))
                     corpses.Add(id, corpse);
             return corpses;
         });
 
     static void RememberCursedCorpse(Player player, uint id, SpawnedMonster corpse)
     {
-        if (!corpse.CorpseConsumed && corpse.Curses.All.Values.Any(c => c.RemainsOnDeath))
+        if (!corpse.CorpseConsumed && corpse.HasCurses && corpse.Curses.Applications.Any(c => c.RemainsOnDeath))
         {
             var corpses = CursedCorpsesOf(player.Area);
             lock (corpses) corpses[id] = corpse;
@@ -61,7 +61,7 @@ public static partial class Game
                 int percent = 0;
                 if (!corpse.CorpseConsumed && ReferenceEquals(area.Monsters.GetValueOrDefault(id), corpse))
                 {
-                    foreach (var curse in corpse.Curses.All.Values)
+                    foreach (var curse in corpse.Curses.Applications)
                     {
                         if (!curse.RemainsOnDeath || curse.Until <= now) continue;
                         hasActiveCurse = true;
@@ -84,6 +84,7 @@ public static partial class Game
     {
         public int BannerPhysicalChance { get; init; }
         public int FungalChaosChance { get; init; }
+        public bool BleedingAtDeath { get; init; }
         public bool Any => CursedCorpsePhysicalPct > 0 || PrideChance > 0 || CursedVictimChaosChance > 0
             || BannerPhysicalChance > 0 || FungalChaosChance > 0;
     }
@@ -107,7 +108,11 @@ public static partial class Game
         if (fungalChance > 0 && !OnFungalGround(player, at, now)) fungalChance = 0;
         return new(corpsePercent, prideChance,
             victim.CursedAtDeath ? stats.GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct) : 0)
-            { BannerPhysicalChance = bannerChance, FungalChaosChance = fungalChance };
+        {
+            BannerPhysicalChance = bannerChance,
+            FungalChaosChance = fungalChance,
+            BleedingAtDeath = victim.Bleeds.DiedBurning || (victim.BleedingAtDeath ?? victim.Bleeds.IgnitedAt(now)),
+        };
     }
 
     static void CaptureEquippedHitExplosionLocked(SpawnedMonster target, IReadOnlyDictionary<uint, int> playerStats)
@@ -354,11 +359,10 @@ public static partial class Game
         {
             int generic = Get(Stat.EnemiesExplodeForPctLifeAsPhysicalDamage);
             int bleedingPercent = Get(Stat.BleedingEnemiesExplodeForPctLifeAsPhysicalDamage);
-            // The killing bleed tick clears the list before the death runs (MonsterIgnites.Clear keeps DiedBurning for this).
-            bleeding = corpse.Bleeds.Burning || corpse.Bleeds.DiedBurning;
+            var captured = equipment ?? CaptureKillEquipment(player, corpse, at, now, playerStats);
+            bleeding = captured.BleedingAtDeath;
             // A bleeding kill has both explosion modifiers; their percentages add (the generic one and the bleeding one
             // are separate sources on the same kill).
-            var captured = equipment ?? CaptureKillEquipment(player, corpse, at, now, playerStats);
             percent = (long)generic + (bleeding ? bleedingPercent : 0) + captured.CursedCorpsePhysicalPct;
             long physicalChance = (long)Get(Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePct)
                 + captured.PrideChance + captured.BannerPhysicalChance;

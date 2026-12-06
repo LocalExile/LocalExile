@@ -18,6 +18,7 @@ public sealed class PlayerHitRecovery
         bool Blocked = false, bool HasCurrentEnergyShield = false, bool AlwaysStun = false)
     {
         public uint MaximumEnergyShield { get; init; }
+        public uint MaximumMana { get; init; }
 
         public static readonly HitContext Default = new(Melee: true, PhysicalShare: 1.0);
         public HitContext() : this(Melee: true, PhysicalShare: 1.0) { }
@@ -36,6 +37,8 @@ public sealed class PlayerHitRecovery
 
     public static double Chance(int damage, uint maximumLife, Func<uint, int> get, HitContext hit)
     {
+        int manaThreshold = get(Stat.StunThresholdBasedOnPctManaInsteadOfLife);
+        bool shieldThreshold = get(Stat.StunThresholdBasedOnEnergyShieldInsteadOfLife) != 0;
         if ((damage <= 0 && !hit.AlwaysStun) || maximumLife == 0
             || get(Stat.CannotBeStunned) != 0 || get(Stat.BaseCannotBeStunned) != 0
             || hit.Attack && get(Stat.CannotBeStunnedByAttacks) != 0
@@ -46,12 +49,9 @@ public sealed class PlayerHitRecovery
             || hit.HasCurrentEnergyShield && get(Stat.OccultistImmuneToStunWhileHasEnergyShield) != 0
             // Unwavering Stance: "Cannot be Stunned".
             || get(Stat.KeystoneUnwaveringStance) != 0
-            || get(Stat.MaximumLifeIsOne) != 0
+            || get(Stat.MaximumLifeIsOne) != 0 && manaThreshold == 0 && !shieldThreshold
             || get(Stat.AvoidInterruptionPct) != 0) return 0;
-        // These need their own threshold calculation. Do not silently use life for a substituted threshold.
-        if (get(Stat.StunThresholdBasedOnPctManaInsteadOfLife) != 0
-            || get(Stat.StunThresholdBasedOnPctEnergyShieldInsteadOfLife) != 0
-            || get(Stat.StunThresholdBasedOnEnergyShieldInsteadOfLife) != 0
+        if (get(Stat.StunThresholdBasedOnPctEnergyShieldInsteadOfLife) != 0
             || get(Stat.OccultistStunThresholdIsBasedOnEnergyShieldInsteadOfLife) != 0) return 0;
         double chance;
         if (hit.AlwaysStun)
@@ -60,8 +60,10 @@ public sealed class PlayerHitRecovery
         }
         else
         {
-            double threshold = (maximumLife + hit.MaximumEnergyShield * (double)get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield) / 100)
-                * (1 + get(Stat.StunThresholdPlusPct) / 100.0);
+            double basis = manaThreshold != 0 ? hit.MaximumMana * (manaThreshold / 100d)
+                : shieldThreshold ? hit.MaximumEnergyShield : maximumLife;
+            double additional = hit.MaximumEnergyShield * (double)get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield) / 100;
+            double threshold = (basis + additional) * (1 + get(Stat.StunThresholdPlusPct) / 100.0);
             if (threshold <= 0) return 0;
             double physShare = Math.Clamp(hit.PhysicalShare, 0.0, 1.0);
             double inherent = hit.Melee ? 1.25 : 1.0;

@@ -129,7 +129,8 @@ public static partial class Game
         int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
         state.Carry = amount - damage;
         damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
+            IncomingResourceDefences.LessTakenPct(player.Pools, Get),
+            typedIncreasedPct: IncomingResourceDefences.ChaosOverTimeIncreasedPct(Get, player.InCausticCloud),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         return DamagePlayerChaosOverTime(player, damage, until, playerStats);
     }
@@ -152,6 +153,7 @@ public static partial class Game
             { state.MinionCarry.Remove(g.Id); continue; }
             double raw = m.MaxLife * source.Aura.ChaosLifePerMinute / 6000d;
             double amount = raw * MonsterDotTaken(m, DamageType.Chaos, now)
+                * MinionLinkDamageTaken(player, g, Math.BitDecrement(now))
                 * seconds + state.MinionCarry.GetValueOrDefault(g.Id);
             int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
             state.MinionCarry[g.Id] = amount - damage;

@@ -10,7 +10,7 @@ namespace GameServer.Gateway.Tests;
 public sealed partial class ReservationCurseSummonTests
 {
     [Fact]
-    public async Task Pacified_monsters_leave_caustic_ground_without_new_damage()
+    public async Task Caustic_ground_respects_pacify_and_applies_player_damage_modifiers_once()
     {
         using var battle = new ArrowRainAndMirageTests.Battle("Caustic Arrow");
         var player = battle.Player;
@@ -33,6 +33,22 @@ public sealed partial class ReservationCurseSummonTests
         Assert.Equal(0, suppressed.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute));
         Assert.Equal(1, suppressed.Stats[Stat.IsInCausticCloud]);
         Assert.Equal(6000, normal.Stats[Stat.BaseChaosDamageTakenPerMinute]);
+
+        player.InCausticCloud = true;
+        battle.StatOverrides[Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud] = 50;
+        battle.StatOverrides[Stat.ChaosDamageTakenOverTimePlusPct] = 30;
+        await Game.AddPlayerDebuff(player, 207, 0, new Dictionary<uint, int>
+        {
+            [Stat.BaseChaosDamageTakenPerMinute] = normal.Stats[Stat.BaseChaosDamageTakenPerMinute],
+        }, 30);
+
+        var stats = Game.PlayerStatValues(player);
+        Assert.Equal(50, stats.GetValueOrDefault(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud));
+        Assert.Equal(100, player.Degens.Other, 6);
+        double trapCarry = 0, physicalCarry = 0;
+        int loss = Game.ApplyGroundDegenOverTime(player, 0, 1, 1, 1, default, false, stats.GetValueOrDefault,
+            ref trapCarry, ref physicalCarry, out _, stats);
+        Assert.Equal(180, loss);
     }
 
     [Fact]

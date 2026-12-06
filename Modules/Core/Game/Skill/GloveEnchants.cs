@@ -293,8 +293,10 @@ public static partial class Game
                 continue;
             bool critical = critChance > 0
                 && RollCriticalStrike(player, critChance, gem.Stats, attack: isAttack, criticalRoll, playerStats);
+            var rolled = HitRollModifiers.RestrictCriticalDamage(hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls),
+                critical, playerStats, gem.Stats);
             var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls), critical: critical, attack: isAttack, now, mods,
+                rolled, critical: critical, attack: isAttack, now, mods,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: !isAttack);
             if (critical)

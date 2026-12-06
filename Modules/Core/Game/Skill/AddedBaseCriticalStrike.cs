@@ -9,12 +9,12 @@ public static class AddedBaseCriticalStrike
     public const uint Spell = Stat.SpellAdditionalCriticalStrikeChancePermyriad;
 
     public static int Chance(int intrinsic, long increasedPct, bool spell, Func<uint, int> player,
-        Func<uint, int>? skill = null)
+        Func<uint, int>? skill = null, int meleeMore = 0)
     {
         uint typed = spell ? Spell : Attack;
         long basis = (long)intrinsic + player(Generic) + player(typed)
             + (skill?.Invoke(Generic) ?? 0) + (skill?.Invoke(typed) ?? 0);
-        return CriticalChanceFinal.Project(basis, increasedPct, player, skill, spell);
+        return CriticalChanceFinal.Project(basis, increasedPct, player, skill, spell, meleeMore);
     }
 
     /// <summary>PoB Item.lua2325: native weapon base plus local BASE, then local INC, rounded to permyriad.

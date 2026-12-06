@@ -128,10 +128,12 @@ public static partial class Game
             int avoid = m.Effects[Stat.AvoidPoisonPct];
             if (avoid > 0 && RandomRolls.Chance(avoid, 100, AreaRng(player))) continue;
             double lasts = seconds * MonsterPoisons.SelfDuration(name => m.Effects[name]);
-            if (m.Poisons.Add(now, dps, lasts, default, player))
+            if (m.Poisons.Add(now, dps, lasts, default, player, preventsLifeRegeneration:
+                sources.GetValueOrDefault(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0))
             {
                 player.Area.ActivePoisonMonsters.Add(mid);
                 InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate);
+                ApplyIcefangChillLocked(player, m, now, sources.GetValueOrDefault);
                 ShowPoisonBuff(player, mid, m, PoisonBuffToShow(player, m, now));
                 spread++;
             }

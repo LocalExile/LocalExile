@@ -45,6 +45,19 @@ public static partial class Game
             }
     }
 
+    static int EquippedArmourMovementSpeed(Player player)
+    {
+        var catalog = ItemsFor(player);
+        int movement = 0;
+        foreach (var (row, equipped) in ItemsOf(player).EquipmentSnapshot())
+            if (row is PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves or PlayerInventories.Boots
+                && !IsInactive(player, equipped.Id) && catalog.ByHash(equipped.Item.TypeHash) is { } type)
+                movement += catalog.Defences(type)?.MovementSpeedPct ?? 0;
+        if (ActiveOffHand(player)?.Type is { Class: "Shield" } shield)
+            movement += catalog.Defences(shield)?.MovementSpeedPct ?? 0;
+        return movement;
+    }
+
     // Active item-tooltip values become flat inputs to the character-wide pool calculation.
     public static (decimal Armour, decimal Evasion, int EnergyShield, decimal Ward) EquippedBaseDefences(Player player, Func<uint, int>? get = null)
     {

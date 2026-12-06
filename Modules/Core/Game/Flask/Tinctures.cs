@@ -634,8 +634,14 @@ public static partial class Game
     // handles The Battle Within (on-hit Mana Burn), Grasping Nightshade (Wither and vines), Wildfire Phloem (Ignite
     // refresh & Covered in Ash on full life), and Nature's Concoction (adjacent flask charges on weapon hit, 0.5 s ICD).
     public static void TinctureOnWeaponHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
-        SpawnedMonster target, uint targetLifeBefore, double now, Random? random = null)
+        SpawnedMonster target, uint targetLifeBefore, double now, Random? random = null) =>
+        TinctureOnWeaponHitLocked(player, playerStats, target, targetLifeBefore, now, random,
+            WeaponFor(player) is { Melee: true, ItemClass: not null });
+
+    static void TinctureOnWeaponHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        SpawnedMonster target, uint targetLifeBefore, double now, Random? random, bool meleeWeapon)
     {
+        if (target.Invulnerable) return;
         var effects = player.TinctureEffects;
         if (!effects.AnyEffective) return;
         if (TinctureStat(playerStats, "tincture_applied") == 0) return;
@@ -656,7 +662,7 @@ public static partial class Game
             if (ashSeconds > 0 && targetLifeBefore == target.MaxLife)
                 target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + ashSeconds);
             int vines = Get("chance_to_apply_grasping_vines_on_tinctured_weapon_hit_%");
-            if (vines > 0 && !target.Invulnerable && RandomRolls.Chance(vines, 100, random))
+            if (vines > 0 && RandomRolls.Chance(vines, 100, random))
                 AddMonsterGraspingVineLocked(target, now);
         }
 
@@ -676,7 +682,7 @@ public static partial class Game
 
         // The Battle Within: gain Mana Burn stacks on weapon hit.
         int gain = Get("toxicity_stacks_gained_on_hit_with_tinctured_weapons");
-        if (gain <= 0) return;
+        if (gain <= 0 || RandomRolls.Chance(Get("chance_to_not_gain_tincture_toxicity_%"), 100, AreaRng(player))) return;
         int next = effects.AddBurnStacks(gain);
         int deactivateAt = Get("tinctures_deactivate_on_reaching_X_toxicity");
         if (deactivateAt > 0 && next >= deactivateAt)

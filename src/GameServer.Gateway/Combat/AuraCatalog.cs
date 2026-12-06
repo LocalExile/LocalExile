@@ -5,6 +5,8 @@
 /// </summary>
 public static class AuraCatalog
 {
+    public const string PerquilAllyLuck = "UniqueNearbyAlliesAreLucky";
+    public const string GarbAllySpeed = "NearbyAlliesCannotBeSlowedUnique__1";
     /// <summary>One active reservation skill: the skill id, its GrantedEffects row and id, its buff instance, and its gem's
     /// level and quality.</summary>
     public sealed record Aura(ushort SkillId, int Effect, string EffectId, string Name, ushort Buff, ushort BuffRow,
@@ -438,6 +440,12 @@ public static class AuraCatalog
                     case "AvianFlightShared":
                         Add(Stat.BaseMovementVelocityPlusPct); Add(Stat.MinionMovementSpeedPlusPct);
                         if (Stat.HasAviansFlight is var flight) family[flight] = 1;
+                        break;
+                    case PerquilAllyLuck:
+                        family[Stat.BaseExtraDamageRolls] = 1;
+                        break;
+                    case GarbAllySpeed:
+                        family[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
                         break;
                     case "PurityOfElements":
                         foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })

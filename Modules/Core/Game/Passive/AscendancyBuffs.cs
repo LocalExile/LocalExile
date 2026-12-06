@@ -586,13 +586,13 @@ public static partial class Game
             if (auras[i].Radius == 0 && auras[i].Template == HeartstopperTemplate) { template = auras[i]; break; }
         if (template is null) return null;
         var state = AscendancyBuffStates.GetOrCreateValue(player);
-        if (!double.IsFinite(state.HeartstopperStartedAt) || now < state.HeartstopperStartedAt)
+        if (!double.IsFinite(state.HeartstopperStartedAt))
             state.HeartstopperStartedAt = now;
         double elapsed = Math.Max(0, now - state.HeartstopperStartedAt);
         long index = (long)Math.Floor(elapsed / HeartstopperPhaseSeconds);
         bool hitPhase = (index & 1) == 0;
-        double remaining = HeartstopperPhaseSeconds - (elapsed - index * HeartstopperPhaseSeconds);
-        return (hitPhase, Math.Max(0.001, remaining),
+        double boundary = state.HeartstopperStartedAt + (index + 1) * HeartstopperPhaseSeconds;
+        return (hitPhase, Math.Max(0, boundary - now),
             StatValueFrom(template, Stat.TricksterHitDamageTakenPlusPctFinal),
             StatValueFrom(template, Stat.TricksterDamageOverTimeTakenPlusPctFinal));
     }
@@ -652,8 +652,9 @@ public static partial class Game
                     (long)merged.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsLightning) + extraLightning);
             merged[Stat.HallowingFlameConsumedByAllyRecently] = (int)Math.Min(int.MaxValue, hallowingConsumed);
         }
-        if (heartstopper is var (hitPhase, _, hitPct, dotPct))
+        if (heartstopper is var (hitPhase, remaining, hitPct, dotPct))
         {
+            StatsChangeAt(now + remaining, () => AreaTime(player));
             uint key = hitPhase ? Stat.TricksterHitDamageTakenPlusPctFinal : Stat.TricksterDamageOverTimeTakenPlusPctFinal;
             int value = hitPhase ? hitPct : dotPct;
             if (value != 0) merged[key] = ActorScale.Saturate((long)merged.GetValueOrDefault(key) + value);

@@ -8,6 +8,7 @@
 static class TownBench
 {
     public const string Type = "Metadata/Terrain/Missions/Hideouts/Objects/TownCraftingBench";
+    public const string MenagerieType = "Metadata/Terrain/Missions/Hideouts/Objects/MenagerieCraftingBench";
 
     /// <summary>A town's bench: its area cell and facing (radians), its object type and the model its room line names.</summary>
     public sealed record Placement(int X, int Y, float Rotation, string Type, string? Model);
@@ -23,4 +24,15 @@ static class TownBench
 
     /// <summary>The bench of the town whose area is <paramref name="areaHash"/>, or null.</summary>
     public static Placement? In(ushort areaHash) => Towns.GetValueOrDefault(areaHash);
+
+    public static Placement? In(AreaLayout layout)
+    {
+        if (layout.Hash != StashCatalog.MenagerieHub) return In(layout.Hash);
+        if (layout.Level is { } level
+            && level.RoomObjects.Concat(level.TileQuestObjects).FirstOrDefault(obj => obj.Type == MenagerieType) is { } bench)
+            return new(bench.X, bench.Y, bench.Rotation, MenagerieType, string.IsNullOrWhiteSpace(bench.Model) ? null : bench.Model);
+        // Older layouts lack the room object. Place it beside the Menagerie stash.
+        var at = layout.Near((471, 472));
+        return new(at.X, at.Y, 0, MenagerieType, null);
+    }
 }

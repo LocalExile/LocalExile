@@ -155,7 +155,7 @@ static class KitavaActFive
         readonly HashSet<uint> adds = [];
         readonly HashSet<Player> struckPlayers = [];
         readonly HashSet<(Player, uint)> struckMinions = [];
-        readonly Dictionary<(Player, uint), double> carry = [];
+        readonly Dictionary<uint, double> carry = [];
         uint id, heartId, signId;
         SpawnedMonster body;
         SpawnedMonster? heart;
@@ -505,21 +505,17 @@ static class KitavaActFive
                 double dps = patch is null || p.Immune || PlayerImmunities(p).Contains(DamageType.Physical) ? 0
                     : Stat(c, patch.Effect, body.Level, global::Stat.BasePhysicalDamageToDealPerMinute) / 60d;
                 p.Degens.Set(e, DamageType.Physical, dps); e.Dps = dps;
-                foreach (var g in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
+                if (stage is 1 or 3)
+                    ApplyCampaignMinionGroundLocked(p, now, seconds, DamageType.Physical, RateAt, carry,
+                        "Kitava devouring darkness damages minion");
+
+                double RateAt((int X, int Y) at)
                 {
-                    var m = g.Monster;
-                    if (!GolemCurrent(p, g) || m.Dead || m.Invulnerable || m.Life == 0 || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning") continue;
-                    var ground = stage is 1 or 3 ? patches.FirstOrDefault(h => now >= h.From && Distance(h.At, m.Walk.Position(now)) <= h.Radius) : null;
-                    if (ground is null) continue;
+                    var ground = patches.FirstOrDefault(h => now >= h.From && Distance(h.At, at) <= h.Radius);
+                    if (ground is null) return 0;
                     double rate = Stat(c, ground.Effect, body.Level, global::Stat.BasePhysicalDamageToDealPerMinute) / 60d;
-                    rate *= Math.Max(0, 1 + Stat(c, ground.Effect, body.Level, global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d);
-                    double value = rate * seconds * Math.Max(0, 1 + (m.Effects[global::Stat.BaseDamageTakenPlusPct] + m.Effects[global::Stat.PhysicalDamageTakenPlusPct]) / 100d) + carry.GetValueOrDefault((p, g.Id));
-                    int amount = (int)Math.Floor(value); carry[(p, g.Id)] = value - amount;
-                    amount = g.ShieldPool.Damage(amount, bypass: false, now);
-                    PublishEnergyShieldLocked(p, g);
-                    m.Life = (uint)Math.Max(0, (long)m.Life - amount);
-                    p.Minions.OutputQueue.Add(new([], "Kitava devouring darkness damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
-                    if (m.Life == 0) GolemDieLocked(p, g, now);
+                    return rate * Math.Max(0, 1 + Stat(c, ground.Effect, body.Level,
+                        global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d);
                 }
             }
             await Task.CompletedTask;

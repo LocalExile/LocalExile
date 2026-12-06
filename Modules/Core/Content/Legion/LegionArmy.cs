@@ -177,7 +177,25 @@ static class LegionArmy
         int sergeantChance = Math.Clamp(SergeantRewardChance(data, level) + stats.GetValueOrDefault(Stat.MapLegionSergeantsRewardAdditionalChancePct), 0, 100);
         bool[] generals = RollGenerals(data, chosen, level, stats, rng);
         var plans = new FactionPlan[chosen.Count];
-        for (int i = 0; i < plans.Length; i++) plans[i] = Compose(data, chosen[i], level, generals[i], stats, rng, sergeantChance);
+        var ranks = chosen.Select(faction => FindGroup(data, faction, level)).ToArray();
+        var eligible = new bool[chosen.Count];
+        int extraSergeants = Math.Clamp(stats.GetValueOrDefault(Stat.MapLegionAdditionalNumberOfSergeants), 0, 64);
+        if (extraSergeants > 0)
+            for (int i = 0; i < eligible.Length; i++)
+            {
+                int faction = chosen[i].Row;
+                var factionRanks = ranks[i];
+                eligible[i] = factionRanks is not null
+                    && data.MonsterCounts.Any(c => c.Faction == faction && factionRanks.TryGetValue(c.RankKey, out var rank) && rank.Col0 == 2)
+                    && VarietiesFor(data, faction, 2).Any();
+            }
+        int eligibleCount = eligible.Count(supplied => supplied);
+        for (int i = 0; i < plans.Length; i++)
+        {
+            int share = eligible[i] ? (extraSergeants + eligibleCount - 1) / eligibleCount : 0;
+            if (eligible[i]) { extraSergeants -= share; eligibleCount--; }
+            plans[i] = Compose(data, chosen[i], level, generals[i], stats, rng, sergeantChance, ranks[i], share);
+        }
         if (Campaign.ContainsKey(areaId)) for (int i = 0; i < plans.Length; i++) plans[i] = plans[i] with { Squads = [.. plans[i].Squads.Select(ScaleCampaign)] };
         return new ArmyPlan(level, plans);
     }
@@ -292,6 +310,10 @@ static class LegionArmy
     }
 
     /// <summary>The rank rows (by row) of the group with the highest MinLevel &lt;= level that has monster counts for the faction.</summary>
+    static IEnumerable<LegionData.MonsterVariety> VarietiesFor(LegionData data, int faction, int tier) =>
+        data.MonsterVarieties.Where(v => v.Faction == faction && v.RankKey >= 0 && v.RankKey < data.Ranks.Count
+            && data.Ranks[v.RankKey].Col0 == tier && MinLevelOf(data, data.Ranks[v.RankKey].BalanceKey) <= MaxLevel);
+
     static Dictionary<int, LegionData.Rank>? FindGroup(LegionData data, LegionData.Faction faction, int level)
     {
         var groups = data.Ranks.Where(r => MinLevelOf(data, r.BalanceKey) <= Math.Min(level, MaxLevel))
@@ -326,7 +348,7 @@ static class LegionArmy
     {
         int count = 1;
         if (addTwoPct > 0 && rng.Next(100) < addTwoPct) count += 2;
-        else if (addOnePct > 0 && rng.Next(100) < addOnePct) count += 1;
+        if (addOnePct > 0 && rng.Next(100) < addOnePct) count += 1;
         return RollRewards(pool, count, rng);
     }
 
@@ -348,9 +370,9 @@ static class LegionArmy
     /// - the Scarab and Atlas stats of <c>stats</c> (more sergeants, pack size, chest and monster rewards) add to these.
     /// </summary>
     static FactionPlan Compose(LegionData data, LegionData.Faction faction, int level, bool general,
-        IReadOnlyDictionary<uint, int> stats, Random rng, int sergeantChance)
+        IReadOnlyDictionary<uint, int> stats, Random rng, int sergeantChance,
+        IReadOnlyDictionary<int, LegionData.Rank>? rows, int extraSergeants)
     {
-        int extraSergeants = Math.Max(0, stats.GetValueOrDefault(Stat.MapLegionAdditionalNumberOfSergeants));
         int packSizePct = stats.GetValueOrDefault(Stat.MapLegionPackSizePlusPct);
         int extraChestRewards = Math.Max(0, stats.GetValueOrDefault(Stat.MapLegionChestsContainsAnAdditionalReward));
         int addOneRewardPct = Math.Clamp(stats.GetValueOrDefault(Stat.MapLegionMonstersWithRewardsHavePctChanceToGainAdditionalReward), 0, 100);
@@ -358,17 +380,17 @@ static class LegionArmy
         int monsterRewardPct = stats.GetValueOrDefault(Stat.MapLegionMonsterRewardChancePlusPct);
         int soldierRewardChance = monsterRewardPct > 0 ? Math.Clamp((int)Math.Round(10 * (100 + monsterRewardPct) / 100.0), 1, 100) : 0;
         var squads = new List<Squad>();
-        if (FindGroup(data, faction, level) is { } rows)
+        if (rows is not null)
             foreach (var count in data.MonsterCounts.Where(c => c.Faction == faction.Row && rows.ContainsKey(c.RankKey)).OrderBy(c => rows[c.RankKey].Col0))
             {
                 int tier = rows[count.RankKey].Col0;
                 if (tier == 3 && !general) continue;
                 int n = rng.Next(count.Col2, Math.Max(count.Col2, count.Col3) + 1);
-                if (tier == 2 && extraSergeants > 0) n += extraSergeants;
-                else if (tier <= 1 && packSizePct != 0) n = Math.Max(1, (int)Math.Round(n * Math.Max(0.25, (100 + packSizePct) / 100.0)));
-                var varieties = data.MonsterVarieties.Where(v => v.Faction == faction.Row && v.RankKey >= 0 && v.RankKey < data.Ranks.Count
-                    && data.Ranks[v.RankKey].Col0 == tier && MinLevelOf(data, data.Ranks[v.RankKey].BalanceKey) <= MaxLevel).ToList();
-                if (n <= 0 || varieties.Count == 0) continue;
+                if (tier <= 1 && packSizePct != 0) n = Math.Max(1, (int)Math.Round(n * Math.Max(0.25, (100 + packSizePct) / 100.0)));
+                var varieties = VarietiesFor(data, faction.Row, tier).ToList();
+                if (varieties.Count == 0) continue;
+                if (tier == 2) { n += extraSergeants; extraSergeants = 0; }
+                if (n <= 0) continue;
                 var per = new int[varieties.Count];
                 int totalWeight = varieties.Sum(v => Math.Max(1, v.SpawnWeight));
                 for (int i = 0; i < n; i++)
@@ -441,9 +463,8 @@ static class LegionArmy
         var types = data.ChestTypes.Where(t => t.Faction == faction.Row).ToList();
         if (types.Count == 0) return chests;
         // A faction has two chest monsters (LegionChestTypes, in row order): the plain War Chest (types[0]) and the
-        // War Hoard (types[1], the "Epic" chest). Tier 0 gives normal chests; Tier 1 rolls a War Hoard independently
-        // rather than erasing a normal chest. Atlas "War Supplies" (map_legion_army_additional_war_chest) adds War Hoards
-        // when types[1] exists (else normal chests); map_legion_league_force_war_chest guarantees at least one War Hoard.
+        // War Hoard (types[1], the "Epic" chest). Tier 0 gives normal chests; Tier 1 rolls a War Hoard independently.
+        // War Supplies adds normal War Chests. The force-war-chest stat guarantees a War Hoard.
         types.Sort((a, b) => a.Row.CompareTo(b.Row));
         var plainType = types[0];
         var hoardType = types.Count > 1 ? types[1] : types[0];
@@ -452,14 +473,17 @@ static class LegionArmy
         for (int i = 0; i < normalCount; i++)
             chests.Add(new ChestPlan(plainType.Col0, plainType.Chest, WarHoard: false, main.Col4, main.Col5, HardmodeChest: plainType.HardmodeChest));
 
-        int hoardCount = (rng.Next(100) < hoardPct ? 1 : 0)
-            + Math.Max(0, stats.GetValueOrDefault(Stat.MapLegionArmyAdditionalWarChest));
+        int hoardCount = rng.Next(100) < hoardPct ? 1 : 0;
         if (stats.GetValueOrDefault(Stat.MapLegionLeagueForceWarChest) > 0)
             hoardCount = Math.Max(1, hoardCount);
         int hoardFrom = hoardRow?.Col4 ?? 35;
         int hoardTo = hoardRow?.Col5 ?? 100;
         for (int i = 0; i < hoardCount; i++)
             chests.Add(new ChestPlan(hoardType.Col0, hoardType.Chest, WarHoard: true, hoardFrom, hoardTo, HardmodeChest: hoardType.HardmodeChest));
+
+        int extraChests = Math.Clamp(stats.GetValueOrDefault(Stat.MapLegionArmyAdditionalWarChest), 0, 32);
+        for (int i = 0; i < extraChests; i++)
+            chests.Add(new ChestPlan(plainType.Col0, plainType.Chest, WarHoard: false, main.Col4, main.Col5, HardmodeChest: plainType.HardmodeChest));
         return chests;
     }
 
