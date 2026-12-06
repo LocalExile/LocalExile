@@ -692,6 +692,19 @@ public static partial class Game
             ? gem.Stats.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute, 20000)
             : gem.Stats.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute, 37500);
         double dps = perMin / 60d;
+        if (isFire)
+        {
+            var stats = MergeSkillStats(playerStats, gem.Stats);
+            int Get(uint stat) => stats.GetValueOrDefault(stat);
+            double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
+                + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
+                + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct);
+            double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus);
+            dps *= Math.Max(0, 1 + increased / 100d) * Math.Max(0, 1 + multiplier / 100d)
+                * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
+                * DamageStats.SkillDotMore(DamageType.Fire, Get);
+        }
+        if (dps <= 0) return false;
         var dotState = ItemBowDots.GetOrCreateValue(target);
         double endsAt = now + duration;
         WeepingBlack? weeping = null;
