@@ -95,6 +95,7 @@ static partial class LegionMonolith
         var hold = Holds.GetValue(monster, _ => new Hold(e, member) { Broken = member.Broken, Revealed = member.Revealed });
         LegionStasis.ScaleFrozen(player, member.Id, monster, LegionScarabs.FrozenStats(e.FrozenDamageTakenPct, member), refill: false);
         monster.NoRewards = true;
+        LegionStasis.ShowBrokenOut(player, member.Id, hold.Broken);
         if (hold.Revealed && !hold.Broken) ArmFloor(module, player, hold, monster);
         else { monster.OnNonLethalZero = null; monster.EntranceGrace = true; monster.ScriptHeld = true; }
     }
@@ -121,7 +122,10 @@ static partial class LegionMonolith
                 bool revealed;
                 lock (hold) { hold.Broken = false; revealed = hold.Revealed; }
                 if (revealed && !monster.Dead && ResolveRunner(player, instance) is { } runner)
+                {
+                    LegionStasis.ShowBrokenOut(runner, hold.Member.Id, false);
                     ArmFloor(module, runner, hold, monster);
+                }
             }
         }
     }

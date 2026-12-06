@@ -392,7 +392,6 @@ static partial class LegionMonolith
                                         player.Instance.World.MonsterOrigins[member.Id] = origin with { Object = origin.Object with { StateMachine = reset } };
                                 }
                                 LegionStasis.SetOriginState(player, member.Id, LegionStasis.Revealed);
-                                LegionStasis.ShowBrokenOut(player, member.Id, false);
                             }
                             Arm(module, player, e, member);
                         }

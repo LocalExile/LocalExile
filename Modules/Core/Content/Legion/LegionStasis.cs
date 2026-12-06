@@ -211,7 +211,7 @@ static class LegionStasis
 
     /// <summary>A broken-out member waits for the release under EntranceGrace and takes no damage, so the client must not offer it as a
     /// target: no mini life bar, no hover panel (the ghosts' stats, LegionRevive.GhostStats). Through the area's Stats component, so a
-    /// player who joins later gets them too. False when Eternal Conflict re-freezes the member.</summary>
+    /// player who joins later gets them too. False when Eternal Conflict re-freezes the member; Arm syncs it with the hold after a reload or a restore.</summary>
     public static void ShowBrokenOut(Player player, uint id, bool broken)
     {
         player.Area.Stats.Set(id, Stat.HideMiniLifeBar, broken ? 1 : 0);
