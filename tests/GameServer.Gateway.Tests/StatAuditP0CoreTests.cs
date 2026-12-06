@@ -27,6 +27,7 @@ public sealed class StatAuditP0CoreTests
         Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
 
         bool projectedNova = false;
+        bool replicaHallow = false;
         int hallowMagnitude = 0;
         int consecrateVsRare = 0;
         using var stats = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
@@ -35,6 +36,7 @@ public sealed class StatAuditP0CoreTests
             values[Stat.GlobalAlwaysHit] = 1;
             values[Stat.GlobalCannotCrit] = 1;
             if (projectedNova) values[Stat.NovaSpellsCastAtTargetLocation] = 1;
+            if (replicaHallow) values[Stat.InflictHallowingFlameOnHitWhileOnConsecratedGround] = 1;
             if (hallowMagnitude != 0) values[Stat.HallowingFlameMagnitudePlusPct] = hallowMagnitude;
             if (consecrateVsRare != 0) values[Stat.CreateConsecratedGroundOnHitPctVsRareOrUniqueEnemy] = consecrateVsRare;
             return values;
@@ -128,6 +130,11 @@ public sealed class StatAuditP0CoreTests
             await Game.AreaSkillHit(player, doubleStrikeId, doubleStrike, (100, 100), (104, 100), immediate: true);
             Assert.DoesNotContain(player.FlaskGrounds.Grounds, g => g.Kind == FlaskGrounds.Kind.ConsecratedGround);
 
+            replicaHallow = true;
+            var replicaTarget = new SpawnedMonster("replica hallow", new(104, 100, 0), 0, 0, 100_000) { Hostile = true };
+            Assert.NotNull(Game.ApplyMonsterHitLocked(player, replicaTarget, 1));
+            Assert.Equal(0, replicaTarget.HallowingFlamePct);
+
             player.Area.Monsters.Clear();
             var rareTarget = new SpawnedMonster("consecrate rare", new(104, 100, 0), 0, 0, 1_000_000)
             { Hostile = true, Rarity = MonsterRarity.Rare };
@@ -135,7 +142,10 @@ public sealed class StatAuditP0CoreTests
             clock.At += 1;
             fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
             await Game.AreaSkillHit(player, doubleStrikeId, doubleStrike, (100, 100), (104, 100), immediate: true);
-            Assert.Contains(player.FlaskGrounds.Grounds, g => g.Kind == FlaskGrounds.Kind.ConsecratedGround);
+            var ground = player.FlaskGrounds.Grounds.First(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround);
+            player.Walk.Teleport(ground.X, ground.Y, clock.At);
+            Assert.NotNull(Game.ApplyMonsterHitLocked(player, replicaTarget, 1));
+            Assert.Equal(50.0, replicaTarget.HallowingFlamePct, 6);
         }
         finally
         {

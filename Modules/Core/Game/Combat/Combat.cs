@@ -6910,7 +6910,7 @@ public static partial class Game
                 AlchemistChargeOnHitLocked(player, m, hitNow);
                 NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, playerStats);
-                if (allyAt is null) ReplicaHallowOnHitLocked(player, m, hitNow, playerStats ?? PlayerStatValues(player));
+                if (allyAt is null) ReplicaHallowOnHitLocked(player, m, hitNow, playerStats ?? cullPlayer);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
             PenanceMarkOnHitLocked(player, m, hitNow);
