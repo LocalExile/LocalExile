@@ -271,7 +271,7 @@ public static class KingInMists
         player.KingPortentUntil = double.NegativeInfinity;
     }
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
+    internal static IDisposable CleanupOnUnload() => new Cleanup();
     sealed class Cleanup : IDisposable
     {
         public void Dispose()
