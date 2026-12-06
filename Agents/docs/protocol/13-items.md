@@ -1219,7 +1219,9 @@ preview/commit identity and all refusal/persistence rules are covered by the Gat
 **Corrupted** is bit 0 of the Base component's u8 `+0xc7` (the second u8 after the visual identity): the client's
 crafting checks read it ("input_is_corrupted" at `0x141d6c4f4`, `test byte ptr [base+0xc7], 1`). `Item.Corrupted` writes
 it and is saved with the item. A corrupted item takes only a Scroll of Wisdom, Tainted currency, or socket crafting
-bench recipes (at an added Vaal Orb cost); nothing removes corruption.
+bench recipes (at an added Vaal Orb cost); nothing removes corruption. An item that "Can be modified while Corrupted"
+(`local_item_allow_modification_while_corrupted`) takes ordinary crafting too (a Divine Orb rerolls it), but a second
+Vaal Orb on it is still refused, though the game allows one (Hands of the High Templar's extra implicits): not modelled.
 
 `CurrencyCorrupt` (`VaalCorruption.Apply` in `Modules/Core/Game/Item/VaalCorruption.cs`), same handler (`0x71`, `0x72`
 with Shift, and Hinekora's Lock `0x29d`/`0x2a0` foresight via `CurrencyResult`). Already-corrupted, mirrored, vestigial,
@@ -1268,9 +1270,10 @@ kind 0x1a; first u32 0 picks its text, 1 the Temple's): it has no slot, only a b
 named by the second u32 holds exactly one item and uses that item as currency, so the server keeps one
 `CurrencyIncursionCorrupt1` (Action `corrupt_item`) in row 71 and the client sends an ordinary 0x71 from it. The use
 sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off; the flag is saved in the use's own
-transaction, with the item and the spent Corrupt (`GameEvents.CurrencyQuestFlags`). The Corrupt never leaves row 71 (no pick,
-place, Ctrl+click, sell or trade offer: `GameEvents.RowHoldsItems`) and nothing else goes in; any Corrupt used sets the
-flag, so a character gets one corruption, and a Corrupt is refused once it is set (`GameEvents.CurrencyRefusal`). The
+transaction, with the item and the spent Corrupt (`GameEvents.CurrencyQuestFlags`). The Corrupt never leaves row 71
+(no pick, place, Ctrl+click, sell or trade offer: `GameEvents.RowHoldsItems`) and nothing else goes in; any Corrupt used
+sets the flag, so a character gets one corruption, and a Corrupt is refused once it is set
+(`GameEvents.CurrencyRefusal`). The
 Temple's Altar of Corruption is the same window with 1 and one `CurrencyIncursionCorrupt2` (`incursion_corrupt`), its
 gem altar `IncursionGemWindow` (kind 0x1b, the second u32 the inventory) with `CurrencyIncursionCorruptGem`; their rules
 are `VaalCorruption.DoubleCorrupt` (Craft of Exile's `locus` and GGG's Corruption Chamber announcement, 2018: two
