@@ -33,28 +33,21 @@ public sealed class PlayerDegens
     int used, free = -1;
     public double Total => Physical + Elemental + Other;
     public double Physical { get; private set; }
-    double elemental, other;
-    double elementalFactor = 1, chaosFactor = 1;
+    public double Elemental { get; private set; }
+    public double Other { get; private set; }
 
-    public double Elemental
+    int Find(object source)
     {
-        get => elemental * elementalFactor;
-        private set => elemental = value;
-    }
-    public double Other
-    {
-        get => chaosFactor == 1 ? other : other + TypedChaos() * (chaosFactor - 1);
-        private set => other = value;
-    }
-    public double RawChaos { get; private set; }
-
-    double TypedChaos()
-    {
-        double chaos = 0;
+        ArgumentNullException.ThrowIfNull(source);
         for (int i = 0; i < used; i++)
-            if (entries[i].Element != Element.Untyped) chaos += entries[i].Rate.Other;
-        return chaos;
+        {
+            var stored = entries[i].Source;
+            if (ReferenceEquals(stored, source) || stored is Mixed mixed && ReferenceEquals(mixed.Source, source)) return i;
+        }
+        return -1;
     }
+
+    double elementalFactor = 1, chaosFactor = 1;
 
     /// <summary>Applies current damage-taken modifiers while the caller settles ground damage in the area frame.</summary>
     public DamageFactors GroundDamageFactors(double elemental, double chaos) => new(this, elemental, chaos);
@@ -69,26 +62,29 @@ public sealed class PlayerDegens
             this.owner = owner;
             this.elemental = owner.elementalFactor;
             this.chaos = owner.chaosFactor;
-            owner.elementalFactor = elemental;
-            owner.chaosFactor = chaos;
+            owner.ApplyFactors(elemental, chaos);
         }
 
         public void Dispose()
         {
-            owner.elementalFactor = elemental;
-            owner.chaosFactor = chaos;
+            owner.ApplyFactors(elemental, chaos);
         }
     }
 
-    int Find(object source)
+    void ApplyFactors(double elemental, double chaos)
     {
-        ArgumentNullException.ThrowIfNull(source);
+        if (elemental == elementalFactor && chaos == chaosFactor) return;
+        elementalFactor = elemental;
+        chaosFactor = chaos;
+        double elementalRate = 0, otherRate = 0;
         for (int i = 0; i < used; i++)
         {
-            var stored = entries[i].Source;
-            if (ReferenceEquals(stored, source) || stored is Mixed mixed && ReferenceEquals(mixed.Source, source)) return i;
+            ref readonly var entry = ref entries[i];
+            elementalRate += entry.Rate.Elemental;
+            otherRate += entry.Rate.Other * (entry.Element == Element.Untyped ? 1 : chaos);
         }
-        return -1;
+        Elemental = elementalRate * elemental;
+        Other = otherRate;
     }
 
     /// <summary>One source's share. A nonpositive amount removes the source.</summary>
@@ -179,8 +175,9 @@ public sealed class PlayerDegens
             ref readonly var entry = ref entries[i].Rate;
             physical += entry.Physical;
             elemental += entry.Elemental;
-            other += entry.Other;
+            other += entry.Other * (entries[i].Element == Element.Untyped ? 1 : chaosFactor);
         }
+        elemental *= elementalFactor;
         Physical = physical;
         Elemental = elemental;
         Other = other;
