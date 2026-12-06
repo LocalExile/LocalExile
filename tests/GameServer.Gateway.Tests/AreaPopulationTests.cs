@@ -174,4 +174,27 @@ public class AreaPopulationTests
             SystemSettings.Default.Replace(saved);
         }
     }
+
+    // Issue #1175: MonsterPacks.MinCount..MaxCount is the variable range only; the unflagged (fixed) members come on top.
+    // Act8-ThugTorch (row 519): 2-4 Cruel Arsonists, 1 Spiteful Smuggler (Flag 0, Weight 1, __col1 = 1) and the
+    // Twisted Firestarter boss at 100%, so 4-6 members in all.
+    [Fact]
+    public void Fixed_pack_members_are_added_to_the_rolled_range()
+    {
+        const int arsonist = 1, smuggler = 2, firestarter = 3;
+        var thugTorch = new PackCatalog.Pack(519, "Act8-ThugTorch", 2, 4, 100, 1, [firestarter],
+            [(arsonist, 100), (smuggler, 1)], new Dictionary<int, int>())
+        { FixedEntries = [(smuggler, 1)], RandomEntries = [(arsonist, 100)], FixedCount = 1 };
+        var sizes = new HashSet<int>();
+        for (int seed = 0; seed < 200; seed++)
+        {
+            var spawns = AreaPopulation.AtPacks([(thugTorch, 100, 100, GameServer.Core.Protocol.Instance.MonsterRarity.Normal)], (x, y) => x is > 0 and < 200 && y is > 0 and < 200,
+                _ => true, seed);
+            Assert.Equal(1, spawns.Count(s => s.Variety == smuggler));
+            Assert.Equal(1, spawns.Count(s => s.Variety == firestarter));
+            Assert.InRange(spawns.Count(s => s.Variety == arsonist), 2, 4);
+            sizes.Add(spawns.Count);
+        }
+        Assert.Equal([4, 5, 6], sizes.Order());
+    }
 }

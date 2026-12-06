@@ -36,102 +36,303 @@ public static partial class Game
         });
     }
 
-    /// <summary>Where Flicker Strike takes the player: the monster the client's action picks (FlickerStrike) and the
-    /// landing next to it. Null when no monster is in range: the use is then refused (FlickerRefused).</summary>
+    /// <summary>Where Flicker Strike takes the player: a reachable monster in range (nearest to aim / clicked on initial
+    /// cast, or uniformly random on Multistrike repeats) and a random reachable landing beside it. Null when no
+    /// reachable monster is in range: the use is then refused (FlickerRefused) without spending mana or charges.</summary>
     public static (uint Id, (int X, int Y) At, (int X, int Y) Landing)? FlickerDestination(Player player, int effect,
-        ushort skillId, (int X, int Y) playerAt, (int X, int Y) aim, uint clicked, double now)
+        ushort skillId, (int X, int Y) playerAt, (int X, int Y) aim, uint clicked, double now, bool randomTarget = false)
     {
         var stats = SupportedSkill(player, skillId).Stats;
         int range = FlickerStrike.Range(GolemStat(stats, Stat.FlickerStrikeTeleportRangePlusPct),
             GolemStat(stats, Stat.ApplyCutDebuffOnHit) != 0);
-        var monsters = new List<(uint, (int, int), int, bool)>();
+        var monsters = new List<(uint Id, (int X, int Y) At, int Size, bool Hostile)>();
         foreach (var (id, m) in player.Area.Monsters)
         {
-            if (m.Dead || m.Life <= 0 || m.OwnerId is not null || MonsterAsleep(player, id)
+            if (m.Dead || m.Life <= 0 || m.OwnerId is not null || m.WorldHidden || MonsterAsleep(player, id)
                 || player.Instance is not null && !MonsterShown(player, id)) continue;
+            var effects = m.Effects;
+            if (effects[Stat.BaseCannotBeDamaged] > 0
+                || effects[Stat.IgnoredByEnemyTargetSelection] != 0
+                || effects[Stat.IsTrapObject] != 0
+                || effects[Stat.IsRemoteMine] != 0
+                || effects[Stat.IsWaterSphereOwnerId] != 0) continue;
             monsters.Add((id, m.Walk.Position(now), Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127), m.Hostile));
         }
-        if (FlickerStrike.Pick(monsters, playerAt, aim, range, clicked) is not { } pick) return null;
-        var wall = player.SightBarrier;
-        bool Walled((int X, int Y) a, (int X, int Y) b)
+        var rng = AreaRng(player);
+        var chosen = SelectFlickerCandidate(monsters, playerAt, aim, range, clicked, randomTarget, rng,
+            (uint id, (int X, int Y) at, ref int detourBudget) =>
+            {
+                var direct = MovementLanding(player, effect, playerAt, at);
+                return TryFlickerLandingAround(player, effect, stats, playerAt, id, at, direct, range, rng, ref detourBudget);
+            }, out int blocked);
+        if (chosen is not null) return chosen;
+        if (!randomTarget)
         {
-            if (wall.Count == 0) return false;
-            foreach (var cell in ClientPathfinder.Line(a, b))
-                if (wall.Contains(cell)) return true;
-            return false;
-        }
-        // A closed door or quest wall on the way stops the trip as it stops other movement skills (11-skills.md §9a).
-        if (Walled(playerAt, pick.At)) return (pick.Id, pick.At, MovementLanding(player, effect, playerAt, pick.At));
-        int size = player.Area.Monsters.TryGetValue(pick.Id, out var target) ? Math.Max(0, LivingCollision.Size(target)) : 0;
-        var layout = player.Layout;
-        var floor = layout.Walkable;
-        var sight = layout.Sight;
-        var barrier = player.Barrier;
-        var blockers = player.PlayerStationaryBlockers;
-        const int threshold = LivingCollision.PlayerSize + 1;
-        // The projectile grid with the door walls closed: the strike's own reach test (ClientPathfinder.InReach, open up to
-        // the target's body) on it.
-        Func<int, int, int>? line = wall.Count == 0 ? sight
-            : sight is null ? (cx, cy) => wall.Contains((cx, cy)) ? 0 : 1
-            : (cx, cy) => wall.Contains((cx, cy)) ? 0 : sight(cx, cy);
-        // A landing the player can stand on, clear of objects, reached without crossing a door wall.
-        bool stands(int x, int y) => (floor is null || floor(x, y) && !barrier.Contains((x, y)))
-            && !ClientPathfinder.ObjectBlocks(blockers, x, y, threshold, threshold + 3) && !Walled(playerAt, (x, y));
-        // Best with nothing between it and the target's body; else anywhere beside it.
-        var landing = FlickerLanding((x, y) => stands(x, y) && ClientPathfinder.InReach((x, y), pick.At, 0, 1000, size, line, 1),
-                playerAt, pick.At, size + threshold)
-            ?? FlickerLanding(stands, playerAt, pick.At, size + threshold) ?? playerAt;
-        return (pick.Id, pick.At, landing);
-    }
-
-    /// <summary>Where Flicker Strike lands the player beside its target (11-skills.md §9a: not on the client, a local
-    /// rule): on the line from the target back to where the player stood, <paramref name="contact"/> cells from the
-    /// target in Chebyshev distance (the client keeps a mover out of a body when the distance less the body's size is
-    /// below the mover's size + 1, ClientPathfinder.ObjectBlocks); when that cell does not fit, the fitting cell of that
-    /// square ring nearest to the line, then of the rings further out, up to 30 more; null when none fits.</summary>
-    public static (int X, int Y)? FlickerLanding(Func<int, int, bool> fits, (int X, int Y) from, (int X, int Y) target,
-        int contact)
-    {
-        contact = Math.Max(1, contact);
-        int dx = from.X - target.X, dy = from.Y - target.Y, longest = Math.Max(Math.Abs(dx), Math.Abs(dy));
-        if (longest == 0) (dx, longest) = (1, 1);
-        // The point of a ring on the line: its longer axis exactly at the ring.
-        (int X, int Y) OnLine(int ring) => (target.X + (int)Math.Round((double)dx * ring / longest),
-            target.Y + (int)Math.Round((double)dy * ring / longest));
-        var ideal = OnLine(contact);
-        if (fits(ideal.X, ideal.Y)) return ideal;
-        const int reach = 30;
-        for (int ring = contact; ring <= contact + reach; ring++)
-        {
-            var near = OnLine(ring);
-            (int X, int Y)? best = null;
-            long bestDistance = long.MaxValue;
-            void Consider(int x, int y)
+            double nearest = double.PositiveInfinity;
+            foreach (var entry in monsters)
             {
-                long d = (long)(x - near.X) * (x - near.X) + (long)(y - near.Y) * (y - near.Y);
-                if (d < bestDistance && fits(x, y)) (best, bestDistance) = ((x, y), d);
+                if (!entry.Hostile) continue;
+                double d = Math.Max(0, Dist(playerAt, entry.At) - Math.Max(0, entry.Size));
+                if (d < nearest) nearest = d;
             }
-            for (int x = target.X - ring; x <= target.X + ring; x++)
-            {
-                Consider(x, target.Y - ring);
-                Consider(x, target.Y + ring);
-            }
-            for (int y = target.Y - ring + 1; y < target.Y + ring; y++)
-            {
-                Consider(target.X - ring, y);
-                Consider(target.X + ring, y);
-            }
-            if (best is { } cell) return cell;
+            string detail = blocked > 0 ? $" ({blocked} in-range blocked by obstacle)"
+                : double.IsFinite(nearest) ? $" (nearest {nearest:0.1} > {range})" : " (no awake hostile)";
+            LastFlickerRefusalDetail.AddOrUpdate(player, detail);
         }
         return null;
+    }
+
+    internal const int FlickerMaxDetourSearches = 2;
+
+    internal delegate (int X, int Y)? FlickerLandingResolver(uint id, (int X, int Y) at, ref int detourBudget);
+
+    static readonly Store<Player, string> LastFlickerRefusalDetail = new();
+
+    /// <summary>A uniformly random hostile monster in range (for Multistrike repeat auto-targeting), or null when none is in range.</summary>
+    internal static (uint Id, (int X, int Y) At)? PickRandomFlickerTarget(
+        IReadOnlyList<(uint Id, (int X, int Y) At, int Size, bool Hostile)> monsters,
+        (int X, int Y) player, int range, Random rng)
+    {
+        (uint Id, (int X, int Y) At)? picked = null;
+        int seen = 0;
+        for (int i = 0; i < monsters.Count; i++)
+        {
+            var (id, at, size, hostile) = monsters[i];
+            if (!hostile || !FlickerStrike.InRange(player, at, size, range)) continue;
+            seen++;
+            if (rng.Next(seen) == 0) picked = (id, at);
+        }
+        return picked;
+    }
+
+    /// <summary>Preferred outer radius around a monster of <paramref name="monsterSize"/> for Flicker Strike's landing ring.</summary>
+    internal static int FlickerLandingOuterRadius(int monsterSize)
+    {
+        int size = Math.Max(0, monsterSize);
+        int minDist = Math.Max(2, size + 1);
+        return Math.Max(minDist + 2, size + 3);
+    }
+
+    /// <summary>Picks a random reachable cell around <paramref name="target"/> instead of stacking on its center,
+    /// preferring positions away from <paramref name="playerAt"/> so repeated strikes on a single target flicker around it.</summary>
+    internal static (int X, int Y) PickFlickerLanding((int X, int Y) playerAt, (int X, int Y) target, int monsterSize,
+        (int X, int Y) fallback, Func<int, int, bool> canStand, Random rng)
+    {
+        int size = Math.Max(0, monsterSize);
+        int minDist = Math.Max(2, size + 1);
+        int maxDist = FlickerLandingOuterRadius(size);
+        int minDistSq = minDist * minDist;
+        int maxDistSq = maxDist * maxDist;
+        int minStep = Math.Max(3, minDist);
+        int minStepSq = minStep * minStep;
+
+        (int X, int Y) preferred = fallback, ringOther = fallback, innerOther = fallback;
+        int preferredCount = 0, ringOtherCount = 0, innerOtherCount = 0;
+
+        for (int dy = -maxDist; dy <= maxDist; dy++)
+        {
+            int dySq = dy * dy;
+            int y = target.Y + dy;
+            for (int dx = -maxDist; dx <= maxDist; dx++)
+            {
+                int dSq = dx * dx + dySq;
+                if (dSq == 0 || dSq > maxDistSq) continue;
+                int x = target.X + dx;
+                if (x == playerAt.X && y == playerAt.Y) continue;
+
+                bool inRing = dSq >= minDistSq;
+                if (preferredCount > 0)
+                {
+                    if (!inRing) continue;
+                    int sdx = x - playerAt.X, sdy = y - playerAt.Y;
+                    if (sdx * sdx + sdy * sdy < minStepSq) continue;
+                    if (!canStand(x, y)) continue;
+                    preferredCount++;
+                    if (rng.Next(preferredCount) == 0) preferred = (x, y);
+                    continue;
+                }
+
+                if (ringOtherCount > 0 && !inRing) continue;
+                if (!canStand(x, y)) continue;
+
+                if (inRing)
+                {
+                    int sdx = x - playerAt.X, sdy = y - playerAt.Y;
+                    if (sdx * sdx + sdy * sdy >= minStepSq)
+                    {
+                        preferredCount = 1;
+                        preferred = (x, y);
+                    }
+                    else
+                    {
+                        ringOtherCount++;
+                        if (rng.Next(ringOtherCount) == 0) ringOther = (x, y);
+                    }
+                }
+                else
+                {
+                    innerOtherCount++;
+                    if (rng.Next(innerOtherCount) == 0) innerOther = (x, y);
+                }
+            }
+        }
+
+        if (preferredCount > 0) return preferred;
+        if (ringOtherCount > 0) return ringOther;
+        if (innerOtherCount > 0) return innerOther;
+        return fallback;
+    }
+
+    internal static bool FlickerHasSight((int X, int Y) a, (int X, int Y) b, Func<int, int, int> sightCell) =>
+        !ClientPathfinder.LineBelow(a, b, sightCell, 1);
+
+    internal static bool TryFlickerDetour((int X, int Y) playerAt, (int X, int Y) targetAt,
+        Func<int, int, bool> walkable, Func<int, int, int> sightCell, int mapW, int mapH,
+        int maxRange, int teleportRange, out (int X, int Y)? pathEnd)
+    {
+        pathEnd = null;
+        var path = ClientPathfinder.FindPath(playerAt, targetAt, walkable, mapW, mapH,
+            blockers: null, moverSize: 1, minRange: 0, maxRange: maxRange,
+            tolerance: -1, limit: ClientPathfinder.SearchLimit.Expansions1000,
+            sight: sightCell, precision: 1, out bool reached);
+        if (!reached) return false;
+        double pathLen = 0;
+        for (int i = 1; i < path.Count; i++) pathLen += Dist(path[i - 1], path[i]);
+        if (pathLen > Math.Max(80, teleportRange * 2.5)) return false;
+        if (path.Count > 0) pathEnd = path[^1];
+        return true;
+    }
+
+    internal static (uint Id, (int X, int Y) At, (int X, int Y) Landing)? SelectFlickerCandidate(
+        List<(uint Id, (int X, int Y) At, int Size, bool Hostile)> monsters,
+        (int X, int Y) playerAt, (int X, int Y) aim, int range, uint clicked, bool randomTarget,
+        Random rng, FlickerLandingResolver tryLanding, out int blocked)
+    {
+        blocked = 0;
+        if (randomTarget)
+        {
+            // On Multistrike repeats, prefer direct-sight targets with zero A* calls and only spend the bounded
+            // detour budget if every in-range monster is obstructed.
+            int zeroBudget = 0;
+            (uint Id, (int X, int Y) At)? deferred0 = null, deferred1 = null;
+            while (monsters.Count > 0)
+            {
+                var picked = PickRandomFlickerTarget(monsters, playerAt, range, rng);
+                if (picked is not { } pick) break;
+                if (tryLanding(pick.Id, pick.At, ref zeroBudget) is { } landing)
+                    return (pick.Id, pick.At, landing);
+                if (deferred0 is null) deferred0 = pick;
+                else if (deferred1 is null) deferred1 = pick;
+                blocked++;
+                RemoveFlickerMonster(monsters, pick.Id);
+            }
+            int repeatBudget = FlickerMaxDetourSearches;
+            if (deferred0 is { } d0 && repeatBudget > 0 && tryLanding(d0.Id, d0.At, ref repeatBudget) is { } l0)
+                return (d0.Id, d0.At, l0);
+            if (deferred1 is { } d1 && repeatBudget > 0 && tryLanding(d1.Id, d1.At, ref repeatBudget) is { } l1)
+                return (d1.Id, d1.At, l1);
+            return null;
+        }
+
+        int detourBudget = FlickerMaxDetourSearches;
+        while (monsters.Count > 0)
+        {
+            var picked = FlickerStrike.Pick(monsters, playerAt, aim, range, clicked);
+            if (picked is not { } pick) break;
+            if (tryLanding(pick.Id, pick.At, ref detourBudget) is { } landing)
+                return (pick.Id, pick.At, landing);
+            blocked++;
+            RemoveFlickerMonster(monsters, pick.Id);
+            if (clicked == pick.Id) clicked = 0;
+        }
+        return null;
+    }
+
+    static void RemoveFlickerMonster(List<(uint Id, (int X, int Y) At, int Size, bool Hostile)> monsters, uint id)
+    {
+        for (int i = monsters.Count - 1; i >= 0; i--)
+        {
+            if (monsters[i].Id != id) continue;
+            monsters[i] = monsters[^1];
+            monsters.RemoveAt(monsters.Count - 1);
+            return;
+        }
+    }
+
+    static (int X, int Y)? TryFlickerLandingAround(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
+        (int X, int Y) playerAt, uint targetId, (int X, int Y) targetAt, (int X, int Y) direct, int range,
+        Random rng, ref int detourBudget)
+    {
+        var layout = player.Layout;
+        if (layout.Walkable is not { } floor) return direct;
+        player.Area.Monsters.TryGetValue(targetId, out var targetMonster);
+        int size = Math.Clamp((targetMonster?.Variety?.ObjectSize ?? 1) - 1, 0, 127);
+        int outer = FlickerLandingOuterRadius(size);
+
+        var sight = layout.Sight;
+        var sightBarrier = player.SightBarrier;
+        var barrier = player.Barrier;
+        int strikeReach = MeleeSkillReach(player, WeaponFor(player), effect, stats) + 2;
+        if (OffhandWeaponFor(player) is { } offWeapon)
+            strikeReach = Math.Min(strikeReach, MeleeSkillReach(player, offWeapon, effect, stats) + 2);
+
+        bool InBounds(int x, int y) =>
+            (layout.GridW <= 0 || (uint)x < (uint)layout.GridW)
+            && (layout.GridH <= 0 || (uint)y < (uint)layout.GridH);
+
+        bool WalkableCell(int x, int y) => InBounds(x, y) && floor(x, y) && !barrier.Contains((x, y));
+
+        bool InStrikeReach((int X, int Y) cell) =>
+            targetMonster is null || SwingInReach(player, targetMonster, cell, targetAt, strikeReach);
+
+        int SightCell(int x, int y) =>
+            !InBounds(x, y) || sightBarrier.Contains((x, y)) ? 0
+            : sight is not null ? sight(x, y)
+            : ((x, y) == targetAt || WalkableCell(x, y) ? 1 : 0);
+
+        Func<int, int, int> sightCell = SightCell;
+        long ddx = (long)direct.X - targetAt.X, ddy = (long)direct.Y - targetAt.Y;
+        bool directReached = ddx * ddx + ddy * ddy <= (long)outer * outer && FlickerHasSight(direct, targetAt, sightCell);
+        (int X, int Y)? fallback = directReached && InStrikeReach(direct) ? direct : null;
+
+        if (!directReached)
+        {
+            if (detourBudget <= 0) return null;
+            detourBudget--;
+            // Direct sight clipped an obstacle (tree, pillar, corner, or solid wall). Allow blinking straight to
+            // the target when a short walkable detour connects to a cell with sight of it; reject sealed walls /
+            // closed doors instead of stopping short and spending a Frenzy Charge to swing at empty air.
+            int mapW = layout.GridW > 0 ? layout.GridW : 4096;
+            int mapH = layout.GridH > 0 ? layout.GridH : 4096;
+            if (!TryFlickerDetour(playerAt, targetAt, WalkableCell, sightCell, mapW, mapH,
+                    Math.Max(outer, strikeReach), range, out var pathEnd))
+                return null;
+            if (WalkableCell(targetAt.X, targetAt.Y) && InStrikeReach(targetAt))
+                fallback = targetAt;
+            else if (pathEnd is { } end && WalkableCell(end.X, end.Y) && InStrikeReach(end))
+                fallback = end;
+        }
+
+        bool CanStand(int x, int y, int clearance) =>
+            WalkableCell(x, y) && layout.WalkableFor(x, y, clearance)
+            && FlickerHasSight(targetAt, (x, y), sightCell) && InStrikeReach((x, y));
+
+        (int X, int Y) none = (int.MinValue, int.MinValue);
+        var chosen = PickFlickerLanding(playerAt, targetAt, size, none, (x, y) => CanStand(x, y, 1), rng);
+        if (chosen == none)
+            chosen = PickFlickerLanding(playerAt, targetAt, size, none, (x, y) => CanStand(x, y, 0), rng);
+        return chosen != none ? chosen : fallback;
     }
 
     // A Flicker Strike use refused for want of a monster in range (the client sent it for one it had not yet seen die):
     // nothing is paid, so the mana the client spent when it started the use is given back, as for an attack-move.
     public static Task FlickerRefused(Player player,
-        string skill)
+        string skill, (int X, int Y)? playerAt = null)
     {
-        Console.WriteLine($"[gateway] {player.Connection.Remote} {skill}: refused, no monster in range");
+        string where = playerAt is { } p ? $" from ({p.X}, {p.Y})" : "";
+        string detail = LastFlickerRefusalDetail.TryGetValue(player, out var d) ? d : "";
+        LastFlickerRefusalDetail.Remove(player);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} {skill}: refused, no monster in range{where}{detail}");
         return SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} ({skill} refused, cost back)");
     }
 

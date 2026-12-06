@@ -1864,14 +1864,12 @@ the player less its size is within 40 cells × (1 + `flicker_strike_teleport_ran
 it strikes in place. A predictive client's 0x1ab echo snaps only at 92+ cells, so the Gateway sends S→C 0x1b7 to
 the landing (`FlickerStrike`); the action still keeps the use's sequence for the camera's smoothing (+0x11d0).
 Where GGG lands the player beside the target is not on the client (nor published); the Gateway's local rule
-(`FlickerLanding`): the cell on the line from the target back to where the player stood, the monster's body size plus
-the player's plus one from the target in Chebyshev distance (just clear of the body, as the client's own blocking
-test); if it does not fit, the fitting cell of that square ring nearest to the line, else of the rings further out.
-A cell fits when the player can stand there clear of objects, reached without crossing a door wall, with the line to
-the target open up to its body as the strike's own reach test wants (`ClientPathfinder.InReach`); with no such cell
-the nearest one the player can stand on, else the player stays. The pick itself has no line-of-sight test
-(`0x141a5fa50`); a closed door or quest wall between the player and the target stops the trip short of it, as for the
-other movement skills. Not checked live.
+(`FlickerDestination`, `PickFlickerLanding`): a random cell in a ring around the target (from just clear of its body to
+`FlickerLandingOuterRadius`) that the player can stand on, in sight of the target and within the strike's reach,
+preferring cells at least three cells from where the player stood, so repeats on one target land around it. A target
+behind a pillar or a corner is reached by a short walkable detour (bounded `ClientPathfinder.FindPath`); one sealed
+behind a wall or a closed door is skipped for the next candidate, and with none reachable the use is refused. A
+Multistrike repeat goes to a random reachable monster in range. Not checked live.
 Its buff (BuffDefinitions 1344 `flicker_strike_speed_boost`, `base_movement_velocity_+%`) is the server's too:
 each use gives it for the skill's duration, and its bonus is in the movement speed the Gateway sends; increased buff
 effect does not scale it yet.
