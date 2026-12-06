@@ -147,6 +147,12 @@ public sealed class MinionTacticsTests
             Game.GolemStepLocked(f.Player, fighter, clock.Time);
             Assert.Equal(901u, fighter.Target);
             Assert.True(f.Player.Area.Buffs.Has(901, 1376, f.Player.Id));
+            var invalid = Enemy(f, 902, 108);
+            invalid.Dead = true;
+            invalid.Life = 0;
+            Assert.False(Game.SignalPreyLocked(f.Player, signal, gem, (108, 100), 902, clock.Time));
+            Assert.Equal(901u, f.Player.Summons.SignalledPrey!.Id);
+            Assert.True(f.Player.Area.Buffs.Has(901, 1376, f.Player.Id));
             Assert.True(Game.SignalPreyLocked(f.Player, signal, gem, (105, 100), 900, clock.Time));
             Assert.True(f.Player.Area.Buffs.Has(900, 1376, f.Player.Id));
             Assert.False(f.Player.Area.Buffs.Has(901, 1376, f.Player.Id));
@@ -254,6 +260,24 @@ public sealed class MinionTacticsTests
             Game.GolemStepLocked(golems.Player, golem, 1);
             Assert.Equal(feeding && !meatShield ? 900u : 0u, golem.Target);
         }
+    }
+
+    [Fact]
+    public async Task Concentrated_effect_scales_the_ascended_sentinel_radius_once()
+    {
+        async Task<double> CascadeRadius(bool linked)
+        {
+            using var f = new MinionUtilityTests.Fixture();
+            f.Equip(("Vaal Absolution", 20), ("Concentrated Effect Support", 20));
+            Link(f, linked ? [2] : [1, 1]);
+            var definition = new SummonCatalog.Definition("Absolution", "VaalAbsolution",
+                "Metadata/Monsters/TemplarJudge/AbsolutionTemplarJudgeVaal", Stat.BaseMaxNumberOfAbsolutionSentinels, 0);
+            uint id = await Game.SummonFighter(f.Player, Source(f, "Absolution"), definition, (100, 100), triggered: true);
+            return f.Player.Summons.Fighters[id].Abilities.Single(a => a.Id == "AbsolutionMinionVaalCascade").Radius;
+        }
+
+        double unlinked = await CascadeRadius(linked: false);
+        Assert.Equal(unlinked * Math.Sqrt(.7), await CascadeRadius(linked: true), 6);
     }
 
     [Fact]
