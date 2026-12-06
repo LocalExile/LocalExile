@@ -63,8 +63,9 @@ public static class KingInMists
     static readonly Store<InstanceState, Altar> Altars = new();
     sealed record Altar(uint Id, int X, int Y, int Reach);
 
-    // One host per instance: the long authored fight loop is a stored task, not a fire-and-forget start. The host keeps
-    // at most one running fight per actor id (a form swap is a new id), observes its faults, and cancels it on unload.
+    // One host per instance: the long authored fight loop is owned and observed, not a fire-and-forget start. The host
+    // keeps at most one running fight per actor id (a form swap is a new id), observes its faults, and cancels it on
+    // unload.
     static readonly RuleTable<InstanceState, FightHost> Hosts = new();
 
     // The official fetish create blobs at the arena's mapboss point (162, 174): (232, 490), (368, 491) and (298, 606),
@@ -281,17 +282,15 @@ public static class KingInMists
     }
 
     /// <summary>
-    /// The per-instance owner of the King's long fight tasks. Each actor id has one stored task; a task that is still
-    /// running rejects a duplicate start, and a completed one is replaced. <see cref="Stop"/> is the module unload:
+    /// The per-instance owner of the King's long fight loops. Each actor id has one active fight; a running fight
+    /// rejects a duplicate start, and a completed one is replaced. <see cref="Stop"/> is the module unload:
     /// it cancels every fight through one token and clears the store so the assembly can unload. The task is observed
-    /// here, so a cancelled or failed fight never surfaces as an unobserved task exception.
+    /// in <see cref="Run"/>, so a cancelled or failed fight never surfaces as an unobserved task exception.
     /// </summary>
     internal sealed class FightHost
     {
         readonly Dictionary<uint, Entry> fights = [];
         readonly CancellationTokenSource stop = new();
-
-        public int Count { get { lock (fights) return fights.Count; } }
 
         /// <summary>The running task for <paramref name="id"/>, or null when that actor already has a live fight.</summary>
         public Task? TryStart(uint id, Func<CancellationToken, Task> run)
@@ -299,8 +298,8 @@ public static class KingInMists
             Entry entry;
             lock (fights)
             {
-                // Admission is the entry's Active flag, set under this lock: Task.CompletedTask is completed, so the
-                // stored task cannot be the sentinel while Run is still on its way to assigning it.
+                // Admission is the entry's Active flag, set under this lock: a completed sentinel cannot admit a
+                // second fight while Run is still on its way back from the lock.
                 if (fights.TryGetValue(id, out var current) && current.Active) return null;
                 entry = new Entry();
                 fights[id] = entry;
@@ -344,8 +343,8 @@ public static class KingInMists
 
         sealed class Entry
         {
-            // Kept as a distinct object instead of comparing the stored task: the entry exists from admission, before
-            // the fight's task is available outside the lock.
+            // Kept as a distinct object instead of comparing tasks: the entry exists from admission, before the
+            // fight's task is available outside the lock.
             public bool Active = true;
         }
     }

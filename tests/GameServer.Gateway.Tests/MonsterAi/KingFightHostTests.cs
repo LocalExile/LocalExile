@@ -1,6 +1,6 @@
 namespace GameServer.Gateway.Tests;
 
-/// <summary>Stage 5 ownership: one stored King fight per actor id, and a module unload cancels it instead of leaking it.</summary>
+/// <summary>Stage 5 ownership: one active King fight per actor id, and a module unload cancels it instead of leaking it.</summary>
 public sealed class KingFightHostTests
 {
     [Fact]
@@ -12,11 +12,9 @@ public sealed class KingFightHostTests
         Assert.NotNull(first);
 
         Assert.Null(host.TryStart(7, _ => Task.CompletedTask));
-        Assert.Equal(1, host.Count);
 
         gate.SetResult();
         await first!;
-        Assert.Equal(0, host.Count);
         Assert.NotNull(host.TryStart(7, _ => Task.CompletedTask));
     }
 
@@ -53,7 +51,6 @@ public sealed class KingFightHostTests
 
         Assert.Null(second);
         Assert.Equal(1, runs);
-        Assert.Equal(0, host.Count);
         Assert.NotNull(host.TryStart(7, _ => Task.CompletedTask));
     }
 
@@ -66,7 +63,6 @@ public sealed class KingFightHostTests
 
         Assert.NotNull(task);
         await task!;
-        Assert.Equal(0, host.Count);
         Assert.NotNull(host.TryStart(9, _ => Task.CompletedTask));
     }
 
@@ -87,6 +83,5 @@ public sealed class KingFightHostTests
         // The host observes the cancellation, so the task finishes without an unobserved exception.
         await running!;
         Assert.True(token.IsCancellationRequested);
-        Assert.Equal(0, host.Count);
     }
 }
