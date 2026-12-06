@@ -75,6 +75,8 @@ public static class Machinarium
         public readonly List<Trigger> Triggers = [];
         public readonly int[] Choice = new int[3];
         public readonly HashSet<uint> Minions = [];
+        // Spawners already fired: two controllers' next chains can reach the same spawner (live 2026-12-06: monsters twice).
+        public readonly HashSet<(int X, int Y)> SpawnersUsed = [];
         public (int X, int Y) BossAt;
         public bool Planned, Created, BossSpawned, Dropped;
         public uint BossId;
@@ -115,10 +117,14 @@ public static class Machinarium
             if (!run.Created) await Create(player, run);
             if (!IsMonsterRunner(player)) return;
             double now = AreaTime(player);
-            double seconds = Math.Clamp(now - run.LastAt, 0, 1);
+            // All the time since the last tick: Roll spends at most the leg the client was sent, so a long tick cannot
+            // overrun it. Capping it at 1 s left the server's cart behind the client's after a slow tick; a player
+            // standing on the cart they saw was then outside its circle and the cart stopped (live 2026-12-06).
+            double seconds = Math.Max(0, now - run.LastAt);
             run.LastAt = now;
             var players = CampaignBossHelpers.ActivePlayers(player);
             var escorts = players.Where(p => p.PlayerLife > 0 && !p.Paused).Select(p => p.Walk.Position(now)).ToArray();
+            List<(double X, double Y)>? wake = null;
             foreach (var cart in run.Carts)
             {
                 if (cart.Delivered) continue;
@@ -128,9 +134,12 @@ public static class Machinarium
                     cart.Delivered = true;
                     Console.WriteLine($"[gateway] {Area}: {Arms[cart.Arm]} payload delivered");
                 }
-                else if (cart.Moving) await WakeTriggers(player, run, cart.Walk.Position);
+                else if (cart.Moving) (wake ??= []).Add(cart.Walk.Position);
             }
+            // The carts' moves go out first; the controllers' monsters, which take a while to spawn, after.
             await Show(player, run);
+            if (wake is not null)
+                foreach (var at in wake) await WakeTriggers(player, run, at);
             if (!run.BossSpawned && run.Choice.All(c => c > 0)) await SpawnBoss(player, run);
             if (run.BossSpawned) await Augments(player, run, players, now);
         }
@@ -341,6 +350,7 @@ public static class Machinarium
             var rng = AreaRng(player);
             foreach (var (type, x, y) in trigger.Spawners)
             {
+                if (!run.SpawnersUsed.Add((x, y))) continue;
                 string kind = type[(Objects.Length + "PayloadSpawner".Length)..];
                 if (!SpawnerMonsters.TryGetValue(kind, out var ids)
                     || ids.Select(Monsters.Find).FirstOrDefault(v => v is { Supported: true }) is not { } variety) continue;
