@@ -53,8 +53,14 @@ public static partial class BossMoves
         return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
     }
 
+    static readonly ConcurrentDictionary<int, bool> SequentialBarrages = new();
+
+    public static bool IsSequentialBarrage(SkillCatalog catalog, int effect) =>
+        effect == HydraBarrageEffect || (effect >= 0 && SequentialBarrages.GetOrAdd(effect, e =>
+            catalog.EffectStats(e, 1).Any(s => s.Item1 == Stat.ProjectilesBarrage && s.Item2 != 0)));
+
     public static bool IsBarrage(SkillCatalog catalog, int effect) =>
-        effect == HydraBarrageEffect || BarrageOf(catalog, effect) is not null;
+        IsSequentialBarrage(catalog, effect) || BarrageOf(catalog, effect) is not null;
 
     public const int GreustSpearBarrageEffect = 5623;
     public const int ForemanGroundSlamEffect = 6038;
