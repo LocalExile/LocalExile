@@ -31,6 +31,9 @@ public class BetrayalVaultTests
                 {
                     var player = runtime.PlayerOf(new InstanceState(), wire);
                     player.LeagueModule = new(league, modules);
+                    Assert.Equal(enabled, GameEvents.UsesNpcLeagueFlags(player, Game.Npcs.Find(JunTown)!));
+                    Assert.Equal(enabled, GameEvents.UsesNpcLeagueFlags(player, Game.Npcs.Find(JunVault)!));
+                    Assert.False(GameEvents.UsesNpcLeagueFlags(player, Game.Npcs.Find("Metadata/NPC/Act1/Tarkleigh")!));
                     ushort hash = AreaTransitionCatalog.HashOf(town)!.Value;
                     player.Use(player.Layout with { Id = town, Hash = hash });
                     Assert.DoesNotContain(TownNpcs.Of(hash)!.Placements(1), p => p.Id == JunTown);
@@ -53,22 +56,20 @@ public class BetrayalVaultTests
         Assert.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag, invite.LeagueFlagsRequired);
         Assert.Equal("Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout", NpcCatalog.HideoutInviteTarget(JunTown)?.HideoutNpcId);
 
-        // Jun's talk uses league flags, so the invite and the vault lore follow them.
-        var junTown = Game.Npcs.Find(JunTown)!;
-        var vault = Game.Npcs.Find(JunVault)!;
-        Assert.True(BetrayalModule.UsesLeagueFlags(junTown));
-        Assert.True(BetrayalModule.UsesLeagueFlags(vault));
-        Assert.False(BetrayalModule.UsesLeagueFlags(Game.Npcs.Find("Metadata/NPC/Act1/Tarkleigh")!));
-
         var none = new HashSet<string>();
         Assert.False(invite.Available(none, new HashSet<int>()));
         Assert.True(invite.Available(none, new HashSet<int> { BetrayalEncounter.JunTutorialCompleteLeagueFlag }));
 
         // Jun's Secret sets LQF 595, which shows the vault's other lore rows.
-        var secret = Assert.Single(Game.Npcs.TalksOf(vault), t => t.Row == 1946);
+        var lore = Game.Npcs.TalksOf(Game.Npcs.Find(JunVault)!);
+        var secret = Assert.Single(lore, t => t.Row == 1946);
         Assert.Contains(595, secret.LeagueFlagsSet);
-        foreach (var row in Game.Npcs.TalksOf(vault).Where(t => t.Row is 1947 or 1948 or 1950))
-            Assert.True(!row.Available(none, new HashSet<int>()) && row.Available(none, new HashSet<int> { 595 }));
+        foreach (int id in new[] { 1947, 1948, 1950 })
+        {
+            var row = Assert.Single(lore, t => t.Row == id);
+            Assert.False(row.Available(none, new HashSet<int>()));
+            Assert.True(row.Available(none, new HashSet<int> { 595 }));
+        }
     }
 
     [GameFilesFact]
