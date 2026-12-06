@@ -218,4 +218,106 @@ public sealed class SecondarySkillExecutionTests
         Assert.Equal(1, Game.BearTrapWalkFactor(immune, 1.1));
         int Own(uint name) => gem.Stats.GetValueOrDefault(name);
     }
+
+    [Fact]
+    public void Icicle_mine_aura_scales_critical_chance_stacks_to_500_cap_and_cleans_up_on_removal()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        var area = player.Area;
+        var clock = new ChargedDashTests.HeldClock { At = 10.0 };
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(f.Lifetime, clock);
+        try
+        {
+            const uint nearId = 9801, farId = 9802;
+            var near = new SpawnedMonster("near", new(115, 100, 0), 0, 0, 1000) { ObjectId = nearId, Hostile = true };
+            var far = new SpawnedMonster("far", new(160, 100, 0), 0, 0, 1000) { ObjectId = farId, Hostile = true };
+            area.Monsters[nearId] = near;
+            area.Monsters[farId] = far;
+            area.Grid.Set(new(nearId), (115, 100));
+            area.Grid.Set(new(farId), (160, 100));
+
+            ushort fanningSkill = Equip(f, "Icicle Mine of Fanning");
+            var fanning = Game.SupportedSkill(player, fanningSkill);
+            Assert.Equal(10, fanning.Stats.GetValueOrDefault(Stat.ColdProjectileMineEnemyCriticalStrikeChancePlusPctAgainstSelf));
+
+            var firstMine = new PlacedSkills.Placed(7001, fanningSkill, fanning.Effect, (100, 100), Mine: true,
+                Armed: 10.6, Until: 20.0, DamagePacket.Empty, fanning.Stats, 0, 0, false, 0);
+            player.Placed.All[firstMine.Id] = firstMine;
+            Game.KeepEnemyMineAura(player, firstMine, pyroclast: false);
+
+            // Unarmed mine grants neither aura crit nor client debuff row 1400.
+            area.Step(1, clock.At);
+            area.Zones.Update(moved: true);
+            Assert.Equal(0, Game.IcicleMineCriticalChance(near, clock.At));
+            Assert.False(area.Buffs.Has(nearId, 1400, firstMine.Id));
+
+            // Armed mine activates within 35-cell base radius, excluding enemies outside it.
+            clock.At = 11.0;
+            area.Step(2, clock.At);
+            area.Zones.Update(moved: false);
+            Assert.Equal(10, Game.IcicleMineCriticalChance(near, clock.At));
+            Assert.Equal(0, Game.IcicleMineCriticalChance(far, clock.At));
+            Assert.True(area.Buffs.Has(nearId, 1400, firstMine.Id));
+            Assert.False(area.Buffs.Has(farId, 1400, firstMine.Id));
+
+            ushort fireball = Equip(f, "Fireball");
+            int baseCrit = Game.SupportedCriticalChanceFor(player, fireball, release: true);
+            var vsGround = Game.SupportedCriticalChanceVsGround(player, fireball, release: true);
+            int expected10 = Game.SupportedCriticalChanceFor(player, fireball, release: true, extraIncrease: 10);
+            Assert.Equal(expected10, Game.CriticalChanceOn(player, nearId, baseCrit, null, vsGround));
+            Assert.Equal(baseCrit, Game.CriticalChanceOn(player, farId, baseCrit, null, vsGround));
+
+            // Aura effect scales per-mine value (40 * 1.5 = 60%); overlapping mines cap at 500%.
+            Game.RemoveEnemyMineAura(area, firstMine.Id);
+            player.Placed.All.Remove(firstMine.Id);
+            Assert.Equal(0, Game.IcicleMineCriticalChance(near, clock.At));
+            Assert.False(area.Buffs.HasRow(nearId, 1400));
+
+            using (OverrideStat(player, Stat.StormblastIciclePyroclastMineAuraEffectPlusPct, 50))
+            {
+                ushort sabotageSkill = Equip(f, "Icicle Mine of Sabotage");
+                var sabotage = Game.SupportedSkill(player, sabotageSkill);
+                Assert.Equal(40, sabotage.Stats.GetValueOrDefault(Stat.ColdProjectileMineEnemyCriticalStrikeChancePlusPctAgainstSelf));
+                for (uint i = 0; i < 9; i++)
+                {
+                    var mine = new PlacedSkills.Placed(7100 + i, sabotageSkill, sabotage.Effect, (100, 100), Mine: true,
+                        Armed: 10.6, Until: 20.0, DamagePacket.Empty, sabotage.Stats, 0, 0, false, 0);
+                    player.Placed.All[mine.Id] = mine;
+                    Game.KeepEnemyMineAura(player, mine, pyroclast: false);
+                }
+                area.Zones.Update(moved: false);
+                Assert.Equal(500, Game.IcicleMineCriticalChance(near, clock.At));
+            }
+
+            fireball = Equip(f, "Fireball");
+            baseCrit = Game.SupportedCriticalChanceFor(player, fireball, release: true);
+            vsGround = Game.SupportedCriticalChanceVsGround(player, fireball, release: true);
+            int expected500 = Game.SupportedCriticalChanceFor(player, fireball, release: true, extraIncrease: 500);
+            Assert.Equal(expected500, Game.CriticalChanceOn(player, nearId, baseCrit, null, vsGround));
+
+            using (OverrideStat(player, Stat.GlobalCannotCrit, 1))
+            {
+                int zeroCrit = Game.SupportedCriticalChanceFor(player, fireball, release: false);
+                var zeroGround = Game.SupportedCriticalChanceVsGround(player, fireball, release: false);
+                Assert.Equal(0, Game.CriticalChanceOn(player, nearId, zeroCrit, null, zeroGround));
+            }
+
+            Game.ClearEnemyMineAuras(player);
+            player.Placed.All.Clear();
+            Assert.Equal(0, Game.IcicleMineCriticalChance(near, clock.At));
+            Assert.False(area.Buffs.HasRow(nearId, 1400));
+        }
+        finally
+        {
+            Game.ClearEnemyMineAuras(player);
+            player.Placed.All.Clear();
+            area.Monsters.Remove(9801);
+            area.Monsters.Remove(9802);
+            area.Grid.Remove(new(9801));
+            area.Grid.Remove(new(9802));
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
 }

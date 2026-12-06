@@ -10,9 +10,9 @@ Nothing yet.
 ## Partly working
 
 - Socketed gem kills emit incremental `0x00c3` XP when exact client math matches, falling back to `0x00bf` otherwise.
-- Icicle Mine variants release their radial or aimed volleys and scale with the detonation chain. Pyroclast
-  variants apply armed mine Fire Exposure, then release a nova and mortars. Stormblast Mine applies its enemy
-  damage-taken aura while armed. The Icicle critical aura is open.
+- Icicle Mine variants release their radial or aimed volleys, scale with the detonation chain, and apply their
+  armed-mine enemy critical strike chance aura. Pyroclast variants apply armed mine Fire Exposure, then release a
+  nova and mortars. Stormblast Mine applies its enemy damage-taken aura while armed.
 - Trap and mine payloads support Arc chains, Contagion, corpse Offerings, Hexes and Marks, damage brands,
   Storm Call, Firestorm, Frost Bomb and Vortex. Offline checks exercise the paid placement and timed effects.
   Chain Reaction queues nearby armed traps from the same owner on an accepted trigger.

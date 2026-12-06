@@ -2992,6 +2992,9 @@ An attack thrown as a trap or mine is paced by the throw, not by the weapon's at
 A trap goes off when its duration ends (a Conversion Trap that was never set off only leaves); a mine is removed.
 Stormblast Mine's aura applies from arming to retirement. Its base range is 35 grid cells, and the increased
 damage taken from overlapping mines caps at 150% before combining with other damage-taken modifiers.
+Icicle Mine variants apply `cold_projectile_mine_aura` (`BuffDefinitions` row 1400, stat `0x28d4`) over the same 35-cell
+base aura range while armed; overlapping mines stack additively and cap at 500% increased critical strike chance against
+affected enemies (`0x142895200`).
 [GGG mine aura range](https://www.pathofexile.com/forum/view-thread/3324396/page/2#p24823327) ·
 [GGG Stormblast Mine behaviour](https://www.pathofexile.com/forum/view-thread/2627574).
 A trap or mine removed in the packet that starts its action vanishes without showing it, and one removed in the packet
