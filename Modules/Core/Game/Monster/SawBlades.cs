@@ -39,6 +39,27 @@ public static class SawBlades
         { NoContact = false, Effect = effect, Ailments = IncomingAilmentSettings(Get) };
     }
 
+    // The blade's attack and reach by level and skill, for the skill catalog they were worked out from: a sweep asks every
+    // half second per blade, and both read client tables (a linear GeometryAttack scan among them).
+    sealed class Shapes
+    {
+        public readonly Dictionary<(byte Level, ushort Skill), (SkillCatalog Catalog, MonsterAttack Attack, double Radius)> ByLevel = [];
+    }
+    static readonly RuleTable<MonsterCatalog.Variety, Shapes> Cache = new();
+
+    static (MonsterAttack Attack, double Radius) Shape(Player p, MonsterCatalog.Variety variety, byte level, ushort skill)
+    {
+        var catalog = SkillsFor(p);
+        var shapes = Cache.GetValue(variety, _ => new());
+        lock (shapes)
+            if (shapes.ByLevel.TryGetValue((level, skill), out var known) && ReferenceEquals(known.Catalog, catalog))
+                return (known.Attack, known.Radius);
+        var attack = Attack(p, variety, level, skill);
+        double radius = Radius(p, variety, level);
+        lock (shapes) shapes.ByLevel[(level, skill)] = (catalog, attack, radius);
+        return (attack, radius);
+    }
+
     /// <summary>Starts the blade: fast, from <paramref name="here"/> to three times as far past <paramref name="aim"/>.</summary>
     public static Task Launch(Player p, uint id, SpawnedMonster body, (int X, int Y) here, (int X, int Y) aim, double now, string log)
     {
@@ -54,8 +75,8 @@ public static class SawBlades
     public static async Task<(int X, int Y)> Sweep(Player p, uint id, SpawnedMonster body, MonsterCatalog.Variety variety, byte level,
         int bloodPerStack, bool started, (int X, int Y) here, double now, IEnumerable<Player> targets, Func<bool> current)
     {
-        var attack = Attack(p, variety, level, body.Kit[0].Attack.SkillId) with { CorruptedBlood = new(1, 5, 0, bloodPerStack) };
-        double radius = Radius(p, variety, level);
+        var (blade, radius) = Shape(p, variety, level, body.Kit[0].Attack.SkillId);
+        var attack = blade with { CorruptedBlood = new(1, 5, 0, bloodPerStack) };
         var previous = started ? body.Walk.Position(Math.Max(0, now - StepSeconds)) : here;
         bool Swept((int X, int Y) at)
         {
