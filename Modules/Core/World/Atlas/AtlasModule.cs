@@ -874,6 +874,7 @@ public static class AtlasFeature
             $"0x00bf inventory {invId}: {type.Name} ({type.Id}) consumed");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, invId, item.Id),
             $"0x0263 {type.Name} used");
+        await global::Game.SendSkillBookUseEffect(player);
         if (player.Connection.PlayerSent)
         {
             await global::Game.SendWorldRecord(player, player.Id,

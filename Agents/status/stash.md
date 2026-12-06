@@ -41,7 +41,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and the divination tab shows each held card with its count over the set. Fragment layout rows use both
   FirstSlotIndex and Subtab, including all eight current Allflame embers.
   Ctrl + click on currency goes to its affinity tab's slot (C→S 0xe1, live 2026-10-20) and a plain click on a currency
-  slot picks up the stack; the tab settings' affinities (0xd3) are saved, close the window and route Ctrl + click
+  slot picks up the stack; direct Ctrl + click (`C→S 0x00e0`) on non-quest items into a special tab with a crafting
+  slot (Currency, Essence, Blight, Delve, Ultimatum) routes them into the first free crafting slot; the tab settings'
+  affinities (0xd3) are saved, close the window and route Ctrl + click
   (premium tab, live 2026-11-24; guild tabs show no affinities without real guilds);
   the stash reopens on the account's last tab after a relog (0x7b affinity on the first open per connection) and keeps
   the panel's own tab while the connection lasts; tabs and items are account-wide (the account's row in
