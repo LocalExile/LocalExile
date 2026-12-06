@@ -138,7 +138,6 @@ public static partial class Game
             target.Walk.Teleport(destination.X, destination.Y, now);
             player.Area.Grid.Set(new(id), destination);
             target.ActionGeneration++;
-            target.SwingGeneration = null;
             Game.CancelMonsterAction(player.Area, target);
             target.LastTarget = null;
             session.World(id, InstanceProtocol.Teleport(id, destination.X, destination.Y), "Vaal Lightning Warp");

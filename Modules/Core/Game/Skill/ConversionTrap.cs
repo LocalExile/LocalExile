@@ -124,7 +124,6 @@ public static partial class Game
         Game.CancelMonsterAction(player.Area, monster);
         monster.Target = null;
         monster.LastTarget = null;
-        monster.SwingGeneration = null;
         monster.ClientChase = null;
         monster.ClientSwingAt = null;
         monster.ClientActionWalkStop = null;

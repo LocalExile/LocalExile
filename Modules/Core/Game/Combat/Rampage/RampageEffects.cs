@@ -252,7 +252,6 @@ public static partial class Game
         {
             target.StunSerial++;
             target.ActionGeneration++;
-            target.SwingGeneration = null;
             CancelMonsterAction(player.Area, target);
             target.FlinchUntil = Math.Max(target.FlinchUntil,
                 now + .35 * (1 + own.Get(Stat.BaseStunDurationPlusPct) / 100.0));
