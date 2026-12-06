@@ -714,7 +714,17 @@ if (-not $NoBuild) {
     # (Agents/docs/dev/modules.md, modding.md). One that does
     # not build is left out; the Gateway runs without it.
     if ($servers -contains 'Gateway') {
-        $mods = @(Get-ChildItem (Join-Path $repo 'Modules'), (Join-Path $repo 'Mods\Source') -Filter *.csproj -Recurse -ErrorAction SilentlyContinue)
+        $sourceModsDir = Join-Path $repo 'Mods\Source'
+        $sourceMods = @(if (Test-Path $sourceModsDir) {
+            foreach ($modDir in Get-ChildItem $sourceModsDir -Directory -ErrorAction SilentlyContinue) {
+                Get-ChildItem $modDir.FullName -Filter *.csproj -File -ErrorAction SilentlyContinue
+                $serverDir = Join-Path $modDir.FullName 'Server'
+                if (Test-Path $serverDir -PathType Container) {
+                    Get-ChildItem $serverDir -Filter *.csproj -File -ErrorAction SilentlyContinue
+                }
+            }
+        })
+        $mods = @(Get-ChildItem (Join-Path $repo 'Modules') -Filter *.csproj -Recurse -ErrorAction SilentlyContinue) + $sourceMods
         Step "building $($mods.Count) modules and mods ..."
         # One build of a generated solution, not one per project: MSBuild shares the projects they reference, and builds in
         # parallel. It goes on past a project that fails; those that depend on it fail too.

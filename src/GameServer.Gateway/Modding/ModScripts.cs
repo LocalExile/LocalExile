@@ -27,12 +27,14 @@ public static class ModScripts
     /// <summary>The compiler's errors, as <c>file(line,column): CS0000 text</c>.</summary>
     public sealed class CompileException(string message) : Exception(message);
 
-    /// <summary>The script files directly in a mod's folder (not its subfolders), in a stable order.</summary>
+    /// <summary>The script files in a mod's root folder (shared/legacy) and its <c>Server/</c> subfolder (excluding <c>Client/</c>), in a stable order.</summary>
     public static string[] Sources(string folder)
     {
-        string[] files = Directory.GetFiles(folder, "*.cs");
-        Array.Sort(files, StringComparer.Ordinal);
-        return files;
+        List<string> files = [.. Directory.GetFiles(folder, "*.cs")];
+        string server = Path.Combine(folder, "Server");
+        if (Directory.Exists(server)) files.AddRange(Directory.GetFiles(server, "*.cs"));
+        files.Sort(StringComparer.Ordinal);
+        return [.. files];
     }
 
     // Roslyn loads only here: a server with no scripts never pays for it.
