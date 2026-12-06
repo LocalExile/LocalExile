@@ -209,6 +209,15 @@ static class LegionStasis
         if (reveal && RewardIcon(rewards) is not null) player.Area.Stats.Set(id, Stat.MonsterHideMinimapIcon, 0);
     }
 
+    /// <summary>A broken-out member waits for the release under EntranceGrace and takes no damage, so the client must not offer it as a
+    /// target: no mini life bar, no hover panel (the ghosts' stats, LegionRevive.GhostStats). Through the area's Stats component, so a
+    /// player who joins later gets them too. False when Eternal Conflict re-freezes the member.</summary>
+    public static void ShowBrokenOut(Player player, uint id, bool broken)
+    {
+        player.Area.Stats.Set(id, Stat.HideMiniLifeBar, broken ? 1 : 0);
+        player.Area.Stats.Set(id, Stat.VirtualIsHiddenMonster, broken ? 1 : 0);
+    }
+
     /// <summary>The sequence of the next LegionBreakout action: a simple counter, never 0.</summary>
     static int sequences;
     static ushort NextSequence() => (ushort)((uint)Interlocked.Increment(ref sequences) % 0xffff + 1);
