@@ -103,10 +103,11 @@ public static partial class AtlasAnomalies
         }
         var tell = PlayerOf(player);
         uint cost = box.Cost;
-        // A dear open is shown first and paid with the next click (ESTIMATED: the client's confirmation is not captured).
-        if (cost > BoxFirstCost && state.ConfirmedCost != cost)
+        // A dear open is shown first and paid with the payer's next click (ESTIMATED: the client's confirmation is not
+        // captured); each party member confirms for themselves.
+        if (cost > BoxFirstCost && state.ConfirmedCosts.GetValueOrDefault(player.Id) != cost)
         {
-            state.ConfirmedCost = cost;
+            state.ConfirmedCosts[player.Id] = cost;
             await tell.Tell($"Opening the box again costs {cost:N0} Gold (open {box.Opens + 1} of {BoxMaxOpens}). Click it again to pay.");
             return;
         }
@@ -122,21 +123,31 @@ public static partial class AtlasAnomalies
         }
         uint next = NextBoxCost(cost, rng);
         int opens = box.Opens + 1;
-        bool paid = false;
+        bool paid = false, gone = false;
         Saves.Atomically(() =>
         {
-            // The progress is read again inside the transaction: another click may have paid in the meantime.
+            // The Anomaly and the progress are read again inside the transaction: another click, or the box's end in
+            // another instance, may have come in the meantime.
+            if (!ownerStash.LeagueQuestFlags.Contains(state.AnomalyLqf)) { gone = true; return; }
             var now = LoadBox(ownerStash);
             if (now.Opens != box.Opens || now.Cost != cost || stash.TrySpendGold(cost) is null) return;
             ownerStash.ChangeModuleData(BoxKey, _ => JsonSerializer.Serialize(new BoxProgress(opens, next)));
             paid = true;
         });
+        if (gone)
+        {
+            state.Cleared = true;
+            await tell.Tell("This Anomaly is no longer open on its owner's Atlas.");
+            return;
+        }
         if (!paid)
         {
             await tell.Tell($"Opening the box costs {cost:N0} Gold.");
             return;
         }
-        state.ConfirmedCost = 0;
+        state.ConfirmedCosts.Clear();
+        // The last open ends the box before its reward drops, so no click meanwhile finishes it a second time.
+        if (opens >= BoxMaxOpens) state.Cleared = true;
         await Send(player, InstanceEntities.Gold(stash.Gold), "0x026e Ventor's Strongbox gold balance");
         await DropBoxReward(player, state, reward);
         if (opens >= BoxMaxOpens)

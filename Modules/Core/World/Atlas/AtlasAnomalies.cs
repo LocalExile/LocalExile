@@ -62,8 +62,8 @@ public static partial class AtlasAnomalies
         public uint InteractiveObjectId;
         public int ObjX, ObjY;
         public string ObjPath = "";
-        /// <summary>The Gold cost of the next Strongbox open the player was shown and may now pay with another click.</summary>
-        public uint ConfirmedCost;
+        /// <summary>By player: the Gold cost of the next Strongbox open they were shown and may now pay with another click.</summary>
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, uint> ConfirmedCosts = new();
     }
 
     static readonly Store<InstanceState, EncounterState> Instances = new();

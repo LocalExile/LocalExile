@@ -179,8 +179,12 @@ public static partial class AtlasAnomalies
             var shape = ShapeOf(item) ?? new(1, 1, "");
             byte row = PlayerInventories.MainInventory;
             InventoryItem? placed = null;
+            bool taken = false;
+            var ownerStash = PersonalStashOf(owner);
             Saves.Atomically(() =>
             {
+                // Read again under the save lock: a party member or another instance of the Anomaly may have taken it.
+                if (!ownerStash.LeagueQuestFlags.Contains(state.AnomalyLqf)) { taken = true; return; }
                 var cell = items.FreeCell(row, shape.Width, shape.Height, ShapeOf);
                 if (cell is null && ExpandedInventoryGranted(player))
                 {
@@ -189,11 +193,17 @@ public static partial class AtlasAnomalies
                 }
                 if (cell is not { } at || items.Add(row, at.X, at.Y, item) is not { } added) return;
                 // The item, the saved selection and the Anomaly go together: a crash must not leave a repeatable gift.
-                var ownerStash = PersonalStashOf(owner);
                 ownerStash.ChangeModuleData(OfferKey(state.AnomalyLqf), _ => "");
                 ownerStash.ChangeLeagueQuestFlags([state.AnomalyLqf], false);
                 placed = added;
             });
+            if (taken)
+            {
+                box.Value = null;
+                state.Cleared = true;
+                await PlayerOf(player).Tell("This Anomaly is no longer open on its owner's Atlas.");
+                return;
+            }
             if (placed is null)
             {
                 await Send(player, InstanceChat.ChatLine("Not enough room in your inventory for this item."),
