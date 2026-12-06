@@ -36,8 +36,17 @@ public sealed class PlayerDegens
     double elemental, other;
     double elementalFactor = 1, chaosFactor = 1;
 
-    public double Elemental => elemental * elementalFactor;
-    public double Other => chaosFactor == 1 ? other : other + TypedChaos() * (chaosFactor - 1);
+    public double Elemental
+    {
+        get => elemental * elementalFactor;
+        private set => elemental = value;
+    }
+    public double Other
+    {
+        get => chaosFactor == 1 ? other : other + TypedChaos() * (chaosFactor - 1);
+        private set => other = value;
+    }
+    public double RawChaos { get; private set; }
 
     double TypedChaos()
     {
@@ -173,8 +182,8 @@ public sealed class PlayerDegens
             other += entry.Other;
         }
         Physical = physical;
-        this.elemental = elemental;
-        this.other = other;
+        Elemental = elemental;
+        Other = other;
     }
 
     /// <summary>Copies the known rates by damage type. Legacy elemental and other shares have no specified type.</summary>

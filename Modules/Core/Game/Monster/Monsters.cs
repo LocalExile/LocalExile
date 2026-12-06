@@ -4001,7 +4001,8 @@ public static partial class Game
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
             out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
-        if (damage > 0 && player.PlayerLife > 0) LeechOnHitTakenLocked(player, damage, now, stats);
+        if (player.PlayerLife > 0 && report.LifeLeech > 0)
+            ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
         if (!blocked)
         {
             ApplyEqualisingHitLocked(player, m);
