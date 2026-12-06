@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -36,16 +35,17 @@ public static partial class AtlasAnomalies
         public uint Revision;
     }
 
-    static readonly ConditionalWeakTable<Player, StrongBox<ActiveOffer?>> ActiveOffers = new();
+    // The window a player has open, emptied with the module's unload; it closes with the dialogue and when the player leaves.
+    static readonly Store<Player, ActiveOffer> ActiveOffers = new();
 
     static bool OfferWindowOpen(Player player) =>
-        ActiveOffers.TryGetValue(player, out var box) && box.Value is { } active
-        && ReferenceEquals(active.Instance, player.Instance)
-        && !player.Closed && !player.LeavingArea && player.Shop is null && !player.StashOpen && !player.GuildStashOpen;
+        ActiveOffers.TryGetValue(player, out var active) && ReferenceEquals(active.Instance, player.Instance)
+        && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Shop is null && player.ModuleWindow is null
+        && !player.BenchOpen && !player.StashOpen && !player.GuildStashOpen && !player.TradeStashOpen;
 
     static Task ClearOfferWindow(Player player)
     {
-        if (ActiveOffers.TryGetValue(player, out var box)) box.Value = null;
+        ActiveOffers.Remove(player);
         return Task.CompletedTask;
     }
 
@@ -134,8 +134,7 @@ public static partial class AtlasAnomalies
         var items = ItemsOf(player);
         var arranged = QuestRewardCatalog.Arrange(offered.Select(i => (items.NewItemId(), i)), ItemsFor(player));
         var npcObject = player.TalkingTo;
-        ActiveOffers.GetOrCreateValue(player).Value = new ActiveOffer(instance, npcObject, twiceCorrupted,
-            arranged.ToDictionary(i => i.Id));
+        ActiveOffers.AddOrUpdate(player, new ActiveOffer(instance, npcObject, twiceCorrupted, arranged.ToDictionary(i => i.Id)));
         player.Shop = null;
         player.BenchOpen = false;
         player.ModuleWindow = null;
@@ -167,12 +166,13 @@ public static partial class AtlasAnomalies
     /// consumes the Anomaly.</summary>
     static async Task TakeOfferAsync(Player player, uint offerId)
     {
-        if (!ActiveOffers.TryGetValue(player, out var box) || box.Value is not { } active
+        if (!ActiveOffers.TryGetValue(player, out var active)
             || player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)) return;
         await active.Gate.WaitAsync();
         try
         {
-            if (!ReferenceEquals(box.Value, active) || state.Cleared || !active.Offers.TryGetValue(offerId, out var offer)) return;
+            if (!ActiveOffers.TryGetValue(player, out var still) || !ReferenceEquals(still, active) || state.Cleared
+                || !active.Offers.TryGetValue(offerId, out var offer)) return;
             if (await LiveAnomalyOwner(player, state) is not { } owner) return;
             var items = ItemsOf(player);
             var item = offer.Item with { Price = [] };
@@ -199,7 +199,7 @@ public static partial class AtlasAnomalies
             });
             if (taken)
             {
-                box.Value = null;
+                ActiveOffers.Remove(player);
                 state.Cleared = true;
                 await PlayerOf(player).Tell("This Anomaly is no longer open on its owner's Atlas.");
                 return;
@@ -210,7 +210,7 @@ public static partial class AtlasAnomalies
                     "0x0017 Anomaly offer inventory full");
                 return;
             }
-            box.Value = null;
+            ActiveOffers.Remove(player);
             state.Cleared = true;
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [placed]),
                 $"0x00bf Anomaly offer item {placed.Id} into row {row} at ({placed.X}, {placed.Y})");
