@@ -36,6 +36,10 @@ using GameServer.Core.World;
 /// </summary>
 public readonly record struct SkillPoisonStats(bool AllDamage, int DoubleChance)
 {
+    internal bool AppliedByPlayer { get; init; }
+    internal int QuadrupleChance { get; init; }
+    internal int StackLimit { get; init; }
+
     /// <summary>The stats named after <paramref name="activeSkill"/> (an ActiveSkills Id, <c>artillery_ballista</c> or
     /// its transfigured/Royale variant) give a hit of that skill. <paramref name="get"/> is the caster's and the
     /// skill's merged stats read by id, where an equipped weapon's Crucible mod and the character's passives have
