@@ -634,7 +634,12 @@ public static partial class Game
     // handles The Battle Within (on-hit Mana Burn), Grasping Nightshade (Wither and vines), Wildfire Phloem (Ignite
     // refresh & Covered in Ash on full life), and Nature's Concoction (adjacent flask charges on weapon hit, 0.5 s ICD).
     public static void TinctureOnWeaponHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
-        SpawnedMonster target, uint targetLifeBefore, double now, Random? random = null)
+        SpawnedMonster target, uint targetLifeBefore, double now, Random? random = null) =>
+        TinctureOnWeaponHitLocked(player, playerStats, target, targetLifeBefore, now, random,
+            WeaponFor(player) is { Melee: true, ItemClass: not null });
+
+    static void TinctureOnWeaponHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        SpawnedMonster target, uint targetLifeBefore, double now, Random? random, bool meleeWeapon)
     {
         if (target.Invulnerable) return;
         var effects = player.TinctureEffects;
