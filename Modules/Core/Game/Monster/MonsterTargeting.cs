@@ -145,7 +145,7 @@ public static partial class Game
             // The incumbent keeps the pass even past its reach: the leash phase needs it to give up and walk home.
             if (live && ReferenceEquals(incumbentTarget, context.Player))
             {
-                if (!context.Monster.Aggro && candidate.Distance > Math.Max(1, MonsterNoticeRange(context.Monster)))
+                if (!context.Monster.Aggro && candidate.Distance > MonsterNoticeRange(context.Monster))
                     context.Monster.Target = null; // gave up: free for whoever comes
                 return TargetDecision.Accept;
             }
