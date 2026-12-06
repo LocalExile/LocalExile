@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Bestiary;

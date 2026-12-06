@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Bestiary;
