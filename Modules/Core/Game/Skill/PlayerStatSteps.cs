@@ -254,9 +254,6 @@ public static partial class Game
             ApplyThirstForBloodStats(player, stats);
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
-            int hasteExpiry = GetIn(stats, Stat.DebuffTimePassedMinusPctWhileAffectedByHaste);
-            if (hasteExpiry != 0 && auras.Any(aura => aura.AffectsSelf && aura.EffectId == "Haste"))
-                AddTo(stats, Stat.DebuffTimePassedPlusPct, -(long)hasteExpiry);
             if (ManaStaffAura(player) is { } staff && WeaponRestricted(player, staff.Effect) is null)
             {
                 var (manaCost, block) = ManaStaffGrants(staff);
@@ -264,6 +261,9 @@ public static partial class Game
                 AddTo(stats, Stat.BlockChancePlusPctFinalFromManaInfusedStaff, block);
             }
             if (OwnEternalBlessingActive(player)) stats[Stat.NonBlessingSkillsWithManaReservationAreDisabled] = 1;
+            int hasteExpiry = GetIn(stats, Stat.DebuffTimePassedMinusPctWhileAffectedByHaste);
+            if (hasteExpiry != 0 && auras.Any(aura => aura.AffectsSelf && aura.EffectId == "Haste"))
+                AddTo(stats, Stat.DebuffTimePassedPlusPct, -(long)hasteExpiry);
             // "X% increased Effect of Herald Buffs on you" (passives, gear and tattoos) scales the heralds' buff stats.
             int heraldEffectPct = GetIn(stats, Stat.HeraldEffectOnSelfPlusPct);
             int damagePerHerald = GetIn(stats, Stat.DamagePlusPctForEachHeraldAffectingYou);

@@ -281,8 +281,8 @@ public static class AilmentPanelStats
                 + (tinctureWeapon ? get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0)) / 100.0)
             : Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.Of(Slug(ailmentType) + "_dot_multiplier_+"))
                 + get(Stat.AilmentDotMultiplierPlus) + get(Stat.Of(ailment + "_dot_multiplier_+")) + localDotMultiplier
-                + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
                 + (ailment == "poison" ? context.PoisonDotMultiplierPlus : 0)
+                + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
                 + attackDotMultiplier
                 + (context.Spell && ailment == "poison" ? get(Stat.PoisonDotMultiplierPlusWithSpells) : 0)
                 + (bowAttack ? get(Stat.DotMultiplierPlusWithBowSkills) : 0)

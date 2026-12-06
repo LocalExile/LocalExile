@@ -223,6 +223,20 @@ public static partial class Game
     public static DamageModel.ResistanceValue MonsterHitResistance(SpawnedMonster m, DamageType type,
         Penetration.PerType pen, double now = double.NaN)
     {
+        var resistance = MonsterHitResistanceCore(m, type, pen, now);
+        int increased = type switch
+        {
+            DamageType.Fire => m.Effects[Stat.FireDamageResistancePlusPct],
+            DamageType.Cold => m.Effects[Stat.ColdDamageResistancePlusPct],
+            _ => 0,
+        };
+        return increased == 0 ? resistance
+            : resistance with { Value = ActorScale.Saturate(resistance.Value * (100L + increased) / 100) };
+    }
+
+    static DamageModel.ResistanceValue MonsterHitResistanceCore(SpawnedMonster m, DamageType type,
+        Penetration.PerType pen, double now)
+    {
         var resistance = HitMitigation.Resistance(Monsters, m.Variety, m.Level, type);
         if (type == DamageType.Chaos && m.HasSourceValues && m.SourceValues(OriginalSinZeroChaosResistance).Any())
             return resistance with { Value = 0, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
@@ -245,18 +259,11 @@ public static partial class Game
             if (lowest is int ownResist)
                 return resistance with { Value = ownResist, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
         }
-        int value = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now)
-            + ScorchedResistance(m, type, now)
-            + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
-            + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
-            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now));
-        int increased = type switch
-        {
-            DamageType.Fire => m.Effects[Stat.FireDamageResistancePlusPct],
-            DamageType.Cold => m.Effects[Stat.ColdDamageResistancePlusPct],
-            _ => 0,
-        };
-        return resistance with { Value = ActorScale.Saturate(value * (100L + increased) / 100),
+        return resistance with { Value = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now)
+                + ScorchedResistance(m, type, now)
+                + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
+                + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
+                + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)),
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
                 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
     }

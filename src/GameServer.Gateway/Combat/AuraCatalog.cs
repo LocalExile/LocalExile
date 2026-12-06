@@ -433,12 +433,6 @@ public static class AuraCatalog
                 }
                 switch (Family(aura.EffectId))
                 {
-                    case PerquilAllyLuck:
-                        family[Stat.BaseExtraDamageRolls] = 1;
-                        break;
-                    case GarbAllySpeed:
-                        family[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
-                        break;
                     case "AvianMightShared":
                         Add(Stat.ChanceToDealDoubleDamagePct); Add(Stat.MinionChanceToDealDoubleDamagePct);
                         if (Stat.HasAviansMight is var might) family[might] = 1;
@@ -446,6 +440,12 @@ public static class AuraCatalog
                     case "AvianFlightShared":
                         Add(Stat.BaseMovementVelocityPlusPct); Add(Stat.MinionMovementSpeedPlusPct);
                         if (Stat.HasAviansFlight is var flight) family[flight] = 1;
+                        break;
+                    case PerquilAllyLuck:
+                        family[Stat.BaseExtraDamageRolls] = 1;
+                        break;
+                    case GarbAllySpeed:
+                        family[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
                         break;
                     case "PurityOfElements":
                         foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
