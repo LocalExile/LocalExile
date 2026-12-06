@@ -144,7 +144,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster AI: area-owned scheduler, one executor action per body, idle LOD
   ([refactor](../docs/refactor/monster-ai.md)). In-process base/head differential 2026-12-07: planner and phase
   order identical; Base keys chase deadlines per owner, so the S23 co-op handoff matches base; Budgeted keeps
-  the area-wide chase clock.
+  the area-wide chase clock. A committed test pins the production handoff wiring.
 - Scripted encounters (Gruthkul, Atlas, Act 6-10) are per-instance `IEncounter` objects on one area
   encounter host: one step per area frame, every viewer bound, no per-player `AreaTick`, no per-fight
   `Gate`, no static fight store. King keeps its stored `FightHost`; Sirus keeps its static home fight

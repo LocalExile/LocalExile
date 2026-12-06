@@ -123,11 +123,12 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   worktree, two runs per side): S01-S09, S11, S13 and S14 produced byte-identical normalized traces, so the
   `Monsters.cs` `PlanMonsterAi` -> `MonsterAiPass`/`MonsterPlanPhases` hunk keeps phase/order/state behavior.
   S23 first found an area-wide cadence residual; Base now keys the chase clock per acting player and the
-  re-run is byte-identical to base, while Budgeted keeps the area clock. S15-S17/S20-S22 are head-only
-  invariants (host, PhaseController, King host, leaving route, intents); S18/S19 (Abberath/Shaper) and
-  map-realm co-op remain `not-reproduced`. Full report:
+  re-run is byte-identical to base, while Budgeted keeps the area clock. A committed test drives the real
+  `PlanMonsterAi` path with a Base cadence across a co-op handoff, so dropping the acting player from the cadence
+  call sites fails the suite. S15-S17/S20-S22 are head-only invariants (host, PhaseController, King host, leaving
+  route, intents); S18/S19 (Abberath/Shaper) and map-realm co-op remain `not-reproduced`. Full report:
   `artifacts/pr-1914/parity/evidence/03-in-process/03-report.md` (local, not committed).
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1525 passed, 1 skipped,
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1526 passed, 1 skipped,
   0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
   concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key, the base MinAgroRange targeting,
   SideBoss/Gemling kill semantics, both AI timing modes, encounter leaving/stop isolation and the Atlas
