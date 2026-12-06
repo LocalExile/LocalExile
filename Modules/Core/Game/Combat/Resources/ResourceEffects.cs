@@ -332,6 +332,34 @@ public static partial class Game
         }
     }
 
+    static void ApplyTravelAndGuardSkillUseLocked(Player player, double now, bool activated, int effect,
+        IReadOnlyDictionary<uint, int> raw)
+    {
+        if (!activated || effect < 0) return;
+        int loseFrenzyOnTravel = raw.GetValueOrDefault(Stat.LoseAFrenzyChargeOnTravelSkillUsePctChance);
+        if (loseFrenzyOnTravel > 0 && SkillsFor(player).IsTravel(effect))
+        {
+            var charges = ChargesOf(player);
+            var limits = charges.Limits(ChargeType.Frenzy);
+            if (!charges.Converted(ChargeType.Frenzy) && charges.Effective(ChargeType.Frenzy) > limits.Minimum
+                && RandomRolls.Chance(loseFrenzyOnTravel, 100, AreaRng(player)))
+            {
+                charges.State.Lose(ChargeType.Frenzy, 1, limits);
+                ProjectilesFor(player).PresentCharges();
+            }
+        }
+        if (SkillsFor(player).IsGuard(effect))
+        {
+            if (raw.GetValueOrDefault(Stat.DispelBleedOnGuardSkillUse) != 0)
+                player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+            if (raw.GetValueOrDefault(Stat.DispelCorruptedBloodOnGuardSkillUse) != 0)
+                RemoveCorruptedBlood(player, now, 0);
+            if (raw.GetValueOrDefault(Stat.RecoverPctOfMaximumManaOver1SecondOnGuardSkillUse) is > 0 and var manaPercent)
+                ResourceEffectsOf(player).Mana.RecoverOver(ResourceEffectsTime(player),
+                    player.Pools.Mana * (decimal)manaPercent / 100m, 1, ManaRecoupRate(raw.GetValueOrDefault));
+        }
+    }
+
     static void AdvanceMinionPoolLossLocked(Player player, double from, double now, IReadOnlyDictionary<uint, int> stats)
     {
         int shieldRate = Math.Max(0, stats.GetValueOrDefault(Stat.LifeAndEnergyShieldDegenerationPermyriadPerMinutePerMinion));

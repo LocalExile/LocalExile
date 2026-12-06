@@ -81,7 +81,8 @@ public static partial class Game
         : ZoneSpell(owner, skill, effect, source, centre, radius, placed, duration)
     {
         public readonly int MaxStages = stats.GetValueOrDefault(Stat.CircleOfPowerMaxStages);
-        public readonly int ManaPerStage = Math.Max(1, stats.GetValueOrDefault(Stat.BaseCircleOfPowerManaSpendPerUpgrade));
+        public int ManaPerStage = Math.Max(1, stats.GetValueOrDefault(Stat.BaseCircleOfPowerManaSpendPerUpgrade));
+        public int CritPerStage;
         public readonly int LightningMin = stats.GetValueOrDefault(Stat.CircleOfPowerMinAddedLightningPerStage);
         public readonly int LightningMax = stats.GetValueOrDefault(Stat.CircleOfPowerMaxAddedLightningPerStage);
         public readonly int EnemyDamage = stats.GetValueOrDefault(Stat.CircleOfPowerEnemyDamagePlusPctFinalAtMaxStages);
@@ -130,6 +131,11 @@ public static partial class Game
             if (state.Sigils.Remove(player, out var old)) EndZoneSpell(old, now);
             var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats);
             state.Sigils.Add(player, sigil);
+            sigil.ManaPerStage = (int)Math.Clamp(decimal.Round(
+                gem.Stats.GetValueOrDefault(Stat.BaseCircleOfPowerManaSpendPerUpgrade)
+                    * (100m + AreaStat(Stat.CircleOfPowerUpgradeCostPlusPct)) / 100m,
+                0, MidpointRounding.AwayFromZero), 1, int.MaxValue);
+            sigil.CritPerStage = AreaStat(Stat.CircleOfPowerCriticalStrikeChancePlusPctPerStage);
             ShowZoneSpell(sigil, "Metadata/Effects/Spells/circle_of_power/circle_of_power.ao", basis);
             UpdateZoneRecipients(sigil, now, changedStage: false);
         }
@@ -323,6 +329,7 @@ public static partial class Game
             return stats;
         double now = AreaTime(player);
         var here = player.Walk.Position(now);
+        AddSigilCritical(area, here, now, stats, player);
         if (area.Shields.TryGetValue(player, out var shield) && shield.Active(now) && shield.Contains(here))
         {
             AddZoneStat(stats, Stat.SpellAdditionalCriticalStrikeChancePermyriad, (long)shield.CritPerStage * shield.Stages);
