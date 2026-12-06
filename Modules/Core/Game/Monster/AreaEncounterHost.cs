@@ -183,14 +183,29 @@ public static partial class Game
     {
         if (!AreaEncounterRuntimes.TryGetValue(player.Area, out var runtime)) return;
         foreach (var encounter in runtime.Live.Values.ToArray())
-            await encounter.Leaving(player);
+        {
+            // Leaving/Stop have no cancellation token, and this route has no host stop token to compare against, so a
+            // canceled send is this encounter's cleanup failure, not host cancellation: record it and clean up the rest.
+            try { await encounter.Leaving(player); }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[gateway] encounter {encounter.GetType().Name} leaving failed: {ServerLog.Describe(ex)}");
+            }
+        }
     }
 
     /// <summary>Stops and forgets every live encounter of one area. Module cleanup calls this before the rule tables are
     /// emptied, so an encounter's own task or state cannot outlive the assembly.</summary>
     internal static void StopEncounters(AreaEncounterRuntime runtime)
     {
-        foreach (var encounter in runtime.Live.Values) encounter.Stop();
+        foreach (var encounter in runtime.Live.Values)
+        {
+            try { encounter.Stop(); }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[gateway] encounter {encounter.GetType().Name} stop failed: {ServerLog.Describe(ex)}");
+            }
+        }
         runtime.Live.Clear();
     }
 

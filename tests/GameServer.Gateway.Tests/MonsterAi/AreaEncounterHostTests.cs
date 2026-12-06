@@ -108,6 +108,63 @@ public sealed class AreaEncounterHostTests
         Assert.Empty(runtime.Live);
     }
 
+    [Fact]
+    public async Task Leaving_isolates_a_throwing_encounter_and_reaches_the_next()
+    {
+        var player = NewPlayer(6);
+        var area = player.Frames.World(player);
+        var throwing = new FakeEncounter(throwLeaving: true);
+        var second = new FakeEncounter();
+        var rows = new[]
+        {
+            new EncounterRegistration("test", "throwing", _ => throwing),
+            new EncounterRegistration("test", "second", _ => second),
+        };
+
+        await Game.StepRows(area, player, rows);
+        await Game.EncounterLeaving(player);
+
+        Assert.Equal(["step", "leaving:6"], throwing.Calls);
+        Assert.Equal(["step", "leaving:6"], second.Calls);
+    }
+
+    [Fact]
+    public void Stop_isolates_a_throwing_encounter_and_always_clears_the_store()
+    {
+        var runtime = new Game.AreaEncounterRuntime();
+        var throwing = new FakeEncounter(throwStop: true);
+        var second = new FakeEncounter();
+        runtime.Live["throwing"] = throwing;
+        runtime.Live["second"] = second;
+
+        Game.StopEncounters(runtime);
+
+        Assert.Equal(["stop"], throwing.Calls);
+        Assert.Equal(["stop"], second.Calls);
+        Assert.Empty(runtime.Live);
+    }
+
+    [Fact]
+    public async Task Leaving_reaches_every_live_encounter_and_repeats_without_a_fault()
+    {
+        var player = NewPlayer(7);
+        var area = player.Frames.World(player);
+        var first = new FakeEncounter();
+        var second = new FakeEncounter();
+        var rows = new[]
+        {
+            new EncounterRegistration("test", "first", _ => first),
+            new EncounterRegistration("test", "second", _ => second),
+        };
+
+        await Game.StepRows(area, player, rows);
+        await Game.EncounterLeaving(player);
+        await Game.EncounterLeaving(player);
+
+        Assert.Equal(["step", "leaving:7", "leaving:7"], first.Calls);
+        Assert.Equal(["step", "leaving:7", "leaving:7"], second.Calls);
+    }
+
     static async Task RunRows(Game.AreaEncounterRuntime runtime, GameArea area,
         IReadOnlyList<EncounterRegistration> rows, IReadOnlyList<Player> viewers, Player runner, double now)
     {
@@ -123,13 +180,23 @@ public sealed class AreaEncounterHostTests
     static Player NewPlayer(uint id) =>
         new(new(1, "encounter-host", 100, 100, 10, 10, null, []), 1, 1) { Id = id };
 
-    sealed class FakeEncounter : IEncounter
+    sealed class FakeEncounter(bool throwLeaving = false, bool throwStop = false) : IEncounter
     {
         public readonly List<string> Calls = [];
 
         public Task Bind(Player viewer) { Calls.Add($"bind:{viewer.Id}"); return Task.CompletedTask; }
         public Task Step(Player runner, double now) { Calls.Add("step"); return Task.CompletedTask; }
-        public Task Leaving(Player player) { Calls.Add($"leaving:{player.Id}"); return Task.CompletedTask; }
-        public void Stop() => Calls.Add("stop");
+
+        public Task Leaving(Player player)
+        {
+            Calls.Add($"leaving:{player.Id}");
+            return throwLeaving ? Task.FromException(new InvalidOperationException("leaving failed")) : Task.CompletedTask;
+        }
+
+        public void Stop()
+        {
+            Calls.Add("stop");
+            if (throwStop) throw new InvalidOperationException("stop failed");
+        }
     }
 }
