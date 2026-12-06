@@ -632,7 +632,7 @@ public static partial class Game
         if (reflected.Count > 0 && playerStats is not null)
             using (ProjectileMutation(player)) ReflectAilmentsLocked(player, reflected, ProjectileWorldTime(player), playerStats, AreaRng(player));
         foreach (var (deadId, dead) in deaths)
-            await MonsterKilled(player, deadId, dead, byMinion: false, byHit: true, skillStats: supportedStats, meleeKill: true);
+            await MonsterKilled(player, deadId, dead, byMinion: false, byHit: true, skillStats: supportedStats);
         string contactNote = contactClip is null ? "the attack1 fallback" : contactClip;
         Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: melee hit {hitTargets}/{totalTargets} monster(s), "
             + $"launched {emitted} molten projectile(s), contact {contactFraction:0.###} of the attack ({contactNote}) (t={AreaTime(player):0.000})");
