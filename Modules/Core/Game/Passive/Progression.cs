@@ -837,6 +837,7 @@ public static partial class Game
         // Unnatural Instinct's copy of the unallocated small passives in its radius.
         var scalingStats = new Dictionary<uint, int>();
         var copiedSmallStats = new Dictionary<uint, int>();
+        HashSet<ushort>? anointedByEquipment = null;
         foreach (var (socket, conversion) in radiusJewels)
         {
             if (conversion.CopyUnallocatedSmalls)
@@ -856,7 +857,9 @@ public static partial class Game
             if (conversion.CopyUnallocatedNotables)
                 foreach (ushort node in tree.NodesInRadius(socket, conversion.Radius))
                 {
-                    if (allocated.Contains(node) || conquered.Contains(node) || tree.Find(node) is not { } passive
+                    // A notable a worn item's anointment allocates is not unallocated: the anointment grants it, once.
+                    anointedByEquipment ??= [.. AnointPassives.Granted(equipment.Select(e => e.Item.Item), catalog.Mods, allocated)];
+                    if (allocated.Contains(node) || anointedByEquipment.Contains(node) || conquered.Contains(node) || tree.Find(node) is not { } passive
                         || !passive.IsNotable || passive.IsKeystone || passive.IsAscendancy || passive.IsStart
                         || passive.IsJewelSocket || passive.IsMastery || passive.IsProxy || passive.IsExpansion)
                         continue;

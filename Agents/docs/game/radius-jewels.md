@@ -297,6 +297,8 @@ rebuilt from the candidate allocation, and taking the jewel out is refused while
 unallocated small passives in radius. The first pass adds the suppression flags; the suppression phase zeroes the
 allocated smalls before the effect scaling; the second pass copies the unallocated smalls' (possibly Might of the
 Meek-scaled) stats into the character's global sources. Notables, keystones, jewel sockets and masteries are unaffected.
+Its Foulborn mods do the same for notables; a notable a worn item's anointment allocates is not copied, since the
+anointment grants it once (`AnointPassives`).
 
 Live: Intuitive Leap in cell 3 (socket 41263) accepted disconnected node 55247 (Life and Energy Shield) and life went
 **5520 -> 5575**; the server refused removing the jewel until 55247 was refunded, and a relog with the node allocated
