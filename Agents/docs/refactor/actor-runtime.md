@@ -112,7 +112,9 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   **0.021-0.023 ms average / 0.52-0.725 ms peak**; `planner` **681.948-708.545 us/step and
   80.086-80.089 KB/step**; `busy` **102.999 / 132.672 / 145.162 ms per game second** (median 132.672) in three runs
   on a shared machine. The busy figure has no same-run upstream baseline and its spread is wider than the +/-20%
-  band, so it is a range, not a regression or an improvement claim.
+  band, so it is a range, not a regression or an improvement claim. The final review-fix head (ordinary knockback,
+  Rampage stun, grace taunt and base targeting) was not re-run in the live client; its evidence is the deterministic
+  Gateway regressions above.
 - Re-verified on the review-fix head (2026-12-06, DirectX 11 session; the `-Nullifier` path did not
   start on this client build): Gruthkul `2_7_9` controller active, Upheaval/Despair Wave/Earthquake casts,
   and the sub-50% enrage after damage; Abberath `2_6_8` phase 1 controller and Meteor Upheaval casts; the
