@@ -267,6 +267,7 @@ internal static class CampaignBossHelpers
                 m.Life = 0;
                 m.Aggro = false;
                 m.ActionGeneration++;
+                Game.ForgetMonsterAction(runner.Area, m);
                 ClearMonsterAuraCarrier(runner.Area, m);
                 runner.Area.Monsters.Remove(id);
                 runner.Instance.World.MonsterOrigins.TryRemove(id, out _);

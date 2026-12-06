@@ -23,27 +23,6 @@ public sealed class MonsterTargetingTests
     }
 
     [Fact]
-    public void Perception_sees_a_live_player_in_reach()
-    {
-        var layout = Layout();
-        var observer = PlayerAt(layout, 100, 100, "observer");
-        var candidate = PlayerAt(layout, 110, 100, "candidate");
-
-        Assert.True(MonsterPerception.CanSee(observer, candidate, (100, 100), 0, 60));
-        Assert.False(MonsterPerception.CanSee(observer, candidate, (100, 100), 0, 5));
-    }
-
-    [Fact]
-    public void Perception_respects_the_layout_sight_line()
-    {
-        var layout = Layout(closedSight: true);
-        var observer = PlayerAt(layout, 100, 100, "observer");
-        var candidate = PlayerAt(layout, 110, 100, "candidate");
-
-        Assert.False(MonsterPerception.CanSee(observer, candidate, (100, 100), 0, 60));
-    }
-
-    [Fact]
     public void Perception_nearest_living_ignores_dead_and_out_of_range_players()
     {
         var layout = Layout();

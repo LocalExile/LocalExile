@@ -45,6 +45,12 @@ public static partial class Game
         m.SwingGeneration = null;
     }
 
+    /// <summary>Releases a body that died or left the area. Uses the live executor only.</summary>
+    internal static void ForgetMonsterAction(GameArea area, SpawnedMonster m)
+    {
+        if (AreaExecutors.TryGetValue(area, out var executor)) executor.Forget(m);
+    }
+
     /// <summary>A periodic live proof that the executor's ownership counts add up. It is opt-in through
     /// `Game_TRACE=ai` and runs once per ten seconds at the standard frame rate.</summary>
     static void TraceOwnership(GameArea area)
