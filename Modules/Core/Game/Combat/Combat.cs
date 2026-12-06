@@ -130,6 +130,16 @@ public static partial class Game
         Math.Max(TickSeconds, SkillAttackTiming.ForSkill(SkillsFor(player), effect, level, WeaponFor(player),
             CharacterPlayerStats(player), actionSpeed: PlayerActionFactor(player)));
 
+    static double PreBypassOrAttackSeconds(Player player, ushort skillId, ushort sequence, CooldownUseTicket? ticket, bool starting) =>
+        ticket?.PreBypassAttackSeconds is { } pre
+            ? AttackHandFor(player, skillId, sequence) switch
+            {
+                AttackHand.Main => pre.Main,
+                AttackHand.Off => pre.Off,
+                _ => (pre.Main + pre.Off) / 2,
+            }
+            : (starting ? StartingAttackSeconds(player, skillId, sequence) : SupportedAttackSeconds(player, skillId, sequence));
+
     public static bool AttackReady(Player player, ushort skillId, int effect, int level, out double seconds, ushort sequence = 0)
     {
         // The supported skill's own speed includes its gem/support inputs; the generic fallback is for callers without
@@ -1374,13 +1384,19 @@ public static partial class Game
         // The monster Flicker Strike goes to, which may not be the clicked one (FlickerStrike.Pick): its strike's target.
         uint struckId = use.TargetId;
         (uint Id, (int X, int Y) At, (int X, int Y) Landing)? flickerTo = null;
+        (int X, int Y)? flickerFrom = null;
         bool noFlickerTarget = false;
         // With no monster in range, Flicker Strike is not used: no cost, cooldown use or charge (the client may still
         // send it for a monster it has not yet seen die).
         bool FlickerAdmit()
         {
             double t = ProjectileWorldTime(player);
-            flickerTo = FlickerDestination(player, gem.Effect, use.SkillId, player.Walk.Position(t), m.Walk.Position(t), use.TargetId, t);
+            // Predictive PlayerWalk runs on ClockAt (Move / ApplyMovementSpeed), which can be ahead of AreaTime after
+            // slow frames; query the player's position on that clock while monsters stay on AreaTime.
+            double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
+            var playerAt = player.Walk.Position(walkAt);
+            flickerFrom = playerAt;
+            flickerTo = FlickerDestination(player, gem.Effect, use.SkillId, playerAt, m.Walk.Position(t), use.TargetId, t);
             noFlickerTarget = flickerTo is null;
             return !noFlickerTarget;
         }
@@ -1395,11 +1411,12 @@ public static partial class Game
             if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
             castAction = Interlocked.Increment(ref player.ActionCount);
             aim = m.Walk.Position(actionAt);
-            stand = player.Walk.Position(actionAt);
+            double walkAt = flicker && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt;
+            stand = player.Walk.Position(walkAt);
             if (chargeBonus == 0)
             {
                 if (lockstep) player.Walk.Cancel(actionAt);
-                else player.Walk.Order(stand.X, stand.Y, castAt);
+                else player.Walk.Order(stand.X, stand.Y, flicker ? walkAt : castAt);
                 player.Walk.Face(stand, aim);
             }
             // A movement skill aimed at a monster travels as one aimed at the ground does.
@@ -1407,7 +1424,8 @@ public static partial class Game
             else if (flicker && flickerTo is { } to)
             {
                 (aim, landing, flickers, struckId) = (to.At, to.Landing, true, to.Id);
-                player.Walk.Teleport(landing.X, landing.Y, castAt);
+                player.Walk.Teleport(landing.X, landing.Y, walkAt);
+                player.Walk.Face(landing, aim);
             }
             else if (resolvedTravel && travelTo is { } fd)
             {
@@ -1457,7 +1475,7 @@ public static partial class Game
                 } : null);
         if (!admitted)
         {
-            if (noFlickerTarget) await FlickerRefused(player, gem.Name!);
+            if (noFlickerTarget) await FlickerRefused(player, gem.Name!, flickerFrom);
             else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
             else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
             else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
@@ -2003,7 +2021,7 @@ public static partial class Game
         {
             double duration = ShieldWeapon(player, skillId) is { } shieldWeapon
                 ? SupportedOffHandAttackSeconds(player, skillId, shieldWeapon)
-                : StartingAttackSeconds(player, skillId, sequence);
+                : PreBypassOrAttackSeconds(player, skillId, sequence, cooldownUse, starting: true);
             double now = swingAt ?? AreaTime(player), next;
             bool ready;
             next = player.NextAttackAt;
@@ -2177,7 +2195,7 @@ public static partial class Game
                             doubleStrikePairs = BeginDoubleStrikeUse(player, skillId, paymentGem, sequence,
                                 cooldownUse?.Attack?.At ?? swingAt ?? AreaTime(player), previous);
                         if (doubleStrikePairs is null)
-                            ReserveMeleeRepeats(player, skillId, SupportedAttackSeconds(player, skillId, sequence));
+                            ReserveMeleeRepeats(player, skillId, PreBypassOrAttackSeconds(player, skillId, sequence, cooldownUse, starting: false));
                     }
                 }
                 if (paid && cost > 0)
@@ -3229,7 +3247,7 @@ public static partial class Game
         int spellRepeats = Math.Max(0, SpellRepeats(player, skillId, gem.Effect)
             - ShockNovaProcessionRepeats(player, gem.Effect, gem.Level, gem.Quality));
         int meleeRepeats = channelled || spellRepeats > 0 ? 0 : MeleeAttackRepeats(player, skillId);
-        double repeatInterval = meleeRepeats > 0 ? SupportedAttackSeconds(player, skillId, sequence) : 0;
+        double repeatInterval = meleeRepeats > 0 ? PreBypassOrAttackSeconds(player, skillId, sequence, cooldownUse, starting: false) : 0;
         if (meleeRepeats > 0) actionToken ??= player.ActionCount;
         var repeatStats = meleeRepeats > 0 ? supported.Stats : null;
         RuthlessUse? repeatRuthless = repeatStats is null ? null : CaptureRuthlessUse(player, skillId,
@@ -3283,10 +3301,115 @@ public static partial class Game
             ? (Session: ProjectilesFor(player), Cast: stormCast) : ((ProjectileSession Session, int Cast)?)null;
         bool CanReleaseTimedSpell() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
         if (doubleStrikePairs is { } pairs) return PlayDoubleStrikePairs(pairs);
+        if (!spell && meleeRepeats > 0 && SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action)
+            return PlayFlickerStrikeRepeats();
         if (movedByCast && spellRepeats > 0 && IsFlameDashEffect(effectId)
             && supported.Stats.GetValueOrDefault(Stat.FlameDashRepeatsTargetPreviousLocation) != 0
             && CastMs(player, gem.Effect, skillId) is int dashCast)
             return PlayFlameDashRepeats(dashCast / 1000.0);
+
+        async Task PlayFlickerStrikeRepeats()
+        {
+            double start = swingAt ?? AreaTime(player);
+            int action = actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount;
+            int epoch = player.ProjectileEpoch;
+            var rules = CombatLifetime;
+            var currentFrom = from;
+            var currentTo = to;
+            uint currentTarget = targetId;
+            if (!player.Connection.LockstepClient)
+                ResyncAfter(player, Math.Max(0, start + repeatInterval * (1 + meleeRepeats) - AreaTime(player)), gem.Name);
+
+            Task Swing(int repeat, double at) => AreaSkillHitForUse(repeatRuthless, player, skillId, gem, currentFrom,
+                currentTo, immediate: false, sequence: sequence, actionToken: action, cooldownUse: cooldownUse,
+                criticalRoll: criticalRoll, channelGeneration: channelGeneration, targetId: currentTarget, repeat: repeat,
+                swingAt: at, repeatDelay: 0, radiusMore: seismicRadiusMore * (repeat == 0 ? fistRadiusMore : 1), sacrifice: sacrifice,
+                damageMore: (repeat == 0 ? fistMore : 1) * MeleeRepeatDamageMore(player, skillId, repeat), discharge: discharge,
+                cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
+                seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets,
+                rallyingDamage: rallyingDamage, traumaUse: traumaUse, repeatTargets: null);
+
+            await Swing(0, start);
+            double baseEnd = start + (1 + meleeRepeats) * repeatInterval;
+            double lastSwingEnd = start + repeatInterval;
+            double extendedEnd = 0;
+            const double tickSlack = 0.035; // 1 server frame (33 ms) of normal AreaDelay quantization
+            for (int repeat = 1; repeat <= meleeRepeats; repeat++)
+            {
+                double repeatStart = start + repeat * repeatInterval;
+                double wait = repeatStart - AreaTime(player);
+                if (wait > 0) await AreaDelay(player, wait);
+                await WhilePaused(player);
+                (int X, int Y) departFrom = currentFrom;
+                (uint Id, (int X, int Y) At, (int X, int Y) Landing)? picked = null;
+                bool teleported = false;
+                bool admitted = await SendWorldBatch(player, [], admission =>
+                {
+                    if (!CurrentGameWork || !ReferenceEquals(CombatLifetime, rules) || !player.ProjectileActive(epoch)) return null;
+                    using var mutation = ProjectileMutation(player);
+                    if (!PlayerStateAllowsAction(player) || player.ActionInterruptionGeneration != recoveryGeneration
+                        || !PlayerActionCurrent(player, action) || !CanReleaseTimedSpell()
+                        || !SameTriggerSource(supported, SupportedSkill(player, skillId))
+                        || GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return null;
+                    double now = ProjectileWorldTime(player);
+                    double walkAt = player.Connection.LockstepClient ? now : Math.Max(player.Clock.Elapsed.TotalSeconds, now);
+                    departFrom = player.Walk.Position(walkAt);
+                    picked = FlickerDestination(player, gem.Effect, skillId, departFrom, currentTo, clicked: 0, now, randomTarget: true);
+                    if (picked is not { } next)
+                    {
+                        if (player.NextAttackAt > lastSwingEnd) player.NextAttackAt = lastSwingEnd;
+                        MeleeRepeatUses.Remove(player);
+                        return null;
+                    }
+                    // Keep held Flicker Strike inputs from cancelling their own unfinished Multistrike repeats (and
+                    // double-spending a Frenzy Charge) when a tick/frame pushes a repeat past repeatStart. Once the
+                    // final repeat starts (remaining == 0), release the temporary EarlyAllowance guard back to baseEnd
+                    // (unless genuinely delayed past one 33 ms frame) so the next held press is not ignored.
+                    // Manual Move / travel-skill inputs still cancel via CancelMeleeRepeats as in retail 3.7+.
+                    int remaining = meleeRepeats - repeat;
+                    double hold = MeleeRepeatUses.TryGetValue(player, out var prevUse) ? prevUse.Hold : 0;
+                    if (remaining > 0)
+                    {
+                        double holdUntil = now + (1 + remaining) * repeatInterval + repeatInterval * AttackTiming.EarlyAllowance;
+                        if (holdUntil > player.NextAttackAt)
+                        {
+                            player.NextAttackAt = holdUntil;
+                            extendedEnd = holdUntil;
+                            MeleeRepeatUses.AddOrUpdate(player, new(now, repeatInterval, remaining, holdUntil, hold));
+                        }
+                    }
+                    else
+                    {
+                        double finalEnd = now <= repeatStart + tickSlack ? baseEnd : Math.Max(baseEnd, now + repeatInterval);
+                        if (finalEnd > player.NextAttackAt
+                            || extendedEnd > 0 && player.NextAttackAt == extendedEnd && finalEnd < player.NextAttackAt)
+                        {
+                            player.NextAttackAt = finalEnd;
+                            extendedEnd = 0;
+                            MeleeRepeatUses.AddOrUpdate(player, new(now, repeatInterval, 0, finalEnd, hold));
+                        }
+                    }
+                    double swingEnd = now <= repeatStart + tickSlack ? repeatStart + repeatInterval : now + repeatInterval;
+                    lastSwingEnd = Math.Max(lastSwingEnd, swingEnd);
+                    player.Walk.Face(next.Landing, next.At);
+                    var bytes = new WorldRecordBuilder(player, admission);
+                    if (next.Landing != departFrom)
+                    {
+                        player.Walk.Teleport(next.Landing.X, next.Landing.Y, walkAt);
+                        teleported = true;
+                        bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, next.Landing.X, next.Landing.Y),
+                            $"0x01b7 {gem.Name} repeat {repeat} to ({next.Landing.X}, {next.Landing.Y}) for monster 0x{next.Id:x} at ({next.At.X}, {next.At.Y})");
+                    }
+                    return bytes.Build();
+                });
+                if (!admitted || picked is not { } nextTarget) break;
+                if (teleported) _ = FlickerArt(player, gem.Gem, departFrom, nextTarget.Landing);
+                currentFrom = nextTarget.Landing;
+                currentTo = nextTarget.At;
+                currentTarget = nextTarget.Id;
+                await Swing(repeat, repeatStart);
+            }
+        }
 
         async Task PlayFlameDashRepeats(double castSeconds)
         {
@@ -4497,7 +4620,10 @@ public static partial class Game
             () => Current() && (cooldownUse?.Instant == true || player.ActionCount == action)) : null;
         if (!immediate)
         {
-            if (!crushingFist || delay > 0) await AreaDelay(player, crushingFist ? delay : Math.Max(0.05, delay));
+            // Respect AttackTiming.ContactDelay (already 0 at high APS) for Flicker Strike instead of imposing a
+            // 50 ms floor per swing that stretches 4-hit Multistrike sequences far past NextAttackAt.
+            bool exactDelay = crushingFist || flickerStrike;
+            if (!exactDelay || delay > 0) await AreaDelay(player, exactDelay ? delay : Math.Max(0.05, delay));
             await WhilePaused(player);
             if (Replaced() || player.Closed || !Current()) return;
         }

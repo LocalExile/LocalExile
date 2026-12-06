@@ -98,7 +98,8 @@ Nothing yet.
   for gems in their source item, independently of links; automated tests cover their addition and removal.
   Every third Ruthless-supported use is a Ruthless Blow ([25](../docs/protocol/25-gem-supports.md)).
   Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, with damage and resistance
-  bonuses from the lowest counter ([25](../docs/protocol/25-gem-supports.md)).
+  bonuses from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each counter's buff carries its amount,
+  which fills the Resonance ring.
   Local socketed level/quality bonuses apply to physical gems, including support gems, without raising requirements.
   Cast when Damage Taken checks its level cap against an equipment-granted skill's level; Varunastra fits one-hand
   melee skill and support restrictions.
@@ -192,6 +193,9 @@ Nothing yet.
   to grant a timed aura that removes mana costs for the caster and nearby allies while preserving other skill costs.
   Rejuvenation Totem regenerates life for nearby players and minions; the Vaal version also redirects part of allies'
   hit damage into the totem's life.
+  Vaal Ice Shot fires Ice Shot's arrow and summons its Mirage Sharpshooters for the skill duration; each of the
+  player's Ice Shot uses makes them fire Vaal Ice Shot at the target from where they stand, without projectile-count
+  modifiers. Their shooting animation is not played (as with Mirage Archer).
   Offline regressions cover Vaal Heavy Strike contact and knockback, Vaal Arctic Armour mitigation, Blazing Salvo
   impacts and the three Spectral Shield Throw variants.
   Unsupported Vaal casts remain refused even with souls; see [27](../docs/protocol/27-vaal-souls.md).

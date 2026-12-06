@@ -67,7 +67,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   elemental and consecrated ground enemy damage-taken debuffs track per-source attribution; remaining damage grounds
   carry Item Quantity and Item Rarity support bonuses; restored saves filter `[DNT]` and out-of-range placeholder gem
   variants; equipment Focus affixes apply conditional stats and instant on-focus triggers; Volatile Dead and Stormbind
-  support Spell Totem proxies; Vaal Ice Shot admits temporary Mirage Archer clones.
+  support Spell Totem proxies.
 - Gorgon's Gaze grants Summon Petrification Statue, applying a cone gaze slow and petrification after sustained ticks;
   crafted Brine King, Lunaris, Solaris, and Arakaali Aspects toggle with reservation and buffs; legacy glove enchants
   and Unyielding Flame trigger on matching hit, kill, when-hit, or critical conditions; item-granted Fire Burst,
@@ -97,8 +97,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Holy Sweep's art: base `skill_art_variation` 2 plus the worn effect's value.
   Docs: [23](../docs/protocol/23-microtransactions.md) Â§3.
 - Holy Sweep's area: its swings hit around the player. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Flicker Strike: the server teleports the player to the target, with its charge speed and buff; with no monster in
-  range the use is refused and costs nothing.
+- Flicker Strike: teleports to a reachable target with varied landing rings, randomized Multistrike repeat targeting,
+  bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or
+  out-of-range uses are refused and cost nothing.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
