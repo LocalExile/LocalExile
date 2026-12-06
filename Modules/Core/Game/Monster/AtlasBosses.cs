@@ -730,19 +730,23 @@ internal sealed class AtlasEncounters : IEncounter
     public async Task Step(Player runner, double now)
     {
         if (!runner.Connection.PlayerSent || runner.Closed || runner.LeavingArea) return;
-        List<(uint Id, SpawnedMonster Monster)> found = [];
+        // AtlasBossController is exactly IsBoss && !Sirus.IsActor; the old second branch added every other
+        // IsBoss except the seated Sirus in his home arena. One IsBoss check is equivalent and skips the
+        // per-monster RuleTable lookup. The list and viewers are allocated only when a boss is found.
+        List<(uint Id, SpawnedMonster Monster)>? found = null;
         foreach (var (id, monster) in runner.Area.Monsters)
         {
-            if (MonsterControllers.For(monster.Variety) is AtlasBossController)
-                found.Add((id, monster));
-            else if (AtlasBosses.IsBoss(monster.Variety)
-                && !(runner.Layout.Id == global::Sirus.Area && monster.Variety?.Id is global::Sirus.Body or global::Sirus.Throne))
-                found.Add((id, monster));
+            var variety = monster.Variety;
+            if (!AtlasBosses.IsBoss(variety)) continue;
+            if (global::Sirus.IsActor(variety) && runner.Layout.Id == global::Sirus.Area
+                && variety?.Id is global::Sirus.Body or global::Sirus.Throne) continue;
+            (found ??= []).Add((id, monster));
         }
-        if (found.Count == 0 && fights.Count == 0) return;
-        var viewers = CampaignBossHelpers.ActivePlayers(runner);
-        foreach (var (id, monster) in found)
-            await TickFight(runner, id, monster, now, viewers);
+        if (found is null && fights.Count == 0) return;
+        var viewers = found is null ? null : CampaignBossHelpers.ActivePlayers(runner);
+        if (found is not null)
+            foreach (var (id, monster) in found)
+                await TickFight(runner, id, monster, now, viewers);
     }
 
     public Task Leaving(Player player)

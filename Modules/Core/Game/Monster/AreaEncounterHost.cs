@@ -128,18 +128,33 @@ public static partial class Game
 
     static async Task StepRows(GameArea area, Player runner, IReadOnlyList<EncounterRegistration> rows)
     {
+        if (rows.Count == 0) return;
         var runtime = HostFor(area);
-        var viewers = CampaignBossHelpers.ActivePlayers(runner);
-        double now = AreaTime(runner);
-        await RunEncounterRows(runtime, rows, viewers, runner, now, () => new EncounterContext
+        Player[]? viewers = null;
+        double? now = null;
+        foreach (var row in rows)
         {
-            Area = area,
-            Instance = runner.Instance,
-            Rng = new(runner.Frames.Rng),
-            Output = new(),
-            Formulas = new(),
-            Combat = new(),
-        });
+            if (!runtime.Live.TryGetValue(row.Name, out var encounter))
+            {
+                // A new encounter pays for its context; a live one does not allocate one every frame.
+                encounter = row.Factory(new EncounterContext
+                {
+                    Area = area,
+                    Instance = runner.Instance,
+                    Rng = new(runner.Frames.Rng),
+                    Output = new(),
+                    Formulas = new(),
+                    Combat = new(),
+                });
+                runtime.Live[row.Name] = encounter;
+            }
+
+            viewers ??= CampaignBossHelpers.ActivePlayers(runner);
+            now ??= AreaTime(runner);
+            foreach (var viewer in viewers)
+                await encounter.Bind(viewer);
+            await encounter.Step(runner, now.Value);
+        }
     }
 
     /// <summary>The pass body: every viewer is bound to each running encounter before that encounter's one step. A row's
