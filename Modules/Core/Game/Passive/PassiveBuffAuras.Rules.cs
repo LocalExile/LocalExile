@@ -78,15 +78,18 @@ public static partial class Game
 
         void AddItemConversions(Player owner, (int X, int Y) position)
         {
+            bool isDefender = ReferenceEquals(owner, player);
+            int Read(uint key) => isDefender && stat is not null ? stat(key) : PlayerStat(owner, key);
+
             if (Dist(at, position) <= nearbyRadius)
             {
-                int nearby = ReferenceEquals(owner, player) && stat is not null ? stat(nearbyFire) : PlayerStat(owner, nearbyFire);
-                if (ReferenceEquals(owner, player)) nearby -= Math.Max(0, passivePhysToFire);
+                int nearby = Read(nearbyFire);
+                if (isDefender) nearby -= Math.Max(0, passivePhysToFire);
                 beltConversion = Math.Max(beltConversion, nearby);
             }
             if (m.Ailments.HasShockFrom(owner.Id, now))
                 shockConversion = Math.Max(shockConversion,
-                    PlayerStat(owner, Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning));
+                    Read(Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning));
         }
     }
 
