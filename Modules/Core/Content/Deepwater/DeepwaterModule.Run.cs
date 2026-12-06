@@ -137,6 +137,17 @@ public sealed partial class DeepwaterModule
                 }
             }
         }
+        else
+        {
+            var clear = new List<string>(2);
+            if (player.Character.HasQuestFlag(DeepwaterConstants.LanternController))
+                clear.Add(DeepwaterConstants.LanternController);
+            bool keepDeckOwner = run.Phase == DeepwaterRun.RunPhase.Ended && HubOwner(player);
+            if (!keepDeckOwner && player.Character.HasQuestFlag(DeepwaterConstants.MapOwner))
+                clear.Add(DeepwaterConstants.MapOwner);
+            if (clear.Count > 0)
+                await SetQuestFlags(player, clear, on: false);
+        }
         // Always send mode 3 (including 0 at run start) before mode 2 & mode 1 so the Deepwater HUD shows immediately.
         byte hudState = run.Phase == DeepwaterRun.RunPhase.Ended ? (byte)3 : run.CollapseState;
         if (DeepwaterRuleset.Collapse(hudState) is { } collapse)

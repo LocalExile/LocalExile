@@ -618,6 +618,7 @@ public partial class Program
             still = null; atGate = null;
         }
         if (!player.Area.Owned && player.Connection.LockstepClient && player.Connection.WorldOutput.Started
+            && !player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
             && PlayerWorldMessage(atGate is null ? bytes : null) is not false)
             return SendFramedTalk(player, bytes, log, still, atGate, sync);
         return player.Connection.Session.Connected ? Send(player.Connection.Session.Remote, player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes, log, still, atGate, sync)
@@ -627,6 +628,7 @@ public partial class Program
     static async Task SendFramedTalk(Player player, byte[] bytes, string? log,
         Func<bool>? still, Func<byte[]?>? atGate, string? sync)
     {
+        if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed) return;
         var performance = sync is not null ? MetricsFor(player.Connection.Session.Ciphers) : null;
         if (performance is not null && !performance.SyncReady(sync!, SyncPublishMilliseconds)) return;
         if (still is not null && !still()) return;
@@ -644,7 +646,9 @@ public partial class Program
         var order = new WorldOrder(
             System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
             System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
-        var target = player.Connection.WorldOutput.PublishedObject(npcId);
+        WorldObject target;
+        try { target = player.Connection.WorldOutput.PublishedObject(npcId); }
+        catch (ObjectDisposedException) { return; }
         var previousView = ViewOf.Value;
         ViewOf.Value = player;
         try
@@ -652,7 +656,8 @@ public partial class Program
             await SendRecords(player, [target], _ =>
             {
                 performance?.SyncPublished(sync!);
-                player.Connection.QueueTalk(bytes);
+                if (player.Connection.LockstepClient)
+                    player.Connection.QueueTalk(bytes);
                 return new(OutputRecord.World(target, order, bytes, log));
             }, still);
         }

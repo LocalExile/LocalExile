@@ -81,7 +81,11 @@ public static class ItemMoves
     /// stash id. Null with the reason (nothing changes): the tab doesn't hold it, or it is full.
     /// </summary>
     public static Transfer? InventoryToStash(AccountStash stash, PlayerInventories items, int tab,
-        uint itemId, Func<Item, PlayerInventories.Shape?> shapeOf, out string why, bool allowCraftingSlot = false)
+        uint itemId, Func<Item, PlayerInventories.Shape?> shapeOf, out string why) =>
+        InventoryToStash(stash, items, tab, itemId, shapeOf, out why, allowCraftingSlot: false);
+
+    public static Transfer? InventoryToStash(AccountStash stash, PlayerInventories items, int tab,
+        uint itemId, Func<Item, PlayerInventories.Shape?> shapeOf, out string why, bool allowCraftingSlot)
     {
         string reason = "";
         var result = Saves.Atomically(() =>

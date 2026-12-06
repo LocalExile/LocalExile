@@ -527,15 +527,16 @@ public static partial class Game
     // stack onto the tab's stacks, a special tab only its own items, a slotted tab into the item's slot), one transaction.
     public static async Task MoveToStash(Player player, InstanceStash.MoveToTab move)
     {
-        bool allowed = move.Kind == InstanceStash.Personal
-            || (move.Kind == InstanceStash.Guild && !player.Character.Ssf && player.GuildStashOpen)
-            || (move.Kind == InstanceStash.Trade && !player.Character.Ssf && player.TradeStashOpen);
-        if (!allowed)
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var stash = move.Kind == InstanceStash.Trade && !player.Character.Ssf && player.TradeStashOpen
+            ? TradeStashOf(player)
+            : OpenStashForKind(player, move.Kind);
+        if (stash is null)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e0 move item {move.ItemId} to stash tab {move.Tab} ({move}): refused");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e0 move item {move.ItemId} to stash tab {move.Tab} ({move}): refused (stash closed)");
             return;
         }
-        await CtrlClickToStash(player, move.Tab, move.ItemId, move.Flags, $"0x00e0 ({move})");
+        await CtrlClickToStash(player, stash, move.Tab, move.ItemId, move.Flags, $"0x00e0 ({move})");
     }
 
     // C→S 0x1a2: Ctrl + click on an inventory item while the Merchant window is open; the client asked for the price first.
@@ -607,7 +608,7 @@ public static partial class Game
                 string why = ids.Length > 1
                     ? $"0x00e1 (affinity {affinity}) Ctrl + right click, all {ids.Length} stacks"
                     : $"0x00e1 (affinity {affinity})";
-                if (await TryCtrlClickToStash(player, tab, id, why) is { } moved)
+                if (await TryCtrlClickToStash(player, stash, tab, id, why) is { } moved)
                 {
                     lastMoved = moved;
                     lastLockerMoved = null;
@@ -637,7 +638,7 @@ public static partial class Game
 
     // Ctrl + right click (both messages' flag): every stack of that type in the same inventory goes, the clicked one first; each
     // stack is one Ctrl + click (its own transaction), so a full slot stops only what doesn't fit.
-    static async Task CtrlClickToStash(Player player, int tab, uint itemId, byte flags, string why)
+    static async Task CtrlClickToStash(Player player, AccountStash stash, int tab, uint itemId, byte flags, string why)
     {
         var items = ItemsOf(player);
         if ((flags & InstanceStash.MoveAllOfType) != 0 && items.RowOf(itemId) is byte row
@@ -645,18 +646,17 @@ public static partial class Game
         {
             uint[] ids = [clicked.Id, .. items.Items(row).Where(i => i.Item.TypeHash == clicked.Item.TypeHash && i.Id != clicked.Id).Select(i => i.Id)];
             foreach (uint id in ids)
-                await TryCtrlClickToStash(player, tab, id, $"{why} Ctrl + right click, all {ids.Length} stacks", allowCraftingSlot: true);
+                await TryCtrlClickToStash(player, stash, tab, id, $"{why} Ctrl + right click, all {ids.Length} stacks", allowCraftingSlot: true);
             return;
         }
-        await TryCtrlClickToStash(player, tab, itemId, why, allowCraftingSlot: true);
+        await TryCtrlClickToStash(player, stash, tab, itemId, why, allowCraftingSlot: true);
     }
 
     public static Task CtrlClickToStash(Player player, int tab, uint itemId, string why) =>
-        TryCtrlClickToStash(player, tab, itemId, why, allowCraftingSlot: true);
+        TryCtrlClickToStash(player, StashOf(player), tab, itemId, why, allowCraftingSlot: true);
 
-    static async Task<ItemMoves.Transfer?> TryCtrlClickToStash(Player player, int tab, uint itemId, string why, bool allowCraftingSlot = false)
+    static async Task<ItemMoves.Transfer?> TryCtrlClickToStash(Player player, AccountStash stash, int tab, uint itemId, string why, bool allowCraftingSlot = false)
     {
-        var stash = StashOf(player);
         var items = ItemsOf(player);
         var moved = ItemMoves.InventoryToStash(stash, items, tab, itemId, ShapeOf, out string refused, allowCraftingSlot);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= {why}: move item {itemId} to stash tab {tab}" + (moved is null ? $": refused ({refused})" : ""));

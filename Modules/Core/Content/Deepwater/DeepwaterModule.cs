@@ -189,13 +189,17 @@ public sealed partial class DeepwaterModule : IModule
             if (isEncounter)
             {
                 bool isController = false;
+                bool isEnded = false;
                 if (player.Instance is { } instance)
                 {
                     lock (_runs)
                     {
                         if (_runs.TryGetValue(instance, out var existing))
-                            isController = existing.Phase != DeepwaterRun.RunPhase.Ended
+                        {
+                            isEnded = existing.Phase == DeepwaterRun.RunPhase.Ended;
+                            isController = !isEnded
                                 && modPlayer.Character.Equals(existing.Controller, StringComparison.OrdinalIgnoreCase);
+                        }
                         else
                         {
                             string expectedOwner = PlanOf(instance.Map)?.Owner ?? modPlayer.Character;
@@ -207,6 +211,19 @@ public sealed partial class DeepwaterModule : IModule
                 {
                     player.Character.QuestFlags.Add(DeepwaterConstants.LanternController);
                     player.Character.QuestFlags.Add(DeepwaterConstants.MapOwner);
+                }
+                else
+                {
+                    bool removedLantern = player.Character.QuestFlags.Remove(DeepwaterConstants.LanternController);
+                    bool keepDeckOwner = isEnded && HubOwner(player);
+                    bool removedMapOwner = !keepDeckOwner && player.Character.QuestFlags.Remove(DeepwaterConstants.MapOwner);
+                    if (removedLantern || removedMapOwner)
+                    {
+                        var removed = new List<string>(2);
+                        if (removedLantern) removed.Add(DeepwaterConstants.LanternController);
+                        if (removedMapOwner) removed.Add(DeepwaterConstants.MapOwner);
+                        CharacterSaves.ChangeQuestFlags(CharacterName(player), removed, on: false);
+                    }
                 }
                 if (DeepwaterRuleset.Row is { } rules)
                     result.Add(($"0x001f ruleset DeepwaterRules (row {rules})", InstanceProtocol.AddRuleset(rules)));
