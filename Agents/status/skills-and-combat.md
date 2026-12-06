@@ -98,6 +98,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
 - Fortification from melee hits. Docs: [Fortification](../docs/game/fortification.md).
+- Incoming damage over time follows Energy Shield and mana defences. Guard and ailment timers retain their duration
+  rules, and recovery accounts for time spent moving or stationary. Equipment auras share their strongest stats,
+  while worn skill grants follow weapon restrictions and corrupted gem sockets enforce their requirements.
 - Vigilant Strike consumes its direct 8-second melee-hit Fortify grant and refreshes the displayed Fortification timer on a later grant through the shared path; cooldown bypass and fresh supported-client icon/timer behavior are verified live.
 - Shield skills beside a one-handed weapon (`is_dual_wielding`), and Shield Charge's path hits, arrival bash and forward wave. The charge passes through Actors and Chests and stops on solid scenery or its targeted monster. Shield attacks use shield-side accuracy.
   Docs: [11](../docs/protocol/11-skills.md) Â§10a and Â§10k, [13](../docs/protocol/13-items.md).
@@ -194,7 +197,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Righteous Providence scales attack and spell critical chance. Docs: [11](../docs/protocol/11-skills.md).
 - Frost Shield and Sigil of Power run staged areas. Docs: [11](../docs/protocol/11-skills.md).
 - Supreme Ego changes the caster's aura reservation, effect and recipients. Docs: [11](../docs/protocol/11-skills.md).
-- Native keystone damage shifts, charge replacement and Ward rules have server consumers (live combat checks pending).
+- Native keystone damage shifts, charge replacement and Ward rules have server consumers.
+- Hostile ground debuffs shift damage over time before the destination resistance. Elemental ground uses the ordinary
+  Energy Shield and Mana-before-Life rules, including Eldritch Battery, Divine Flesh and Lightning-specific mana
+  mitigation. Legacy chaos ground uses the chaos resource path.
 
 - Cursed and ignited kill effects use the accepted hit and corpse state. Retained hexes support Asenath's corpse effects.
   Witchbane grants its timed immunity on player kills, and minion curse explosions use the killing minion's damage.

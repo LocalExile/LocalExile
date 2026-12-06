@@ -247,6 +247,8 @@ public static partial class Game
         FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D;
     static readonly uint[] NearbyExposureZones = [NearbyFireExposureZone, NearbyColdExposureZone, NearbyLightningExposureZone];
     const int OriginalSinAuraTemplate = 280, OriginalSinAuraRadius = 60;
+    const uint TyrantCrownZone = 0x1000E;
+    const string TyrantCrownResistance = "tyrant_crown_resistance";
     const string OriginalSinZeroChaosResistance = "original_sin_zero_chaos_resistance";
     const string FortifyPhysicalTaken = "nearby_enemies_physical_damage_taken_+%_per_2fortification_on_you";
     const string SurveillanceDamageTaken = "near_live_totem_damage_taken";
@@ -467,7 +469,8 @@ public static partial class Game
         int PerAilmentType, CurseAura[] Curses, IReadOnlyDictionary<uint, int>? CurseStats, uint[] CursedCorpses, bool MarkBlind,
         IReadOnlyDictionary<ushort, double>? Impurities, IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius,
         (int Fire, int Cold, int Lightning) NearbyExposures,
-        int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence, int Hash);
+        int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence,
+        int TyrantResistance, int Hash);
 
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         ushort[] currentNodes, bool hardMode, DebuffSteps steps)
@@ -483,8 +486,11 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         // The influenced blind and unique intimidate BuffTemplates use 35 and 25 cells respectively;
         // Rage Mastery's nearby_enemies_are_intimidated_while_you_have_rage uses 60 cells (6 metres).
-        if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0)
+        if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0
+            || LocalBlindWeapon(ActiveMainHand(player)) || LocalBlindWeapon(ActiveOffHand(player)))
             blindRadius = Math.Max(blindRadius ?? 0, 35);
+        bool LocalBlindWeapon((Item Item, ItemCatalog.BaseType? Type)? hand) => hand is { Item.Rarity: ItemRarity.Unique } held
+            && ItemModStats.ModifierStatValue(held.Item, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAreBlinded) > 0;
         int intimidateRadius = StatOf(playerStats, Stat.VirtualNearbyEnemiesAreIntimidated) > 0 ? 25 : 0;
         if (StatOf(playerStats, Stat.NearbyEnemiesAreIntimidatedWhileYouHaveRage) > 0
             && StatOf(playerStats, Stat.CurrentRage) > 0)
@@ -501,6 +507,8 @@ public static partial class Game
             || playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesAreChilled) != 0;
         int chillRadius = Math.Max(statNearbyChill ? 30 : 0, passiveChillRadius);
         bool nearbyChill = alive && chillRadius > 0;
+        int tyrantResistance = alive && ActiveUniqueHelmet(player) is { } helmet
+            ? ItemModStats.ModifierStatValue(helmet, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAllResistancesPct) : 0;
         bool masterOfFire = playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesHaveFireExposure) != 0;
         bool heraldryFire = playerStats.GetValueOrDefault(Stat.NearbyEnemiesHaveFireExposureWhileYouAreAffectedByHeraldOfAsh) != 0
             && ReservationAura(player, "HeraldOfAsh") is { AffectsSelf: true };
@@ -540,25 +548,30 @@ public static partial class Game
         }
         var here = player.Walk.Position(now);
         // A synthetic enemy aura carries Pride's buff. Each affected monster keeps an independent ramp per source.
-        AuraCatalog.Aura? pride = player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "Pride");
+        bool enemyAurasAllowed = playerStats.GetValueOrDefault(Stat.NonCurseAurasOnlyApplyToYouAndLinkedTargets) == 0;
+        int enemyEffect = ActorScale.Saturate((long)player.Pools.AuraEffectPct
+            - playerStats.GetValueOrDefault(Stat.AuraEffectOnSelfFromYourSkillsPlusPct)
+            + playerStats.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPctVsEnemies));
+        var pride = enemyAurasAllowed ? player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "Pride") : null;
         (int Min, int Max) prideValues = default;
         if (pride is not null)
         {
             var skills = SkillsFor(player);
             int prideRadius = AuraRadius.Of(pride, player.Pools.AuraAreaPct, skills, Stats);
-            prideValues = AuraCatalog.PridePhysicalDamageTaken(pride, player.Pools.AuraEffectPct, skills, Stats);
+            prideValues = AuraCatalog.PridePhysicalDamageTaken(pride, enemyEffect, skills, Stats);
             auras.Add(new PassiveBuffAuras.Aura(0, "Pride", AuraCatalog.PrideBuffRow, prideRadius, [3], []));
         }
         // Flesh and Stone's Blood Stance affects physical hits, with distance falloff (worked out when a hit reads it).
         // Sand Stance's hit reduction belongs to the incoming-hit executor, not the blind aura.
-        AuraCatalog.Aura? flesh = player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "FleshAndStone");
+        var flesh = enemyAurasAllowed
+            ? player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "FleshAndStone") : null;
         int fleshRadius = 0, fleshPhysical = 0;
         if (flesh is not null)
         {
             var skills = SkillsFor(player);
             fleshRadius = FleshAndStoneRadius(player, flesh, playerStats.GetValueOrDefault(Stat.FleshAndStoneAreaOfEffectPlusPct));
             if (flesh.Stance != "Sand")
-                fleshPhysical = AuraCatalog.FleshAndStonePhysicalTaken(flesh, player.Pools.AuraEffectPct, skills, Stats);
+                fleshPhysical = AuraCatalog.FleshAndStonePhysicalTaken(flesh, enemyEffect, skills, Stats);
         }
         var impurities = AddImpurityEnemyAuras(player, now, auras);
         var curses = CurseAuras(player, out var curseStats);
@@ -595,6 +608,7 @@ public static partial class Game
             : [.. auras.Select(a => ((uint)a.Definition, a.Radius, here)),
                 .. flesh is not null ? [(FleshZone, fleshRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyChill ? [(NearbyChillZone, chillRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
+                .. tyrantResistance < 0 ? [(TyrantCrownZone, UniqueHelmetAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. lightningEquals is not null ? [(DoryaniZone, DoryaniAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. zeroChaosResistance ? [(OriginalSinZone, OriginalSinAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. ramakoFireDotResist is not null ? [(RamakoZone, RamakoRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
@@ -621,6 +635,7 @@ public static partial class Game
         }
         hash.Add(nearbyChill); hash.Add(chillRadius);
         hash.Add(nearbyExposures);
+        hash.Add(tyrantResistance);
         hash.Add(ramakoFireDotResist); hash.Add(settlingAsh); hash.Add(championTauntRadius);
         hash.Add(totemDamageTaken);
         hash.Add(fortifyDamageTaken);
@@ -641,7 +656,7 @@ public static partial class Game
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
             impurities, nearbyChill ? playerStats : null, chillRadius, nearbyExposures,
-            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, hash.ToHashCode());
+            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, tyrantResistance, hash.ToHashCode());
     }
 
     public static async Task EnemyDebuffsTick(Player player, double now)
@@ -887,6 +902,7 @@ public static partial class Game
         // takes the chest off (a hash change re-steps everyone). Offset keeps 0% distinct from SetSourceValue's removal.
         m.SetSourceValue(player.Id, LightningResistEqualsYours,
             living && scope.LightningEquals is int ownResist && In(DoryaniZone) ? ownResist + DoryaniResistOffset : 0);
+        m.SetSourceValue(player.Id, TyrantCrownResistance, living && In(TyrantCrownZone) ? scope.TyrantResistance : 0);
         m.SetSourceValue(player.Id, OriginalSinZeroChaosResistance, living && scope.ZeroChaosResistance && In(OriginalSinZone) ? 1 : 0);
         // Ramako, Sun's Light: while stationary, nearby enemies' Fire Resistance against DoT is -20% (0% Hardmode).
         m.SetSourceValue(player.Id, RamakoFireDotResistKey,

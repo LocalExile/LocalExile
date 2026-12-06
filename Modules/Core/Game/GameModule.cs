@@ -564,7 +564,8 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
             Rules.StartPaidChannelRecovery(player, player.PaidChannel, Rules.AreaTime(player));
             player.PaidChannel = null;
         }
-        player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.ChaosDotBypassCarry = player.ChaosDotManaCarry = 0;
+        player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.NonChaosDotManaCarry =
+            player.ChaosDotBypassCarry = player.ChaosDotManaCarry = 0;
         player.IncomingAilments.Clear();
         Rules.ClearPlayerDecay(player);
         Rules.ClearCorruptedBlood(player);
