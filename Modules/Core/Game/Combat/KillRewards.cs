@@ -17,12 +17,13 @@ public static partial class Game
 
     // A kill with none of these effects costs the same single stat read as Adrenaline alone.
     // Refresh after a grant so a later effect still sees any newly active conditional stats.
-    static bool GrantKillBuffsLocked(Player player, SpawnedMonster monster, bool meleeKill, double now, Random random)
+    static bool GrantKillBuffsLocked(Player player, SpawnedMonster monster, bool meleeKill, double now, Random random,
+        IReadOnlyDictionary<uint, int>? skillStats = null)
     {
         if (player.PlayerLife == 0 || player.RageRetired) return false;
         var stats = PlayerStatValues(player);
         if (ArcaneSurgeOnKillLocked(player, now, random, stats)) stats = PlayerStatValues(player);
-        if (FortificationOnMeleeKillLocked(player, monster, meleeKill, now, stats)) stats = PlayerStatValues(player);
+        if (FortificationOnMeleeKillLocked(player, monster, meleeKill, now, stats, skillStats)) stats = PlayerStatValues(player);
         return AdrenalineOnKillLocked(player, now, stats);
     }
 
@@ -56,13 +57,18 @@ public static partial class Game
 
     /// <summary>Grants explicit Fortification stacks on melee kill against a Rare or Unique monster.</summary>
     public static bool FortificationOnMeleeKillLocked(Player player, SpawnedMonster killed, bool meleeKill,
-        double now, IReadOnlyDictionary<uint, int>? stats = null)
+        double now, IReadOnlyDictionary<uint, int>? stats = null) =>
+        FortificationOnMeleeKillLocked(player, killed, meleeKill, now, stats, skillStats: null);
+
+    static bool FortificationOnMeleeKillLocked(Player player, SpawnedMonster killed, bool meleeKill, double now,
+        IReadOnlyDictionary<uint, int>? stats, IReadOnlyDictionary<uint, int>? skillStats)
     {
-        if (!meleeKill || player.PlayerLife == 0 || player.RageRetired
+        if (!meleeKill || killed.MeleeKillFortificationGranted || player.PlayerLife == 0 || player.RageRetired
             || killed.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return false;
         var resolved = stats ?? PlayerStatValues(player);
-        int count = resolved.GetValueOrDefault(Stat.GainXFortificationOnKillingRareOrUniqueMonster);
-        if (count <= 0 || resolved.GetValueOrDefault(FortificationSession.CannotGain) != 0) return false;
+        int Get(uint key) => ActorScale.Saturate((long)resolved.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0));
+        int count = Get(Stat.GainXFortificationOnKillingRareOrUniqueMonster);
+        if (count <= 0 || Get(FortificationSession.CannotGain) != 0) return false;
         var session = FortificationOf(player);
         bool wasFortified = session.Read(now).Current > 0;
         if (!session.GrantFromMeleeKill(now, count, Get)) return false;
@@ -192,7 +198,7 @@ public static partial class Game
         var lootStats = PlayerStatValues(player);
         var league = LeagueFor(player);
         var balance = league.Rules;
-        var modded = GameEvents.RunDrops(player, ModMonster(m, at));
+        var modded = GameEvents.RunDrops(player, ModMonster(m, at), preview: !award, sourceMonster: m);
         int areaLevel = ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : m.Level;
         var loot = LootModifiersOf(player, m, areaLevel, at);
         int iir = loot.MonsterIncreasedRarityPct;
@@ -213,7 +219,7 @@ public static partial class Game
 
         if (modded is not { Cancel: true })
         {
-            bool sirusClaimed = Sirus.ClaimRewards(player, m);
+            bool sirusClaimed = Sirus.ClaimRewards(player, m, award);
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
                 // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
@@ -281,6 +287,12 @@ public static partial class Game
                     && rng.Next(1000) < dupPerm)
                     drops.Add(mapDrop with { Item = mapDrop.Item });
             }
+            if (!noMaps)
+            {
+                if (RollVividMemoriesMap(player, m, map, mapMods, rng) is { } memory)
+                    drops.Add(memory);
+                AddGuardianMapDrops(player, m, at, map, mapMods, rng, award, drops);
+            }
             // Gold scales with Player+Area+Monster(normalized excess)+League IIQ/IIR, Party Currency (+100%/player),
             // map quality (+2%/quality per GameConstants.GoldPlusPercentPerQuality), and native gold stats.
             double goldIirFactor = Math.Max(0.0, 100.0 + loot.EffectivePlayerIirPct) / 100.0
@@ -306,7 +318,7 @@ public static partial class Game
                 drops.Add(new(ItemCatalog.Create(wisdom) with { StackSize = 1 }, wisdom));
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, cardArea, mapTier, dropPenalty, mapCurrencyContext, loot, catMults));
+            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, cardArea, mapTier, dropPenalty, mapCurrencyContext, loot, catMults, m.DropsAreaCard));
             // The Atlas "map boss drops ..." stats belong to the map's own boss, not to every unique in the map (rogue
             // exiles, league uniques).
             if (m.Rarity == MonsterRarity.Unique && mapTier > 0 && MapEssences.IsMapBoss(player, m.Variety))
