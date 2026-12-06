@@ -1088,9 +1088,7 @@ public sealed class DeliriumMirrorEncounter
                 MonsterRarity.Magic => 0.012,
                 _ => 0.004,
             }) + depth * 0.0004;
-            double multiplier = 1.0
-                + Math.Max(0, stats.GetValueOrDefault(Stat.MapDeliriumMonsterClusterJewelDropChancePermyriad)) / 10_000.0;
-            if (rng.NextDouble() < baseChance * multiplier)
+            if (rng.NextDouble() < baseChance)
                 drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
             if (drop.Monster.Rarity == MonsterRarity.Unique
                 && stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropClusters) is int uniqClusterPct and > 0
