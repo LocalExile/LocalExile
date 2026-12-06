@@ -53,8 +53,6 @@ public static partial class Game
     {
         public GameArea? Area;
         public uint MonsterId;
-        public double Until;
-        public int ReductionPct;
         public uint SourceId;
         public readonly List<(double Until, int Effect)> Sunscald = [];
     }
@@ -76,12 +74,13 @@ public static partial class Game
             return bundle.Active.TryGetValue(effectId, out var slot) && slot.Active;
     }
 
-    /// <summary>Fire resistance reduction (negative) from Aspect of Solaris Exposure on <paramref name="monster"/>.</summary>
-    public static int SolarisAspectFireExposurePct(SpawnedMonster monster, double now) =>
-        AnySolarisExposureActive && SolarisExposures.TryGetValue(monster, out var state)
-        && !monster.Dead && monster.Life > 0 && now < state.Until
-            ? -Math.Abs(state.ReductionPct)
-            : 0;
+    static int SolarisExposureRadius(Player player)
+    {
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return 0;
+        lock (bundle)
+            return bundle.Active.TryGetValue(AspectOfSolarisEffect, out var slot) && slot.Active
+                && CraftedAspectSourceAvailable(player, AspectOfSolarisEffect, slot) ? Math.Max(10, slot.Radius) : 0;
+    }
 
     static int SunscaldEffect(SpawnedMonster monster, double now)
     {
@@ -581,8 +580,6 @@ public static partial class Game
                             var exp = SolarisExposures.GetOrCreateValue(monster);
                             exp.Area = player.Area;
                             exp.MonsterId = id;
-                            exp.ReductionPct = Math.Max(exp.ReductionPct, slot.PrimaryValue);
-                            exp.Until = Math.Max(exp.Until, now + expDuration);
                             exp.SourceId = player.Id;
                             exp.Sunscald.RemoveAll(stack => stack.Until <= now);
                             if (exp.Sunscald.Count == 5) exp.Sunscald.RemoveAt(0);
