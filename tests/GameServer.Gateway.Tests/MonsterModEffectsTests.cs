@@ -36,4 +36,21 @@ public sealed class MonsterModEffectsTests
         Assert.Equal(50, solved[Stat.MaximumLifePlusPct]);
         Assert.Equal(20, solved[Stat.DamagePlusPct]);
     }
+
+    // Mercenaries and quiver-inheriting clones read the two base ratings in combat, not the combined stat.
+    public void Armour_and_evasion_rating_folds_into_both_ratings_once()
+    {
+        var stats = new Dictionary<uint, int>
+        {
+            [Stat.BasePhysicalDamageReductionAndEvasionRating] = 50,
+            [Stat.BasePhysicalDamageReductionRating] = 100,
+        };
+
+        MonsterModEffects.FoldArmourAndEvasion(stats);
+        MonsterModEffects.FoldArmourAndEvasion(stats);
+
+        Assert.Equal(150, stats[Stat.BasePhysicalDamageReductionRating]);
+        Assert.Equal(50, stats[Stat.BaseEvasionRating]);
+        Assert.False(stats.ContainsKey(Stat.BasePhysicalDamageReductionAndEvasionRating));
+    }
 }

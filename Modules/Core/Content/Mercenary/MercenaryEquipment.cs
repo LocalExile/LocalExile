@@ -437,6 +437,7 @@ public static class MercenaryEquipment
         stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + difficulty;
         stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + difficulty;
         if (area is not null) AddMapMercenaryStats(stats, area, foundInMap: true, allied: false);
+        MonsterModEffects.FoldArmourAndEvasion(stats);
         return new([], [], new MonsterModEffects(stats));
     }
 
@@ -639,6 +640,8 @@ public static class MercenaryEquipment
         // Compute effective Life, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
         var variety = Monsters.Find(kind.AlliedPath) ?? Monsters.Find(kind.Path);
         int baseLife = (variety is not null ? Monsters.BaseLife(variety, mercLevel) : null) ?? Math.Max(100, mercLevel * 45);
+        // "+X to Armour and Evasion Rating" adds X to each rating, for the panel and for combat alike.
+        MonsterModEffects.FoldArmourAndEvasion(stats);
         var modEffects = new MonsterModEffects(stats);
         uint maxLife = (uint)Math.Max(1, modEffects.MaxLife(baseLife, mercLevel));
 
@@ -646,15 +649,13 @@ public static class MercenaryEquipment
         int incEs = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct);
         uint maxEs = (uint)Math.Max(0, (long)Math.Round(baseEs * Math.Max(0, 1 + incEs / 100.0)));
 
-        // "+X to Armour and Evasion Rating" adds X to each rating.
-        int armourAndEvasion = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionAndEvasionRating);
-        int baseArmour = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + armourAndEvasion;
+        int baseArmour = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating);
         int incArmour = stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct)
             + stats.GetValueOrDefault(Stat.CombinedArmourAndEvasionRatingPlusPct);
         int finalArmour = Math.Max(0, (int)Math.Round(baseArmour * Math.Max(0, 1 + incArmour / 100.0)
             * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.DeterminationAuraArmourPlusPctFinal) / 100.0)));
 
-        int baseEvasion = (Monsters.BaseEvasion(mercLevel) ?? 0) + stats.GetValueOrDefault(Stat.BaseEvasionRating) + armourAndEvasion;
+        int baseEvasion = (Monsters.BaseEvasion(mercLevel) ?? 0) + stats.GetValueOrDefault(Stat.BaseEvasionRating);
         int incEvasion = stats.GetValueOrDefault(Stat.EvasionRatingPlusPct)
             + stats.GetValueOrDefault(Stat.CombinedArmourAndEvasionRatingPlusPct);
         int finalEvasion = Math.Max(0, (int)Math.Round(baseEvasion * Math.Max(0, 1 + incEvasion / 100.0)
