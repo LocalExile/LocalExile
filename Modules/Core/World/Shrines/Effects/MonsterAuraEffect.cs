@@ -67,7 +67,7 @@ sealed class MonsterAuraEffect : IShrineEffect
                 memo = new() { Original = oldLife, Produced = oldLife, Scale = before, Exact = true };
                 Memos.AddOrUpdate(monster, memo);
             }
-            else if (memo.Produced != oldLife && Math.Abs((long)oldLife - (long)memo.Produced) > Math.Max(1, memo.Produced / 100))
+            else if (memo.Produced != oldLife)
             {
                 // The baseline moved by more than aura rounding drift (an external source: Torment, Legion):
                 // the memo's baseline is no longer the pre-aura maximum, so it never restores exactly.
