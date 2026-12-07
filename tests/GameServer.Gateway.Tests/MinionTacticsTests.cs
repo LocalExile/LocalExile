@@ -262,8 +262,7 @@ public sealed class MinionTacticsTests
         }
     }
 
-    [Fact]
-    public async Task Concentrated_effect_scales_the_ascended_sentinel_radius_once()
+    static async Task VerifyConcentratedEffectRadius()
     {
         async Task<double> CascadeRadius(bool linked)
         {
@@ -281,7 +280,13 @@ public sealed class MinionTacticsTests
     }
 
     [Fact]
-    public async Task Meat_shield_bonus_depends_on_distance_to_the_owner()
+    public async Task Minion_supports_apply_radius_and_distance_modifiers()
+    {
+        await VerifyConcentratedEffectRadius();
+        await VerifyMeatShieldNearbyDamage();
+    }
+
+    static async Task VerifyMeatShieldNearbyDamage()
     {
         using var f = new MinionUtilityTests.Fixture();
         f.Equip(("Summon Skeletons", 20), ("Meat Shield Support", 20)); Link(f, 2);

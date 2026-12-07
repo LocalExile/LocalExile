@@ -25,6 +25,7 @@ public sealed class MinionAuditFixesTests
     public async Task Minion_offerings_visuals_ascendancy_and_mtx_skins_work()
     {
         await Offerings_retrigger_while_active_clean_up_created_corpses_and_skip_triggers_without_corpses();
+        await MinionUtilityTests.VerifyOfferingWithoutCorpse();
         await Renewal_does_not_double_count_full_life_double_damage();
         await Hit_summons_and_infernal_legion_apply_visual_buffs();
         Desecration_ground_kind_and_vaal_skeleton_cosmetic_variants_resolve();

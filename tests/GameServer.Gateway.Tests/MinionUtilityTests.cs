@@ -8,7 +8,13 @@ namespace GameServer.Gateway.Tests;
 public sealed class MinionUtilityTests
 {
     [Fact]
-    public async Task Convocation_recalls_followers_clears_actions_and_limits_regeneration_to_its_duration()
+    public async Task Convocation_recalls_followers_and_regenerates_them_even_without_a_clear_position()
+    {
+        await VerifyConvocationRecall();
+        await VerifyConvocationWithoutClearPosition();
+    }
+
+    static async Task VerifyConvocationRecall()
     {
         using var f = new Fixture();
         ushort source = f.Equip(("Summon Holy Relic",20)).Single();
@@ -42,8 +48,8 @@ public sealed class MinionUtilityTests
         Assert.DoesNotContain(f.Player.Minions.OutputQueue,o=>o.Log=="Convocation recall"&&o.TargetId==skeleton);
         Assert.Equal(3000,Program.Skills.CooldownMs(gem.Effect,gem.Level));
     }
-    [Fact]
-    public async Task Convocation_regenerates_a_follower_when_no_position_fits()
+
+    static async Task VerifyConvocationWithoutClearPosition()
     {
         using var f = new Fixture();
         ushort source = Assert.Single(f.Equip(("Summon Holy Relic", 20)));
@@ -63,8 +69,7 @@ public sealed class MinionUtilityTests
         Assert.DoesNotContain(f.Player.Minions.OutputQueue, o => o.Log == "Convocation recall" && o.TargetId == id);
     }
 
-    [Fact]
-    public async Task A_direct_offering_requires_a_corpse_before_spending_mana()
+    internal static async Task VerifyOfferingWithoutCorpse()
     {
         using var f = new Fixture();
         ushort source = Assert.Single(f.Equip(("Flesh Offering", 20)));
