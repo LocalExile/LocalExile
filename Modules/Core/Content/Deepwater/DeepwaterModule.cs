@@ -171,20 +171,65 @@ public sealed partial class DeepwaterModule : IModule
         // An encounter area's grid (0x1d extra data), chosen once per instance.
         // A run started from the deck gets its chart's or board's grid; any other (a /goto) a random one.
         InstanceEvents.TerrainPluginStates.Add(id, request => PlanOf(request.Map) is { } plan ? DeepwaterGrid.For(plan) : DeepwaterGrid.For(request.Area));
-        // Row 172 DeepwaterHubRules on the hub and in the encounter areas, before 0x21: the in-game UI looks it up once as it
-        // attaches to the area (0x140dba5d0), and the deck's Loot window (0x7b kind 0x6f, shown without attaching again)
-        // builds its grid over inventory 114 only with it (0x1404244b0); sent after 0x21 the window stayed empty (live
-        // 2026-11-19). ClientDeepwaterHub has no per-frame code (03 §8).
+        // Row 172 DeepwaterHubRules on the hub and in the encounter areas, and row 171 DeepwaterRules in encounter areas,
+        // before 0x21: the in-game UI looks both up once as it attaches to the area (0x140dba5d0 -> 0x1403fb7d0 /
+        // 0x1404244b0). In encounter areas, also pre-populate IsDeepwaterLanternController (QF 3550, 0xc76229d8) and
+        // IsMapOwner on player.Character before PlayerForCreation serializes 0x02bb, because 0x1403fb7d0 -> 0x1403fbb40
+        // checks QF 3550 once on HUD attach to build the "Place Lantern (V)" prompt (ClientStrings 8425) and does not
+        // re-run on later 0x02bc quest-flag updates.
         GameEvents.BeforeEnterMessages.Add(id, player =>
         {
-            string area = PlayerOf(player).AreaId;
-            return (area == HubId || DeepwaterGrid.IsEncounter(area)) && DeepwaterHubRuleset.Row is { } hub
-                ? [($"0x001f ruleset DeepwaterHubRules (row {hub})", InstanceProtocol.AddRuleset(hub))] : [];
+            var modPlayer = PlayerOf(player);
+            string area = modPlayer.AreaId;
+            bool isEncounter = DeepwaterGrid.IsEncounter(area);
+            if (area != HubId && !isEncounter) return [];
+            var result = new List<(string Log, byte[] Message)>(2);
+            if (DeepwaterHubRuleset.Row is { } hub)
+                result.Add(($"0x001f ruleset DeepwaterHubRules (row {hub})", InstanceProtocol.AddRuleset(hub)));
+            if (isEncounter)
+            {
+                bool isController = false;
+                bool isEnded = false;
+                if (player.Instance is { } instance)
+                {
+                    lock (_runs)
+                    {
+                        if (_runs.TryGetValue(instance, out var existing))
+                        {
+                            isEnded = existing.Phase == DeepwaterRun.RunPhase.Ended;
+                            isController = !isEnded
+                                && modPlayer.Character.Equals(existing.Controller, StringComparison.OrdinalIgnoreCase);
+                        }
+                        else
+                        {
+                            string expectedOwner = PlanOf(instance.Map)?.Owner ?? modPlayer.Character;
+                            isController = modPlayer.Character.Equals(expectedOwner, StringComparison.OrdinalIgnoreCase);
+                        }
+                    }
+                }
+                if (isController)
+                {
+                    player.Character.QuestFlags.Add(DeepwaterConstants.LanternController);
+                    player.Character.QuestFlags.Add(DeepwaterConstants.MapOwner);
+                }
+                else
+                {
+                    bool removedLantern = player.Character.QuestFlags.Remove(DeepwaterConstants.LanternController);
+                    bool keepDeckOwner = isEnded && HubOwner(player);
+                    bool removedMapOwner = !keepDeckOwner && player.Character.QuestFlags.Remove(DeepwaterConstants.MapOwner);
+                    if (removedLantern || removedMapOwner)
+                    {
+                        var removed = new List<string>(2);
+                        if (removedLantern) removed.Add(DeepwaterConstants.LanternController);
+                        if (removedMapOwner) removed.Add(DeepwaterConstants.MapOwner);
+                        CharacterSaves.ChangeQuestFlags(CharacterName(player), removed, on: false);
+                    }
+                }
+                if (DeepwaterRuleset.Row is { } rules)
+                    result.Add(($"0x001f ruleset DeepwaterRules (row {rules})", InstanceProtocol.AddRuleset(rules)));
+            }
+            return result;
         });
-        // Row 171 DeepwaterRules in an encounter area, after 0x21 and before the area's objects.
-        GameEvents.EnterMessages.Add(id, player =>
-            DeepwaterGrid.IsEncounter(PlayerOf(player).AreaId) && DeepwaterRuleset.Row is { } rules
-                ? [($"0x001f ruleset DeepwaterRules (row {rules})", InstanceProtocol.AddRuleset(rules))] : []);
         // C→S 0x183: the World panel's Deepwater pin (enabled by the league category, disabled on The Sovereign itself).
         GameEvents.Packet(InstanceWaypoints.VisitDeepwaterHubId).Add(id, async (player, bytes) =>
         {
