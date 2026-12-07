@@ -64,4 +64,60 @@ public sealed class CooldownBypassTests
         Assert.False(CooldownBypass.FlickerVigilantOverride("VigilantStrikeMercenary", 1));
         Assert.False(CooldownBypass.FlickerVigilantOverride("ColdSnap", 2));
     }
+
+    [Fact]
+    public async Task Flicker_Strike_of_Power_and_Flicker_Strike_bypass_cooldown_and_defer_charge_presentation()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        ushort powerFlicker = Assert.Single(fixture.Equip(("Flicker Strike of Power", 20)));
+        var skill = Game.SupportedSkill(player, powerFlicker);
+        var plan = Game.CooldownForSkill(player, powerFlicker);
+        Assert.NotNull(plan);
+        Assert.Equal(1, skill.Stats.GetValueOrDefault(CooldownBypass.PowerOverride));
+
+        var charges = Game.ChargesOf(player);
+        double now = Game.AreaTime(player);
+        var powerLimits = charges.Limits(ChargeType.Power);
+        var frenzyLimits = charges.Limits(ChargeType.Frenzy);
+        // Set initial presentation baseline with 2 Power Charges and 2 Frenzy Charges.
+        charges.State.Set(ChargeType.Power, 2, now, powerLimits);
+        charges.State.Set(ChargeType.Frenzy, 2, now, frenzyLimits);
+        Assert.NotEmpty(charges.Presentation(now, () => 1));
+
+        // First cast consumes the stored cooldown use (not a charge).
+        Assert.True(Game.TryBeginSkillCooldownUse(player, powerFlicker, skill.Effect, plan, false, () => { }, out _));
+        Assert.Equal(2, charges.Effective(ChargeType.Power));
+        Assert.Equal(2, charges.Effective(ChargeType.Frenzy));
+
+        // Second cast while cooling down spends a Power Charge (not Frenzy) and holds presentation until 0x01ab completes.
+        Assert.True(Game.TryBeginSkillCooldownUse(player, powerFlicker, skill.Effect, plan, false, () => { }, out _));
+        Assert.Equal(1, charges.Effective(ChargeType.Power));
+        Assert.Equal(2, charges.Effective(ChargeType.Frenzy));
+        Assert.True(charges.PresentationHeld(ChargeType.Power, now));
+        Assert.Empty(charges.Presentation(now, () => 1));
+
+        // Releasing after action acknowledgement (SendNativeCooldownRefresh) allows the charge buff update to publish.
+        await Game.SendNativeCooldownRefresh(player);
+        Assert.False(charges.PresentationHeld(ChargeType.Power, now));
+        var published = charges.Presentation(now, () => 1);
+        Assert.Contains(published, c => c.Type == ChargeType.Power && c.Count == 1);
+
+        // Predictive resync forces re-presentation even when server charge count did not change.
+        charges.ResyncPresentation(ChargeType.Power);
+        var resynced = charges.Presentation(now, () => 1);
+        Assert.Contains(resynced, c => c.Type == ChargeType.Power && c.Count == 1);
+
+        // Regular Flicker Strike bypasses with Frenzy Charges.
+        ushort frenzyFlicker = Assert.Single(fixture.Equip(("Flicker Strike", 20)));
+        var frenzySkill = Game.SupportedSkill(player, frenzyFlicker);
+        var frenzyPlan = Game.CooldownForSkill(player, frenzyFlicker);
+        Assert.NotNull(frenzyPlan);
+        Assert.True(Game.TryBeginSkillCooldownUse(player, frenzyFlicker, frenzySkill.Effect, frenzyPlan, false, () => { }, out _));
+        Assert.True(Game.TryBeginSkillCooldownUse(player, frenzyFlicker, frenzySkill.Effect, frenzyPlan, false, () => { }, out _));
+        Assert.Equal(1, charges.Effective(ChargeType.Frenzy));
+        Assert.True(charges.PresentationHeld(ChargeType.Frenzy, now));
+        await Game.SendNativeCooldownRefresh(player);
+        Assert.False(charges.PresentationHeld(ChargeType.Frenzy, now));
+    }
 }

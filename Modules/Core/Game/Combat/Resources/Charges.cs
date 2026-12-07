@@ -576,8 +576,8 @@ public static partial class Game
         EveryFrameAsPlayer(player, () =>
         {
             var session = ChargesOf(player);
-            if (PlayerUpdatesCurrent(player, updates) && (session.TimesCharges || ChargePresentationPending(session)
-                || ChargePoolRefreshes.GetOrCreateValue(player).Pending)) return true;
+            if (PlayerUpdatesCurrent(player, updates) && (session.TimesCharges || session.AnyPresentationHeld(updates.Schedule.Now(player))
+                || ChargePresentationPending(session) || ChargePoolRefreshes.GetOrCreateValue(player).Pending)) return true;
             ChargeTickers.Remove(updates);
             return false;
         }, player => StepCharges(player, updates));
@@ -616,16 +616,18 @@ public static partial class Game
                     inTown: InTown(player), AreaRng(player),
                     mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)),
                     channelling: player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now));
-                presentationPending = ChargePresentationPending(session);
+                bool held = session.AnyPresentationHeld(now);
+                presentationPending = ChargePresentationPending(session, now);
                 ChargeSideEffectsLocked(player, session, now);
                 var refresh = ChargePoolRefreshes.GetOrCreateValue(player);
                 if (refresh.Pending) step = step with { CountsChanged = true };
-                refresh.Pending = false;
+                refresh.Pending = held && step.CountsChanged;
                 if (step.CountsChanged)
                 {
                     player.Pools = PoolsFor(player, player.Pools.Level);
                     player.ApplyMovementSpeed();
                 }
+                if (held) step = step with { CountsChanged = false };
             }
             foreach (string line in step.Log) Console.WriteLine($"[gateway] {player.Connection.Remote} {line} (t={now:0.000})");
             bool countsChanged = step.CountsChanged;

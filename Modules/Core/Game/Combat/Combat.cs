@@ -1342,6 +1342,7 @@ public static partial class Game
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
         if (immediateAttack && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double immediateAttackSeconds, use.Sequence))
         {
+            ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name} on 0x{use.TargetId:x}: ignored, the previous attack is still running (attack time {immediateAttackSeconds:0.00} s) (t={AreaTime(player):0.000})");
             return;
         }
@@ -1425,9 +1426,9 @@ public static partial class Game
             if (leap is not null) CommitLeapSlam(player, leap);
             else if (flicker && flickerTo is { } to)
             {
+                // Commit player.Walk.Teleport atomically at the ActionRecords send gate alongside 0x01ab/0x01b7 so an
+                // unacknowledged use never moves the server without teleporting the client.
                 (aim, landing, flickers, struckId) = (to.At, to.Landing, true, to.Id);
-                player.Walk.Teleport(landing.X, landing.Y, walkAt);
-                player.Walk.Face(landing, aim);
             }
             else if (resolvedTravel && travelTo is { } fd)
             {
@@ -1477,6 +1478,7 @@ public static partial class Game
                 } : null);
         if (!admitted)
         {
+            if (gem.Name is not null) ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
             if (noFlickerTarget) await FlickerRefused(player, gem.Name!, flickerFrom);
             else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
             else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
@@ -1499,8 +1501,21 @@ public static partial class Game
         byte[][] ActionRecords()
         {
             Interlocked.Exchange(ref startCharge, null)?.Invoke();
-            return [InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, aim.X, aim.Y,
-                use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId), InstanceProtocol.ActionEnded(player.Id)];
+            var started = InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, aim.X, aim.Y,
+                use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId);
+            if (flickers)
+            {
+                using (ProjectileMutation(player, phase: "send"))
+                {
+                    double t = ProjectileWorldTime(player);
+                    double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
+                    player.Walk.Teleport(landing.X, landing.Y, walkAt);
+                    player.Walk.Face(landing, aim);
+                }
+                return [started, InstanceProtocol.ActionEnded(player.Id),
+                    InstanceProtocol.Teleport(player.Id, landing.X, landing.Y)];
+            }
+            return [started, InstanceProtocol.ActionEnded(player.Id)];
         }
         bool Acknowledge() => spellAcknowledged = SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
             () => spellUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, castAction));
@@ -1513,11 +1528,7 @@ public static partial class Game
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
         if (shieldCharge && !spellAcknowledged) return;
         if (flickers && spellAcknowledged)
-        {
             await FlickerArt(player, gem.Gem, stand, landing);
-            await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y),
-                $"0x01b7 {gem.Name} to ({landing.X}, {landing.Y}) for the monster at ({aim.X}, {aim.Y}) (t={castAt:0.000})");
-        }
         if (flicker && spellAcknowledged) await GrantFlickerSpeed(player, use.SkillId);
         if (spellAcknowledged && movedByCast && flameDash)
         {
@@ -1527,6 +1538,7 @@ public static partial class Game
             PlaceFlameDashGround(player, stand, landing, use.SkillId, gem.Effect, castAt);
         }
         if (spellAcknowledged) await SendNativeCooldownRefresh(player);
+        else if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
         if (leap is { } jump)
             ResyncAfter(player,
                 Math.Max(0, jump.At + jump.Timing.End - AreaTime(player)), gem.Name!);
@@ -7131,6 +7143,7 @@ public static partial class Game
                 m.StageEffectAt = now + stage.EffectSeconds(m.Variety is { } variety
                     ? SkillsFor(player).MonsterContact(variety.Id, "Throw", 0xffff) : null);
                 m.StageActionStarted = true;
+                CampaignBossHelpers.SetInvulnerable(player, id, m, true, BossForms.CannotBeDamagedBuff);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} => monster 0x{id:x} ({m.Label}) starts its stage at " +
                     $"{m.Life}/{m.MaxLife} life, game time {now:0.000}; effect at {m.StageEffectAt:0.000}, recovery at {m.BusyUntil:0.000}");
                 return [.. InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, StageSkillId, m.NextSequence(), player.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)];
@@ -7155,11 +7168,14 @@ public static partial class Game
         }
         else if (m.Variety?.Id == "Metadata/Monsters/seawitchillusion/BossMerveil")
         {
-            int transition = m.Variety.ComponentsOrBase.ToList().IndexOf("Transitionable");
-            if (transition >= 0)
-                await SendWorldRecord(player, id,
-                    InstanceEntities.TransitionableUpdate(id, (byte)transition, 2),
-                    $"0x02bc Merveil 0x{id:x} fight intro Transitionable → 2");
+            // Hold Merveil invulnerable and idle while her Transitionable 1 -> 2 speech_intro + MerveilStartFight
+            // ("This is love's true face!") plays so combat orders and player hits cannot cut the intro short.
+            // If PlanMonsterAi did not already start the intro (e.g. direct ShowBossLifeBar callers), start it before
+            // awaiting SetMonsterTransition so an aborted send cannot leak invulnerability.
+            if (!m.EntranceGrace)
+                BossForms.BeginIntro(player, id, m, BossForms.MerveilIntroSeconds);
+            await CampaignBossHelpers.SetMonsterTransition(player, id, m, 2,
+                $"0x02bc Merveil 0x{id:x} fight intro Transitionable → 2");
         }
     }
 
