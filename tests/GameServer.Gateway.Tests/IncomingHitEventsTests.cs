@@ -156,26 +156,35 @@ public sealed class IncomingHitEventsTests
                     var flask = !synthetic ? Game.ItemsOf(player).Add(PlayerInventories.Flask, 0, 0, rechargeFlask) : null;
                     var monster = new SpawnedMonster("hitter", new(0, 0, 0), 0, 0, 1000) { Level = 10 };
                     var attack = new MonsterAttack(0, 1, 10, DamagePacket.Of(DamageType.Physical, 400, 400)) { Spell = spell };
-                    if (synthetic)
+                    using (GameEvents.PlayerStatSources.Add("Game", (p, stats) => !ReferenceEquals(p, player)
+                        ? stats : new Dictionary<uint, int>(stats)
+                        {
+                            [Stat.ChanceToGainEnduranceChargeWhenHitPct] = 100,
+                            [Stat.ChanceToGainFrenzyChargeOnBlockAttackPct] = 100,
+                            [Stat.PowerChargeOnSpellBlockPctChance] = 100,
+                        }))
                     {
-                        Assert.True(Game.TrySyntheticEnemyHit(player, DamageType.Physical, 400, block, spell,
-                            suppress: spell, out var hit));
-                        Assert.Equal(block, hit.Blocked);
-                        Assert.Equal(spell, hit.Suppressed);
-                        now = player.Clock.Elapsed.TotalSeconds;
-                    }
-                    else
-                    {
-                        // A missed contact must not create any accepted-hit bookkeeping.
-                        Assert.Null(Game.CommitMonsterHitLocked(player, 1, monster, attack, now,
-                            (1000, 1000), (0, 0), checkRange: true));
-                        Assert.Empty(player.RecentEvents.Snapshot(now));
-                        Assert.Equal(0, player.RecentEnemyHits.Count(now));
-                        Assert.False(Game.ChargesOf(player).Pending);
-                        realHit = Game.CommitMonsterHitLocked(player, 1, monster, attack, now,
-                            (0, 0), (0, 0), checkRange: false);
-                        Assert.NotNull(realHit);
-                        Assert.Equal(block, realHit.Blocked);
+                        if (synthetic)
+                        {
+                            Assert.True(Game.TrySyntheticEnemyHit(player, DamageType.Physical, 400, block, spell,
+                                suppress: spell, out var hit));
+                            Assert.Equal(block, hit.Blocked);
+                            Assert.Equal(spell, hit.Suppressed);
+                            now = player.Clock.Elapsed.TotalSeconds;
+                        }
+                        else
+                        {
+                            // A missed contact must not create any accepted-hit bookkeeping.
+                            Assert.Null(Game.CommitMonsterHitLocked(player, 1, monster, attack, now,
+                                (1000, 1000), (0, 0), checkRange: true));
+                            Assert.Empty(player.RecentEvents.Snapshot(now));
+                            Assert.Equal(0, player.RecentEnemyHits.Count(now));
+                            Assert.False(Game.ChargesOf(player).Pending);
+                            realHit = Game.CommitMonsterHitLocked(player, 1, monster, attack, now,
+                                (0, 0), (0, 0), checkRange: false);
+                            Assert.NotNull(realHit);
+                            Assert.Equal(block, realHit.Blocked);
+                        }
                     }
                     Assert.Equal(1, player.RecentEnemyHits.Count(now));
                     Assert.True(player.RecentEvents.Happened(StatConditions.BeenHit, now));
@@ -187,11 +196,13 @@ public sealed class IncomingHitEventsTests
                     Assert.Equal(new[] { block ? FlaskEnchantments.Trigger.Block : FlaskEnchantments.Trigger.SavageHit },
                         player.FlaskAutomation.Events.Select(e => e.Trigger));
 
-                    // Both charge consumers are present: only the matching block type may grant its charge.
-                    int Stat(uint name) => name is global::Stat.ChanceToGainEnduranceChargeWhenHitPct
-                        or global::Stat.ChanceToGainFrenzyChargeOnBlockAttackPct or global::Stat.PowerChargeOnSpellBlockPctChance ? 100 : 0;
+                    // The source expired after contact. The eligible grants still resolve at the next charge step.
+                    var drainStats = Game.PlayerStatValues(player);
+                    Assert.Equal(0, drainStats.GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenHitPct));
+                    Assert.Equal(0, drainStats.GetValueOrDefault(Stat.ChanceToGainFrenzyChargeOnBlockAttackPct));
+                    Assert.Equal(0, drainStats.GetValueOrDefault(Stat.PowerChargeOnSpellBlockPctChance));
                     var charges = Game.ChargesOf(player);
-                    charges.Step(now, Stat, () => default, alive: true, moving: false, inTown: false, new LowRolls());
+                    charges.Step(now, drainStats.GetValueOrDefault, () => default, alive: true, moving: false, inTown: false, new LowRolls());
                     Assert.Equal(1, charges.Effective(ChargeType.Endurance));
                     Assert.Equal(block && !spell ? 1 : 0, charges.Effective(ChargeType.Frenzy));
                     Assert.Equal(block && spell ? 1 : 0, charges.Effective(ChargeType.Power));

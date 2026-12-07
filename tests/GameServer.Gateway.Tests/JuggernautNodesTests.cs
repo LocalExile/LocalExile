@@ -6,9 +6,9 @@ namespace GameServer.Gateway.Tests;
 
 public sealed class JuggernautNodesTests
 {
-    // Block chance caps at 90%, so a certain block needs a certain roll.
     sealed class LowRolls : Random
     {
+        public override int Next(int maxValue) => 0;
         public override double NextDouble() => 0;
     }
 
@@ -30,8 +30,10 @@ public sealed class JuggernautNodesTests
 
         var player = new Player(new(1, "stun", 1000, 1000, 100, 100, null, []), 1, 1);
         var charges = Game.ChargesOf(player);
-        Func<uint, int> stats = name => name == Stat.ChanceToGainEnduranceChargeWhenYouStunEnemyPct ? 100 : 0;
-        charges.Observe(stats);
+        const ushort unyielding = 62595;
+        player.Character.Passives.Add(unyielding);
+        player.MarkStatsDirty(StatInput.Passives);
+        Assert.Equal(25, Game.PlayerStatValues(player).GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenYouStunEnemyPct));
 
         var boss = new SpawnedMonster("boss", new(0, 0, 0), 0, 0, 1000) { Rarity = MonsterRarity.Unique, HitAnimations = [new(0, 2)] };
         Assert.True(HitReaction.TryFlinch(boss, new(500, DurationPct: 100, Melee: true, Owner: player), 10, new Random(1)));
@@ -40,7 +42,11 @@ public sealed class JuggernautNodesTests
         Assert.True(HitReaction.TryFlinch(boss, new(500), 15.06, new Random(1)));
         Assert.Equal(15.41, boss.FlinchUntil, 6);
 
-        charges.Step(16, stats, () => default, alive: true, moving: false, inTown: false, new Random(1));
+        player.Character.Passives.Remove(unyielding);
+        player.MarkStatsDirty(StatInput.Passives);
+        var drainStats = Game.PlayerStatValues(player);
+        Assert.Equal(0, drainStats.GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenYouStunEnemyPct));
+        charges.Step(16, drainStats.GetValueOrDefault, () => default, alive: true, moving: false, inTown: false, new LowRolls());
         Assert.Equal(1, charges.Effective(ChargeType.Endurance));
         Assert.False(HitReaction.TryFlinch(new("scratch", new(0, 0, 0), 0, 0, 1000) { HitAnimations = [new(0, 2)] }, new(100), 0, new Random(1)));
 
