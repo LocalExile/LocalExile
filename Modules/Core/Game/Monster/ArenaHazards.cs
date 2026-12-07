@@ -79,6 +79,7 @@ public static class ArenaHazards
             if (p.PlayerLife == 0 || !inside(p.Walk.Position(now)) || firstContact?.Invoke(p.Id) == false) return null;
             outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
                 source.Walk.Position(now), false, p.NextActionSequence());
+            if (outcome is { Blocked: false }) acceptedContact?.Invoke(p.Id, p.Walk.Position(now));
             return outcome is null ? null : actorSource ? outcome.HitPacket : [];
         });
         if (outcome is not null) await PresentMonsterHit(p, id, outcome);
