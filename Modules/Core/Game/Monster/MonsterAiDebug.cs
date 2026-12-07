@@ -183,7 +183,7 @@ public static partial class Game
             reason,
             MonsterAiTimelines.PhaseOf(monster),
             monster.Attack is { } attack ? $"0x{attack.SkillId:x4}" : null,
-            brain?.Action?.Phase.ToString(),
+            null, // the brain action seam was removed; the live action fields are reported above
             brain?.NextThinkAt ?? 0,
             brain is { Cooldowns.Count: > 0 } ? new Dictionary<int, double>(brain.Cooldowns) : new Dictionary<int, double>(),
             MonsterAiTimelines.Next(monster, now, 3));

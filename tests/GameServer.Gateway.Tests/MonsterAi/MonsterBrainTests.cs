@@ -10,30 +10,6 @@ public sealed class MonsterBrainTests
         var brain = new MonsterBrain();
 
         Assert.Equal(MonsterState.Idle, brain.State);
-        Assert.Null(brain.Action);
-    }
-
-    [Fact]
-    public void The_common_lifecycle_runs_alert_chase_windup_contact_recover_idle()
-    {
-        var brain = new MonsterBrain();
-
-        Assert.True(brain.TryEnter(MonsterState.Alert, 0, out _));
-        Assert.True(brain.TryEnter(MonsterState.Chase, 1, out _));
-        Assert.True(brain.TryBeginAction(100, 0x4000, 2, seconds: 2, contactFraction: .5,
-            out var action, out _));
-
-        Assert.NotNull(action);
-        Assert.Equal(MonsterState.Windup, brain.State);
-        Assert.Equal(3, action!.ContactAt, 6);
-
-        Assert.True(brain.TryContact(action.Id, out var contacted));
-        Assert.Equal(MonsterActionPhase.Contact, contacted!.Phase);
-        Assert.Equal(MonsterState.Recover, brain.State);
-
-        Assert.True(brain.TryComplete(action.Id, 4, out _));
-        Assert.Equal(MonsterActionPhase.Done, brain.Action!.Phase);
-        Assert.Equal(MonsterState.Idle, brain.State);
     }
 
     [Fact]
@@ -43,51 +19,6 @@ public sealed class MonsterBrainTests
 
         Assert.False(brain.TryEnter(MonsterState.Chase, 0, out var reason));
         Assert.Equal("Idle->Chase", reason);
-    }
-
-    [Fact]
-    public void A_cancelled_action_cannot_contact_or_complete()
-    {
-        var brain = new MonsterBrain();
-        Assert.True(brain.TryEnter(MonsterState.Alert, 0, out _));
-        Assert.True(brain.TryBeginAction(100, 0x4000, 1, seconds: 2, contactFraction: .5,
-            out var action, out _));
-
-        Assert.True(brain.TryCancel(action!.Id, 1.5, out _));
-        Assert.Equal(MonsterActionPhase.Cancelled, brain.Action!.Phase);
-        Assert.Equal(MonsterState.Idle, brain.State);
-
-        Assert.False(brain.TryContact(action.Id, out _));
-        Assert.False(brain.TryComplete(action.Id, 2, out _));
-        Assert.False(brain.TryCancel(action.Id, 2, out _));
-    }
-
-    [Fact]
-    public void A_stale_action_id_is_rejected()
-    {
-        var brain = new MonsterBrain();
-        Assert.True(brain.TryEnter(MonsterState.Alert, 0, out _));
-        Assert.True(brain.TryBeginAction(100, 0x4000, 1, seconds: 2, contactFraction: .5,
-            out var action, out _));
-
-        Assert.False(brain.TryContact(action!.Id + 1, out _));
-        Assert.False(brain.TryComplete(action.Id + 1, 2, out _));
-        Assert.False(brain.TryCancel(action.Id + 1, 2, out _));
-    }
-
-    [Fact]
-    public void Action_ids_are_monotonic_across_completed_actions()
-    {
-        var brain = new MonsterBrain();
-        Assert.True(brain.TryEnter(MonsterState.Alert, 0, out _));
-
-        Assert.True(brain.TryBeginAction(100, 0x4000, 1, seconds: 2, contactFraction: .5,
-            out var first, out _));
-        Assert.True(brain.TryComplete(first!.Id, 2, out _));
-        Assert.True(brain.TryBeginAction(200, 0x4001, 3, seconds: 2, contactFraction: .5,
-            out var second, out _));
-
-        Assert.True(second!.Id > first.Id);
     }
 
     [Fact]

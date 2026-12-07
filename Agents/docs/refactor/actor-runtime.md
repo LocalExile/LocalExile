@@ -130,11 +130,12 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   route, intents); S18/S19 (Abberath/Shaper) remain `not-reproduced`; map-realm co-op is confirmed
   live through the hideout/map-device path (first-bind bar caveat below). Full report:
   `artifacts/pr-1914/parity/evidence/03-in-process/03-report.md` (local, not committed).
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1526 passed, 1 skipped,
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1522 passed, 1 skipped,
   0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
   concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key, the base MinAgroRange targeting,
   SideBoss/Gemling kill semantics, both AI timing modes, encounter leaving/stop isolation and the Atlas
-  per-viewer boss bar; `mod-compat`
+  per-viewer boss bar. The unused test-only `MonsterBrain` action lifecycle was removed; its state/target
+  mirror remains. `mod-compat`
   checked all 9 published mods with 0 missing before the upstream `pob-1.0.5` asset was removed (the final rerun
   stopped at its GitHub 404 after six mods, all six with 0 missing). `PerfBench boss` on the Base default:
   host pass **0.022-0.026 ms average / 0.631-1.184 ms peak**; `planner` **730.649-735.971 us/step and

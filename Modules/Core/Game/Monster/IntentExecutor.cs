@@ -11,7 +11,7 @@ sealed class IntentExecutor
     readonly Dictionary<SpawnedMonster, Owned> active = [];
     readonly Dictionary<SpawnedMonster, Pending> pending = [];
 
-    readonly record struct Owned(MonsterAction? BrainAction, int? Generation);
+    readonly record struct Owned(int Generation);
     sealed class Pending(SpawnedMonster monster, int generation)
     {
         public SpawnedMonster Monster { get; } = monster;
@@ -77,7 +77,7 @@ sealed class IntentExecutor
             reason = "another action is active";
             return false;
         }
-        active[monster] = new(null, generation);
+        active[monster] = new(generation);
         reason = null;
         return true;
     }
