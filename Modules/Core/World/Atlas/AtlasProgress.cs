@@ -39,7 +39,7 @@ public static class AtlasProgress
     const int MaskRows = 170, MaskBytes = 22;
 
     static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea,
-        IReadOnlyList<(int Row, int[] Connections)> VoidstoneCorners) Loaded = default!;
+        IReadOnlyList<(int Row, int Region, int[] Connections)> VoidstoneCorners) Loaded = default!;
 
     public static IReadOnlyList<Node> Maps => Loaded.Maps;
 
@@ -317,8 +317,11 @@ public static class AtlasProgress
         }
         // The client draws each quadrant extension only when its Voidstone socket is in the first mask.
         foreach (var corner in Loaded.VoidstoneCorners)
-            if (corner.Connections.Any(row => (revealed[row >> 3] & (1 << (row & 7))) != 0))
+        {
+            bool socketed = (uint)corner.Region < 4 && (voidstones & (1 << corner.Region)) != 0;
+            if (socketed || corner.Connections.Any(row => (revealed[row >> 3] & (1 << (row & 7))) != 0))
                 SetBit(revealed, corner.Row);
+        }
 
         byte sections = 0x03;
         if (witnessedAreas is not null) sections |= 0x04;
@@ -434,7 +437,7 @@ public static class AtlasProgress
             (byte)((bonus ? 0x02 : 0) | (witnessed ? 0x04 : 0))];
 
     static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea,
-        IReadOnlyList<(int Row, int[] Connections)> VoidstoneCorners) Load(string folder)
+        IReadOnlyList<(int Row, int Region, int[] Connections)> VoidstoneCorners) Load(string folder)
     {
         if (!ClientTables.Has("AtlasNode") || !ClientTables.Has("WorldAreas"))
             return ([], new HashSet<int>(), new Dictionary<string, Node>(StringComparer.Ordinal), []);
@@ -455,7 +458,7 @@ public static class AtlasProgress
                 if (i >= 0 && i < areaRows.Count) cur.Areas.Add(i);
         }
         var onAtlas = new HashSet<int>();
-        var voidstoneCorners = new List<(int Row, int[] Connections)>();
+        var voidstoneCorners = new List<(int Row, int Region, int[] Connections)>();
         var nTable = ClientTables.Table("AtlasNode");
         {
             int index = 0;
@@ -467,7 +470,8 @@ public static class AtlasProgress
                 if (row.Bool("NotOnAtlas")) continue;
                 onAtlas.Add(r);
                 if (row.IntOrNull("VoidstoneSlot") is >= 0 and < 4)
-                    voidstoneCorners.Add((r, [.. row.Ints("Connections").Where(connection => (uint)connection < MaskRows)]));
+                    voidstoneCorners.Add((r, row.IntOrNull("Region") ?? -1,
+                        [.. row.Ints("Connections").Where(connection => (uint)connection < MaskRows)]));
                 bool map = row.Bool("IsNormalMap") || row.Bool("IsUniqueMap");
                 int[] rowAreas = [.. new[] { "Area1", "Area2" }
                     .Select(c => row.IntOrNull(c) ?? -1)
