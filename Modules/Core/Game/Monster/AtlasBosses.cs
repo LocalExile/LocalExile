@@ -180,6 +180,8 @@ static class AtlasBosses
     internal const int FearBurningSlamEffect = 7629;
     internal const int FearStompEffect = 7630;
     internal const int FearSolarNovaEffect = 7631;
+    internal const int FearSummonOrbEffect = 9904;
+    internal const int FearFissureTrailEffect = 7642;
     internal const int FearFissureProjEffect = 12647;
     internal const int FearFissureSlamEffect = 12648;
     internal const int FearLeapEffect = 10577;
@@ -485,7 +487,7 @@ static class AtlasBosses
     internal static bool IsNeglectUber(MonsterCatalog.Variety? variety) => variety?.Id is NeglectBossUber or NeglectBossUberGauntlet;
 
     internal static readonly int[] FearEffects = [UniqueMeleeEffect, FearGroundSlamEffect, FearBurningSlamEffect,
-        FearStompEffect, FearSolarNovaEffect, FearFissureProjEffect, FearFissureSlamEffect, FearLeapEffect,
+        FearStompEffect, FearSolarNovaEffect, FearSummonOrbEffect, FearFissureProjEffect, FearFissureSlamEffect, FearLeapEffect,
         FearLeapAttackEffect, FearGigaBeamEffect, FearBeamBarrageEffect, FearOrbShatterEffect, FearBigStompEffect,
         FearSpearThrowEffect, FearSpearThrowLowLifeEffect, FearFissureCastEffect, FearBigStompCastEffect, FearSolarOrbsEffect,
         FearSolarOrbsFewEffect, FearSolarOrbsManyEffect, FearBurningGroundEffect, FearStompWaveEffect];
