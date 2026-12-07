@@ -41,26 +41,6 @@ public sealed class HncSender
     /// <summary>Tests only: any 64 bytes (both sides derive with the same mask).</summary>
     public static void UseMaskForTests(byte[] mask) => _mask = mask.Length == 64 ? mask : throw new ArgumentException("64 bytes");
 
-    /// <summary>Tests only: installs a 64-byte mask and restores the previous mask when disposed.</summary>
-    public static IDisposable ScopedMaskForTests(byte[] mask)
-    {
-        if (mask.Length != 64) throw new ArgumentException("64 bytes", nameof(mask));
-        byte[]? previous = _mask;
-        _mask = mask;
-        return new MaskScope(previous);
-    }
-
-    private sealed class MaskScope(byte[]? previous) : IDisposable
-    {
-        private bool _disposed;
-        public void Dispose()
-        {
-            if (_disposed) return;
-            _disposed = true;
-            _mask = previous;
-        }
-    }
-
     private readonly Salsa20 _send;
 
     /// <param name="instanceKey">The 64 key bytes sent in login 0x14.</param>

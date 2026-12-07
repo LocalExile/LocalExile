@@ -1094,7 +1094,7 @@ public static partial class Game
                 if (LiveAreaPlayer(player, instance) is not { } live) return;
                 await SendWorldRemoval(live, portalId, $"0x02bd Piety retreat portal 0x{portalId:x} closed");
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         });
     }
 

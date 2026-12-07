@@ -236,7 +236,6 @@ public sealed partial class Program
     public static ItemCatalog Items = null!;
     // Magic and rare items (ItemRolls.cs).
     public static ItemRolls Rolls = null!;
-    public static UniqueCatalog UniqueItems = null!;
     public static BenchCrafting Bench = null!;
 
     /// <summary>Opens world.db so system settings (socket capacities) and mod range overrides are loaded, then builds

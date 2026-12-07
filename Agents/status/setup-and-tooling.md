@@ -231,10 +231,6 @@ Nothing yet.
 ## Tests
 
 The three suites are `tests/GameServer.Core.Tests`, `tests/GameServer.Data.Tests` and `tests/GameServer.Gateway.Tests`.
-Gateway tests cover the Gateway and its module interactions; rules for new tests: AGENTS.md.
-The Gateway suite checks that an idle summon tick allocates under 512 bytes after Corpse Pact cleanup.
-A headless binary TCP PoE client harness (`tests/GameServer.Gateway.Tests/Harness/`) drives Auth, Control and Gateway
-E2E coverage in `SimulatedClientEndToEndTests`.
 Gateway tests cover core Gateway invariants (saves, hot reload, module/mod hosts, client builds, lockstep); `tests/` is
 maintainer-only (`AGENTS.md`, contributors run local tests without committing them).
 

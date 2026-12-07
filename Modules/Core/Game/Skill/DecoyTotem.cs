@@ -122,6 +122,9 @@ public static partial class Game
                 }
                 totem.DecoyOrders[asker.Id] = (to, (asker.X, asker.Y));
                 monster.LastTarget = to;
+                monster.ClientChase = null;
+                monster.ClientChaseAttack = null;
+                monster.ClientSwingAt = null;
                 monster.SwingGeneration = null;
                 plan.Moves.Add((asker.Id, monster, NextPlannedAction(monster), PlaceMove(plan, monster, to, now), to,
                     totem.DecoyRadius > 0 ? "chases Decoy Totem" : "chases totem"));

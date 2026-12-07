@@ -2118,7 +2118,21 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, OrdinaryTotemSwingTarget> OrdinaryTotemSwings = new();
 
     static bool MonsterCanTargetOrdinaryTotem(SpawnedMonster monster) =>
-        monster.Hostile && monster.Attack is { Summon: null, Damage.IsZero: false, Ranged: false, Projectile: null };
+        monster.Hostile && monster.Attack is
+        {
+            Summon: null,
+            Damage.IsZero: false,
+            Ranged: false,
+            Projectile: null,
+            Spell: false,
+            Trap: null,
+            Storm: null,
+            Strike: null,
+            Use: null,
+            ComboSteps: null,
+            NoContact: false,
+            IsDischarge: false,
+        };
 
     static bool HasActiveOrdinaryTotemSwing(SpawnedMonster monster) =>
         OrdinaryTotemSwings.TryGetValue(monster, out var target) && target.Action == monster.ActionGeneration;
@@ -2151,8 +2165,7 @@ public static partial class Game
         ref List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? chasers)
     {
         var totems = player.Totems.All;
-        if (totems.Count == 0
-            || monster.Attack is not { Summon: null, Damage.IsZero: false, Ranged: false, Projectile: null } attack)
+        if (totems.Count == 0 || !MonsterCanTargetOrdinaryTotem(monster) || monster.Attack is not { } attack)
             return false;
         TotemState.Totem? best = null;
         double bestDist = playerDistance;
@@ -2172,6 +2185,9 @@ public static partial class Game
                 || (monster.Kit.Count == 0 && !MonsterAiCadence.Due(now, monster.CooldownReadyAt)))
                 return true;
             monster.LastTarget = null;
+            monster.ClientChase = null;
+            monster.ClientChaseAttack = null;
+            monster.ClientSwingAt = null;
             monster.SwingGeneration = ++monster.ActionGeneration;
             monster.BusyUntil = now + attack.Seconds;
             BossKits.Consume(monster, attack, now);
