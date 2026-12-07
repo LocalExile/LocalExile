@@ -61,9 +61,10 @@ public sealed record OrdinaryRangedShot(DamagePacket Hit, int Accuracy, int Crit
     {
         var rolled = Hit.Roll(random);
         int chance = cannotCrit ? 0 : CriticalChance;
-        bool critical = (CriticalRoll?.Check(chance, criticalRandom ?? random)
-            ?? CriticalStrikePolicy.Roll(chance, criticalRandom ?? random, extraCriticalRolls))
-            && EvasionEntropy.ConfirmsCritical(hitChance, accuracyRandom ?? random);
+        bool critical = !cannotCrit && (CriticalRoll?.GuaranteedAttackCritical == true
+            || (CriticalRoll?.Check(chance, criticalRandom ?? random)
+                ?? CriticalStrikePolicy.Roll(chance, criticalRandom ?? random, extraCriticalRolls))
+                && EvasionEntropy.ConfirmsCritical(hitChance, accuracyRandom ?? random));
         int damage = mitigate?.Invoke(rolled, critical) ?? (int)Math.Round(rolled.MinTotal);
         if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier ?? CriticalMultiplier);
         directHit?.Invoke(damage);

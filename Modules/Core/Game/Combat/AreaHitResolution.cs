@@ -951,7 +951,7 @@ public static partial class Game
                 playerStats, skillStats, spell: false, includeFullLifeIncrease: true, at: at, targetId: id, melee: snap.IsMeleeSkill);
             return RollCriticalStrike(player, WeaponCriticalChanceOverride(capturedChance, snap.WeaponLocal),
                     skillStats, attack: true, skillRoll: state.CriticalRoll, playerStats: playerStats)
-                && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                && (state.CriticalRoll.GuaranteedAttackCritical || GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
         }
         if (overlay.SuspendedSpell is { } savedCrit)
         {

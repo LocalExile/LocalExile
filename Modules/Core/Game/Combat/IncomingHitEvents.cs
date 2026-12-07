@@ -155,8 +155,7 @@ public static partial class Game
         ResetFragileRegrowthOnHitLocked(player, now);
         RollMovementOnHitLocked(player);
         if (enemy && player.PlayerLife > 0) TriggerMaxLifeAoeFireWhenHitLocked(player, stats, now);
-        if (critical) player.LastCritTakenAt = now;
-        if (blocked)
+        if (critical)
         {
             player.RecentEvents.Record(StatConditions.Blocked, now);
             OpenRetaliationWindows(player, blocked: true, now);

@@ -119,7 +119,7 @@ public static partial class Game
             player.Walk.Order(x, y, requestedAt);
             SetChannelSkill(player, skill, requestedAt);
             player.ChannelSkillSequence = sequence;
-            started = (action, x, y, CaptureSkillCriticalRoll(player, skill));
+            started = (action, x, y, CaptureSkillCriticalRoll(player, skill, requestedAt));
             return true;
         }
     }
@@ -622,7 +622,6 @@ public static partial class Game
         // A lockstep client's swing began at the start of its goal frame (LockstepAttackSwings), tested against the monster's
         // cell then; the hit and the next attack count from there.
         if (!started) begun = now;
-        SkillCriticalRoll criticalRoll;
         bool inReach;
         target = m.Walk.Position(begun);
         // The swing holds a lockstep player from when it began until the client lets a Move cut it short
@@ -630,7 +629,6 @@ public static partial class Game
         // next attack, the hit and the release take the attack time the swing began with, as the hold does.
         if (started) duration = LockstepAttackSeconds(player, use.SkillId, use.Sequence);
         player.NextAttackAt = AttackTiming.After(begun, player.NextAttackAt, duration);
-        criticalRoll = CaptureSkillCriticalRoll(player, SkillCatalog.FirstSkillId);
         inReach = shootInPlace || SwingInReach(player, m, stop, target, weapon.Range + 2);
         LockstepAttackOver(player, action);
         if (!inReach)
@@ -638,6 +636,7 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{use.TargetId:x} out of reach: {Dist(stop, target):0.0} > {weapon.Range}");
             return;
         }
+        var criticalRoll = CaptureSkillCriticalRoll(player, SkillCatalog.FirstSkillId, begun);
         bool cryExerted;
         NotePlayerAttack(player);
         var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
