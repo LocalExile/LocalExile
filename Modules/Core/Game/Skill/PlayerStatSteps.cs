@@ -632,13 +632,14 @@ public static partial class Game
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));
         Step(PlayerStatStep.TailOffence, (player, stats, _) =>
         {
+            // Active buffs first (Mantra of Flames adds fire damage), so a derived step sees every added-damage stat.
+            DynamicScalingStats.ApplyActiveBuffStats(player, stats, AreaTime(player));
             // A module's own derived stats (GameEvents.DerivedStats), from this fresh snapshot: never written to the raw sources.
             if (GameEvents.DerivedStats.Any)
                 foreach (var run in GameEvents.DerivedStats.For(player)) run(player, stats);
             int remoraDamage = GetIn(stats, Stat.RemoraLinkGrantsDamagePlusPctWhenOnFullLife);
             if (remoraDamage != 0 && CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats))
                 AddTo(stats, Stat.DamagePlusPct, remoraDamage);
-            DynamicScalingStats.ApplyActiveBuffStats(player, stats, AreaTime(player));
             ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Offence);
         });
         Step(PlayerStatStep.TailCritical, (player, stats, _) =>

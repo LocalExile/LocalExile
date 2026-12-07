@@ -185,6 +185,8 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupRemnantAuras());
         module.Lifetime.Own(Rules.InstallKeystoneMechanics());
         module.Lifetime.Own(Rules.InstallAscendancyEventRules());
+        GameEvents.DerivedStats.Add(module.Manifest.Id, Rules.WithAddedDamageTypeReplacement);
+        module.Lifetime.Own(Rules.InstallAddedDamageReplacement());
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(global::Sirus.Area, global::Sirus.Tick));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.CloseInteractionsIfMovingAway(player, null, Rules.AreaTime(player))));
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).

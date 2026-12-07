@@ -114,7 +114,7 @@ public static class SupportedAttackDamage
         int baseMultiplier = 10_000, int addedEffectiveness = 10_000, bool melee = false)
     {
         var local = WeaponBase(weapon);
-        var added = DamageStats.RawAdded(DamagePacket.Empty, get, spell: false);
+        var added = DamageStats.RawAdded(DamagePacket.Empty, get, spell: false, retype: false);
         if (melee && !WeaponAttributeDamage.Armed(weapon))
         {
             added = added.Add(DamageType.Lightning, new DamageRange(
@@ -132,6 +132,24 @@ public static class SupportedAttackDamage
         added = added.Add(DamageType.Fire, new(
             lightRadiusIncrease * get(Stat.MinimumAddedFireDamageToAttacksPer1PctLightRadius),
             lightRadiusIncrease * get(Stat.MaximumAddedFireDamageToAttacksPer1PctLightRadius)));
+        // Added damage the rule re-types: the global ranges and the weapon-class ones (not the weapon's own local ones below).
+        var weaponRanges = DamagePacket.Empty;
+        foreach (var (itemClass, ranges) in MeleeFamilyAddedRanges)
+            if (WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, itemClass)
+                || itemClass == "Dagger" && weapon.ItemClass == "Rune Dagger")
+                foreach (var (type, min, max) in ranges)
+                    weaponRanges = weaponRanges.Add(type, new(get(min), get(max)));
+        if (weapon.WieldingWand)
+            foreach (var (type, min, max) in WandAddedRanges)
+                weaponRanges = weaponRanges.Add(type, new(get(min), get(max)));
+        if (weapon.Bow)
+            foreach (var (type, min1, min2, max1, max2) in BowAddedRanges)
+            {
+                var bow = new DamageRange(get(min1) + get(min2), get(max1) + get(max2));
+                if (bow.Min != 0 || bow.Max != 0) weaponRanges = weaponRanges.Add(type, bow);
+            }
+        added = added.Add(weaponRanges);
+        if (DamageStats.AddedRetyper(get) is { } retype) added = retype(added, spell: false, effectiveness: 1);
         long dexterityGroups = Math.Max(0, get(Stat.Dexterity)) / 10;
         if (weapon.LocalSources is { } source)
         {
@@ -149,20 +167,6 @@ public static class SupportedAttackDamage
                 added = added.Add(DamageType.Fire, new(fire, fire));
             }
         }
-        foreach (var (itemClass, ranges) in MeleeFamilyAddedRanges)
-            if (WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, itemClass)
-                || itemClass == "Dagger" && weapon.ItemClass == "Rune Dagger")
-                foreach (var (type, min, max) in ranges)
-                    added = added.Add(type, new(get(min), get(max)));
-        if (weapon.WieldingWand)
-            foreach (var (type, min, max) in WandAddedRanges)
-                added = added.Add(type, new(get(min), get(max)));
-        if (weapon.Bow)
-            foreach (var (type, min1, min2, max1, max2) in BowAddedRanges)
-            {
-                var bow = new DamageRange(get(min1) + get(min2), get(max1) + get(max2));
-                if (bow.Min != 0 || bow.Max != 0) added = added.Add(type, bow);
-            }
         return WithCoefficients(local, added, baseMultiplier, addedEffectiveness);
     }
 
