@@ -36,8 +36,7 @@ public static partial class Game
         var target = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, PlacedArcTargetRange, now);
         if (target.Value is null || !MonsterPresent(player, target.Key, target.Value)) return;
         var at = target.Value.Walk.Position(now);
-        bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-            at.X, at.Y, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.Key));
+        PlacedActionRecords(bytes, placed.Id, placed.At, at, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.Key);
         if (SkillsFor(player).EffectId(placed.Effect) == ArcSurgingEffect)
             ScheduleArcProxyContact(player, session, placed.Skill, placed.Effect, current,
                 () => ReleaseSurgingPlacement(player, session, placed, target.Key, damageMore));
@@ -87,7 +86,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget, long due, ushort sequence,
         SkillCriticalRoll? critical, SacrificeUse sacrifice, double damageMore = 1, int beamChains = 0,
-        double hitAndAilmentMore = 1, int repeat = 0)
+        double hitAndAilmentMore = 1, int repeat = 0, bool suspend = false)
     {
         session.Runtime.Schedule(due, () =>
         {
@@ -112,6 +111,9 @@ public static partial class Game
                 .Select(p => (p.Key, Distance: Dist(p.Value.Walk.Position(now), aim)))
                 .Where(p => p.Distance <= PlacedArcTargetRange)
                 .OrderBy(p => p.Distance).ThenBy(p => p.Key).Select(p => p.Key).FirstOrDefault();
+            if (suspend)
+                session.SuspendArcSpell(gem, source, origin, aim, triggerTarget, first != 0 ? sacrifice : null, damageMore,
+                    hitAndAilmentMore, beamChains);
             if (first == 0) return;
             var stats = MergeSkillStats(caster, source.Stats);
             int Get(uint key) => stats.GetValueOrDefault(key);
@@ -191,7 +193,10 @@ public static partial class Game
         int range = ArcChainRange(Get(Stat.ArcChainDistance), Get(Stat.ChainingRangePlusPct));
         int chains = FinalChainCount(Get(Stat.NumberOfChains), Get(Stat.SupportChainCountPlusPctFinal));
         string? effect = SkillsFor(player).EffectId(skill.Effect);
-        int extraRolls = hitRolls.WithSkillLuck(ArcExtraRolls(player, effect, caster)).DamageExtraRolls;
+        // A totem's hits are the totem's: the owner's luck while shocked or after a recent block or suppress is the
+        // owner's state, not the totem's. Placed Arc mines are the player's own hits and keep it.
+        var skillRolls = (totem ? hitRolls with { ElementalExtraRolls = 0, FireExtraRolls = 0, ColdExtraRolls = 0, LightningExtraRolls = 0 }
+            : hitRolls).WithSkillLuck(ArcExtraRolls(player, effect, caster));
         void Land(uint id, int remaining, (int X, int Y) from)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
@@ -202,7 +207,7 @@ public static partial class Game
             var contactHit = addedPhysical.IsZero ? hit : damageContext.Hit(
                 SupportedHitFrom(inputs, suppress: false, addedPhysical: addedPhysical));
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, false, m,
-                GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit.Scale(more), AreaRng(player), extraRolls)), now);
+                GameEvents.WithOutgoingDamage(player, caster, m, skillRolls.RollBeforeDamageMultiplier(contactHit.Scale(more), AreaRng(player))), now);
             int chance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                 SupportedCriticalChanceVsBlinded(player, skillId, false), SupportedCriticalChanceVsGround(player, skillId, false));
             bool crit = RollCriticalStrike(player, chance, out bool twiceCritical, skill.Stats, attack: false,
