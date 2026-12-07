@@ -546,6 +546,7 @@ public static partial class Game
                     attackGains: attackAilmentGains,
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                    clawHit: WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"),
                     weaponAllDamageChills: allDamageChills);
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, spell: false, attack: true, now, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);

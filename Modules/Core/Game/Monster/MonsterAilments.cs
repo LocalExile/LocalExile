@@ -701,7 +701,10 @@ public static partial class Game
         if (ownHit ?? playerHit)
         {
             ItemMarksOnHitLocked(player, m, now);
-            StealMonsterChargesOnHitLocked(player, m, now, Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random);
+            int stealCharges = Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct);
+            if (clawHit && !spell)
+                stealCharges = ActorScale.Saturate((long)stealCharges + Player(Stat.ClawStealPowerFrenzyEnduranceChargesOnHitPct));
+            StealMonsterChargesOnHitLocked(player, m, now, stealCharges, random);
             RemoveMonsterChargesOnHitLocked(player, m, now, Player(Stat.RemoveChargesOnHitPct), random);
             TryApplyExtinguishOnHitLocked(player, m, playerStats, now, random);
             GameEvents.RunPlayerHitMonster(player, targetId, m, now);

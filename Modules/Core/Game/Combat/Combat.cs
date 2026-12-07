@@ -985,7 +985,9 @@ public static partial class Game
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
                     weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                    meleeStrike: weapon.Melee, defaultWeaponAttack: true,
+                    meleeStrike: weapon.Melee, lifeBeforeHit: lifeBefore,
+                    clawHit: WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"),
+                    defaultWeaponAttack: true,
                     weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, ownPenetration, spell: false, weapon));
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, ownPenetration, m, spell: false, attack: true, at, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
