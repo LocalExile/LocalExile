@@ -147,9 +147,10 @@ public static partial class Game
     {
         var area = player.Area;
         HostileGrounds.TryGetValue(area, out var grounds);
+        MapGrounds.TryGetValue(area, out var mapGrounds);
         var holders = GroundHolders.GetValue(player, _ => []);
         EncounterGrounds.TryGetValue(player.Instance, out var shared);
-        if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && holders.Count == 0 && !player.InCausticCloud
+        if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && mapGrounds?.Hostile.Length is not > 0 && holders.Count == 0 && !player.InCausticCloud
             && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
         await SendWorldBatch(player, [], admission =>
@@ -167,7 +168,7 @@ public static partial class Game
                 }
             var playerAt = player.Walk.Position(now);
             bool exposed = player.PlayerLife > 0 && !InGracePeriod(player);
-            var unaffected = exposed && (grounds is { IsEmpty: false } || shared is { IsEmpty: false }) ? UnaffectedByGround(player) : default;
+            var unaffected = exposed && (grounds is { IsEmpty: false } || shared is { IsEmpty: false } || mapGrounds?.Hostile.Length is > 0) ? UnaffectedByGround(player) : default;
             ushort fireRow = GroundTypes.GetValueOrDefault("Fire").Buff;
             ushort causticRow = GroundTypes.GetValueOrDefault("CausticCloud").Buff;
             ushort fireBuff = unaffected.Burning ? fireRow : (ushort)0;
@@ -185,6 +186,7 @@ public static partial class Game
                     if (now >= ground.Until) shared.TryRemove(id, out _);
             IEnumerable<MonsterPlacedObjects.Ground> liveGrounds = grounds?.Values ?? Enumerable.Empty<MonsterPlacedObjects.Ground>();
             if (shared is not null) liveGrounds = liveGrounds.Concat(shared.Values);
+            if (mapGrounds?.Hostile is { Length: > 0 } patches) liveGrounds = liveGrounds.Concat(patches);
             if (exposed)
             foreach (var ground in liveGrounds)
             {

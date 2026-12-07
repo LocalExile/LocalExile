@@ -411,6 +411,7 @@ public sealed record MonsterMovement
 public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife)
 {
     public uint ObjectId { get; set; }
+    public GameArea? World { get; internal set; }
     /// <summary>What the players are shown of it changed: a timed debuff, a quest threshold reached. Set by whoever spawns
     /// it.</summary>
     public Action? PresentationChanged;

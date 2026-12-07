@@ -672,9 +672,7 @@ public static partial class Game
         long coldSnapSap = (long)Player(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas)
             + Skill(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas);
         long extraSapChance = 0;
-        if ((sapChilling != 0 || coldSnapSap != 0)
-            && (ProjectileSession.OnChillingDamageGround(player.Area, m, now)
-                || InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, targetId)))
+        if ((sapChilling != 0 || coldSnapSap != 0) && InAnyChillingArea(player, m, now))
         {
             extraSapChance = sapChilling;
             if (coldSnapSap != 0)

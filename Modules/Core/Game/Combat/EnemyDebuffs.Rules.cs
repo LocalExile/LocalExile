@@ -113,6 +113,7 @@ public static partial class Game
     /// the other participants' stay.</summary>
     public static void ForgetSourceValues(Player player)
     {
+        KeepChillingAreaDamageOwner(player, 0);
         if (DebuffStepsOf.TryGetValue(player, out var steps)) steps.ClearNearbyChills();
         ForgetAscendancyBuffs(player);
         double now = AreaTime(player);
@@ -674,6 +675,7 @@ public static partial class Game
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
         // Yoke of Suffering: each wearer keeps their own value on a shared monster (PerAilmentTypeTaken).
         int perAilmentType = StatOf(playerStats, Stat.AilmentTypesApplyDamageTakenPlusPct);
+        KeepChillingAreaDamageOwner(player, alive ? StatOf(playerStats, Stat.ChillingAreasAlsoGrantLightningDamageTakenPlusPct) : 0);
         var hash = new HashCode();
         hash.Add(alive); hash.Add(InTown(player)); hash.Add(player.EnemyDebuffs.TauntedDamageTakenPct); hash.Add(perAilmentType);
         hash.Add(trackPresence);
@@ -729,6 +731,11 @@ public static partial class Game
                 : PassiveBuffAuras.EnemyAurasFor(currentNodes, currentHardMode, EnemyAuraActs);
             var steps = DebuffStepsOf.GetValue(player, static owner => new(owner));
             if (!CurrentGameWork) return null;
+            var bloodlineAuras = player.PlayerLife == 0 ? []
+                : PassiveBuffAuras.For(player.Character.DescendancyNodes, currentHardMode);
+            int RadiusOf(string template) => bloodlineAuras.FirstOrDefault(aura => aura.Template == template && aura.Enemies)?.Radius ?? 0;
+            StepBarnacleDebuffLocked(player, now, RadiusOf(BarnacleAuraTemplate));
+            SetDrowningDomainLocked(player, RadiusOf(DrowningDomainTemplate));
             var scope = PrepareEnemyDebuffs(player, now, current, currentNodes, currentHardMode, steps);
             uint[] ids;
             lock (steps.Gate)

@@ -363,6 +363,32 @@ public static partial class Game
 
     const string CursedEnemyRecently = "cursed_enemy";
 
+    static readonly RuleTable<GameArea, HashSet<Player>> ChillingAreaDamageOwners = new();
+
+    static void KeepChillingAreaDamageOwner(Player player, int percent)
+    {
+        if (percent > 0)
+            ChillingAreaDamageOwners.GetValue(player.Area, static _ => []).Add(player);
+        else if (ChillingAreaDamageOwners.TryGetValue(player.Area, out var active))
+            active.Remove(player);
+    }
+
+    static int ChillingAreaLightningTaken(SpawnedMonster monster, double now)
+    {
+        if (!double.IsFinite(now) || monster.World is not { } area
+            || !ChillingAreaDamageOwners.TryGetValue(area, out var candidates)) return 0;
+        int percent = 0;
+        foreach (var owner in candidates)
+            if (!owner.Closed && !owner.LeavingArea && owner.PlayerLife > 0 && ReferenceEquals(owner.Area, area)
+                && InOwnedChillingArea(owner, monster, now))
+                percent = Math.Max(percent, CharacterPlayerStats(owner).GetValueOrDefault(Stat.ChillingAreasAlsoGrantLightningDamageTakenPlusPct));
+        return percent;
+    }
+
+    static bool InAnyChillingArea(Player player, SpawnedMonster monster, double now) =>
+        ProjectileSession.OnChillingDamageGround(player.Area, monster, now) || InOwnedChillingArea(player, monster, now)
+        || player.Area.PlayerMembers().Any(peer => !ReferenceEquals(peer, player) && InOwnedChillingArea(peer, monster, now));
+
     static bool InOwnedChillingArea(Player player, SpawnedMonster monster, double now)
     {
         var at = monster.Walk.Position(now);

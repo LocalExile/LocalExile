@@ -355,7 +355,9 @@ public static partial class Game
         double typed = ElementalHitTakenAdjustment(m, e, mitigated, now);
         double damage = (total - elementalDamage) * factor + elementalDamage * elementalFactor + withered
             + physicalTaken * factor * (physicalFactor - 1) + typed / 100.0 * elementalFactor
-            + coldDamage * (coldFactor - elementalFactor);
+            + coldDamage * (coldFactor - elementalFactor)
+            + mitigated[DamageType.Lightning].Min * ChillingAreaLightningExtraFactor(m, mitigated, spell, now,
+                additionalTakenPct, additionalElementalTakenPct, elementalFactor);
         if (!cannotSuppress && spell && e[Stat.BaseSpellSuppressionChancePct] is int chance and > 0
             && GameServer.Core.World.RandomRolls.Chance(chance, 100, random ?? Random.Shared))
         {
@@ -397,7 +399,9 @@ public static partial class Game
         double typed = ElementalHitTakenAdjustment(m, e, mitigated, now);
         double totalTaken = (total - elementalDamage) * factor + elementalDamage * elementalFactor + withered
             + physicalTaken * factor * (physicalFactor - 1) + typed / 100.0 * elementalFactor
-            + coldDamage * (coldFactor - elementalFactor);
+            + coldDamage * (coldFactor - elementalFactor)
+            + mitigated[DamageType.Lightning].Min * ChillingAreaLightningExtraFactor(m, mitigated, spell, now,
+                rules.General, rules.Elemental, elementalFactor);
         if (totalTaken <= 0) return 0;
         double chaosTaken = rawChaos * chaosFactor;
         return Math.Clamp((int)Math.Round(finalDamage * Math.Clamp(chaosTaken / totalTaken, 0.0, 1.0)), 0, finalDamage);
@@ -420,6 +424,16 @@ public static partial class Game
         double cold = chill <= 0 ? elemental : MonsterDamageTaken(m, spell, now, elemental: true, hit: true, chaos: false,
             increasedPct: (double)additionalTakenPct + additionalElementalTakenPct + chill, mineAuraTaken: mineAuraTaken);
         return (common, elemental, chaos, cold);
+    }
+
+    static double ChillingAreaLightningExtraFactor(SpawnedMonster m, DamagePacket packet, bool spell, double now,
+        int general, int elemental, double normalFactor)
+    {
+        if (packet[DamageType.Lightning].IsZero) return 0;
+        int extra = ChillingAreaLightningTaken(m, now);
+        if (extra == 0) return 0;
+        return MonsterDamageTaken(m, spell, now, elemental: true, hit: true, chaos: false,
+            increasedPct: (double)general + elemental + extra, mineAuraTaken: StormblastDamageTaken(m, now)) - normalFactor;
     }
 
     static double PhysicalHitTakenFactor(SpawnedMonster m, MonsterModEffects effects, double now)
@@ -489,11 +503,13 @@ public static partial class Game
             rules.Elemental, !mitigated[DamageType.Chaos].IsZero, !mitigated[DamageType.Cold].IsZero);
         double physical = common * PhysicalHitTakenFactor(m, effects, now) * Math.Max(0, 1 - physReduction / 100.0)
             * (1 + MaimedPhysicalTaken(m, now) / 100.0);
+        double lightningExtra = ChillingAreaLightningExtraFactor(m, mitigated, spell, now, rules.General, rules.Elemental, elemental);
         return mitigated.Select((type, range) => range.Scale(type switch
         {
             DamageType.Physical => physical,
             DamageType.Chaos => chaos,
             DamageType.Cold => cold + elemental * ElementalHitTakenPercent(effects, m, type, now) / 100.0,
+            DamageType.Lightning => elemental * ElementalHitTakenFactor(m, effects, type, now) + lightningExtra,
             _ => elemental * ElementalHitTakenFactor(m, effects, type, now),
         }));
     }
@@ -683,7 +699,7 @@ public static partial class Game
             DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now) + FortifyPhysicalTakenPct(m),
             DamageType.Fire => (double)m.Effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
             DamageType.Cold => ElementalHitTakenPercent(m.Effects, m, DamageType.Cold, now) + m.Ailments.ColdDamageTakenFromChillPct(now),
-            DamageType.Lightning => m.Effects[Stat.LightningDamageTakenPlusPct],
+            DamageType.Lightning => (double)m.Effects[Stat.LightningDamageTakenPlusPct] + ChillingAreaLightningTaken(m, now),
             _ => 0,
         };
         increasedTaken += FleshrendDamageTaken(m, now);

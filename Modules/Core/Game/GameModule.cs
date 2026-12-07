@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
+using GameServer.Data.Terrain.Generation;
 using Rules = global::Game;
 
 namespace GameServer.Modules.Game;
@@ -178,6 +179,8 @@ public sealed class GameModule : IModule, IDisposable
         // the snapshot they started with (AiTimingOptions).
         Rules.SetAiTimingMode(module.Settings<Rules.AiTimingSettings>().AiTimingMode);
         // The game's systems in each area's own world (GameArea).
+        GameEvents.AreaStarted.Add(module.Manifest.Id, global::WitchSoulEater.Restore);
+        GameEvents.AreaStarted.Add(module.Manifest.Id, Rules.StartMapDamageCycle);
         AreaSetup.Load(module);
         module.Lifetime.Own(Rules.CleanupEncounters());
         module.Lifetime.Own(global::CampaignBossHelpers.CleanupOnUnload());
@@ -190,6 +193,10 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupEssenceAuras());
         module.Lifetime.Own(Rules.CleanupNearbyChills());
         module.Lifetime.Own(Rules.CleanupMalignantMadness());
+        module.Lifetime.Own(Rules.CleanupStackingEnemyDebuffs());
+        module.Lifetime.Own(new global::WitchSoulEater.Cleanup());
+        module.Lifetime.Own(new global::Game.ChimeraSmokeCleanup());
+        module.Lifetime.Own(Rules.CleanupDrowningDomains());
         module.Lifetime.Own(Rules.CleanupMonsterSummons());
         module.Lifetime.Own(Rules.CleanupExtractorBuffs());
         module.Lifetime.Own(Rules.CleanupRemnantAuras());
@@ -218,6 +225,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::KingInMists.UseAltar);
         module.Lifetime.Own(global::KingInMists.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.ClearPlayerMonsterAurasAsync(player));
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.LeaveDrowningDomain(player));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::Sirus.Leaving(player));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Sirus.PlayerStats);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Game.MapPlayerStatSources);
@@ -281,6 +289,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { MapEssences.Leave(player); return Task.CompletedTask; });
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapEssences.Describe);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapTorment.Opening);
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, Rules.StartMapGrounds);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, MapTorment.Enter);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(MapTorment.Tick));
         GameEvents.Drops.Add(module.Manifest.Id, MapTorment.Drops);
@@ -495,10 +504,20 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
 
     public IModuleLifetime? Lifetime { get; }
     public bool WorldAdmissionActive => Lifetime is { IsActive: true } && ReferenceEquals(Lifetime, Rules.CombatLifetime);
+    public void AddGeneratedExits(string area, TerrainCache files, GenerationResult layout, List<PlacedExit> exits)
+    {
+        if (area == VinktarSquare.Area) VinktarSquare.AddTelepads(files, layout, exits);
+    }
     public ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) =>
         HeistModifierMagnitudes.For(item, mods);
     public ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) =>
         QualityReplacement.For(item, mods);
+    public uint? ActivatedItemStat(uint localStat) => localStat switch
+    {
+        Stat.LocalKillEnemyOnHitIfUnder15PctLifeIfSearingExarchDominant => Stat.KillEnemyOnHitIfUnder15PctLife,
+        Stat.LocalInflictMalignantMadnessOnCriticalStrikePctIfEaterOfWorldsDominant => Stat.InflictMalignantMadnessOnCriticalStrikePct,
+        _ => null,
+    };
     static readonly uint CaptainCutlassType = InstanceEntities.ObjectTypeHash("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordD1");
 
     public string? ItemAffixTag(Item item, ModCatalog mods)
