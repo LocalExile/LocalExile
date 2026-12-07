@@ -679,6 +679,30 @@ public static partial class Game
         return removeCorpse;
     }
 
+    static void ReleasePlacedAnnihilationLocked(Player player, uint corpseId, SpawnedMonster corpse,
+        PlacedSkills.Placed placed, IReadOnlyDictionary<uint, int> caster, double now)
+    {
+        int chance = placed.Own.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct);
+        var rng = AreaRng(player);
+        if (chance <= 0 || !RandomRolls.Chance(chance, 100, rng)) return;
+
+        var element = (DamageType)rng.Next((int)DamageType.Lightning, (int)DamageType.Fire + 1);
+        double raw = corpse.MaxLife / 10d;
+        var at = corpse.Walk.Position(now);
+        var conversion = DamageStats.Conversion(caster, Stats, attack: null);
+        // The explosion is the device's secondary hit, so the owner's non-chaos restriction does not govern it.
+        int Get(uint stat) => placed.Own.GetValueOrDefault(stat)
+            + (stat == Stat.DealNoNonChaosDamage ? 0 : caster.GetValueOrDefault(stat));
+        DamagePacket Resolve(DamagePacket basis) =>
+            PlayerHitDamage.Resolve(basis, Get, conversion, spell: false, area: true, secondary: true);
+        if (player.Connection.Connected && TakeExplosionArt(player, now))
+            QueueExplosionEffect(player, at, KillExplosionAo, "placed Annihilation explosion");
+        ReleaseSkillCorpseExplosion(ProjectilesFor(player), corpseId, corpse, at, now, KillExplosionRadius,
+            DamagePacket.Of(element, raw, raw), Resolve, caster, Penetration.Of(caster, Stats, attack: false, placed.Own),
+            Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Annihilation",
+            source: new(placed.Effect, caster, placed.Own, PlayerOwned: false), playerOwned: false);
+    }
+
     static void QueueExplosionEffect(Player player, (int X, int Y) at, string ao, string log)
     {
         var area = player.Area;

@@ -1955,6 +1955,8 @@ public static partial class Game
                 spell, critical, playerStats, placed.Own, lifeBefore, localStunReduction: 0) with { Owner = null } : null;
             CommitAcceptedHitLocked(player, id, m, hit, damage, now, arcSplit is null ? "trap/mine" : "placed Arc", playerKill: false,
                 skill: placed.Own, stun: stun);
+            if (hit.Life == 0 && m.Hostile)
+                ReleasePlacedAnnihilationLocked(player, id, m, placed, playerStats, now);
             if (bearTarget is not null)
                 BearTrapOnHitLocked(m, damage, now, n => GolemStat(playerStats, n), n => GolemStat(placed.Own, n));
         }
