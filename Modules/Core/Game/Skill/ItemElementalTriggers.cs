@@ -80,6 +80,16 @@ public static partial class Game
         public required double EndsAt;
         public required int BaseShockPct;
         public required IReadOnlyDictionary<uint, int> PlayerStats;
+        public readonly HashSet<SpawnedMonster> Contacts = [];
+
+        public void Clear(SpawnedMonster monster) =>
+            monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, SourceId);
+
+        public void ClearContacts()
+        {
+            foreach (var monster in Contacts) Clear(monster);
+            Contacts.Clear();
+        }
     }
 
     static readonly RuleTable<Player, List<ItemShockedGroundPatch>> ItemShockedGrounds = new();
@@ -95,11 +105,17 @@ public static partial class Game
         return count;
     }
 
-    internal static void ClearItemShockedGrounds(Player player) => ItemShockedGrounds.Remove(player);
+    internal static void ClearItemShockedGrounds(Player player)
+    {
+        if (!ItemShockedGrounds.TryGetValue(player, out var patches)) return;
+        foreach (var patch in patches) patch.ClearContacts();
+        patches.Clear();
+        ItemShockedGrounds.Remove(player);
+    }
 
     internal static void ClearAllItemShockedGrounds()
     {
-        foreach (var (player, _) in ItemShockedGrounds) ItemShockedGrounds.Remove(player);
+        foreach (var (player, _) in ItemShockedGrounds) ClearItemShockedGrounds(player);
     }
 
     static bool HasWornItemElementalOnHit(Player player)
@@ -615,7 +631,6 @@ public static partial class Game
             PlayerStats = playerStats,
         };
         var list = ItemShockedGrounds.GetOrCreateValue(player);
-        list.RemoveAll(p => now >= p.EndsAt);
         list.Add(patch);
 
         if (GroundKindOf("Lightning") is { Art.Length: > 0 } kind)
@@ -642,7 +657,19 @@ public static partial class Game
         }
 
         ApplyItemShockedGroundPulseLocked(player, patch, now);
-        ScheduleItemShockedGroundTick(player, patch, player.ProjectileEpoch);
+        int epoch = player.ProjectileEpoch;
+        EveryFrameAsPlayer(player,
+            () => player.ProjectileActive(epoch) && list.Contains(patch) && AreaTime(player) < patch.EndsAt,
+            p =>
+            {
+                ApplyItemShockedGroundPulseLocked(p, patch, AreaTime(p));
+                return Task.CompletedTask;
+            },
+            stopped: () =>
+            {
+                patch.ClearContacts();
+                list.Remove(patch);
+            });
 
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
@@ -653,35 +680,21 @@ public static partial class Game
 
     static void ApplyItemShockedGroundPulseLocked(Player player, ItemShockedGroundPatch patch, double now)
     {
-        double remaining = Math.Min(0.65, patch.EndsAt - now);
-        if (remaining <= 0) return;
+        HashSet<SpawnedMonster> standing = [];
         int AttackerStat(uint stat) => patch.PlayerStats.GetValueOrDefault(stat);
-        foreach (var (id, monster) in player.Area.MonstersNear(patch.Centre, patch.Radius))
+        foreach (var (_, monster) in player.Area.MonstersNear(patch.Centre, patch.Radius))
         {
             if (monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Invulnerable: false }
                 || Dist(monster.Walk.Position(now), patch.Centre) > patch.Radius)
                 continue;
-            monster.Ailments.ApplyAura(MonsterElementalAilments.Kind.Shock, patch.SourceId, remaining, now,
-                AttackerStat, n => monster.Effects[n], stated: patch.BaseShockPct);
+            if (monster.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, patch.SourceId, patch.EndsAt, now,
+                AttackerStat, n => monster.Effects[n], player.Id, default, stated: patch.BaseShockPct))
+                standing.Add(monster);
         }
-    }
-
-    static void ScheduleItemShockedGroundTick(Player player, ItemShockedGroundPatch patch, int epoch)
-    {
-        AfterSeconds(player, 0.5, () =>
-        {
-            if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.Closed || player.LeavingArea)
-                return;
-            double now = AreaTime(player);
-            if (now >= patch.EndsAt)
-            {
-                if (ItemShockedGrounds.TryGetValue(player, out var list))
-                    list.Remove(patch);
-                return;
-            }
-            ApplyItemShockedGroundPulseLocked(player, patch, now);
-            ScheduleItemShockedGroundTick(player, patch, epoch);
-        });
+        foreach (var monster in patch.Contacts)
+            if (!standing.Contains(monster)) patch.Clear(monster);
+        patch.Contacts.Clear();
+        patch.Contacts.UnionWith(standing);
     }
 
     static bool ExecuteItemBowDotLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
