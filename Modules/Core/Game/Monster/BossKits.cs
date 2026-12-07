@@ -1752,6 +1752,7 @@ public static class BossKits
         var kit = monster.Kit;
         int count = kit.Count;
         if (count == 0) return monster.Attack;
+        if (monster.Variety?.Row == 2597 && ShrinePietyAttack(monster) is { } formAttack) return formAttack;
 
         bool isArakaali = IsArakaaliPhase(monster);
         var context = new MonsterAbilityContext(player, monsterId, monster, now, distance, usable, cachedAreaLists,

@@ -1385,7 +1385,8 @@ public static partial class Game
     }
 
     static bool MonsterImmobile(SpawnedMonster monster) =>
-        monster.Variety is { MovementSpeed: 0 } or { Immobile: true };
+        monster.Variety is { MovementSpeed: 0 } or { Immobile: true }
+        || monster.Variety?.Row == 2597 && ShrinePietyStationary(monster);
 
     static bool CanLeashReturn(Player player, uint id, SpawnedMonster m) =>
         m.Hostile && !m.Fleeing && m.SpawnAnchor != default
