@@ -4557,7 +4557,7 @@ public static partial class Game
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);
         uint before = m.Life;
         var hitStats = cullPlayer ?? playerStats;
-        if (!dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
+        if (hitContact && !dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
         if (allyAt is not null || ownHit == false) cull = cull with { Proxy = true };
         (m.Life, bool starts) = dot
             ? TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats)
