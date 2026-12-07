@@ -260,6 +260,8 @@ public static partial class Game
             AddSpell(DamageType.Cold, Stat.SpellMinimumBaseColdDamage, Stat.SpellMaximumBaseColdDamage);
             AddSpell(DamageType.Lightning, Stat.SpellMinimumBaseLightningDamage, Stat.SpellMaximumBaseLightningDamage);
             AddSpell(DamageType.Chaos, Stat.SpellMinimumBaseChaosDamage, Stat.SpellMaximumBaseChaosDamage);
+            if (effectId == UniqueInfernoOnCritEffect)
+                basePacket = DamageStats.RawAdded(basePacket, Get, spell: true, AddedEffectiveness(player, gem.Effect, gem.Level));
         }
         if (basePacket.IsZero) return;
 
