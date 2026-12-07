@@ -1,7 +1,7 @@
 # Master Plan: Bloodline Ascendancy Classes & Crafting / Special Item States (3.29)
 
 - **Branch:** `feat/bloodlines-and-crafting-3-29`
-- **Base commit (`origin/main`):** `d63695dbc`
+- **Base commit (`origin/main`):** `0efe63071` (merged 2026-12-07, merge `4a3fc3184`)
 - **Scope:** PoE 3.29 parity for Bloodline Ascendancy Classes (`1/15` to `15/15`) and Crafting & Special Item States, keeping overlap out of currently open PRs.
 
 > **Draft PR note:** This planning file stays in the draft branch for cross-machine handoff and is removed before marking the PR ready for review.
@@ -10,12 +10,14 @@
 
 ## Conflict Avoidance (Excluded — Covered by Merged / Open PRs)
 
-Items already merged or actively tracked in other PRs are excluded from this branch:
-- **PR `#1843` (merged into `main`):** Influenced Exalted Orbs right-click, Awakener's Orb, Eldritch refusal on influenced items, Harvest quality replacement stats, Fractured drops (monster/area/Expedition/Exile/Deepwater/Genesis), Vaal 3.29 outcomes and Act 2 Corruption Altar, Foulborn currencies and uniques, gold ascendancy refunds.
-- **PR `#1921` (open):** Maps, Atlas, Kirac, anomalies, Vaal Temple.
-- **PR `#1949` (open):** Legion, Harvest, Delirium, Breach, Abyss, Strongboxes league parity.
-- **PR `#1874` (open):** Bestiary Blood Altar, Bestiary book, beast itemising and beastcrafting recipes.
-- **PR `#1944` (open):** Orb of Chance upgrading normal items into eligible uniques.
+Items already merged or actively tracked in other PRs are excluded from this branch (rechecked 2026-12-07 on `0efe63071`):
+- **PR `#1843` (merged):** Influenced Exalted Orbs, Awakener's Orb, Eldritch refusal on influenced items, Harvest quality replacement, Fractured drops, Vaal 3.29 outcomes, Foulborn, gold ascendancy refunds.
+- **PR `#1921` (merged):** Maps, Atlas, Kirac, anomalies, Vaal Temple.
+- **PR `#1918` (open, ready):** Esh of the Storm / Tul of the Blizzard (ignore resistance, Foulborn gem levels), socketed non-cluster jewels, Conjoined Spire, Gaze of the Lich melee and ranged, Shepherd of Souls / Everlasting Sacrifice keystones, `VaalSouls.cs` (the Vaal part of W3 waits for it).
+- **PR `#1955` (open, ready):** Delve resonators and fossils (`CurrencyEffects.Resonator`, `DelveCraftingModifiers`, special fossils), crafting bench sockets and towns, unique vendor recipe item level.
+- **PR `#1949` (open):** Legion, Harvest, Delirium, Breach, Abyss, Strongboxes league parity (no shared files).
+- **PR `#1874` (open):** Bestiary Blood Altar, imprints, beastcrafting.
+- **PR `#1944` / `#1951` (open):** Orb of Chance.
 
 ---
 
@@ -37,53 +39,38 @@ Items already merged or actively tracked in other PRs are excluded from this bra
   - **Lycia:** `Farewell to Flesh` (`alternate_ascendancy_herald_buff_effect_+%_final_per_1%_mana_reserved`, `alternate_ascendancy_herald_minion_and_herald_damage_+%_final_per_1%_life_reserved`), `Bitter Heresy` (`profane_ground_you_create_inflicts_malediction_on_enemies`, `your_profane_ground_also_affects_allies_granting_chaotic_might`)
 
 - [ ] **W3: Bloodline Notables Batch 2 (Chaos, Delirious, Breachlord)**
-  - **Chaos:** `Corruption's Embrace` (4/6/8 corrupted items granting Shepherd of Souls / Everlasting Sacrifice / Sacrifice of Blood), `Priest of Yaomac` (`alternate_ascendancy_vaal_skill_soul_requirement_+%_final`), `Priest of Kopec` (`vaal_skill_store_uses_+`, `alternate_ascendancy_vaal_skills_damage_+%_final_per_soul_required`), `Priest of Kamasa` (`vaal_skills_aura_effect_+%`), minor `vaal_souls_gained_per_minute`
-  - **Delirious:** `inflict_mania_on_nearby_enemies_every_second_while_affected_by_glorious_madness`, `socketed_non_cluster_jewels_have_no_effect`
-  - **Breachlord:** `Cryogenesis` (`all_added_damage_treated_as_added_lightning/cold_damage_if_*`), `Esh of the Storm` and `Tul of the Blizzard` (Synaptic/Cryonic ring ignore resist and 4+ Foulborn gem levels)
+  - **Chaos:** `Corruption's Embrace` (keystones at 4/6/8 corrupted items, Sacrifice of Blood), `Priest of Yaomac`, `Priest of Kopec`, `Priest of Kamasa`, `vaal_souls_gained_per_minute` (Vaal part after `#1918`)
+  - **Delirious:** `inflict_mania_on_nearby_enemies_every_second_while_affected_by_glorious_madness`
+  - **Breachlord:** `Cryogenesis` (`all_added_damage_treated_as_added_lightning/cold_damage_if_*`); Esh/Tul are `#1918`
 
-- [ ] **W4: Bloodline Notables Batch 3 (Catarina, Farrul, Abyssal 3.29.1, Velka 3.29)**
-  - **Catarina:** `Prolonged Servitude` (minions survive 6s at 1 life and +20% more damage on low life), `Death Offering` (`offerings_kill_affected_damagable_targets_when_offering_duration_expires`), `Umbral Army` (`global_defences_+%_per_raised_spectre`, `movement_speed_+%_per_summoned_phantasm`)
-  - **Farrul:** `maximum_number_of_raised_spectres_is_x`, `Farric`/`Fertile`/`Wild Will` beast spectre mods and presences
-  - **Abyssal (3.29.1):** all 4 `Gaze of the Lich` options (3 abyss jewels thresholds and effects), `Conjoined Spire` (`damage_taken_+%_final_if_you_have_an_active_totem_from_abyss_bloodline`)
-  - **Velka (3.29):** `Salt and Scale` (barnacles aura), `Brine Rot` aura, `grants_a_crab_arm` graft visual
+- [ ] **W4: Bloodline Notables Batch 3 (Catarina, Farrul, Abyssal)**
+  - **Catarina:** `Prolonged Servitude`, `Death Offering`, `Umbral Army`
+  - **Farrul:** `maximum_number_of_raised_spectres_is_x`
+  - **Abyssal:** `Gaze of the Lich` caster and minion options, ranged option's cannot-crit; melee/ranged and `Conjoined Spire` are `#1918`
+  - Deferred to roadmap (live capture): Velka barnacles, Brine Rot aura, crab arm graft; Farrul beast spectre presences and modifiers
 
-- [ ] **W5: Fossils & Resonators (`0/8` parity)**
-  - Lock fossils once resonator is full
-  - Chaotic and Alchemical resonator reforging on items
-  - Metamod refusal on resonators
-  - `DelveCraftingModifiers` tag weight multipliers and blocking (`0` beats `more`)
-  - Delve-only fossil mods plus special fossils (Hollow, Gilded, 3.29 Fractured Fossil, Tangled) and Ruthless alchemical resonators
+- [ ] **W4b: Remaining Bloodline Stats**
+  - Aul `Precursor's Release` and King's choice auras, Lycia `Sinner Saint` conversion, Oshabi mark curse / Elusive, Farrul primal roar, Saresh `Bound Flesh` and `Afarud`
 
-- [ ] **W6: Veiled Modifiers & Veiled Orbs (`0/7` parity)**
-  - Unveil 1-of-3 flow (including corrupted and mirrored items)
-  - Non-crafted `"Chosen"` / `"of the Order"` modifier pool
-  - Veiled Chaos Orb and Veiled Exalted Orb
-  - Syndicate member-exclusive veiled mod pool and Betrayal/Ritual drops
+- [x] **W5: Fossils & Resonators** — dropped: covered by `#1955`; full-resonator lock, metamod refusal and resonator sources go to the roadmap
 
-- [ ] **W7: Memory Strands, Orb of Intention & Reflecting Mist**
-  - Memory-influenced map drops with 1–100 Memory Strands
-  - Tier culling formula `floor(100/(2.5*strands+147.5)*(tiers-1))+1` and strand consumption on currency/ID
-  - Orb of Intention enchantment on memory-influenced maps (stacks up to 3x)
-  - Reflecting Mist splitting rare ring/amulet into two mirrored halves
+- [ ] **W6: Veiled Leftovers** (unveil and Veiled Chaos/Exalted are on `main`)
+  - Unveil on corrupted and mirrored items; Syndicate member mod weights
+
+- [ ] **W7: Orb of Intention & Reflecting Mist** (memory-influenced maps deferred to roadmap)
 
 - [ ] **W8: Enchantments & Special Item States**
-  - Tempering Orb and Tailoring Orb (3.29 no white-socket / all-one-colour enchants, fixed-socket check)
-  - Refracting Fog (cluster jewel enchant reroll keeping mods)
-  - Talisman exclusions on bench Remove Enchantments and Blight Anointing
-  - Clear `Synthesised` mark when synthesis implicits are removed; Hinekora's Lock clear on anoint; Imprint item/restore/restriction engine
+  - Hinekora's Lock clear on anoint, `Synthesised` clear, talisman exclusions; Tempering and Tailoring Orbs; Refracting Fog (imprints are `#1874`)
 
-- [ ] **W9: Eldritch Currency, Crafting Bench & Basic Currency Parity**
-  - Eldritch Chaos/Exalted/Annulment Exarch/Eater dominance; Orb of Conflict ~11%/tier odds
-  - Crafting Bench in Act 2+ towns and Menagerie; leftmost-tab stash payment; Scouring replacement cost; multimod blocking essences/fossils
-  - Orb of Binding `<=4` sockets; remove remaining Cartographer's Chisel and Horizon/Harbinger/Engineer drop leaks
+- [ ] **W9: Eldritch & Basic Currency**
+  - Eldritch dominance, Orb of Conflict odds, leftmost-tab stash payment, Orb of Binding `<=4` sockets, essence multimod blocking (bench is `#1955`/`#1918`)
 
-- [ ] **W10: Recombinator & Vendor Recipes Parity**
-  - Recombinator hideout placement, require affix from each input, copy fractured status and clear intangibility
-  - Vendor recipes: lowest ilvl/rarity, new-base keep sockets/links/quality/influence and reject fractured/corrupted, 6L > RGB > 6S priority, jewellery catalyst 40%, dual-shield full rare set, Exalted Orb influenced set, normal 5-cluster recipe, Kingmaker corrupted check
+- [ ] **W10: Recombinator & Vendor Recipes**
+  - Recombinator: fractured, intangibility, affix from each input; vendor recipe fixes outside `#1955` (hideout placement deferred)
 
 ---
 
 ## Handoff / Resume Notes
 
-- **Current status:** **W1 and W2** complete (Nameless, Oshabi, Aul, and Lycia notables). Next package is **W3** (Bloodline Notables Batch 2: Chaos, Delirious, Breachlord).
+- **Current status:** **W1 and W2** complete; `origin/main` `0efe63071` merged, W5 dropped (`#1955`). Order: W0 cleanup, W4, W4b, W3 without Vaal, W8, W9, W10, W6, W7, Vaal part of W3 after `#1918`. Tests are not committed (AGENTS.md).
 - **Branch location:** `ShadowGhost31/LocalExile` (`fork`), branch `feat/bloodlines-and-crafting-3-29`.

@@ -2781,7 +2781,6 @@ public static partial class Game
         for (int release = 0; release <= Math.Max(spellRepeats, meleeRepeats) + seals; release++)
         {
             int repeat = Math.Max(0, release - seals);
-            bool reoccurrence = release > 0 && release <= seals;
             double sealDelay = Math.Min(release, seals) * sealGap;
             double reoccurrenceScale = UnleashReoccurrenceMore(reoccurrenceMore, release, seals, reoccurrenceBonusPerStep);
             double more = useDamageMore * reoccurrenceScale;

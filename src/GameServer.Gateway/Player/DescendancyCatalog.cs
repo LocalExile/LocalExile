@@ -30,7 +30,7 @@ public sealed class DescendancyCatalog
     /// Bloodline rows share the main ascendancy's points.</summary>
     public const int WildwoodPoints = 8;
 
-    public static int BonusPoints(byte row) => row is >= 1 and <= 3 ? WildwoodPoints : 0;
+    public static int BonusPoints(byte row) => IsWildwood(row) ? WildwoodPoints : 0;
 
     /// <summary>Whether <paramref name="row"/> is one of Affliction's Wildwood specialisations (rows 1..3).</summary>
     public static bool IsWildwood(byte row) => row is >= 1 and <= 3;
