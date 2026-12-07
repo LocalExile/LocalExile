@@ -436,4 +436,3 @@ public sealed class TriggeredSummonTests
         }
     }
 }
-
