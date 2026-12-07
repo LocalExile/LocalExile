@@ -57,7 +57,8 @@ public static partial class Game
                 * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
             if (dps <= 0) return;
             ProjectilesFor(player).PlaceDamageGround(ProjectileSession.Vector(dead.Monster.Walk.Position(now)),
-                SkillArea.Radius(radius, Get, spell: true), seconds, type, dps, ProjectileRuntime.Time(now));
+                SkillArea.Radius(radius, Get, spell: true), seconds, type, dps, ProjectileRuntime.Time(now),
+                loot: KillLootSupport.Read(SupportedSkill(player, dead.Source).Stats));
         }
     }
 
