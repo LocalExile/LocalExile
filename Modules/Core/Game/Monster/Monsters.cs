@@ -1503,6 +1503,7 @@ public static partial class Game
         await ExpireSummonedMonsters(player);
         await MonsterTrapsTick(player);
         await MonsterMarkersTick(player);
+        await MonsterBladeVorticesTick(player);
         await HostileGroundsTick(player);
         await PlayerDebuffsTick(player);
         if (player.PlayerLife == 0) await CampaignBossHelpers.OnPlayerDiedInBossArea(player);
@@ -2622,6 +2623,20 @@ public static partial class Game
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
                     ProjectilesFor(player).ReleaseAurelioVortex(id, m, a, beamAim, seq);
+            return false;
+        }
+        if (m.Variety?.Row == 5599 && a.Effect == FleetfreakBladeVortex)
+        {
+            await SendMonsterAction(player, id, m, action, () =>
+            {
+                AddMonsterBladeVortex(player, id, m, a);
+                return null;
+            }, null);
+            return false;
+        }
+        if (m.Variety?.Row == 5193 && a.Effect == 6778)
+        {
+            await ReleaseCariusEarthquake(player, id, m, a, action, seq, beamOrigin, beamAim);
             return false;
         }
         if (a.Effect == ExilePerforate)
