@@ -84,7 +84,12 @@ public static partial class Game
                 uint trap = player.TakeObjectId();
                 landsAt = now + flight;
                 player.MonsterPlaced.Traps[trap] = new(trap, id, m, payload, spot, landsAt, landsAt,
-                    landsAt + PlacedDurationSeconds(false, Get), TrapTriggerRadius(Get)) { Landed = false };
+                    landsAt + PlacedDurationSeconds(false, Get), TrapTriggerRadius(Get))
+                {
+                    Landed = directlyPlaced,
+                    InvulnerableUntil = m.Effects[Stat.TrapsInvulnerable] != 0 ? double.PositiveInfinity
+                        : now + Math.Max(0, m.Effects[Stat.TrapsInvulnerableForDurationMs]) / 1000d,
+                };
                 if (!awardedThrow)
                 {
                     awardedThrow = true;
@@ -191,6 +196,18 @@ public static partial class Game
             if (trap.Payload.Ground is not { ClientDrawn: true })
                 await SendWorldRemoval(player, trap.Id, $"0x0013 trap 0x{trap.Id:x} set off");
         }
+    }
+
+    internal static bool MonsterTrapTakesDamage(MonsterPlacedObjects.Trap trap, double now) =>
+        trap.Landed && !trap.Spent && now >= trap.InvulnerableUntil && now < trap.Until;
+
+    static IEnumerable<uint> HitMonsterTrapsLocked(Player player, double now, (int X, int Y) centre,
+        double radius, DamagePacket damage)
+    {
+        foreach (var trap in player.MonsterPlaced.Traps.Values.ToArray())
+            if (MonsterTrapTakesDamage(trap, now) && Dist(trap.At, centre) <= radius
+                && damage.Roll(AreaRng(player)).MaxTotal >= 1 && player.MonsterPlaced.Traps.Remove(trap.Id))
+                yield return trap.Id;
     }
 
     static async Task MonsterTrapContact(Player player, MonsterPlacedObjects.Trap trap, GolemState.Golem? minion,

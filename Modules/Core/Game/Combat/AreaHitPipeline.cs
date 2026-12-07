@@ -16,6 +16,13 @@ public static partial class Game
             // Stage 2: Contact geometry, delegated skill schedules & target selection
             if (!SelectAreaHitTargetsLocked(state)) return;
 
+            if (state.DestroyedTraps is { } destroyedTraps)
+                foreach (uint id in destroyedTraps)
+                    if (state.Overlay.ScheduledSession is { } session)
+                        session.Enqueue(() => SendWorldRemoval(state.Player, id, "hostile trap destroyed by an area hit"));
+                    else
+                        await SendWorldRemoval(state.Player, id, "hostile trap destroyed by an area hit");
+
             // Stage 3-5: Sweep loop (Snapshot -> Hit -> Delivery), settlement & multi-strike chaining
             await ExecuteSweepLoopAsync(state);
             await SettleSweepAsync(state);
@@ -616,9 +623,6 @@ public static partial class Game
                 {
                     state.AdmittedGem = ReaveConversion(player, state.AdmittedGem, conversion);
                     state.SkillStats = state.AdmittedGem.Stats;
-        state.MirageProxy = overlay.RetainedAttack?.MirageProxy == true;
-        state.PresentAttacker = !state.MirageProxy || overlay.RetainedAttack?.ProxyActor is { } mirageActor
-            && player.Area.Monsters.ContainsKey(mirageActor.Id);
                 }
             }
             double reachLimit = state.Wave ? state.WaveLength : state.Radius;
@@ -846,10 +850,12 @@ public static partial class Game
             }
             if (state.Fissure)
             {
-                state.FissureEnd = VolcanicFissureSweep.End(player.Layout, state.From, state.To, state.Radius);
-                ScheduleFissureEruption(player, ProjectilesFor(player), skillId, gem, state.From, state.FissureEnd,
-                    now, state.Epoch, state.CriticalRoll, context.Sequence, context.Repeat, state.DamageMore,
-                    state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage);
+                state.FissurePoints = VolcanicFissureSweep.Path(player.Layout, state.From, state.To, state.Radius,
+                    bendLeft: ((context.Sequence + context.Repeat) & 1) == 0, blocked: point => player.Barrier.Contains(point));
+                ScheduleFissureEruption(player, ProjectilesFor(player), skillId, gem, state.From, state.FissurePoints[^1],
+                    state.SweepStart, state.Epoch, state.CriticalRoll, context.Sequence, context.Repeat, state.DamageMore,
+                    state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage,
+                    travelled: VolcanicFissureSweep.Length(state.FissurePoints));
             }
             state.Targets = [.. found.Select(f => (f.Key, f.Value))];
             if (state.VaalSweep && state.OwnerContact && state.SkillStat(global::Stat.VaalSweepAdditionalBaseRadiusForPush) is > 0 and var extraPushRadius)
@@ -862,6 +868,27 @@ public static partial class Game
             if (!state.TravellingSweep && state.TargetId == 0 && overlay.ContactTargets is null && overlay.TargetFilter is null
                 && state.OwnerContact && player.ProjectileRuntime is { Active: true } hydroRuntime)
                 hydroRuntime.HydrospheresInArea(skillId, gem.Effect, state.Centre, state.Radius, state.Spell, state.CriticalRoll);
+
+            // Placed enemies have one life and a separate lifecycle from combatants.
+            if (player.MonsterPlaced.Traps.Count != 0 && state.TargetId == 0 && overlay.ContactTargets is null
+                && overlay.SingleStrikeTarget is null && overlay.TargetFilter is null && !state.TravellingSweep && !state.Hexblast
+                && state.Sunder is null && state.IceCrash is null && state.Tectonic is null && state.ShieldUse is null
+                && state.Lacerate is null && state.Cleave is null && state.ReaveArc is null && !state.CrushingFist
+                && !SkillsFor(player).IsStrike(gem.Effect) && SkillsFor(player).IsArea(gem.Effect)
+                && Math.Min(state.DamageMore, state.HitAndAilmentMore) > 0
+                && SupportedHitInputsFor(player, skillId,
+                    weapon: overlay.RetainedAttack?.Weapon ?? ShieldWeapon(player, skillId) ?? HandWeapon(player, state.Hand),
+                    charges: state.Discharge?.Charges, capturedGem: state.AdmittedGem, area: true) is { } trapHit)
+            {
+                var packet = SupportedHitFrom(trapHit, suppress: !state.MirageProxy).Scale(state.DamageMore * state.HitAndAilmentMore);
+                if (packet.MaxTotal >= 1)
+                {
+                    state.DestroyedTraps = [];
+                    if (centres is null) state.DestroyedTraps.AddRange(HitMonsterTrapsLocked(player, now, state.Centre, reachLimit, packet));
+                    else foreach (var origin in centres)
+                        state.DestroyedTraps.AddRange(HitMonsterTrapsLocked(player, now, origin, reachLimit, packet));
+                }
+            }
 
             state.Struck = state.Targets.Select(t => t.Id).ToHashSet();
             foreach (uint id in state.Spirit)
@@ -903,10 +930,6 @@ public static partial class Game
             }
         }
 
-        state.FissureOrigin = ProjectileSession.Vector(state.From);
-        var fissurePath = state.Fissure ? ProjectileSession.Vector(state.FissureEnd) - state.FissureOrigin : default;
-        state.FissureLength = fissurePath.Length;
-        state.FissureDirection = fissurePath.Unit;
         state.FissureContacts = state.Fissure ? [] : null;
         state.FortificationGranted = state.ShieldUse?.FortificationGranted == true || state.Lacerate?.FortificationGranted == true;
         state.RageGranted = overlay.Hammer is not null || state.ShieldUse?.RageGranted == true || state.Lacerate?.RageGranted == true;
@@ -925,18 +948,18 @@ public static partial class Game
         var overlay = state.Overlay;
         var contacts = state.FissureContacts!;
         contacts.Clear();
-        while (state.FissureFront < state.FissureLength)
+        while (state.FissureSegment < Math.Max(1, state.FissurePoints.Count - 1))
         {
             double speed = GroundSlamWave.CellsPerSecond;
-            double next = state.FissureFront < 0 ? 0 : Math.Min(state.FissureLength, state.FissureFront + speed * FrameMs / 1000d);
-            if (!await WaitProjectileTime(player, state.SweepStart + GroundSlamWave.AdvanceSeconds(next), state.Epoch))
+            double next = state.FissureFront < 0 ? 0 : Math.Min(length, state.FissureFront + speed * FrameMs / 1000d);
+            if (!await WaitProjectileTime(player, state.SweepStart + GroundSlamWave.AdvanceSeconds(state.FissureTravelled + next), state.Epoch))
                 return false;
             using (ProjectileMutation(player, advance: overlay.ScheduledSession is null))
             {
                 if (!player.ProjectileActive(state.Epoch) || player.PlayerLife == 0) return false;
                 double start = Math.Max(0, state.FissureFront);
                 if (state.FissureFront >= 0)
-                    next = Math.Clamp((AreaTime(player) - state.SweepStart) * speed, next, state.FissureLength);
+                    next = Math.Clamp((AreaTime(player) - state.SweepStart) * speed - state.FissureTravelled, next, length);
                 state.FissureFront = next;
 
                 var midpoint = state.FissureOrigin + state.FissureDirection * ((start + next) / 2);
@@ -950,7 +973,7 @@ public static partial class Game
                             ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) == true))
                         continue;
                     var at = monster.Walk.Position(now);
-                    double distance = VolcanicFissureSweep.ContactDistance(state.FissureOrigin, state.FissureDirection, start, next, at, state.Radius);
+                    double distance = VolcanicFissureSweep.ContactDistance(origin, direction, start, next, at, state.Radius);
                     if (double.IsFinite(distance) && (overlay.TargetFilter is null || overlay.TargetFilter(id, at)))
                         contacts.Add((id, monster, distance));
                 }
@@ -961,6 +984,12 @@ public static partial class Game
                     overlay.Once?.Add(id);
                     state.Targets.Add((id, monster));
                 }
+            }
+            if (state.FissureFront >= length)
+            {
+                state.FissureTravelled += length;
+                state.FissureSegment++;
+                state.FissureFront = 0;
             }
             if (contacts.Count > 0) return true;
         }
