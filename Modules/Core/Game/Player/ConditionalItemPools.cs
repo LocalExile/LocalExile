@@ -53,6 +53,7 @@ public static partial class Game
                 && player.RecentEvents.Happened(StatConditions.TakenSavageHit, now),
             [RecentlyDamagedByHitItemFlag] = alive && !player.Closed && !player.LeavingArea
                 && player.RecentEvents.Happened(DamagedByHitEvent, now),
+            [SoulGainPreventionItemFlag] = SoulGainPreventionActive(player),
             ["_while_on_full_life"] = CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, lowLifeSources),
             ["_while_on_low_life"] = lowLife,
             ["_while_not_low_life"] = alive && !lowLife,
@@ -459,6 +460,7 @@ public static partial class Game
         // a cache hit never refreshes the key, so the key would fail this check forever once poison is nonzero.
         if (!providersChanged && cached is not null && ReferenceEquals(state.Applied, cached)
             && WardFlagsCurrent(player, cached.Key.Flags)
+            && SoulGainPreventionPoolFlagCurrent(player, cached.Key.Flags)
             && state.CheckedInventoryMutations == invMutations
             && state.CheckedPassivesCount == passivesCount
             && state.CheckedTattooRevision == tattooRevision

@@ -7,6 +7,7 @@ using GameServer.Core.World;
 /// </summary>
 public static class PlayerHitDamage
 {
+    const int VaalSkillType = 37; // ActiveSkillType.dat: Vaal
     public const uint VsBlindedDamageStat = Stat.HitAndAilmentDamagePlusPctVsBlindedEnemies;
 
     // Each damage type's increased stat ({type}_damage_+%), by DamageType.
@@ -69,6 +70,7 @@ public static class PlayerHitDamage
         if (!secondary) supportTypes.Add(spell ? 1 : 0);
         if (melee) supportTypes.Add(19);
         double common = DamageStats.GlobalDamageIncrease(get)
+            + DamageStats.NonVaalDamageDuringSoulGainPrevention(get, supportTypes.Contains(VaalSkillType))
             + (secondary ? 0 : spell ? DamageStats.SpellIncrease(get)
                 : get(Stat.AttackDamagePlusPct) + DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false))
             + (melee ? get(Stat.MeleeDamagePlusPct) : 0) + (area ? get(Stat.AreaDamagePlusPct) : 0)

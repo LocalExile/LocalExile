@@ -33,11 +33,17 @@ public static partial class Game
     static double VaalResourceTime(Player player) => player.LeavingArea && player.RampageTransferAt is double frozen
         ? frozen : ProjectileWorldTime(player);
 
+    internal static bool SoulGainPreventionActive(Player player) =>
+        player.PlayerLife > 0 && player.VaalPreventionUntil > VaalResourceTime(player);
+
+    static bool SoulGainPreventionPoolFlagCurrent(Player player, IReadOnlyDictionary<string, bool>? cached) =>
+        cached is not ReadFlags flags || !flags.WasRead(SoulGainPreventionItemFlag)
+        || flags.TryGetValueUnrecorded(SoulGainPreventionItemFlag, out bool previous) && previous == SoulGainPreventionActive(player);
+
     static void WithVaalPrevention(Player player, StatMap stats)
     {
         if (player.PlayerLife == 0) { player.VaalPreventionUntil = 0; player.VaalUse = null; }
-        double now = VaalResourceTime(player);
-        if (player.VaalPreventionUntil > now && Stat.HasSoulGainPrevention is var key)
+        if (SoulGainPreventionActive(player) && Stat.HasSoulGainPrevention is var key)
         {
             stats[key] = 1;
             StatsChangeAt(player.VaalPreventionUntil, () => VaalResourceTime(player));
@@ -179,7 +185,9 @@ public static partial class Game
         double prevention = plan.TemptationPerMinute > 0 ? 0 : plan.PreventionSeconds;
         if (plan.TemptationPerMinute > 0 && plan.PreventionSeconds > 0)
             StartVaalTemptation(player, plan.Skill, now, plan.PreventionSeconds, plan.TemptationPerMinute);
-        player.VaalPreventionUntil = Math.Max(player.VaalPreventionUntil, now + prevention);
+        var previousPrevention = player.VaalPreventionUntil;
+        player.VaalPreventionUntil = Math.Max(previousPrevention, now + prevention);
+        if (player.VaalPreventionUntil != previousPrevention) MarkPlayerStats(player, PlayerStatStep.VaalPrevention);
         Console.WriteLine($"[gateway] Vaal use paid: skill 0x{plan.Skill:x4} {SkillsFor(player).EffectId(plan.Effect)}, " +
             $"-{plan.Souls} souls, -{plan.Rage} Rage, soul gain prevention {prevention:0.##} s (until t={player.VaalPreventionUntil:0.000})");
         player.VaalUse = plan with { Action = player.ActionCount, Epoch = player.ProjectileEpoch, Life = plan.Life + sacrificed,
