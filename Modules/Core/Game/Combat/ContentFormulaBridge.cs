@@ -264,7 +264,7 @@ public static class ContentFormulaBridge
 
     public static int ComputeRitualRerollCostLive(int base_cost, int cost_pct_final)
     {
-        int code = Math.Max(0, (int)(base_cost * (1.0 + Math.Max(-100, cost_pct_final) * 0.01)));
+        int code = Math.Max(0, (int)(base_cost * (1.0f + Math.Max(-100, cost_pct_final) * 0.01f)));
         return Get(13) is { } f ? (int)Math.Clamp(Math.Truncate(Quantities.RunDouble(f, code, [(double)base_cost, (double)cost_pct_final])), int.MinValue, int.MaxValue) : code;
     }
 
@@ -276,13 +276,13 @@ public static class ContentFormulaBridge
 
     public static int ComputeRitualDeferCostLive(int orig_cost, int defer_cost_pct)
     {
-        int code = Math.Max(0, (int)Math.Ceiling(orig_cost * (0.15d + 0.0015d * defer_cost_pct)));
+        int code = Math.Max(0, (int)MathF.Ceiling(orig_cost * (0.15f + 0.0015f * defer_cost_pct)));
         return Get(15) is { } f ? (int)Math.Clamp(Math.Truncate(Quantities.RunDouble(f, code, [(double)orig_cost, (double)defer_cost_pct])), int.MinValue, int.MaxValue) : code;
     }
 
     public static int ComputeRitualDeferDiscount(int orig_cost)
     {
-        int code = Math.Max(1, (int)Math.Ceiling(orig_cost * 0.099d));
+        int code = Math.Max(1, (int)MathF.Ceiling(orig_cost * 0.099f));
         return Get(16) is { } f ? (int)Math.Clamp(Math.Truncate(Quantities.RunDouble(f, code, [(double)orig_cost])), int.MinValue, int.MaxValue) : code;
     }
 

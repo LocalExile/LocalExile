@@ -72,6 +72,18 @@ public class RitualTests
         Assert.Equal(1640, RitualTables.RerollCost(70, 0, 0, -18));
         Assert.Equal(150, RitualTables.DeferCost(1000, 0));
         Assert.Equal(128, RitualTables.DeferCost(1000, -15));
+        Assert.Equal(55, RitualTables.DeferCost(360, 0));
+        foreach (int modifier in new[] { -100, -70, -15, 0, 10, 40, 100 })
+        {
+            for (int cost = 1; cost < ushort.MaxValue; cost += 13)
+            {
+                Assert.Equal(Math.Max(0, (int)MathF.Ceiling(cost * (0.15f + 0.0015f * modifier))),
+                    RitualTables.DeferCost(cost, modifier));
+                Assert.Equal(Math.Max(1, (int)MathF.Ceiling(cost * 0.099f)), RitualTables.DeferDiscount(cost));
+            }
+            int rerollBase = RitualTables.RerollBaseCost(70);
+            Assert.Equal((int)(rerollBase * (1f + modifier * 0.01f)), RitualTables.RerollCost(70, 0, 0, modifier));
+        }
         Assert.False(RitualTables.CanDefer(46, 1000, 1000));
         Assert.True(RitualTables.CanDefer(47, 1000, 1000));
         Assert.False(RitualTables.CanDefer(70, 99, 1000));

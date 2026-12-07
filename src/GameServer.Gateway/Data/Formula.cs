@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 
 /// <summary>
 /// A formula written in a table row, compiled once and worked out in decimals (the pool code's own arithmetic, so a
@@ -6,7 +7,8 @@ using System.Globalization;
 /// <c>+ - * / %</c>; <c>&lt; &lt;= &gt; &gt;= == !=</c>; <c>&amp;&amp; || !</c>; <c>a ? b : c</c>; parentheses; and
 /// <c>floor ceil trunc round (half away from zero) round_even (half to even) abs min max clamp(x, low, high) pow(x, n)</c>. A comparison or <c>!</c> gives 1 or 0, and any
 /// number other than 0 is true. The names a formula may use are the ones its quantity hands over (<see cref="Quantities"/>):
-/// a name nobody hands over is refused when the formula is compiled.
+/// a name nobody hands over is refused when the formula is compiled. A leading <c>float32:</c> evaluates each
+/// operation in single precision for mechanics whose original arithmetic uses floats.
 /// </summary>
 public sealed class Formula
 {
@@ -35,17 +37,34 @@ public sealed class Formula
     /// where.</summary>
     public static Formula Compile(string text, IReadOnlyList<string> names, bool inDoubles = false)
     {
-        var num = inDoubles ? typeof(double) : typeof(decimal);
-        var input = System.Linq.Expressions.Expression.Parameter(num.MakeArrayType(), "v");
-        var parser = new Parser(text, names, input, num);
+        const string singlePrefix = "float32:";
+        var valueType = inDoubles ? typeof(double) : typeof(decimal);
+        var source = text.TrimStart();
+        bool single = source.StartsWith(singlePrefix, StringComparison.Ordinal);
+        var input = Expression.Parameter(valueType.MakeArrayType(), "v");
+        var parser = new Parser(single ? source[singlePrefix.Length..] : source, names, input,
+            single ? typeof(float) : valueType);
         var body = parser.Expression();
         parser.End();
+        if (single) body = Expression.Convert(body, valueType);
         return inDoubles
             ? new(text, names, null, System.Linq.Expressions.Expression.Lambda<Func<double[], double>>(body, input).Compile())
             : new(text, names, System.Linq.Expressions.Expression.Lambda<Func<decimal[], decimal>>(body, input).Compile(), null);
     }
 
     // Helpers the compiled formulas call.
+    static float Pow(float x, float n) => MathF.Pow(x, n);
+    static float Sqrt(float x) => MathF.Sqrt(x);
+    static float Log10(float x) => x <= 0 ? 0 : MathF.Log10(x);
+    static float Ln(float x) => x <= 0 ? 0 : MathF.Log(x);
+    static float Divide(float a, float b) => b == 0 ? 0 : a / b;
+    static float Remainder(float a, float b) => b == 0 ? 0 : a % b;
+    static float Clamp(float x, float low, float high) => Math.Clamp(x, low, Math.Max(low, high));
+    static float RoundAway(float x) => MathF.Round(x, MidpointRounding.AwayFromZero);
+    static float RoundEven(float x) => MathF.Round(x, MidpointRounding.ToEven);
+    static float Floor(float x) => MathF.Floor(x);
+    static float Ceiling(float x) => MathF.Ceiling(x);
+    static float Truncate(float x) => MathF.Truncate(x);
     static decimal Pow(decimal x, decimal n) => (decimal)Math.Pow((double)x, (double)n);
     static decimal Sqrt(decimal x) => (decimal)Math.Sqrt((double)x);
     static decimal Log10(decimal x) => x <= 0m ? 0m : (decimal)Math.Log10((double)x);
@@ -75,7 +94,7 @@ public sealed class Formula
     {
         int at;
         System.Linq.Expressions.ConstantExpression Constant(decimal value) =>
-            System.Linq.Expressions.Expression.Constant(num == typeof(double) ? (object)(double)value : value, num);
+            System.Linq.Expressions.Expression.Constant(Convert.ChangeType(value, num, CultureInfo.InvariantCulture), num);
         System.Linq.Expressions.ConstantExpression Zero => Constant(0m);
         System.Linq.Expressions.ConstantExpression One => Constant(1m);
 
@@ -196,7 +215,8 @@ public sealed class Formula
                 int index = -1;
                 for (int i = 0; i < names.Count; i++) if (names[i] == name) { index = i; break; }
                 if (index < 0) throw Wrong($"unknown name \"{name}\" (this quantity has: {string.Join(", ", names)})");
-                return System.Linq.Expressions.Expression.ArrayIndex(input, System.Linq.Expressions.Expression.Constant(index));
+                var value = System.Linq.Expressions.Expression.ArrayIndex(input, System.Linq.Expressions.Expression.Constant(index));
+                return value.Type == num ? value : System.Linq.Expressions.Expression.Convert(value, num);
             }
             throw Wrong("a number, a name or \"(\" expected");
         }
