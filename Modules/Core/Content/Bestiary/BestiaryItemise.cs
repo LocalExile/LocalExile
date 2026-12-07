@@ -28,8 +28,9 @@ public static class BestiaryItemise
         };
     }
 
-    /// <summary>Takes a stored beast out of the Menagerie as an Imprinted Bestiary Orb in the main inventory, paying one
-    /// Bestiary Orb when <paramref name="payOrb"/>. Returns a reason when it cannot.</summary>
+    /// <summary>Takes a stored beast out of the Menagerie as an Imprinted Bestiary Orb, paying one Bestiary Orb when
+    /// <paramref name="payOrb"/>. The orb goes to the first free cell of the main inventory (by item footprints), else to an
+    /// empty cursor; with neither, nothing is spent. Returns a reason when it cannot.</summary>
     public static async Task<string?> TakeOut(Player player, ulong beastId, bool payOrb)
     {
         var world = WorldOf(PlayerOf(player));
@@ -40,36 +41,43 @@ public static class BestiaryItemise
         uint? orbHash = catalog.ById(OrbType)?.Hash;
         var items = ItemsOf(player);
         InventoryItem? placed = null;
+        byte placedRow = PlayerInventories.MainInventory;
         ItemMoves.Price? paid = null;
-        bool done = Saves.Atomically(() =>
+        string? refusal = null;
+        try
         {
-            if (payOrb && (orbHash is not uint h || items.Count(PlayerInventories.MainInventory, h) < 1)) return false;
-            if (!BestiaryCaptures.Consume(world.AccountData, [beast.Id])) return false;
-            if (payOrb) paid = new(items.Pay(PlayerInventories.MainInventory, orbHash!.Value, 1), null);
-            placed = Place(items, orb);
-            return true;
-        });
-        if (!done) return payOrb ? "You need a Bestiary Orb in your inventory." : "That beast is not in your Menagerie.";
+            Saves.Atomically(() =>
+            {
+                if (payOrb && (orbHash is not uint h || items.Count(PlayerInventories.MainInventory, h) < 1))
+                    throw new Refused("You need a Bestiary Orb in your inventory.");
+                if (!BestiaryCaptures.Consume(world.AccountData, [beast.Id])) throw new Refused("That beast is not in your Menagerie.");
+                if (payOrb) paid = new(items.Pay(PlayerInventories.MainInventory, orbHash!.Value, 1), null);
+                // After the payment, which may free the orb's own cell.
+                if (items.FreeCell(PlayerInventories.MainInventory, 1, 1, ShapeOf) is { } cell)
+                    placed = items.Add(PlayerInventories.MainInventory, cell.X, cell.Y, orb);
+                else if (items.Items(PlayerInventories.Cursor).Count == 0)
+                {
+                    placedRow = PlayerInventories.Cursor;
+                    placed = items.Add(PlayerInventories.Cursor, 0, 0, orb);
+                }
+                else throw new Refused("Your inventory is full.");
+            });
+        }
+        catch (Refused why) { refusal = why.Message; }
+        if (refusal is not null) return refusal;
         if (paid?.Inventory is { } p)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
                 items.NextRevision(PlayerInventories.MainInventory), [.. p.Removed, .. p.Changed.Select(c => c.Id)], p.Changed),
                 "Bestiary Orb spent");
         if (placed is not null)
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-                items.NextRevision(PlayerInventories.MainInventory), [], [placed]), "Imprinted Bestiary Orb made");
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(placedRow),
+                items.NextRevision(placedRow), [], [placed]), $"Imprinted Bestiary Orb made (inventory row {placedRow})");
         await Send(player, InstanceBestiary.RemoveBeasts([BestiaryCaptures.WireId(beast.Id)]), $"0x021c beast {beast.Id} itemised");
         return null;
     }
 
-    /// <summary>The first free cell of the main inventory for a 1 × 1 item, or the cursor when it is full.</summary>
-    static InventoryItem Place(PlayerInventories items, Item item)
-    {
-        var taken = items.Items(PlayerInventories.MainInventory).Select(i => (i.X, i.Y)).ToHashSet();
-        for (byte y = 0; y < 5; y++)
-            for (byte x = 0; x < 12; x++)
-                if (!taken.Contains((x, y))) return items.Add(PlayerInventories.MainInventory, x, y, item);
-        return items.Add(PlayerInventories.Cursor, 0, 0, item);
-    }
+    /// <summary>Thrown inside the transaction to undo the payment and the beast's removal.</summary>
+    sealed class Refused(string message) : Exception(message);
 
     /// <summary>GameEvents.ItemUse: an Imprinted Bestiary Orb puts its beast back in the Menagerie (as a new capture).</summary>
     public static async Task<bool> Use(Player player, byte row, InventoryItem used, ItemCatalog.BaseType type)
