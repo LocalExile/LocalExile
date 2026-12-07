@@ -18,10 +18,13 @@ public sealed partial class UltimatumModule
                 && Distance(source.Walk.Position(now), (kill.Monster.X, kill.Monster.Y)) <= GraveyardRadius)
             .MaxBy(d => UltimatumTables.Daemon(d.Hash)!.Rank);
         if (ground is null) return;
-        bool ruin = UltimatumTables.Daemon(ground.Hash)!.Rank >= 3;
-        // The current encounter rows call for Zombies; the Trial variants still name the original Phantasms.
-        string name = "Metadata/Monsters/FaridunLeague/FaridunZombie/FaridunZombieUltimatum" + (ruin ? "Ruin" : "");
-        if (Monsters.Find(name) is not { Supported: true } variety) throw new InvalidDataException("Ultimatum graveyard zombie is unavailable");
+        var config = UltimatumTables.Daemon(ground.Hash)!;
+        bool ruin = config.Rank >= 3;
+        string name = config.TrialGraveyard
+            ? "Metadata/Monsters/LeagueUltimatum/SummonedPhantasm/UltimatumPhantasm"
+            : "Metadata/Monsters/FaridunLeague/FaridunZombie/FaridunZombieUltimatum";
+        if (ruin) name += "Ruin";
+        if (Monsters.Find(name) is not { Supported: true } variety) throw new InvalidDataException($"Ultimatum graveyard monster {name} is unavailable");
         var at = (X: kill.Monster.X, Y: kill.Monster.Y);
         uint id = await SpawnMonster(p, variety, live.Level, MonsterRarity.Normal, at.X, at.Y,
             extraMods: WaveModifiers(p, live), instanceOwned: true,
