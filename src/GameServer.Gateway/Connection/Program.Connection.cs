@@ -86,8 +86,15 @@ public partial class Program
     /// seed and generated layout before S→C 0x27 opens the client's loading screen.</summary>
     public static PreparedArea PrepareTransferArea(ulong instanceId, long created, string? soloOwner, uint ticket,
         ushort areaHash, uint authSeed, string characterName, string? league, string? leagueForm) =>
-        PrepareInstanceArea(Instances.Prepare(instanceId, created, soloOwner), ticket, areaHash, instanceId, authSeed,
-            characterName, league, leagueForm);
+        PrepareTransferArea(instanceId, created, soloOwner, ticket, areaHash, authSeed, characterName, league, leagueForm, 0);
+
+    public static PreparedArea PrepareTransferArea(ulong instanceId, long created, string? soloOwner, uint ticket,
+        ushort areaHash, uint authSeed, string characterName, string? league, string? leagueForm, byte areaLevelOverride)
+    {
+        var instance = Instances.Prepare(instanceId, created, soloOwner);
+        if (areaLevelOverride != 0) instance.AreaLevelOverride = areaLevelOverride;
+        return PrepareInstanceArea(instance, ticket, areaHash, instanceId, authSeed, characterName, league, leagueForm);
+    }
 
     /// <summary>Resolves or reuses the area rules, playable seed and layout for <paramref name="instance"/>.</summary>
     public static PreparedArea PrepareInstanceArea(InstanceState instance, uint ticket, ushort areaHash, ulong instanceId,
@@ -95,7 +102,7 @@ public partial class Program
     {
         var map = MapDevice.Admit(instance, ticket, areaHash, instanceId);
         // An opened map's level goes in 0x1d (0: the client takes the area's WorldAreas level).
-        byte areaLevel = map is { Area.Level: > 0 } ? (byte)Math.Clamp(map.Area.Level, 1, 100) : (byte)0;
+        byte areaLevel = map is { Area.Level: > 0 } ? (byte)Math.Clamp(map.Area.Level, 1, 100) : instance.AreaLevelOverride;
         // The area stats the instance is played with (0x1d's first list, InstanceEvents.AreaStats): the client
         // generates its level with them, so the Gateway does too. Composed by the instance's first preparation.
         var areaLeague = ServerLeagues.Resolve(leagueForm, league, LeagueCatalog.Startup);

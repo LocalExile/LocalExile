@@ -358,8 +358,19 @@ public static partial class Game
     {
         if (player.Layout.Id == LabyrinthDay.Plaza && transition.SourceType == LabyrinthDay.Entrance)
             return player.LabyrinthEntry?.Destination == transition.DestinationHash16;
+        if (transition.SourceType is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
+        {
+            if (!ModulesFor(player).Contains("QuestObjects")) return false;
+            if (IsMapTrialReturn(player, transition))
+                return MapTrialOrigin(player) is not null
+                    && (transition.SourceType != LabyrinthTrials.MapTrialReturnGate || player.Instance.HasState(MapTrialComplete));
+        }
         // A gate into an ExtraTerrainFeatures sub-area stands only where a module of the league fills it.
-        if (transition.Feature is { } feature && !GameEvents.FillsFeature(player, feature)) return false;
+        if (transition.Feature is { } feature && feature != AreaTransitionCatalog.VaalSideAreaFeature
+            && !GameEvents.FillsFeature(player, feature)) return false;
+        if (TwilightTemple.GateShown(player, transition) is bool twilightShown) return twilightShown;
+        if (OlmecsSanctum.GateShown(player, transition) is bool olmecsShown) return olmecsShown;
+        if (CowardsTrial.GateShown(player, transition) is bool cowardsShown) return cowardsShown;
         if (Sirus.GateShown(player, transition) is bool sirusShown) return sirusShown;
         if (DepravedTrinity.GateShown(player, id, transition) is bool shown) return shown;
         if (KitavaActFive.GateShown(player, transition) is bool kitavaShown) return kitavaShown;
@@ -388,21 +399,27 @@ public static partial class Game
             changed = [.. want.Where(t => t.Shown != player.Connection.ShownTransitions.Contains(t.Id))];
             foreach (var (id, _, shown) in changed) { if (shown) player.Connection.ShownTransitions.Add(id); else player.Connection.ShownTransitions.Remove(id); }
         }
-        foreach (var (id, transition, shown) in changed)
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
         {
-            if (QuestKillCommitOutput is { } output)
+            foreach (var (id, transition, shown) in changed)
             {
-                output.Add(new([], "current quest transition", TargetId: id,
-                    Kind: PlayerMinions.OutputKind.QuestTransition, Transition: transition));
-                continue;
+                if (QuestKillCommitOutput is { } output)
+                {
+                    output.Add(new([], "current quest transition", TargetId: id,
+                        Kind: PlayerMinions.OutputKind.QuestTransition, Transition: transition));
+                    continue;
+                }
+                if (shown)
+                {
+                    await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
+                        $"0x02bb create area transition 0x{id:x} {transition} ({why})", wake: true, awaitBirth: false);
+                }
+                else await Game.SendWorldRemoval(player, id, $"0x02bd remove area transition 0x{id:x} ({why})");
             }
-            if (shown)
-            {
-                await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
-                    $"0x02bb create area transition 0x{id:x} {transition} ({why})", wake: true, awaitBirth: false);
-            }
-            else await Game.SendWorldRemoval(player, id, $"0x02bd remove area transition 0x{id:x} ({why})");
         }
+        finally { Program.ViewOf.Value = previousView; }
     }
 
     // A quest flag as the client has it: the character's own, or one the World panel's access flags carry (an activated

@@ -661,7 +661,7 @@ public static class ServerLevels
             && !type.Contains("/League", StringComparison.OrdinalIgnoreCase)
             && !type.Contains("TrickChest", StringComparison.OrdinalIgnoreCase));
 
-    static bool WithinReach(byte[] cells, int w, int h, int x, int y, int r)
+    internal static bool WithinReach(byte[] cells, int w, int h, int x, int y, int r)
     {
         for (int dy = -r; dy <= r; dy++)
             for (int dx = -r; dx <= r; dx++)

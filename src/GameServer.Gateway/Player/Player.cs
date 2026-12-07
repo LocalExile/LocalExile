@@ -16,6 +16,8 @@ public sealed record PendingTransfer(ushort Area, ulong Instance, bool New, bool
     public uint Seed { get; init; }
 
     public int? ArrivalEntrance { get; init; }
+    /// <summary>The parent area's level, for a side area that inherits it without inheriting the parent's map run.</summary>
+    public byte AreaLevelOverride { get; init; }
 
     /// <summary>Through a map portal: the map the instance is opened with, also when it was the last portal.</summary>
     public MapDevice.Run? Map { get; init; }

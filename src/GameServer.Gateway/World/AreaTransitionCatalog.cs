@@ -311,7 +311,102 @@ public static class AreaTransitionCatalog
         var placed = FromExits(area.Id, area.Hash16, labyrinth ?? area.Connections ?? [], level.Exits, notes, level.Entrances,
             openDisabled: labyrinth is not null);
         if (area.Id == LabyrinthDay.Plaza) placed.AddRange(LabyrinthEntrances(area.Hash16, level, notes));
+        var trialGates = level.RoomObjects.Where(o => o.Type is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
+            .Where(o => ServerLevels.WithinReach(level.Walk, level.Width, level.Height, o.X, o.Y, 13)).ToArray();
+        AddMapTrialTransitions(placed, area.Id, area.Hash16, trialGates, seed);
+        if (VaalSideAreaEntrance(level, area.Id, seed) is { } sideArea)
+        {
+            placed.RemoveAll(t => t.GridX == sideArea.GridX && t.GridY == sideArea.GridY);
+            placed.Add(sideArea);
+        }
         return placed;
+    }
+
+    public const string VaalSideAreaFeature = "VaalSideArea";
+    const string VaalPortalModel = "Metadata/Effects/Environment/lab_portals/portal_vaal_inmap.ao";
+
+    internal static AreaTransitionObject? VaalSideAreaEntrance(ServerLevels.Level level, string area, uint seed)
+    {
+        var rooms = level.Records.SelectMany(r => r.Rooms).Where(IsVaalEntranceRoom).ToArray();
+        if (rooms.Length == 0 || VaalSideAreaDestination(area, seed) is not ushort destination) return null;
+        bool Reachable(int x, int y) => ServerLevels.WithinReach(level.Walk, level.Width, level.Height, x, y, 13);
+
+        foreach (var room in rooms)
+        {
+            foreach (var exit in level.Exits)
+            {
+                var gate = exit.Object;
+                if (exit.Kind != ExitKind.Unused || !Reachable(gate.X, gate.Y)) continue;
+                bool inRoom = gate.SourceRoom is { } owner ? ReferenceEquals(owner, room)
+                    : gate.X >= room.X * 23 && gate.X < (room.X + room.Width) * 23
+                        && gate.Y >= room.Y * 23 && gate.Y < (room.Y + room.Height) * 23;
+                if (!inRoom) continue;
+                return new AreaTransitionObject(gate.X, gate.Y, destination, gate.Model, Rotation: gate.Rotation,
+                    Height: float.IsNaN(gate.Z) ? null : gate.Z) { Kind = 2, Feature = VaalSideAreaFeature };
+            }
+
+            foreach (var point in room.Room.Points)
+            {
+                if (point.Name.Length != 0 && !point.Name.StartsWith("sidearea", StringComparison.OrdinalIgnoreCase)) continue;
+                var (x, y, angle) = AreaObjects.Place(room, point.X, point.Y, point.Angle);
+                if (Reachable(x, y))
+                    return new AreaTransitionObject(x, y, destination, VaalPortalModel, Rotation: angle)
+                    { Kind = 2, Feature = VaalSideAreaFeature };
+            }
+        }
+        return null;
+    }
+
+    internal static bool IsVaalEntranceRoom(PlacedRoom room) => room.Feature == VaalSideAreaFeature
+        || room.Descriptions.Any(d => d.Length > 8 && d.StartsWith("sidearea", StringComparison.Ordinal)
+            && char.IsAsciiDigit(d[8]));
+
+    internal static ushort? VaalSideAreaDestination(string area, uint seed)
+    {
+        var rows = ClientTables.TableOrEmpty("WorldAreas");
+        var parent = rows.FirstOrDefault(r => r.Text("Id") == area);
+        if (parent.Table is null || parent.BoolOrNull("IsVaalArea") == true) return null;
+        bool isMap = parent.BoolOrNull("IsMapArea") == true;
+        var entries = parent.Ints("VaalArea").ToHashSet();
+        var candidates = rows.Where(r => entries.Contains(r.Index) && r.BoolOrNull("IsVaalArea") == true).ToArray();
+        if (candidates.Length == 0 && isMap)
+            candidates = rows.Where(r => r.BoolOrNull("IsVaalArea") == true && r.Text("Id")?.StartsWith("MapSideArea", StringComparison.Ordinal) == true
+                && r.BoolOrNull("IsUniqueMapArea") != true).ToArray();
+        return candidates.Length == 0 ? null : (ushort)candidates[(int)(seed % (uint)candidates.Length)].Int("HASH16");
+    }
+
+    internal static void AddMapTrialTransitions(List<AreaTransitionObject> placed, string area, ushort areaHash,
+        IReadOnlyList<PlacedTileObject> rooms, uint seed)
+    {
+        bool inTrial = LabyrinthTrials.For(area) is { } trial && LabyrinthTrials.Tier(trial) == 4;
+        if (inTrial)
+        {
+            foreach (var gate in rooms.Where(o => o.Type is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
+                         .DistinctBy(o => (o.X, o.Y)))
+            {
+                placed.RemoveAll(t => t.GridX == gate.X && t.GridY == gate.Y);
+                placed.Add(new AreaTransitionObject(gate.X, gate.Y, areaHash, gate.Model, Rotation: gate.Rotation,
+                    Height: float.IsNaN(gate.Z) ? null : gate.Z) { SourceType = gate.Type });
+            }
+            return;
+        }
+
+        if (!ServerLevels.IsMapArea(area)) return;
+        const string entryRoom = "Metadata/Terrain/Labyrinth/RoomSets/LabyrinthTrial.arm";
+        var entrance = rooms.FirstOrDefault(o => o.Type == LabyrinthTrials.MapTrialGate
+            && o.SourceRoom?.Room.Path.Equals(entryRoom, StringComparison.OrdinalIgnoreCase) == true);
+        if (entrance is null) return;
+        var destinations = LabyrinthTrials.Trials.Where(t => LabyrinthTrials.Tier(t) == 4)
+            .OrderBy(t => t.Area, StringComparer.Ordinal).Select(t => HashOf(t.Area)).OfType<ushort>().ToArray();
+        if (destinations.Length == 0) return;
+        var destination = destinations[(int)(seed % (uint)destinations.Length)];
+        placed.RemoveAll(t => t.GridX == entrance.X && t.GridY == entrance.Y);
+        placed.Add(new AreaTransitionObject(entrance.X, entrance.Y, destination, entrance.Model, Rotation: entrance.Rotation,
+            Height: float.IsNaN(entrance.Z) ? null : entrance.Z)
+        {
+            SourceType = entrance.Type,
+            Label = LabelHash("ObjectDisplayTextLabyrinthTrialDoor"),
+        });
     }
 
     /// <summary>The Aspirants' Plaza's way into the Labyrinth: the entrance tile's LabyrinthAreaTransition (behind the door
