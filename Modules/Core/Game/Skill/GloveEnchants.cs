@@ -95,7 +95,7 @@ public static partial class Game
             if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
 
             if (ExecuteGloveEnchantPayloadLocked(player, source.Id, gem, effectId, hitAt, now,
-                    isFirestorm: isUniqueCrit))
+                    isFirestorm: false))
                 triggered++;
         }
         return triggered;
