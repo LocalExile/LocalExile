@@ -1067,6 +1067,7 @@ public static partial class MonsterSkills
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) cyclones with skill 0x{a.SkillId:x4}");
         if (!sent) return;
+        var area = player.Area;
         try
         {
             double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
@@ -1085,15 +1086,27 @@ public static partial class MonsterSkills
         }
         finally
         {
-            if (startedWalk && m.SwingGeneration == action)
+            if (startedWalk)
             {
-                m.Walk.ChargesThrough = false;
-                if (baselineSpeed > 0)
+                void Restore(GameArea targetArea)
                 {
-                    double factor = m.Ailments.WalkFactor;
-                    if (factor > 0) m.Walk.SetSpeed(baselineSpeed * factor, AreaTime(player));
-                    else m.WalkSpeedAtZeroFactor = baselineSpeed;
+                    if (m.StageRunning) return;
+                    if (m.SwingGeneration != action
+                        && !(m.SwingGeneration is null && m.ActionGeneration <= action + 1))
+                        return;
+                    m.Walk.ChargesThrough = false;
+                    if (baselineSpeed > 0)
+                    {
+                        double factor = m.Ailments.WalkFactor;
+                        double now = ReferenceEquals(player.Area, targetArea) && !player.Closed
+                            ? AreaTime(player)
+                            : targetArea.Time;
+                        if (factor > 0) m.Walk.SetSpeed(baselineSpeed * factor, now);
+                        else m.WalkSpeedAtZeroFactor = baselineSpeed;
+                    }
                 }
+                if (area.Driven && !area.Owned) area.Defer(Restore);
+                else Restore(area);
             }
         }
     }

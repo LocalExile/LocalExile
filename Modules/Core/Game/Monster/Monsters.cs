@@ -140,7 +140,7 @@ public static partial class Game
         if (catalog.EffectId(effect) == "InsectSuicideExplosionHuge") return EssenceInsectSkillStats(player, attack, own, effects);
         // Monster ChargedBlast (0x20af) has empty client visual hooks (+0x4f0/+0x4f8 at 0x14344dab0) and would
         // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.
-        if (SkillCatalog.ActionTypeId(effect) == "ChargedBlast")
+        if (SkillCatalog.ActionTypeId(effect) == "ChargedBlast" && attack.Summon is null && attack.Trap is null)
             return [.. own, (Stat.SkillRepeatCount, 0)];
         if (!attack.Ranged && attack.Trap is null) return own;
         var raw = catalog.EffectStats(effect, level);
@@ -2891,7 +2891,8 @@ public static partial class Game
             return false;
         }
         string? actionType = a.Effect is int activeEff ? SkillCatalog.ActionTypeId(activeEff) : null;
-        if (actionType == "ChargedBlast" && a.Effect is int chargedEffect)
+        if (actionType == "ChargedBlast" && a.Effect is int chargedEffect
+            && a.Summon is null && a.Trap is null && a.AreaRadius > 0)
         {
             await RunMonsterChargedBlast(player, id, m, a, chargedEffect, action, areaAim, startedAt, seconds, seq);
             return false;

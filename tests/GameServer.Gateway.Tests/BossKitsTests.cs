@@ -494,13 +494,22 @@ public sealed class BossKitsTests
             Assert.NotNull(srs.Attack.Summon);
             Assert.True(double.IsFinite(srs.Attack.Summon!.Lifetime) && srs.Attack.Summon.Lifetime > 0);
 
-            // Negative/contrast case: DarkExileFlameblast is a totem-summoning ChargedBlast and must keep its totem summon.
+            // Negative/contrast case: DarkExileFlameblast is a totem-summoning ChargedBlast and must keep its totem
+            // summon and native totem stats on the caster, while its summoned totem body shapes to direct ChargedBlast.
             int totemFb = catalog.EffectRow("DarkExileFlameblast");
             Assert.True(totemFb >= 0);
             var exile = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find("Metadata/Monsters/DarkExiles/DarkExileTemplar1"));
             var totemAttack = BossKits.AttackFor(player, exile, 68, totemFb, 0x4001);
             Assert.NotNull(totemAttack.Summon);
             Assert.Equal(0, totemAttack.AreaRadius);
+            var casterStats = Game.MonsterActionSkillStats(player, totemFb, 68, totemAttack);
+            Assert.Contains(casterStats, s => s.Item1 == Stat.IsTotem && s.Item2 != 0);
+            Assert.DoesNotContain((Stat.SkillRepeatCount, 0), casterStats);
+            var bodyAttack = BossKits.BodyAttack(player, Game.Monsters.Find(totemAttack.Summon!.Variety.ToString()), 68, totemFb, 0x4000);
+            Assert.NotNull(bodyAttack);
+            Assert.Null(bodyAttack!.Summon);
+            Assert.True(bodyAttack.AreaRadius >= 1);
+            Assert.Contains((Stat.SkillRepeatCount, 0), Game.MonsterActionSkillStats(player, totemFb, 68, bodyAttack));
 
             // Rudiarius Felix (GladiatorBossSupport) throws ranged traps and keeps Barrage.
             var felix = Assert.IsType<MonsterCatalog.Variety>(
