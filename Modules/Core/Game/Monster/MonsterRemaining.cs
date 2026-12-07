@@ -50,6 +50,7 @@ public static partial class Game
             Player[] recipients;
             if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || delivery.Holds > 0) return;
             totalLiving = LivingMonstersLocked(player);
+            ObasTrial.OnRemainingMonstersUpdated(player, totalLiving);
             living = Math.Min(byte.MaxValue, totalLiving);
             recipients = [player, .. (player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
                 .Where(p => !ReferenceEquals(p, player))];
