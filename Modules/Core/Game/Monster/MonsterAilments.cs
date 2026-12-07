@@ -738,6 +738,9 @@ public static partial class Game
             if (player.PlayerLife > 0)
             {
                 SpectralCompanionsOnCriticalLocked(player, m, sourceEffect, playerStats, now);
+                if (RandomRolls.Chance(Player(Stat.ChanceToGainUnholyMightOnCritFor4SecondsPct), 100, random))
+                    GrantTimedUnholyMightLocked(player, now, 4);
+            }
             if (Player(Stat.LosePctOfEsOnCrit) is > 0 and var shieldLoss && player.PlayerLife > 0)
             {
                 double carry = 0;

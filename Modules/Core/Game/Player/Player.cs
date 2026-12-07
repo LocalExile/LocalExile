@@ -1686,6 +1686,9 @@ public static partial class Game
                     ShieldRecoup.Remove(player);
                     PreventedDamageOf(player).Clear();
                     ClearDivineShield(player);
+                    if (player.ResourceEffectsState is ResourceEffectsState { LastBreath: { } lastBreath })
+                        lastBreath.Clear(player);
+                    PhysicalHitShieldStates.Remove(player);
                     ClearGhostDance(player);
                     ClearDefiance(player);
                     player.EnergyShield.Empty();
@@ -1845,7 +1848,9 @@ public static partial class Game
                     // Flask recovery alone may pass Low Life under Petrified Blood. Every other source, leech included,
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
                     bool suppressLifeRegen = IsLifeRegenRecoverySuppressed(RecoveryStat);
-                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen
+                    double lastBreathLife = TakeLastBreathLocked(player, recoveryFrom, now, RecoveryStat);
+                    lifeUnpredicted |= lastBreathLife > 0;
+                    double nonFlaskLife = lastBreathLife + (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
                         + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife;
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
@@ -2081,7 +2086,7 @@ public static partial class Game
     static bool FinishRecoveryFlaskEffects(Player player, List<Flasks.Effect> ended, string why)
     {
         foreach (var e in ended)
-            if (FlaskBuffs && e.Buff != 0) { player.Area.Buffs.Clear(player.Id, e.BuffRow, player.Id, tag: e.Buff); Note($"player buff {e.Buff}: flask {e.Slot} effect ends ({why})"); }
+            if (FlaskBuffs && e.Buff != 0) { player.Area.Buffs.Clear(player.Id, e.BuffRow, e.Source == 0 ? player.Id : e.Source, tag: e.Buff); Note($"player buff {e.Buff}: flask {e.Slot} effect ends ({why})"); }
             else Console.WriteLine($"[gateway] {player.Connection.Remote} flask {e.Slot} effect ends ({why})");
         // A life, mana or hybrid flask's "during effect" mods end with its recovery; plain recovery flasks can also
         // satisfy "_during_any_flask_effect" item modifiers when the last active recovery flask ends.

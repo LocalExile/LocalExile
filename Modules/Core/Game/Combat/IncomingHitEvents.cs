@@ -134,6 +134,8 @@ public static partial class Game
         long lifeDamage, bool damaged, bool critical = false, bool enemy = true, bool projectile = false, bool attack = false,
         SpawnedMonster? attacker = null, int fireDamage = 0)
     {
+        if (player.ResourceEffectsState is ResourceEffectsState { LastBreath: { } lastBreath })
+            lastBreath.Interrupt(player, now);
         if (enemy)
         {
             player.RecentEnemyHits.Record(now);

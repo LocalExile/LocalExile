@@ -1105,15 +1105,19 @@ public static partial class Game
         bool RecoveryTargetAvailable(Func<uint, int> read)
         {
             uint lifeCap = LifeCap(player);
+            double share = NearbyLifeFlaskShare(use, read);
+            bool redirectsAllLife = share >= 1;
+            var selfUse = redirectsAllLife ? use with { LifePerUse = 0 } : use;
             bool lifeStaysAtFull = read(Stat.LifeFlaskEffectsAreNotRemovedAtFullLife) > 0;
             bool manaStaysAtFull = local.GetValueOrDefault(Stat.LocalFlaskEffectNotRemovedAtFullMana) > 0
                 || read(Stat.ManaFlaskEffectsAreNotRemovedAtFullMana) > 0;
             return read(Stat.CannotBeAffectedByFlasks) == 0
-                && (Flasks.CanRecover(use, player.PlayerLife, lifeCap, player.PlayerMana, (uint)UnreservedMana(player),
+                && (Flasks.CanRecover(selfUse, player.PlayerLife, lifeCap, player.PlayerMana, (uint)UnreservedMana(player),
                         lifeStaysAtFull, manaStaysAtFull)
-                    || copyLife && player.PlayerLife < lifeCap || use.LifePerUse > 0 && CanRecoverFlaskEnergyShield(player, read)
-                    || ConditionalFlaskAilmentProtectionTriggered(player, local, AreaTime(player)))
-                || CanRecoverRaisedMinionsWithFlask(player, use, read);
+                    || copyLife && player.PlayerLife < lifeCap || selfUse.LifePerUse > 0 && CanRecoverFlaskEnergyShield(player, read)
+                    || ConditionalFlaskAilmentProtectionTriggered(player, local, AreaTime(player))
+                    || share > 0 && HasNearbyLifeFlaskTarget(player, r, AreaTime(player)))
+                || !redirectsAllLife && CanRecoverRaisedMinionsWithFlask(player, use, read);
         }
         canRecover = blockedReason is null && RecoveryTargetAvailable(Get);
         bool CurrentRecovery()
@@ -1146,6 +1150,13 @@ public static partial class Game
         var during = UtilityFlasks.DuringEffectSources(local,
             FlaskEffectScaling.Multiplier(flaskCharacter, playerLevel, local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct),
                 finalMultiplier: finalMultiplier));
+        uint lastBreath = Stat.LocalFlaskLifeGainOnSkillUsePctManaCost;
+        if (local.GetValueOrDefault(lastBreath) is > 0 and var lastBreathPct)
+        {
+            double effect = FlaskEffectScaling.Multiplier(flaskCharacter, playerLevel,
+                local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct), finalMultiplier: finalMultiplier);
+            during.Add(new("Last Breath skill cost recovery", lastBreath, UtilityFlasks.Scale(lastBreathPct, effect)));
+        }
         // This flag stays with its paid recovery rather than entering the reusable character stat snapshot.
         uint freeMana = Stat.LocalUniqueFlaskNoManaCostWhileHealing;
         if (local.GetValueOrDefault(freeMana) != 0)

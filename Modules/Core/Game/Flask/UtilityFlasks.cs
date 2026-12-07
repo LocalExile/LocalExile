@@ -75,6 +75,7 @@ public static partial class Game
             if (signal is { } step) state.Accepted(step, flask.Id);
             double now = AreaTime(player);
             if (NamedFlaskRecent(type.Id) is { } recent) player.RecentEvents.Record(recent, now);
+            UseDivinationFlaskBuffLocked(player, local.GetValueOrDefault(DivinationFlaskDuration), now);
             if (Get(Stat.FlasksApplyToYourZombiesAndSpectres) != 0)
                 foreach (var minion in FlaskMinions(player, raisedOnly: true))
                     ApplyMinionUtilityFlaskLocked(player, minion, flask, type, utility, local, Get, now);

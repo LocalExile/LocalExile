@@ -15,6 +15,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     internal double ManastormUntil;
     internal FlameTouchedState? FlameTouched;
     internal VaalTemptationState? Temptation;
+    internal LastBreathRecovery? LastBreath;
     internal Dictionary<GemSourceLifetimes.SourceLifetime, double>? VaalTailwindUses;
     internal double MinionLifeLossCarry, MinionShieldLossCarry;
     public readonly Dictionary<uint, (SpawnedMonster Target, TimedBlind Blind)> Targets = [];
@@ -132,6 +133,8 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         ManastormMaximumLightning = 0;
         ManastormUntil = 0;
         VaalTailwindUses = null;
+        if (player is not null) LastBreath?.Clear(player);
+        LastBreath = null;
         if (player is not null)
         {
             Temptation?.Clear(player);
@@ -195,6 +198,7 @@ public static partial class Game
         RecordArcaneWakeManaSpentLocked(player, amount, AreaTime(player));
         var state = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, state)) return;
+        ApplyLastBreathForPaidManaLocked(player, state, amount, AreaTime(player));
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         long gain = state.Mana.Spent(amount, Get(ManaRecoveryRules.RagePer200));
         if (gain > 0) player.Rage.Gain(gain, ResourceEffectsTime(player), RageStats.Inputs(player, Get), Get(Stat.HasSoulGainPrevention) != 0);

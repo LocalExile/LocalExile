@@ -369,6 +369,7 @@ public static partial class Game
         AddOnHitMovementStats(player, sources);
         AddCorpsewalkerStats(player, sources);
         AddFragileRegrowthStats(player, sources);
+        AddDivinationFlaskStats(player, sources);
         sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, WithQuestStats(player, WithWardBreak(player, WithFortification(player, WithCharges(player, WithSupportGemBuffs(player, sources))), equipment, inactive))));
         bool hasStatTailwind = sources.GetValueOrDefault(Stat.ShouldHaveTailwindFromStat) != 0;
         SetStatTailwindActive(player, hasStatTailwind);

@@ -76,6 +76,7 @@ public static partial class Game
         ClearSteelworm(player);
         ClearWildSavagery(player);
         ClearInnervation(player);
+        ClearDivinationFlaskBuff(player);
         ClearShadeForm(player);
         ClearElementalWarding(player);
         ClearThirstForBlood(player);
@@ -114,6 +115,7 @@ public static partial class Game
             ClearAllSteelworms();
             foreach (var (player, _) in WildSavagery) ClearWildSavagery(player);
             foreach (var (player, _) in InnervationBuffs) ClearInnervation(player);
+            foreach (var (player, _) in DivinationFlasks) ClearDivinationFlaskBuff(player);
             foreach (var (player, _) in ShadeFormStates) ClearShadeForm(player);
             ClearAllElementalWarding();
             ClearAllThirstForBlood();

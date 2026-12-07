@@ -163,6 +163,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadEssenceProjectiles();
         Rules.LoadRemnantAuraData();
         Rules.LoadSelfBuffSkillsData();
+        Rules.LoadDivinationFlaskBuffs();
         Rules.LoadPactConditionData();
         Rules.LoadMapAreaStats();
         AtlasKeystoneMechanics.LoadGameData();
@@ -546,6 +547,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.TransientClosing.Add(id, Rules.ClearBrands);
         GameEvents.GrantedSkillExecutable.Add(id, (_, effectId) => Rules.IsBrandsurgeEffect(effectId));
         GameEvents.Kill.Add(id, Rules.BrandOnMonsterKill);
+        GameEvents.Kill.Add(id, Rules.DivinationFlaskKill);
         module.Lifetime.Own(Rules.CleanupBrandsOnUnload());
         GameEvents.AreaGenerated.Add(id, CharacterVoiceLines.OnAreaGenerated);
         GameEvents.Kill.Add(id, CharacterVoiceLines.OnKill);

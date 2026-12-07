@@ -1081,6 +1081,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     public uint EntityId { get; } = entityId;
     public SpawnedMonster Monster { get; } = monster;
     public bool IsPermanent { get; } = isPermanent;
+    public Flasks.Effects? ReceivedLifeFlasks { get; set; }
 
     /// <summary>Number of unique items currently equipped on this companion (for per-unique scaling stats).</summary>
     public int EquippedUniqueCount { get; set; }

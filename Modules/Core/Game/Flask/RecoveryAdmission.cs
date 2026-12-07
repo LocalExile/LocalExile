@@ -53,7 +53,15 @@ public static partial class Game
             if (character(Stat.RemoveBleedOnLifeFlaskUse) != 0)
                 player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         }
-        ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
+        double share = NearbyLifeFlaskShare(use, character);
+        if (appliesToPlayer && share > 0)
+        {
+            ApplyNearbyLifeFlaskLocked(player, (byte)slot, recovery, share,
+                local.GetValueOrDefault(Stat.LocalUniqueFlaskRecoverPctMaximumLifeWhenEffectReachesDuration), now);
+            recovery = ScaleFlaskLife(recovery, 1 - share);
+        }
+        if (share < 1)
+            ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
         // Sample the payer at accepted use, including a hybrid flask whose life recovery goes to a minion.
         int chargeChance = use.ManaPerUse > 0 ? character(Stat.GainPowerChargeOnManaFlaskUsePctChance) : 0;
         if (chargeChance > 0 && RandomRolls.Chance(chargeChance, 100, AreaRng(player)))
