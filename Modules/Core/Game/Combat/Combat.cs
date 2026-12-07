@@ -577,7 +577,6 @@ public static partial class Game
         var hand = DefaultAttackHand(player, use.Sequence);
         var weapon = HandWeapon(player, hand);
         var weaponTriggers = CaptureWeaponHitTriggers(player, use.SkillId, hand, weapon);
-        TriggerGhostCannonsOnAttackLocked(player, hand, weapon, null, m.Walk.Position(AreaTime(player)), AreaTime(player));
         var weaponContactSource = SkeletonWeaponContactSource(player, hand, weapon.LocalSources);
         string handNote = HandNote(player, hand);
         string? ordinaryProjectile = OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true));
@@ -664,6 +663,9 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{use.TargetId:x} out of reach: {Dist(stop, target):0.0} > {weapon.Range}");
             return;
         }
+        using (ProjectileMutation(player))
+            if (Current() && !m.Dead && player.Area.Monsters.GetValueOrDefault(use.TargetId) == m)
+                TriggerGhostCannonsOnAttackLocked(player, hand, weapon, null, target, begun);
         bool cryExerted;
         using var celestialAttack = PlayerActionCurrent(player, action) ? BeginCelestialAttack(player, use.SkillId) : null;
         var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
