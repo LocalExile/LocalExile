@@ -9,6 +9,8 @@ public static partial class Game
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
+    internal const int WurmSpitLaunch = 3849, WurmSpitImpact = 7405;
+    internal const int FelixCausticTrap = 703;
 
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
@@ -257,6 +259,19 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
+        var wurmImpact = m.Variety?.Row == 2832 && a.Effect == WurmSpitLaunch
+            ? m.Kit.FirstOrDefault(skill => skill.Effect == WurmSpitImpact)?.Attack : null;
+        if (wurmImpact is { AreaRadius: > 0 })
+            profile = profile with
+            {
+                DirectDamage = false,
+                Range = profile.Lobbed ? landing : Math.Max(.5, (target - origin).Length),
+                EndArea = new("Wurm spit impact", wurmImpact.AreaRadius * effects.AreaScaleFactor),
+                EndAreaReasons = new HashSet<ProjectileEndReason>
+                {
+                    ProjectileEndReason.Distance, ProjectileEndReason.Terrain, ProjectileEndReason.Landing,
+                },
+            };
         if (nativeTargets is not null)
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
         var owner = session.ActorKey(id, m);
@@ -279,7 +294,7 @@ public static partial class Game
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow || tulShield ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
-                Payload = new HostileProjectileOffense(id, m, a, action, $"{m.Label} {projectile.Metadata}")
+                Payload = new HostileProjectileOffense(id, m, wurmImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange), 0, 100),

@@ -884,7 +884,14 @@ public static class BossKits
                 ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, spear),
             };
-        if (effect == 5215 && catalog.MonsterProjectile(effect) is { } mortar)
+        if (variety.Row == 2832 && effect == WurmSpitLaunch && ArtShot(catalog, effect, level) is { } spit)
+            return attack with
+            {
+                Damage = DamagePacket.Empty, Ranged = true, Range = Math.Max(40, attack.Range),
+                Projectile = spit, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, spit),
+            };
+        if (effect == 4440 && catalog.MonsterProjectile(effect) is { } web)
         {
             double webRadius = SkillArea.Radius(10, Get, spell: true);
             double webSeconds = Get(Stat.BaseSkillEffectDuration) / 1000d;
