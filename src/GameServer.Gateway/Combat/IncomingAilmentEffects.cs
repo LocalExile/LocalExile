@@ -19,14 +19,21 @@ public static class IncomingAilmentEffects
 
     public static bool Expands(uint stat) => Expanded.Contains(stat);
 
+    public static Func<int, int, int, long, long>? PerStackBonusFormula;
+
+    public static long ComputePerStackBonus(int perStack, int stacks, int cap)
+    {
+        long code = stacks <= 0 ? 0 : cap > 0 ? Math.Min((long)perStack * stacks, cap) : (long)perStack * stacks;
+        return PerStackBonusFormula is { } f ? f(perStack, stacks, cap, code) : code;
+    }
+
     public static Dictionary<uint, int> Expand(Func<uint, int> get, int stacks)
     {
         var added = new Dictionary<uint, int>();
         if (stacks <= 0) return added;
         foreach (var rule in PerPoison)
         {
-            long value = (long)get(rule.Stat) * stacks;
-            if (rule.Cap is int cap) value = Math.Min(value, cap);
+            long value = ComputePerStackBonus(get(rule.Stat), stacks, rule.Cap ?? 0);
             if (value != 0)
                 added[rule.Target] = (int)Math.Clamp(added.GetValueOrDefault(rule.Target) + value,
                     int.MinValue, int.MaxValue);

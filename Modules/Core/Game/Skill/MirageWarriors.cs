@@ -853,7 +853,7 @@ public static partial class Game
                     damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
                         sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale).Damage;
                     var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
-                    var cull = Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local);
+                    var cull = Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local, critical);
                     if (i == 0 && skillStats.GetValueOrDefault(Stat.GlacialHammerShatterFrozenEnemiesAt33PctLife) != 0)
                         cull = cull with { ShatterFrozen = true };
                     if (ApplyMonsterHitLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: warriorPos,

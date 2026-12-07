@@ -20,7 +20,8 @@ public static partial class MapTorment
     const int PlayerTouchLimit = 40;
 
     static bool SpeakerOfTheDead(Player player) => AreaStat(player, Stat.AtlasKeystoneSpeakerOfTheDead) > 0
-        || AreaStat(player, Stat.MapTormentedSpiritsPossessPlayersInsteadOfMonsters) > 0;
+        || AreaStat(player, Stat.MapTormentedSpiritsPossessPlayersInsteadOfMonsters) > 0
+        || CharacterPlayerStats(player).GetValueOrDefault(Stat.PlayerCanBeTouchedByTormentedSpirits) != 0;
 
     // The unusual spirits a map asks for by name (the Atlas's sextant-era map_contains_additional_tormented_* stats).
     static readonly (uint Stat, string Variety)[] NamedSpirits =

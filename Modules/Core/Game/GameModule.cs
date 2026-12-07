@@ -42,6 +42,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AllocatedGroundItemReplay.Add(id, Rules.ReplayAllocatedCreate);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => Rules.ReleaseEndedAllocations(player)));
         GameEvents.CosmeticChanged.Add(id, change => change.IsSkillCosmetic ? Rules.RefreshSummonCosmetics(change.Player, change.GemHash) : Task.CompletedTask);
+        ModFxData.Install(id);
     }
 
     /// <summary>The end of an unload: the host disposes a module's entry after it stopped the module's lifetime, so the
@@ -63,7 +64,7 @@ public sealed class GameModule : IModule, IDisposable
     {
         // The catalogs the others read first. The HardMode data set waits for its first player (Rules.LoadHardModeData).
         Rules.LoadSettingsData();
-        ItemEffectRules.Validate(GameData.Current);
+        EffectRules.Validate(GameData.Current);
         // The catalogs the rules share (Settings.cs and the systems' own files), each after the ones it reads.
         Rules.Monsters = new();
         Rules.Packs = new();
@@ -168,7 +169,7 @@ public sealed class GameModule : IModule, IDisposable
     /// <inheritdoc/>
     public void Load(IModuleContext module)
     {
-        GameData.Validating.Add(module.Manifest.Id, ItemEffectRules.Validate);
+        GameData.Validating.Add(module.Manifest.Id, EffectRules.Validate);
         LoadData();
         Rules.CombatLifetime = module.Lifetime;
         // The game's systems in each area's own world (GameArea).
@@ -413,6 +414,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(module.Manifest.Id, Rules.GrantLinkedMinionRareModifiers);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.ItemMinionsOnKill);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.HonouredAllianceOnKill);
+        GameEvents.Kill.Add(module.Manifest.Id, kill => { if (kill.PlayerKill) { double t = Rules.AreaTime(kill.Player); Rules.OnUniqueTriggerKillLocked(kill.Player, kill.Monster, t); Rules.OnUniqueHitKillLocked(kill.Player, kill.Monster, t); Rules.OnUniqueKeystoneKillLocked(kill.Player, kill.Monster, t); Rules.OnCombatNotableKillLocked(kill.Player, kill.Monster, t); } });
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, Rules.ItemMinionStatSources);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, Rules.ItemHarbingerStatSources);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Slayer.Tick(player)));
@@ -452,10 +454,12 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(id, Rules.BrandOnMonsterKill);
         module.Lifetime.Own(Rules.CleanupBrandsOnUnload());
         GameEvents.AreaGenerated.Add(id, CharacterVoiceLines.OnAreaGenerated);
+        GameEvents.AreaGenerated.Add(id, global::Game.RaiseAreaMadeRules);
         GameEvents.Kill.Add(id, CharacterVoiceLines.OnKill);
         GameEvents.AreaHeader.Add(id, player => new AreaHeader(null, Rules.ActiveAchievementSets(player)));
         GameEvents.EnterMessages.Add(id, Rules.AchievementEnterMessages);
         GameEvents.PlayerEntered.Add(id, Rules.CheckAreaEntryAchievements);
+        GameEvents.PlayerEntered.Add(id, global::Game.RaiseAreaEnterRules);
         GameEvents.Kill.Add(id, Rules.OnMonsterKillAchievements);
     }
 }
@@ -603,6 +607,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.EndAreaPlacedSkills(player);
         DissolutionOfTheFlesh.Reset(player);
         Rules.ForgetSourceValues(player);
+        Rules.ForgetGrants(player);
         Rules.EndAreaSporeguard(player);
         Rules.EndAreaVoltaxicBurst(player);
         // The instance keeps its monsters as they are now, for the next connection (#12); the player's minions go with him.

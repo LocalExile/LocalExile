@@ -7,9 +7,8 @@
 /// its walk-map capture of every town has every plain doodad of the room at exactly <see cref="Room.Cell"/> and
 /// <see cref="Room.Angle"/> of its line. The server objects of those lines (the NPCs) are the server's to create, so they
 /// go through the same placement. The rows below copy the .arm lines; nothing is measured by eye.
-/// <para>Which NPCs: the campaign NPCs of the room (Metadata/NPC/Act*, Epilogue) and the Rogue Harbour's.
-/// The Betrayal module places town Jun from these rooms' transforms. Not placed here: other
-/// league NPCs (Einhar, Niko, Alva, the Expedition four, Divinia, Cassia, Tane, Johan), the Tutorial NPC and Letters of
+/// <para>Which NPCs: the campaign NPCs of the room (Metadata/NPC/Act*, Epilogue) and the Rogue Harbour's. Not placed: other
+/// league NPCs (Einhar, Niko, Jun, Alva, the Expedition four, Divinia, Cassia, Tane, Johan), the Tutorial NPC and Letters of
 /// Exile, quest-stage variants (only the first one is placed: Lady Dialla before she withers, Lilly by her ship in act 6;
 /// a stage a quest's rules pick stands in the list with the others: Oriath Docks' BannonTown and InnocenceTown) and
 /// Kirac and the Karui Shores' HelenaIntro (ControlZone types, which NpcObject writes now; not placed yet).</para>

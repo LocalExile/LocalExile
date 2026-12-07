@@ -5,10 +5,10 @@ public static partial class Game
     {
         public int Next;
     }
-    sealed record BlockEquipment(IReadOnlyList<WornGrantedSkills.Grant> Grants, ItemEffectRules Rules, BlockTrigger[] Triggers);
+    sealed record BlockEquipment(IReadOnlyList<WornGrantedSkills.Grant> Grants, EffectRules.FastPathSet Rules, BlockTrigger[] Triggers);
     static readonly RuleTable<Player, BlockEquipment> BlockEquipmentByPlayer = new();
 
-    static BlockTrigger[] EquippedBlockTriggers(Player player, ItemEffectRules rules)
+    static BlockTrigger[] EquippedBlockTriggers(Player player, EffectRules.FastPathSet rules)
     {
         var grants = AllWornGrantedSkillsOf(player);
         if (BlockEquipmentByPlayer.TryGetValue(player, out var cached) && ReferenceEquals(grants, cached.Grants)
@@ -29,7 +29,7 @@ public static partial class Game
 
     static void CastSocketedSpellOnBlock(Player player, double now, SpawnedMonster? attacker)
     {
-        var rules = ItemEffectRules.Current;
+        var rules = EffectRules.Fast;
         if (!rules.HasBlockRules || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
             || player.PlayerLife == 0 || player.PendingTransfer is not null) return;
         foreach (var trigger in EquippedBlockTriggers(player, rules))
@@ -48,7 +48,7 @@ public static partial class Game
                     || GemSkillInstanceDisabled(player, source.Effect, source.Id, triggered: true) is not null) continue;
                 var session = ProjectilesFor(player);
                 bool Current() => session.Active && CurrentGameWork && player.ProjectileActive(state.Epoch)
-                    && ReferenceEquals(state.Rules, CombatLifetime) && ReferenceEquals(rules, ItemEffectRules.Current)
+                    && ReferenceEquals(state.Rules, CombatLifetime) && ReferenceEquals(rules, EffectRules.Fast)
                     && !player.Paused && !player.LeavingArea && player.PendingTransfer is null && player.PlayerLife > 0
                     && SameTriggerSource(gem, SupportedSkill(player, source.Id));
                 var here = player.Walk.Position(now);

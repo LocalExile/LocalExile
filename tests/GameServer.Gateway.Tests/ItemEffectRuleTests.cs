@@ -35,7 +35,7 @@ public sealed class ItemEffectRuleTests
             void Check(KillRecovery expected)
             {
                 Game.StepPlayerStats(player);
-                Assert.Equal(ItemEffectRules.Enabled ? expected : original, Game.LeechOf(player).OnKill);
+                Assert.Equal(expected, Game.LeechOf(player).OnKill);
             }
 
             try
@@ -65,11 +65,11 @@ public sealed class ItemEffectRuleTests
                 disabled = disabled with { When = new(0, 0, 0, 34) };
                 Check(disabled);
 
-                using var validation = GameData.Validating.Add("Game", ItemEffectRules.Validate);
+                using var validation = GameData.Validating.Add("Game", EffectRules.Validate);
                 var active = GameData.Current;
                 var flat = Assert.Single(active.FxRules, row => row.Id == "flat_life_on_kill");
                 var perLevel = Assert.Single(active.FxRules, row => row.Id == "life_on_kill_per_level");
-                Assert.Throws<InvalidDataException>(() => ItemEffectRules.Validate(active with
+                Assert.Throws<InvalidDataException>(() => EffectRules.Validate(active with
                     { FxRules = [flat, perLevel with { Sources = flat.Sources }] }));
                 Assert.Throws<InvalidDataException>(() => edit("""
                     UPDATE fx_rule_do SET args = '{"pool":"rage"}' WHERE rule = 'life_on_kill_per_level';
@@ -99,9 +99,9 @@ public sealed class ItemEffectRuleTests
         var mark = Assert.Single(world.FxRules, rule => rule.Id == "granted_mark");
         var impossible = mark with { When = [("block", "{}")] };
         var error = Assert.Throws<InvalidDataException>(() =>
-            ItemEffectRules.Validate(world with { FxRules = [impossible] }));
+            EffectRules.Validate(world with { FxRules = [impossible] }));
         Assert.Contains(mark.Id, error.Message);
-        ItemEffectRules.Validate(world);
+        EffectRules.Validate(world);
 
         var player = new Player(new(1, "onslaught-rules", 100, 100, 100, 100, null, []), 1, 1);
         var stats = new Dictionary<uint, int>();
@@ -109,8 +109,9 @@ public sealed class ItemEffectRuleTests
         {
             Game.ConfigureKillOnslaught(player, stats.GetValueOrDefault);
             var actual = Game.KillOnslaughtOf(player);
-            var original = new KillOnslaught { Rolls = KillOnslaught.From(stats.GetValueOrDefault) };
-            Assert.Equal(original.Rolls.ToArray(), actual.Rolls.ToArray());
+            var expectedRolls = EffectRules.Fast.OnslaughtRolls(stats.GetValueOrDefault);
+            Assert.Equal(expectedRolls.ToArray(), actual.Rolls.ToArray());
+            var original = new KillOnslaught { Rolls = [.. expectedRolls] };
             var expectedRandom = new Random(1375);
             var actualRandom = new Random(1375);
             actual.Until = double.NegativeInfinity;
@@ -158,15 +159,6 @@ public sealed class ItemEffectRuleTests
             Game.AilmentsOnHitLocked(player, monster.ObjectId, monster, DamagePacket.Empty, spell, false, 100,
                 stats, null, now, random, playerHit: !proxy);
         var ring = items.Add(PlayerInventories.Ring1, 0, 0, Ring("CurseOnHitAssassinsMarkNewUber1"));
-        if (Environment.GetEnvironmentVariable("Game_EFFECT_RULES") == "0")
-        {
-            uint mana = player.PlayerMana;
-            Hit(rare, 1);
-            Assert.DoesNotContain(Game.GemSkillEffects(player), s => s.Name == "AssassinsMarkTriggered");
-            Assert.Empty(rare.Curses.All);
-            Assert.Equal(mana, player.PlayerMana);
-            return;
-        }
         var grant = Assert.Single(Game.GemSkillEffects(player), s => s.Name == "AssassinsMarkTriggered");
         Assert.Equal(8, grant.Level);
         Assert.NotNull(Game.GemSkillInstanceDisabled(player, grant.Effect, grant.Id));

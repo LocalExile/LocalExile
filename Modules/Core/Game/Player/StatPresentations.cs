@@ -8,7 +8,7 @@ public static partial class Game
     // (PresentStats), not on the player tick.
     static readonly Func<Player, Task>[] StatPresentations =
     [
-        SendWardBreak, SendKillOnslaught, SendChaoticMight, SendSoulEater, SendRecentEnemyHits,
+        SendWardBreak, SendKillOnslaught, SendTimedBuffs, SendChaoticMight, SendSoulEater, SendRecentEnemyHits,
         SendAvatarOfFire, SendHerEmbrace, SendElusive, SendConditionalItemStats, SendElementalAilmentChanges,
         SendIncomingAilmentChanges, SendLeechBuffs, SendSpreadPoisonRegeneration,
         SendSupportGemBuffs, SendLifetap, SendPetrifiedBloodLoss,

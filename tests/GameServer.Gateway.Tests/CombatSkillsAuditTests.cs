@@ -189,7 +189,6 @@ public sealed class CombatSkillsAuditTests
             var nonPrimary = new ChargeEvent.Hit(false, false, true, MonsterRarity.Normal, "FlickerStrike",
                 stat => stat == Stat.AddFrenzyChargeOnSkillHitPct ? 100 : 0, Primary: false);
             Assert.Empty(ChargeGains.Roll(nonPrimary, _ => 0, default, new Random(1)));
-            Assert.Empty(ChargeGains.Roll(nonPrimary, _ => 0, default, new Random(1), ChargeGains.LegacyRules(nonPrimary)));
         }
         finally
         {

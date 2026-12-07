@@ -27,8 +27,14 @@ public static class AccuracyRating
             + (weapon.TwoHandMelee ? get(Stat.TwoHandedMeleeAccuracyRatingPlusPct) : 0)
             + Families(weapon).Sum(family => get(family.Increased));
 
-    public static int Calculate(long basis, long increased) => (int)BigInteger.Min(int.MaxValue,
-        BigInteger.Max(0, basis) * BigInteger.Max(0, (BigInteger)100 + increased) / 100);
+    public static Func<long, long, int, int>? CalculateFormula;
+
+    public static int Calculate(long basis, long increased)
+    {
+        int code = (int)BigInteger.Min(int.MaxValue,
+            BigInteger.Max(0, basis) * BigInteger.Max(0, (BigInteger)100 + increased) / 100);
+        return CalculateFormula is { } f ? f(basis, increased, code) : code;
+    }
 
     public static int Selected(CharacterStats.Pools pools, WeaponProfile weapon, Func<uint, long> own)
     {

@@ -14,6 +14,7 @@ public static class SkillGemLevel
         (Stat.ColdSkillGemLevelPlus, "cold"), (Stat.LightningSkillGemLevelPlus, "lightning"),
         (Stat.ChaosSkillGemLevelPlus, "chaos"), (Stat.SpellSkillGemLevelPlus, "spell"),
         (Stat.MinionSkillGemLevelPlus, "minion"), (Stat.MeleeSkillGemLevelPlus, "melee"),
+        (Stat.TotemSkillGemLevelPlus, "totem"), (Stat.AuraSkillGemLevelPlus, "aura"),
     ];
 
     public static readonly (uint Stat, string Tag, string RequiredTag)[] DualTaggedActiveLevelStats =

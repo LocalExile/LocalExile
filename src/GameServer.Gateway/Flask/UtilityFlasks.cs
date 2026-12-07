@@ -268,10 +268,41 @@ public static class UtilityFlasks
             // RecoveryTime is in tenths of a second, as for life flasks (Quicksilver Flask: 60, 6 s; Path of Building and
             // RePoE 3.29 agree). RecoveryTime2 is the HardMode duration (Quicksilver 20, 2 s).
             result.TryAdd(b, new Utility(b, (ushort)bk, buff.Text("Id") ?? "", values,
-                f.Int(hardMode && !f.IsNull("RecoveryTime2") ? "RecoveryTime2" : "RecoveryTime") / 10.0,
+                ComputeBaseSeconds(f.Int(hardMode && !f.IsNull("RecoveryTime2") ? "RecoveryTime2" : "RecoveryTime")),
                 use.PerUse, use.Max, grantsOnslaught ? onslaughtBuff : null));
         }
         return result;
+    }
+
+    public static Func<double, int, double, int, int, double, double>? DurationSecondsFormula;
+    public static Func<double, int, double, double>? OnslaughtEffectFormula;
+    public static Func<double, double, double, double, double>? ExpiryDeadlineFormula;
+    public static Func<int, double, double>? BaseSecondsFormula;
+
+    public static double ComputeBaseSeconds(int recoveryTime)
+    {
+        double code = recoveryTime / 10.0;
+        return BaseSecondsFormula is { } f ? f(recoveryTime, code) : code;
+    }
+
+    public static double ComputeDurationSeconds(double baseSec, int localDur, double charDur, int quality, int localMore)
+    {
+        double code = Math.Max(0.1, baseSec * (100.0 + localDur) / 100.0
+            * (100.0 + charDur) / 100.0 * (100.0 + quality) / 100.0
+            * (100.0 + localMore) / 100.0);
+        return DurationSecondsFormula is { } f ? f(baseSec, localDur, charDur, quality, localMore, code) : code;
+    }
+
+    public static double ComputeOnslaughtEffect(double effect, int onslaughtPct)
+    {
+        double code = effect + onslaughtPct / 100.0;
+        return OnslaughtEffectFormula is { } f ? f(effect, onslaughtPct, code) : code;
+    }
+
+    public static double ComputeExpiryDeadline(double started, double ends, double expiryRate)
+    {
+        double code = started + (ends - started) / expiryRate;
+        return ExpiryDeadlineFormula is { } f ? f(started, ends, expiryRate, code) : code;
     }
 
     /// <summary>One use of a flask: its stats scaled by increased effect, and its duration with increased duration and
@@ -286,9 +317,8 @@ public static class UtilityFlasks
         int Get(uint name) => local.GetValueOrDefault(name);
         double durationInc = PanelStats.FlaskDurationIncrease(character, playerLevel);
         // PoB Item.lua2421-2447 applies local duration/quality first; global FlaskDuration multiplies that result.
-        double seconds = u.Seconds * (100.0 + Get(Stat.LocalFlaskDurationPlusPct)) / 100.0
-            * (100.0 + durationInc) / 100.0 * (100.0 + flask.Quality) / 100.0
-            * (100.0 + Get(Stat.LocalFlaskDurationPlusPctFinal)) / 100.0;
+        double seconds = ComputeDurationSeconds(u.Seconds, Get(Stat.LocalFlaskDurationPlusPct), durationInc,
+            flask.Quality, Get(Stat.LocalFlaskDurationPlusPctFinal));
         double effect = FlaskEffectScaling.Multiplier(character, playerLevel, Get(Stat.LocalFlaskEffectPlusPct),
             flask.Rarity == ItemRarity.Magic ? character(Stat.MagicUtilityFlaskEffectPlusPct) : 0, finalMultiplier);
         bool Applies(uint stat) => SupportOf(stat) != Support.Unsupported;
@@ -299,12 +329,12 @@ public static class UtilityFlasks
                     : Scale(s.Value, effect)))];
         // A flask's Onslaught scales with the flask's effect modifiers (wiki Silver Flask, Onslaught: since 3.20 Onslaught is
         // a buff and flask effect applies when a flask grants it), added to the character's increased Onslaught effect.
-        double onslaughtEffect = effect + character(Stat.OnslaughtEffectPlusPct) / 100.0;
+        double onslaughtEffect = ComputeOnslaughtEffect(effect, character(Stat.OnslaughtEffectPlusPct));
         if (u.Extra is { } x) stats.AddRange(OnslaughtSources(x, onslaughtEffect));
         // The flask's "during effect" mods, scaled by increased effect too (poewiki, Quality: increased flask effect
         // improves "any of the mods that the flask has rolled"); flags stay as they are.
         stats.AddRange(DuringEffectSources(local, effect));
-        return (stats, Math.Max(0.1, seconds));
+        return (stats, seconds);
     }
 
     /// <summary>Cinderswallow Urn's "Enemies Ignited by you during Effect take X% increased Damage", as a running
@@ -621,7 +651,7 @@ public static class UtilityFlasks
             lock (_lock)
             {
                 effect.Activation = ++_activation;
-                effect.Ends = effect.Started + (effect.Ends - effect.Started) / expiryRate;
+                effect.Ends = ComputeExpiryDeadline(effect.Started, effect.Ends, expiryRate);
                 effect.ExpiryRate = expiryRate;
                 _latest[effect.ItemId] = effect.Activation;
                 if (tracksManaRestrictions)

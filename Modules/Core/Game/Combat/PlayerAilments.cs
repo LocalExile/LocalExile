@@ -89,12 +89,25 @@ public static partial class Game
         double durationFactor = LetheShadeAilmentDuration(Get);
         var defences = PlayerElementalDefencesAt(player, now, Get);
         int reflectChance = Get(Stat.ReflectNonDamagingAilmentsPctChance);
+        int shockReflectRadius = Get(Stat.ReflectShocksToEnemiesInRadius);
         long chillBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Chill) : 0;
         long freezeBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Freeze) : 0;
-        long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
+        long shockBefore = reflectChance > 0 || shockReflectRadius > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
-                durationFactor), stats);
+                durationFactor, canInflict: null, maxEs: player.EnergyShield.Maximum), stats);
+        if (shockReflectRadius > 0 && player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) > shockBefore)
+        {
+            int mag = (int)Math.Round(player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now));
+            var here = player.Walk.Position(now);
+            foreach (var monster in player.Area.Monsters.Values)
+            {
+                if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.Invulnerable) continue;
+                if (Dist(monster.Walk.Position(now), here) > shockReflectRadius) continue;
+                InflictedLocked(player, monster, monster.Ailments.WithoutDamage(
+                    MonsterElementalAilments.Kind.Shock, 2, now, Get, k => monster.Effects[k], stated: Math.Max(5, mag)));
+            }
+        }
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
             && reflectTarget is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
@@ -438,7 +451,7 @@ public static partial class Game
             double more = Math.Max(0, 1 + effects[Stat.BleedingDamagePlusPct] / 100.0);
             double seconds = Ailments.BleedDurationSeconds
                 * Math.Max(0, 1 + effects[Stat.BaseBleedDurationPlusPct] / 100.0);
-            player.IncomingAilments.ApplyBleed(now, physical * 0.70 * more
+            player.IncomingAilments.ApplyBleed(now, physical * Ailments.BleedShare * more
                 * Math.Max(0, 1 + effects[Stat.MonsterBleedingDamagePlusPctFinal] / 100.0), seconds, source,
                 victim: Player, durationFactor: LetheShadeAilmentDuration(Player));
         }
@@ -451,7 +464,7 @@ public static partial class Game
             double more = Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100.0);
             double seconds = (skillPoisonSeconds > 0 ? skillPoisonSeconds : Ailments.PoisonDurationSeconds)
                 * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0);
-            player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more
+            player.IncomingAilments.ApplyPoison(now, poisonBase * Ailments.PoisonShare * more
                 * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100.0), seconds, source,
                 victim: Player, durationFactor: LetheShadeAilmentDuration(Player));
         }
@@ -561,6 +574,9 @@ public static partial class Game
         extra += ArcaneWakeActionSpeedPct(player, now);
         int mapSpeed = MapSkillActionSpeedPerUse(player);
         if (mapSpeed != 0) extra += (double)mapSpeed * player.RecentEvents.Amount(StatConditions.UsedSkill, now);
+        if ((MapModsOf(player)?.Get(Stat.MapPlayersActionSpeedPlusPctWhileChilled) ?? 0) is int chilledSpeed and not 0
+            && player.ElementalAilments.Snapshot(now).Chill > 0)
+            extra += chilledSpeed;
         bool unaffectedByTc = get(Stat.UnaffectedByTemporalChains) != 0
             || get(Stat.VirtualUnaffectedByTemporalChains) != 0
             || get(Stat.UnaffectedByCurses) != 0

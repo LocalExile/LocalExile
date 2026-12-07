@@ -301,11 +301,6 @@ public sealed class IncomingHitEventsTests
         Assert.False(unblocked.Blocked);
         Assert.Equal(mana, player.PlayerMana);
         Block(1);
-        if (Environment.GetEnvironmentVariable("Game_EFFECT_RULES") == "0")
-        {
-            Assert.Equal(mana, player.PlayerMana);
-            return;
-        }
         Assert.Equal(mana - fireCost, player.PlayerMana);
         battle.Session.AdvanceTo(battle.Session.Runtime.Now);
         Assert.Contains(battle.Session.Runtime.Projectiles, p => p.Use.Payload is ProjectileOffense shot && shot.SourceSkill == fire.Id);

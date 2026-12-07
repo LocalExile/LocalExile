@@ -35,9 +35,14 @@ public static class HitResistances
         bool IgnoreLightning = false, bool IgnorePhysicalReduction = false)
     {
         public int TincturedWeaponIgnorePhysicalReductionChance { get; init; }
+        /// <summary>Overwhelm: this many percent come off the target's physical damage reduction for the hit, to no
+        /// less than none.</summary>
+        public int Overwhelm { get; init; }
         public bool IgnoreCold { get; init; }
         public ResistanceSelection ChaosSelection { get; init; }
         public bool ElementalUsesLowestResistance { get; init; }
+        /// <summary>Voltaxic Rift: invert enemy Chaos Resistance on hit.</summary>
+        public bool InvertChaos { get; init; }
 
         /// <summary>Additional elemental resistance penetration applied only to a critical strike.</summary>
         public int CriticalPenetration { get; init; }
@@ -81,14 +86,30 @@ public static class HitResistances
     /// value. Otherwise the critical or non-critical hit's conditional penetration stacks with its general penetration.
     /// Physical, unignored chaos and damage-over-time parts pass the target through untouched.
     /// </summary>
+    public static Func<int, bool, int, double, double>? FinalValueFormula;
+    public static Func<int, int, int, bool, bool, int, int>? EffectivePenetrationFormula;
+
+    public static double ComputeFinalValue(int cappedResistance, bool invert, int penetration)
+    {
+        double code = (invert ? -cappedResistance : cappedResistance) - penetration;
+        return FinalValueFormula is { } f ? f(cappedResistance, invert, penetration, code) : code;
+    }
+
+    public static int ComputeEffectivePenetration(int basePen, int critPen, int nonCritPen, bool isCrit, bool cannotPen)
+    {
+        int code = cannotPen ? 0 : basePen + (isCrit ? critPen : nonCritPen);
+        return EffectivePenetrationFormula is { } f ? f(basePen, critPen, nonCritPen, isCrit, cannotPen, code) : code;
+    }
+
     public static double FinalValue(DamageType type, DamageModel.ResistanceValue target,
         in Strike strike, in Mods mods, bool invertElemental = false)
     {
         var effective = Effective(type, target, strike, mods);
-        double resistance = DamageModel.Capped(effective.Value, effective.Maximum);
-        if (invertElemental && !strike.OverTime && DamageTypes.IsElemental(type)
-            && !(mods.CannotPenetrateOrIgnore == 0 && Ignored(type, strike, mods))) resistance = -resistance;
-        return resistance - effective.Penetration;
+        int capped = DamageModel.Capped(effective.Value, effective.Maximum);
+        bool invert = (invertElemental && !strike.OverTime && DamageTypes.IsElemental(type)
+            && !(mods.CannotPenetrateOrIgnore == 0 && Ignored(type, strike, mods)))
+            || (mods.InvertChaos && !strike.OverTime && type == DamageType.Chaos && !Ignored(type, strike, mods));
+        return ComputeFinalValue(capped, invert, effective.Penetration);
     }
 
     public static DamageModel.ResistanceValue Effective(DamageType type, DamageModel.ResistanceValue target,
@@ -96,10 +117,11 @@ public static class HitResistances
     {
         if (strike.OverTime) return target;
         bool elemental = DamageTypes.IsElemental(type);
-        if (elemental && mods.CannotPenetrateOrIgnore != 0) return target with { Penetration = 0 };
+        if (elemental && mods.CannotPenetrateOrIgnore != 0)
+            return target with { Penetration = ComputeEffectivePenetration(target.Penetration, mods.CriticalPenetration, mods.NonCriticalPenetration, strike.Critical, true) };
         if (Ignored(type, strike, mods)) return new(0);
         if (!elemental) return target;
-        return target with { Penetration = target.Penetration + StrikePenetration(strike, mods) };
+        return target with { Penetration = ComputeEffectivePenetration(target.Penetration, mods.CriticalPenetration, mods.NonCriticalPenetration, strike.Critical, false) };
     }
 
     /// <summary>What the rules did to one type, for the hit's log line: "fire 40 ignored", "cold 30→20 (pen 10)",

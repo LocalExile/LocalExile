@@ -32,7 +32,7 @@ public static partial class Game
             }
         }
         if (!damageOverTime && monster.Hostile && source is not null)
-            LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player);
+            LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player, fighter?.Definition.Kind == "Zombie");
         CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill,
             extraKillIiq: minionGearIiq, extraKillIir: minionGearIir);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
@@ -163,7 +163,6 @@ public static partial class Game
             WitchbaneOnKill(player, monster, now);
             QueueMadnessExplosionLocked(player, victimId, monster);
             RecordPlayerMonsterKill(player, monster, now);
-            SpiritChargeOnKill(player, now);
             state.OutputQueue.Add(new([], null, Kind: PlayerMinions.OutputKind.PlayerKill, Kill: modMonster));
             var charge = new PlayerMinions.AcceptedCharges(true, false, monster.Rarity, null, null, false, now,
                 Frozen: monster.Ailments.FrozenAtDeath(now), Poisons: monster.Poisons.StacksAtDeath(now));

@@ -6,10 +6,14 @@
 public static class LowLife
 {
     public const int DefaultThresholdPct = 50;
+    public static Func<int, int, int, int>? ThresholdFormula;
 
-    public static int Threshold(int thresholdOverride = 0, int thresholdPercent = 0) =>
-        Math.Clamp(thresholdOverride > 0 ? thresholdOverride
+    public static int Threshold(int thresholdOverride = 0, int thresholdPercent = 0)
+    {
+        int code = Math.Clamp(thresholdOverride > 0 ? thresholdOverride
             : thresholdPercent > 0 ? thresholdPercent : DefaultThresholdPct, 0, 100);
+        return ThresholdFormula is { } f ? f(thresholdOverride, thresholdPercent, code) : code;
+    }
 
     public static bool Is(uint currentLife, uint maximumLife, int thresholdPct, bool countsAsLowLife = false)
     {

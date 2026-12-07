@@ -10,32 +10,85 @@ using DamageType = GameServer.Core.World.DamageType;
 public static class DamageStats
 {
     public const uint SpellDamageIncreasesApplyToAttacks150 = ArcaneMight.Fixed150;
+    // Synthetic standing stat keys used by data-driven EffectRules actions ("convert_all" and "override_resistance").
+    public const uint ConvertAllElementalToFire = 0xF000_0001u;
+    public const uint ConvertAllElementalToCold = 0xF000_0002u;
+    public const uint ConvertAllElementalToLightning = 0xF000_0003u;
+    public const uint ConvertAllElementalToPhysical = 0xF000_0004u;
+    public const uint ConvertAllPhysicalToCold = 0xF000_0005u;
+    public const uint ConvertAllPhysicalToLightning = 0xF000_0006u;
+    public const uint ConvertAllPhysicalToChaos = 0xF000_0007u;
+    public const uint ConvertAllChaosToFire = 0xF000_0008u;
+    public const uint ConvertAllChaosToCold = 0xF000_0009u;
+    public const uint ConvertAllChaosToLightning = 0xF000_000Au;
+    public const uint ConvertAllChaosToPhysical = 0xF000_000Bu;
+    public const uint NearbyEnemiesEqualFireResist = 0xF000_0011u;
+    public const uint NearbyEnemiesEqualColdResist = 0xF000_0012u;
+    public const uint NearbyEnemiesEqualLightningResist = 0xF000_0013u;
+    public const uint NearbyEnemiesEqualChaosResist = 0xF000_0014u;
+    public static Func<int, double, double>? ElementalMoreFormula;
+    public static Func<int, int, double, double>? HeraldMoreFormula;
+    public static Func<double, double, double, double>? AttackRangeScaleFormula;
+    public static Func<int, bool, double, double>? StrengthBonusFormula;
+    public static Func<int, int, double, double>? PoolAddedDamageFormula;
 
-    public static double ElementalMore(int percent) => Math.Max(0, 1 + percent / 100d);
+    public static double ElementalMore(int percent)
+    {
+        double code = Math.Max(0, 1 + percent / 100d);
+        return ElementalMoreFormula is { } f ? f(percent, code) : code;
+    }
+
+    public static Func<int, double, double>? QuillRainMoreFormula;
+    public static Func<int, bool, double, double>? EssenceLowLifeMoreFormula;
+    public static Func<int, double, double, double, double>? EssenceDotMoreFormula;
 
     public static double EssenceLowLifeMore(Func<uint, int> get) =>
-        get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife) is int bonus and not 0
-            && get(Stat.OnLowLife) != 0 ? Math.Max(0, 1 + bonus / 100d) : 1;
+        ComputeEssenceLowLifeMore(get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife), get(Stat.OnLowLife) != 0);
+
+    public static double ComputeEssenceLowLifeMore(int bonus, bool onLowLife)
+    {
+        double code = bonus != 0 && onLowLife ? Math.Max(0, 1 + bonus / 100d) : 1;
+        return EssenceLowLifeMoreFormula is { } f ? f(bonus, onLowLife, code) : code;
+    }
 
     public static double HeraldOfTheHiveMore(Func<uint, int> get) =>
-        get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) is var perHerald and not 0
-            ? Math.Max(0, 1 + perHerald * (double)get(Stat.NumberOfActiveHeralds) / 100) : 1;
+        ComputeHeraldMore(get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou), get(Stat.NumberOfActiveHeralds));
+
+    public static double ComputeHeraldMore(int perHerald, int activeHeralds)
+    {
+        double code = perHerald != 0 ? Math.Max(0, 1 + perHerald * (double)activeHeralds / 100) : 1;
+        return HeraldMoreFormula is { } f ? f(perHerald, activeHeralds, code) : code;
+    }
 
     public static double QuillRainMore(Func<uint, int> get) =>
-        get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRainMore and not 0
-            ? Math.Max(0, 1 + quillRainMore / 100d) : 1;
+        ComputeQuillRainMore(get(Stat.UniqueQuillRainDamagePlusPctFinal));
+
+    public static double ComputeQuillRainMore(int quillRainMore)
+    {
+        double code = quillRainMore != 0 ? Math.Max(0, 1 + quillRainMore / 100d) : 1;
+        return QuillRainMoreFormula is { } f ? f(quillRainMore, code) : code;
+    }
 
     public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
         EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get);
-    public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
-        Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
-        * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
-            ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
-        * EssenceLowLifeMore(get);
 
-    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
+    public static double ComputeEssenceDotMore(int dotMore, double eleMoreFactor, double lowLifeFactor)
+    {
+        double code = Math.Max(0, 1 + dotMore / 100d) * eleMoreFactor * lowLifeFactor;
+        return EssenceDotMoreFormula is { } f ? f(dotMore, eleMoreFactor, lowLifeFactor, code) : code;
+    }
+
+    public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
+        ComputeEssenceDotMore(get(Stat.EssenceSupportDamageOverTimePlusPctFinal),
+            (DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
+                ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1,
+            EssenceLowLifeMore(get));
+
+    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>)
+    /// and Vaal skill damage when <c>additive_vaal_skill_damage_modifiers_apply_to_all_skills</c> is active.</summary>
     public static double GlobalDamageIncrease(Func<uint, int> get) =>
-        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct);
+        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct)
+        + (get(Stat.AdditiveVaalSkillDamageModifiersApplyToAllSkills) != 0 ? get(Stat.VaalSkillDamagePlusPct) : 0);
 
     /// <summary>Additive increased spell damage, including Iron Will's Strength bonus when active.</summary>
     public static double SpellIncrease(Func<uint, int> get) =>
@@ -68,12 +121,17 @@ public static class DamageStats
         return Math.Max(ironWill, ironGrip);
     }
 
+    public static double ScaleAttackValue(double value, double increased)
+    {
+        double code = value * Math.Max(0, 100.0 + increased) / 100.0;
+        return AttackRangeScaleFormula is { } f ? f(value, increased, code) : code;
+    }
+
     public static DamageRange IncreaseAttackRange(DamageRange range, double increased)
     {
         // Multiply before dividing: 200 * 101.5 / 100 is exactly 203, whereas 200 * 1.015 can fall below it
         // and the panel's final floor would disagree with the hit roll. Non-integral damage stays fractional.
-        double percent = Math.Max(0, 100.0 + increased);
-        return new(range.Min * percent / 100.0, range.Max * percent / 100.0);
+        return new(ScaleAttackValue(range.Min, increased), ScaleAttackValue(range.Max, increased));
     }
 
     /// <summary>The additive increase bucket for an attack damage type in its actual skill context
@@ -92,7 +150,9 @@ public static class DamageStats
             : 0)
         + (melee ? get(Stat.MeleeDamagePlusPct) : 0)
         + (type == DamageType.Physical ? (double)get(Stat.PhysicalAttackDamagePlusPct)
+            + get(Stat.PhysicalDamageWithAttackSkillsPlusPct)
             + (melee ? get(Stat.MeleePhysicalDamagePlusPct) : 0) : 0)
+        + (type == DamageType.Chaos ? get(Stat.ChaosDamageWithAttackSkillsPlusPct) : 0)
         + (area ? get(Stat.AreaDamagePlusPct) : 0) + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)
         + SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false)
         + AttackStrengthBonus(get, melee, projectile, type == DamageType.Physical, wieldingWand, retaliation);
@@ -100,32 +160,59 @@ public static class DamageStats
     /// <summary>Strength's damage bonus as PoB's actor.strDmgBonus does it: floor(Strength / 5), 0 with
     /// gain_no_inherent_bonus_from_strength.</summary>
     public static double StrengthDamageBonus(Func<uint, int> get) =>
-        get(Stat.GainNoInherentBonusFromStrength) != 0 ? 0
-            : Math.Max(0L, (long)get(Stat.Strength) + get(Stat.MeleeDamageBonusAttributesFromJewels)) / 5;
+        ComputeStrengthDamageBonus(
+            (int)Math.Clamp((long)get(Stat.Strength) + get(Stat.MeleeDamageBonusAttributesFromJewels), int.MinValue, int.MaxValue),
+            get(Stat.GainNoInherentBonusFromStrength) != 0);
+
+    public static double ComputeStrengthDamageBonus(int strength, bool disabled)
+    {
+        double code = disabled ? 0 : Math.Max(0, strength) / 5;
+        return StrengthBonusFormula is { } f ? f(strength, disabled, code) : code;
+    }
 
     /// <summary>"Attack skills have added lightning damage equal to % of maximum mana" (Stats.dat row 11881, client key
     /// 11882): PassiveSkills.dat graph id 22720, Whisperer "we know all", grants row 11881 with the value 6.</summary>
     public const uint MaxManaAddedLightning = Stat.AttackSkillsHaveAddedLightningDamageEqualToPctOfMaximumMana;
 
+    public static double ComputePoolAddedDamage(int poolMax, int percent)
+    {
+        double code = poolMax > 0 ? poolMax * (percent / 100.0) : 0;
+        return PoolAddedDamageFormula is { } f ? f(poolMax, percent, code) : code;
+    }
+
     // Raw attack-only added damage, before increases, effectiveness, support restrictions and conversion.
     // Read maximum mana, so spending or reserving the current pool cannot change the grant.
     public static double ManaAddedLightning(Func<uint, int> get) =>
-        get(Stat.MaximumMana) is > 0 and var mana ? mana * (get(MaxManaAddedLightning) / 100.0) : 0;
+        ComputePoolAddedDamage(get(Stat.MaximumMana), get(MaxManaAddedLightning));
 
     public static double ManaAddedPhysical(Func<uint, int> get) =>
-        get(Stat.MaximumMana) is > 0 and var mana
-            ? mana * (get(Stat.AddedPhysicalDamageToAttacksEqualToPctMaximumMana) / 100.0) : 0;
+        ComputePoolAddedDamage(get(Stat.MaximumMana), get(Stat.AddedPhysicalDamageToAttacksEqualToPctMaximumMana));
+
+    public static Func<int, int, double, double>? LifeAddedFireFormula;
+    public static Func<int, int, double, double>? WardAddedChaosFormula;
+
+    public static double ComputeLifeAddedFire(int maxLife, int percent)
+    {
+        double code = maxLife > 0 ? maxLife * (percent / 100.0) : 0;
+        return LifeAddedFireFormula is { } f ? f(maxLife, percent, code) : code;
+    }
+
+    public static double ComputeWardAddedChaos(int ward, int percent)
+    {
+        double code = percent > 0 && ward > 0 ? ((long)ward * percent + 50) / 100 : 0;
+        return WardAddedChaosFormula is { } f ? f(ward, percent, code) : code;
+    }
 
     // Burning Arrow of Vigour (GEPL AdditionalStats, 21–32): attack fire added from maximum life, as the mana grants above.
     public static double LifeAddedFire(Func<uint, int> get) =>
-        get(Stat.MaximumLife) is > 0 and var life
-            ? life * (get(Stat.AddedFireDamageToAttacksEqualToPctMaximumLife) / 100.0) : 0;
+        get(Stat.AddedFireDamageToAttacksEqualToPctMaximumLife) is > 0 and var pct
+            ? ComputeLifeAddedFire(get(Stat.MaximumLife), pct) : 0;
 
     /// <summary>Nightgrip's global added chaos damage equal to % of maximum Ward, shared by attacks and spells.
     /// Native 3.29.3c FUN_14260d8d0 / FUN_14260eb30 rounds half away from zero to an integer before effectiveness.</summary>
     public static double WardAddedChaos(Func<uint, int> get) =>
-        get(Stat.GlobalAddedChaosDamagePctOfWard) is > 0 and var pct && get(Stat.Ward) is > 0 and var ward
-            ? ((long)ward * pct + 50) / 100 : 0;
+        get(Stat.GlobalAddedChaosDamagePctOfWard) is > 0 and var pct
+            ? ComputeWardAddedChaos(get(Stat.Ward), pct) : 0;
 
     /// <summary>Global "Adds X to Y Damage to Attacks per N Attribute": the minimum and maximum stats, the final
     /// attribute and the size of one group. The groups are read from the client's stat descriptions, not from the stat
@@ -151,6 +238,8 @@ public static class DamageStats
             Stat.AttackMaximumAddedFireDamagePer10Strength, Stat.Strength, 10),
         (DamageType.Lightning, Stat.AttackMinimumAddedLightningDamagePer10Int,
             Stat.AttackMaximumAddedLightningDamagePer10Int, Stat.Intelligence, 10),
+        (DamageType.Lightning, Stat.AttackMinimumAddedLightningDamagePer10Dex,
+            Stat.AttackMaximumAddedLightningDamagePer10Dex, Stat.Dexterity, 10),
         (DamageType.Physical, Stat.AttackMinimumAddedPhysicalDamagePerLevel,
             Stat.AttackMaximumAddedPhysicalDamagePerLevel, Stat.Level, 1),
         (DamageType.Chaos, Stat.MinAttackAddedChaosDamagePer100Mana,
@@ -277,6 +366,12 @@ public static class DamageStats
             {
                 double added = WardAddedChaos(get);
                 if (added > 0) range = range.Add(new DamageRange(added, added));
+                if (spell && get(Stat.AdditionalChaosDamageToSpellsEqualToPctMaximumLife) is int lifeChaosPct and > 0
+                    && get(Stat.MaximumLife) is int maxLife and > 0)
+                {
+                    double lifeChaos = (long)maxLife * lifeChaosPct / 100.0;
+                    range = range.Add(new DamageRange(lifeChaos, lifeChaos));
+                }
             }
             hit = hit.Add(type, range.Scale(effectiveness));
         }
@@ -355,6 +450,17 @@ public static class DamageStats
         if (Get(Stat.ConvertAllElementalDamageToChaos) != 0)
             foreach (var type in Types)
                 if (DamageTypes.IsElemental(type)) conversion.AddGlobal(type, DamageType.Chaos, 100);
+        if (Get(ConvertAllElementalToFire) != 0) conversion.SetFinalElementalTo(DamageType.Fire);
+        else if (Get(ConvertAllElementalToCold) != 0) conversion.SetFinalElementalTo(DamageType.Cold);
+        else if (Get(ConvertAllElementalToLightning) != 0) conversion.SetFinalElementalTo(DamageType.Lightning);
+        else if (Get(ConvertAllElementalToPhysical) != 0) conversion.SetFinalElementalTo(DamageType.Physical);
+        if (Get(ConvertAllPhysicalToCold) != 0) conversion.SetFinalPhysicalTo(DamageType.Cold);
+        else if (Get(ConvertAllPhysicalToLightning) != 0) conversion.SetFinalPhysicalTo(DamageType.Lightning);
+        else if (Get(ConvertAllPhysicalToChaos) != 0) conversion.SetFinalPhysicalTo(DamageType.Chaos);
+        if (Get(ConvertAllChaosToFire) != 0) conversion.SetFinalChaosTo(DamageType.Fire);
+        else if (Get(ConvertAllChaosToCold) != 0) conversion.SetFinalChaosTo(DamageType.Cold);
+        else if (Get(ConvertAllChaosToLightning) != 0) conversion.SetFinalChaosTo(DamageType.Lightning);
+        else if (Get(ConvertAllChaosToPhysical) != 0) conversion.SetFinalChaosTo(DamageType.Physical);
 
         // Non-chaos to chaos is a common wording (e.g. "gain 15% of non-chaos damage as extra chaos damage").
         int nonChaos = Get(Stat.NonChaosDamageToAddAsChaosDamagePct);

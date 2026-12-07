@@ -84,9 +84,46 @@ public static class SkillArea
     /// <summary>The client's precomputed radius percentage (0x1591), not the increased area percentage.</summary>
     public static int RadiusPercent(Func<uint, int> get, bool spell) => RadiusPercent(get, spell, 1);
 
-    internal static int RadiusPercent(Func<uint, int> get, bool spell, double areaMore) =>
-        (int)Math.Clamp((long)Math.Floor(100 * Math.Sqrt(Modifier(get, spell) * areaMore))
-            * Math.Max(0L, 100L + get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)) / 100 - 100, -100, int.MaxValue);
+    static readonly string[] RadiusMultInputs = ["more_area"], RadiusPctInputs = ["area_modifier", "radius_final"],
+        BaseModInputs = ["increased"], ChargeMoreInputs = ["per_charge", "removable_charges"];
+    static int _areaFormulaVersion = -1;
+    static Formula? _radiusMultFormula, _radiusPctFormula, _baseModFormula, _chargeMoreFormula;
+
+    static void RefreshAreaFormulas()
+    {
+        int version = Quantities.Version;
+        if (version == _areaFormulaVersion) return;
+        _radiusMultFormula = Quantities.For("skill_area_radius_multiplier", RadiusMultInputs, inDoubles: true);
+        _radiusPctFormula = Quantities.For("skill_area_radius_percent", RadiusPctInputs, inDoubles: true);
+        _baseModFormula = Quantities.For("skill_area_base_mod", BaseModInputs, inDoubles: true);
+        _chargeMoreFormula = Quantities.For("skill_area_charge_more", ChargeMoreInputs, inDoubles: true);
+        _areaFormulaVersion = version;
+    }
+
+    public static double ComputeBaseAreaMod(int increased)
+    {
+        RefreshAreaFormulas();
+        double code = Math.Max(0, 1 + increased / 100.0);
+        return _baseModFormula is { } f ? Quantities.RunDouble(f, code, [increased]) : code;
+    }
+
+    public static double ComputeChargeMoreArea(int perCharge, int removableCharges)
+    {
+        RefreshAreaFormulas();
+        double code = Math.Max(0, 1 + perCharge * removableCharges / 100.0);
+        return _chargeMoreFormula is { } f ? Quantities.RunDouble(f, code, [perCharge, removableCharges]) : code;
+    }
+
+    internal static int RadiusPercent(Func<uint, int> get, bool spell, double areaMore)
+    {
+        RefreshAreaFormulas();
+        double areaMod = Modifier(get, spell) * areaMore;
+        int radiusFinal = get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal);
+        int code = (int)Math.Clamp((long)Math.Floor(100 * Math.Sqrt(areaMod))
+            * Math.Max(0L, 100L + radiusFinal) / 100 - 100, -100, int.MaxValue);
+        return _radiusPctFormula is { } f
+            ? (int)Math.Clamp(Math.Round(Quantities.RunDouble(f, code, [areaMod, radiusFinal]), MidpointRounding.AwayFromZero), -100, int.MaxValue) : code;
+    }
 
     /// <summary>Supports' more or less area, each a "_final" multiplier on the supported skill: Spell Cascade, Arcanist
     /// Brand, Corrupting Cry and Blessed Call (only a warcry carries the last two).</summary>
@@ -102,13 +139,18 @@ public static class SkillArea
 
     /// <summary>A "more area" percentage as the radius multiplier it gives: the square root of (1 + more), as the area
     /// modifier is (Fist of War's 59% more area is ×1.26 radius, not ×1.59).</summary>
-    public static double RadiusMultiplier(int moreAreaPercent) => Math.Sqrt(Math.Max(0, 1 + moreAreaPercent / 100.0));
+    public static double RadiusMultiplier(int moreAreaPercent)
+    {
+        RefreshAreaFormulas();
+        double code = Math.Sqrt(Math.Max(0, 1 + moreAreaPercent / 100.0));
+        return _radiusMultFormula is { } f ? Quantities.RunDouble(f, code, [moreAreaPercent]) : code;
+    }
 
     /// <summary>The area modifier: (1 + increased) × each more multiplier, at least 0.</summary>
     public static double Modifier(Func<uint, int> get, bool spell)
     {
         int increased = Increased(get, spell);
-        double mod = Math.Max(0, 1 + increased / 100.0);
+        double mod = ComputeBaseAreaMod(increased);
         foreach (uint more in MoreArea) mod *= Math.Max(0, 1 + get(more) / 100.0);
         foreach (uint more in SupportMoreArea) mod *= Math.Max(0, 1 + get(more) / 100.0);
         if (get(Stat.IsTotem) != 0)
@@ -117,7 +159,7 @@ public static class SkillArea
             mod *= Math.Max(0, 1 + get(Stat.BladestormAreaOfEffectPlusPctFinalWhileInSandstorm) / 100.0);
         // Discharge: more area per removable charge it will spend (the charges above the minimum).
         if (get(MorePerRemovableCharge) is int perCharge and not 0)
-            mod *= Math.Max(0, 1 + perCharge * Charges.Types.Sum(t => Math.Max(0, get(Stat.Of($"current_removable_{Charges.Name(t)}_charges")))) / 100.0);
+            mod *= ComputeChargeMoreArea(perCharge, Charges.Types.Sum(t => Math.Max(0, get(Stat.Of($"current_removable_{Charges.Name(t)}_charges")))));
         return mod;
     }
 

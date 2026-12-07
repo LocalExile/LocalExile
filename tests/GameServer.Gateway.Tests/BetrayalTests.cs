@@ -1,4 +1,3 @@
-using System.Text.Json;
 using GameServer.Core;
 using GameServer.Modules.Betrayal;
 using Xunit;
@@ -85,7 +84,7 @@ public class BetrayalTests
     /// ruleset data follows the fight (a party member or a re-entry reads the same), and what follows a step comes on the
     /// area's frames, not on real time.</summary>
     [Fact]
-    public async Task Mission_lifecycle_is_the_instances_and_runs_on_frames()
+    public void Mission_lifecycle_is_the_instances_and_runs_on_frames()
     {
         var spot = (200, 200);
         var assassin = Members.First(m => m.Job == Job.Intervention);
@@ -114,26 +113,5 @@ public class BetrayalTests
         Assert.Null(escort.RulesetPayload);
         Assert.True(escort.Advance(BetrayalRun.Stage.Waiting));
         Assert.Null(escort.RulesetPayload);
-
-        // A failed spawn ends with no member id. A successful choice retains that id after the member leaves.
-        var aborted = escort.Save() with { Stage = BetrayalRun.Stage.Done };
-        var chosen = aborted with { Member = 101, Stage = BetrayalRun.Stage.Chosen };
-        var finished = chosen with { Stage = BetrayalRun.Stage.Done };
-        async Task<bool> InviteOnEntry(params BetrayalRun.Snapshot[] runs)
-        {
-            var player = new Player(new(1, "MapWorldsBeach", 400, 400, 10, 10, null, []), 1, 1)
-            {
-                Character = { Name = "Betrayal" + Guid.NewGuid().ToString("N") }, Instance = new(),
-            };
-            player.Instance.ContentState["Betrayal.encounter.v1"] = JsonSerializer.Serialize(
-                runs.Select((snapshot, index) => new { Run = snapshot, Reinforcement = index != 0 }),
-                new JsonSerializerOptions { IncludeFields = true });
-            await new BetrayalEncounter().Entered(player);
-            return player.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag);
-        }
-        Assert.False(await InviteOnEntry(aborted));
-        Assert.False(await InviteOnEntry(chosen, escort.Save()));
-        Assert.True(await InviteOnEntry(chosen));
-        Assert.True(await InviteOnEntry(finished, aborted));
     }
 }

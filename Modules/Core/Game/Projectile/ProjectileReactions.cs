@@ -214,8 +214,6 @@ public static partial class Game
             ChargesOnKill(player, monster, killSkill);
             if (RecoverOnKill(player, monster, tinctureKill) is int deathEpoch)
                 session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
-            else if (player.PlayerLife > 0)
-                GainPhasingOnKill(player);
             QueueEquipmentKillTriggersLocked(player, monster, position);
             var explosionStats = PlayerStatValues(player);
             var explosionEquipment = CaptureKillEquipment(player, monster, position, now, explosionStats);

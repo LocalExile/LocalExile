@@ -31,14 +31,43 @@ public static class SkillAttackTiming
         if (skills.IsAttack(effect)) Apply(stats, skills.AttackSpeedMultiplier(effect, level), localSpeedInPercent);
     }
 
+    static readonly string[] BaseMsInputs = ["weapon_local_ms", "additional_ms"],
+        FinalSpeedInputs = ["scaled"],
+        TimingSecInputs = ["base_ms", "final_speed_pct", "action_speed", "min_seconds"];
+    static (int Version, Formula? BaseMs, Formula? FinalSpeed, Formula? TimingSec) _formulas = (-1, null, null, null);
+
+    static (int Version, Formula? BaseMs, Formula? FinalSpeed, Formula? TimingSec) Formulas()
+    {
+        var cached = _formulas;
+        int version = Quantities.Version;
+        if (cached.Version == version) return cached;
+        cached = (version,
+            Quantities.For("attack_base_milliseconds", BaseMsInputs),
+            Quantities.For("attack_final_speed_pct", FinalSpeedInputs, inDoubles: true),
+            Quantities.For("attack_timing_seconds", TimingSecInputs, inDoubles: true));
+        _formulas = cached;
+        return cached;
+    }
+
     // Native 0x14270a02b..0x14270a0a3: float multiply, round halves away from zero, then floor at -99 percent.
     // Both the action's final speed and its attack-rate row must use this quantized value.
-    public static int FinalSpeedPercent(int increased, double more) =>
-        Math.Max(-99, (int)MathF.Round((increased + 100) * (float)more - 100, MidpointRounding.AwayFromZero));
+    public static int FinalSpeedPercent(int increased, double more)
+    {
+        float scaled = (increased + 100) * (float)more;
+        int code = Math.Max(-99, (int)MathF.Round(scaled - 100, MidpointRounding.AwayFromZero));
+        return Formulas().FinalSpeed is { } f
+            ? (int)Math.Clamp(Math.Round(Quantities.RunDouble(f, code, [scaled]), MidpointRounding.AwayFromZero), -99, int.MaxValue)
+            : code;
+    }
 
     /// <summary>The item duration already includes local attack speed; additional time joins it afterwards.</summary>
-    public static int BaseMilliseconds(int weaponLocalMs, int additionalMilliseconds = 0) =>
-        (int)Math.Clamp((long)Math.Max(1, weaponLocalMs) + additionalMilliseconds, 1, int.MaxValue);
+    public static int BaseMilliseconds(int weaponLocalMs, int additionalMilliseconds = 0)
+    {
+        int code = (int)Math.Clamp((long)Math.Max(1, weaponLocalMs) + additionalMilliseconds, 1, int.MaxValue);
+        return Formulas().BaseMs is { } f
+            ? (int)Math.Clamp(Quantities.Run(f, code, [weaponLocalMs, additionalMilliseconds]), 1, int.MaxValue)
+            : code;
+    }
 
     public static double Seconds(int weaponBaseMs, int playerSpeedPercent, int inherentPercent,
         int additionalMilliseconds = 0, double actionSpeed = 1, bool clampToTick = true, int localSpeedInPercent = 0) =>
@@ -53,9 +82,13 @@ public static class SkillAttackTiming
     {
         int speed = additionalMilliseconds != 0 && localSpeedInPercent != 0
             ? SkillCatalog.Unarmed.OffHandAttackSpeedPct(playerSpeedPercent, localSpeedInPercent) : playerSpeedPercent;
-        double seconds = BaseMilliseconds(weaponLocalMs, additionalMilliseconds) / 1000.0
-            / (1 + FinalSpeedPercent(speed, more) / 100.0) / actionSpeed;
-        return Math.Max(clampToTick ? Program.TickSeconds : .001, seconds);
+        int baseMs = BaseMilliseconds(weaponLocalMs, additionalMilliseconds);
+        int finalSpeed = FinalSpeedPercent(speed, more);
+        double minSec = clampToTick ? Program.TickSeconds : .001;
+        double code = Math.Max(minSec, baseMs / 1000.0 / (1 + finalSpeed / 100.0) / actionSpeed);
+        return Formulas().TimingSec is { } f
+            ? Quantities.RunDouble(f, code, [baseMs, finalSpeed, actionSpeed, minSec])
+            : code;
     }
 
     // The weapon's base duration stays local-speed-adjusted. Native 0x14270bce0 adds the extra milliseconds to its

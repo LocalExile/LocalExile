@@ -446,7 +446,7 @@ public static partial class Game
                         sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale).Damage;
                     var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
                     if (ApplyMonsterHitLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: origin,
-                        cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: playerStats,
+                        cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local, critical), cullPlayer: playerStats,
                         chaosDamage: chaosDamage) is not { } applied) continue;
                     if (applied.StageStarts)
                     {

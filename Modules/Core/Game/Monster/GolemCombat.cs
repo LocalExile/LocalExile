@@ -993,7 +993,8 @@ public static partial class Game
         bool critical = GolemCriticalStrike(a, g.Monster.Mods, roll,
             prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0,
             target.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(target, now));
-        if (critical && !target.Effects.NoExtraCriticalDamage)
+        // "Minion Critical Strikes do not deal extra Damage" reaches the minion under its plain name.
+        if (critical && !target.Effects.NoExtraCriticalDamage && effects[Stat.NoCriticalStrikeMultiplier] == 0)
         {
             double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
             if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
@@ -1046,10 +1047,11 @@ public static partial class Game
         });
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, random, a.Stats);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
-        int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random);
+        int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random,
+            overwhelmPhysicalReduction: a.Attack.Spell ? 0 : Math.Max(0, effects[Stat.EnemyPhysReductionPctPenaltyVsHit]));
         var from = g.Monster.Walk.Position(now);
         var to = target.Walk.Position(now);
-        var cull = Cull.Of(effects.Stats, a.Stats, critical, a.Attack.Spell).WithWeapon(g.Weapon?.LocalSources);
+        var cull = Cull.Of(effects.Stats, a.Stats, critical, a.Attack.Spell).WithWeapon(g.Weapon?.LocalSources, critical);
         cull = cull with
         {
             Threshold = Math.Max(cull.Threshold, MinionCullLocked(player, g, from, now).Threshold),
@@ -1075,6 +1077,13 @@ public static partial class Game
             if (profile is not null) GrantMinionShieldLeech(g, target, profile.ShieldLeech, mitigated, damage, now);
         }
         if (!target.Dead && damage > 0) MinionExposureOnHitLocked(g.Own, target, mitigated, now, AreaRng(player));
+        // Chill, Freeze and Shock from the hit's cold and lightning damage, on the minion's own chances.
+        if (!target.Dead && damage > 0 && (mitigated[DamageType.Cold].Max > 0 || mitigated[DamageType.Lightning].Max > 0))
+            MinionElementalAilmentsOnHitLocked(player, target, mitigated, critical, a.Attack.Spell,
+                name => effects[name] + GolemStat(a.Stats, name), now, random);
+        // The hit event, with the minion as its actor: a rule that names minions runs for it, the player's own do not.
+        if (damage > 0)
+            HitLandedLocked(player, target, critical, a.Attack.Spell, a.Stats, CombatActors.Minion, at: now, damage: mitigated, monsterId: id);
         if (hit.StageStarts)
         { CommitBossStage(player, id, target, now); hit = hit with { StageStarts = false }; }
         ushort flags = MonsterHitFlags(blocked: false, critical);
@@ -1227,34 +1236,18 @@ public static partial class Game
             if (RandomRolls.Chance(effects[Stat.AddPowerChargeOnSkillHitPct], 100, random))
                 GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
         }
-        if (!ItemEffectRules.Enabled)
+        ChargeEvent.Hit? hit = null;
+        foreach (var rule in EffectRules.Fast.MinionHitCharges)
         {
-            if (critical && RandomRolls.Chance(GolemStat(skillStats, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
-                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
-        }
-        else
-        {
-            ChargeEvent.Hit? hit = null;
-            foreach (var rule in ItemEffectRules.Current.MinionHitCharges)
-            {
-                int chance = GolemStat(skillStats, rule.Stat);
-                if (chance <= 0) continue;
-                hit ??= new(critical, false, null, target.Rarity);
-                if (rule.When(hit, default) && RandomRolls.Chance(chance, 100, random))
-                    GrantMinionChargeLocked(owner, fighter, rule.Type!.Value, 1, now);
-            }
+            int chance = GolemStat(skillStats, rule.Stat);
+            if (chance <= 0) continue;
+            hit ??= new(critical, false, null, target.Rarity);
+            if (rule.When(hit, default) && RandomRolls.Chance(chance, 100, random))
+                GrantMinionChargeLocked(owner, fighter, rule.Type!.Value, 1, now);
         }
         if (!killed) return;
-        if (!ItemEffectRules.Enabled)
-        {
-            if (target.Ailments.FrozenAtDeath(now)
-                && RandomRolls.Chance(GolemStat(skillStats, Stat.ChanceToGainFrenzyChargeOnKillingFrozenEnemyPct), 100, random))
-                GrantMinionChargeLocked(owner, fighter, ChargeType.Frenzy, 1, now);
-            return;
-        }
-
         ChargeEvent.Kill? kill = null;
-        foreach (var rule in ItemEffectRules.Current.MinionKillCharges)
+        foreach (var rule in EffectRules.Fast.MinionKillCharges)
         {
             int chance = GolemStat(skillStats, rule.Stat);
             if (chance <= 0) continue;

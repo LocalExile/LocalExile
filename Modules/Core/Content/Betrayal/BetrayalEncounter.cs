@@ -28,11 +28,6 @@ public sealed class BetrayalEncounter
     public const string StartedFlag = "BetrayalEncounterStarted";
     public const string ChoicesReadyFlag = "BetrayalChoicesReady";
     public const string CompleteFlag = "BetrayalEncounterComplete";
-    /// <summary>LeagueQuestFlags 592: Jun's tutorial done. Town Jun's "Invite to Hideout" (NPCTalk 1891) and her later talk
-    /// rows require it. Retail sets it through MasterNinjaCop's Investigation (NPCTalk 1916/1918,
-    /// <c>DispatchRulesetEvent( jun_tutorial_complete)</c>), which needs the Syndicate board; until that exists, the first
-    /// completed mission sets it.</summary>
-    public const int JunTutorialCompleteLeagueFlag = 592;
 
     /// <summary>The member's states at the kneel [capture 4/4]: defeated 1 (the client stops targeting it), post_emerge 3,
     /// walk_emerge_ended 1, stasis −1; a non-Transportation member is also put in shackles 1.</summary>
@@ -109,10 +104,6 @@ public sealed class BetrayalEncounter
         return snapshot;
     }
     Live? LiveOf(Player player) => AllOf(player).FirstOrDefault();
-    // A member that failed to spawn also reaches Done during cleanup, but has no id and offered no choice.
-    static bool MissionComplete(Live[] all) => all.All(l => l.Run.Current >= BetrayalRun.Stage.Chosen)
-        && all.Any(l => l.Run.Member != 0);
-
     static byte? RulesetPayload(Live[] all)
     {
         byte? idle = null;
@@ -253,13 +244,9 @@ public sealed class BetrayalEncounter
             (flags ??= []).Add(StartedFlag);
         if (all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated) && !ClientHasQuestFlag(player, ChoicesReadyFlag))
             (flags ??= []).Add(ChoicesReadyFlag);
-        bool complete = MissionComplete(all);
-        if (complete && !ClientHasQuestFlag(player, CompleteFlag))
+        if (all.All(l => l.Run.Current >= BetrayalRun.Stage.Chosen) && !ClientHasQuestFlag(player, CompleteFlag))
             (flags ??= []).Add(CompleteFlag);
         if (flags is not null) await SetQuestFlags(player, flags);
-        // A member who was away when the last choice was made (dead, in town) still gets Jun's hideout invite.
-        if (complete && !player.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag))
-            await SetLeagueQuestFlags(player, [JunTutorialCompleteLeagueFlag]);
     }
 
     // ---- the tick ------------------------------------------------------------------------------------------------
@@ -609,15 +596,13 @@ public sealed class BetrayalEncounter
             await SendWorldCreate(player, run.Jun, () => jun, $"0x02bb Jun 0x{run.Jun:x} comes back", awaitBirth: false);
             await SayJun(player, JunInterrogateAudio, "interrogate");
         }
-        if (MissionComplete(AllOf(player)))
+        if (AllOf(player).All(l => l.Run.Current >= BetrayalRun.Stage.Chosen))
             foreach (var member in Clients(player))
             {
                 if (ClientHasQuestFlag(member, ChoicesReadyFlag))
                     await SetQuestFlags(member, [ChoicesReadyFlag], on: false);
                 if (!ClientHasQuestFlag(member, CompleteFlag))
                     await SetQuestFlags(member, [CompleteFlag]);
-                if (!member.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag))
-                    await SetLeagueQuestFlags(member, [JunTutorialCompleteLeagueFlag]);
             }
         run.After(BetrayalRun.InterrogateFrames, BetrayalRun.Due.Interrogate);
         run.After(BetrayalRun.LeaveFrames, BetrayalRun.Due.Leave);

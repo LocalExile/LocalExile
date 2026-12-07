@@ -265,6 +265,21 @@ public static partial class Game
         int affectedAllies = rallying ? nearbyPlayers.Length + nearbyTotems + player.Area.Monsters.Values.Count(ally =>
             !ally.Hostile && !ally.Dead && ally.Life > 0 && RallyingCryAlly(ally) && Dist(ally.Walk.Position(now), at) <= radius) : 0;
         int power = WarcryPowerAt(player, at, radius, now, effectId, playerStats, nearbyPlayers.Length, nearbyTotems, own);
+        if (playerStats.GetValueOrDefault(Stat.WarcriesCostPctOfLife) is int warcryLifePct and > 0 && player.PlayerLife > 1)
+        {
+            uint lifeCost = (uint)Math.Min(player.PlayerLife - 1, (long)player.PlayerMaxLife * warcryLifePct / 100);
+            if (lifeCost > 0) player.PlayerLife -= lifeCost;
+        }
+        OnUniqueTriggerWarcryLocked(player, power, playerStats, now);
+        OnUniqueHitWarcryLocked(player, power, duration, playerStats, now);
+        OnUniqueKeystoneWarcryLocked(player, radius, playerStats, now);
+        // Rage4 Mastery: "Warcries grant 1 Rage per 5 Power".
+        if (WarcryRageGainedFromPower(playerStats, power) is int warcryRage and > 0)
+        {
+            int GetRageStat(uint k) => RageStat(playerStats, k);
+            player.Rage.Gain(warcryRage, ProjectileWorldTime(player),
+                RageStats.Inputs(player, GetRageStat), GetRageStat(Stat.HasSoulGainPrevention) != 0);
+        }
         bool givesSelf = playerStats.GetValueOrDefault(Stat.KeystoneCallToArms) == 0;
         if (row == EnduringCryBuffRow)
         {
@@ -433,8 +448,7 @@ public static partial class Game
             }
             bool givesAlliesOnslaught = stats.GetValueOrDefault(Stat.YouAndNearbyAllysGainOnslaughtFor4SecondsOnWarcry) != 0;
             const double nearbyOnslaught = 4;
-            double personalOnslaught = Math.Max(givesAlliesOnslaught ? nearbyOnslaught : 0,
-                stats.GetValueOrDefault(Stat.GainOnslaughtMsOnUsingAWarcry) / 1000d);
+            double personalOnslaught = givesAlliesOnslaught ? nearbyOnslaught : 0;
             if (personalOnslaught > 0 && KillOnslaughtOf(player).Gain(now, personalOnslaught)
                 && Marked(player, PlayerStatStep.Onslaught))
                 (onslaught ??= []).Add(player);

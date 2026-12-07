@@ -207,6 +207,9 @@ public static partial class Game
         }
         else if (m.TemporarilyAllied && !t.Dead && damage > 0)
             t.Ailments.Inflict(mitigated, false, t.MaxLife, now, stat => MonsterHitAilmentStat(effects, stat), stat => t.Effects[stat], random);
+        // The hit event with the minion as its actor, for a minion the player owns (a shrine's ally is not his).
+        if (damage > 0 && player.Minions.Owns(id, m))
+            HitLandedLocked(player, t, critical, a.Spell, supported?.Stats, CombatActors.Minion, at: now, damage: mitigated, monsterId: targetId);
         return new(hit, damage, HitCode(mitigated), critical, knockedBack);
     }
 

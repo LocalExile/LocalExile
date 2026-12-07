@@ -132,6 +132,13 @@ public static partial class Game
         {
             player.RecentEvents.Record(StatConditions.ChangedStance, plan.AcceptedAt);
             SchedulePerforateCountExpiryLocked(player);
+            // Attack3 Mastery: "Remove Damaging Ailments when you Swap Stance".
+            if (StanceSwapMasteryParams(PlayerStatValues(player)).RemoveDamagingAilments)
+            {
+                player.IncomingAilments.RemoveOrProtectBleeding(plan.AcceptedAt, 0);
+                player.IncomingAilments.RemoveOrProtectPoison(plan.AcceptedAt, 0);
+                player.ElementalAilments.RemoveOrProtectIgnite(plan.AcceptedAt, 0);
+            }
         }
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();

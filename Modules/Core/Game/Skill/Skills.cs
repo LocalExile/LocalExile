@@ -953,9 +953,13 @@ public static partial class Game
                     Publish(Stat.ManaCostPerMinute, 0);
                 }
             }
-            else if (Get(Stat.MarkSkillsCostNoMana) != 0 && skills.HasType(effect, "Mark"))
+            else if (Get(Stat.MarkSkillsCostNoMana) != 0 && skills.HasType(effect, "Mark")
+                || Get(Stat.WarcriesCostNoMana) != 0 && skills.IsWarcry(effect)
+                || Get(Stat.SkillsCostNoManaWhileFocused) != 0 && FocusActive(player, AreaTime(player)))
             {
                 Publish(Stat.ManaCost, 0);
+                if (Get(Stat.SkillsCostNoManaWhileFocused) != 0 && FocusActive(player, AreaTime(player)))
+                    Publish(Stat.LifeCost, 0);
             }
             else if (ManaRecoveryRules.LifeCostSplitPct(Get, skills.IsAttack(effect)) is int split and > 0
                 && own.TryGetValue(Stat.ManaCost, out int baseMana))

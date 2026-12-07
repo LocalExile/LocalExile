@@ -496,7 +496,7 @@ public static partial class Game
                 uint lifeBefore = m.Life;
                 uint shieldBefore = MonsterEnergyShieldOf(m).Current;
                 var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
-                    cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: null,
+                    cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local, critical), cullPlayer: null,
                     chaosDamage: chaosDamage, critical: critical, onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now));
                 if (applied is not { } hit) continue;
                 IntimidateOnRuthlessHitLocked(m, ruthless.HitMore, playerStats, now);

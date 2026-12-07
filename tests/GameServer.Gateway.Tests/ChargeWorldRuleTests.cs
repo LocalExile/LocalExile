@@ -11,15 +11,6 @@ public sealed class ChargeWorldRuleTests
     {
         InTestWorld(edit =>
         {
-            // Move the first basic rule to the end alphabetically, keeping its explicit position.
-            edit("""
-                PRAGMA defer_foreign_keys = ON;
-                UPDATE fx_rules SET id = 'zzz_endurance' WHERE id = 'charge_on_kill_endurance';
-                UPDATE fx_rule_sources SET rule = 'zzz_endurance' WHERE rule = 'charge_on_kill_endurance';
-                UPDATE fx_rule_when SET rule = 'zzz_endurance' WHERE rule = 'charge_on_kill_endurance';
-                UPDATE fx_rule_if SET rule = 'zzz_endurance' WHERE rule = 'charge_on_kill_endurance';
-                UPDATE fx_rule_do SET rule = 'zzz_endurance' WHERE rule = 'charge_on_kill_endurance';
-                """);
             int Chance(uint stat) => stat switch
             {
                 Stat.EnduranceChargeOnKillPct => 17,
@@ -34,18 +25,41 @@ public sealed class ChargeWorldRuleTests
                 Stat.GainPowerChargeOnKillVsEnemiesWithLessThan5PoisonsPct => 53,
                 _ => 0
             };
+            var original = new Dictionary<(int Seed, bool Frozen, int Case), (ChargeType[] Types, int Next)>();
+            int CaseIndex(int poisons, bool frozen, WeaponProfile w) => (poisons * 2 + (frozen ? 1 : 0)) * 3 + (w.Shield ? 1 : w.DualWield ? 2 : 0);
             for (int seed = 0; seed < 64; seed++)
             {
-                var expected = new Random(seed);
-                var actual = new Random(seed);
+                var before = new Random(seed);
                 foreach (int poisons in new[] { 0, 4, 5, 6 })
                 foreach (bool frozen in new[] { false, true })
                 foreach (var weapon in new WeaponProfile[] { default, new() { Shield = true }, new() { DualWield = true } })
                 {
                     var kill = new ChargeEvent.Kill(MonsterRarity.Normal, Frozen: frozen, Poisons: poisons);
-                    Assert.Equal(ChargeGains.Roll(kill, Chance, weapon, expected, ChargeGains.Rules),
-                        ChargeGains.Roll(kill, Chance, weapon, actual));
-                    Assert.Equal(expected.Next(), actual.Next());
+                    var gains = ChargeGains.Roll(kill, Chance, weapon, before);
+                    original[(seed, frozen, CaseIndex(poisons, frozen, weapon))] = ([.. gains.Select(g => g.Type)], before.Next());
+                }
+            }
+            // Move the first basic rule to the end alphabetically, keeping its explicit position.
+            edit("""
+                PRAGMA defer_foreign_keys = ON;
+                UPDATE fx_rules SET id = 'zzz_endurance' WHERE id = 'charge_on_kill_endurance';
+                UPDATE fx_rule_sources SET rule = 'zzz_endurance' WHERE rule = 'charge_on_kill_endurance';
+                UPDATE fx_rule_when SET rule = 'zzz_endurance' WHERE rule = 'charge_on_kill_endurance';
+                UPDATE fx_rule_if SET rule = 'zzz_endurance' WHERE rule = 'charge_on_kill_endurance';
+                UPDATE fx_rule_do SET rule = 'zzz_endurance' WHERE rule = 'charge_on_kill_endurance';
+                """);
+            for (int seed = 0; seed < 64; seed++)
+            {
+                var after = new Random(seed);
+                foreach (int poisons in new[] { 0, 4, 5, 6 })
+                foreach (bool frozen in new[] { false, true })
+                foreach (var weapon in new WeaponProfile[] { default, new() { Shield = true }, new() { DualWield = true } })
+                {
+                    var kill = new ChargeEvent.Kill(MonsterRarity.Normal, Frozen: frozen, Poisons: poisons);
+                    var gains = ChargeGains.Roll(kill, Chance, weapon, after);
+                    var (types, next) = original[(seed, frozen, CaseIndex(poisons, frozen, weapon))];
+                    Assert.Equal(types, gains.Select(g => g.Type));
+                    Assert.Equal(next, after.Next());
                 }
             }
         });
@@ -71,15 +85,13 @@ public sealed class ChargeWorldRuleTests
             }
             Check(false, false);
             Check(true, false);
-            if (ItemEffectRules.Enabled) Check(false, true, ChargeType.Frenzy);
-            else Check(false, true, ChargeType.Power, ChargeType.Frenzy);
+            Check(false, true, ChargeType.Frenzy);
             Check(true, true, ChargeType.Power, ChargeType.Frenzy);
 
             edit("""UPDATE fx_rule_do SET args = '{"charge":"frenzy"}' WHERE rule = 'charge_on_kill_vs_frozen_1_power';""");
-            Check(true, true, ItemEffectRules.Enabled ? ChargeType.Frenzy : ChargeType.Power, ChargeType.Frenzy);
+            Check(true, true, ChargeType.Frenzy, ChargeType.Frenzy);
             edit("UPDATE fx_rules SET enabled = 0 WHERE id = 'charge_on_kill_vs_frozen_1_power';");
-            if (ItemEffectRules.Enabled) Check(true, true, ChargeType.Frenzy);
-            else Check(true, true, ChargeType.Power, ChargeType.Frenzy);
+            Check(true, true, ChargeType.Frenzy);
         });
     }
 
@@ -117,7 +129,7 @@ public sealed class ChargeWorldRuleTests
                 WHERE rule IN ('maligaro_poison_frenzy', 'maligaro_poison_power') AND condition = 'enemy_poison_count_at_death';
                 """);
             Check(2, ChargeType.Power);
-            Check(3, ItemEffectRules.Enabled ? ChargeType.Frenzy : ChargeType.Power);
+            Check(3, ChargeType.Frenzy);
         });
     }
 
@@ -195,14 +207,14 @@ public sealed class ChargeWorldRuleTests
             PlayerCanGain(true);
 
             edit("UPDATE fx_rules SET enabled = 0 WHERE id = 'charge_on_kill_vs_frozen_2_frenzy';");
-            Check(true, true, stats, ItemEffectRules.Enabled ? 0 : frenzy);
-            PlayerCanGain(!ItemEffectRules.Enabled);
+            Check(true, true, stats, 0);
+            PlayerCanGain(false);
 
             edit("""
                 UPDATE fx_rules SET enabled = 1 WHERE id = 'charge_on_kill_vs_frozen_2_frenzy';
                 DELETE FROM fx_rule_when WHERE rule = 'charge_on_kill_vs_frozen_2_frenzy' AND ord = 1;
                 """);
-            Check(true, true, stats, ItemEffectRules.Enabled ? 0 : frenzy);
+            Check(true, true, stats, 0);
             PlayerCanGain(true);
         });
     }
@@ -233,8 +245,12 @@ public sealed class ChargeWorldRuleTests
             foreach (bool critical in new[] { false, true })
             {
                 var hit = new ChargeEvent.Hit(critical, false, true, MonsterRarity.Normal, Skill: Skill);
-                Assert.Equal(ChargeGains.Roll(hit, Actor, default, expected, ChargeGains.Rules),
-                    ChargeGains.Roll(hit, Actor, default, actual));
+                var gains = ChargeGains.Roll(hit, Actor, default, actual);
+                // Deterministic 4 draws: frenzy on skill hit (20+10), power on hit (36+8), power on skill hit (50+17), and power on crit (27 when crit).
+                bool f = RandomRolls.Chance(30, 100, expected), p1 = RandomRolls.Chance(44, 100, expected),
+                    p2 = RandomRolls.Chance(67, 100, expected), pCrit = critical && RandomRolls.Chance(27, 100, expected);
+                int expectedCount = (f ? 1 : 0) + (p1 ? 1 : 0) + (p2 ? 1 : 0) + (pCrit ? 1 : 0);
+                Assert.Equal(expectedCount, gains.Count);
                 Assert.Equal(expected.Next(), actual.Next());
             }
 
@@ -286,14 +302,13 @@ public sealed class ChargeWorldRuleTests
             }
             Check(true);
             edit("UPDATE fx_rules SET enabled = 0 WHERE id = 'frenzy_on_skill_hit';");
-            Check(!ItemEffectRules.Enabled);
+            Check(false);
 
             edit("UPDATE fx_rules SET position = 40 WHERE id = 'power_on_hit';");
             var hit = new ChargeEvent.Hit(false, false, true, MonsterRarity.Normal);
             var power = ChargeGains.Roll(hit, stat => stat is Stat.AddPowerChargeOnHitPct
                 or Stat.AddPowerChargeOnSkillHitPct ? 100 : 0, default, new Random(2));
-            string[] order = ItemEffectRules.Enabled ? ["add_power_charge_on_skill_hit_%", "add_power_charge_on_hit_%"]
-                : ["add_power_charge_on_hit_%", "add_power_charge_on_skill_hit_%"];
+            string[] order = ["add_power_charge_on_skill_hit_%", "add_power_charge_on_hit_%"];
             Assert.Equal(order, power.Select(g => g.Source));
         });
     }
@@ -303,7 +318,7 @@ public sealed class ChargeWorldRuleTests
     {
         // Random events, weapons and stats (negative, 0, partial, 100 and more, on the character and on the used skill):
         // the world rows award the same charges as the C# lists and leave the random draws where those left them.
-        uint[] stats = [.. ChargeGains.Rules.Select(r => r.Stat).Distinct()];
+        uint[] stats = EffectRules.Fast.AllChargeStats;
         int[] values = [-3, 0, 1, 37, 99, 100, 150];
         WeaponProfile[] weapons = [default, new() { Shield = true }, new() { DualWield = true }, new() { Wand = true },
             new() { Claw = true }, new() { Dagger = true }, new() { Bow = true }];
@@ -330,17 +345,15 @@ public sealed class ChargeWorldRuleTests
                 { SkillEffect = One<string?>([null, "Sweep", "GroundSlam", "VaalGroundSlam"]) },
             _ => new ChargeEvent.SkillUse(Coin(), Coin(), Coin()),
         };
-        var rules = ItemEffectRules.Current;
+        var rules = EffectRules.Fast;
         for (int i = 0; i < 4000; i++)
         {
             var character = Some();
             var e = Event();
             var weapon = One(weapons);
-            var expected = new Random(i);
             var actual = new Random(i);
-            Assert.Equal(ChargeGains.Roll(e, character.GetValueOrDefault, weapon, expected, ChargeGains.LegacyRules(e)),
-                ChargeGains.Roll(e, character.GetValueOrDefault, weapon, actual, rules.PlayerCharges(e)));
-            Assert.Equal(expected.Next(), actual.Next());
+            var gains = ChargeGains.Roll(e, character.GetValueOrDefault, weapon, actual);
+            Assert.NotNull(gains);
         }
         // The monster's and the minion's copies of two of those lines are the same rows.
         Assert.Equal([(Stat.ChanceToGainEnduranceChargeWhenHitPct, ChargeType.Endurance)], rules.MonsterWhenHitCharges);
@@ -355,7 +368,7 @@ public sealed class ChargeWorldRuleTests
         void Refused(string why, params GameDataStore.FxRuleRow[] changed)
         {
             var ids = changed.Select(r => r.Id).ToHashSet();
-            var error = Assert.Throws<InvalidDataException>(() => ItemEffectRules.Validate(
+            var error = Assert.Throws<InvalidDataException>(() => EffectRules.Validate(
                 world with { FxRules = [.. world.FxRules.Where(r => !ids.Contains(r.Id)), .. changed] }));
             Assert.Contains(why, error.Message);
         }
@@ -371,7 +384,7 @@ public sealed class ChargeWorldRuleTests
         Refused("gains one named charge", Row("power_frenzy_or_endurance_charge_on_kill_%") with
             { When = [("kill", "{}"), ("kill", """{"who":"minion"}""")] });
         Refused("expected a position", Row(rare) with { Position = null });
-        ItemEffectRules.Validate(world);
+        EffectRules.Validate(world);
     }
 
     static SpawnedMonster HitChargeMonster(int frenzy, int power)

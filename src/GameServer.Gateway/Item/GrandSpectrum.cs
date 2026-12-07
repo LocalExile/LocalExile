@@ -37,11 +37,19 @@ public static class GrandSpectrum
     public static bool IsSpectrum(Item item, ModCatalog mods) => item.Rarity == ItemRarity.Unique
         && ItemModStats.Values(item, mods).Any(stat => stat.Id == CountStat && stat.Value > 0);
 
+    public static Func<int, int, int, int, int>? TotalBonusFormula;
+
+    public static int ComputeTotalBonus(int existing, int coefficient, int count)
+    {
+        int code = (int)Math.Clamp(existing + (long)coefficient * count, int.MinValue, int.MaxValue);
+        return TotalBonusFormula is { } f ? f(existing, coefficient, count, code) : code;
+    }
+
     public static void Apply(Dictionary<uint, int> sources, StatCatalog stats)
     {
         if (!sources.TryGetValue(CountStat, out int count) || count <= 0) return;
         foreach (var (per, output) in Targets)
             if (sources.TryGetValue(per, out int coefficient))
-                sources[output] = (int)Math.Clamp(sources.GetValueOrDefault(output) + (long)coefficient * count, int.MinValue, int.MaxValue);
+                sources[output] = ComputeTotalBonus(sources.GetValueOrDefault(output), coefficient, count);
     }
 }

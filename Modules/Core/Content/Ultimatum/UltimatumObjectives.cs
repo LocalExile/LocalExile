@@ -37,11 +37,11 @@ public sealed partial class UltimatumModule
     {
         // Duration, capture count and altar life are server calibration, not values exported by the retail server.
         if (kind == UltimatumObjective.Kind.Survival)
-            return new(kind, Math.Clamp(15 * (1 + S(p, "map_ultimatum_survival_encounter_time_+%") / 100d), 1, 3600));
+            return new(kind, ContentFormulaBridge.ComputeUltimatumSurvivalSecondsLive(S(p, "map_ultimatum_survival_encounter_time_+%")));
         if (kind == UltimatumObjective.Kind.Defense)
         {
-            long life = (Monsters.BaseLife(UltimatumTables.Monsters[0], live.Level) ?? 100) * 50L;
-            life = Math.Clamp(life * Math.Max(1L, 100L + S(p, "map_ultimatum_defense_encounter_altar_life_+%")) / 100, 1, int.MaxValue);
+            int baseMonsterLife = Monsters.BaseLife(UltimatumTables.Monsters[0], live.Level) ?? 100;
+            int life = ContentFormulaBridge.ComputeUltimatumAltarLifeLive(baseMonsterLife, S(p, "map_ultimatum_defense_encounter_altar_life_+%"));
             return new(kind, count, (uint)life);
         }
         if (kind != UltimatumObjective.Kind.Conquer) return new(kind, count);
@@ -64,7 +64,7 @@ public sealed partial class UltimatumModule
             }
             cells.Add(new(at.X, at.Y));
         }
-        return new(kind, 5, circleRadius: Math.Clamp(8 * (1 + S(p, "map_ultimatum_conquer_encounter_radius_+%") / 100d), 1, 30),
+        return new(kind, 5, circleRadius: ContentFormulaBridge.ComputeUltimatumConquerRadiusLive(S(p, "map_ultimatum_conquer_encounter_radius_+%")),
             circles: [.. cells]);
     }
 

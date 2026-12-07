@@ -34,15 +34,6 @@ public static partial class Game
         return (ushort)813;
     }
 
-    /// <summary>The charm's "X% chance to gain Phasing for 4 seconds on Kill": one roll per kill.</summary>
-    public static void GainPhasingOnKill(Player player)
-    {
-        int chance = StatSourceValues(player).GetValueOrDefault(Stat.PhasingFor4SecondsOnKillPct);
-        if (chance <= 0 || AreaRng(player).Next(100) >= Math.Min(100, chance)) return;
-        GainPhasing(player, 4);
-        Console.WriteLine($"[gateway] phasing on kill: {chance}% -> 4 seconds (until {player.PhasingUntil:0.###})");
-    }
-
     /// <summary>Phasing for some seconds (a kill, Rampage): its end moves, and the buff shows the countdown from now.</summary>
     public static void GainPhasing(Player player, double seconds)
     {
@@ -65,7 +56,8 @@ public static partial class Game
         if (!player.Phasing) return PhasingVisualRow;
         var items = ItemsFor(player);
         var bar = ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(f => f.X).ToList();
-        IReadOnlyList<InventoryItem> permanent = MagebloodBelt(player) is { } belt ? MagebloodFlasks(bar, MagebloodFlaskCount(belt, items), items) : [];
+        var (left, right) = MagebloodBounds(player);
+        IReadOnlyList<InventoryItem> permanent = left > 0 || right > 0 ? MagebloodFlasks(bar, left, right, items) : [];
         foreach (var flask in bar)
             if ((player.UtilityFlaskEffects.Of(flask.Id) is not null || permanent.Contains(flask))
                 && items.ByHash(flask.Item.TypeHash) is { } type

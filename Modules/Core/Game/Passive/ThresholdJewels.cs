@@ -45,6 +45,10 @@ public static class ThresholdJewels
             new(Stat.ColdSnapUsesAndGainsPowerChargesInsteadOfFrenzy, 1),
         ["vigilant_strike_fortifies_nearby_allies_for_x_seconds"] =
             new(Stat.VigilantStrikeAppliesToNearbyAlliesForXSeconds),
+        ["blight_applies_wither_for_two_seconds"] =
+            new(Stat.LocalUniqueJewelBlightAppliesWitherForTwoSecondsWith40IntInRadius, 1),
+        ["blight_hinder_duration_+%"] =
+            new(Stat.LocalUniqueJewelBlightHinderDurationPlusPctWith40IntInRadius),
     };
 
     /// <summary>The threshold effects on one item and the radius those effects use.</summary>

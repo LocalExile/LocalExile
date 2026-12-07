@@ -26,19 +26,9 @@ public sealed class KillOnslaught
     // otherwise remove and re-add it every tick (#849 review follow-up).
     const double RepresentSeconds = 1;
     public bool Applied => double.IsFinite(SentUntil);
-
-    public static IReadOnlyList<(int Chance, double Seconds)> From(Func<uint, int> get)
-    {
-        int ms = get(Stat.OnslaughtTimeGrantedOnKillMs);
-        int always = Math.Max(get(Stat.OnslaughtBuffDurationOnKillMs), get(Stat.GainOnslaughtOnKillMsWhileAffectedByHaste));
-        return [.. new[]
-        {
-            (get(Stat.ChanceToGainOnslaughtOnKillPct), ms > 0 ? ms / 1000.0 : 4),
-            (always > 0 ? 100 : 0, always / 1000.0),
-            (get(Stat.ChanceToGainOnslaughtOnKillFor4SecondsPct), 4.0),
-            (get(Stat.ChanceToGainOnslaughtOnKillFor10SecondsPct), 10.0),
-        }.Where(r => r.Item1 > 0)];
-    }
+    /// <summary>Whether the client would be told something new now: the buff starts, or its shown end moved enough.
+    /// A gain on every hit otherwise waits for the player tick, which presents it anyway.</summary>
+    public bool PresentationDue => !Applied || Until - SentUntil >= RepresentSeconds;
 
     /// <summary>One kill at <paramref name="now"/>: whether it started or lengthened Onslaught.</summary>
     public bool Kill(double now, Random random)
@@ -47,6 +37,15 @@ public sealed class KillOnslaught
         foreach (var (chance, s) in Rolls)
             if (RandomRolls.Chance(chance, 100, random)) seconds = Math.Max(seconds, s);
         return Gain(now, seconds);
+    }
+
+    /// <summary>A gain of <paramref name="seconds"/> at <paramref name="now"/> (an effect rule's): whether it started
+    /// or lengthened Onslaught. A gain never shortens the Onslaught running.</summary>
+    public bool Extend(double now, double seconds)
+    {
+        if (seconds <= 0 || now + seconds <= Until) return false;
+        Until = now + seconds;
+        return true;
     }
 
     /// <summary>One hit at <paramref name="now"/>: whether it started or lengthened Onslaught ("You gain Onslaught for
@@ -89,7 +88,7 @@ public static partial class Game
     // Read when the player stats are built, not per death: an area hit that kills a pack does not rebuild them per corpse.
     public static void ConfigureKillOnslaught(Player player, Func<uint, int> get)
     {
-        var rolls = ItemEffectRules.Enabled ? ItemEffectRules.Current.OnslaughtRolls(get) : KillOnslaught.From(get);
+        var rolls = EffectRules.Fast.OnslaughtRolls(get);
         var onslaught = KillOnslaughtOf(player);
         onslaught.Rolls = rolls;
         onslaught.HitMs = get(Stat.GainOnslaughtOnHitDurationMs);

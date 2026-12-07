@@ -175,6 +175,7 @@ public static partial class Game
         player.RecentEvents.RecordAmount(StatConditions.SpentMana, ResourceEffectsTime(player), amount);
         SigilManaSpent(player, amount, AreaTime(player));
         RecordArcaneWakeManaSpentLocked(player, amount, AreaTime(player));
+        RecordKalisaManaSpentLocked(player, amount, playerStats, AreaTime(player));
         var state = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, state)) return;
         int Get(uint key) => playerStats.GetValueOrDefault(key);
@@ -215,25 +216,34 @@ public static partial class Game
             if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
         }
         var raw = StatSourceValues(player);
-        if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
-        ApplySiphoningSkillUseLocked(player, now, raw);
-        long loss = activated ? Math.Max(0, raw.GetValueOrDefault(Stat.LoseXManaWhenYouUseSkill)) : 0;
-        if (activated && raw.GetValueOrDefault(Stat.LosePctOfManaWhenYouUseAnAttackSkill) is > 0 and var percent
-            && (effect < 0 || SkillsFor(player).IsAttack(effect)))
-            loss += (long)player.Pools.Mana * Math.Min(percent, 100) / 100;
-        if (loss > 0 && player.PlayerMana != 0)
+        if (activated && effect >= 0)
         {
-            uint before = player.PlayerMana, maximum = player.Pools.Mana;
-            uint after = before - (uint)Math.Min(before, loss);
-            player.PlayerMana = after;
-            if (maximum > 0 && (before >= maximum && after < maximum
-                || (long)before * 2 > maximum && (long)after * 2 <= maximum))
+            var skills = SkillsFor(player);
+            BlindOnElementalSkillUseLocked(player, effect, now, raw);
+            // Caster6 Mastery: "25% chance to open nearby Chests when you Cast a Spell".
+            if (skills.IsSpell(effect) && !skills.IsAttack(effect) && RollOpenNearbyChestsOnCast(raw, AreaRng(player)))
+                _ = OpenChestsInRadius(player, player.Walk.Position(now), MasteryNearbyRadius);
+            // Mana2 Mastery: "Recover 10% of Mana over 1 second when you use a Guard Skill".
+            if (skills.IsGuard(effect))
+                QueueGuardManaRecoveryLocked(player, raw, now);
+            // Chaos2 Mastery: "Lose 10% of Life and Energy Shield when you use a Chaos Skill".
+            if (skills.HasType(effect, "Chaos"))
             {
-                EnsureConditionalItemPools(player);
-                player.AuraStatsDirty = true;
+                var (lifeLoss, esLoss) = ChaosSkillSelfResourceLoss(raw, true, player.PlayerMaxLife, player.EnergyShield.Maximum);
+                if (esLoss > 0 && player.EnergyShield.Current > 0)
+                {
+                    double carry = 0;
+                    player.EnergyShield.Lose(esLoss, ref carry);
+                }
+                if (lifeLoss > 0 && player.PlayerLife > 1)
+                    player.PlayerLife -= (uint)Math.Min(player.PlayerLife - 1, lifeLoss);
+                if (lifeLoss > 0 || esLoss > 0)
+                    player.Frames.Area?.Life.Resend(player);
             }
-            player.Frames.Area?.Life.Resend(player);
         }
+        OnUniqueTriggerSkillUseLocked(player, effect, activated, raw, now);
+        OnUniqueHitSkillUseLocked(player, effect, activated, raw, now);
+        ApplySiphoningSkillUseLocked(player, now, raw);
         int chance = raw.GetValueOrDefault(Stat.Recover10PctOfMaximumManaOnSkillUsePct);
         if (raw.GetValueOrDefault(Stat.Recover10PctManaOnSkillUsePctChanceWhileAffectedByClarity) is int clarity and not 0
             && AffectingAuras(player).Any(a => a.AffectsSelf && a.EffectId == "Clarity"))
@@ -276,6 +286,10 @@ public static partial class Game
         if (player.PlayerLife > 0) AdvanceRecentHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceDelayedHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceMinionPoolLossLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceUniqueTriggerDegenAndRegenLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceUniqueHitEffectsLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceUniqueKeystoneEffectsLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceCombatNotableEffectsLocked(player, from, now, stats);
         if (player.PlayerLife == 0)
         {
             manaCarry = 0; LeechOf(player).Clear(now); FortificationOf(player).Clear();

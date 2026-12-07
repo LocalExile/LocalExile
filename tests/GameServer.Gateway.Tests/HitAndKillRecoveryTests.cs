@@ -199,12 +199,7 @@ public sealed class HitAndKillRecoveryTests
             [Stat.LifeGainedOnKillingIgnitedEnemies] = 20, [Stat.RecoverPctMaximumLifeOnKillingChilledEnemy] = 1,
             [Stat.GainXEnergyShieldOnKillingShockedEnemy] = 9, [Stat.RecoverXManaOnKillingFrozenEnemy] = 6,
         };
-        KillRecovery RecoveryAtLevel20()
-        {
-            var recovery = KillRecovery.From(raw.GetValueOrDefault, 20, ItemEffectRules.Current);
-            Assert.Equal(KillRecovery.From(raw.GetValueOrDefault, 20), recovery);
-            return recovery;
-        }
+        KillRecovery RecoveryAtLevel20() => KillRecovery.From(raw.GetValueOrDefault, 20);
         var k = RecoveryAtLevel20();
         var plain = new KillRecovery(30, 3, 44, 3, 67, 5);
         Assert.Equal(plain, k.For(false, false, false, false));
@@ -286,10 +281,10 @@ public sealed class HitAndKillRecoveryTests
             {
                 [Stat.ChanceToGainOnslaughtOnKillPct] = 10, [Stat.ChanceToGainOnslaughtOnKillFor10SecondsPct] = 100,
             };
-            Assert.Equal([(10, 4.0), (100, 10.0)], KillOnslaught.From(rolls.GetValueOrDefault));
+            Assert.Equal([(10, 4.0), (100, 10.0)], EffectRules.Fast.OnslaughtRolls(rolls.GetValueOrDefault));
             rolls[Stat.OnslaughtTimeGrantedOnKillMs] = 6000;
             rolls[Stat.OnslaughtBuffDurationOnKillMs] = 8000;       // Maraketh: always, for 8 s
-            Assert.Equal([(10, 6.0), (100, 8.0), (100, 10.0)], KillOnslaught.From(rolls.GetValueOrDefault));
+            Assert.Equal([(10, 6.0), (100, 8.0), (100, 10.0)], EffectRules.Fast.OnslaughtRolls(rolls.GetValueOrDefault));
 
             var o = new KillOnslaught { Rolls = [(100, 4.0)] };
             Assert.True(o.Kill(0, new Random(1)));

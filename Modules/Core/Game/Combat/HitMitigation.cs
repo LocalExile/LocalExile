@@ -44,13 +44,14 @@ public static class HitMitigation
     public static double PhysicalReduction(MonsterCatalog monsters, SpawnedMonster m, double rawPhysicalDamage,
         int flatReductionPct, bool armourEnabled)
     {
+        if (m.Effects[Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction] != 0) return 0;
         double armourPdr = 0;
         if (armourEnabled && rawPhysicalDamage > 0)
         {
             int baseArmour = m.Variety is not null ? monsters.BaseArmour(m.Variety, m.Level) ?? 0 : 0;
             int armour = m.Effects.Armour(baseArmour);
             if (armour > 0)
-                armourPdr = 100.0 * armour / (armour + 5.0 * rawPhysicalDamage);
+                armourPdr = CombatFormulaBridge.ComputeMonsterArmourPdr(armour, rawPhysicalDamage);
         }
         return Math.Min(MonsterModEffects.MaxTotalPhysicalReduction, flatReductionPct + armourPdr);
     }

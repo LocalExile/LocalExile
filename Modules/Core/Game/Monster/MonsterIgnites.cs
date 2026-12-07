@@ -82,6 +82,15 @@ public static partial class Game
             ApplyPolaricAshOnIgniteLocked(player, m, now);
         }
         ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
+        if (player.PlayerLife > 0 && CharacterPlayerStats(player) is var reflectStats
+            && (reflectStats.GetValueOrDefault(Stat.ElementalAilmentsReflectedToSelf) != 0
+                || reflectStats.GetValueOrDefault(Stat.IgnitesReflectedToSelf) != 0))
+        {
+            var defences = PlayerElementalDefencesAt(player, now, reflectStats.GetValueOrDefault);
+            ApplyPlayerAilmentsLocked(player, now, ailments =>
+                ailments.Inflict(PlayerElementalAilments.Kind.Ignite, ignite.DamagePerSecond, ignite.RemainingSeconds,
+                    now, defences, player.IncomingHitRandom));
+        }
         return [];
     }
 
@@ -217,6 +226,7 @@ public static partial class Game
     {
         get(Stat.SupportIgniteProliferationRadius), get(Stat.IgniteProliferationRadius),
         get(Stat.GlovesIgniteProliferationRadius), get(Stat.PassiveNotableIgniteProliferationRadius),
+        get(Stat.LocalEmberglowIgniteProliferationRadius),
         get(Stat.SpreadIgniteToNearbyEnemies) != 0 ? 15 : 0,
         get(Stat.FlaskIgniteProliferationRadius), hand == "main_hand" ? get(Stat.MainHandIgniteProliferationRadius) : 0,
         get(Stat.ElementalStatusEffectAuraRadius), get(Stat.ElementalistElementalStatusEffectAuraRadius),
@@ -335,8 +345,10 @@ public static partial class Game
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
         if (playerIgnite)
+        {
             target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
-        InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds);
+            if (ownIgnite) InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds);
+        }
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (playerIgnite && target.Hostile)
         {
@@ -437,7 +449,8 @@ public static partial class Game
     // Fire's burn (BurnAround) commits them. They burn on while the player is dead (the kill then gives no experience,
     // MonsterKilled).
     public static Task BurnIgnited(Player player) =>
-        TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites, (m, now) => MonsterDotTaken(m, DamageType.Fire, now),
+        TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites,
+            (m, now) => MonsterDotTaken(m, m.Ignites.ActiveDealsChaos(now) ? DamageType.Chaos : DamageType.Fire, now),
             "burnt to death by ignite");
 
     // One tick of a strongest-only set (ignites, bleeds: <paramref name="of"/>), <paramref name="factor"/> the monster's

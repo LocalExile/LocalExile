@@ -37,7 +37,7 @@ public static class PlayerHitMitigation
         int cap = imbalancedGuard ? 50 : DamageModel.DamageReductionCap;
         if (imbalancedGuard) armour = ActorScale.Saturate(2L * armour);
         int share = armourPercent ?? (type == DamageType.Physical || type == DamageType.Chaos && pools.ArmourAppliesToChaosDamage ? 100 : 0);
-        int fromArmour = share > 0 ? DamageModel.ArmourReduction((int)((long)armour * share / 100), damage) : 0;
+        int fromArmour = share > 0 ? DamageModel.ArmourReduction(CombatFormulaBridge.ComputeArmourShareRating(armour, share), damage) : 0;
         if (type == DamageType.Physical)
             return DamageModel.Reduce(damage, (int)Math.Min(cap, (long)fromArmour + Math.Max(0, physicalReduction)));
         if (DamageTypes.IsElemental(type))

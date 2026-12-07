@@ -84,6 +84,13 @@ public static partial class Game
         var skills = SkillsFor(player);
         int effect = supported.Effect;
         if (effect < 0) return null;
+        // Howlcrack: Non-Instant Warcries have no Cooldown.
+        if (skills.IsWarcry(effect)
+            && playerStats.GetValueOrDefault(Stat.NonInstantWarcriesHaveNoCooldown) != 0
+            && !skills.IsInstant(effect)
+            && supported.Stats.GetValueOrDefault(Stat.SkillIsInstant) == 0
+            && supported.Stats.GetValueOrDefault(Stat.BaseSkillIsInstant) == 0)
+            return null;
         bool focus = skills.EffectId(effect) == FocusEffect;
         var own = supported.Stats;
         if (skills.EffectId(effect) is "Convocation" or "ConvocationOld" && Stat.BaseCooldownSpeedPlusPct is var recovery)
@@ -142,6 +149,13 @@ public static partial class Game
                 + own.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs))
             : focus ? ActorScale.Saturate(Bonus(Stat.FocusCooldownModifierMs))
             : own.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs);
+        if (skills.IsWarcry(effect))
+            addedMilliseconds = ActorScale.Saturate((long)addedMilliseconds
+                + playerStats.GetValueOrDefault(Stat.WarcryCooldownModifierMs)
+                + own.GetValueOrDefault(Stat.WarcryCooldownModifierMs));
+        if (StanceCatalog.IsSource(skills.EffectId(effect)))
+            addedMilliseconds = ActorScale.Saturate((long)addedMilliseconds
+                + StanceSwapMasteryParams(playerStats).CooldownBonusMs);
         long dischargeCooldown = IsDischarge(skills.EffectId(effect))
             ? (long)playerStats.GetValueOrDefault(Stat.DischargeCooldownOverrideMs)
                 + own.GetValueOrDefault(Stat.DischargeCooldownOverrideMs) : 0;
@@ -164,8 +178,14 @@ public static partial class Game
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
                 minimumUses, managesActivePause: focus) is not { } plan)
             return null;
+        if (FindSpellslingerSupport(supported) is not null
+            && Bonus(Stat.SpellslingerCooldownDurationPlusPct) is long ssCooldown and not 0)
+            plan = plan with { BaseMilliseconds = (int)Math.Clamp(Math.Round(plan.BaseMilliseconds * Math.Max(0.0, (100.0 + ssCooldown) / 100.0)), 0, int.MaxValue) };
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
+        if (skills.IsWarcry(effect) && (playerStats.GetValueOrDefault(Stat.WarcrySkillsCooldownIs4Seconds) != 0
+                || own.GetValueOrDefault(Stat.WarcrySkillsCooldownIs4Seconds) != 0))
+            plan = plan with { BaseMilliseconds = 4000 };
         if (skills.EffectId(effect) == MadnessEffect && MadnessActiveLocked(player))
             plan = plan with { BaseMilliseconds = plan.BaseMilliseconds
                 + MadnessSkillValue(player, Stat.EmbraceMadnessAmountOfCooldownToGainMs) };
@@ -450,7 +470,16 @@ public static partial class Game
             {
                 if (!retainRetaliationUse) SpendRetaliationWindow(player, spent);
                 if (payer is null || paid is not null)
-                    player.RecentEvents.Record(StatConditions.UsedRetaliation, AreaTime(player));
+                {
+                    double retNow = AreaTime(player);
+                    player.RecentEvents.Record(StatConditions.UsedRetaliation, retNow);
+                    NoteRetaliationUsedLocked(player, retNow);
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                    RecomputePoolsAndSpeed(player);
+                    int chainChance = PlayerStatValues(player).GetValueOrDefault(Stat.GainRandomRetaliationRequirementOnRetaliationUsedChancePct);
+                    if (chainChance > 0 && RandomRolls.Chance(chainChance, 100, AreaRng(player)))
+                        OpenDifferentRetaliationWindowLocked(player, effectId, retNow);
+                }
             }
             // Snapshot the charges still held after paying any cooldown bypass. A later charge gain or expiry
             // must not change the attack already admitted by this ticket.

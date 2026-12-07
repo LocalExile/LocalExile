@@ -320,13 +320,13 @@ public static partial class Game
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
         else if (mapMods is not null)
         {
-            int corruptionChance = m.Rarity switch
+            int corruptionChance = mapMods.Get(Stat.MapItemsDropCorruptedPct) + m.Rarity switch
             {
                 MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterItemsDropCorruptedPct),
                 MonsterRarity.Unique => mapMods.Get(Stat.MapUniqueMonsterItemsDropCorruptedPct),
                 _ => 0,
             };
-            if (corruptionChance > 0) CorruptDrops(player, drops, corruptionChance, rng);
+            if (corruptionChance > 0) CorruptDrops(player, drops, Math.Min(100, corruptionChance), rng);
         }
         if (lootStats.GetValueOrDefault(Stat.MagicItemsDropIdentified) != 0)
             for (int i = 0; i < drops.Count; i++)

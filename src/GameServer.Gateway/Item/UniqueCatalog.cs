@@ -425,7 +425,7 @@ public sealed partial class UniqueCatalog
         if (type.Id == AbyssJewels.StygianVise) return AbyssJewels.StygianSockets(item, local);
         if (local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) > 0)
             return AbyssJewels.EquipmentSockets(item, type, items, local, random);
-        if (!abyss && local.ContainsKey(Stat.LocalSixLinkedRandomSockets))
+        if (!abyss && (local.ContainsKey(Stat.LocalSixLinkedRandomSockets) || local.ContainsKey(Stat.LocalSixLinkedSockets)))
         {
             int count = Math.Min(6, CurrencyEffects.SocketCapacity(item, type));
             if (count == 0) return item;

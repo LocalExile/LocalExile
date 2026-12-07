@@ -28,6 +28,7 @@ public static partial class Game
         ConfigureFortificationRecovery(player, player.Pools.Life, Get);
         ConfigureLeech(player, Get, CriticalOnLowLife(player, stats));
         ConfigureKillOnslaught(player, Get);
+        EffectRules.Configure(player, Get, RuleSources(player), SkillHasChanceStatFor(player));
         ConfigureSoulEater(player, stats);
         ObserveWardBreak(player, stats);
         ReconcileRampageSource(player, stats);
@@ -40,10 +41,37 @@ public static partial class Game
         player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, now, Get));
         if (player.ElementalAilments.Snapshot(now) != ailments)
             foreach (var step in PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments]) MarkPlayerStats(player, step);
-        if (player.IncomingAilments.Reconcile(Get))
-        {
-            EnsureConditionalItemPools(player);
-            MarkPlayerStats(player, PlayerStatStep.Sources);
+            if (player.IncomingAilments.Reconcile(Get))
+            {
+                EnsureConditionalItemPools(player);
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+            }
         }
+
+    sealed record SkillChanceStatsCache(PlayerInventories Items, long Changes, int Revision, HashSet<uint> Stats);
+    static readonly RuleTable<Player, SkillChanceStatsCache> SkillChanceStatsByPlayer = new();
+
+    internal static Func<uint, bool>? SkillHasChanceStatFor(Player player)
+    {
+        var watched = EffectRules.SkillChanceStats;
+        if (watched.Count == 0) return null;
+        var items = ItemsOf(player);
+        long changes = items.Changes;
+        int revision = EffectRules.Revision;
+        if (SkillChanceStatsByPlayer.TryGetValue(player, out var cached)
+            && ReferenceEquals(cached.Items, items) && cached.Changes == changes && cached.Revision == revision)
+            return cached.Stats.Count == 0 ? null : cached.Stats.Contains;
+        HashSet<uint>? found = null;
+        foreach (var source in PlayerSkillSourcesNow(player))
+        {
+            if (source.SourceGem is null && source.WornGrant is null) continue;
+            var gemStats = SupportedSkill(player, source.Id).Stats;
+            foreach (uint key in watched)
+                if (gemStats.GetValueOrDefault(key) != 0)
+                    (found ??= []).Add(key);
+        }
+        var stats = found ?? [];
+        SkillChanceStatsByPlayer.AddOrUpdate(player, new(items, changes, revision, stats));
+        return stats.Count == 0 ? null : stats.Contains;
     }
 }

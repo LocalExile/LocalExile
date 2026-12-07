@@ -50,13 +50,53 @@ public static partial class Game
         if (use.LifePerUse > 0)
         {
             player.RecentEvents.Record(StatConditions.UsedLifeFlask, now);
+            // Flask3 Mastery: "Remove a random Non-Elemental Ailment when you use a Life Flask".
+            if (appliesToPlayer && character(Stat.RemoveRandomNonElementalAilmentOnLifeFlaskUse) != 0)
+            {
+                bool hasBleed = player.IncomingAilments.Bleeding(now);
+                bool hasPoison = player.IncomingAilments.PoisonStacks(now) > 0;
+                if (hasBleed && hasPoison)
+                {
+                    if (AreaRng(player).Next(2) == 0) player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+                    else player.IncomingAilments.RemoveOrProtectPoison(now, 0);
+                }
+                else if (hasBleed) player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+                else if (hasPoison) player.IncomingAilments.RemoveOrProtectPoison(now, 0);
+            }
         }
+        if (use.ManaPerUse > 0)
+        {
+            player.RecentEvents.Record("used_mana_flask", now);
+            // Flask2 Mastery: "Remove a random Elemental Ailment when you use a Mana Flask".
+            if (appliesToPlayer && character(Stat.RemoveRandomElementalAilmentOnManaFlaskUse) != 0)
+            {
+                var active = new List<PlayerElementalAilments.Kind>(4);
+                var snap = player.ElementalAilments.Snapshot(now);
+                if (snap.Ignite) active.Add(PlayerElementalAilments.Kind.Ignite);
+                if (snap.Chill > 0) active.Add(PlayerElementalAilments.Kind.Chill);
+                if (snap.Freeze) active.Add(PlayerElementalAilments.Kind.Freeze);
+                if (snap.Shock > 0) active.Add(PlayerElementalAilments.Kind.Shock);
+                if (active.Count > 0)
+                {
+                    var pick = active[AreaRng(player).Next(active.Count)];
+                    if (pick == PlayerElementalAilments.Kind.Ignite)
+                    {
+                        player.ElementalAilments.Remove(now, pick);
+                        EndFlameTouched(player, now);
+                    }
+                    else if (pick is PlayerElementalAilments.Kind.Chill or PlayerElementalAilments.Kind.Freeze)
+                    {
+                        player.ElementalAilments.Remove(now, pick);
+                        if (pick == PlayerElementalAilments.Kind.Freeze && player.FreezeHeldUntil > now) player.FreezeHeldUntil = now;
+                        player.ApplyMovementSpeedAt(now);
+                    }
+                    else player.ElementalAilments.Remove(now, pick);
+                }
+            }
+        }
+        RaiseCombatEvent(player, new ChargeEvent.FlaskUse(flask.Id,
+            use.LifePerUse > 0 && use.ManaPerUse > 0 ? "hybrid" : use.LifePerUse > 0 ? "life" : "mana"));
         ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
-        // Sample the payer at accepted use, including a hybrid flask whose life recovery goes to a minion.
-        int chargeChance = use.ManaPerUse > 0 ? character(Stat.GainPowerChargeOnManaFlaskUsePctChance) : 0;
-        if (chargeChance > 0 && RandomRolls.Chance(chargeChance, 100, AreaRng(player)))
-            ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1,
-                Stats.Name(Stat.GainPowerChargeOnManaFlaskUsePctChance)));
         if (!appliesToPlayer)
         {
             TryGrantAlchemistsGenius(player);

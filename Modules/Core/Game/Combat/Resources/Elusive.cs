@@ -111,7 +111,13 @@ public static partial class Game
         return StartElusiveLocked(player, state, now, rng, nightblade ? skillStats : null, fromVaalUse: false);
     }
 
-    static void GrantVaalElusiveLocked(Player player)
+    static void GrantVaalElusiveLocked(Player player) =>
+        GrantDirectElusiveLocked(player, ResourceEffectsTime(player), fromVaalUse: true);
+
+    internal static void GrantLowLifeElusiveLocked(Player player, double now) =>
+        GrantDirectElusiveLocked(player, now, fromVaalUse: false);
+
+    static void GrantDirectElusiveLocked(Player player, double now, bool fromVaalUse)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
         var raw = CharacterStatSources(player).Stats;
@@ -123,9 +129,8 @@ public static partial class Game
             state.Epoch = player.ProjectileEpoch;
         }
         state.Grant = ElusiveGrantFrom(raw);
-        double now = ResourceEffectsTime(player);
         if (state.Effect(now) > 0) return;
-        if (StartElusiveLocked(player, state, now, AreaRng(player), null, fromVaalUse: true))
+        if (StartElusiveLocked(player, state, now, AreaRng(player), null, fromVaalUse: fromVaalUse))
             ElusivePresentation(player);
     }
 

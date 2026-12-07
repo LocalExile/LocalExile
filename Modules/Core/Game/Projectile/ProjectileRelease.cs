@@ -819,6 +819,10 @@ public static partial class Game
         {
             Payload = shot, ReturnAnchor = new(emitter, epoch), Sequence = sequence, RepeatsLeft = repeatsLeft,
             IgnoreForceWall = Get(Stat.ProjectilesIgnoreWallOfForce) != 0,
+            TargetPierce = Get(Stat.ProjectilesPierceAllNearbyTargets) != 0
+                ? t => player.Area.Monsters.TryGetValue(t.Id, out var m)
+                    && Dist(player.Walk.Position(ProjectileWorldTime(player)), m.Walk.Position(ProjectileWorldTime(player))) <= 35
+                : null,
             RadialLaunchOffset = radialRelease && totem is null && from is null ? ahead : 0,
         };
         bool ownerAttack = !spell && totem is null && from is null && !fromMirage

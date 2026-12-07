@@ -2,7 +2,29 @@
 /// consumes base-time units at RecoveryRate; it must not receive a pre-divided cooldown.</summary>
 public readonly record struct SingleUseCooldown(int BaseMilliseconds, int RecoveryPercent, int Uses = 1, int? SharedGroup = null)
 {
-    public double RecoveryRate => Math.Max(0, 1 + RecoveryPercent / 100.0);
+    public static Func<int, double, double>? RecoveryRateFormula;
+    public static Func<int, int, int, int, int, int, int>? FinalRecoveryPctFormula;
+
+    public static int ComputeFinalRecoveryPct(int recoveryPercent, int finalPlayer, int finalOwn, int specificPlayer, int specificOwn)
+    {
+        double rate = Math.Max(0, 1 + recoveryPercent / 100.0);
+        if (finalPlayer != 0) rate *= Math.Max(0, 1 + finalPlayer / 100.0);
+        if (finalOwn != 0) rate *= Math.Max(0, 1 + finalOwn / 100.0);
+        if (specificPlayer != 0) rate *= Math.Max(0, 1 + specificPlayer / 100.0);
+        if (specificOwn != 0) rate *= Math.Max(0, 1 + specificOwn / 100.0);
+        int code = (int)Math.Clamp(Math.Round((rate - 1) * 100), -100, int.MaxValue - 100);
+        return FinalRecoveryPctFormula is { } f
+            ? f(recoveryPercent, finalPlayer, finalOwn, specificPlayer, specificOwn, code) : code;
+    }
+
+    public double RecoveryRate
+    {
+        get
+        {
+            double code = Math.Max(0, 1 + RecoveryPercent / 100.0);
+            return RecoveryRateFormula is { } f ? f(RecoveryPercent, code) : code;
+        }
+    }
 
     public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own)
@@ -75,14 +97,7 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
         int specificPlayer = Get(player, Stat.ActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
         int specificOwn = Get(own, Stat.ActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
         if (finalPlayer != 0 || finalOwn != 0 || specificPlayer != 0 || specificOwn != 0)
-        {
-            double rate = Math.Max(0, 1 + recoveryPercent / 100.0);
-            if (finalPlayer != 0) rate *= Math.Max(0, 1 + finalPlayer / 100.0);
-            if (finalOwn != 0) rate *= Math.Max(0, 1 + finalOwn / 100.0);
-            if (specificPlayer != 0) rate *= Math.Max(0, 1 + specificPlayer / 100.0);
-            if (specificOwn != 0) rate *= Math.Max(0, 1 + specificOwn / 100.0);
-            recoveryPercent = (int)Math.Clamp(Math.Round((rate - 1) * 100), -100, int.MaxValue - 100);
-        }
+            recoveryPercent = ComputeFinalRecoveryPct(recoveryPercent, finalPlayer, finalOwn, specificPlayer, specificOwn);
         // Native construction adds 100 in a signed i32. Zero recovery stalls rather than reversing the clock.
         return new(ms, recoveryPercent, (int)uses);
     }

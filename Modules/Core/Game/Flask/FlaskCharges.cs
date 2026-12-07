@@ -87,6 +87,15 @@ public static partial class Game
         }
     }
 
+    /// <summary>Spends one use of a flask, respecting flasks_%_chance_to_not_consume_charges (Pathfinder).</summary>
+    public static Item? TrySpendFlaskCharges(Item item, Flasks.Flask charges, int noConsumeChancePct, Random random, out bool enough)
+    {
+        enough = item.Charges >= charges.ChargesPerUse;
+        if (!enough) return null;
+        bool consume = !(noConsumeChancePct > 0 && GameServer.Core.World.RandomRolls.Chance(noConsumeChancePct, 100, random));
+        return Flasks.Spend(item, charges, consume);
+    }
+
     // A use's charges taken from the flask (still in its cell, with enough charges: checked again under the gate, as a
     // gain or another use may have run meanwhile) and sent (S→C 0xbf): the spent flask, or null when there were too few.
     public static Task<InventoryItem?> SpendFlask(Player player,
@@ -123,21 +132,8 @@ public static partial class Game
                 accepted(done, spentCharges);
                 ApplyEquipmentFlaskUseEffectsLocked(player, now);
                 ApplyFlaskUseHinderLocked(player, now);
-                if (player.PlayerLife > 0 && player.PlayerLife < player.PlayerMaxLife)
-                {
-                    var stats = CharacterPlayerStats(player);
-                    int Recover(uint key) => stats.GetValueOrDefault(key);
-                    int percent = Recover(Stat.RecoverPctMaximumLifeOnFlaskUse);
-                    if (percent > 0 && !LifeRecovery.NonLeechBlocked(Recover))
-                    {
-                        double carry = 0;
-                        uint before = player.PlayerLife;
-                        player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
-                            player.PlayerMaxLife * (percent / 100d), ref carry);
-                        if (player.PlayerLife != before)
-                            Automation(player).Packets.Add(new([], $"0x01b1 player life {player.PlayerLife} (on flask use)", FlaskOutputPool.Life));
-                    }
-                }
+                OnUniqueHitFlaskUsedLocked(player, done.Item, 4.0, CharacterPlayerStats(player), now);
+                OnUniqueKeystoneFlaskUsedLocked(player, done.Item, now);
             }
             return ([done.Id], [done]);
         }, changed => $"0x00c6 flask {slot}: {changed[0].Item.Charges}/{charges.MaxCharges} charges", retainOutput: accepted is not null);
@@ -252,7 +248,8 @@ public static partial class Game
         {
             if (killGain is double computed) return computed;
             var stats = PlayerStatValues(player);
-            long finalPct = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique));
+            long finalPct = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique)
+                + stats.GetValueOrDefault(Stat.UniqueJewelFlaskChargesGainedPlusPctFinalFromKills));
             double gain = FlaskCharges.KillCharges(rarity, ItemsFor(player).Mods, grantedPct) * finalPct / 100d;
             killGain = gain;
             return gain;
@@ -336,8 +333,9 @@ public static partial class Game
         bool lowLife = FlaskRecovery.LowLife(player.PlayerLife, player.PlayerMaxLife);
         int inactiveGain = Math.Max(0, Get(Stat.FlasksGainXChargesWhileInactiveEvery3Seconds));
         var catalog = ItemsFor(player);
-        IReadOnlyList<InventoryItem> permanent = inactiveGain > 0 && MagebloodBelt(player) is { } belt
-            ? MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt, catalog), catalog) : [];
+        var (mbLeft, mbRight) = MagebloodBounds(player);
+        IReadOnlyList<InventoryItem> permanent = inactiveGain > 0 && (mbLeft > 0 || mbRight > 0)
+            ? MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), mbLeft, mbRight, catalog) : [];
         double now = AreaTime(player);
         return GainFlaskCharges(player, (f, _) =>
         {

@@ -3,12 +3,12 @@ using GameServer.Core.Protocol.Instance;
 
 // The "charges" scenario: one charge roll (ChargeGains.Roll, as the charge ticker calls it) per event kind, for a
 // character with no charge stat, one with a few, and one with every charge stat set; then compiling the world's effect
-// rules once for a snapshot (ItemEffectRules, at every world-data load). Time and allocation per call.
+// rules once for a snapshot (EffectRules.Validate, at every world-data load). Time and allocation per call.
 static class ChargeRollsBench
 {
     public static void Run(Action<string, string, double, string> record)
     {
-        uint[] all = [.. ChargeGains.Rules.Select(r => r.Stat).Distinct()];
+        uint[] all = EffectRules.Fast.AllChargeStats;
         var few = new Dictionary<uint, int>
         {
             [Stat.AddPowerChargeOnCriticalStrikePct] = 30, [Stat.ChanceToGainEnduranceChargeWhenHitPct] = 20,
@@ -50,13 +50,13 @@ static class ChargeRollsBench
                 record("charges", $"{name}, {who}, allocated", bytes, "B/roll");
             }
         var world = GameData.Current;
-        for (int i = 0; i < 3; i++) ItemEffectRules.Validate(world with { });
+        for (int i = 0; i < 3; i++) EffectRules.Validate(world with { });
         var compile = new List<double>();
         for (int i = 0; i < 9; i++)
         {
             var copy = world with { };
             var clock = Stopwatch.StartNew();
-            ItemEffectRules.Validate(copy);
+            EffectRules.Validate(copy);
             compile.Add(clock.Elapsed.TotalMilliseconds);
         }
         compile.Sort();

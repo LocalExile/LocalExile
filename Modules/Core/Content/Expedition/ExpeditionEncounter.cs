@@ -827,6 +827,14 @@ public sealed class ExpeditionEncounter : IDisposable
     }
 
     // The client data exposes the Infusion switch, not its scaling curve. These values are server calibration.
+    public static double MonsterArtifactIiqScale(MapMods? mapMods, Func<uint, int> monsterStat)
+    {
+        double mapIiq = mapMods?.QuantityFactor ?? 1.0;
+        double monsterIiq = Math.Max(0.0, 1.0
+            + (monsterStat(Stat.BaseItemFoundQuantityPlusPct) + monsterStat(Stat.FromLeagueItemQuantityPlusPctPermyriad) / 100.0) / 100.0);
+        return Math.Max(0.25, mapIiq * monsterIiq);
+    }
+
     public static IReadOnlyList<(uint Stat, int Value)> Enhancement(int remnants) =>
         remnants <= 0 ? [] : [(Stat.MaximumLifePlusPct, remnants * 20), (Stat.DamagePlusPct, remnants * 10),
             (Stat.BaseItemFoundQuantityPlusPct, remnants * 20), (Stat.BaseItemFoundRarityPlusPct, remnants * 20)];
@@ -846,9 +854,10 @@ public sealed class ExpeditionEncounter : IDisposable
         int factionIdx = state.Plan is { FactionId: { Length: > 0 } fid }
             ? Math.Max(0, Array.IndexOf(ExpeditionTables.FactionIds, fid)) : 0;
         int level = Math.Clamp(roll.Monster.Level, 1, 100);
+        double iiqScale = MonsterArtifactIiqScale(mapMods, mStat);
         double currencyScale = Math.Max(0.0, 100.0 + mStat(Stat.ExpeditionMonstersCurrencyDropQuantityPlusPct)) / 100.0;
-        double artifactScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
-        double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0;
+        double artifactScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0 * iiqScale;
+        double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0 * iiqScale;
 
         // 1. Runic logbook drop roll.
         if (reward.Runic)
@@ -1691,10 +1700,9 @@ public sealed class ExpeditionEncounter : IDisposable
         bool extreme = S(Stat.AtlasKeystoneExtremeArchaeology) > 0;
         explosives = extreme || S(Stat.MapExpeditionOnlyOneExplosive) > 0
             ? 1 : ScaleCount(explosives, S(Stat.MapExpeditionExplosivesPlusPct));
-        double radiusScale = Math.Max(0.0, 1.0 + ((extreme ? 200 : 0) + S(Stat.MapExpeditionExplosionRadiusPlusPct)) / 100.0);
-        int radius = Math.Clamp((int)Math.Floor(ExpeditionTables.BlastRadius * radiusScale), 1, 255);
-        double placeRange = ExpeditionTables.PlaceRange * Math.Max(0.1, 1.0 + ((extreme ? 100 : 0) + S(Stat.MapExpeditionMaximumPlacementDistancePlusPct)) / 100.0);
-        double fuseBurnScale = Math.Clamp(Math.Max(0.1, (100.0 + S(Stat.MapExpeditionFuseBurnTimePlusPct)) / 100.0), 0.1, 4.0);
+        int radius = ContentFormulaBridge.ComputeExpeditionBlastRadiusLive(ExpeditionTables.BlastRadius, extreme ? 1 : 0, S(Stat.MapExpeditionExplosionRadiusPlusPct));
+        double placeRange = ContentFormulaBridge.ComputeExpeditionPlaceRangeLive(ExpeditionTables.PlaceRange, extreme ? 1 : 0, S(Stat.MapExpeditionMaximumPlacementDistancePlusPct));
+        double fuseBurnScale = ContentFormulaBridge.ComputeExpeditionFuseScale(S(Stat.MapExpeditionFuseBurnTimePlusPct));
         var site = room.Cell;
         string factionId = ExpeditionTables.FactionIds[faction];
         var markers = new List<Marker>();

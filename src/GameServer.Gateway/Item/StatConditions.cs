@@ -29,6 +29,10 @@ public static class StatConditions
     /// do not count.</summary>
     public const string CelestialBossInPresence = "_while_celestial_boss_in_presence";
 
+    /// <summary>The same for a "while a Unique Enemy is in your Presence" mod: published from
+    /// <c>Game.UniqueInPresenceLocked</c>. Absent from a subject, the mod counts as before.</summary>
+    public const string UniqueEnemyInPresence = "_while_unique_enemy_in_presence";
+
 
     /// <summary>What the server can say about a stat's condition.</summary>
     public enum State
@@ -48,6 +52,17 @@ public static class StatConditions
 
     /// <summary>Whether a state means the stat's value counts.</summary>
     public static bool Counts(State state) => state is State.None or State.Holds or State.NotModelled;
+
+    // Stats that turn on an effect rule which records an event (fx rules with the "raise" action), from the game data.
+    static HashSet<string> _recorderStats = [];
+
+    /// <summary>Takes the stats whose rule records a "recently" event, when the game data loads.</summary>
+    public static void SetRecorderStats(IEnumerable<string> stats) => Volatile.Write(ref _recorderStats, new HashSet<string>(stats, StringComparer.Ordinal));
+
+    /// <summary>Whether a character that has this stat must keep it under its own id whatever its condition says: its
+    /// rule records the very event its condition asks for, so the rule has to stay live while the condition fails and
+    /// while it holds (the value moves onto the plain stats then).</summary>
+    public static bool KeepsOwnId(string statId) => Volatile.Read(ref _recorderStats).Contains(statId);
 
     /// <summary>The weapon/shield condition of <see cref="Of"/>, as a suffix in the stat id.</summary>
     static readonly string[] WeaponSuffixes =
@@ -152,15 +167,21 @@ public static class StatConditions
         "_while_on_full_mana", "_while_on_low_mana", "_while_not_low_mana", "_while_not_on_low_mana",
         "_while_no_life_is_reserved", "_while_no_mana_reserved",
         "_while_moving", "_while_stationary", "_while_not_moving", "_while_phasing", "_while_you_have_phasing", "_while_affected_by_elusive", "_while_elusive", "_while_you_have_elusive",
-        "_while_not_ignited_frozen_shocked", "_while_ignited", "_while_chilled", "_while_frozen", "_while_shocked", "_while_fortified", "_while_you_have_fortify",
-        "_while_blinded", "_while_you_are_ignited",
+        "_while_not_ignited_frozen_shocked", "_while_ignited", "_while_chilled_or_frozen", "_while_chilled", "_while_frozen", "_while_shocked", "_while_fortified", "_while_you_have_fortify",
+        "_while_blinded", "_while_you_are_ignited", "_while_dead",
+        "_while_do_not_have_iron_reflexes", "_while_have_iron_reflexes",
+        "_while_you_have_rage", "_while_you_are_at_maximum_rage",
+        "_while_two_highest_attributes_equal",
+        "_if_dex_higher_than_int_and_strength", "_if_int_higher_than_dex_and_strength",
         "_while_unarmed", "_while_wielding_staff", "_while_holding_staff", "_while_wielding_sword",
-        "_while_wielding_bow", "_while_holding_bow", "_while_wielding_wand",
+        "_while_wielding_bow", "_while_holding_bow", "_while_wielding_wand", "_while_wielding_mace_sceptre_staff",
         "_while_life_leeching", "_while_mana_leeching", "_while_energy_shield_leeching", "_while_es_leeching",
         "_while_leeching_energy_shield", "_while_leeching",
         "_while_at_maximum_endurance_charges", "_while_at_maximum_frenzy_charges", "_while_at_maximum_power_charges",
+        "_while_at_max_endurance_charges", "_while_at_max_frenzy_charges", "_while_at_max_power_charges",
+        "_while_at_minimum_endurance_charges", "_while_at_minimum_frenzy_charges", "_while_at_minimum_power_charges",
         "_while_using_flask", "_during_flask_effect", DuringAnyFlaskEffect, "_if_affected_by_no_flasks",
-        "_while_affected_by_a_mana_flask",
+        "_while_affected_by_a_mana_flask", "_while_under_effect_of_life_or_mana_flask",
         "_while_bleeding", "_while_poisoned", "_while_burning", "_while_on_consecrated_ground",
         "_while_no_gems_in_body_armour", "_while_no_gems_in_boots", "_while_no_gems_in_gloves", "_while_no_gems_in_helmet",
         "_if_rare_or_unique_enemy_nearby",
@@ -522,10 +543,21 @@ public static class StatConditions
 
     /// <summary>The real consumer names for a conditional stat that expands to more than one pool input.</summary>
     public static IReadOnlyList<string> FoldAll(string statId, Func<string, bool> exists) =>
-        FoldAllFromPlain(statId, exists, PlainOf(statId));
+        TableTargets(statId, exists) ?? FoldAllFromPlain(statId, exists, PlainOf(statId));
 
     public static IReadOnlyList<string> FoldAll(string statId, Func<string, bool> exists, in Subject subject) =>
-        FoldAllFromPlain(statId, exists, PlainOf(statId, subject));
+        TableTargets(statId, exists) ?? FoldAllFromPlain(statId, exists, PlainOf(statId, subject));
+
+    // The plain stats fx_modifiers gives a stat (counts_as), those of them this build has; null when it gives none.
+    static IReadOnlyList<string>? TableTargets(string statId, Func<string, bool> exists)
+    {
+        if (IsKeptUnfolded(statId)) return null;
+        if (Volatile.Read(ref _conditions).Table is not { } table || !table.TryGetValue(statId, out var entry)
+            || entry.Targets.Length == 0) return null;
+        foreach (string target in entry.Targets)
+            if (!exists(target)) return [.. entry.Targets.Where(exists)];
+        return entry.Targets;
+    }
 
     /// <summary>What a stat that counts (<see cref="Counts"/>) adds, for items and passives alike (issue #504): when its
     /// condition holds it takes its recent amount and moves onto its plain names (<paramref name="targets"/>, with the
@@ -576,7 +608,13 @@ public static class StatConditions
         return FoldFromPlain(statId, exists, plainName) is { } plain ? [plain] : [];
     }
 
-    public static int ValueForFold(string statId, int value) => PlainOf(statId) switch
+    public static int ValueForFold(string statId, int value) =>
+        Volatile.Read(ref _conditions).Table is { } table && table.TryGetValue(statId, out var entry) && entry.Targets.Length > 0
+            && entry.Scale is 1 or -1
+            ? entry.Scale == 1 ? value : ActorScale.Saturate(-(long)value)
+            : ValueFromId(statId, value);
+
+    static int ValueFromId(string statId, int value) => PlainOf(statId) switch
     {
         "extra_damage_taken_from_crit_+%" or "debuff_time_passed_-%"
             or "elemental_ailment_duration_on_self_+%"
@@ -687,6 +725,7 @@ public static class StatConditions
         BeenFrozen = "been_frozen", BeenIgnited = "been_ignited", BeenShocked = "been_shocked",
         SuppressedSpell = "suppressed_spell", ConsumedCorpse = "consumed_corpse",
         EnergyShieldRechargeStarted = "energy_shield_recharge_started", Culled = "culled",
+        LeechRemovedByFilling = "leech_removed_by_filling",
         BledEnemy = "bled_enemy", PoisonedEnemy = "poisoned_enemy",
         ScorchedEnemy = "scorched_enemy", BrittleEnemy = "brittle_enemy", SappedEnemy = "sapped_enemy",
         UsedFireSkill = "used_fire_skill", UsedColdSkill = "used_cold_skill", UsedWarcry = "used_warcry",
@@ -720,15 +759,181 @@ public static class StatConditions
     /// twice.
     /// </para>
     /// </summary>
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Func<Subject, State>> ParsedConditions = new(StringComparer.Ordinal);
+    /// <summary>What fx_modifiers says of one conditional stat: its condition (null: the id's own, read below), the
+    /// plain stats its amount is counted onto, and the amount's scale.</summary>
+    public sealed record TableEntry(Func<Subject, State>? Condition, string[] Targets, double Scale);
 
-    public static State Of(string statId, in Subject subject) =>
-        ParsedConditions.GetOrAdd(statId, ParseCondition)(subject);
+    // One set per table and switch state: each stat's condition is resolved once (from the table, else from the id)
+    // and looked up by one dictionary read after that, as before the table existed.
+    sealed class ConditionSet(IReadOnlyDictionary<string, TableEntry>? table)
+    {
+        public readonly IReadOnlyDictionary<string, TableEntry>? Table = table;
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<string, Func<Subject, State>> Parsed = new(StringComparer.Ordinal);
+        public Func<Subject, State> Resolve(string statId) =>
+            !IsKeptUnfolded(statId) && Table is not null && Table.TryGetValue(statId, out var entry) && entry.Condition is { } condition
+                ? WithNamedState(statId, condition) : ParseCondition(statId);
+    }
+
+    static bool IsKeptUnfolded(string statId) =>
+        statId is "no_extra_bleed_damage_while_moving"
+            or "life_regeneration_rate_per_minute_%_while_moving"
+            or "life_regeneration_rate_per_minute_%_while_stationary"
+            or "mana_regeneration_rate_+%_while_moving"
+            or "has_onslaught_if_totem_summoned_recently"
+            or "wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%"
+            || statId.EndsWith("_while_focused", StringComparison.Ordinal);
+
+    static readonly object TableGate = new();
+    static IReadOnlyDictionary<string, TableEntry> _table = new Dictionary<string, TableEntry>();
+    static ConditionSet _conditions = new(null);
+
+    /// <summary>How many stats the loaded table decides the condition of, and how many it gives plain stats for.</summary>
+    public static (int Conditions, int Targets) TableCounts =>
+        (_table.Values.Count(e => e.Condition is not null), _table.Values.Count(e => e.Targets.Length > 0));
+
+    /// <summary>Reads fx_modifiers' conditional rows when the game data loads: per stat, the plain stats it counts
+    /// onto (counts_as, in row order) and its condition when every part of it is one this class answers by itself
+    /// (a state flag, a weapon set-up, auras, one recent event). A condition with another part (a count, an amount)
+    /// stays the id's own.</summary>
+    static IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> _baseRows = [];
+    static readonly List<IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow>> _overlays = [];
+
+    /// <summary>Loads the modifier rows from <c>fx_modifiers</c> (world.db) and publishes them with any active mod overlays.</summary>
+    public static void LoadTable(IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows)
+    {
+        lock (TableGate)
+        {
+            _baseRows = rows;
+            RebuildTableLocked();
+        }
+    }
+
+    /// <summary>Adds mod-provided <c>fx_modifiers</c> rows on top of the loaded world table; disposing removes them cleanly.</summary>
+    public static IDisposable AddOverlay(IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows)
+    {
+        if (rows.Count == 0) return EmptyDisposable.Instance;
+        lock (TableGate)
+        {
+            _overlays.Add(rows);
+            RebuildTableLocked();
+        }
+        return new OverlayHandle(rows);
+    }
+
+    /// <summary>Adds mod-provided <c>fx_modifiers</c> rows owned by <paramref name="owner"/> via <see cref="GameEventOwners.Own"/>.</summary>
+    public static IDisposable AddOverlay(string owner, IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows)
+    {
+        var handle = AddOverlay(rows);
+        if (!string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
+        return handle;
+    }
+
+    sealed class EmptyDisposable : IDisposable
+    {
+        public static readonly EmptyDisposable Instance = new();
+        public void Dispose() { }
+    }
+
+    sealed class OverlayHandle(IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (TableGate)
+            {
+                if (_overlays.Remove(rows)) RebuildTableLocked();
+            }
+        }
+    }
+
+    static void RebuildTableLocked()
+    {
+        IEnumerable<GameServer.Storage.GameDataStore.FxModifierRow> all = _overlays.Count == 0
+            ? _baseRows
+            : _baseRows.Concat(_overlays.SelectMany(o => o));
+        var table = new Dictionary<string, TableEntry>(StringComparer.Ordinal);
+        foreach (var group in all.GroupBy(r => r.Stat, StringComparer.Ordinal))
+        {
+            var first = group.First();
+            Func<Subject, State>? condition = null;
+            try { condition = TableCondition(first.Conditions); }
+            catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
+            { Console.WriteLine($"[rules] fx_modifiers {first.Stat}: {e.Message}; its condition is read from its id"); }
+            table[group.Key] = new(condition, [.. group.Where(r => r.CountsAs is not null).Select(r => r.CountsAs!)], first.Scale);
+        }
+        _table = table;
+        Volatile.Write(ref _conditions, new(table));
+    }
+
+    // A row's conditions as one predicate, or null when a part is not one of the four kinds answered here.
+    static Func<Subject, State>? TableCondition(string json)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        var parts = document.RootElement.EnumerateArray().ToArray();
+        if (parts.Length == 0) return null;
+        string Word(System.Text.Json.JsonElement part, string name) =>
+            part.TryGetProperty(name, out var word) ? word.GetString() ?? "" : throw new FormatException($"a condition needs \"{name}\"");
+        bool Not(System.Text.Json.JsonElement part) => part.TryGetProperty("not", out var not) && not.GetBoolean();
+        if (parts.All(p => Word(p, "if") == "affected_by"))
+        {
+            if (parts.Any(Not)) return null;
+            string family = string.Join("_and_", parts.Select(p => Word(p, "aura")));
+            if (!IsModelledAura(family)) return static _ => State.NotModelled;
+            return subject => subject.Auras is { } running ? AuraHolds(family, running) ? State.Holds : State.Fails : State.NotModelled;
+        }
+        if (parts.Length != 1) return null;
+        var part = parts[0];
+        bool negated = Not(part);
+        switch (Word(part, "if"))
+        {
+            case "state":
+                string key = part.TryGetProperty("key", out var exact) ? exact.GetString() ?? "" : "_" + Word(part, "is");
+                if (key is "_while_not_low_mana" or "_while_not_on_low_mana")
+                {
+                    string alt = key == "_while_not_low_mana" ? "_while_not_on_low_mana" : "_while_not_low_mana";
+                    return subject => subject.Flags is { } flags
+                        && (flags.TryGetValue(key, out bool active) || flags.TryGetValue(alt, out active))
+                        ? active != negated ? State.Holds : State.Fails : State.NotModelled;
+                }
+                return subject => subject.Flags is { } flags && flags.TryGetValue(key, out bool active)
+                    ? active != negated ? State.Holds : State.Fails : State.NotModelled;
+            case "recently":
+                // "seconds": the window, when it is not PoE's four ("in the past 10 seconds").
+                double? within = part.TryGetProperty("seconds", out var w) && w.ValueKind == System.Text.Json.JsonValueKind.Number ? w.GetDouble() : null;
+                string happening = RecentKey(Word(part, "event"), within, out string recordedAs);
+                return subject =>
+                {
+                    if (subject.Recent is not { } recent || subject.KnownRecent is { } known && !known.Contains(happening) && !known.Contains(recordedAs)) return State.NotModelled;
+                    return recent.Contains(happening) != negated ? State.Holds : State.Fails;
+                };
+            case "weapon":
+                if (negated) return null;
+                return Word(part, "is") switch
+                {
+                    "dual wielding" => static subject => subject.DualWield is bool d ? (d ? State.Holds : State.Fails) : State.NotModelled,
+                    "shield" => static subject => subject.Shield is bool s ? (s ? State.Holds : State.Fails) : State.NotModelled,
+                    "two-handed" => static subject => subject.TwoHanded is bool t ? (t ? State.Holds : State.Fails) : State.NotModelled,
+                    "one-handed" => static subject => subject.OneHanded is bool o ? (o ? State.Holds : State.Fails) : State.NotModelled,
+                    _ => null,
+                };
+            default: return null;
+        }
+    }
+
+    public static State Of(string statId, in Subject subject)
+    {
+        var set = Volatile.Read(ref _conditions);
+        return set.Parsed.GetOrAdd(statId, static (id, from) => from.Resolve(id), set)(subject);
+    }
 
     // Parse the immutable stat id once; the predicate still reads the live subject on every call.
-    static Func<Subject, State> ParseCondition(string statId)
+    static Func<Subject, State> ParseCondition(string statId) => WithNamedState(statId, ParseKnownCondition(statId));
+
+    // A condition with the id's trailing named state on top: a state a module names for this subject is asked when
+    // the condition itself cannot be answered.
+    static Func<Subject, State> WithNamedState(string statId, Func<Subject, State> legacy)
     {
-        var legacy = ParseKnownCondition(statId);
         if (TrailingNamedState(statId) is not { } named) return legacy;
         string prefix = statId[..named.At];
         return subject =>
@@ -997,9 +1202,9 @@ public static class StatConditions
     static readonly System.Text.RegularExpressions.Regex EquipmentThresholdId =
         new(@"_if_(?<n>\d+)_(?<kind>[a-z_]+)_items$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex EquipmentAmountId =
-        new(@"_(?:per|for_each)_equipped_(?<kind>[a-z_]+?)(?:_item)?$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_(?:per|for_each)_(?:equipped_(?<kind>[a-z_]+?)(?:_item)?|(?<kind>elder|shaper)_item_equipped)$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex EquipmentCollectionId =
-        new(@"(?:_with_(?<mode>no|all)_(?<kind>[a-z_]+?)_equipped_items|_if_(?<mode>all)_(?<kind>[a-z_]+?)_items_equipped)$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"(?:_with_(?<mode>no|all)_(?<kind>[a-z_]+?)_equipped_items|_if_(?<mode>all)_(?<kind>[a-z_]+?)_items_equipped|_if_(?<mode>all)_equipped_items_are_(?<kind>[a-z_]+?))$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex AttributeComparisonId =
         new(@"_if_(?<left>strength|dexterity|intelligence)_(?<op>higher|lower|equal)_than_(?<right>strength|dexterity|intelligence)$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
@@ -1102,6 +1307,20 @@ public static class StatConditions
         new(@"_if_cast_(?<spell>[a-z_]+)_in_past_(?<seconds>\d+)_seconds$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     public static string CastEventKey(string spell, int seconds) => $"cast_{spell}_past_{seconds}_seconds";
+
+    /// <summary>The key a "recently" condition reads for an event and a window (null or 4: the event's own key). The
+    /// windows the game records itself keep their keys (crit for 8 seconds, a curse cast for its history's
+    /// seconds); any other window is registered, so the event is kept that long too. <paramref name="recordedAs"/>:
+    /// the key whose recording makes this one (for <see cref="Subject.KnownRecent"/>).</summary>
+    public static string RecentKey(string happening, double? seconds, out string recordedAs)
+    {
+        recordedAs = happening;
+        if (seconds is not double within || within == global::RecentEvents.WindowSeconds) return happening;
+        if (happening == "crit" && within == global::RecentEvents.EightSecondWindow) return recordedAs = Crit8Seconds;
+        if (happening.StartsWith("cast_", StringComparison.Ordinal) && within == Math.Round(within))
+            return recordedAs = CastEventKey(happening["cast_".Length..], (int)within);
+        return global::RecentEvents.AlsoWithin(happening, within);
+    }
 
     public static bool TryRecentCast(string statId, out string spell, out int seconds)
     {

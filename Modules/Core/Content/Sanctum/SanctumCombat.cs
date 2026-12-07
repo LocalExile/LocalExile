@@ -14,26 +14,16 @@ namespace GameServer.Modules.Sanctum;
 public static class SanctumCombat
 {
     /// <summary>Logarithmic Armour -> Resolve Mitigation %, capping at 40% (~3M Armour, PoE 3.29 wiki).</summary>
-    public static double ArmourResolveMitigationPct(int armour, int bonusPct = 0)
-    {
-        double baseMit = armour <= 0 ? 0.0 : Math.Min(40.0, 40.0 * Math.Log10(1.0 + armour / 250.0) / Math.Log10(1.0 + 3_000_000.0 / 250.0));
-        return Math.Clamp(baseMit + bonusPct, 0.0, 75.0);
-    }
+    public static double ArmourResolveMitigationPct(int armour, int bonusPct = 0) =>
+        ContentFormulaBridge.ComputeSanctumArmourMitPct(armour, bonusPct);
 
     /// <summary>Logarithmic Evasion -> Resolve Avoidance %, capping at 40% (~3M Evasion, PoE 3.29 wiki).</summary>
-    public static double EvasionResolveAvoidancePct(int evasion)
-    {
-        if (evasion <= 0) return 0.0;
-        return Math.Clamp(40.0 * Math.Log10(1.0 + evasion / 250.0) / Math.Log10(1.0 + 3_000_000.0 / 250.0), 0.0, 40.0);
-    }
+    public static double EvasionResolveAvoidancePct(int evasion) =>
+        ContentFormulaBridge.ComputeSanctumEvasionAvoidPct(evasion);
 
     /// <summary>Logarithmic Maximum Energy Shield -> Resolve Aegis pool (~65 at 160k ES, PoE 3.29 wiki).</summary>
-    public static int EnergyShieldResolveAegis(int maxEs)
-    {
-        if (maxEs <= 0) return 0;
-        double aegis = 65.0 * Math.Log10(1.0 + maxEs / 80.0) / Math.Log10(1.0 + 160_000.0 / 80.0);
-        return Math.Max(1, (int)Math.Round(aegis));
-    }
+    public static int EnergyShieldResolveAegis(int maxEs) =>
+        ContentFormulaBridge.ComputeSanctumEsResolveAegis(maxEs);
 
     /// <summary>Recomputes the player's Resolve Aegis cap from current max Energy Shield and handles 4s Aegis recharge.</summary>
     public static void TickAegis(Player player, SanctumRun run, double now)
@@ -101,7 +91,7 @@ public static class SanctumCombat
         double mitPct = noDefences || run.HasEffect("AfflictionNoResolveReduction")
             ? 0.0
             : Math.Min(75.0, ArmourResolveMitigationPct(armour, run.Relics.ResolveMitigationBonusPct) * defences);
-        int resolveLoss = Math.Max(1, (int)Math.Round(baseResolveDamage * (1.0 - mitPct / 100.0)));
+        int resolveLoss = ContentFormulaBridge.ComputeSanctumHitResolveLoss(baseResolveDamage, mitPct);
 
         // Ivory Charm ignores the first Resolve lost from Hits in each room; Dimensional Shard (1s) after any Hit loss.
         if (run.HasEffect("BoonBlockXHitsEachRoom") && !run.IgnoredHitThisRoom)
@@ -116,8 +106,7 @@ public static class SanctumCombat
         int aegisAbsorbed = 0;
         if (!noDefences && !run.HasEffect("AfflictionNoResolveAegis") && !run.AegisBroken && run.CurrentAegis > 0)
         {
-            int maxAbsorb = (int)Math.Floor(resolveLoss * 0.5);
-            aegisAbsorbed = Math.Min(run.CurrentAegis, maxAbsorb);
+            aegisAbsorbed = ContentFormulaBridge.ComputeSanctumAegisAbsorb(run.CurrentAegis, resolveLoss);
             run.CurrentAegis -= aegisAbsorbed;
             resolveLoss -= aegisAbsorbed;
         }
@@ -162,7 +151,7 @@ public static class SanctumCombat
             double pct = 100;
             if (run.HasEffect("AfflictionTrapSanctumDamage")) pct += 200;
             if (run.HasEffect("BoonTrapsImpactReducedResolve")) pct -= 50;
-            damage = Math.Max(0, (int)Math.Round(baseTrapDamage * pct / 100.0 * ResolveLostMultiplier(run)));
+            damage = ContentFormulaBridge.ComputeSanctumTrapResolveLoss(baseTrapDamage, pct, ResolveLostMultiplier(run));
         }
 
         int inspAbsorbed = AbsorbWithInspiration(run, ref damage, now);
@@ -183,7 +172,7 @@ public static class SanctumCombat
     public static bool ApplyFlatResolveLoss(SanctumRun run, double amount, double now)
     {
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || amount <= 0) return false;
-        int loss = Math.Max(0, (int)Math.Round(amount * ResolveLostMultiplier(run)));
+        int loss = ContentFormulaBridge.ComputeSanctumFlatResolveLoss(amount, ResolveLostMultiplier(run));
         int inspAbsorbed = AbsorbWithInspiration(run, ref loss, now);
         if (run.HasEffect("BoonCannotLoseResolve")) loss = 0;
         if (loss > 0) run.LastResolveLossAt = now;
@@ -196,28 +185,27 @@ public static class SanctumCombat
     public static int RestoreResolve(SanctumRun run, int amount)
     {
         if (amount <= 0 || run.Resolve >= run.MaxResolve) return 0;
-        // Demonic Skull, and Haemorrhage until the next Floor Boss dies (both sanctum_cannot_recover_health).
-        if (run.HasEffect("AfflictionNoSanctumHealthRecovery") || run.HasEffect("AfflictionNoResolveRecoveredThisFloor")) return 0;
+        // Demonic Skull, Haemorrhage, and Unique Relics (The Gilded Chalice, The Power and the Promise: sanctum_cannot_recover_health).
+        if (run.HasNoResolveRecovery || run.HasEffect("AfflictionNoSanctumHealthRecovery") || run.HasEffect("AfflictionNoResolveRecoveredThisFloor")) return 0;
 
         double increased = 0;
         if (run.HasEffect("AfflictionSanctumRecovery")) increased -= 50;
         if (run.HasEffect("BoonSanctumRecovery")) increased += 50;
         if (run.HasEffect("BoonResolveRecoveryOnLowResolve") && IsLowResolve(run)) increased += 100;
-        double scaled = amount * Math.Max(0.0, 1.0 + increased / 100.0);
         bool pact = run.HasEffect("PactRecoveryFromMaxResolve");
-        if (pact) scaled *= 2;
+        int delta = ContentFormulaBridge.ComputeSanctumRestoreAmount(amount, increased, pact ? 1 : 0);
 
         int before = run.Resolve;
-        run.Resolve = Math.Min(run.MaxResolve, run.Resolve + (int)Math.Round(scaled));
+        run.Resolve = Math.Min(run.MaxResolve, run.Resolve + delta);
         int recovered = run.Resolve - before;
         if (pact && recovered > 0) run.AdjustMaxResolve(-(recovered / 2));
         return run.Resolve - before;
     }
 
-    /// <summary>Grants Inspiration (blocked to 0 when The Original Scripture is active).</summary>
+    /// <summary>Grants Inspiration (blocked to 0 when The Original Scripture or a no-inspiration Unique Relic is active).</summary>
     public static int GainInspiration(SanctumRun run, int amount)
     {
-        if (amount <= 0 || run.IsOriginalScriptureRun) return 0;
+        if (amount <= 0 || run.HasNoInspiration) return 0;
         int before = run.Inspiration;
         run.Inspiration = Math.Min(SanctumRun.HardCapInspiration, run.Inspiration + amount);
         return run.Inspiration - before;
@@ -243,7 +231,7 @@ public static class SanctumCombat
             if (run.HasEffect("BoonDoubleGold")) mult *= 2;
             if (run.HasEffect("BoonDoubleGoldThisFloor")) mult *= 2;
         }
-        return Math.Max(1, (int)Math.Round(baseAmount * mult));
+        return ContentFormulaBridge.ComputeSanctumScaledAureus(baseAmount, mult);
     }
 
     /// <summary>Modifies Merchant Aureus prices by active Boons, Afflictions, Pacts, and Relics.</summary>
@@ -254,7 +242,7 @@ public static class SanctumCombat
         if (run.HasEffect("AfflictionMerchantCost")) increased += 50;
         double mult = Math.Max(0.0, 1.0 + increased / 100.0);
         if (run.HasEffect("PactNoGoldGainReducedPrices")) mult *= 0.50;
-        return Math.Max(5, (int)Math.Round(baseCost * mult));
+        return ContentFormulaBridge.ComputeSanctumScaledMerchantPrice(baseCost, mult);
     }
 
     /// <summary>Start of a newly chosen room: resets per-room Boon state and applies room-entry effects.</summary>
@@ -286,10 +274,10 @@ public static class SanctumCombat
     public static int RoomsAheadVisible(SanctumRun run)
     {
         if (run.HasEffect("BoonRevealWholeFloor")) return SanctumRun.StagesPerFloor;   // All-Seeing Eye
-        int depth = 1 + run.Relics.AdditionalRoomsRevealed;
-        if (run.HasEffect("BoonViewRoomsAhead")) depth++;
-        if (run.HasEffect("AfflictionViewRoomsAhead")) depth--;
-        return Math.Max(0, depth);
+        return ContentFormulaBridge.ComputeSanctumRoomsVisible(
+            run.Relics.AdditionalRoomsRevealed,
+            run.HasEffect("BoonViewRoomsAhead") ? 1 : 0,
+            run.HasEffect("AfflictionViewRoomsAhead") ? 1 : 0);
     }
 
     /// <summary>
@@ -379,11 +367,13 @@ public static class SanctumCombat
         double more = 1;
         if (run.HasEffect("BoonPlayerMoreDamage")) more *= 1 + Value("BoonPlayerMoreDamage", 50) / 100.0;
         if (run.HasEffect("AfflictionLessDamage")) more *= Math.Max(0, 1 + Value("AfflictionLessDamage", -40) / 100.0);
+        if (run.IsInBeyond && run.LyciaDamageTakenMorePct is int lyciaTaken and not 0)
+            more *= Math.Max(0, 1 + lyciaTaken / 100.0);
         return more;
     }
 
     static bool HasNoResolveDefences(SanctumRun run) =>
-        run.IsOriginalScriptureRun || run.HasEffect("AfflictionNoDefences");
+        run.HasNoResolveDefences || run.HasEffect("AfflictionNoDefences");
 
     /// <summary>Lustrous Lacquer: 50% more Defences (Resolve Mitigation, Avoidance, and Aegis).</summary>
     static double DefencesMultiplier(SanctumRun run) => run.HasEffect("BoonMoreDefences") ? 1.5 : 1.0;
@@ -408,8 +398,8 @@ public static class SanctumCombat
     static int AbsorbWithInspiration(SanctumRun run, ref int loss, double now)
     {
         if (now < run.ArcaneBufferUntil) { loss = 0; return 0; }
-        if (loss <= 0 || run.Inspiration <= 0 || run.IsOriginalScriptureRun) return 0;
-        int absorbed = Math.Min(run.Inspiration, loss);
+        if (loss <= 0 || run.Inspiration <= 0 || run.HasNoInspiration) return 0;
+        int absorbed = LeagueFormulaBridge.ComputeSanctumInspirationAbsorb(loss, run.Inspiration);
         run.Inspiration -= absorbed;
         loss -= absorbed;
         // Arcane Aegis: "Trigger Arcane Buffer when your Inspiration reaches 0" (it takes the rest of this loss too).

@@ -50,6 +50,31 @@ public static partial class Game
         player.Area.Buffs.ClearRow(player.Id, gate.Buff);
     }
 
+    // Retaliation4 Mastery: "X% chance when you use a Retaliation Skill for a different Retaliation Skill to become Usable".
+    static void OpenDifferentRetaliationWindowLocked(Player player, string? usedEffectId, double now)
+    {
+        if (player.PlayerLife == 0) return;
+        var catalog = SkillsFor(player);
+        List<(ushort Id, RetaliationGate Gate, ushort Action, double Duration)>? candidates = null;
+        foreach (var gem in GemSkillEffects(player))
+        {
+            string? eid = catalog.EffectId(gem.Effect);
+            if (eid == usedEffectId || RetaliationOpportunity(eid) is not { } gate
+                || catalog.ActionHash(gem.Effect) is not ushort action) continue;
+            double duration = RetaliationWindowSeconds(player, SupportedSkill(player, gem.Id).Stats);
+            if (duration <= 0) continue;
+            (candidates ??= []).Add((gem.Id, gate, action, duration));
+        }
+        if (candidates is not { Count: > 0 }) return;
+        var pick = candidates[AreaRng(player).Next(candidates.Count)];
+        player.RecentEvents.Record(pick.Gate.Event, now);
+        player.Area.Buffs.Set(player.Id, BuffRows.Spec(pick.Gate.Buff, player.Id, null, pick.Duration, tag: pick.Id) with
+        {
+            SourceSkill = pick.Id,
+            ActiveSkill = (pick.Id, pick.Action),
+        });
+    }
+
     static bool RetaliationReady(Player player, ushort skillId, string key, double now)
     {
         if (player.RecentEvents.LastWindow(key) is not { } opportunity || now < opportunity.From) return false;

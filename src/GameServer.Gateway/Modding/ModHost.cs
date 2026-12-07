@@ -507,12 +507,20 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     // What a mod is made of, read into memory: its assembly (with symbols), its compiled scripts (last).
     sealed record Images(IReadOnlyList<(byte[] Dll, byte[]? Pdb)> Assemblies, byte[]? Scripts);
 
+    static bool HasFxDataFiles(string dir) =>
+        File.Exists(Path.Combine(dir, "fx_rules.json"))
+        || (Directory.Exists(Path.Combine(dir, "fx_rules")) && Directory.EnumerateFiles(Path.Combine(dir, "fx_rules"), "*.json").Any());
+
     Images ReadImages(ModManifest manifest, string dir)
     {
         if (leagues) return ReadLeagueImages(manifest, dir);
         string path = Path.Combine(dir, manifest.Assembly);
         string[] scripts = modules && HasProject(dir) ? [] : ModScripts.Sources(dir);
-        if (!File.Exists(path) && scripts.Length == 0) throw new FileNotFoundException($"no {manifest.Assembly} in the {Noun}'s folder (built yet?)");
+        if (!File.Exists(path) && scripts.Length == 0)
+        {
+            if (!modules && HasFxDataFiles(dir)) return new([], null);
+            throw new FileNotFoundException($"no {manifest.Assembly} in the {Noun}'s folder (built yet?)");
+        }
         List<(byte[], byte[]?)> assemblies = [];
         if (File.Exists(path)) assemblies.Add(ReadBinary(path));
         if (scripts.Length == 0) return new(assemblies, null);
@@ -619,7 +627,8 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                 .Where(t => (leagues ? typeof(League).IsAssignableFrom(t) : modules ? typeof(IModule).IsAssignableFrom(t)
                     : typeof(IMod).IsAssignableFrom(t) || (typeof(IModule).IsAssignableFrom(t) && !typeof(League).IsAssignableFrom(t)))
                     && t is { IsClass: true, IsAbstract: false }).ToList();
-            if (entries.Count == 0) throw new InvalidOperationException($"{(mod.Images.Scripts is not null ? "the scripts have" : manifest.Assembly + " has")} no public class that implements {(modules ? nameof(IModule) : nameof(IMod))}");
+            if (entries.Count == 0 && (modules || leagues || !HasFxDataFiles(mod.Folder)))
+                throw new InvalidOperationException($"{(mod.Images.Scripts is not null ? "the scripts have" : manifest.Assembly + " has")} no public class that implements {(modules ? nameof(IModule) : nameof(IMod))}");
             var api = new Context(this, mod);
             foreach (var type in entries)
             {
@@ -628,6 +637,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                 mod.Entries.Add(entry);
                 if (entry is IModule module) module.Load(api); else ((IMod)entry).Load(api);
             }
+            if (!modules && !leagues) GameEvents.RunModLoaded(id, mod.Folder);
         }
         catch (Exception ex)
         {
