@@ -362,6 +362,7 @@ public sealed class TriggeredSummonTests
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
         readonly TcpClient writer = new(), reader;
         readonly Task drain;
+        readonly IDisposable? requirementWaiver;
         internal ModuleLifetime Lifetime => lifetime;
         internal readonly Game.ProjectileSession Session;
         internal readonly ConnectionCiphers Ciphers = new(new byte[64], false);
@@ -376,12 +377,12 @@ public sealed class TriggeredSummonTests
             Pools = new(100, 10000, 10000, 2, 0, Strength: 1000, Dexterity: 1000, Intelligence: 1000),
             LeagueModule = new(new League("animate-test", "Standard", false, false), new HashSet<string>(["Game"]))
         };
-        internal Fixture(IPlayerUpdateSchedule? projectileSchedule = null)
+        internal Fixture(IPlayerUpdateSchedule? projectileSchedule = null, bool waiveRequirements = true)
         {
             Saves.Open(save); Game.CombatLifetime = lifetime;
             Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
             Player.Clock.Start(); Player.Summons.Restored = Player.Golems.Restored = true;
-            TestRequirements.Waive(Player);
+            if (waiveRequirements) requirementWaiver = TestRequirements.Waive(Player);
             Item Gem(string name)
             {
                 var type = Program.Items.FindGem(name)!.Value;
@@ -428,6 +429,7 @@ public sealed class TriggeredSummonTests
         public void Dispose()
         {
             Session.Invalidate(); Session.OutputCompleted.GetAwaiter().GetResult();
+            requirementWaiver?.Dispose();
             Player.Closed = true; lifetime.Stop(_ => { });
             PlayerInventories.Forget(Player.Character.Name!); Game.CombatLifetime = previousLifetime; Program.SetGameLogic(previous!);
             reader.Dispose(); writer.Dispose(); listener.Stop(); drain.GetAwaiter().GetResult(); TestEnvironment.ReleaseSaves(save);

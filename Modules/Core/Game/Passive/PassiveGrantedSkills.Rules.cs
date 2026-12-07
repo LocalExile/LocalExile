@@ -49,6 +49,14 @@ public static partial class Game
         HandleCastBarkskin(player, effectId, skillId, to, current)
         ?? HandleCastAilmentBearer(player, effectId, skillId);
 
+    // If none of its four sources is present this built-in callback cannot change the snapshot. Other
+    // subscribers, including other callbacks registered by Game, can still contribute arbitrary stats.
+    static bool PassiveGrantedSkillStatsActive(Player player) =>
+        player.PlayerLife > 0 && (TriggerbotsStates.TryGetValue(player, out var bots) && bots.Active
+            || BarkskinStates.TryGetValue(player, out var bark) && bark.Active
+            || UnboundAvatarStates.TryGetValue(player, out var avatar) && avatar.UnboundActive)
+        || RavenousBuffOf.TryGetValue(player, out var ravenous) && ReferenceEquals(ravenous.Area, player.Area);
+
     public static Dictionary<uint, int> WithPassiveGrantedSkillStats(Player player, Dictionary<uint, int> stats)
     {
         stats = WithTriggerbotsStats(player, stats);

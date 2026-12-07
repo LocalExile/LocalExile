@@ -30,8 +30,9 @@ public sealed class ChargeRulesTests
 
     static void CheckDeferredContacts()
     {
-        using var fixture = new TriggeredSummonTests.Fixture();
+        using var fixture = new TriggeredSummonTests.Fixture(waiveRequirements: false);
         var player = fixture.Player;
+        player.God = true;
         player.Clock.Stop();
         var target = new SpawnedMonster("target", new(105, 100, 0), 0, 0, 100) { Hostile = true };
         var items = Game.ItemsOf(player);
@@ -100,8 +101,8 @@ public sealed class ChargeRulesTests
         // Bare contacts without an external stat provider may reuse the real timed gear snapshot
         // while the clock advances. Malachai's Mark changes the charge it grants exactly at six seconds.
         source.Dispose();
-        player.LeagueModule = new(new("charge-clock", "Standard", false, false), new HashSet<string>());
-        player.God = true;
+        player.LeagueModule = null; // Normal character league resolution, including the Game passive skill provider.
+        Assert.Contains(GameEvents.PlayerStatSources.For(player), provider => provider == Game.WithPassiveGrantedSkillStats);
         var gloves = Game.Uniques.Create("Malachai's Mark", new Random(1))!;
         items.Add(PlayerInventories.Gloves, 0, 0, gloves);
         var clock = new AutomationTests.ManualClock(100);

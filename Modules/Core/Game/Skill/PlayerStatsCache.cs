@@ -53,6 +53,30 @@ public static partial class Game
         + GameEvents.DerivedStats.Revision + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision
         + GameEvents.GrantedPassives.Revision + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision;
 
+    sealed record ChargeStatProviders(long Revision, bool Opaque, bool PassiveSkills);
+    static readonly RuleTable<LeagueRuntime, ChargeStatProviders> ChargeProviders = new();
+
+    static bool HasOpaqueChargeProviders(Player player, long revision)
+    {
+        var league = LeagueFor(player);
+        if (!ChargeProviders.TryGetValue(league, out var providers) || providers.Revision != revision)
+        {
+            static bool Active<T>(GameEvent<T> hooks, LeagueRuntime league) where T : Delegate =>
+                hooks.Any && hooks.For(league).Any();
+            bool opaque = Active(GameEvents.Stats, league) || Active(GameEvents.DerivedStats, league)
+                || Active(GameEvents.ItemStatSources, league) || Active(GameEvents.ItemExtraMods, league)
+                || Active(GameEvents.GrantedPassives, league) || Active(GameEvents.RequirementAttribute, league)
+                || Active(GameEvents.RequirementExemptions, league);
+            bool passiveSkills = false;
+            foreach (var provider in GameEvents.PlayerStatSources.For(league))
+                if (provider == WithPassiveGrantedSkillStats) passiveSkills = true;
+                else opaque = true;
+            providers = new(revision, opaque, passiveSkills);
+            ChargeProviders.AddOrUpdate(league, providers);
+        }
+        return providers.Opaque || providers.PassiveSkills && PassiveGrantedSkillStatsActive(player);
+    }
+
     sealed class ChargeContactTimes(Player player, double at, ChargeContactTimes? outer)
     {
         public readonly Player Player = player;
@@ -124,12 +148,7 @@ public static partial class Game
             && rules == last.Rules && providers == last.Providers;
         // A provider can use arbitrary clock or mutable state, including two reads at an identical game
         // time. Only a single skill's explicitly captured scope can reuse those values.
-        static bool Active<T>(GameEvent<T> hooks, Player owner) where T : Delegate =>
-            hooks.Any && hooks.For(owner).Any();
-        bool opaque = Active(GameEvents.PlayerStatSources, player) || Active(GameEvents.Stats, player)
-            || Active(GameEvents.DerivedStats, player) || Active(GameEvents.ItemStatSources, player)
-            || Active(GameEvents.ItemExtraMods, player) || Active(GameEvents.GrantedPassives, player)
-            || Active(GameEvents.RequirementAttribute, player) || Active(GameEvents.RequirementExemptions, player);
+        bool opaque = HasOpaqueChargeProviders(player, providers);
         if (sameSource && !last!.Opaque && !opaque && last.Times.Current(at)) return last.Inputs;
         for (var building = collectingChargeTimes; building is not null; building = building.Outer)
             if (ReferenceEquals(building.Player, player))
