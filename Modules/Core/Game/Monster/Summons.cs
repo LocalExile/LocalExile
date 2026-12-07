@@ -425,7 +425,7 @@ public static partial class Game
             string text, guardian, character;
             if (!player.Summons.Restored || player.Summons.LostPersistentOnDeath || InTown(player)) return;
             double now = AreaTime(player);
-            text = JsonSerializer.Serialize(player.Summons.Fighters.Values.Where(g => !g.Monster.Dead && g.Monster.Life > 0
+            text = JsonSerializer.Serialize(player.Summons.Fighters.Values.Where(g => !g.Monster.Dead && g.Monster.Life > 0 && !MinionHeld(player, g)
                     && player.Summons.Definitions.GetValueOrDefault(g.Id)?.Persistent == true
                     && player.Summons.Until.TryGetValue(g.Id, out double until) && double.IsPositiveInfinity(until))
                 .Select(g => SavedSummon(player, g, now)).ToArray());
@@ -1085,6 +1085,7 @@ public static partial class Game
                     TransferIncomingReplacementStateLocked(player, replacement.Old, fighter, committed);
                 if (replacement is not null) RetireReplacementLocked(player, replacement, committed);
                 fighter.SummonedAt = replacement?.SummonedAt ?? reformingSpectre?.SummonedAt ?? committed;
+                if (reformingSpectre is not null) MinionHoldCarry(player, reformingSpectre, fighter);
                 if (freshMeat > 0) fighter.FreshMeatUntil = committed + freshMeat;
                 fighter.LastStep = replacement?.LastStep ?? committed;
                 fighter.ShieldPool.SetMaximum(maximumEnergyShield,

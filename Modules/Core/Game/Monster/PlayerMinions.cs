@@ -87,6 +87,7 @@ public static partial class Game
         TickEssenceAurasLocked(player, now);
         TickRemnantAurasLocked(player, now);
         TickMinionStatBuffs(player, now);
+        MinionDelayedDeathsLocked(player, now);
         await GolemsTick(player, now);
         if (!Current()) return;
         await SummonsTick(player, now);

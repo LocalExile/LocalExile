@@ -518,6 +518,7 @@ static class KitavaActFive
                     amount = g.ShieldPool.Damage(amount, bypass: false, now);
                     PublishEnergyShieldLocked(p, g);
                     m.Life = (uint)Math.Max(0, (long)m.Life - amount);
+                    MinionHeldAtOneLife(p, g, now);
                     p.Minions.OutputQueue.Add(new([], "Kitava devouring darkness damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
                     if (m.Life == 0) GolemDieLocked(p, g, now);
                 }

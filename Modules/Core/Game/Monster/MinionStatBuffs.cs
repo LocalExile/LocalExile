@@ -84,6 +84,7 @@ public static partial class Game
                 int damage = (int)Math.Min(int.MaxValue, Math.Floor(total)); set.Carry = total - damage;
                 int life = minion.ShieldPool.Damage(damage, false, now);
                 m.Life = (uint)Math.Max(0, (long)m.Life - life);
+                MinionHeldAtOneLife(player, minion, now);
                 if (damage > 0) player.Minions.OutputQueue.Add(new([], "Timed buff damages minion", minion.Id, m, PlayerMinions.OutputKind.Life));
                 if (m.Life == 0) GolemDieLocked(player, minion, now);
             }
