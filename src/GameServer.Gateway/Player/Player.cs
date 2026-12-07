@@ -230,6 +230,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
+    public bool CannotBeEvaded { get; init; }
     /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
     public DamageType? OnlyDamageType { get; init; }
     /// <summary>The skill's own poison chance (%) and duration (seconds), applied on an unblocked hit beside the monster's
