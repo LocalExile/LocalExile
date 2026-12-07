@@ -307,6 +307,15 @@ void Audit((string Id, string Name, int Act, ushort Hash) area, ServerLevels.Lev
             if (Around(e.GridX, e.GridY).Overlaps(reach))
                 foreach (int c in Around(e.TeleportTo!.Value.X, e.TeleportTo!.Value.Y, arrival: true))
                     grew |= reach.Add(c);
+        // Act 9 The Rotting Core (2_9_10_2): defeating The Depraved Trinity in boss_3.arm (telepad15) washes the
+        // player onto UnholyTrioLootLocator in weylam.arm (telepad16), where Lilly and the Act 10 exit sit
+        // (DepravedTrinity.Landing; no static AreaTransition gate connects boss_3.arm to weylam.arm).
+        if (area.Id == "2_9_10_2"
+            && telepads.FirstOrDefault(t => t.N == 15) is { Room: not null } trinityPad
+            && exits.Any(e => e.TeleportTo is { } to && Near(trinityPad.Room, to.X, to.Y) && Around(to.X, to.Y, arrival: true).Overlaps(reach))
+            && level.RoomObjects.FirstOrDefault(o => o.Type == "Metadata/Terrain/Act9/Area10Level2/Objects/UnholyTrioLootLocator") is { } landing)
+            foreach (int c in Around(landing.X, landing.Y, arrival: true))
+                grew |= reach.Add(c);
     }
     int Nearest(int x, int y)
     {
