@@ -177,6 +177,7 @@ public static partial class Game
         Gain(Stat.MapMonstersSpellDamagePctSuppressed, Stat.BaseSpellDamagePctSuppressed);
         Gain(Stat.MapMonstersBaseSpellBlockPct, Stat.BaseSpellBlockPct);
         Gain(Stat.MapMonstersUnaffectedByCurses, Stat.UnaffectedByCurses);
+        Gain(Stat.MapMonstersReflectCurses, Stat.ReflectCurses);
         Gain(Stat.MapMonstersAccuracyRatingPlusPct, Stat.AccuracyRatingPlusPct);
         Gain(Stat.MapMonstersAlwaysIgnite, Stat.AlwaysIgnite);
         Gain(Stat.MapMonstersAlwaysIgnite, Stat.AllDamageCanIgnite);
