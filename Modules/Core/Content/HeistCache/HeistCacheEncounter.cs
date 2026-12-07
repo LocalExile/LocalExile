@@ -36,10 +36,12 @@ public sealed class HeistCacheEncounter
         public readonly List<Box> Boxes = [];
         public readonly SemaphoreSlim Gate = new(1, 1);
         public bool Placed;
+        public GameArea? HuckArea;
         public string Why = "";
     }
 
     const string StateKey = "HeistCache.Boxes";
+    const string HuckVariety = "Metadata/Monsters/LeagueHeist/NPCAllies/HeistSoldier1Wild";
     readonly ConditionalWeakTable<InstanceState, State> _states = new();
 
     /// <summary>The instance's state, made (and read back from the instance's saved text) on first use.</summary>
@@ -151,6 +153,8 @@ public sealed class HeistCacheEncounter
                 }
                 player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true);
             }
+            if (state.Boxes.FirstOrDefault(box => box.Stage == "open") is { } opened)
+                await SpawnHuck(player, state, opened);
         }
         finally { state.Gate.Release(); }
     }
@@ -195,8 +199,7 @@ public sealed class HeistCacheEncounter
 
     // ---- the click ----------------------------------------------------------------------------------------------------
 
-    /// <summary>A click on one of this instance's caches: the character walks up to it and it opens there,
-    /// immediately. A cache spawns nothing, so a click in the arrival's grace period needs no guard beyond the walk's own.
+    /// <summary>A click on one of this instance's caches: the character walks up to it and it opens there immediately.
     /// </summary>
     public async Task<bool> OnUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
@@ -245,6 +248,7 @@ public sealed class HeistCacheEncounter
             Save(player, state);
             await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, 6), null);
             await ChestAnimations.Open(player, box.Id);
+            await SpawnHuck(player, state, box);
         }
         finally { state.Gate.Release(); }
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
@@ -257,6 +261,32 @@ public sealed class HeistCacheEncounter
                     await SendGroundItem(viewer, id, ground, log, justDropped: true);
             });
         return true;
+    }
+
+    static async Task SpawnHuck(Player player, State state, Box box)
+    {
+        var area = player.Area;
+        if (ReferenceEquals(state.HuckArea, area) || player.Closed || player.LeavingArea
+            || !MapDevices.IsMapArea(player.Layout.Hash)
+            || player.Instance.AreaStats(() => AreaLeagueStats(player)).GetValueOrDefault(Stat.MapHeistHuckSpawnsFromSmugglersCache) <= 0)
+            return;
+        if (area.Monsters.Values.Any(monster => monster.Variety?.Id == HuckVariety))
+        {
+            state.HuckArea = area;
+            return;
+        }
+        if (Monsters.Find(HuckVariety) is not { Supported: true } huck) return;
+        var at = player.Layout.Near((box.Cell.X + HeistCacheTables.BoxSize + 2, box.Cell.Y));
+        uint id = await SpawnMonster(player, huck, (byte)Math.Clamp(box.Level, 1, 100), MonsterRarity.Normal,
+            at.X, at.Y, friendly: true, instanceOwned: true, name: "Huck, the Soldier",
+            ownedCurrent: () => ReferenceEquals(player.Area, area), owned: (_, monster) =>
+            {
+                monster.AlliedFighter = true;
+                monster.FollowsAreaPlayer = true;
+                monster.Aggro = true;
+                monster.NoRewards = true;
+            });
+        if (id != 0) state.HuckArea = area;
     }
 
     // Smuggler's Cache numbers live in world.db loot_constants (heist.cache.*); the literals are the logged fallbacks.
