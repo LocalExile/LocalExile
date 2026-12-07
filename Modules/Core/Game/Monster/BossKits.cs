@@ -526,7 +526,7 @@ public static class BossKits
                 var (useMin, useGroup) = KitSkillConstraints(catalog, effect, level, reach);
                 kit.Add(new(effect, Scaled(attack), cooldown)
                 {
-                    TriggerThreshold = trigger, IsTeleport = isTeleport, IsBarrage = isBarrage,
+                    TriggerThreshold = trigger, TriggerTracksDot = triggerTracksDot, IsTeleport = isTeleport, IsBarrage = isBarrage,
                     MinRange = useMin, CooldownGroup = useGroup,
                 });
                 continue;
