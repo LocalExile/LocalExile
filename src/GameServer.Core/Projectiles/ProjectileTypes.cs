@@ -251,6 +251,7 @@ public sealed record ProjectileProfile(string Id)
     public int? OutboundHitLimit { get; init; }
     public bool ReturnOnDistance { get; init; } = true;
     public bool IgnoreTerrainOnReturn { get; init; }
+    public bool TrackReturnAnchor { get; init; }
     /// <summary>Return-phase grant; CannotPierce still overrides it.</summary>
     public bool PierceAllOnReturn { get; init; }
     public bool ExcludeTurnaroundTarget { get; init; }

@@ -1616,6 +1616,23 @@ public static partial class Game
                 ScheduleScourgePods(p, scourge);
             int x = (int)Math.Round(value.Position.X), y = (int)Math.Round(value.Position.Y);
             var presentation = PresentationFor(p);
+            if (p.Use.Payload is HostileProjectileOffense shield && TulShield.Handles(shield.Monster, shield.Attack.Effect))
+            {
+                if (value.Kind == ProjectileEventKind.Spawn)
+                {
+                    shield.Monster.TulShieldInFlight = true;
+                    if (MonsterStateMachine.TrySet(Player, shield.MonsterId, shield.Monster, "shieldthrown", 1, out var packet)
+                        && packet is not null)
+                        World(shield.MonsterId, packet, null);
+                }
+                if (value.Kind == ProjectileEventKind.End)
+                    Enqueue(() => FinishTulShield(Player, shield.MonsterId, shield.Monster, value.Reason == ProjectileEndReason.Returned));
+            }
+            if (p.ParentId == 0 && value.Kind == ProjectileEventKind.Spawn
+                && p.Use.Payload is HostileProjectileOffense thrown
+                && KosisSwords.For(thrown.Monster.Variety, thrown.Attack.Effect) is { } sword)
+                KosisSwords.Release(Player, thrown.MonsterId, thrown.Monster, sword, thrown.Action, this);
+
             // A gem skill's server-drawn projectile plays its rig's impact clip where it stops (Projectiles.dat
             // ImpactAnimationIds: Fireball's fireball_explode), as a monster's does. Without one the object was only
             // removed, so a triggered, totem, trap or mine Fireball showed no explosion, while the client plays it for

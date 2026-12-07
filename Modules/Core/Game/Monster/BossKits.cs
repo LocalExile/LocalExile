@@ -1064,8 +1064,8 @@ public static class BossKits
         bool ownArea = groundSpec?.At != ActionClasses.GroundAt.ProjectileEnd
             && (skillRadius > 0 || groundSpec?.At == groundAt);
         if (attack.Projectile is null && (groundSpec?.At == ActionClasses.GroundAt.ProjectileEnd || fromUser || attack.Ranged && !ownArea)
-            && ArtShot(catalog, effect, level) is { } shot)
-            attack = attack with { Projectile = shot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+            && ArtShot(catalog, effect, level) is { } artShot)
+            attack = attack with { Projectile = artShot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, artShot) };
         if (attack.Projectile is not null)
             return attack with { Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, spell) };
         if (fromUser)
@@ -1631,6 +1631,7 @@ public static class BossKits
         for (int i = 0; i < count; i++)
         {
             var entry = kit[i];
+            if (entry.ContinuationOnly || TulShield.Blocked(monster, entry.Effect)) continue;
             var atk = entry.Attack;
             // Cheap geometric & cooldown filters first before touching usability/corpse/summon queries.
             if (atk.Range < distance) continue;
@@ -1766,7 +1767,8 @@ public static class BossKits
         for (int i = 0; i < kit.Count; i++)
         {
             var entry = kit[i];
-            if (entry.TriggerThreshold != 0 || (isArakaali && !Arakaali.Allowed(monster, entry.Effect))) continue;
+            if (entry.ContinuationOnly || entry.TriggerThreshold != 0 || TulShield.Blocked(monster, entry.Effect)
+                || (isArakaali && !Arakaali.Allowed(monster, entry.Effect))) continue;
             var atk = entry.Attack;
             bool ok = IsSkillUsable(player, monsterId, monster, atk, now, usable, cachedAreaLists);
             bool noCooldown = entry.CooldownSeconds <= 0;

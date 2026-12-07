@@ -730,6 +730,18 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     void End(ProjectileEntity p, ProjectileEndReason reason, bool allowReturn = true, ProjectileActorKey? victim = null,
         ProjectileVector? terrainNormal = null, ProjectileActorKey? hitTarget = null)
     {
+        if (reason == ProjectileEndReason.Returned && p.Profile.TrackReturnAnchor)
+        {
+            if (p.Use.ReturnPosition(world, Now) is not { } anchor)
+                reason = ProjectileEndReason.Consumed;
+            else if ((anchor - p.Position) is { Length: > .5 } offset && Now < p.ExpiresAt)
+            {
+                p.Direction = offset.Unit;
+                p.Remaining = offset.Length;
+                Publish(ProjectileEventKind.Redirect, p);
+                return;
+            }
+        }
         if (allowReturn && ReturnDestination(p, reason) is { } destination)
         {
             if (p.Profile.EndAreaOnReturnTurnaround && AllowsEndArea(p, reason) && p.Profile.EndArea is { } turnArea)
