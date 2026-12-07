@@ -105,7 +105,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (not yet checked live).
 - Direct vendor equipment purchases validate placement, preserve payment on failure and refresh equipped items; 3.29.3c belt purchase/swap protocol controls pass; rendered UI checks remain open.
 - Kirac's maps cost Gold by tier and Orbs of Chance by rarity (client costs); stock is normal, magic, rare or corrupted,
-  with no influenced or special maps yet ([17](../docs/protocol/17-npcs.md)); not yet checked in game.
+  with no influenced or special maps yet ([17](../docs/protocol/17-npcs.md)); prices checked live.
 
 - Faustus's Currency Exchange works with built-in baseline chaos ratios when `liveeconomy` rates are absent,
   distinct `0x2f9` refusal codes for gold/currency/slots/market, `0x2ef` query results, and `0x2ed` claim modes.
