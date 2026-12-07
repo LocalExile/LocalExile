@@ -222,6 +222,11 @@ static class AtlasBosses
     internal const int DreadShrinkingNovaEffect = 7649;
     internal const int DreadEyebeamIceEffect = 7650;
     internal const int DreadTeleSlamEffect = 7661;
+    internal const int DreadEmberTendrilsEffect = 9905;
+    internal const int DreadBeamArray = 10369;
+    internal const int DreadBeamSingle = 10370;
+    internal const int DreadBeamPayload = 9543;
+
     // The casts that own the clips (GrantedEffects.Animation through SpectacularDemonBoss.act); the effects above with no
     // Animation are the sub-skills they land.
     internal const int DreadAltMeleeEffect = 12695;        // BenevolenceAltMelee: OffMelee attack_01, cascadeslam at 1.91 s
