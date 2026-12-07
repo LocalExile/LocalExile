@@ -84,7 +84,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Not checked live: ground immunities, bleeding removal on warcry, Assassin's Mark after this change.
   Not read yet: nearby-enemy auras, reflect, Unholy Might, Conflux, damage against ailing enemies,
   damage over time with attacks and the weapon-local ailment stats.
-- Item modifier effect and affix-cap implicits. Docs: [13](../docs/protocol/13-items.md), "Item modifier effect".
+- Item modifier effect and affix-cap implicits, plus tagged explicit-modifier magnitude scaling (live client check
+  pending for tagged scalers). Docs: [13](../docs/protocol/13-items.md), "Item modifier effect".
 - Eldritch unique-enemy-presence implicits on player equipment gate on a living hostile unique enemy within 80 cells;
   combat flask affixes cover shock/burning cleanse, low-life/low-mana instant recovery, life recovery on mana flask
   use, kill-charge multipliers, and Life Flask Onslaught (live client verification pending).

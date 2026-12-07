@@ -130,7 +130,7 @@ public static class ItemModStats
             var characterValue = subject.Value;
             subject = subject with { Value = key => itemValue(item, key) ?? characterValue?.Invoke(key), ItemValue = null };
         }
-        var effect = Effect(item, mods);
+        var effect = Effect(item, mods, out var taggedEffect);
         var rule = game?.ItemModifierValues(item, mods);
         foreach (var mod in AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
@@ -139,7 +139,7 @@ public static class ItemModStats
                 // Resistances") carries that aura's stats in the same row; they belong to the nearby enemies or allies,
                 // never to the wearer (Eye of Malice, The Admiral). No seeded unique mixes one with self stats.
                 if (row.Stats.Any(IsOthersAura)) continue;
-                long percent = EffectPercent(mod, row, effect);
+                long percent = EffectPercent(mod, row, effect, in taggedEffect);
                 // Eldritch "while a Pinnacle Boss is in your Presence": a mod carrying the condition stat only
                 // reaches the character while a Pinnacle Boss is in presence. The condition stat itself is local,
                 // so it never reaches this global sum; the gate is on the mod, decided here — the one place every
@@ -172,22 +172,28 @@ public static class ItemModStats
                 if (derived[i].Local == local) yield return (derived[i].Id, derived[i].Value);
     }
 
-    /// <summary>The item's own increased-effect stats, summed raw: explicit (every explicit modifier), prefix,
-    /// suffix, and unveiled explicit modifiers (Cane of Kulemak). The stats are local, so they are read here rather
-    /// than from the character's list.</summary>
-    static (long Explicit, long Prefix, long Suffix, long Unveiled) Effect(Item item, ModCatalog mods)
+    /// <summary>The item's own increased-effect stats, summed raw in one pass: explicit (every explicit modifier),
+    /// prefix, suffix, unveiled explicit modifiers (Cane of Kulemak), and tagged explicit-mod scalers.</summary>
+    static (long Explicit, long Prefix, long Suffix, long Unveiled) Effect(Item item, ModCatalog mods,
+        out ExplicitModTagScaling.TaggedExplicitModEffects tagged)
     {
         long explicitAll = 0, prefix = 0, suffix = 0, unveiled = 0;
+        tagged = default;
         foreach (var mod in AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
-                    switch (row.Stats[s].Id)
+                {
+                    uint id = row.Stats[s].Id;
+                    int value = mod.Values[s];
+                    switch (id)
                     {
-                        case ExplicitEffect: explicitAll += mod.Values[s]; break;
-                        case PrefixEffect: prefix += mod.Values[s]; break;
-                        case SuffixEffect: suffix += mod.Values[s]; break;
-                        case UnveiledEffect: unveiled += mod.Values[s]; break;
+                        case ExplicitEffect: explicitAll += value; break;
+                        case PrefixEffect: prefix += value; break;
+                        case SuffixEffect: suffix += value; break;
+                        case UnveiledEffect: unveiled += value; break;
+                        default: ExplicitModTagScaling.Accumulate(ref tagged, mod.Section, id, value); break;
                     }
+                }
         return (explicitAll, prefix, suffix, unveiled);
     }
 
@@ -197,24 +203,26 @@ public static class ItemModStats
         || row.Id.StartsWith("JunMasterVeiled", StringComparison.Ordinal);
 
     /// <summary>How much the item's effect stats raise this modifier: only explicit affixes are affected, by the
-    /// all-explicit stat, the stat for their own side, plus unveiled modifier effect when unveiled.</summary>
-    static long EffectPercent(ItemMod mod, ModCatalog.Mod row, (long Explicit, long Prefix, long Suffix, long Unveiled) effect) =>
+    /// all-explicit stat, the stat for their own side, unveiled modifier effect, and tagged explicit-mod scalers.</summary>
+    static long EffectPercent(ItemMod mod, ModCatalog.Mod row, (long Explicit, long Prefix, long Suffix, long Unveiled) effect,
+        in ExplicitModTagScaling.TaggedExplicitModEffects tagged) =>
         mod.Section != ModSection.Explicit ? 0
         : effect.Explicit
             + (row.GenerationType == ItemRolls.Prefix ? effect.Prefix
                 : row.GenerationType == ItemRolls.Suffix ? effect.Suffix : 0)
-            + (effect.Unveiled != 0 && IsVeiledMod(row) ? effect.Unveiled : 0);
+            + (effect.Unveiled != 0 && IsVeiledMod(row) ? effect.Unveiled : 0)
+            + ExplicitModTagScaling.BonusPercentFor(row, in tagged);
 
     /// <summary>The rolled value of a native item modifier, including the item's explicit affix scaling.</summary>
     public static int ModifierStatValue(Item item, ModCatalog mods, uint stat)
     {
-        var effect = Effect(item, mods);
+        var effect = Effect(item, mods, out var tagged);
         long value = 0;
         foreach (var mod in item.Mods)
             if (mods.ByHash(mod.Hash) is { } row)
                 for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
                     if (row.Stats[i].Id == stat)
-                        value += Scale(mod.Values[i], EffectPercent(mod, row, effect));
+                        value += Scale(mod.Values[i], EffectPercent(mod, row, effect, in tagged));
         return AttributeModifiers.Signed(value);
     }
 
@@ -226,7 +234,8 @@ public static class ItemModStats
         && (id.Contains("nearby", StringComparison.OrdinalIgnoreCase)
             || id.EndsWith("_debuff", StringComparison.OrdinalIgnoreCase));
 
-    static bool IsEffectStat(uint id) => id is ExplicitEffect or PrefixEffect or SuffixEffect or UnveiledEffect;
+    static bool IsEffectStat(uint id) => id is ExplicitEffect or PrefixEffect or SuffixEffect or UnveiledEffect
+        || ExplicitModTagScaling.IsTaggedExplicitEffectStat(id);
 
     /// <summary>The Eldritch condition stat (Stats 15802, IsLocal): a mod carrying it with a nonzero value only
     /// applies while a Pinnacle Boss is in the wearer's presence (1,362 Mods rows, value 1).</summary>
