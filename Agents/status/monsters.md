@@ -144,7 +144,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster AI: area-owned scheduler, one executor action per body and idle LOD
   ([refactor](../docs/refactor/monster-ai.md)).
   The planner, phase order and S23 co-op handoff match base; Budgeted keeps the area-wide chase clock.
-  A committed test pins the planner handoff and in-process traces cover the area host path.
+  The runtime suite pins the planner handoff (kept on `refactor/actor-runtime-tests`).
+  In-process traces cover the area host path.
   Chance-on-hit knockback, an isolated Rampage cancel and the 135-cell leash held live.
   Two-client map co-op shares one instance and gets one fight start plus one viewer-scoped bar per connection.
 - Scripted encounters (Gruthkul, Atlas, Act 6-10) are per-instance `IEncounter` objects on one area host:

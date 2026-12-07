@@ -83,18 +83,21 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 
 ## Tests and evidence
 
-- Focused host tests: pass guard, bind-before-step, register/replace in place, one live object across
-  passes, stop/clear.
-- Test contract labels: `Trait("contract", "runtime")` is an invariant that must survive boss re-authoring;
-  `authored-content` is a player-visible boss baseline, updated in the same PR as the content; `parity` is
+- Runtime invariant suite (local, not committed): the scheduler, pass, executor, targeting, ability-selection
+  and encounter-host tests (112 cases) live on the fork branch `refactor/actor-runtime-tests` (`ef04982ee`).
+  Since #1956 makes `tests/` maintainer-only, the suite is run locally against the Gateway project's Game
+  reference and is not part of this PR. It covers the pass guard, bind-before-step, register/replace in place,
+  one live object across passes, stop/clear, and the executor/encounter invariants.
+- Suite conventions (kept with the branch): `Trait("contract", "runtime")` marks an invariant that must survive
+  boss re-authoring; `authored-content` is a player-visible boss baseline, updated with the content; `parity` is
   temporary copied-oracle evidence with a retirement condition; `known-gap` records a documented residual.
-  Boss-named runtime/integration tests are seams, not a general runtime specification, and the legacy
-  selector/registry parity classes are deleted when their legacy paths are removed.
-- Full suites on the integration head (merge `5d9853106`): Release build; Data 47/47; Core 568/568;
-  Gateway **1532 passed, 1 skipped, 0 failed** (1533); `mod-compat` 8 published mods, 0 missing
+- Full suites on the pre-trim integration head `b677a8e0e` (merge `5d9853106`): Release build; Data 47/47;
+  Core 568/568; Gateway **1532 passed, 1 skipped, 0 failed** (1533), including the runtime suite. After #1956
+  trims Gateway.Tests to framework invariants, the post-merge head `fe08306a6` (merge `0efe63071`) passes
+  Data 47/47, Core 568/568 and Gateway **18 passed, 1 skipped** (19); `mod-compat` 8 published mods, 0 missing
   (upstream removed the old `pob-1.0.5` asset).
 - `PerfBench boss` (The Shaper, `MapWorldsShapersRealm`, seed 1, fixed adds; 75% intermission warmed,
-  50% measured): host pass **0.022 ms average / 0.653 ms peak**, area frame 0.452/1.674 ms against
+  50% measured): host pass **0.022 ms average / 0.876 ms peak**, area frame 0.476/1.651 ms against
   the 4 ms per-area-frame budget; executor invariant `ok`; phases 2. `PerfBench busy` **132.629
   ms/game second** (an earlier same-machine upstream run: 196.778). `PerfBench planner` **793.44 µs/step
   and 80.088 KB/step** against upstream `c23dcebab` alone at 881.195 µs/step and 80.109 KB/step, in
@@ -133,23 +136,23 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   `EncounterLeaving`/`StopEncounters` isolate a throwing encounter so the rest still clean up. The
   2026-12-07 live run confirmed the exact chance-on-hit knockback, an isolated Rampage cancel and the
   135-cell leash; the concurrent duplicate-start race remains `not-reproduced` because the live stack
-  has one host, and is covered by the committed concurrency test.
+  has one host, and is covered by the suite's concurrency test (kept on the tests branch).
 - In-process differential (2026-12-07, base `d8f9073fc` vs head `6a2927b98`, one runner built in each
   worktree, two runs per side): S01-S09, S11, S13 and S14 produced byte-identical normalized traces, so the
   `Monsters.cs` `PlanMonsterAi` -> `MonsterAiPass`/`MonsterPlanPhases` hunk keeps phase/order/state behavior.
   S23 first found an area-wide cadence residual; Base now keys the chase clock per acting player and the
-  re-run is byte-identical to base, while Budgeted keeps the area clock. A committed test drives the real
+  re-run is byte-identical to base, while Budgeted keeps the area clock. The suite's S23 test drives the real
   `PlanMonsterAi` path with a Base cadence across a co-op handoff, so dropping the acting player from the cadence
   call sites fails the suite. S15-S17/S20-S22 are head-only invariants (host, PhaseController, King host, leaving
   route, intents); S18/S19 (Abberath/Shaper) remain `not-reproduced`; map-realm co-op is confirmed
   live through the hideout/map-device path (first-bind bar caveat below). Full report:
   `artifacts/pr-1914/parity/evidence/03-in-process/03-report.md` (local, not committed).
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1517 passed, 1 skipped,
-  0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
-  concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key, the base MinAgroRange targeting,
-  SideBoss/Gemling kill semantics, both AI timing modes, encounter leaving/stop isolation and the Atlas
-  per-viewer boss bar. The unused test-only `MonsterBrain` action lifecycle was removed; its state/target
-  mirror remains. `mod-compat`
+- Review-fix verification: build 0 warnings/0 errors; Data 47/47; Core 568/568; the pre-trim Gateway suite ran
+  locally from the tests branch (1532 passed, 1 skipped), including regression cases for the production
+  knockback/Rampage/stun executor wiring, the King concurrent-start race, the grace taunt, the Act 6-8
+  `Leaving` key, the base MinAgroRange targeting, SideBoss/Gemling kill semantics, both AI timing modes,
+  encounter leaving/stop isolation and the Atlas per-viewer boss bar. The unused test-only `MonsterBrain`
+  action lifecycle was removed; its state/target mirror remains. `mod-compat`
   checks the 8 currently published mods with 0 missing; upstream removed the old `pob-1.0.5` asset. `PerfBench boss`
   on the Base default:
   host pass **0.022-0.026 ms average / 0.631-1.184 ms peak**; `planner` **730.649-735.971 us/step and

@@ -80,18 +80,19 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## Evidence
 
-- Integration head (merge `5d9853106` plus the branch): Release build 0 warnings/0 errors;
-  Data 47/47; Core 568/568; Gateway 1532 passed, 1 skipped (1533);
-  `mod-compat` 8 published mods, 0 missing (upstream removed `pob-1.0.5`).
+- Integration head (merge `0efe63071`): Release build 0 warnings/0 errors; Data 47/47; Core 568/568;
+  Gateway 18 passed, 1 skipped (19) after #1956 trims the Gateway suite; `mod-compat` 8 published mods,
+  0 missing (upstream removed `pob-1.0.5`).
 - One-hour flagless soak on the refactor head: `started=39207 completed=39206
   rejected=0 cancelled=0 invariant=ok`; continuous melee and ranged attacks.
 - Hot reload: Game unloaded/loaded, counters reset, monsters kept acting.
-- `PerfBench planner` 730.649-735.971 us/step and 80.088 KB/step; `busy`
-  157.680 / 170.169 / 198.433 ms per game second (median 170.169). Neither busy
-  range has a same-run upstream baseline; the spread is wider than +/-20%.
+- `PerfBench planner` 793.44 us/step and 80.088 KB/step; `busy`
+  132.629 ms per game second. The busy figure has no same-run upstream baseline;
+  the shared machine's spread is wider than +/-20%.
 
-The AI suite is kept as the refactor's regression suite; the pull request needs
-the maintainer's `extra-tests` label.
+The 112-case AI suite is kept on the fork branch `refactor/actor-runtime-tests` (`ef04982ee`) and is run
+locally; per #1956 it is not committed (`tests/` is maintainer-only). On the pre-trim head `b677a8e0e` it
+passed 1532/1/0 (1533).
 
 ## Follow-ups
 
