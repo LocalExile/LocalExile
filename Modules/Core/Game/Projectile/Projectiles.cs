@@ -605,10 +605,14 @@ public static partial class Game
         // create or removal queued meanwhile (a flight's end, an explosion's effect) bars only that object: its later
         // records start a group behind it, the other objects' records still join (a create closing the group split one
         // explosion's life updates over three frames).
-        sealed class WorldGroup
+        readonly record struct WorldGroupItem(uint Id, Func<byte[][]?> Snapshot, string? Log);
+
+        sealed class WorldGroup(WorldGroupItem first)
         {
-            public readonly List<(uint Id, Func<byte[][]?> Snapshot, string? Log)> Items = [];
-            public readonly HashSet<uint> Barred = [];
+            public readonly WorldGroupItem First = first;
+            public List<WorldGroupItem>? Items;
+            public HashSet<uint>? Barred;
+            public void Add(WorldGroupItem item) => (Items ??= [First]).Add(item);
         }
         // The producer may still be appending when the output reader takes this group.
         readonly Lock worldGroupGate = new();
@@ -671,18 +675,17 @@ public static partial class Game
             {
                 if (create || remove)
                 {
-                    openWorld?.Barred.Add(id);
+                    if (openWorld is { } active) (active.Barred ??= []).Add(id);
                     if (output.Writer.TryWrite(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake))) return;
                 }
-                else if (openWorld is { } open && !open.Barred.Contains(id))
+                else if (openWorld is { } open && open.Barred?.Contains(id) != true)
                 {
-                    open.Items.Add((id, snapshot, log));
+                    open.Add(new(id, snapshot, log));
                     return;
                 }
                 else
                 {
-                    var group = new WorldGroup();
-                    group.Items.Add((id, snapshot, log));
+                    var group = new WorldGroup(new(id, snapshot, log));
                     if (output.Writer.TryWrite(() => SendWorldGroup(group)))
                     {
                         openWorld = group;
@@ -707,16 +710,17 @@ public static partial class Game
             return life > 0 && monsters.TryGetValue(id, out var m) && m.Dead ? life : null;
         }
 
-        async Task SendWorldGroup(WorldGroup queued)
+        Task SendWorldGroup(WorldGroup queued)
         {
             lock (worldGroupGate)
                 if (ReferenceEquals(openWorld, queued)) openWorld = null;
-            var group = queued.Items;
-            if (group.Count == 1)
-            {
-                await SendWorldRecordsNow(group[0].Id, group[0].Snapshot, group[0].Log, false, false, false);
-                return;
-            }
+            if (queued.Items is { } group) return SendGroupedWorldRecords(group);
+            var first = queued.First;
+            return SendWorldRecordsNow(first.Id, first.Snapshot, first.Log, false, false, false);
+        }
+
+        async Task SendGroupedWorldRecords(List<WorldGroupItem> group)
+        {
             var world = Player.Connection.WorldOutput;
             var targets = new Dictionary<uint, WorldObject>();
             foreach (var (id, _, _) in group)
