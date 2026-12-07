@@ -79,7 +79,10 @@ public static class FxRules
 
     /// <summary>Every enabled fx rule the engine can carry out, skipping any rule id in <paramref name="skipIds"/>.</summary>
     public static List<Compiled> Compile(IReadOnlyList<GameDataStore.FxRuleRow> rows, IReadOnlySet<string>? skipIds,
-        Action<string, string>? refused = null)
+        Action<string, string>? refused = null) => Compile(rows, skipIds, EffectRules.VocabularyFor(null), refused);
+
+    internal static List<Compiled> Compile(IReadOnlyList<GameDataStore.FxRuleRow> rows, IReadOnlySet<string>? skipIds,
+        EffectRules.Vocabulary vocabulary, Action<string, string>? refused)
     {
         var result = new List<Compiled>();
         var ords = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -96,7 +99,7 @@ public static class FxRules
             if (IsMonsterRuleRow(row)) continue;
             try
             {
-                var rule = Engine(row);
+                var rule = Engine(row, vocabulary);
                 if (row.When[0].Trigger == "kill_after_recovery"
                     && (row.Position is not long position || !recoveryPositions.Add(position)))
                     throw new FormatException("a kill_after_recovery rule needs a unique position");
@@ -525,8 +528,9 @@ public static class FxRules
         (_localStats ??= [.. ClientTables.Table("Stats").Where(r => r.Bool("IsLocal")).Select(r => r.Text("Id") ?? "")]).Contains(stat);
 
     // The rule without its source, in the engine's own form (EffectRules.Parse reads it).
-    static JsonObject Engine(GameDataStore.FxRuleRow row)
+    static JsonObject Engine(GameDataStore.FxRuleRow row, EffectRules.Vocabulary vocabulary)
     {
+        JsonNode? Value(JsonNode? node) => ReadValue(node, vocabulary);
         if (row.When.Count != 1) throw new FormatException(row.When.Count == 0 ? "no trigger" : "several triggers have no code yet");
         var (trigger, whenArgs) = row.When[0];
         if (!Triggers.TryGetValue(trigger, out string? when)) throw new FormatException($"the trigger \"{trigger}\" has no code yet");
@@ -643,7 +647,7 @@ public static class FxRules
                 {
                     JsonNode? ofNode = null;
                     if (condition == "count" && !with.Remove("of", out ofNode)) throw new FormatException("\"count\" needs \"of\"");
-                    var check = new JsonObject { ["fact"] = ofNode is null ? "poisons" : CounterName(ofNode.GetValue<string>()) };
+                    var check = new JsonObject { ["fact"] = ofNode is null ? "poisons" : CounterName(ofNode.GetValue<string>(), vocabulary) };
                     if (negate) check["not"] = true;
                     foreach (var (name, part) in with)
                         if (name is "at_least" or "at_most") check[name] = Value(part);
@@ -677,7 +681,7 @@ public static class FxRules
                     }));
                     break;
                 default:
-                    if (EffectRules.HasCustomCondition(condition))
+                    if (vocabulary.Conditions.ContainsKey(condition))
                         Add(facts, group, Fact(condition));
                     else
                         throw new FormatException($"the condition \"{condition}\" has no code yet");
@@ -1036,7 +1040,7 @@ public static class FxRules
                     effect["to"] = with["to"]?.DeepClone() ?? "chaos";
                     break;
                 default:
-                    if (EffectRules.TryGetAction(action, out var customKind))
+                    if (vocabulary.Actions.TryGetValue(action, out var customKind))
                     {
                         effect["kind"] = action;
                         foreach (var (k, part) in with)
@@ -1084,8 +1088,9 @@ public static class FxRules
     // A value as the tables write it ({"from":"roll"}, {"from":"stat","stat":...}, {"from":"source","name":...},
     // {"from":"event","name":...}, {"fixed":n} or a bare number; any with "per": a number of the event), as the
     // engine reads it.
-    static JsonNode? Value(JsonNode? node)
+    static JsonNode? ReadValue(JsonNode? node, EffectRules.Vocabulary vocabulary)
     {
+        string Name(string name) => CounterName(name, vocabulary);
         if (node is null) return null;
         if (node is not JsonObject written) return node.DeepClone();
         if (written.Count == 0) return null;
@@ -1097,15 +1102,15 @@ public static class FxRules
                 case "from": break;
                 case "stat" when from == "stat": value["stat"] = part?.DeepClone(); break;
                 case "name" when from == "source": value["data"] = part?.DeepClone(); break;
-                case "name" when from is "event" or "count": value["count"] = CounterName(part!.GetValue<string>()); break;
-                case "count" when from is null: value["count"] = CounterName(part!.GetValue<string>()); break;
-                case "name" when from == "counter": value["count"] = CounterName("counter:" + part!.GetValue<string>()); break;
-                case "id" or "quantity" or "name" when from == "quantity": value["count"] = CounterName("quantity:" + part!.GetValue<string>()); break;
+                case "name" when from is "event" or "count": value["count"] = Name(part!.GetValue<string>()); break;
+                case "count" when from is null: value["count"] = Name(part!.GetValue<string>()); break;
+                case "name" when from == "counter": value["count"] = Name("counter:" + part!.GetValue<string>()); break;
+                case "id" or "quantity" or "name" when from == "quantity": value["count"] = Name("quantity:" + part!.GetValue<string>()); break;
                 case "fixed" or "scale" or "fallback" or "min" or "max" or "skill": value[name] = part?.DeepClone(); break;
-                case "per" when part is JsonValue: value["per"] = CounterName(part.GetValue<string>()); break;
+                case "per" when part is JsonValue: value["per"] = Name(part.GetValue<string>()); break;
                 case "per" when part is JsonObject per:
                     var steps = (JsonObject)per.DeepClone();
-                    if (steps["of"] is JsonValue of) steps["of"] = CounterName(of.GetValue<string>());
+                    if (steps["of"] is JsonValue of) steps["of"] = Name(of.GetValue<string>());
                     value["per"] = steps;
                     break;
                 default: throw new FormatException($"a value has no \"{name}\"" + (from is null ? "" : $" from \"{from}\""));
@@ -1119,11 +1124,11 @@ public static class FxRules
 
     // A count as the tables name it: the engine's own name, or the names the "count" condition of fx_conditions uses
     // for modifier rows ("strength", "equipped_magic").
-    static string CounterName(string name) =>
-        EffectRules.FindCounter(name) is not null ? name
-        : name.StartsWith("equipped_", StringComparison.Ordinal) && EffectRules.FindCounter("equipped:" + name["equipped_".Length..]) is not null ? "equipped:" + name["equipped_".Length..]
-        : EffectRules.FindCounter(name) is null && EffectRules.FindCounter("equipped:" + name) is not null ? "equipped:" + name
-        : EffectRules.FindCounter("stat:" + name) is not null ? "stat:" + name
+    static string CounterName(string name, EffectRules.Vocabulary vocabulary) =>
+        vocabulary.FindCounter(name) is not null ? name
+        : name.StartsWith("equipped_", StringComparison.Ordinal) && vocabulary.FindCounter("equipped:" + name["equipped_".Length..]) is not null ? "equipped:" + name["equipped_".Length..]
+        : vocabulary.FindCounter(name) is null && vocabulary.FindCounter("equipped:" + name) is not null ? "equipped:" + name
+        : vocabulary.FindCounter("stat:" + name) is not null ? "stat:" + name
         : throw new FormatException($"nothing counts \"{name}\"");
 
     static JsonObject Object(string text) => JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text) as JsonObject

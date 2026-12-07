@@ -21,38 +21,26 @@ public static partial class EffectRules
 
     public static void RegisterCounter(Counter counter)
     {
-        Counters[counter.Name] = counter;
-        lock (Gate) _table = new(-1, -1, [], new(), []);
+        lock (Gate) { Counters[counter.Name] = counter; InvalidateLocked(); }
     }
 
     /// <summary>Every name that starts with <paramref name="prefix"/> (its own ":" included) is asked of
     /// <paramref name="make"/> with the rest of the name; null when that name means nothing.</summary>
     public static void RegisterCounterFamily(string prefix, Func<string, Counter?> make)
     {
-        CounterFamilies[prefix] = make;
-        lock (Gate) _table = new(-1, -1, [], new(), []);
+        lock (Gate) { CounterFamilies[prefix] = make; InvalidateLocked(); }
     }
 
-    public static Counter? FindCounter(string name)
-    {
-        if (Counters.TryGetValue(name, out var known)) return known;
-        foreach (var (prefix, make) in CounterFamilies)
-            if (name.StartsWith(prefix, StringComparison.Ordinal) && make(name[prefix.Length..]) is { } made)
-                return Counters.GetOrAdd(name, made);
-        return null;
-    }
+    public static Counter? FindCounter(string name) => VocabularyFor(null).FindCounter(name);
 
     /// <summary>The counter a rule names, refused when it is not there or the event cannot answer it.</summary>
-    static Counter CounterFor(string name, What when, string whenName)
+    static Counter CounterFor(string name, What when, string whenName, Vocabulary vocabulary)
     {
-        var counter = FindCounter(name) ?? throw new FormatException($"nothing counts \"{name}\"");
+        var counter = vocabulary.FindCounter(name) ?? throw new FormatException($"nothing counts \"{name}\"");
         if (counter.IsLive && when == What.Worn) throw new FormatException($"\"{name}\" is read when a rule fires, and a \"worn\" rule does not fire");
         if (counter.Events is { } events && !events.Contains(when)) throw new FormatException($"the event \"{whenName}\" has no \"{name}\"");
         return counter;
     }
-
-    static double CountNow(string name, CombatEvent e, Player player) =>
-        FindCounter(name) is { Live: { } live } ? live(player, e) : 0;
 
     // What the server counts itself. Live counts read the event's enemy at the event's own time where its site gave one.
     static readonly bool BuiltinCounters = AddBuiltinCounters();

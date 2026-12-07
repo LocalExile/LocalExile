@@ -568,9 +568,10 @@ public static partial class EffectRules
         var errors = new List<string>();
         var counted = FxRules.CountedCharges(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"counted {rule}: {why}"));
         var countedKinds = counted.ToDictionary(c => c.Name, StringComparer.Ordinal);
-        foreach (var compiled in FxRules.Compile(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"{rule}: {why}")))
+        var vocabulary = VocabularyFor(null);
+        foreach (var compiled in FxRules.Compile(snapshot.FxRules, fast.ClaimedRuleIds, vocabulary, (rule, why) => errors.Add($"{rule}: {why}")))
         {
-            try { _ = Parse(compiled.Stat, compiled.Ord, compiled.Json, countedKinds); }
+            try { _ = Parse(compiled.Stat, compiled.Ord, compiled.Json, countedKinds, vocabulary); }
             catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
             { errors.Add($"{compiled.Rule} ({compiled.Stat}): {e.Message}"); }
         }

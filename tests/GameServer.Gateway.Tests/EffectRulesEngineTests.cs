@@ -48,14 +48,6 @@ public sealed class EffectRulesEngineTests
         Assert.Null(EffectRules.GetRule(testRuleStat));
 
         const string phasingStat = "phasing_for_4_seconds_on_kill_%";
-        static Player Actor(string league, params string[] members)
-        {
-            var definition = new League(league, league, false, false) { Modules = members };
-            return new Player(new(99, "mod-hooks-test", 100, 100, 100, 100, null, []), 1, 1)
-            {
-                Instance = new(), LeagueModule = new(definition, ServerLeagues.ModulesOf(definition)), PlayerLife = 100,
-            };
-        }
         var player = Actor("Custom", "Core/Game", modId);
         var standard = Actor("Standard", "Core/Game");
         static bool GrantsPhasing(Player actor)
@@ -158,6 +150,74 @@ public sealed class EffectRulesEngineTests
         EffectRules.FireCustomTrigger(player, "test_custom_ping");
         Assert.Equal(14, observedValue);
         Assert.False(EffectRules.Listens(player, EffectRules.What.Custom));
+
+        CheckScopedProviders(releaseNewestFirst: true);
+        CheckScopedProviders(releaseNewestFirst: false);
+    }
+
+    static Player Actor(string league, params string[] members)
+    {
+        var definition = new League(league, league, false, false) { Modules = members };
+        return new Player(new(99, "mod-hooks-test", 100, 100, 100, 100, null, []), 1, 1)
+        {
+            Instance = new(), LeagueModule = new(definition, ServerLeagues.ModulesOf(definition)), PlayerLife = 100,
+        };
+    }
+
+    static void CheckScopedProviders(bool releaseNewestFirst)
+    {
+        const string a = "effects-provider-a", b = "effects-provider-b";
+        const string action = "test_record_provider", condition = "test_ready_provider";
+        var standard = Actor("Standard");
+        var onlyA = Actor("OnlyA", a);
+        var onlyB = Actor("OnlyB", b);
+        var both = Actor("Both", a, b);
+        string? checkedBy = null, firedBy = null;
+        double amount = 0;
+
+        EffectRules.Kind Action(string name) => new(action, ["amount"], [], fire =>
+        {
+            firedBy = name;
+            amount = fire.Number("amount");
+        });
+        void Register(string name, double value)
+        {
+            EffectRules.RegisterAction(name, Action(name));
+            EffectRules.RegisterCondition(name, condition, (_, _, _) => { checkedBy = name; return true; });
+            EffectRules.RegisterValue(name, "life", (_, _, _) => value);
+        }
+        void AssertProvider(Player actor, string expected, double? value = null)
+        {
+            checkedBy = firedBy = null;
+            amount = -1;
+            EffectRules.FireCustomTrigger(actor, "test_provider_probe");
+            Assert.Equal((expected, expected, value ?? actor.PlayerLife), (checkedBy, firedBy, amount));
+        }
+        // The base rule uses the built-in life counter. The same two C# providers replace all three names.
+        using var baseAction = EffectRules.RegisterAction("", Action("base"));
+        using var baseCheck = EffectRules.RegisterCondition("", condition, (_, _, _) => { checkedBy = "base"; return true; });
+        using var rule = EffectRules.Add([new EffectRules.NewRule("test_provider_rule", "Provider scope",
+            [("always", "")], [("custom", """{"event":"test_provider_probe"}""")], [(0, condition, false, "{}")],
+            [(action, "{}", "self", "{}", """{"count":"life"}""", "[]")])]);
+        try
+        {
+            AssertProvider(both, "base");
+            Register(a, 7);
+            Register(b, 11);
+            AssertProvider(standard, "base");
+            AssertProvider(onlyA, a, 7);
+            AssertProvider(onlyB, b, 11);
+            AssertProvider(both, b, 11);
+            GameEventOwners.Release(releaseNewestFirst ? b : a, GameEventOwners.ModuleRank);
+            AssertProvider(both, releaseNewestFirst ? a : b, releaseNewestFirst ? 7 : 11);
+            AssertProvider(releaseNewestFirst ? onlyB : onlyA, "base");
+        }
+        finally
+        {
+            GameEventOwners.Release(a, GameEventOwners.ModuleRank);
+            GameEventOwners.Release(b, GameEventOwners.ModuleRank);
+        }
+        AssertProvider(both, "base");
     }
 
     [Fact]

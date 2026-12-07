@@ -55,10 +55,17 @@ public static partial class EffectRules
         /// <summary>The value for one event: <paramref name="resolved"/> is what <see cref="Resolve"/> gave for the
         /// actor; <paramref name="count"/> reads a live count.</summary>
         public double ForEvent(double resolved, Func<string, double> count)
+            => ForEvent(resolved, Count is { IsLive: true } c ? count(c.Name) : null,
+                Per is { IsLive: true } p ? count(p.Name) : null);
+
+        internal double ForEvent(double resolved, Player player, CombatEvent e) =>
+            ForEvent(resolved, Count?.Live?.Invoke(player, e), Per?.Live?.Invoke(player, e));
+
+        double ForEvent(double resolved, double? count, double? per)
         {
             double value = resolved;
-            if (Count is { IsLive: true } live) { double raw = count(live.Name); value = raw == 0 ? Fallback : raw * Scale; }
-            if (Per is { IsLive: true } per) value *= Steps(count(per.Name));
+            if (count is double raw) value = raw == 0 ? Fallback : raw * Scale;
+            if (per is double steps) value *= Steps(steps);
             if (Min is double min) value = Math.Max(min, value);
             if (Max is double max) value = Math.Min(max, value);
             return value;
@@ -96,6 +103,8 @@ public static partial class EffectRules
     /// the rule passes when any group does.</summary>
     public sealed record Check(string Fact, bool Not)
     {
+        internal Func<Player, CombatEvent, Source?, bool>? Predicate { get; init; }
+        internal Counter? Count { get; init; }
         public int Group { get; init; }
         public Value? AtLeast { get; init; }
         public Value? AtMost { get; init; }
@@ -213,7 +222,10 @@ public static partial class EffectRules
         public string? Word(string name) => Names[Array.IndexOf(Kind.Names, name)];
     }
 
-    public sealed record Term(string Stat, uint Key, string? Fact, bool Not);
+    public sealed record Term(string Stat, uint Key, string? Fact, bool Not)
+    {
+        internal Func<Player, CombatEvent, Source?, bool>? Predicate { get; init; }
+    }
     sealed record LiveEffect(Kind Kind, double[] Values, string?[] Names, object? Data)
     {
         // The row's values when one of them is read at fire time (Value.AtFire); null otherwise.
@@ -263,6 +275,7 @@ public static partial class EffectRules
         public readonly int Identity = Interlocked.Increment(ref _nextTableIdentity);
         public readonly Live EmptyLive = new(empty: true);
         public bool Global { get; init; }
+        public int KindCount { get; init; }
         public FastPathSet Fast { get; init; } = null!;
         public Dictionary<string, Game.CountedCharge> Counted { get; init; } = [];
         public IReadOnlyList<ChargeGains.Periodic> Periodics { get; init; } = [];
@@ -292,7 +305,6 @@ public static partial class EffectRules
     sealed record EquippedRules(PlayerInventories Items, long Changes);
     static readonly RuleTable<Player, EquippedRules> ConfiguredEquipment = new();
     static readonly Dictionary<string, Kind> Kinds = new(StringComparer.Ordinal);
-    static readonly ConcurrentDictionary<string, Func<Player, CombatEvent, Source?, bool>> CustomConditions = new(StringComparer.Ordinal);
     static readonly object Gate = new();
     static Table _table = new(-1, -1, [], new(), []);
     static readonly HashSet<string> KnownCarriers = new(StringComparer.Ordinal);
@@ -322,7 +334,7 @@ public static partial class EffectRules
         [What.Death] = ["normal", "magic", "rare", "unique", "rare_or_unique"],
     };
 
-    static bool IsValidFact(What when, string fact)
+    static bool IsValidFact(What when, string fact, Vocabulary vocabulary)
     {
         if (Facts[when].Contains(fact)) return true;
         if (fact is "low_life" or "full_life") return true;
@@ -347,21 +359,48 @@ public static partial class EffectRules
             return Game.IsValidEnemyAvoids(fact[13..]);
         if (fact.StartsWith("recently:", StringComparison.Ordinal))
             return fact.Length > 9;
-        if (CustomConditions.ContainsKey(fact)) return true;
+        if (vocabulary.Conditions.ContainsKey(fact)) return true;
         return false;
     }
 
-    internal static bool HasCustomCondition(string name) => CustomConditions.ContainsKey(name);
-
-    internal static bool TryGetAction(string name, out Kind kind)
+    // Providers are selected when compiling a league's rules. The event only invokes the selected callback.
+    internal sealed class Vocabulary
     {
-        lock (Gate) return Kinds.TryGetValue(name, out kind!);
+        public readonly Dictionary<string, Kind> Actions = new(Kinds, StringComparer.Ordinal);
+        public readonly Dictionary<string, Func<Player, CombatEvent, Source?, bool>> Conditions = new(StringComparer.Ordinal);
+        public readonly ConcurrentDictionary<string, Counter> Values = new(Counters, StringComparer.Ordinal);
+        readonly Dictionary<string, Func<string, Counter?>> families = new(CounterFamilies, StringComparer.Ordinal);
+
+        public Counter? FindCounter(string name)
+        {
+            if (Values.TryGetValue(name, out var counter)) return counter;
+            foreach (var (prefix, make) in families)
+                if (name.StartsWith(prefix, StringComparison.Ordinal) && make(name[prefix.Length..]) is { } made)
+                    return Values.GetOrAdd(name, made);
+            return null;
+        }
+    }
+
+    static Vocabulary? _globalVocabulary;
+
+    internal static Vocabulary VocabularyFor(LeagueRuntime? league)
+    {
+        lock (Gate)
+        {
+            if (league is null && _globalVocabulary is { } current) return current;
+            var vocabulary = new Vocabulary();
+            foreach (var overlay in Overlays)
+                if (overlay.AppliesTo(league)) overlay.Register?.Invoke(vocabulary);
+            if (league is null) _globalVocabulary = vocabulary;
+            return vocabulary;
+        }
     }
 
     static void InvalidateLocked()
     {
         _addedVersion++;
         _globalVersion++;
+        _globalVocabulary = null;
         _table = new(-1, -1, [], new(), []);
         _fastCache = null;
         LeagueTables.Clear();
@@ -385,23 +424,7 @@ public static partial class EffectRules
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentException.ThrowIfNullOrWhiteSpace(kind.Name);
-        lock (Gate) { Kinds[kind.Name] = kind; InvalidateLocked(); }
-        return Own(owner, new ActionHandle(kind.Name, kind));
-    }
-
-    sealed class ActionHandle(string name, Kind kind) : IDisposable
-    {
-        int _disposed;
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            lock (Gate)
-            {
-                if (Kinds.TryGetValue(name, out var existing) && ReferenceEquals(existing, kind))
-                    Kinds.Remove(name);
-                InvalidateLocked();
-            }
-        }
+        return Own(owner, ApplyOverlay(owner, [], [], v => v.Actions[kind.Name] = kind));
     }
 
     /// <summary>Registers a custom named condition check (<see cref="Fact"/>) usable in <c>fx_rules</c> <c>if</c>
@@ -411,21 +434,7 @@ public static partial class EffectRules
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (name.StartsWith('!')) throw new ArgumentException("Condition name must not start with '!'.", nameof(name));
         ArgumentNullException.ThrowIfNull(check);
-        CustomConditions[name] = check;
-        lock (Gate) InvalidateLocked();
-        return Own(owner, new ConditionHandle(name, check));
-    }
-
-    sealed class ConditionHandle(string name, Func<Player, CombatEvent, Source?, bool> check) : IDisposable
-    {
-        int _disposed;
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            if (CustomConditions.TryGetValue(name, out var current) && ReferenceEquals(current, check))
-                CustomConditions.TryRemove(name, out _);
-            lock (Gate) InvalidateLocked();
-        }
+        return Own(owner, ApplyOverlay(owner, [], [], v => v.Conditions[name] = check));
     }
 
     /// <summary>Registers a custom dynamic counter/value resolver usable in rule <c>count</c>/<c>per</c>/<c>at_least</c>/
@@ -435,21 +444,7 @@ public static partial class EffectRules
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(resolve);
         var counter = new Counter(name, (p, _) => resolve(p, null, null), (p, e) => resolve(p, e, null));
-        Counters[name] = counter;
-        lock (Gate) InvalidateLocked();
-        return Own(owner, new ValueHandle(name, counter));
-    }
-
-    sealed class ValueHandle(string name, Counter counter) : IDisposable
-    {
-        int _disposed;
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            if (Counters.TryGetValue(name, out var existing) && ReferenceEquals(existing, counter))
-                Counters.TryRemove(name, out _);
-            lock (Gate) InvalidateLocked();
-        }
+        return Own(owner, ApplyOverlay(owner, [], [], v => v.Values[name] = counter));
     }
 
     /// <summary>One rule as a mod or module writes it: the rows the fx tables hold for one rule (fx_rule_sources,
@@ -474,10 +469,11 @@ public static partial class EffectRules
     /// <summary>Temporarily suppresses rules in the leagues where the owner's hooks run.</summary>
     public static IDisposable Disable(string owner, IReadOnlyList<string> ruleIds) => Own(owner, ApplyOverlay(owner, [], ruleIds));
 
-    sealed class Overlay(string? owner, int rank, GameDataStore.FxRuleRow[] rows, string[] disabled) : IDisposable
+    sealed class Overlay(string? owner, int rank, GameDataStore.FxRuleRow[] rows, string[] disabled, Action<Vocabulary>? register) : IDisposable
     {
         public readonly GameDataStore.FxRuleRow[] Rows = rows;
         public readonly string[] Disabled = disabled;
+        public readonly Action<Vocabulary>? Register = register;
         public bool Global => rank == GameEventOwners.ModRank;
         public bool AppliesTo(LeagueRuntime? league) => Global || league is not null && GameEventOwners.AppliesTo(owner!, rank, league);
 
@@ -506,12 +502,13 @@ public static partial class EffectRules
     static volatile int _scopedCount;
     static int _addedVersion, _globalVersion;
 
-    internal static IDisposable ApplyOverlay(string? owner, IReadOnlyList<NewRule> rules, IReadOnlyList<string> disabled)
+    internal static IDisposable ApplyOverlay(string? owner, IReadOnlyList<NewRule> rules, IReadOnlyList<string> disabled,
+        Action<Vocabulary>? register = null)
     {
         var rank = string.IsNullOrWhiteSpace(owner) ? GameEventOwners.ModRank : ModHost.RankOf(owner) ?? GameEventOwners.ModuleRank;
         var overlay = new Overlay(owner, rank, [.. rules.Select(r =>
             new GameDataStore.FxRuleRow(r.Id, "added", r.Title, null, "built", r.Sources, r.When, r.If, r.Do)
-            { Position = r.Position })], [.. disabled]);
+            { Position = r.Position })], [.. disabled], register);
         lock (Gate)
         {
             Overlays.Add(overlay);
@@ -524,7 +521,7 @@ public static partial class EffectRules
     static IReadOnlyList<GameDataStore.FxRuleRow> EffectiveRowsLocked(IReadOnlyList<GameDataStore.FxRuleRow> baseRows, LeagueRuntime? league = null)
     {
         if (Overlays.Count == 0) return baseRows;
-        var active = Overlays.Where(o => o.AppliesTo(league)).ToArray();
+        var active = Overlays.Where(o => (o.Rows.Length != 0 || o.Disabled.Length != 0) && o.AppliesTo(league)).ToArray();
         if (active.Length == 0) return baseRows;
         var disabled = active.SelectMany(o => o.Disabled).ToHashSet(StringComparer.Ordinal);
         return [.. baseRows.Concat(active.SelectMany(o => o.Rows)).Where(r => !disabled.Contains(r.Id))];
@@ -609,18 +606,19 @@ public static partial class EffectRules
             var countedKinds = counted.ToDictionary(c => c.Name, StringComparer.Ordinal);
             if (counted.Count > 0) Console.WriteLine($"[rules] {counted.Count} counted charge kind(s) from the fx tables ({string.Join(", ", counted.Select(c => c.Name))})");
 
+            var vocabulary = VocabularyFor(league);
             var rules = new List<Rule>();
-            foreach (var compiled in FxRules.Compile(rows, fast.ClaimedRuleIds,
+            foreach (var compiled in FxRules.Compile(rows, fast.ClaimedRuleIds, vocabulary,
                 (rule, why) => Console.WriteLine($"[rules] left out the fx rule {rule}: {why}")))
             {
-                try { rules.Add(Parse(compiled.Stat, compiled.Ord, compiled.Json, countedKinds)); }
+                try { rules.Add(Parse(compiled.Stat, compiled.Ord, compiled.Json, countedKinds, vocabulary)); }
                 catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
                 { Console.WriteLine($"[rules] refused the fx rule {compiled.Rule} for {compiled.Stat}: {e.Message}"); }
             }
             var timed = FxRules.Periodics(rows, fast.ClaimedRuleIds,
                 (rule, why) => Console.WriteLine($"[rules] left out the timed fx rule {rule}: {why}"));
             if (timed.Count > 0) Console.WriteLine($"[rules] {timed.Count} timed rule(s) from the fx tables (charges over time)");
-            Console.WriteLine($"[rules] {rules.Count} effect rule(s) + {fast.ClaimedRuleIds.Count} fast-path rule(s) loaded, {Kinds.Count} effect kind(s) (game data revision {revision})");
+            Console.WriteLine($"[rules] {rules.Count} effect rule(s) + {fast.ClaimedRuleIds.Count} fast-path rule(s) loaded, {vocabulary.Actions.Count} effect kind(s) (game data revision {revision})");
             var areaGrants = FxRules.AreaGrants(rows, (rule, why) => Console.WriteLine($"[rules] left out the area's fx rule {rule}: {why}"));
             if (areaGrants.Count > 0) Console.WriteLine($"[rules] {areaGrants.Count} thing(s) areas give from the fx tables");
             var monsterRules = FxRules.MonsterRules(rows, (rule, why) => Console.WriteLine($"[rules] left out the monster fx rule {rule}: {why}"));
@@ -639,6 +637,7 @@ public static partial class EffectRules
                 skillChanceStats)
             {
                 Global = !scoped,
+                KindCount = vocabulary.Actions.Count,
                 Fast = fast,
                 Counted = countedKinds,
                 Periodics = ChargeGains.MergePeriodics(timed),
@@ -652,8 +651,9 @@ public static partial class EffectRules
         }
     }
 
-    static Rule Parse(string stat, int ord, string json, IReadOnlyDictionary<string, Game.CountedCharge> counted)
+    static Rule Parse(string stat, int ord, string json, IReadOnlyDictionary<string, Game.CountedCharge> counted, Vocabulary vocabulary)
     {
+        Value ParseValue(JsonElement element) => ReadValue(element, vocabulary);
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         foreach (var property in root.EnumerateObject())
@@ -695,8 +695,8 @@ public static partial class EffectRules
                 string text = item.GetString() ?? "";
                 bool not = text.StartsWith('!');
                 string fact = not ? text[1..] : text;
-                if (!IsValidFact(factsOf, fact)) throw new FormatException($"the event \"{whenName}\" has no fact \"{fact}\"");
-                return new(fact, not) { Group = group };
+                if (!IsValidFact(factsOf, fact, vocabulary)) throw new FormatException($"the event \"{whenName}\" has no fact \"{fact}\"");
+                return new(fact, not) { Group = group, Predicate = vocabulary.Conditions.GetValueOrDefault(fact) };
             }
             foreach (var property in item.EnumerateObject())
                 if (property.Name is not ("fact" or "not" or "at_least" or "at_most")) throw new FormatException($"a check has no \"{property.Name}\"");
@@ -705,10 +705,14 @@ public static partial class EffectRules
             Value? low = item.TryGetProperty("at_least", out var l) ? ParseValue(l) : null, high = item.TryGetProperty("at_most", out var h) ? ParseValue(h) : null;
             if (low is null && high is null)
             {
-                if (!IsValidFact(factsOf, name)) throw new FormatException($"the event \"{whenName}\" has no fact \"{name}\"");
+                if (!IsValidFact(factsOf, name, vocabulary)) throw new FormatException($"the event \"{whenName}\" has no fact \"{name}\"");
             }
-            else CounterFor(name, factsOf, whenName);
-            return new(name, negated) { Group = group, AtLeast = low, AtMost = high };
+            return new(name, negated)
+            {
+                Group = group, AtLeast = low, AtMost = high,
+                Predicate = vocabulary.Conditions.GetValueOrDefault(name),
+                Count = low is null && high is null ? null : CounterFor(name, factsOf, whenName, vocabulary),
+            };
         }
         if (root.TryGetProperty("groups", out var groupList))
         {
@@ -740,8 +744,8 @@ public static partial class EffectRules
                 string? text = term.TryGetProperty("if", out var termIf) ? termIf.GetString() : null;
                 bool not = text?.StartsWith('!') == true;
                 string? fact = not ? text![1..] : text;
-                if (fact is not null && !IsValidFact(factsOf, fact)) throw new FormatException($"the event \"{whenName}\" has no fact \"{fact}\"");
-                summedTerms.Add(new(termStat, termKey, fact, not));
+                if (fact is not null && !IsValidFact(factsOf, fact, vocabulary)) throw new FormatException($"the event \"{whenName}\" has no fact \"{fact}\"");
+                summedTerms.Add(new(termStat, termKey, fact, not) { Predicate = fact is null ? null : vocabulary.Conditions.GetValueOrDefault(fact) });
             }
             if (summedTerms.Count == 0) throw new FormatException("a summed chance needs a term");
             if (summedTerms[0].Key != statKey) throw new FormatException("a summed chance's first term is the rule's own stat");
@@ -753,7 +757,7 @@ public static partial class EffectRules
         foreach (var effect in root.GetProperty("do").EnumerateArray())
         {
             string kindName = effect.GetProperty("kind").GetString() ?? "";
-            if (!Kinds.TryGetValue(kindName, out var kind)) throw new FormatException($"unknown effect kind \"{kindName}\"");
+            if (!vocabulary.Actions.TryGetValue(kindName, out var kind)) throw new FormatException($"unknown effect kind \"{kindName}\"");
             foreach (var property in effect.EnumerateObject())
                 if (property.Name is not ("kind" or "delay" or "repeat_seconds" or "repeat_count")
                     && !kind.Values.Contains(property.Name) && !kind.Names.Contains(property.Name)
@@ -789,7 +793,7 @@ public static partial class EffectRules
             .Concat(checks.SelectMany(c => new[] { c.AtLeast, c.AtMost })))
             if (v is not null)
                 foreach (var counter in new[] { v.Count, v.Per })
-                    if (counter is not null) CounterFor(counter.Name, factsOf, whenName);
+                    if (counter is not null) CounterFor(counter.Name, factsOf, whenName, vocabulary);
         if ((cooldown?.AtFire ?? false) || (uses?.AtFire ?? false) || checks.Any(c => c.AtLeast?.AtFire == true || c.AtMost?.AtFire == true))
             throw new FormatException("a count read when the rule fires is for an effect's value or the chance, not a cooldown, the uses or a bound");
         if (carrier is null && (chance.Data ?? cooldown?.Data ?? uses?.Data ?? effects.SelectMany(e => e.Values.Append(e.Delay).Append(e.RepeatSeconds).Append(e.RepeatCount)).FirstOrDefault(v => v?.Data is not null)?.Data) is { } data)
@@ -824,7 +828,7 @@ public static partial class EffectRules
           Always = always, SourceKey = sourceKey, EventName = eventName, DeathWhose = deathWhose, RollIntegerPercent = integerPercent };
     }
 
-    static Value ParseValue(JsonElement e)
+    static Value ReadValue(JsonElement e, Vocabulary vocabulary)
     {
         if (e.ValueKind == JsonValueKind.Number) return new(e.GetDouble(), null, false, 1, 0, null, null);
         double? Number(string name) => e.TryGetProperty(name, out var n) ? n.GetDouble() : null;
@@ -837,7 +841,7 @@ public static partial class EffectRules
         double? value = Number("fixed");
         string? data = e.TryGetProperty("data", out var d) ? d.GetString() : null;
         string? ev = e.TryGetProperty("count", out var cp) ? cp.GetString() : e.TryGetProperty("event", out var evp) ? evp.GetString() : null;
-        Counter? counted = ev is null ? null : FindCounter(ev) ?? throw new FormatException($"nothing counts \"{ev}\"");
+        Counter? counted = ev is null ? null : vocabulary.FindCounter(ev) ?? throw new FormatException($"nothing counts \"{ev}\"");
         Counter? per = null; double every = 1; double? most = null;
         if (e.TryGetProperty("per", out var pp))
         {
@@ -845,7 +849,7 @@ public static partial class EffectRules
             if (pp.ValueKind == JsonValueKind.Object)
                 foreach (var property in pp.EnumerateObject())
                     if (property.Name is not ("of" or "every" or "max")) throw new FormatException($"a \"per\" has no \"{property.Name}\"");
-            per = FindCounter(of ?? throw new FormatException("a \"per\" needs \"of\"")) ?? throw new FormatException($"nothing counts \"{of}\"");
+            per = vocabulary.FindCounter(of ?? throw new FormatException("a \"per\" needs \"of\"")) ?? throw new FormatException($"nothing counts \"{of}\"");
             if (pp.ValueKind == JsonValueKind.Object && pp.TryGetProperty("every", out var ev2)) every = ev2.GetDouble();
             if (pp.ValueKind == JsonValueKind.Object && pp.TryGetProperty("max", out var mx)) most = mx.GetDouble();
             if (every <= 0) throw new FormatException("\"every\" must be above 0");
@@ -888,7 +892,7 @@ public static partial class EffectRules
                 {
                     bounds[2 * i] = rule.Checks[i].AtLeast?.Resolve(own, read, source?.Data, player) ?? double.NegativeInfinity;
                     bounds[2 * i + 1] = rule.Checks[i].AtMost?.Resolve(own, read, source?.Data, player) ?? double.PositiveInfinity;
-                    counted[i] = rule.Checks[i].Counts && FindCounter(rule.Checks[i].Fact) is { Build: { } build } ? build(player, read) : double.NaN;
+                    counted[i] = rule.Checks[i].Count is { Build: { } build } ? build(player, read) : double.NaN;
                 }
             }
             var effects = new LiveEffect[rule.Do.Length];
@@ -1085,7 +1089,7 @@ public static partial class EffectRules
                     : rule.Chance;
                 chance = rule.Rule.Chance.WithSkill ? baseChance + SkillStat(e, rule.Rule.Key) : baseChance;
             }
-            if (rule.Rule.Chance.AtFire) chance = rule.Rule.Chance.ForEvent(chance, n => CountNow(n, e, player));
+            if (rule.Rule.Chance.AtFire) chance = rule.Rule.Chance.ForEvent(chance, player, e);
             chance *= ChanceScale;
             if (rule.Rule.RollIntegerPercent)
             {
@@ -1102,7 +1106,7 @@ public static partial class EffectRules
                 {
                     values = (double[])values.Clone();
                     for (int n = 0; n < values.Length; n++)
-                        if (written[n].AtFire) values[n] = written[n].ForEvent(values[n], name => CountNow(name, e, player));
+                        if (written[n].AtFire) values[n] = written[n].ForEvent(values[n], player, e);
                 }
                 var fire = new Fire(player, e, now, effect.Kind, values, effect.Names, effect.Data) { Source = rule.Source, Stat = rule.Rule.Key };
                 if (effect.Delay > 0)
@@ -1146,7 +1150,7 @@ public static partial class EffectRules
         var terms = rule.Sum!;
         for (int i = 0; i < terms.Length; i++)
         {
-            if (terms[i].Fact is { } fact && Fact(fact, e, player) == terms[i].Not) continue;
+            if (terms[i].Fact is { } fact && (terms[i].Predicate?.Invoke(player, e, null) ?? Fact(fact, e, player)) == terms[i].Not) continue;
             chance += held[i] + (rule.SumWithSkill ? SkillStat(e, terms[i].Key) : 0);
         }
         return chance;
@@ -1182,7 +1186,7 @@ public static partial class EffectRules
     static bool Holds(LiveRule live, int i, CombatEvent e, Player player)
     {
         var check = live.Rule.Checks[i];
-        if (!check.Counts) return Fact(check.Fact, e, player, live.Source) != check.Not;
+        if (!check.Counts) return (check.Predicate?.Invoke(player, e, live.Source) ?? Fact(check.Fact, e, player, live.Source)) != check.Not;
         double n = Number(live, i, e, player);
         bool within = n >= live.Bounds![2 * i] && n <= live.Bounds[2 * i + 1];
         return within != check.Not;
@@ -1190,13 +1194,12 @@ public static partial class EffectRules
 
     // A check's number: a live count now, or a build-time one worked out with the rule (LiveRule.Counted).
     static double Number(LiveRule live, int i, CombatEvent e, Player player) =>
-        live.Counted is { } counted && !double.IsNaN(counted[i]) ? counted[i] : CountNow(live.Rule.Checks[i].Fact, e, player);
+        live.Counted is { } counted && !double.IsNaN(counted[i]) ? counted[i] : live.Rule.Checks[i].Count?.Live?.Invoke(player, e) ?? 0;
 
     // A hit's facts about the monster are read from the monster when a rule asks (the hit is raised inside the
     // Monsters lock): nothing is worked out for a hit no rule checks.
     static bool Fact(string fact, CombatEvent e, Player player, Source? source = null)
     {
-        if (CustomConditions.TryGetValue(fact, out var custom)) return custom(player, e, source);
         switch (fact)
         {
             case "low_life": return Game.PlayerIsLowLife(player);
@@ -1379,5 +1382,5 @@ public static partial class EffectRules
         + (c.AtLeast is { } low ? $" >= {low}" : "") + (c.AtMost is { } high ? $" <= {high}" : "");
 
     /// <summary>How many rules are loaded and how many effect kinds there are.</summary>
-    public static (int Rules, int Kinds) Counts() { var table = Current(); lock (Gate) return (table.Rules.Length, Kinds.Count); }
+    public static (int Rules, int Kinds) Counts() { var table = Current(); return (table.Rules.Length, table.KindCount); }
 }
