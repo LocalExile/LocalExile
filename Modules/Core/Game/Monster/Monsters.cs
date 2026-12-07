@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
@@ -755,7 +756,8 @@ public static partial class Game
         // A summoning skill (the Immolator's) brings its monsters whenever the player is within its aggro range, at its
         // own cast time; it deals no hit.
         var summon = hasOwnedKit ? MonsterSummonOf(catalog, effect, level)
-            : variety.GrantedEffects is [int summonEffect, ..] ? MonsterSummonOf(catalog, summonEffect, level) : null;
+            : variety.GrantedEffects is [int summonEffect, ..] && !UsesPalaceChillingBond(variety, summonEffect)
+                ? MonsterSummonOf(catalog, summonEffect, level) : null;
         // A totem whose body would have nothing to do is no summon: the monster would cast and nothing would rise.
         if (summon is { Effect: >= 0 } && BossKits.BodyAttack(player, Monsters.Find(summon.Variety.ToString()), level, summon.Effect, 0x4000) is null) summon = null;
         // A monster whose effect is a spell (the King's Death Effigy, fetish hazards) needs cast-time stats,
@@ -1104,6 +1106,7 @@ public static partial class Game
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
+            if (!friendly && rarity == MonsterRarity.Unique) BindPilferingBoss(player, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (player.Area.Monsters.TryGetValue(id, out var added))
             {
@@ -1962,13 +1965,13 @@ public static partial class Game
     // The record belongs to the acting monster unless the caller names another published object: a Rampage weapon's
     // hit answers with the weapon's own life (RampageIncoming), and the action's generation still gates that answer.
     public static async Task<bool> SendMonsterAction(Player player, uint id, SpawnedMonster m, int action, Func<byte[]?> packet, string? log = null,
-        uint? recordId = null)
+        uint? recordId = null, Func<byte[]?>? prefix = null)
     {
         uint record = recordId ?? id;
         while (MonsterActionCurrent(player, id, m, action))
         {
             bool checkedAtGate = false, sent = false;
-            await SendWorldRecord(player, record, [], log, atGate: () =>
+            byte[]? AtGate()
             {
                 // The projectile runtime first, as in the AI pass: a lockstep order places its walk here, and a contact
                 // still pending before that would read the new walk's cells as the old walk's.
@@ -1981,7 +1984,11 @@ public static partial class Game
                     // Everyone in the area sees it, with the frame's delta (SharedMonsters.cs).
                     return bytes;
                 }
-            });
+            }
+            if (prefix is null) await SendWorldRecord(player, record, [], log, atGate: AtGate);
+            else await SendWorldRecords(player, record, () => AtGate() is { } body
+                ? prefix() is { } first ? [first, body] : [body]
+                : null, log);
             if (checkedAtGate) return sent;
             await AreaWait(PlayerUpdateRole.MonsterAction, 16);
         }
@@ -2206,7 +2213,7 @@ public static partial class Game
     // earlier in the frame reaches the client before the order applies.
     public static (double StartedAt, double Seconds, (int X, int Y) From, (int X, int Y) Player, ushort Sequence)? MonsterSwingOrderLocked(
         Player player, SpawnedMonster m, MonsterAttack a, int action, bool generic, double seconds, double now,
-        ushort sequence = MonsterActionSequence)
+        ushort sequence = MonsterActionSequence, int spellRepeats = 0)
     {
         double startedAt = LockstepOrderStart(player, now);
         if (generic)
@@ -2222,8 +2229,9 @@ public static partial class Game
                 seconds /= ProtectorAttackSpeedFactor(player, m, now);
         }
         m.MeleeClock = null;
-        int uses = a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level) : 1;
-        m.BusyUntil = startedAt + uses * seconds + player.LockstepActionTail;
+        int uses = a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level) : 1 + spellRepeats;
+        double period = spellRepeats > 0 ? MonsterSpellRepeatPeriod(player, seconds) : seconds;
+        m.BusyUntil = startedAt + uses * period + player.LockstepActionTail;
         if (a.Summon is { } summoning && m.Kit.Count == 0) m.SummonReadyAt = startedAt + summoning.CooldownSeconds;
         if (a.CooldownSeconds > 0 && m.Kit.Count == 0) m.CooldownReadyAt = startedAt + a.CooldownSeconds;
         m.SwingGeneration = action;
@@ -2241,6 +2249,34 @@ public static partial class Game
         if (player.Connection.LockstepClient && a.Summon is not { KeepsAttack: false }) sequence = m.NextSequence();
         return (startedAt, seconds, m.Walk.Position(startedAt), player.Walk.Position(startedAt), sequence);
     }
+
+    static double MonsterSpellRepeatPeriod(Player player, double seconds) =>
+        player.Connection.LockstepClient && LockstepCountdownFrames((float)seconds) is int frames
+            ? frames * (FrameMs / 1000d)
+            : seconds;
+
+    // The ordinary action owns one repeat count. Kit controllers with their own child actions keep their own timing.
+    internal static bool CanRepeatMonsterSpell(SkillCatalog skills, MonsterAttack attack) =>
+        attack is { Spell: true, Scripted: false, Proxy: false, FromTrapOrMine: false, NoContact: false, Hits: <= 1,
+            Use: null, Summon: null, Trap: null, Strike: null, Storm: null, ComboSteps: null, IsDischarge: false, Effect: int effect }
+        && skills.HasType(effect, "Multicastable") && !skills.IsChannelled(effect) && !skills.IsAttack(effect)
+        && !MonsterDirectedAttacks.Handles(effect)
+        && effect is not (BossKits.PietyBeamEffect or TempleScholarIncinerate or CatoIncinerate or IgnaVaalFireball
+            or ExileVaalColdSnap or AurelioVortex or BeardedSkycallerOrbOfStorms or FleshrendDesecrate)
+        && effect is not (>= 3127 and <= 3130)
+        && BossMoves.BarrageOf(skills, effect) is null;
+
+    internal static int MonsterSpellRepeatCount(SkillCatalog skills, MonsterAttack attack, byte level, MonsterModEffects effects)
+    {
+        if (attack.Effect is not int effect || effects[Stat.DisableSkillRepeats] != 0) return 0;
+        var native = NativeMonsterSkillStats(skills, effect, level);
+        return NativeMonsterStat(native, Stat.DisableSkillRepeats) != 0
+            ? 0
+            : (int)Math.Clamp((long)effects[Stat.SkillRepeatCount] + NativeMonsterStat(native, Stat.SkillRepeatCount)
+                + NativeMonsterStat(native, Stat.BaseSpellRepeatCount), 0, 16);
+    }
+
+    const int KaomsCacheFlameblast = 3143;
 
     public static Task MonsterSwing(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack? use = null, bool area = false, double areaRadius = 0, ushort? sequence = null,
@@ -2342,10 +2378,14 @@ public static partial class Game
         (int X, int Y) summonAim = default;
         (int X, int Y) beamOrigin = default, beamAim = default;
         bool walkUp = use is null && !area && !a.InPlace;
+        bool repeatable = !area && !walkUp && CanRepeatMonsterSpell(SkillsFor(player), a);
+        bool kaomsFlameblast = m.Variety?.Row == 3414 && a.Effect == KaomsCacheFlameblast;
+        int spellRepeats = 0, flameblastStages = 0;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
-            if (MonsterSwingOrderLocked(player, m, a, action, use is null && !area, seconds, now, seq) is not { } order) return null;
+            if (repeatable) spellRepeats = MonsterSpellRepeatCount(SkillsFor(player), a, m.Level, m.Effects);
+            if (MonsterSwingOrderLocked(player, m, a, action, use is null && !area, seconds, now, seq, spellRepeats) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             var (from, playerAt) = (order.From, order.Player);
             (beamOrigin, beamAim) = (from, playerAt);
@@ -2371,7 +2411,10 @@ public static partial class Game
         }, ServerTrace.Combat || ServerTrace.Ai
             ? (a.Summon is not null ? $"0x01d1 monster 0x{id:x} ({m.Label}) summons, cast time {seconds:0.00} s"
                 : $"0x01ab monster 0x{id:x} ({m.Label}) attacks the player with {(a.Effect is int used ? SkillsFor(player).EffectId(used) : null) ?? "its attack"} 0x{a.SkillId:x4}, attack time {seconds:0.00} s")
-            : null)) return false;
+            : null, prefix: repeatable
+                ? () => InstanceEntities.SkillStatsUpdate(id, a.SkillId, 0, [(Stat.SpellRepeatCount, spellRepeats)])
+                : null)) return false;
+        double repeatPeriod = spellRepeats > 0 ? MonsterSpellRepeatPeriod(player, seconds) : 0;
         if (MonsterKitHooks.HasActionLifecycleObservers && BossKits.EffectOf(m, a) is int observedEffect)
         {
             MonsterKitHooks.NotifyActionLifecycle(player, id, m, observedEffect, MonsterKitHooks.ActionLifecyclePhase.Started, startedAt);
@@ -2448,7 +2491,7 @@ public static partial class Game
         // their clip too), half the attack time without rig data. A weapon-stanced monster's skill lands on its stance
         // clip's contact, ahead of the native melee clock.
         double? stanceContact = a.Release is null ? StanceContact(player, m, a, seq) : null;
-        if (AreaSetup.Runs(player) && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
+        if (spellRepeats == 0 && AreaSetup.Runs(player) && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
             && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction)
         {
             bool useClock = meleeClock && stanceContact is null;
@@ -2493,8 +2536,10 @@ public static partial class Game
             {
                 // Like the player's native shot, the monster emits at the end of the frame that crosses contact.
                 // Starting between frames lets the server hit a moving player before the visible flight reaches them.
-                LaunchMonsterProjectile(player, id, m, a, nativeProjectile, action, projectileAim,
-                    LockstepShotAt(startedAt, MonsterLaunchDelay(a, contact, seconds)), seq);
+                double firstRelease = LockstepShotAt(startedAt, MonsterLaunchDelay(a, contact, seconds));
+                for (int replay = 0; replay <= spellRepeats; replay++)
+                    LaunchMonsterProjectile(player, id, m, a, nativeProjectile, action, projectileAim,
+                        firstRelease + replay * repeatPeriod, seq);
                 return false;
             }
             contactDelay = MonsterLaunchDelay(a, contact, seconds);
@@ -2588,6 +2633,9 @@ public static partial class Game
             }
             // The shot leaves at the contact and flies; its hit lands when it reaches the player (Program.ProjectileHostile.cs).
             LaunchMonsterProjectile(player, id, m, a, projectile, action, projectileAim, sequence: seq);
+            for (int replay = 1; replay <= spellRepeats; replay++)
+                LaunchMonsterProjectile(player, id, m, a, projectile, action, projectileAim,
+                    startedAt + contactDelay + replay * repeatPeriod, seq);
             // A barrage (BossMoves.Barrages: Merveil's Ice Spears): the rest follow from the same cast, each at where
             // the player then stands, while the action is still the monster's.
             if (a.Effect is int shotEffect && BossMoves.BarrageOf(SkillsFor(player), shotEffect) is { } barrage)
@@ -2639,7 +2687,12 @@ public static partial class Game
             return false;
         }
         if (area) { await MonsterAreaContact(player, id, m, a, action, areaRadius, seq); return false; }
-        await MonsterContact(player, id, m, action, seq, a);
+        for (int replay = 0; replay <= spellRepeats; replay++)
+        {
+            if (replay > 0 && !await WaitMonsterActionTime(player, id, m, action,
+                    startedAt + contactDelay + replay * repeatPeriod)) return false;
+            await MonsterContact(player, id, m, action, seq, a);
+        }
         if (a.Summon is { KeepsAttack: true } attackSummon && MonsterActionCurrent(player, id, m, action))
             await MonsterSummon(player, id, m, attackSummon, summonAim);
         // A multi-strike skill's later hits land on the clip's later contact frames, within the same action.
@@ -3436,6 +3489,7 @@ public static partial class Game
         // indefinitely). A new counter starts after 3.33 s without an attack.
         int hitChance = AttackHitChanceAgainstPlayer(player, id, m, stats, now, projectile, !a.Ranged && !a.Spell,
             attackHit, out bool cannotEvade, out int monsterAccuracy, out int evasion);
+        cannotEvade |= a.CannotBeEvaded;
         if (attackHit && !cannotEvade && EvadesLocked(player, hitChance, now))
         {
             if (ServerTrace.Combat)
@@ -3728,7 +3782,7 @@ public static partial class Game
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
         double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
         var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
-        if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now) && !IsMonsterExtinguished(m, now))
+        if (!blocked && player.PlayerLife > 0 && !player.Immune && !InGracePeriod(player) && !IsMonsterExtinguished(m, now))
         {
             var takenForAilments = ailmentTaken.Select((_, r) =>
                 new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
@@ -3874,7 +3928,8 @@ public static partial class Game
         double chance = PlayerHitRecovery.Chance(stunDamage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
-        if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
+        bool wasCasting = chance > 0 && InSpellCast(player, now);
+        if (ignoreWhileCasting > 0 && wasCasting)
             chance *= (100 - Math.Min(ignoreWhileCasting, 100)) / 100d;
         float seconds = hit.Blocked
             ? PlayerHitRecovery.BlockDuration(Get, PlayerActionFactor(player))
@@ -3981,7 +4036,7 @@ public static partial class Game
         bool wither = GameServer.Core.World.RandomRolls.Chance(e[Stat.WitheredOnHitFor2SecondsPctChance], 100, random);
         // Maim on hit (attacks) and Hinder on hit (spells), from any source of those monster stats (map mods, Oshabi's vine, Betrayal upgrades): four seconds each.
         bool maim = !attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.MaimOnHitPct], 100, random);
-        bool hinder = attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.SpellsChanceToHinderOnHitPct], 100, random);
+        hinder |= attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.SpellsChanceToHinderOnHitPct], 100, random);
         bool temporalChains = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctTemporalChains], 100, random);
         bool vulnerability = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctVulnerability], 100, random);
         if (!crush && !wither && !maim && !hinder && !vulnerability && !temporalChains && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
