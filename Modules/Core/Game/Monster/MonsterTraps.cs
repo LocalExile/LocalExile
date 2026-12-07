@@ -49,6 +49,7 @@ public static partial class Game
         string path = PlacedObjectPath(false, Get);
         int powerChance = Get(Stat.GainPowerChargeWhenThrowingTrapPct);
         if (MonsterTrapSkill(player, id, a, effect, m.Level, stats) is not { } skill) return;
+        payload = payload with { FromTrapOrMine = true };
         var selected = circle > 0 && count > 1 ? new HashSet<(int X, int Y)>() : null;
         bool awardedThrow = false;
         for (int i = 0; i < count; i++)
@@ -209,9 +210,15 @@ public static partial class Game
                 }
                 outcome = CommitMonsterHitLocked(player, trap.Owner, trap.Monster, trap.Payload, now,
                     player.Walk.Position(now), trap.At, checkRange: false, sequence: sequence);
+                if (trap.Payload.Effect == MapBossBearTrap && outcome is { Blocked: false, Life: > 0, Damage: > 0 })
+                    BearTrapPlayerHitLocked(player, trap.Owner, trap.Monster.Level, outcome.Damage, now);
                 return outcome?.HitPacket;
             });
-        if (outcome is not null) await PresentMonsterHit(player, trap.Owner, outcome);
+        if (outcome is not null)
+        {
+            await UpdatePlayerBearTrap(player);
+            await PresentMonsterHit(player, trap.Owner, outcome);
+        }
     }
 
     static async Task DesecrateMonsterCorpses(Player player, SpawnedMonster owner, int effect, (int X, int Y) centre,

@@ -3564,7 +3564,9 @@ public static partial class Game
         bool elementalHeals = StatOf(Stat.BaseElementalDamageHeals) != 0;
         var ailmentTaken = DamagePacket.Empty;
         int sourceTakenPct = ActorScale.Saturate((long)DamageTakenFromBlindedPct(player, id, stats)
-            + DamageTakenFromMonster(m, stats) + NearbyAllyDamageTaken(player, here, now));
+            + DamageTakenFromMonster(m, stats) + NearbyAllyDamageTaken(player, here, now)
+            + OshabiSkillDamageTaken(SkillsFor(player), a.Effect ?? a.ReleaseEffect, m.Level, StatOf)
+            + (a.FromTrapOrMine ? StatOf(Stat.DamageTakenFromTrapsAndMinesPlusPct) : 0));
         if (spellHit && StatOf(Stat.SpellDamageTakenPlusPctFromBlindedEnemies) is int blindedSpell and not 0
             && Blinded(player, id, now))
             sourceTakenPct = ActorScale.Saturate((long)sourceTakenPct + blindedSpell);

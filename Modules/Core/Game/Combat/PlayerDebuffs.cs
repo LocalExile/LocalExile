@@ -442,6 +442,7 @@ public static partial class Game
     internal static async Task PlayerDebuffsTick(Player player)
     {
         double now = AreaTime(player);
+        await UpdatePlayerBearTrap(player);
         AdvanceArcaneSurgeOnChannel(player, now);
         int removeCurses = DueChannelCurseRemoval(player, now);
         bool selfCurseAura = HasSelfCurseAura(player);
