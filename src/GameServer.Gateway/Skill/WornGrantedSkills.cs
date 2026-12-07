@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -28,6 +29,8 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
         string EffectId, int Level, bool ManuallyCast, bool Support, ushort? PreferredMod = null, int StatIndex = -1);
 
     readonly Dictionary<ushort, Template[]> _byHash = Load(skills, mods, ruthless, folder, legacyGrantMods, statGrantRows);
+    readonly IndexedSupportGems indexedSupports = new("IndexableSupportGems");
+    readonly Dictionary<ushort, ModCatalog.Mod> indexedSupportMods = LoadIndexedSupportMods(mods);
 
     /// <summary>Adds linked native grants for items whose persisted modifier only names the first effect.
     /// Each linked grant still uses its native level and source modifier. An explicitly present modifier wins.</summary>
@@ -61,11 +64,11 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
             var allMods = ItemModStats.AllMods(item.Item);
             for (int modIndex = 0; modIndex < allMods.Count; modIndex++)
             {
-                if (!_byHash.TryGetValue(allMods[modIndex].Hash, out var templates)) continue;
-                foreach (var template in templates)
+                var itemMod = allMods[modIndex];
+                foreach (var template in _byHash.GetValueOrDefault(itemMod.Hash) ?? [])
                 {
-                    if (template.StatIndex >= 0 && (template.StatIndex >= allMods[modIndex].Values.Count
-                        || allMods[modIndex].Values[template.StatIndex] <= 0)) continue;
+                    if (template.StatIndex >= 0 && (template.StatIndex >= itemMod.Values.Count
+                        || itemMod.Values[template.StatIndex] <= 0)) continue;
                     if (template.PreferredMod is ushort preferred)
                     {
                         bool hasPreferred = false;
@@ -79,6 +82,16 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
                     result.Add(new(item.Id, socket, template.ModRow, template.ModId, template.EffectsPerLevelRow,
                         template.Effect, template.EffectId, template.Level, template.ManuallyCast, template.Support, ruthless));
                 }
+                if (!indexedSupportMods.TryGetValue(itemMod.Hash, out var definition)) continue;
+                foreach (var (effects, level) in indexedSupports.Rolls(definition, itemMod.Values))
+                {
+                    int socket = -1 - sourceSlot++;
+                    foreach (int effect in effects)
+                        if (!skills.IsSupportEffect(effect) && skills.EffectId(effect) is { } effectId
+                            && skills.FindByRow(0, effect, level) is { } granted)
+                            result.Add(new(item.Id, socket, definition.Row, definition.Id, (int)granted.EffectsPerLevelRow,
+                                effect, effectId, level, skills.IsManuallyCasted(effect), false, ruthless));
+                }
             }
         }
         return result;
@@ -87,7 +100,16 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
     /// <summary>Whether this exact host/mod/GEPL source is still on the supplied equipment snapshot.</summary>
     public bool StillWorn(Grant grant, IReadOnlyList<(byte Row, InventoryItem Item)> equipment) =>
         For(equipment).Any(current => current.Identity == grant.Identity
-            && current.EffectsPerLevelRow == grant.EffectsPerLevelRow);
+            && current.EffectsPerLevelRow == grant.EffectsPerLevelRow && current.Level == grant.Level);
+
+    static Dictionary<ushort, ModCatalog.Mod> LoadIndexedSupportMods(ModCatalog mods)
+    {
+        var result = new Dictionary<ushort, ModCatalog.Mod>();
+        foreach (var mod in mods.All)
+            if (IndexedSupportGems.IsIndexedSupportMod(mod) && mods.ByHash(mod.Hash) == mod)
+                result.TryAdd(mod.Hash, mod);
+        return result;
+    }
 
     static Dictionary<ushort, Template[]> Load(SkillCatalog skills, ModCatalog mods, bool ruthless, string folder,
         IReadOnlyDictionary<string, string>? legacyGrantMods, IReadOnlyDictionary<uint, int>? statGrantRows)
@@ -126,6 +148,53 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
                 if (legacy is not null && native is not null && result.TryGetValue(native.Hash, out var templates))
                     result.TryAdd(legacy.Hash, [.. templates.Select(template => template with
                         { ModRow = legacy.Row, ModId = legacy.Id, PreferredMod = native.Hash })]);
+            }
+        return result;
+    }
+}
+
+/// <summary>Resolves both native effects of an indexed support and the modifier's rolled level.</summary>
+public sealed class IndexedSupportGems(string table)
+{
+    const string RollIndex = "local_random_support_gem_index";
+    const string RollLevel = "local_random_support_gem_level";
+    readonly Dictionary<int, int[]> byIndex = Load(table);
+
+    public IReadOnlyList<int> Effects(int index) => byIndex.GetValueOrDefault(index) ?? [];
+
+    internal static bool IsIndexedSupportMod(ModCatalog.Mod mod) =>
+        mod.Stats.Any(stat => stat.Name.StartsWith(RollIndex, StringComparison.Ordinal));
+
+    public IEnumerable<(IReadOnlyList<int> Effects, int Level)> Rolls(ModCatalog.Mod mod, IReadOnlyList<int> values)
+    {
+        int count = Math.Min(mod.Stats.Count, values.Count);
+        for (int i = 0; i < count; i++)
+        {
+            string name = mod.Stats[i].Name;
+            if (!name.StartsWith(RollIndex, StringComparison.Ordinal) || !byIndex.TryGetValue(values[i], out var effects)
+                || Program.Stats.Key(RollLevel + name[RollIndex.Length..]) is not uint levelKey) continue;
+            for (int j = 0; j < count; j++)
+                if (mod.Stats[j].Id == levelKey)
+                {
+                    if (values[j] > 0) yield return (effects, values[j]);
+                    break;
+                }
+        }
+    }
+
+    static Dictionary<int, int[]> Load(string table)
+    {
+        var result = new Dictionary<int, int[]>();
+        if (ClientTables.TableOrNull(table) is not { } indexes
+            || ClientTables.TableOrNull("SkillGems") is not { } gems
+            || ClientTables.TableOrNull("GemEffects") is not { } effects) return result;
+        foreach (var row in indexes)
+            if (row.IntOrNull("Index") is int index && row.IntOrNull("SupportGem") is int gem and >= 0 && gem < gems.Count
+                && gems[gem].Ints("GemVariants").FirstOrDefault(-1) is int variant and >= 0 && variant < effects.Count
+                && effects[variant].IntOrNull("GrantedEffect") is int primary and >= 0)
+            {
+                int secondary = effects[variant].IntOrNull("GrantedEffect2") ?? -1;
+                result.TryAdd(index, secondary >= 0 ? [primary, secondary] : [primary]);
             }
         return result;
     }

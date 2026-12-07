@@ -1578,7 +1578,7 @@ public static partial class Game
                 + placed.Own.GetValueOrDefault(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies)) };
         penetration = WithPlacedPenetration(penetration, playerStats, placed.Own, placed.Mine);
         int arcRolls = arcSplit is null ? 0 : ArcExtraRolls(player, ArcSurgingEffect, playerStats);
-        int extraRolls = hitRolls.WithSkillLuck(arcRolls).DamageExtraRolls;
+        var skillRolls = hitRolls.WithSkillLuck(arcRolls);
         bool hexblastSplash = false;
         var nearby = selected ?? player.Area.MonstersNear(centre, radius).ToArray();
         var victims = hexblastTarget is { } primary ? nearby.Where(p => p.Key != primary.Key).Prepend(primary) : nearby;
@@ -1624,7 +1624,7 @@ public static partial class Game
             }
             double targetMore = burningMorePct != 0 && BurningTarget(player, m, now)
                 ? Math.Max(0, 1 + burningMorePct / 100d) : 1;
-            var rolled = hitRolls.RollWithExtraRolls(profile.Hit.Scale(hitMore), AreaRng(player), extraRolls);
+            var rolled = skillRolls.RollBeforeDamageMultiplier(profile.Hit.Scale(hitMore), AreaRng(player));
             if (fireTrap) rolled = GameEvents.WithOutgoingDamage(player, owner, m, rolled);
             rolled = WithConditionalSupportDamageLocked(player, placed.Own, !spell, m, rolled, now);
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
@@ -1723,9 +1723,9 @@ public static partial class Game
                     playerOwned: false, physicalHit: physicalBleedHit, attackHit: true) ?? [])
                     player.Minions.OutputQueue.Add(new(packet, "trap/mine bleed", id, m));
             }
-            if (hex is not null)
+            if (hex is not null && id == hexblastTarget!.Value.Key)
             {
-                if (id == hexblastTarget!.Value.Key) hexblastSplash = true;
+                hexblastSplash = true;
                 TryConsumeHexblastHex(player, id, m, hex, GolemStat(placed.Own, Stat.HexblastPctChanceToNotConsumeHex));
             }
             if (arcSplit is not null)

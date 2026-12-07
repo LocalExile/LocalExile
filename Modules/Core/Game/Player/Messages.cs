@@ -667,7 +667,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0036 refund passive {node} ({(node <= ushort.MaxValue ? PassivesFor(player).Find((ushort)node)?.Name : null) ?? "unknown"})" +
                     $"{(expansion ? ", expansion node" : "")}, {(gold ? "gold respec" : "refund points")}: {Convert.ToHexString(bytes)}");
                 if (expansion && node <= ushort.MaxValue)
-                    await ChangeClusterPassive(player, (ushort)node, allocate: false);
+                    await ChangeClusterPassive(player, (ushort)node, allocate: false, goldRespec: gold);
                 else if (!expansion && node <= ushort.MaxValue)
                 {
                     if (gold)
@@ -763,6 +763,8 @@ public static partial class Game
                 await UseFlask(player, InstanceItems.ReadUseFlask(bytes));
             else if (id == InstanceItems.UseItemOnId)
                 await UseItemOn(player, InstanceItems.ReadUseItemOn(bytes), Convert.ToHexString(bytes));
+            else if (id == InstanceItems.UseItemOnTwoId)
+                await UseItemOnTwo(player, InstanceItems.ReadUseItemOnTwo(bytes), Convert.ToHexString(bytes));
             else if (id == InstanceItems.UseItemTypeOnId)
             {
                 // Shift held: empty the most recently added matching stack in the inventory before moving to another.
@@ -1291,6 +1293,8 @@ public static partial class Game
         else
             raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
                 : CurrencyResult(player, target.Item, currency.Item.TypeHash, random);
+        // A destruction (a double corruption) has no item to preview.
+        if (ReferenceEquals(raw, VaalCorruption.Destroyed)) return null;
         if (raw is not null && currencyId != CurrencyEffects.HinekorasLock)
             raw = GameEvents.ResolveCurrencyCrafted(player, target.Item, raw, currency.Item.TypeHash, random, currency.Item, preview: true);
         return raw is null ? null : ItemRolls.ClearForesee(raw);

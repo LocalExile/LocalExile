@@ -198,6 +198,11 @@ public sealed class StatEngineL1ConditionsTests
             ("critical_strike_chance_+%_against_enemies_on_consecrated_ground_while_affected_by_zealotry", null,
                 new(Auras: new HashSet<string>(StringComparer.Ordinal) { "zealotry" }),
                 new(Auras: new HashSet<string>(StringComparer.Ordinal)), 110, 110),
+            ("chance_to_deal_double_damage_%_while_focused", "chance_to_deal_double_damage_%",
+                new(Flags: new Dictionary<string, bool> { ["_while_focused"] = true },
+                    NamedConditions: new HashSet<string>(StringComparer.Ordinal) { "_while_focused" }),
+                new(Flags: new Dictionary<string, bool> { ["_while_focused"] = false },
+                    NamedConditions: new HashSet<string>(StringComparer.Ordinal) { "_while_focused" }), 10, 10),
         };
 
         foreach (var row in table)
@@ -211,8 +216,6 @@ public sealed class StatEngineL1ConditionsTests
         // Dedicated live-timed/deferred checks
         Assert.Equal(StatConditions.State.None, StatConditions.Of("wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%", default));
         Assert.Null(StatConditions.Fold("wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%", Exists));
-        Assert.Null(StatConditions.Fold("chance_to_deal_double_damage_%_while_focused", Exists));
-        Assert.Equal(StatConditions.State.NotModelled, StatConditions.Of("chance_to_deal_double_damage_%_while_focused", default));
         Assert.False(PlayerHitRecovery.UnsupportedStat(Stat.CannotBeStunnedWhileNoGemsInHelmet));
 
         // 2. Downstream stat consumers: random-element gain, attack chains, elemental immunity + self-chill, periodic channel endurance charges.

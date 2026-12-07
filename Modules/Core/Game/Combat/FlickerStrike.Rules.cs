@@ -313,8 +313,13 @@ public static partial class Game
                 fallback = end;
         }
 
+        // Clear of the stationary objects the player collides with (NPCs, stashes, chests), as the client keeps a mover out
+        // of them (ClientPathfinder.ObjectBlocks): the terrain's clearance alone lets a landing sit inside one.
+        var blockers = player.PlayerStationaryBlockers;
+        const int threshold = LivingCollision.PlayerSize + 1;
         bool CanStand(int x, int y, int clearance) =>
             WalkableCell(x, y) && layout.WalkableFor(x, y, clearance)
+            && !ClientPathfinder.ObjectBlocks(blockers, x, y, threshold, threshold + 3)
             && FlickerHasSight(targetAt, (x, y), sightCell) && InStrikeReach((x, y));
 
         (int X, int Y) none = (int.MinValue, int.MinValue);
