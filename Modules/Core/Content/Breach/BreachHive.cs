@@ -241,8 +241,12 @@ public sealed class BreachHive
         if (Of(instance) is not null) return true;
         var layout = player.Layout;
         if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return false;
-        if (!AllowsRandomLeagueEncounters(player) || !MapDevices.IsMapArea(layout.Hash)) return false;
+        if (!AllowsRandomLeagueEncounters(player)) return false;
         var level = layout.Level;
+        // 3.28.0: Breach Hives spawn in the campaign from the Act 6 Mud Flats on. The generator rolls the record from the
+        // area's own Breach chance (CoreLeagues 7, Mud Flats 100%, Coast and Tidal Island 0), so an act area holds a Hive
+        // only when its level carries the record (no manual fallback), and the same roll gives no Unstable Breach there.
+        if (!MapDevices.IsMapArea(layout.Hash)) return HoldsCampaignHive(layout);
         if (level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true) return true;
         // Manual fallback when the record is absent: only when the map explicitly forces a ground Hive (not an empty Fortress).
         // Dimensional Foothold (OnlyBreachHives) only turns a rolled Breach into a Hive; it adds none.
@@ -250,6 +254,12 @@ public sealed class BreachHive
         var atlas = BreachAtlas.From(player);
         return !atlas.HiveIsAlwaysSkyFortress && atlas.ContainsBreachHive;
     }
+
+    /// <summary>Whether the campaign area (not a map) holds a rolled ground Hive: Act 6 and later from the Mud Flats on
+    /// (the Twilight Strand, Coast and Tidal Island keep to Unstable Breaches and the Coast's introduction).</summary>
+    internal static bool HoldsCampaignHive(AreaLayout layout) =>
+        layout.Id.StartsWith("2_", StringComparison.Ordinal) && layout.Id is not ("2_6_1" or "2_6_2" or "2_6_3")
+        && layout.Level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true;
 
     public async Task Populate(AreaPopulated area)
     {

@@ -297,6 +297,7 @@ public sealed class BreachEncounter
         var (components, states, _) = initiator;
         var layout = player.Layout;
         if (!Eligible(player)) return "not a map or Part 2 combat area";
+        if (!PlacesUnstable(player)) return "a campaign Hive area (the Hive defence runs instead of Unstable Breaches)";
         if (layout.Walkable is null) return "no walk map";
         var (count, roll) = Count(player, unchecked((uint)area.Seed));
         if (count <= 0 && layout.Id == CoastAreaId && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
@@ -393,11 +394,15 @@ public sealed class BreachEncounter
         && AllowsRandomLeagueEncounters(player)
         && (MapDevices.IsMapArea(player.Layout.Hash) || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal));
 
+    /// <summary>Where Unstable Breaches are placed and announced: <see cref="Eligible"/> minus act areas that hold a campaign Hive
+    /// (those run the Hive defence instead; the area tick still binds there).</summary>
+    static bool PlacesUnstable(Player player) => Eligible(player) && !BreachHive.HoldsCampaignHive(player.Layout);
+
     /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some. Every member's header
     /// must agree with whoever hosts the population, so the Coast, where the introduction depends on the host, always has it.</summary>
     public (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player)
     {
-        if (player.Instance is not { } instance || RulesetRow is not { } row || !Eligible(player)) return null;
+        if (player.Instance is not { } instance || RulesetRow is not { } row || !PlacesUnstable(player)) return null;
         return Of(instance) is { Breaches.Count: > 0 } || player.Layout.Id == CoastAreaId
             || Count(player, unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed))).Count > 0 ? (row, null) : null;
     }
