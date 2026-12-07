@@ -10,7 +10,11 @@ public static class PlayerAccuracyModifiers
         Calculate(basis, increased, morePct, blindLess, areaMorePct, weaponMorePct: 0);
 
     public static int Calculate(long basis, long increased, int morePct, int blindLess,
-        int areaMorePct, int weaponMorePct, int chargeMorePct = 0, int globalMorePct = 0)
+        int areaMorePct, int weaponMorePct, int chargeMorePct = 0) =>
+        Calculate(basis, increased, morePct, blindLess, areaMorePct, weaponMorePct, chargeMorePct, globalMorePct: 0);
+
+    public static int Calculate(long basis, long increased, int morePct, int blindLess,
+        int areaMorePct, int weaponMorePct, int chargeMorePct, int globalMorePct)
     {
         var scaled = BigInteger.Max(0, basis) * BigInteger.Max(0, (BigInteger)100 + increased)
             * Math.Max(0L, 100L + morePct) * Math.Max(0L, 100L - blindLess);

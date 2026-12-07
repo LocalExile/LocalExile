@@ -13,13 +13,14 @@ public static partial class Game
     /// <summary>Duration in seconds for <see cref="Stat.ChanceToGainUnholyMightOnKillFor3SecondsPct"/>.</summary>
     public const double UnholyMightOnKill3Seconds = 3.0;
 
-    /// <summary>Radius in cells (2.5m) for <see cref="Stat.BasePctMaximumLifeInflictedAsAoeFireDamageWhenHit"/>.</summary>
-    public const int RetaliationFireAoeRadius = 25;
+    /// <summary>Radius in cells (1.8m) for <see cref="Stat.BasePctMaximumLifeInflictedAsAoeFireDamageWhenHit"/>.</summary>
+    public const int RetaliationFireAoeRadius = 18;
 
     sealed class ExtinguishedState
     {
         public double Until = double.NegativeInfinity;
         public double ShownUntil = double.NegativeInfinity;
+        public double ShownRate = double.NaN;
         public bool BuffShown;
     }
 
@@ -83,14 +84,19 @@ public static partial class Game
                 ExtinguishedMonsters.Remove(monster);
             return;
         }
-        if (!state.BuffShown || state.ShownUntil != state.Until)
+        double rate = monster.RecipientDebuffRate;
+        double effectiveRate = double.IsFinite(rate) && rate > 0 ? rate : 1.0;
+        if (!state.BuffShown || state.ShownUntil != state.Until || state.ShownRate != effectiveRate)
         {
-            double rate = monster.RecipientDebuffRate;
-            double remaining = (state.Until - now) * (double.IsFinite(rate) && rate > 0 ? rate : 1.0);
+            double remaining = (state.Until - now) * effectiveRate;
             if (!double.IsFinite(remaining) || remaining <= 0) return;
-            area.Buffs.Set(monsterId, new(ExtinguishedBuffRow, monsterId, U68: Buff.Seconds(remaining)));
+            area.Buffs.Set(monsterId, BuffRows.Spec(ExtinguishedBuffRow, monsterId, null, remaining) with
+            {
+                F6c = effectiveRate != 1.0 ? (float)effectiveRate : null,
+            });
             state.BuffShown = true;
             state.ShownUntil = state.Until;
+            state.ShownRate = effectiveRate;
         }
     }
 
@@ -113,8 +119,8 @@ public static partial class Game
         if (baseSpellBlockPct <= 0) return 0;
         int effectPct = playerStats.GetValueOrDefault(Stat.TempestShieldBuffEffectPlusPct);
         if (effectPct == 0) return baseSpellBlockPct;
-        double scale = Math.Max(0.0, (100.0 + effectPct) / 100.0);
-        return double.IsFinite(scale) ? (int)Math.Clamp(Math.Floor(baseSpellBlockPct * scale), 0, int.MaxValue) : baseSpellBlockPct;
+        return (int)Math.Clamp(decimal.Truncate((decimal)baseSpellBlockPct * Math.Max(0m, 100m + effectPct) / 100m),
+            0, int.MaxValue);
     }
 
     /// <summary>Computes Tempest Shield's effective Spell Block chance for <paramref name="aura"/>.</summary>
@@ -165,7 +171,7 @@ public static partial class Game
     /// as AoE Fire Damage to nearby living hostile monsters when Hit (zero-LINQ).</summary>
     public static int TriggerMaxLifeAoeFireWhenHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now)
     {
-        if (!double.IsFinite(now) || player.PlayerLife == 0 || player.PlayerMaxLife == 0) return 0;
+        if (!double.IsFinite(now) || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.PlayerMaxLife == 0) return 0;
         int pct = playerStats.GetValueOrDefault(Stat.BasePctMaximumLifeInflictedAsAoeFireDamageWhenHit);
         if (pct <= 0) return 0;
         int fireDamage = ActorScale.Saturate((long)player.PlayerMaxLife * pct / 100);
@@ -185,7 +191,8 @@ public static partial class Game
         {
             uint id = candidates[i].Value;
             if (!area.Monsters.TryGetValue(id, out var m) || !m.Hostile || m.Dead || m.Life == 0
-                || m.Invulnerable || m.Effects[Stat.BaseCannotBeDamaged] > 0)
+                || m.Invulnerable || m.Effects[Stat.BaseCannotBeDamaged] > 0
+                || m.Effects[Stat.ImmuneToReflectedDamage] > 0)
                 continue;
             if (Dist(m.Walk.Position(now), here) > RetaliationFireAoeRadius) continue;
             ApplyMeleeThornsDamageLocked(player, id, m, packet, now);
