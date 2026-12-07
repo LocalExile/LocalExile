@@ -2762,11 +2762,7 @@ public static partial class Game
         SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim = null)
     {
         summon = ResolveMonsterSummon(player, m, summon);
-        if (Monsters.Find(summon.Variety) is not { Supported: true } variety)
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons MonsterVarieties row {summon.Variety}: it cannot be created");
-            return;
-        }
+        bool portalHarbinger = MapHarbinger.IsPortalSummon(player.Layout.Id, m.Variety?.Row, summon.ParentLifeLossPermyriad);
         (int X, int Y) at;
         if (!MonsterSummonerCurrentLocked(player, id, m)) return;
         List<uint> surplus;
@@ -2776,6 +2772,16 @@ public static partial class Game
         double dx = playerAt.X - from.X, dy = playerAt.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy), ahead = summon.Offset / WorldUnits.PerCell;
         at = aim is { } landing ? player.Layout.Near(landing) : summon.AtTarget ? player.Layout.Near(playerAt)
             : length < 1 ? from : ((int)Math.Round(from.X + dx / length * ahead), (int)Math.Round(from.Y + dy / length * ahead));
+        if (portalHarbinger)
+        {
+            await MapHarbinger.SummonFromPortal(player, id, m, summon, at);
+            return;
+        }
+        if (summon.DrawHarbinger || Monsters.Find(summon.Variety) is not { Supported: true } variety)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons MonsterVarieties row {summon.Variety}: it cannot be created");
+            return;
+        }
         surplus = SurplusMinionsLocked(player, id, summon, summon.Count);
         expires = now + summon.Lifetime;
         if (surplus.Count > 0) await RetireSummonedMonsters(player, surplus, "makes room for a newer one");

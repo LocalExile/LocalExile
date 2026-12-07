@@ -1580,6 +1580,8 @@ public sealed class SkillCatalog
         public int Effect { get; init; } = -1;
         public bool FillTotemFormation { get; init; }
         public int ParentActivationRange { get; init; }
+        public int ParentLifeLossPermyriad { get; init; }
+        public bool DrawHarbinger { get; init; }
         public bool DiesWithParent { get; init; }
         public bool DiesWhenParentDeleted { get; init; }
         /// <summary>The summon is an additional effect of a normal attack, which still performs its contact.</summary>
@@ -1623,11 +1625,16 @@ public sealed class SkillCatalog
         // variant index there (Raise Zombie, Summon Raging Spirit and the golems' monster versions all 1, the Harbingers
         // 1 to 14), which names no SummonedSpecificMonsters row of theirs: Id 1 is a Rhoa.
         if (ActionTypeId(effectRow)?.StartsWith("SummonSpecificMonsters", StringComparison.Ordinal) != true) return null;
-        if (Get(Stat.AlternateMinion) is not (> 0 and var minion) || !_summonedMonsters.TryGetValue(minion, out int variety)) return null;
+        if (Get(Stat.AlternateMinion) is not (> 0 and var minion)) return null;
+        // Beachhead's summon 264 is a Harbinger register, so it has no single MonsterVarieties row.
+        bool drawHarbinger = minion == 264 && effectRow is 4219 or 4221;
+        if (!_summonedMonsters.TryGetValue(minion, out int variety) && !drawHarbinger) return null;
         return new(variety, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)), Get(Stat.SummonSpecificMonstersInFrontOffset),
             Get(Stat.SummonedMonstersNoDropsOrExperience) != 0 || Get(Stat.MonsterNoDropsOrExperience) != 0,
             CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
         {
+            DrawHarbinger = drawHarbinger,
+            ParentLifeLossPermyriad = Get(Stat.RemoveParentLifeOnDeathPermyriad),
             PlacementRadiusPercent = Get(Stat.SummonSpecificMonstersRadiusPlusPct) is int radius and not 0 ? radius : null,
             DiesWithParent = Get(Stat.MinionDiesWhenParentDies) != 0,
             AtTarget = ActionTypeId(effectRow) == "SummonSpecificMonstersOnTarget",

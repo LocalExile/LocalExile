@@ -64,6 +64,8 @@ public static partial class MapHarbinger
         public List<uint> Minions { get; set; } = [];
         public List<uint> Obelisks { get; set; } = [];
         public int ObelisksSummoned { get; set; }
+        public uint PortalParent { get; set; }
+        public int PortalLoss { get; set; }
 
         [System.Text.Json.Serialization.JsonIgnore] public double WaveCooldown;
         [System.Text.Json.Serialization.JsonIgnore] public int PendingWaveRepeats;
@@ -217,9 +219,10 @@ public static partial class MapHarbinger
     /// <summary>GameEvents.AreaGenerated: roll Harbingers once per instance and spawn waiting/active encounters.</summary>
     public static async Task Enter(Player player)
     {
-        if (HarbingerCatalog.All.Count == 0
-            || (!AllowsRandomLeagueEncounters(player) && !HasExplicitHarbingerMod(player))
-            || player.Layout.Walkable is null || InstancePacks(player)?.Scattered.Count is not > 0) return;
+        if (!player.Instance.ContentState.ContainsKey(SaveKey)
+            && (HarbingerCatalog.All.Count == 0
+                || !AllowsRandomLeagueEncounters(player) && !HasExplicitHarbingerMod(player)
+                || player.Layout.Walkable is null || InstancePacks(player)?.Scattered.Count is not > 0)) return;
 
         var area = Areas.GetValue(player.Instance, _ => new());
         await area.Gate.WaitAsync();
@@ -293,7 +296,8 @@ public static partial class MapHarbinger
         {
             if (h.State is HarbingerState.Waiting or HarbingerState.Active)
             {
-                if (h.Monster != 0 && player.Area.Monsters.ContainsKey(h.Monster)) tracked.Add(h.Monster);
+                if (h.Monster != 0 && (player.Area.Monsters.ContainsKey(h.Monster)
+                    || player.Area.DormantMonsters.ContainsKey(h.Monster))) tracked.Add(h.Monster);
                 else missing.Add(h);
                 if (h.Kind == HarbingerKind.King)
                 {
@@ -318,13 +322,69 @@ public static partial class MapHarbinger
         Keep(player, area);
     }
 
+    internal static bool IsPortalSummon(string area, int? variety, int permyriad) =>
+        permyriad > 0 && (area, variety) is
+            ("MapWorldsHarbingerLow" or "MapWorldsHarbingerMid" or "MapWorldsHarbingerHigh", 6261)
+            or ("MapWorldsHarbingerUber", 6263);
+
+    internal static uint PortalLifeAfterKill(uint life, uint maximum, int permyriad)
+    {
+        uint loss = (uint)(((ulong)maximum * (uint)Math.Clamp(permyriad, 0, 10_000) + 9999) / 10_000);
+        return loss < life ? life - loss : 0;
+    }
+
+    internal static async Task SummonFromPortal(Player player, uint id, SpawnedMonster portal,
+        SkillCatalog.MonsterSummonInfo summon, (int X, int Y) at)
+    {
+        if (!MonsterSummonerCurrentLocked(player, id, portal) || player.Instance is not { } instance) return;
+        var area = Areas.GetValue(instance, _ => new());
+        await area.Gate.WaitAsync();
+        try
+        {
+            if (!ReferenceEquals(player.Instance, instance) || !MonsterSummonerCurrentLocked(player, id, portal)) return;
+            byte level = AreaLevel(player);
+            if (area.Encounters is null && instance.ContentState.TryGetValue(SaveKey, out string? saved))
+                Load(area, saved, level);
+            area.Encounters ??= [];
+            if (area.Encounters.Any(h => h.PortalParent == id && h.State != HarbingerState.Defeated)) return;
+            var pick = summon.DrawHarbinger ? HarbingerCatalog.Pick(HarbingerCatalog.Pool(level), AreaRng(player)) : null;
+            string? variety = summon.DrawHarbinger ? pick?.Variety : Monsters.Find(summon.Variety.ToString())?.Id;
+            if (variety is null) return;
+            var spot = player.Layout.Near(at);
+            var child = new Encounter
+            {
+                Index = area.Encounters.Count,
+                Kind = summon.DrawHarbinger && pick?.Strong != true ? HarbingerKind.Normal : HarbingerKind.Strong,
+                Variety = variety,
+                X = spot.X,
+                Y = spot.Y,
+                State = HarbingerState.Waiting,
+                PortalParent = id,
+                PortalLoss = summon.ParentLifeLossPermyriad,
+            };
+            await SpawnHarbinger(player, child);
+            if (child.Monster == 0) return;
+            area.Encounters.Add(child);
+            area.HasLive = true;
+            Keep(player, area);
+        }
+        finally { area.Gate.Release(); }
+    }
+
     static async Task SpawnHarbinger(Player player, Encounter h)
     {
         if (Monsters.Find(h.Variety) is not { Supported: true } variety) return;
         byte level = AreaLevel(player);
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique,
             h.X, h.Y, name: null, damagedLife: h.Life < HarbingerMaxLife ? h.Life : null, alone: true, unrisen: false,
-            owned: (_, m) => { m.EncounterStats = InvulnerableStats; m.NoRewards = true; },
+            owned: (_, m) =>
+            {
+                m.EncounterStats = InvulnerableStats;
+                m.NoRewards = true;
+                if (h.PortalParent != 0) m.SummonerId = h.PortalParent;
+            },
+            ownedAdmission: h.PortalParent == 0 ? null : () =>
+                PortalActor(player, h.PortalParent) is { } portal && MonsterLiving(portal),
             ownedMaximumLife: HarbingerMaxLife, scripted: true,
             ownedSkills: BuildOwnedSkills(player, variety, level),
             movement: new MonsterMovement { ThroughBodies = true });
@@ -413,6 +473,18 @@ public static partial class MapHarbinger
         foreach (var h in area.Encounters!)
         {
             if (h.State is not (HarbingerState.Waiting or HarbingerState.Active)) continue;
+            if (h.PortalParent != 0)
+            {
+                if (PortalActor(player, h.PortalParent) is not { } portal || !MonsterLiving(portal)
+                    || !IsPortalSummon(player.Layout.Id, portal.Variety?.Row, h.PortalLoss))
+                {
+                    await DefeatHarbinger(player, area, h, retired: true);
+                    changed = true;
+                    continue;
+                }
+                if (PortalActor(player, h.Monster) is null)
+                    await SpawnHarbinger(player, h);
+            }
 
             // Prune missing/dead minion and obelisk references.
             List<uint>? prunedMinions = null, prunedObelisks = null;
@@ -757,7 +829,7 @@ public static partial class MapHarbinger
         if (changed) Keep(player, area);
     }
 
-    static async Task DefeatHarbinger(Player player, Area area, Encounter h)
+    static async Task DefeatHarbinger(Player player, Area area, Encounter h, bool retired = false)
     {
         h.State = HarbingerState.Defeated;
         h.PendingWaveRepeats = 0;
@@ -808,6 +880,8 @@ public static partial class MapHarbinger
         // LeagueAvatar has no corpse/fall animation on LifeUpdate(0), so remove the defeated avatar cleanly.
         if (h.Monster != 0) await Remove(player, h.Monster, "harbinger defeated");
         await SendRemainingMonsters(player);
+        if (retired) return;
+        if (h.PortalParent != 0) await WoundPortal(player, h.PortalParent, h.PortalLoss);
 
         int baseTenths = h.Kind switch
         {
@@ -819,6 +893,32 @@ public static partial class MapHarbinger
         var drops = HarbingerCatalog.RollShards(ItemsFor(player), AreaLevel(player), baseTenths, stackSizePct, MapModsOf(player), Random.Shared);
         await DropAll(player, drops, at, $"{h.Kind} harbinger");
         Console.WriteLine($"[harbinger] encounter {h.Index} ({h.Kind}) defeated at ({at.X}, {at.Y}), dropped {drops.Count} stack(s)");
+    }
+
+    static SpawnedMonster? PortalActor(Player player, uint id) =>
+        player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id);
+
+    static async Task WoundPortal(Player player, uint id, int permyriad)
+    {
+        SpawnedMonster portal;
+        uint life;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (player.Closed || player.LeavingArea
+                || PortalActor(player, id) is not { } held || !MonsterLiving(held) || !IsPortalSummon(player.Layout.Id, held.Variety?.Row, permyriad)) return;
+            portal = held;
+            portal.Life = life = PortalLifeAfterKill(portal.Life, portal.MaxLife, permyriad);
+            if (life == 0)
+            {
+                portal.Dead = true;
+                portal.ActionGeneration++;
+            }
+        }
+        foreach (var viewer in Members(player))
+            if (MonsterShown(viewer, id))
+                await SendWorldRecord(viewer, id, InstanceProtocol.LifeUpdate(id, life), "Beachhead Harbinger portal");
+        if (life == 0)
+            await MonsterKilled(player, id, portal, byMinion: true, byHit: false);
     }
 
     static async Task SpawnEffect(Player player, Area area, (int X, int Y) at, string ao, double durationSeconds)
