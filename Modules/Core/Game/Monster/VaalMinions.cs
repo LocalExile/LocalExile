@@ -32,8 +32,9 @@ public static partial class Game
         var gem = SupportedSkill(player, skill);
         if (gem.Effect != effect) return null;
         string? id = SkillsFor(player).EffectId(effect);
-        if (PlacedKind(gem) is not (false, false) && id != "VaalSummonSkeletons"
-            || GolemStat(gem.Stats, Stat.IsTotem) != 0 && !VaalMinionTotem(id))
+        bool placed = PlacedKind(gem) is not (false, false);
+        bool totem = GolemStat(gem.Stats, Stat.IsTotem) != 0;
+        if (placed && (id != "VaalSummonSkeletons" || totem) || totem && !VaalMinionTotem(id))
             return "This Vaal minion skill has no executor for the linked proxy";
         return null;
     }

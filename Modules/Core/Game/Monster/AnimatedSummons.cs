@@ -139,9 +139,17 @@ public static partial class Game
         SummonData.Find(SkillsFor(player).EffectId(effect)) is
             { Family: "AnimatedWeapon" or "VaalAnimatedWeapon" or "AnimatedGuardian" } definition ? definition : null;
 
+    static bool GroundItemVisibleTo(Player player, uint target)
+    {
+        var origin = player.Instance.Ground.Origin(target);
+        return (origin.Shared || ReferenceEquals(origin.By, player))
+            && !player.Instance.Ground.AllocatedToOther(target, player);
+    }
+
     static (int X, int Y)? AnimatedObjectAim(Player player, SummonCatalog.Definition definition, uint target)
     {
-        if (player.Instance.Ground.Get(target) is { } item) return (item.GridX, item.GridY);
+        if (player.Instance.Ground.Get(target) is { } item)
+            return GroundItemVisibleTo(player, target) ? (item.GridX, item.GridY) : null;
         return definition.Id is "AnimateWeapon" or "AnimateWeaponAltY" or "VaalAnimateWeapon"
             ? LingeringBladeForAnimate(player, default, 0, definition.Id == "AnimateWeaponAltY", target)?.BladeAt : null;
     }
@@ -149,11 +157,13 @@ public static partial class Game
     static async Task<bool> AnimateObject(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
-        if (skill.Name is null || AnimatedCastDefinition(player, skill.Effect) is not { } definition
-            || AnimatedObjectAim(player, definition, use.TargetId) is not { } aim) return false;
+        if (skill.Name is null || AnimatedCastDefinition(player, skill.Effect) is not { } definition) return false;
+        if (AnimatedObjectAim(player, definition, use.TargetId) is not { } aim)
+            return player.Instance.Ground.Get(use.TargetId) is not null;
         var here = player.Walk.Position(AreaTime(player));
         bool Available() => definition.Family == "VaalAnimatedWeapon"
-            ? AnimatedObjectAim(player, definition, use.TargetId).HasValue
+            ? AnimatedObjectAim(player, definition, use.TargetId) is { } currentAim
+                && VaalWeaponSources(player, SupportedSkill(player, use.SkillId), currentAim, 15).Any()
             : AnimatedItems(player, definition, SupportedSkill(player, use.SkillId), aim, use.TargetId, null) is not null;
         if (!TryBeginSkillCooldownUse(player, use.SkillId, skill.Effect, CooldownForSkill(player, use.SkillId), false,
             () => { Interlocked.Increment(ref player.ActionCount); player.Walk.Order(here.X, here.Y, AreaTime(player)); },
