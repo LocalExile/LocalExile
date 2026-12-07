@@ -213,6 +213,7 @@ public static partial class Game
             if (GetIn(stats, Stat.LifeRegenerationPctPerMinuteIfPlayerMinionDiedRecently) is int minionDiedRegen and not 0
                 && player.RecentEvents.Happened(StatConditions.OwnedMinionDied, now))
                 AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, minionDiedRegen);
+            LabBootEnchantMechanics.Apply(player, stats, now);
             if (GetIn(stats, Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0)
             {
                 AddTo(stats, Stat.CastSpeedPlusPct, CorpsePactSpeed(player, stats, now));
