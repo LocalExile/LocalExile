@@ -235,11 +235,13 @@ Gateway tests cover the Gateway and its module interactions; rules for new tests
 The Gateway suite checks that an idle summon tick allocates under 512 bytes after Corpse Pact cleanup.
 A headless binary TCP PoE client harness (`tests/GameServer.Gateway.Tests/Harness/`) drives Auth, Control and Gateway
 E2E coverage in `SimulatedClientEndToEndTests`.
+Gateway tests cover core Gateway invariants (saves, hot reload, module/mod hosts, client builds, lockstep); `tests/` is
+maintainer-only (`AGENTS.md`, contributors run local tests without committing them).
 
 ## Tooling
 
-PR hygiene checks the template, status entries and test budget, and flags possible unused methods for review.
-The Gateway suite checks save round-trips and module cache fields. Separate checks cover docs, SQL and protected files.
+PR hygiene checks the template, status entries and maintainer-only `tests/` policy, and flags possible unused methods.
+The Gateway suite checks save round-trips and framework invariants. Separate checks cover docs, SQL and protected files.
 See the [PR checks](../docs/dev/pr-checks.md) and [review checklist](../docs/dev/review-checklist.md).
 
 Everything used to work out the protocol is in the repository: the Ghidra, Frida and Python scripts in `scripts/re/`,

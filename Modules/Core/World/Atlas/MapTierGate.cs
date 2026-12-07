@@ -1,0 +1,41 @@
+using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
+using static Program;
+
+namespace GameServer.Modules.Atlas;
+
+/// <summary>
+/// A generic map below the selected Atlas node's tier does not open it (poewiki, Map Device: a map item of an equal or
+/// higher tier than the map's tier is needed). A Voidstone socketed to the node's quadrant raises that minimum to 16
+/// (poewiki, Voidstone). Unique maps, special keys, fragment-only openings and anything that is not a generic MapKey
+/// (invitations, old area-named maps) are left to the device's own checks.
+/// </summary>
+public static class MapTierGate
+{
+    const int ElevatedTier = 16;
+
+    public static void Check(MapOpening request)
+    {
+        if (request.Campaign || request.Opening is not { Area.UsesAtlas: true } opening) return;
+        var atlas = global::Game.MapDevices?.Atlas;
+        if (atlas?.ByHash16(opening.Area.Hash16) is not { RequiresSpecificItem: false, Tier: > 0 } layout
+            || layout.Id != opening.Area.Id) return;
+        var maps = request.Slots.Where(s => s.IsMap).ToList();
+        if (maps.Count != 1 || maps[0].Rarity == ItemRarity.Unique
+            || atlas.TierOf(maps[0].TypeHash) is not int mapTier || atlas.IsSpecialKey(maps[0].TypeHash)) return;
+
+        int required = layout.Tier;
+        if (layout.Region >= 0)
+        {
+            int mask = MapBossFights.CachedVoidstoneMask(PersonalStashOf(request.Player), ItemsFor(request.Player));
+            var slots = new HashSet<int>();
+            for (int slot = 0; slot < 4; slot++)
+                if ((mask & (1 << slot)) != 0) slots.Add(slot);
+            if (AtlasProgress.IsRegionElevated(layout.Region, slots)) required = Math.Max(required, ElevatedTier);
+        }
+        if (mapTier >= required) return;
+        request.Opening = null;
+        // ClientStrings MapDeviceWarningMapTierMismatch; the refusal path only carries chat text.
+        request.Reason = $"Map Item tier is too low for this Map. Requires at least tier {required}";
+    }
+}

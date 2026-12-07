@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using GameServer.Core;
 
 namespace GameServer.Gateway.Tests;
 
@@ -13,35 +12,8 @@ static class TestEnvironment
         Directory.SetCurrentDirectory(Repository);
         RemoveEndedRuns();
         Directory.CreateDirectory(Run);
-        // The client tables come from data/client.db (ClientTables), built from sql/ as a server does.
-        GameServer.Storage.SqlUpdater.Update(GameServer.Core.ClientTables.DefaultPath, "client", log: _ => { });
-        // The game content (settings, catalogues, drop tables) from a scratch world.db, as the Gateway opens its own.
-        GameData.Open(ScratchWorld);
-        // The game data in memory and built, as the Gateway does before it listens (ClientTables.LoadAll, WorldLoader).
-        ClientTables.LoadAll();
-        WorldLoader.Load();
-        // The modules the tests reference build theirs in their module load, which the tests do not run.
-        GameServer.Modules.Game.GameModule.LoadData();
-        // The Ruthless tests' data set, which a server builds for its first Ruthless character.
-        global::Game.LoadHardModeData();
-        GameServer.Modules.M_vendors.VendorsModule.LoadData();
-        GameServer.Modules.M_commands.CommandsModule.LoadData();
-        GameServer.Modules.Social.SocialModule.LoadData();
-        GameServer.Modules.Atlas.AtlasModule.LoadData();
-        GameServer.Modules.M_portals.PortalsModule.LoadData();
-        GameServer.Modules.Harvest.HarvestModule.LoadData();
-        GameServer.Modules.Expedition.ExpeditionModule.LoadData();
-        GameServer.Modules.Deepwater.DeepwaterModule.LoadData();
-        GameServer.Modules.Bestiary.BestiaryModule.LoadData();
-        GameServer.Modules.Incursion.IncursionModule.LoadData();
-        GameServer.Modules.Abyss.AbyssModule.LoadData();
-        GameServer.Modules.Betrayal.BetrayalModule.LoadData();
-        GameServer.Modules.Delirium.DeliriumModule.LoadData();
-        GameServer.Modules.Ritual.RitualModule.LoadData();
-        GameServer.Modules.Legion.LegionModule.LoadData();
-        GameServer.Modules.Settlers.SettlersModule.LoadData();
-        // A test that loads a character's inventories expects a save store; the test order is not stable, so
-        // open the scratch one before any test and let ReleaseSaves return to it.
+        // A test that loads saves expects a save store; open the scratch one before any test and let ReleaseSaves
+        // return to it.
         Saves.Open(ScratchSaves);
     }
 
@@ -64,8 +36,6 @@ static class TestEnvironment
     // one branch's run met the updates another branch's run had recorded, and the updater refuses a file that changed.
     static readonly string Runs = Path.Combine(Path.GetTempPath(), "localexile-gateway-tests");
     static readonly string Run = Path.Combine(Runs, $"{Environment.ProcessId}-{Guid.NewGuid():N}");
-
-    internal static string ScratchWorld => Path.Combine(Run, "world.db");
 
     // The save store (Saves) is one static: a test that opens its own and disposes it leaves the next test that reaches
     // a save (a character's inventories, loaded once per run) with a closed connection, and the collections' order

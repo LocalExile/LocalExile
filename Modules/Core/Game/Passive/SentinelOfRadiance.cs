@@ -254,6 +254,7 @@ public static partial class Game
                 OwnedKillLocked(target, 0);
                 TriggerElementalRelicLocked(player, target, hit: false, killed: true, origin);
             }
+            else if (target.Life == 1) OwnedKillLocked(target, 1);
             if (stageStarts) CommitBossStage(player, id, target, now);
             CommitAcceptedHitLocked(player, id, target, new(target.Life, false), damage, now,
                 "Sentinel of Radiance burning aura", playerKill: false, damageOverTime: true);

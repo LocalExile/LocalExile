@@ -76,6 +76,12 @@ public static partial class Game
         public bool Building;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
+        internal PlayerInventories? GemsItems;
+        internal long GemsItemChanges;
+        internal IReadOnlySet<uint>? GemsInactive;
+        internal int GemsPassivesCount;
+        internal int GemsAscendancyCount;
+        internal int GemsDescendancyCount;
         /// <summary>The build's own-aura restriction (OwnAuraRestrictionValue): every gem's record publishes the same
         /// value, and each read summed the item-stat sources again (2026-12-05: 7% of a fighting Gateway's CPU).</summary>
         public int? OwnAuraRestriction;
@@ -1669,11 +1675,34 @@ public static partial class Game
     // (EquipmentStatSources), so it grants nothing here; a use that still arrives is refused (GemDisabled).
     public static IEnumerable<(ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)> GemSkillEffects(Player player)
     {
-        if (BuildScopeOf(player) is not { Building: true } && CurrentActiveSkills(player) is { } current) return current.Gems;
+        var scope = BuildScopeOf(player);
+        if (scope is not { Building: true } && CurrentActiveSkills(player) is { } current) return current.Gems;
         string name = CharacterName(player);
-        var equipment = ItemsOf(player).EquipmentSnapshot();
-        return GemSkillEffectsAt(name, equipment, InactiveItems.GetValueOrDefault(name), LeagueFor(player),
+        var items = ItemsOf(player);
+        var inactive = InactiveItems.GetValueOrDefault(name);
+        if (scope is { Building: false, Gems: { } scoped }
+            && ReferenceEquals(scope.GemsItems, items) && scope.GemsItemChanges == items.Changes
+            && ReferenceEquals(scope.GemsInactive, inactive)
+            && scope.GemsPassivesCount == player.Character.Passives.Count
+            && scope.GemsAscendancyCount == player.Character.MainAscendancy.Allocated.Count
+            && scope.GemsDescendancyCount == player.Character.DescendancyNodes.Count)
+            return scoped;
+        var equipment = items.EquipmentSnapshot();
+        var effects = GemSkillEffectsAt(name, equipment, inactive, LeagueFor(player),
             GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment));
+        if (scope is { Building: false })
+        {
+            var cached = effects.ToArray();
+            scope.GemsItems = items;
+            scope.GemsItemChanges = items.Changes;
+            scope.GemsInactive = inactive;
+            scope.GemsPassivesCount = player.Character.Passives.Count;
+            scope.GemsAscendancyCount = player.Character.MainAscendancy.Allocated.Count;
+            scope.GemsDescendancyCount = player.Character.DescendancyNodes.Count;
+            scope.Gems = cached;
+            return cached;
+        }
+        return effects;
     }
 
     // Worn-item grants follow socketed gems; passive grants (GrantedSkillsOf) follow those. Gem 0 marks both virtual
@@ -2105,6 +2134,7 @@ public static partial class Game
             RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
             RetireGolemWithDeathEffectsLocked(player, golem, now);
+        List<MinionOwnershipChange>? removedPlaced = null;
         foreach (var placed in player.Placed.All.Values.Where(p => gone.Contains(p.Skill)).ToArray())
         {
             player.Placed.All.Remove(placed.Id);
@@ -2114,8 +2144,16 @@ public static partial class Game
             SpectralTrapHands.Remove(placed);
             if (!player.Placed.Grounds.Any(g => g.Object == placed.Id))
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(placed.Id), "placed skill source removed", WorldId: placed.Id, RemovesObject: true));
+            (removedPlaced ??= []).Add(new(placed.Id, 0, PlacedMinionType(placed.Mine)));
             player.Placed.Dirty = true;
             player.Minions.StatRevision++;
+        }
+        if (removedPlaced is not null)
+        {
+            bool detonation = CanDetonateMines(player);
+            player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerMinionsChange(player.Id, removedPlaced, detonation),
+                "placed skill source removed from roster", WorldId: player.Id));
+            player.Placed.DetonationPublished = detonation;
         }
         foreach (var ground in player.Placed.Grounds.Where(g => gone.Contains(g.Source)).ToArray())
         {

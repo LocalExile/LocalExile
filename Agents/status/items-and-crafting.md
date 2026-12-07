@@ -136,11 +136,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Orb of Chance",
   [admission](../docs/re/chance-coe.md).
 - **Vaal Orb and corruption** (fresh client check pending): full 3.29 retail outcomes across gems, equipment (normal
-  through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, one of several
-  implicits replaced, metamod-respecting 6-affix rare bricks with 1/36 max-link), maps/MapKeys
-  (unidentified, 8-mod, +1 tier / T16 to Vaal
-  Temple, unique maps), jewels (standard, Abyss, Cluster, corrupted-only uniques) and flasks (-10% to +10% quality);
-  unidentified items and tinctures are refused, and Hinekora's Lock previews match commits.
+  through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, one of several implicits
+  replaced, metamod-respecting 6-affix rare bricks with 1/36 max-link), maps/MapKeys (map implicit, 8-mod, reroll with
+  a 50% tier gain and T16 to a rare Vaal Temple ~2.25%, unique maps), jewels (standard, Abyss, Cluster, corrupted-only
+  uniques) and flasks (-10% to +10% quality); unidentified items and tinctures are refused, and Hinekora's Lock
+  previews match commits.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption", [notes](../docs/re/vaal-coe.md).
 - **Corruption Altar in The Vaal Ruins** (live 2026-12-05): once per character, an item corrupted by Vaal Orb rules
   through the altar's window; the altar turns off after. The Temple's double corruption and gem corruption have their

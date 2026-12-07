@@ -130,6 +130,10 @@ public sealed class MapDevice
 
         /// <summary>Whether a map device run for this area uses the owner's Atlas stats.</summary>
         public bool UsesAtlas { get; init; } = true;
+
+        /// <summary>For a run without the Atlas (<see cref="UsesAtlas"/> false): its tier still sets the map tier stat and
+        /// the tier's hidden monster stats, but no Atlas passive tree, envoy or device item applies.</summary>
+        public bool TierStats { get; init; }
         public string? DivinationCardArea { get; init; }
 
         /// <summary>Whether the WorldAreas row has <c>IsMapArea</c> set.</summary>
@@ -316,6 +320,8 @@ public sealed class MapDevice
         /// map_is_corrupted, the scarabs by kind; <see cref="MapMods"/>).</summary>
         public ItemRarity Rarity { get; init; }
         public bool Corrupted { get; init; }
+        /// <summary>Whether the item's mods are revealed (a map key stays unidentified until a Scroll of Wisdom or similar).</summary>
+        public bool Identified { get; init; } = true;
         public string BaseId { get; init; } = "";
 
         /// <summary>The item's name words (Words HASH32): a unique map's name, which picks its legendary area.</summary>

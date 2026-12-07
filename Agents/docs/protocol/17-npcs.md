@@ -498,5 +498,8 @@ No complete headless native generation ABI is verified; generation remains serve
   assortment are assumptions. Highest completed tier is stored independently; no X±1 rule is inferred.
   Completion uses the owner's active-map unique-monster approximation. Earlier character Atlas records are
   not migrated because reliable tier history is absent.
+- Kirac's map stock kinds (normal / magic unidentified / rare unidentified / rare corrupted from T11) use weights
+  68/26/4/2 and the T11 gate as local guesses. Prices follow the client's `ItemCostPerLevel` (Gold 1,000..9,000 by tier;
+  magic +1, rare +3 Orbs of Chance; 3.30.0 patch notes confirm the Chance costs). No influenced or special maps.
 - Kirac stock/progress is shared per account/league. `/vendor_refresh` charges the native progression cost;
   the native refresh-button packet remains unmapped. Special league shops are outside this implementation.

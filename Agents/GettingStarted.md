@@ -139,7 +139,7 @@ dotnet test tests/GameServer.Gateway.Tests
 Success: `Build succeeded` with 0 warnings, and every test run ends with `Passed!`. The tests that need the real client
 quietly pass when there is no `Client/` yet.
 
-New tests are optional and go in `tests/GameServer.Gateway.Tests` only (modules have no tests): skip tests for small changes, add up to 2 major-functionality tests only for major features, and never sleep or wait on real time.
+Contributors do not commit tests in PRs (`tests/` is maintainer-only, and modules have no tests). Writing and running tests on your local setup is encouraged while developing, but keep ad-hoc tests out of commits and keep the existing Data, Core, and Gateway suites passing.
 
 ## 2. Allow the scripts to run
 

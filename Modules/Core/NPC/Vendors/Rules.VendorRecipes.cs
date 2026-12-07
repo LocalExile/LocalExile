@@ -377,7 +377,9 @@ sealed partial class VendorRecipes
         }
 
         // Same base type in different rarities.
-        foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods")).GroupBy(i => i.Item.TypeHash))
+        // Maps of the generic tiers skip this: three of a tier in any rarity mix are a map upgrade below.
+        foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods")
+                         && !_genericMapUpgrades.Contains(i.Item.TypeHash)).GroupBy(i => i.Item.TypeHash))
             while (true)
             {
                 var set = new[] { ItemRarity.Normal, ItemRarity.Magic, ItemRarity.Rare }
@@ -394,9 +396,11 @@ sealed partial class VendorRecipes
                 }
             }
 
-        // Five matching magic/rare bases; neither socketed contents nor special components may disappear.
+        // Five matching magic/rare bases (maps: only corrupted ones, never Valdo's); neither socketed contents nor special components may disappear.
         foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods") && Empty(i.Item)
-                         && i.Item.Rarity is ItemRarity.Magic or ItemRarity.Rare).GroupBy(i => (i.Item.TypeHash, i.Item.Rarity)))
+                         && i.Item.Rarity is ItemRarity.Magic or ItemRarity.Rare
+                         && (!CurrencyEffects.IsMap(i.Item, i.Type) || (i.Item.Corrupted && i.Type.Id != "Metadata/Items/Maps/MapKeyReliquary")))
+                     .GroupBy(i => (i.Item.TypeHash, i.Item.Rarity)))
         {
             var list = group.ToList();
             while (list.Count >= 5)

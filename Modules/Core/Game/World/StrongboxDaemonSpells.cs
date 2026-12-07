@@ -89,6 +89,73 @@ public static partial class MapStrongboxes
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
         or "ChestSummonSandstormDaemon";
 
+    const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
+    const int ElderNovaFullRadius = 22;
+    const string ElderNovaSkill = "ElderExpandingNovaUnstableDaemonSmall";
+
+    /// <summary>The one-shot nova of "of Decaying" (UseSkillOnceDaemon, as the box daemons): daemon 6390 shows skill 9069 at
+    /// the death spot, and after its 1 s cast hits the players in its radius with physical damage, then goes. Client rows:
+    /// GrantedEffects 9069, StatSet 9054 (constants active_skill_area_of_effect_radius_+%_final -50, effectiveness 5.1 /
+    /// 0.052 per level, level 1 needs 82). No base radius stat exists, so the radius is the full Elder nova's 22 cells (ElderFight) halved
+    /// (estimated).</summary>
+    internal static async Task CastElderNova(Player player, (int X, int Y) at)
+    {
+        var instance = player.Instance;
+        var area = player.Area;
+        var frames = player.Frames;
+        uint shown = 0;
+        SpawnedMonster? daemon = null;
+        Player? Runner()
+        {
+            if (!CurrentGameWork) return null;
+            bool Here(Player m) => !m.Closed && !m.LeavingArea && ReferenceEquals(m.Instance, instance) && ReferenceEquals(m.Area, area);
+            if (Here(player)) return player;
+            return frames.Players().FirstOrDefault(m => Here(m) && m.Connection.PlayerSent);
+        }
+        bool Current() => shown != 0 && daemon is not null && ReferenceEquals(area.Monsters.GetValueOrDefault(shown), daemon);
+        try
+        {
+            var catalog = SkillsFor(player);
+            int row = catalog.EffectRow(ElderNovaSkill);
+            if (row < 0) return;
+            var native = GolemData.Skill(catalog, row, AreaLevel(player));
+            var packet = Packet(native.Stats, "spell");
+            if (packet.IsZero) packet = Packet(native.Stats, "secondary");
+            packet = packet.Scale(native.Multiplier);
+            int Get(string name) => Stats.Key(name) is uint key ? native.Stats.GetValueOrDefault(key) : 0;
+            // The full Elder nova (GE 9066) is estimated at 22 cells (ElderFight.cs); this skill's -50% final radius gives 11.
+            int radius = (int)Math.Round(ElderNovaFullRadius * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
+            double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
+            shown = await Show(player, ElderNovaDaemon, row, at);
+            if (shown == 0) return;
+            daemon = area.Monsters.GetValueOrDefault(shown);
+            if (daemon is null) return;
+            await AreaDelay(player, cast);
+            if (Runner() is not { } runner || !Current()) return;
+            await EndAction(runner, shown);
+            int hit = PlayersNear(runner, at, radius).Count();
+            await HitPlayers(runner, at, radius, DamageType.Physical, packet);
+            Console.WriteLine($"[map-content] elder nova on death at {at.X},{at.Y}: level {AreaLevel(player)}, radius {radius}, players hit {hit}");
+            if (Runner() is { } waiter) await AreaDelay(waiter, 1);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[map-content] elder nova failed: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            try
+            {
+                if (Current())
+                {
+                    if (Runner() is { } cleanup) RemoveDaemon(cleanup, shown);
+                    else DropDaemon(area, instance, shown, daemon!, "elder nova daemon, no player left");
+                }
+            }
+            catch (Exception ex) { Console.WriteLine($"[map-content] elder nova cleanup failed: {ex.GetType().Name}: {ex.Message}"); }
+        }
+    }
+
     static async Task Run(Player player, Area area, Box box, string mod, string daemon, string skill, int seed)
     {
         bool storm = skill is "ChestFirestorm" or "ChestLightningStorm";
@@ -262,6 +329,24 @@ public static partial class MapStrongboxes
         }
     }
 
+    /// <summary>Takes a daemon away when no player of its area is left to send the removal through (everyone left, or the
+    /// module ends): off the area's monsters and the instance's origins, and off every client through the area's shared
+    /// delta. Off the area's frame it waits for the frame, as the ambushes' clean-up does.</summary>
+    internal static void DropDaemon(GameArea area, InstanceState? instance, uint id, SpawnedMonster body, string log)
+    {
+        void Drop(GameArea world)
+        {
+            if (!ReferenceEquals(world.Monsters.GetValueOrDefault(id), body)) return;
+            body.Dead = true; body.Life = 0; body.ActionGeneration++;
+            world.Monsters.Remove(id);
+            instance?.World.MonsterOrigins.TryRemove(id, out _);
+            world.MonstersVersion++;
+            world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), log);
+        }
+        if (area.Driven && !area.Owned) area.Defer(Drop);
+        else Drop(area);
+    }
+
     static IEnumerable<Player> PlayersNear(Player player, (int X, int Y) at, double radius) => Members(player)
         .Where(c => c.Connection.PlayerSent && c.PlayerLife > 0 && Distance(c.Walk.Position(AreaTime(c)), at) <= radius);
 
@@ -270,24 +355,26 @@ public static partial class MapStrongboxes
     /// <summary>A spell hit on the players within the radius, through the player's own defences (as a shrine's spell).</summary>
     static async Task HitPlayers(Player source, (int X, int Y) at, double radius, DamageType type, DamagePacket packet)
     {
-        var instance = source.Instance;
         foreach (var player in PlayersNear(source, at, radius).ToArray())
+            await HitPlayer(source.Instance, player, type, packet);
+    }
+
+    static async Task HitPlayer(InstanceState? instance, Player player, DamageType type, DamagePacket packet)
+    {
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
+        int amount = (int)Math.Clamp(packet.Roll(AreaRng(player)).MinTotal, 0, int.MaxValue);
+        if (amount <= 0 || player.Immune || InGracePeriod(player) || !TrySyntheticEnemyHit(player, type, amount, block: true, spell: true, suppress: true, out var hit)) return;
+        if (hit.Damage > 0)
         {
-            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) continue;
-            int amount = (int)Math.Clamp(packet.Roll(AreaRng(player)).MinTotal, 0, int.MaxValue);
-            if (amount <= 0 || player.Immune || InGracePeriod(player) || !TrySyntheticEnemyHit(player, type, amount, block: true, spell: true, suppress: true, out var hit)) continue;
-            if (hit.Damage > 0)
-            {
-                var stats = CharacterPlayerStats(player);
-                ApplyPlayerAilmentsLocked(player, DamagePacket.Of(type, amount, amount), hit.Taken,
-                    false, hit.Blocked, AreaTime(player), stats);
-            }
-            await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife), "strongbox daemon hit");
-            await SendPlayerEnergyShield(player);
-            if (hit.Mana != hit.ManaBefore) await SendPlayerMana(player, "strongbox daemon mana");
-            if (player.PlayerLife > 0) await SendRage(player);
-            if (player.PlayerLife == 0) await PlayerDied(player, "death from a strongbox daemon");
+            var stats = CharacterPlayerStats(player);
+            ApplyPlayerAilmentsLocked(player, DamagePacket.Of(type, amount, amount), hit.Taken,
+                false, hit.Blocked, AreaTime(player), stats);
         }
+        await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife), "strongbox daemon hit");
+        await SendPlayerEnergyShield(player);
+        if (hit.Mana != hit.ManaBefore) await SendPlayerMana(player, "strongbox daemon mana");
+        if (player.PlayerLife > 0) await SendRage(player);
+        if (player.PlayerLife == 0) await PlayerDied(player, "death from a strongbox daemon");
     }
 
     static void Ailment(Player source, (int X, int Y) at, double radius, PlayerElementalAilments.Kind kind, double magnitude, double seconds)

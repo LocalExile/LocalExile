@@ -24,6 +24,10 @@ public static class BanditChoices
     const string Fight = "QuestObjects.BanditFight";
     const int ChoiceRange = 16;
     const string AfterFight = "AfterBanditFight";
+    /// <summary>Radius around a held bandit leader's camp anchor within which camp bandits stay non-hostile
+    /// until the player chooses to fight (covers <c>broken_bridge.arm</c>, <c>intbanditfight.arm</c>, and
+    /// <c>bandit_boss_dune_1a.arm</c>).</summary>
+    public const int CampHoldRadius = 115;
 
     sealed class VoteParticipant(string characterName, Player? player, byte state, bool eligible)
     {
@@ -653,6 +657,12 @@ public static class BanditChoices
                     {
                         instance.SetState(Fight);
                         leader!.EntranceGrace = false;
+                        // Release any camp bandits held around the leader so the hideout engages together.
+                        var campCenter = leader.SpawnAnchor;
+                        foreach (var campMob in instance.World.Area.Monsters.Values)
+                            if (!ReferenceEquals(campMob, leader) && campMob.Hostile && !campMob.Dead && campMob.Life > 0
+                                && campMob.EntranceGrace && Dist(campMob.SpawnAnchor, campCenter) <= CampHoldRadius)
+                                campMob.EntranceGrace = false;
                         foreach (var recipient in recipients)
                             recipient.Npcs.Remove(leaderId);
                         if (instance.World.MonsterOrigins.TryGetValue(leaderId, out var origin))
