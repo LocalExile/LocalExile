@@ -144,7 +144,8 @@ public static partial class Game
 
     static DamagePacket MonsterModHitAgainstTarget(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife,
         Random random, out bool critical, Func<int>? selfCriticalReduction, double now, bool cannotCrit, int additionalCritical,
-        Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false)
+        Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false,
+        Func<bool, DamagePacket>? rollDamage = null)
     {
         var e = m.Effects;
         // additionalCritical: the target's Brittle (PlayerBrittleCriticalChance), in hundredths as the mods' chance.
@@ -156,6 +157,7 @@ public static partial class Game
         critical = !cannotCrit && !(m.HasCurses && m.Curses.PreventsCritical(now))
             && (forceCritical || chance > 0 && random.Next(10_000) < chance);
         if (damageSuppressed) return DamagePacket.Empty;
+        if (rollDamage is not null) rolled = rollDamage(critical);
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
         factor *= MonsterFrenzyDamageFactor(m);

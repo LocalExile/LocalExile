@@ -424,15 +424,15 @@ public static partial class Game
                         ? hitPacket : SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical).Scale(factor);
                     if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
                     var targetRoll = damageRoll.Against(m, now);
-                    var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
-                        GameEvents.WithOutgoingDamage(player, playerStats, m,
-                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
                     int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                         SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
                         SupportedCriticalChanceVsGround(player, skillId, release: false, null));
                     bool critical = RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
                         attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                         && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                    var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
+                        GameEvents.WithOutgoingDamage(player, playerStats, m,
+                            targetRoll.RollBeforeCriticalMultiplier(contactHit, AreaRng(player), criticalDoubleDamage, critical)), now);
                     rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
@@ -469,7 +469,7 @@ public static partial class Game
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
-                                critical, now, reflect: false, playerOwned: false, attackHit: true) is { } bld)
+                                critical, now, reflect: false, playerOwned: false, attackHit: true, impaleContact: impaleResult.Bleeding) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

@@ -381,6 +381,9 @@ public sealed class DamagePacket
     public DamagePacket RollElemental(Random random, int extraRolls, int elementalExtraRolls) =>
         RollCore(random, extraRolls, elementalExtraRolls, elementalExtraRolls, elementalExtraRolls, extraRolls);
 
+    public DamagePacket RollElemental(Random random, int extraRolls, int elementalExtraRolls, int lightningExtraRolls) =>
+        RollCore(random, extraRolls, lightningExtraRolls, elementalExtraRolls, elementalExtraRolls, extraRolls);
+
     DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls,
         DamageType? secondType, int secondTypeRolls)
     {

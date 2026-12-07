@@ -1310,15 +1310,6 @@ public static partial class Game
                 shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal).Against(target, at);
             damageRoll = WithAilmentDoubleDamage(damageRoll, Player.Id, target, at, player);
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
-            var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
-                GameEvents.WithOutgoingDamage(Player, player, target,
-                    damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage)), at,
-                immolateResolved: immolateResolved);
-            var hallowingFlame = ownHit && !shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
-                ? AddHallowingFlameDamageLocked(Player, target, ref rolled, at) : null;
-            if (exertedAttack)
-                rolled = WithExertedAttackDamage(rolled, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
-                    shot.RallyingDamage, player, ambush: shot.CriticalRoll?.AmbushExerted == true);
             bool secondForm = contact.Projectile.Form > 0;
             var formCrit = secondForm ? shot.SecondFormOptions : null;
             int chance;
@@ -1345,7 +1336,17 @@ public static partial class Game
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out bool twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
-                && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
+                && (shot.Spell || shot.CriticalRoll?.GuaranteedAttackCritical == true
+                    || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
+            var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
+                GameEvents.WithOutgoingDamage(Player, player, target,
+                    damageRoll.RollBeforeCriticalMultiplier(packet, random, criticalDoubleDamage, critical)), at,
+                immolateResolved: immolateResolved);
+            var hallowingFlame = ownHit && !shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
+                ? AddHallowingFlameDamageLocked(Player, target, ref rolled, at) : null;
+            if (exertedAttack)
+                rolled = WithExertedAttackDamage(rolled, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
+                    shot.RallyingDamage, player, ambush: shot.CriticalRoll?.AmbushExerted == true);
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
                 ? ActorScale.Saturate((long)shot.CriticalMultiplier + bonus) : shot.CriticalMultiplier;

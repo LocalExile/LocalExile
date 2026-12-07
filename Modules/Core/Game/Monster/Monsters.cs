@@ -3294,7 +3294,7 @@ public static partial class Game
         (ushort)(0x4201 | (blocked ? 0x0040 : 0) | (critical ? 0x0020 : 0));
 
     static DamagePacket RollModifiedMonsterHit(DamagePacket hit, Random random, HitRollModifiers rolls,
-        int lightningExtraRolls, bool unlucky)
+        int lightningExtraRolls, bool unlucky, bool critical)
     {
         int normal = rolls.EnemyDamageExtraRolls;
         int physical = ActorScale.Saturate((long)normal + rolls.EnemyPhysicalExtraRolls);
@@ -3434,7 +3434,8 @@ public static partial class Game
         var suppression = spellHit && !a.CannotBeBlockedDodgedOrSuppressed && (map?.Get(Stat.MapPlayerCannotSuppressSpellDamage) ?? 0) == 0
             ? Suppression(player) : default;
         bool RollSuppression() => spellHit && suppression.Chance > 0
-            && DamageModel.Suppresses(suppression.Chance, player.IncomingHitRandom, suppression.Lucky, suppression.Unlucky);
+            && DamageModel.Suppresses(suppression.Chance, player.IncomingHitRandom,
+                extreme: hitRolls.ExtremeLuck, lucky: suppression.Lucky, unlucky: suppression.Unlucky);
         // Vaal Grace needs the suppression outcome before rolling the damage. Other hits keep their ordinary roll order.
         bool suppressionChangesRoll = spellHit && StatOf(Stat.DamageTakenFromSuppressedHitsIsUnlucky) != 0;
         bool suppressed = suppressionChangesRoll && RollSuppression();
@@ -3444,10 +3445,11 @@ public static partial class Game
         bool lightningLuckChanged = conditionalLightningRolls != 0
             && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0;
         bool unlucky = BoneFeederHitUnlucky(m, now);
-        var rolled = !lightningLuckChanged && !unlucky
-            ? hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom)
+        DamagePacket RollDamage(bool critical) => !lightningLuckChanged && !unlucky
+            ? hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom, critical)
             : RollModifiedMonsterHit(hitDamage, player.IncomingHitRandom, hitRolls,
-                lightningLuckChanged ? conditionalLightningRolls : 0, unlucky);
+                lightningLuckChanged ? conditionalLightningRolls : 0, unlucky, critical);
+        var rolled = hitRolls.LuckyCriticalDamage ? DamagePacket.Empty : RollDamage(false);
         int baseCritPermyriad = MonsterAttackCriticalBase(player, m, a);
         long enemyCritAgainstSelf = (long)StatOf(Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf)
             + 20L * StatOf(Stat.EnemyCriticalStrikeChancePlusPctAgainstSelf20TimesValue);
@@ -3464,7 +3466,8 @@ public static partial class Game
             extraCriticalMultiplier: () => EnemyAuraStatLocked(player, m, here, now, Stat.BaseCriticalStrikeMultiplierPlus),
             baseCritPermyriad: baseCritPermyriad,
             increasedCriticalAgainstTarget: ActorScale.Saturate(enemyCritAgainstSelf + a.ProjectileFormCriticalIncreasePct),
-            forceCritical: !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0, damageSuppressed: damageSuppressed);
+            forceCritical: !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0, damageSuppressed: damageSuppressed,
+            rollDamage: hitRolls.LuckyCriticalDamage ? RollDamage : null);
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now));
@@ -3504,9 +3507,9 @@ public static partial class Game
         {
             if (a.Secondary || a.CannotBeBlockedDodgedOrSuppressed) return false;
             int blockChance = PlayerBlockChanceAgainst(player, m, stats, map, now, a.Spell, projectile, attackHit);
-            return DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
+            return DamageModel.Blocks(blockChance, player.IncomingHitRandom,
                 a.Spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky,
-                a.Spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky);
+                a.Spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky, extreme: hitRolls.ExtremeLuck);
         }
         int overwhelmChance = m.Effects[Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance];
         bool ignorePhysicalReduction = overwhelmChance > 0 && mitigated[DamageType.Physical].Min > 0

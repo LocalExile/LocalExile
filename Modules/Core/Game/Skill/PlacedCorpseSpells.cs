@@ -178,7 +178,7 @@ public static partial class Game
                 if (contact.IsZero) continue;
                 bool critical = scavenging && RollCriticalStrike(Player, CriticalChanceOn(Player, id, criticalChance, null),
                     own, attack: false, skillRoll: criticalRoll, playerStats: caster);
-                var rolled = contact.Roll(rng, hitRolls.DamageExtraRolls);
+                var rolled = contact.Roll(rng, hitRolls.LuckRolls(hitRolls.CriticalDamageRolls(hitRolls.DamageExtraRolls, critical)));
                 if (scavenging)
                 {
                     rolled = hitRolls.ForCriticalStrike(critical, caster, own).ApplyDamageMultiplier(rolled, rng);

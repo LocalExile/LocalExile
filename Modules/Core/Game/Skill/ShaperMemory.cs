@@ -201,10 +201,10 @@ public static partial class Game
                     }
                     var added = PoachersAddedPhysical(enemy, now);
                     var basis = added.IsZero ? raw : WithAdded(added);
-                    var rolled = (added.IsZero ? hit : Resolve(basis)).Roll(random, rolls.DamageExtraRolls);
+                    bool critical = RollCriticalStrike(player, critChance, own, attack: true, skillRoll: critRoll, playerStats: playerStats);
+                    var rolled = (added.IsZero ? hit : Resolve(basis)).Roll(random, rolls.LuckRolls(rolls.CriticalDamageRolls(rolls.DamageExtraRolls, critical)));
                     rolled = WithConditionalSupportDamageLocked(player, own, attack: true, enemy, rolled, now);
                     rolled = rolls.Against(enemy, now).ApplyDamageMultiplier(rolled, random);
-                    bool critical = RollCriticalStrike(player, critChance, own, attack: true, skillRoll: critRoll, playerStats: playerStats);
                     bool invert = rolls.InvertsResistance(random, own.GetValueOrDefault(
                         Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(enemy, rolled, critical, attack: true, now,

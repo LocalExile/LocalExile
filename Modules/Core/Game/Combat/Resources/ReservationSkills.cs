@@ -347,7 +347,7 @@ public static partial class Game
                     : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
                         + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
                 multiplier = BifurcatedCriticalMultiplier(multiplier, twiceCritical);
-                var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
+                var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player), critical).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
                 bool invertElemental = thunder && hitRolls.InvertsResistance(AreaRng(player),
