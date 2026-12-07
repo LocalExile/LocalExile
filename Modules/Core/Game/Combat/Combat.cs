@@ -4022,6 +4022,7 @@ public static partial class Game
                 GainDivineChargeOnHitLocked(player, m, hitNow);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
+            QueueRaiharaShellLocked(player, m, AreaTime(player));
             PenanceMarkOnHitLocked(player, m, hitNow);
         }
         if (m.Life == 0) m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
