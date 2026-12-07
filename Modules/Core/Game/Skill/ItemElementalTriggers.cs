@@ -736,12 +736,8 @@ public static partial class Game
         var area = player.Area;
         var frames = player.Frames;
         const double tickStep = 0.25;
-        if (isFire)
-        {
-            int ticks = Math.Clamp((int)Math.Ceiling(duration / tickStep), 1, 24);
-            for (int t = 1; t <= ticks; t++) ScheduleTick(t * tickStep, tickStep, t * tickStep);
-        }
-        else ScheduleTick(Math.Min(duration, tickStep), Math.Min(duration, tickStep), Math.Min(duration, tickStep));
+        double firstTick = Math.Min(duration, tickStep);
+        ScheduleTick(firstTick, firstTick, firstTick);
 
         void PruneWeeping(double at)
         {
@@ -829,20 +825,19 @@ public static partial class Game
                     ReportMonsterDotLocked(p, targetId, target, type, dmg, lifeBefore, shieldBefore, tickNow);
                     if (stageStarts) CommitBossStage(p, targetId, target, tickNow);
                 }
-                if (weeping is not null)
+                if (killed)
                 {
-                    if (killed)
-                        dotState.Physical.Remove(weeping);
-                    else if (offset < duration)
-                    {
-                        double next = Math.Min(duration, offset + tickStep);
-                        ScheduleTick(next, next - offset, Math.Max(0, now + next - tickNow));
-                    }
-                    else
-                    {
+                    if (weeping is not null) dotState.Physical.Remove(weeping);
+                }
+                else if (offset < duration)
+                {
+                    double next = Math.Min(duration, offset + tickStep);
+                    ScheduleTick(next, next - offset, Math.Max(0, now + next - tickNow));
+                }
+                else if (weeping is not null)
+                {
                         dotState.Physical.Remove(weeping);
                         ShowWeepingBlack(p.Area, targetId, dotState, tickNow);
-                    }
                 }
             }
             if (killed)
