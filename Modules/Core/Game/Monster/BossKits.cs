@@ -919,7 +919,7 @@ public static class BossKits
         if (actionType == "VaalGroundSlam")
         {
             double slamRadius = SkillArea.Radius(GroundSlamWave.VaalBaseRadius, Get, spell: false);
-            return attack with { AreaRadius = Math.Max(1, slamRadius), Projectile = null };
+            return attack with { AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = Math.Max(1, slamRadius), Projectile = null };
         }
         if (body) attack = attack with { Summon = null };
         else if (attack.Summon is not null) return attack;
