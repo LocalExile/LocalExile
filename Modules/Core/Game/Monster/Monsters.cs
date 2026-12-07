@@ -143,7 +143,7 @@ public static partial class Game
         if (catalog.EffectId(effect) == "InsectSuicideExplosionHuge") return EssenceInsectSkillStats(player, attack, own, effects);
         // Monster ChargedBlast (0x20af) has empty client visual hooks (+0x4f0/+0x4f8 at 0x14344dab0) and would
         // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.
-        if (SkillCatalog.ActionTypeId(effect) == "ChargedBlast" && attack.Summon is null && attack.Trap is null)
+        if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
         if (!attack.Ranged && attack.Trap is null) return own;
         var raw = catalog.EffectStats(effect, level);
@@ -2935,8 +2935,8 @@ public static partial class Game
             await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
-        string? actionType = a.Effect is int activeEff ? SkillCatalog.ActionTypeId(activeEff) : null;
-        if (actionType == "ChargedBlast" && a.Effect is int chargedEffect
+        ushort? actionType = a.Effect is int activeEff ? SkillsFor(player).ActionHash(activeEff) : null;
+        if (actionType == ChargedBlastAction && a.Effect is int chargedEffect
             && a.Summon is null && a.Trap is null && a.AreaRadius > 0)
         {
             await RunMonsterChargedBlast(player, id, m, a, chargedEffect, action, areaAim, startedAt, seconds, seq);
@@ -2947,7 +2947,7 @@ public static partial class Game
         // clip's contact, ahead of the native melee clock.
         double? stanceContact = a.Release is null ? StanceContact(player, m, a, seq) : null;
         if (AreaSetup.Runs(player) && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
-            && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != "VaalGlacialHammer")
+            && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction)
         {
             bool useClock = meleeClock && stanceContact is null;
             double contactAt = useClock ? 0 : startedAt + seconds * (a.Release?.Fraction ?? stanceContact ?? (walkUp && m.Variety is { } variety
@@ -3103,7 +3103,7 @@ public static partial class Game
             if (MonsterKits.PrepareDischargeContactLocked(player, id, m, a) is not { } charged) return false;
             a = charged;
         }
-        if (actionType == "IceCrash_" && a.Effect is int iceEffect)
+        if (actionType == IceCrashUse.Action && a.Effect is int iceEffect)
         {
             await RunMonsterIceCrash(player, id, m, a, iceEffect, areaAim, seq);
             return false;
@@ -3138,7 +3138,7 @@ public static partial class Game
         }
         if (area) { await MonsterAreaContact(player, id, m, a, action, areaRadius, seq); return false; }
         await MonsterContact(player, id, m, action, seq, a);
-        if (actionType == "VaalGlacialHammer" && a.Effect is int vghEffect && MonsterActionCurrent(player, id, m, action))
+        if (actionType == VaalGlacialHammerAction && a.Effect is int vghEffect && MonsterActionCurrent(player, id, m, action))
             SpawnVaalGlacialHammerRing(player, id, m, vghEffect, areaAim);
         if (a.Summon is { KeepsAttack: true } attackSummon && MonsterActionCurrent(player, id, m, action))
             await MonsterSummon(player, id, m, attackSummon, summonAim);
@@ -3537,6 +3537,7 @@ public static partial class Game
             ground.Radius, ground.Seconds);
     }
 
+    const ushort ChargedBlastAction = 0x20af, VaalGlacialHammerAction = 0xc665;
     const string MonsterFlameblastTargetArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_target.ao";
     const string MonsterFlameblastExplodeSmallArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_explode_small.ao";
     const string MonsterFlameblastExplodeMediumArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_explode_medium.ao";
