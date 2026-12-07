@@ -514,7 +514,6 @@ public static class MavenWitnessing
             if (p.Closed || p.LeavingArea) return;
             if (!MapStates.TryGetValue(p.Instance, out var state) || !state.Active || state.Completed) return;
             await EnsureMavenSpectatorSpawned(p, state);
-            if (state.BossBuffed && state.BossHealed) return;
 
             var node = AtlasProgress.OfArea(p.Layout.Id);
             KeyValuePair<uint, SpawnedMonster> target = default;
@@ -530,36 +529,7 @@ public static class MavenWitnessing
             var boss = target.Value;
             if (boss.MaxLife == 0) return;
 
-            if (!state.ExtraBossesSpawned && boss.Life < boss.MaxLife)
-            {
-                state.ExtraBossesSpawned = true;
-                int extraChance = global::Game.MapModsOf(p)?.Get(Stat.AtlasKeystoneMavenSpawnsExtraMapBossesWhileWitnessingChancePct) ?? 0;
-                if (extraChance > 0 && (extraChance >= 100 || global::Game.AreaRng(p).Next(100) < extraChance))
-                {
-                    var rng = global::Game.AreaRng(p);
-                    var supported = MapScarabBosses.Bosses.Where(v => v.Supported).ToArray();
-                    var pool = node is { FinalBosses.Count: > 0 }
-                        ? supported.Where(v => !node.FinalBosses.Contains(v.Id)).ToArray()
-                        : supported;
-                    if (pool.Length == 0) pool = supported;
-                    if (pool.Length > 0)
-                    {
-                        int count = DestructivePlayBossCount(global::Game.LivingMonstersLocked(p));
-                        var origin = boss.Walk.Position(AreaTime(p));
-                        byte lvl = (byte)Math.Clamp(global::Game.MapRunOf(p)?.Area.Level ?? 75, 1, 100);
-                        for (int i = 0; i < count; i++)
-                        {
-                            var chosen = pool[rng.Next(pool.Length)];
-                            double angle = 2.0 * Math.PI * i / count;
-                            var pos = p.Layout.Near((origin.X + (int)Math.Round(Math.Cos(angle) * 16), origin.Y + (int)Math.Round(Math.Sin(angle) * 16)));
-                            uint extraId = await global::Game.SpawnMonster(p, chosen, lvl, MonsterRarity.Unique, pos.X, pos.Y, log: true, alone: false, unrisen: false, bulk: true,
-                                owned: (id, _) => AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, id));
-                            if (extraId != 0) AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, extraId);
-                        }
-                        await PlayMavenDialog(p, "MavenReleaseBossIntoArena", state.SpectatorId);
-                    }
-                }
-            }
+            await SummonDestructivePlayBosses(p, state, node, boss.Walk.Position(AreaTime(p)));
 
             if (!state.BossBuffed && boss.Life < boss.MaxLife * 85L / 100L)
             {
@@ -587,14 +557,49 @@ public static class MavenWitnessing
         };
     }
 
+    static async Task SummonDestructivePlayBosses(Player player, MapWitnessState state, AtlasProgress.Node? node,
+        (int X, int Y) origin)
+    {
+        if (state.Completed || Volatile.Read(ref state.ExtraBossesClaimed) != 0
+            || global::Game.MapRunOf(player) is not { BossOption: 1 } run)
+            return;
+        int chance = global::Game.MapModsOf(player)?.Get(Stat.AtlasKeystoneMavenSpawnsExtraMapBossesWhileWitnessingChancePct) ?? 0;
+        if (chance <= 0 || Interlocked.CompareExchange(ref state.ExtraBossesClaimed, 1, 0) != 0) return;
+        var rng = global::Game.AreaRng(player);
+        if (chance < 100 && rng.Next(100) >= chance) return;
+
+        var pool = MapScarabBosses.Bosses.Where(v => v.Supported && node?.FinalBosses.Contains(v.Id) != true).ToList();
+        if (pool.Count == 0) return;
+        int count = Math.Min(pool.Count, DestructivePlayBossCount(global::Game.LivingMonstersLocked(player)));
+        byte level = (byte)Math.Clamp(run.Area.Level, 1, 100);
+        for (int i = 0; i < count; i++)
+        {
+            int choice = rng.Next(pool.Count);
+            var chosen = pool[choice];
+            pool.RemoveAt(choice);
+            double angle = 2.0 * Math.PI * i / count;
+            var at = player.Layout.Near((origin.X + (int)Math.Round(Math.Cos(angle) * 16),
+                origin.Y + (int)Math.Round(Math.Sin(angle) * 16)));
+            await global::Game.SpawnMonster(player, chosen, level, MonsterRarity.Unique, at.X, at.Y,
+                log: true, alone: false, unrisen: false, bulk: true,
+                owned: (id, _) => AtlasKeystoneMechanics.MarkDestructivePlayBoss(player.Instance, id));
+        }
+        await PlayMavenDialog(player, "MavenReleaseBossIntoArena", state.SpectatorId);
+    }
+
     // ---- Map boss kill: first witness Beacon drop OR regular witness recording ---------------------------------------
 
     /// <summary>Processes Maven witnessing when a map's final boss dies. Returns true when <paramref name="peer"/>
     /// newly witnessed this map (so the caller can include flag <c>0x04</c> in <c>0x01a4</c>).</summary>
     public static async Task<bool> OnMapBossKilled(Player killer, Player peer, MonsterInfo monster, AtlasProgress.Node? node)
     {
-        if (!MapStates.TryGetValue(killer.Instance, out var state) || !state.Active)
+        if (!MapStates.TryGetValue(killer.Instance, out var state) || !state.Active
+            || AtlasKeystoneMechanics.IsDestructivePlayBoss(killer.Instance, monster.ObjectId)
+            || AtlasKeystoneMechanics.IsAwakeningScarabBoss(killer.Instance, monster.ObjectId))
             return false;
+
+        // A lethal first hit can reach the kill hook before any area tick observes the fight.
+        await SummonDestructivePlayBosses(killer, state, node, (monster.X, monster.Y));
 
         if (state.FirstWitness && !peer.Character.LeagueQuestFlags.Contains(EnvoyEncounters.LqfMavenBeacon)
             && !ClientHasQuestFlag(peer, "HaveMavenMapDeviceAlteration"))
