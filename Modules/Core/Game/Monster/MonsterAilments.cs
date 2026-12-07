@@ -66,7 +66,7 @@ public static partial class Game
             + BrandMonsterTakenPctLocked(m)
             + SurveillanceTakenPct(m) + BannerDamageTaken(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
-        * MonsterToughnessFactor(m.Effects) * (hit ? EnemyFortificationHitFactor(m, now) : 1);
+        * MonsterToughnessFactor(m.Effects, PilferingBossToughness(m)) * (hit ? EnemyFortificationHitFactor(m, now) : 1);
 
     static MonsterElementalAilments.ShockRules MonsterShockRules(Func<uint, int> get) =>
         new(get(Stat.RaiderShockMaximumEffectOverridePct), get(Stat.RaiderShocksYouApplyCanStackUpTo50Times) != 0 ? 50 : 0);

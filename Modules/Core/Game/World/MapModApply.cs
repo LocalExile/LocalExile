@@ -355,9 +355,23 @@ public static partial class Game
         (Stat.MapBossChanceToDropJunScarabPct, "Metadata/Items/Scarabs/ScarabBetrayal"),
     ];
 
+    internal static IEnumerable<ItemDrops.Drop> RollSingularityMapDrops(Player player, SpawnedMonster monster,
+        MapMods? mods, Random random)
+    {
+        int count = mods?.Get(Stat.MapBossDropsXAdditionalUniqueMaps) ?? 0;
+        if (count <= 0 || mods?.Get(Stat.MapMonsterNoMapDrops) > 0
+            || !AtlasKeystoneMechanics.IsMapBoss(player, ModMonster(monster, default))) yield break;
+
+        var drops = DropsFor(player);
+        int itemLevel = monster.Level + ItemDrops.ItemLevelBonus(monster.Rarity);
+        for (int i = 0; i < count; i++)
+            if (drops.UniqueMapDrop(monster.Level, random, itemLevel) is { } map)
+                yield return map;
+    }
+
     /// <summary>Atlas passive &amp; Scarab map-boss extra drops (Enriched Entities currency, Fated Conflict unique,
     /// Chittering Champions scarab, Shaping the World adjacent map, Remnants of the Past Shaper/Elder guardian map,
-    /// Vivid Memories Synthesis map, Cartography Scarab of Singularity unique map, extra card/map, and master scarabs).</summary>
+    /// Vivid Memories Synthesis map, extra card/map, and master scarabs).</summary>
     static IEnumerable<ItemDrops.Drop> AtlasBossExtraDrops(Player player, int monsterLevel, int mapTier, string? areaId,
         Random rng, DropWeights? weights = null)
     {
@@ -391,12 +405,6 @@ public static partial class Game
         if (extraMapPermyriad > 0 && rng.Next(10000) < extraMapPermyriad
             && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, mapTier, rng, chanceFactor: BossExtraMapChanceFactor.Value) is { } bossMap)
             yield return bossMap;
-
-        // Cartography Scarab of Singularity: map boss drops X additional Unique Maps.
-        int extraUniqueMaps = mods.Get(Stat.MapBossDropsXAdditionalUniqueMaps);
-        for (int i = 0; i < extraUniqueMaps; i++)
-            if (drops.UniqueMapDrop(monsterLevel, rng, itemLevel: monsterLevel + 2) is { } uMap)
-                yield return uMap;
 
         // Remnants of the Past: Shaper Guardian Map (MapKeyShaperGuardian) & Elder Guardian / Vivid Memories Synthesis Map.
         int shaperGuardianPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad);

@@ -846,8 +846,9 @@ public static class BlightChests
     }
 
     static List<(uint Id, WorldItemObject Ground, string Log)> PlaceItemsAround(Player player, int x, int y,
-        IReadOnlyList<Item> items, string label, Random rng)
+        List<Item> items, string label, Random rng)
     {
+        TransferPilferingCards(player, items);
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(items.Count);
         for (int i = 0; i < items.Count; i++)
         {
@@ -862,7 +863,7 @@ public static class BlightChests
         return placed;
     }
 
-    static Task DropItemsAround(Player player, int x, int y, IReadOnlyList<Item> items, string label, Random rng) =>
+    static Task DropItemsAround(Player player, int x, int y, List<Item> items, string label, Random rng) =>
         PresentPlacedLoot(player, PlaceItemsAround(player, x, y, items, label, rng));
 
     static async Task PresentPlacedLoot(Player viewer, IReadOnlyList<(uint Id, WorldItemObject Ground, string Log)> placed)

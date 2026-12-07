@@ -49,6 +49,21 @@ public sealed class MapMods
 
     public MapMods WithContentFlags(IEnumerable<string> flags) => Copy(Stats, Fragments, ContentFlags.Concat(flags).ToHashSet(StringComparer.Ordinal));
 
+    public MapMods WithAreaAffixes(IReadOnlyList<ItemMod> modifiers, ModCatalog catalog)
+    {
+        if (modifiers.Count == 0) return this;
+        var explicitMods = ExplicitMods.ToList();
+        var stats = Stats.ToDictionary();
+        foreach (var modifier in modifiers)
+        {
+            var own = ItemModStats.Sum([new Item(0, [], 0) { Mods = [modifier] }], catalog);
+            foreach (var (key, value) in own) stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
+            explicitMods.Add(own);
+        }
+        return Copy(stats, Fragments, ContentFlags, explicitMods,
+            ExplicitMods.Count == 0 && Implicit.Count == 0 && Fragments.Count == 0 ? Stats : Implicit);
+    }
+
     public MapMods WithFragmentStats(IReadOnlyDictionary<uint, int> values)
     {
         var fragments = Fragments.ToDictionary();
@@ -61,9 +76,10 @@ public sealed class MapMods
         return Copy(stats, fragments, ContentFlags);
     }
 
-    MapMods Copy(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> fragments, IReadOnlySet<string> flags) => new(stats, Quality)
+    MapMods Copy(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> fragments, IReadOnlySet<string> flags,
+        IReadOnlyList<IReadOnlyDictionary<uint, int>>? explicitMods = null, IReadOnlyDictionary<uint, int>? implicitStats = null) => new(stats, Quality)
     {
-        ExplicitMods = ExplicitMods, ExplicitModKinds = ExplicitModKinds, Implicit = Implicit, Fragments = fragments,
+        ExplicitMods = explicitMods ?? ExplicitMods, ExplicitModKinds = ExplicitModKinds, Implicit = implicitStats ?? Implicit, Fragments = fragments,
         FragmentCount = FragmentCount, ScarabCount = ScarabCount, ScarabKinds = ScarabKinds,
         MapRarity = MapRarity, Corrupted = Corrupted, AtlasFamilies = AtlasFamilies, ContentFlags = flags,
     };

@@ -655,8 +655,17 @@ public static partial class Game
         if (freshMods && auras.Stats is { Count: > 0 }) mods = mods with { Effects = mods.Effects.Combine(auras.Stats) };
         // Additional encounter scaling composes with rolled rarity and map effects.
         if (extraMods is not null) mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
-        if (!friendly && MapModsOf(player) is { } mapMods && MapMonsterEffects(mapMods) is { Count: > 0 } mapStats)
-            mods = mods with { Effects = mods.Effects.Combine(mapStats) };
+        if (!friendly && MapModsOf(player) is { } mapMods)
+        {
+            if (MapMonsterEffects(mapMods) is { Count: > 0 } mapStats)
+                mods = mods with { Effects = mods.Effects.Combine(mapStats) };
+            if (rarity == MonsterRarity.Unique)
+            {
+                mods = ApplyTitanicCombatModifiers(mods, mapMods);
+                if (mapMods.Get(Stat.MapUniqueMonsterXAdditionalMods) is int count and > 0)
+                    mods = MonsterModRolls.AddTitanicAffixes(mods, variety, level, alone, count, AreaRng(player));
+            }
+        }
         // Full life: the client derives the base from the level (MonsterCatalog.BaseLife); the mods' maximum goes on its Stats.
         // A unique map boss also has the map's and the map-boss table's life and damage increases (MonsterMapBossDifficulty
         // and MonsterMapDifficulty): level 83 is 20.73× life, 1.15× damage.
@@ -3484,7 +3493,7 @@ public static partial class Game
             rollDamage: hitRolls.LuckyCriticalDamage ? RollDamage : null);
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
-        var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now));
+        var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * PilferingBossDamageFactor(m));
         if (EnemyAuraConversionLocked(player, m, here, now, StatOf) is { } auraConversion)
             (rolled, baseHit) = (rolled.Convert(auraConversion), baseHit.Convert(auraConversion));
         // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.

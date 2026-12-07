@@ -235,6 +235,11 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabContent.Describe);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabPacks.Opening);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapTempests.Opening);
+        GameEvents.MapOpening.Add(module.Manifest.Id, MapGlittering.Opening);
+        GameEvents.Kill.Add(module.Manifest.Id, MapGlittering.Kill);
+        GameEvents.AreaTick.Add(module.Manifest.Id, MapGlittering.ForArea);
+        module.Lifetime.Own(MapGlittering.CleanupOnUnload());
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { MapGlittering.Leave(player); return Task.CompletedTask; });
         GameEvents.MapOpening.Add(module.Manifest.Id, MapWisps.Opening);
         GameEvents.Drops.Add(module.Manifest.Id, MapWisps.Drops);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapTempests.ForArea);

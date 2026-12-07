@@ -169,6 +169,25 @@ static class PortalsFeature
 
     sealed class ActivationConsumeAbortedException : Exception;
 
+    internal static MapDevice.Opening RollAdditionalMapModifiers(MapDevice.Opening opening, IReadOnlyList<MapDevice.Slot> slots,
+        ItemCatalog catalog, ItemRolls rolls, Random random)
+    {
+        int count = opening.Mods.Fragments.GetValueOrDefault(Stat.MapNumberOfAdditionalMods);
+        if (count <= 0 || opening.Mods.MapRarity == ItemRarity.Unique
+            || slots.FirstOrDefault(slot => slot.IsMap) is not { IsMap: true } map
+            || catalog.ByHash(map.TypeHash) is not { } type) return opening;
+
+        // These are area modifiers. Roll on a local copy of the key to reuse its tiers, tags and family exclusions.
+        var key = (map.SourceItem ?? new Item(type.Hash, type.Components, 0) { Mods = map.Mods }) with
+        {
+            ItemLevel = (byte)Math.Clamp(opening.Area.Level, 1, byte.MaxValue),
+        };
+        var existing = key.Mods;
+        for (int i = 0; i < count && rolls.AddAffix(key, int.MaxValue, random, respectMetamods: false) is { } added; i++)
+            key = added;
+        return opening with { Mods = opening.Mods.WithAreaAffixes(key.Mods.Except(existing).ToArray(), catalog.Mods) };
+    }
+
     // C→S 0x0298, the map receptacle's Maven Invitation Activate (mode 0x56, inventory row 86 MavenInvitations, slot 0..10).
     internal static async Task ActivateMavenInvitation(Player player, byte invitationIndex)
     {
@@ -322,6 +341,10 @@ static class PortalsFeature
         byte resolvedBossOption = !campaign
             ? global::Game.EligibleBossOption(player, opening, opening.BossOption != 0 ? opening.BossOption : bossOption)
             : (byte)0;
+        if (!campaign && opening.Mods.Fragments.GetValueOrDefault(Stat.MapNumberOfAdditionalMods) > 0
+            && MapDevices.IsRandomLeagueMapArea(area.Hash16))
+            opening = RollAdditionalMapModifiers(opening, checkedSlots,
+                global::Game.ItemsFor(player), global::Game.RollsFor(player), global::Game.AreaRng(player));
         // One from each slot's stack, in one transaction: leftover stacks stay in the device (a shop scarab stack is 20).
         if (consumedIndices.Length > 0)
         {

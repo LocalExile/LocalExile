@@ -80,7 +80,7 @@ public sealed class AtlasModule : IModule
         // A Valdo Map completes Valdo's Oubliette when it is cleared (ValdoMaps), never its layout's own node.
         if (ValdoMaps.InValdoMap(player)) return;
         if (AtlasProgress.OfArea(PlayerOf(player).AreaId) is not { } node
-            || !AtlasProgress.CompletesMap(node, monster, player.Area)) return;
+            || !AtlasProgress.CompletesMap(node, monster, player.Area, player.Instance)) return;
         await AtlasFeature.DropHigherTierMapOnCompletion(player, monster, node);
         await AtlasFeature.DropScryingOrbOnCompletion(player, monster, node);
         await CompleteMapObjective(player, node, monster.Name, monster);
@@ -203,6 +203,7 @@ public sealed class AtlasModule : IModule
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
+        GameEvents.AreaPopulated.Add(module.Manifest.Id, AwakeningScarab.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, EldritchInfluence.AreaQuestFlags);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, AtlasFeature.VoidstoneAreaQuestFlags);
@@ -271,7 +272,7 @@ public sealed class AtlasModule : IModule
                 kill.Later(() => EldritchAltars.OnMonsterKilled(kill.Player, monster));
             if (AtlasProgress.OfArea(kill.Player.Layout.Id) is { } node
                 && node.FinalBosses.Contains(kill.VarietyId)
-                && AtlasProgress.CompletesMap(node, monster, kill.Player.Area))
+                && AtlasProgress.CompletesMap(node, monster, kill.Player.Area, kill.Player.Instance))
             {
                 kill.Later(() => CompleteMapOnBossKill(kill.Player, monster));
             }

@@ -642,6 +642,7 @@ public static class CampaignChests
                 break;
         }
         GameEvents.RunChestDrops(player, "chest", def.Id, rolled);
+        TransferPilferingCards(player, rolled);
         if (rolled.Count == 0) return [];
         var stacked = ItemDrops.Stacked(rolled);
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(stacked.Count);

@@ -1202,6 +1202,7 @@ public static partial class MapStrongboxes
         // StrongboxLoot.Roll already applies party scaling to eligible boxes (excluding Diviner's, Cartographer's, and
         // Vaults of Atziri), so do not double-apply PartyCurrency here.
         GameEvents.RunChestDrops(player, box.Corrupted ? "corrupted strongbox" : "strongbox", box.Type, contents);
+        TransferPilferingCards(player, contents);
         var items = ItemDrops.Stacked(contents);
         foreach (var drop in items)
         {

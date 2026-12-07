@@ -11,6 +11,7 @@ public static class NessaMapStock
     {
         /// <summary>An Originator-influenced copy of a map key (the MapZanaInfluenced implicit).</summary>
         public bool Originator { get; init; }
+        public bool UniqueDropEnabled { get; init; }
     }
 
     /// <summary>Built once by the item catalog (<see cref="ItemCatalog.MapStock"/>), when it is made.</summary>
@@ -68,7 +69,10 @@ public static class NessaMapStock
                 Rarity = ItemRarity.Unique, NameWords = [word],
                 VisualIdentity = (ushort)visuals[unique.Int("ItemVisualIdentityKey")].Int("HASH16")
             };
-            result.Add(new(type, item, name, match.Type is null ? 16 : match.Row.Int("Tier")));
+            if (FixedMod(word, items.Mods) is { } fixedMod)
+                item = item with { Mods = [.. item.Mods, fixedMod.Roll(ModSection.Explicit, Random.Shared)] };
+            result.Add(new(type, item, name, match.Type is null ? 16 : match.Row.Int("Tier"))
+                { UniqueDropEnabled = !unique.Bool("IsDropDisabled") });
         }
         return result;
     }

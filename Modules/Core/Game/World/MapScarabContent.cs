@@ -59,6 +59,7 @@ public static class MapScarabContent
             return mods.Get(Stat.MapAllVillagePacksMagicAndAllowRareChancePct) > 0 ? KalguuranGuardedRiches
                 : mods.Get(Stat.MapVillageOreFoundAsBarsInstead) > 0 ? KalguuranRefinement
                 : mods.Get(Stat.MapVillageEscalatingEncounters) > 0 ? KalguuranEnriching : KalguuranOre;
+        if (mods.Get(Stat.MapPlayersHaveDecayQuantRarityBuff) > 0) return MapGlittering.Content;
         if (mods.Get(MapScarabPacks.CountStat) > 0) return MapScarabPacks.Cloister;
         if (mods.Get(Stat.MapAtlasBossPackReplacementChancePct) > 0) return "AtlasBossPacks";
         return Encounters.GetValueOrDefault(family);
