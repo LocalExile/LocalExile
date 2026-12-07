@@ -2683,6 +2683,11 @@ public static partial class Game
             ReleaseExilePerforate(player, id, m, a, action, beamAim, seq);
             return false;
         }
+        if (m.Variety?.Row == 2162 && a.Effect == 5319)
+        {
+            await ReleaseRavagerBladefall(player, id, m, a, action, beamOrigin, areaAim);
+            return false;
+        }
         if (a.Strike is { } strike)
         {
             // A hazard that stays (BossMoves.Strikes: Merveil's geysers): several come up, the first under the player and
