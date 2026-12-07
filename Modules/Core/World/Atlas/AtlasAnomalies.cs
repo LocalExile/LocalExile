@@ -179,16 +179,17 @@ public static partial class AtlasAnomalies
     // ---- Discovery / Unlocking on Map Completion -----------------------------------------------------------------------
 
     /// <summary>Local policy (<c>unknown-source</c>: the retail chance is unpublished): each Anomaly of the quadrant rolls
-    /// independently. With the quadrants' anomaly counts (6/5/2/3) the chance of at least one per qualifying map is
-    /// 1 - 0.95^n: about 26/23/10/14%, by quadrant.</summary>
+    /// independently. With the quadrants' playable anomaly counts (5/5/2/2, <see cref="Playable"/>) the chance of at least
+    /// one per qualifying map is 1 - 0.95^n: about 23/23/10/10%, by quadrant.</summary>
     public const int ManifestChancePercent = 5;
     public const int MinMapTier = 16;
 
-    /// <summary>Whether the Gateway generates the Anomaly's area (ServerLevels). The client cannot build the others from
-    /// what the server sends: Mansion (HeistMansion9) stops on "No walkable area in the level" and the Syndicate
-    /// Hideout's Caravan (BetrayalSafeHouseCaravan) on "Could not find matching overlap tile" (live 2026-12-07), so they
-    /// are neither discovered nor opened.</summary>
-    static bool Playable(AnomalyDef anomaly) => ServerLevels.IsSupported(anomaly.AreaId);
+    /// <summary>Whether the Anomaly's area is in world.db's generated list (ServerLevels.Supported, whether or not
+    /// Game_SERVER_LEVELS turns generation off). The client cannot build the two others from what the server sends:
+    /// Mansion (HeistMansion9) stops on "No walkable area in the level" and the Syndicate Hideout's Caravan
+    /// (BetrayalSafeHouseCaravan) on "Could not find matching overlap tile" (live 2026-12-07), so they are neither
+    /// discovered nor opened.</summary>
+    static bool Playable(AnomalyDef anomaly) => ServerLevels.Supported.Contains(anomaly.AreaId);
 
     /// <summary>Atlas Anomalies manifest after a T16+ map completes in a quadrant a socketed Voidstone elevates.</summary>
     public static bool CanManifest(Player player, int mapTier, int region)
