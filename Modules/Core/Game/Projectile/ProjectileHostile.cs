@@ -83,7 +83,7 @@ public static partial class Game
         projectile = projectile with { Count = tulShield || kosisSword is not null || murgethTrunk ? 1 : count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
-        bool ballLightning = MonsterBallLightningArt(nativeEffect) is not null;
+        string? ballLightningArt = MonsterBallLightningArt(nativeEffect);
         bool scaleAnimation = SkillStat(Stat.MortarProjectileScaleAnimationSpeedInsteadOfProjectileSpeed) != 0;
         int IncreasedSpeed(uint key) => scaleAnimation ? 0 : EffectStat(key);
         int RawSpeed(uint key) => scaleAnimation ? 0 : ActorScale.Saturate((long)EffectStat(key) + SkillStat(key));
@@ -315,14 +315,16 @@ public static partial class Game
             a = a with { Damage = a.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold,
                     Own(Stat.SkillPhysicalDamagePctToConvertToCold))) };
         }
-        if (ballLightning)
+        if (ballLightningArt is not null)
         {
             profile = BallLightningPulses("BallLightning", profile, SkillStat);
             if (profile.Pulse is { } pulse)
-                profile = profile with
-                {
-                    Pulse = pulse with { Radius = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius), SkillStat, spell: true) },
-                };
+            {
+                int radius = SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius);
+                if (radius == 0 && ballLightningArt == HarbingerCatalog.BallLightningProjectile)
+                    radius = 20;
+                profile = profile with { Pulse = pulse with { Radius = SkillArea.Radius(radius, SkillStat, spell: true) } };
+            }
         }
         if (toruulThrow)
         {
