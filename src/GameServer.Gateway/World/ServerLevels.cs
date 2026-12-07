@@ -293,17 +293,6 @@ public static class ServerLevels
         }
     }
 
-    internal static int PlayedCountForArea(string areaId)
-    {
-        lock (Gate)
-        {
-            int count = 0;
-            foreach (var key in PlayedLevels.Keys)
-                if (key.Area == areaId) count++;
-            return count;
-        }
-    }
-
     static int CategoryOf(string areaId, uint seed) => PlayedCategories.GetValueOrDefault((areaId, seed), LeagueCategory.None);
 
     /// <summary>Whether the generation of the area reads the HardMode flag: its extra terrain feature roll runs

@@ -272,7 +272,9 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             && e is not (ChargeEvent.Hit { Skill: not null } or ChargeEvent.Kill { Skill: not null } or ChargeEvent.Stun { Skill: not null }))
         {
             var active = activeRules.For(e);
-            if (active.Length == 0 && e is not (ChargeEvent.Grant or ChargeEvent.Spend or ChargeEvent.Hit { Primary: true, SkillEffect: "Frenzy" }))
+            if (active.Length == 0
+                && e is not (ChargeEvent.Grant or ChargeEvent.Spend or ChargeEvent.Hit { Primary: true, SkillEffect: "Frenzy" })
+                && !(e is ChargeEvent.SkillUse { Spell: true } && stats(Stat.GainXPowerChargesOnCastingASpell) > 0))
                 return;
             rules = active;
         }

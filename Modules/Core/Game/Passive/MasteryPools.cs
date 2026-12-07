@@ -75,16 +75,6 @@ public static partial class Game
         return bonus;
     }
 
-    internal static bool IsUnencumbered(Player player)
-    {
-        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
-        foreach (var (row, equipped) in EquipmentForStats(player))
-            if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1 or PlayerInventories.Gloves
-                && inactive?.Contains(equipped.Id) != true)
-                return false;
-        return true;
-    }
-
     internal static (bool StaffRedBlue, bool MainHandRedGreen) WeaponSocketMasteryFlags(Player player)
     {
         if (ActiveMainHand(player) is not var (item, type) || type is null) return default;

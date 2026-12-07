@@ -1494,8 +1494,7 @@ public static partial class Game
                 var decoy = DecoyTarget(m, now);
                 if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
                     && GolemEnemyOrderLocked(player, id, m, now, d)) continue;
-                if (!m.Aggro && (d <= MonsterNoticeRange(m) * playerNoticeFactor
-                    || (m.Hostile && HasLivingTotemWithin(player, (mx, my), MonsterNoticeRange(m), now))))
+                if (!m.Aggro && d <= MonsterNoticeRange(m) * playerNoticeFactor)
                 {
                     m.Aggro = true;
                     m.ReturningHome = false;
@@ -1698,9 +1697,6 @@ public static partial class Game
                     PlanDecoyTarget(player, cadence, plan, id, m, targetDecoy.Source, now, (mx, my), decoyChasers ??= []);
                     continue;
                 }
-                if (m.Hostile && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
-                    && PlanOrdinaryTotemTarget(player, cadence, plan, id, m, now, (mx, my), d, still, ref decoyChasers))
-                    continue;
                 if (hasRampageWeapons && PlanRampageWeaponTarget(player, cadence, plan, id, m, now, (mx, my), d)) continue;
                 // Attack cadence remains the attack's own duration; faster AI only reduces the delay after expiry.
                 // A pending echo/contact keeps its original generation instead of reserving repeated swings at the gate.
@@ -2059,104 +2055,10 @@ public static partial class Game
         return orders;
     }
 
-    sealed record OrdinaryTotemSwingTarget(int Action, TotemState.Totem Totem);
-    static readonly RuleTable<SpawnedMonster, OrdinaryTotemSwingTarget> OrdinaryTotemSwings = new();
-
-    static bool HasLivingTotemWithin(Player player, (int X, int Y) from, double range, double now)
-    {
-        if (player.Totems.All.Count == 0) return false;
-        foreach (var totem in player.Totems.Living(now))
-            if (Dist(from, totem.At) <= range) return true;
-        return false;
-    }
-
-    // Hostile melee monsters can target a living player totem when it is strictly closer than the player (and the
-    // monster is not taunted by the player or a Decoy Totem). Uses MonsterSurround via decoyChasers for chase slots
-    // and RuleTable-backed OrdinaryTotemSwings for swing execution without touching DecoyTotem/MonsterAiSystem.
-    static bool PlanOrdinaryTotemTarget(Player player, MonsterAiCadence cadence, MonsterAiPlan plan, uint id,
-        SpawnedMonster monster, double now, (int X, int Y) from, double playerDistance, bool still,
-        ref List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? chasers)
-    {
-        if (player.Totems.All.Count == 0
-            || monster.Attack is not { Summon: null, Damage.IsZero: false, Ranged: false, Projectile: null } attack)
-            return false;
-        TotemState.Totem? best = null;
-        double bestDist = playerDistance;
-        foreach (var totem in player.Totems.Living(now))
-        {
-            double td = Dist(from, totem.At);
-            if (td < bestDist) { bestDist = td; best = totem; }
-        }
-        if (best is null) return false;
-        double reach = attack.Range + best.BodySize;
-        if (bestDist <= reach)
-        {
-            if (StandsToAct(attack) && monster.Walk.Moving(now)) return true;
-            monster.LastTarget = null;
-            monster.SwingGeneration = ++monster.ActionGeneration;
-            monster.BusyUntil = now + attack.Seconds;
-            BossKits.Consume(monster, attack, now);
-            cadence.BeginSwing(monster, monster.ActionGeneration);
-            OrdinaryTotemSwings.AddOrUpdate(monster, new(monster.ActionGeneration, best));
-            plan.Swings.Add((id, monster, monster.ActionGeneration));
-            return true;
-        }
-        if (!still)
-        {
-            (chasers ??= []).Add((new(id, from.X, from.Y, LivingCollision.Size(monster), monster.LastTarget, reach, false),
-                monster, best));
-            return true;
-        }
-        return false;
-    }
-
-    static async Task RunOrdinaryTotemSwing(Player player, uint id, SpawnedMonster attacker, int action, TotemState.Totem totem)
-    {
-        if (attacker.Attack is not { } attack) return;
-        double startedAt = 0, contact = 0;
-        ushort sequence = 0;
-        if (!await SendMonsterAction(player, id, attacker, action, () =>
-        {
-            double now = AreaTime(player);
-            if (!totem.Alive(now)
-                || MonsterSwingOrderLocked(player, attacker, attack, action, true, attack.Seconds, now) is not { } order)
-                return null;
-            sequence = player.Connection.LockstepClient ? order.Sequence : attacker.NextSequence();
-            attack = MonsterFrenzyAttackDamage(attacker, MonsterAttackForSequence(player, attacker, attack, sequence));
-            (startedAt, contact) = (order.StartedAt, MonsterLaunchDelay(attack, attack.Release?.Fraction ?? .5, order.Seconds));
-            var from = order.From;
-            if (attack.InPlace)
-                return InstanceProtocol.ActionStarted(id, from.X, from.Y, totem.At.X, totem.At.Y, attack.SkillId,
-                    sequence, player.MonsterOrderFlags, targetObjectId: totem.Id);
-            attacker.Walk.Order(from.X, from.Y, order.StartedAt);
-            return InstanceProtocol.ActionStartedNow(id, from.X, from.Y, totem.At.X, totem.At.Y, attack.SkillId,
-                sequence, 0, totem.Id);
-        }, ServerTrace.Ai ? $"Monster 0x{id:x} attacks totem 0x{totem.Id:x}" : null)) return;
-        if (!await WaitMonsterActionTime(player, id, attacker, action, startedAt + contact)) return;
-        await SendMonsterAction(player, id, attacker, action, () =>
-        {
-            double now = AreaTime(player);
-            var from = attacker.Walk.Position(now);
-            if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
-                || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1)) return null;
-            return InstanceProtocol.ActionHit(id, sequence, totem.Id, flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
-                code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
-        });
-    }
-
     public static async Task RunPlannedMonsterSwing(Player player, MonsterAiCadence cadence, uint id, SpawnedMonster m, int action, double? begunAt = null)
     {
         bool handedOff = false;
-        try
-        {
-            if (OrdinaryTotemSwings.TryGetValue(m, out var totemTarget) && totemTarget.Action == action)
-            {
-                OrdinaryTotemSwings.Remove(m);
-                await RunOrdinaryTotemSwing(player, id, m, action, totemTarget.Totem);
-                return;
-            }
-            handedOff = await MonsterSwingCore(player, id, m, action, cadence: cadence, begunAt: begunAt);
-        }
+        try { handedOff = await MonsterSwingCore(player, id, m, action, cadence: cadence, begunAt: begunAt); }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         // Anything else is a server bug: the swing was already shown, so name the lost hit instead of faulting the task
         // unobserved (review 2026-10-30).

@@ -83,7 +83,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Known:** Ancestral Commander's defensive, warcry, strike, enemy-aura, Spirit and totem nodes have server
   consumers (Deathrattle, Ancestral Reach and Echo, the Spirits and the totem nodes partly: the Projectile Strike gems
   have no melee hit, the chieftains use only their first skill, Kahuturoa waits for monster crits, only Rejuvenation
-  Totem places a totem, and ranged/caster monsters still do not attack totems);
+  Totem places a totem, and monsters do not attack totems);
   `Game_VERIFIED_ANCESTRAL_COMMANDER=1` opts in.
   **Next:** a live check of the strikes (Ancestral Echo's client side), Born under Fire, the Spirit buffs, the fighting
   chieftains and the totems; Spirit of Rakiata once Marks exist, the chieftains' other skills once monsters use more

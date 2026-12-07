@@ -114,7 +114,7 @@ INSERT INTO fx_rule_do (rule, ord, action, args, target, target_args, value, tim
 ('staff_spell_block_es', 0, 'recover', '{"pool":"energy shield","of":"maximum"}', 'self', '{}', '{"from":"roll"}', '[]'),
 ('es_recharge_on_block', 0, 'recover', '{"pool":"energy shield","does":"start_recharge"}', 'self', '{}', '{}', '[]'),
 ('restore_ward_on_block', 0, 'recover', '{"pool":"ward","does":"restore"}', 'self', '{}', '{}', '[]'),
-('unholy_might_on_block', 0, 'buff', '{"buff":"unholy_might"}', 'self', '{}', '{}', '[{"timer":"duration","seconds":{"from":"stat","stat":"chance_to_gain_unholy_might_on_block_ms","scale":0.001,"fallback":4}}]'),
+('unholy_might_on_block', 0, 'buff', '{"buff":"unholy_might"}', 'self', '{}', '{}', '[{"timer":"duration","seconds":{"from":"stat","stat":"chance_to_gain_unholy_might_on_block_ms","scale":0.001,"fallback":3}}]'),
 ('elusive_on_block_dual_wield', 0, 'buff', '{"buff":"elusive"}', 'self', '{}', '{}', '[]'),
 ('intimidate_on_block_shield', 0, 'debuff', '{"debuff":"intimidate"}', 'attacker', '{}', '{}', '[{"timer":"duration","seconds":{"fixed":4}}]');
 

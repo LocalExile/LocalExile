@@ -2205,8 +2205,7 @@ public static partial class Game
             CurrencyEffects.SacredOrb => ItemsFor(player).ByHash(target.TypeHash) is { } defenceType
                 ? CurrencyEffects.Sacred(target, ItemsFor(player).Defences(defenceType), random) : null,
             CurrencyEffects.BlacksmithsWhetstone => CurrencyEffects.Whetstone(target, random),
-            CurrencyEffects.OrbOfChance => CurrencyEffects.Chance(target, RollsFor(player), random,
-                UniquesFor(player), hardMode: LeagueFor(player).HardMode),
+            CurrencyEffects.OrbOfChance => CurrencyEffects.Chance(target, RollsFor(player), random),
             CurrencyEffects.AncientOrb => UniquesFor(player).Reforge(target, DropsFor(player).UniqueWeight, random),
             FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling => ItemsFor(player).ByHash(target.TypeHash) is { } flaskType
                 ? FlaskEnchantments.Apply(target, flaskType, ItemsFor(player).Mods, type.Id == FlaskEnchantments.Instilling, random) : null,

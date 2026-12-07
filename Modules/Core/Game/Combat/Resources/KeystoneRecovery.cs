@@ -1,5 +1,3 @@
-using GameServer.Core.Protocol.Instance;
-
 public static partial class Game
 {
     sealed class KeystoneRecoveryState

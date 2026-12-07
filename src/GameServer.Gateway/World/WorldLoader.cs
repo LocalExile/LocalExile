@@ -44,11 +44,6 @@ public static class WorldLoader
         if (Program.Items.Error is { } error) log?.Invoke($"[gateway] game data: item reference data unavailable: {error}");
         Step("mutated uniques", () => MutatedUniqueCatalog.LoadGameData(Program.Items.Mods));
         Step("item rolls", () => Program.Rolls = new(Program.Items));
-        Step("uniques", () =>
-        {
-            Program.UniqueItems = new(Program.Items, implicitRolls: Program.Rolls);
-            Program.Rolls.AttachUniques(Program.UniqueItems);
-        });
         Step("crafting bench", () => Program.Bench = new(Program.Items, Program.Rolls));
         Step("passive tree", () => Program.Passives = new());
         Step("character stats", CharacterStats.LoadGameData);

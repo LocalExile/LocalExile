@@ -654,7 +654,7 @@ public static class DeepwaterCrafting
                 CurrencyEffects.ExaltedOrb => CurrencyEffects.Exalted(effective, rolls, random),
                 CurrencyEffects.OrbOfAnnulment => CurrencyEffects.Annulment(effective, rolls, random),
                 CurrencyEffects.OrbOfScouring => CurrencyEffects.Scouring(effective, rolls),
-                CurrencyEffects.OrbOfChance => CurrencyEffects.Chance(effective, rolls, random, uniques),
+                CurrencyEffects.OrbOfChance => CurrencyEffects.Chance(effective, rolls, random),
                 CurrencyEffects.EldritchChaosOrb => CurrencyEffects.EldritchChaos(effective, rolls, random),
                 CurrencyEffects.EldritchExaltedOrb => CurrencyEffects.EldritchExalted(effective, rolls, random),
                 CurrencyEffects.EldritchAnnulmentOrb => CurrencyEffects.EldritchAnnulment(effective, rolls, random),

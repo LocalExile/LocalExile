@@ -250,6 +250,9 @@ public sealed class AreaBuffs(GameArea area)
     /// <summary>The entity's buffs from a source end (the source left: a minion's aura on its owner).</summary>
     public void ClearSource(uint entity, uint source) => ClearEntityWhere(entity, k => k.Source == source);
 
+    /// <summary>The entity's buffs with a tag end (the buff's own group).</summary>
+    public void ClearTag(uint entity, ushort tag) => ClearEntityWhere(entity, k => k.Tag == tag);
+
     /// <summary>Every buff the entity has ends (a player's combat retired: its death, a reload); the systems state theirs
     /// again.</summary>
     public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true);

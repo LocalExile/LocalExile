@@ -152,7 +152,7 @@ public static partial class Game
             if (unholyChance > 0 && RandomRolls.Chance(unholyChance, 100, player.IncomingHitRandom))
             {
                 int ms = Get(Stat.ChanceToGainUnholyMightOnBlockMs);
-                GrantTimedUnholyMightLocked(player, now, ms > 0 ? ms / 1000d : 4.0);
+                GrantTimedUnholyMightLocked(player, now, ms > 0 ? ms / 1000d : 3.0);
             }
             int elusiveChance = Get(Stat.ChanceToGainElusiveWhenYouBlockWhileDualWieldingPct);
             if (elusiveChance > 0 && Weapon().DualWield && RandomRolls.Chance(elusiveChance, 100, player.IncomingHitRandom))
