@@ -52,11 +52,11 @@ pipeline: perception and targeting -> planner phases -> intents -> executor.
 
 ## Tests
 
-Fast set (131 tests):
+Fast set (124 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiPlannerBehaviorTests|FullyQualifiedName~MonsterAiDeterminismTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterAbilitySelectorRuntimeTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterControllerLegacyParityTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterAiDebugTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
+  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiPlannerBehaviorTests|FullyQualifiedName~MonsterAiDeterminismTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterAiDebugTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
 ```
 
 Stage gate:

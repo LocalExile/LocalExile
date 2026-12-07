@@ -135,7 +135,7 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   route, intents); S18/S19 (Abberath/Shaper) remain `not-reproduced`; map-realm co-op is confirmed
   live through the hideout/map-device path (first-bind bar caveat below). Full report:
   `artifacts/pr-1914/parity/evidence/03-in-process/03-report.md` (local, not committed).
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1521 passed, 1 skipped,
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1514 passed, 1 skipped,
   0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
   concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key, the base MinAgroRange targeting,
   SideBoss/Gemling kill semantics, both AI timing modes, encounter leaving/stop isolation and the Atlas
