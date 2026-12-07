@@ -57,7 +57,8 @@
     <InternalsVisibleTo Include="tattoos" />
     <InternalsVisibleTo Include="uniquebelts" />
     <InternalsVisibleTo Include="vendors" />
-    <!-- scripts/perf/PerfBench: the in-process performance measurements (Agents/docs/dev/performance.md). -->
+    <!-- scripts/perf/PerfBench & scripts/bench/TestBench: maintainer perf & headless full-stack bench. -->
     <InternalsVisibleTo Include="perfbench" />
+    <InternalsVisibleTo Include="testbench" />
   </ItemGroup>
 </Project>

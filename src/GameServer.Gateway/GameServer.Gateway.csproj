@@ -15,6 +15,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="GameServer.Gateway.Tests" />
     <InternalsVisibleTo Include="perfbench" />
+    <InternalsVisibleTo Include="testbench" />
   </ItemGroup>
 
   <PropertyGroup>

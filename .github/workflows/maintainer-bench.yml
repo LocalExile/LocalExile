@@ -1,0 +1,75 @@
+# Maintainer-only headless testbench on main (twice daily + manual dispatch).
+# Never runs on untrusted pull_request events. Covers core suites, all 7 headless TCP TestBench pillars
+# (Predictive/Lockstep, Movement/Drift, Equips, Interactions, Saves, Combat/Bosses, Crashes/Fuzz),
+# deterministic PerfBench allocation budgets, and offline verification oracles.
+name: Maintainer Bench
+
+on:
+  schedule:
+    - cron: "0 6,18 * * *"
+  workflow_dispatch:
+    inputs:
+      pillar:
+        description: "Pillar(s) to run (blank = full Tier 1)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maintainer-bench-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tier1-headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'Directory.Build.targets') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Cache built client.db
+        uses: actions/cache@v4
+        with:
+          path: data/client.db
+          key: clientdb-${{ hashFiles('sql/base/client/**', 'sql/updates/client/**', 'sql/updates/client_fixes/**') }}
+
+      - name: Run Tier 1 headless testbench
+        id: bench
+        env:
+          INPUT_PILLAR: ${{ github.event.inputs.pillar }}
+        run: |
+          args=(--tier 1 --alloc-only --json-out artifacts/bench/run.json --markdown-out artifacts/bench/summary.md)
+          if [ -n "$INPUT_PILLAR" ]; then
+            args+=(--pillar "$INPUT_PILLAR")
+          fi
+          python3 scripts/bench/run.py "${args[@]}"
+
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f artifacts/bench/summary.md ]; then
+            cat artifacts/bench/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload bench report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maintainer-bench-report
+          path: artifacts/bench/
+          if-no-files-found: ignore

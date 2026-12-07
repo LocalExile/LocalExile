@@ -1,0 +1,472 @@
+{
+  "version": 1,
+  "scenarios": [
+    "charges",
+    "equip-churn",
+    "save-flush",
+    "coop-4p",
+    "stats"
+  ],
+  "metrics": {
+    "charges::block, a few charge stats": {
+      "scenario": "charges",
+      "metric": "block, a few charge stats",
+      "unit": "ns/roll",
+      "value": 146.874,
+      "samples": [
+        148.455,
+        145.292
+      ]
+    },
+    "charges::block, a few charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "block, a few charge stats, allocated",
+      "unit": "B/roll",
+      "value": 61.0,
+      "samples": [
+        61.0,
+        61.0
+      ]
+    },
+    "charges::block, every charge stat": {
+      "scenario": "charges",
+      "metric": "block, every charge stat",
+      "unit": "ns/roll",
+      "value": 221.752,
+      "samples": [
+        220.64,
+        222.864
+      ]
+    },
+    "charges::block, every charge stat, allocated": {
+      "scenario": "charges",
+      "metric": "block, every charge stat, allocated",
+      "unit": "B/roll",
+      "value": 285.0,
+      "samples": [
+        285.0,
+        285.0
+      ]
+    },
+    "charges::block, no charge stats": {
+      "scenario": "charges",
+      "metric": "block, no charge stats",
+      "unit": "ns/roll",
+      "value": 103.471,
+      "samples": [
+        105.659,
+        101.283
+      ]
+    },
+    "charges::block, no charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "block, no charge stats, allocated",
+      "unit": "B/roll",
+      "value": 32.0,
+      "samples": [
+        32.0,
+        32.0
+      ]
+    },
+    "charges::compile 109 rules": {
+      "scenario": "charges",
+      "metric": "compile 109 rules",
+      "unit": "ms",
+      "value": 0.972,
+      "samples": [
+        0.988,
+        0.956
+      ]
+    },
+    "charges::hit, a few charge stats": {
+      "scenario": "charges",
+      "metric": "hit, a few charge stats",
+      "unit": "ns/roll",
+      "value": 476.595,
+      "samples": [
+        488.308,
+        464.882
+      ]
+    },
+    "charges::hit, a few charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "hit, a few charge stats, allocated",
+      "unit": "B/roll",
+      "value": 92.0,
+      "samples": [
+        92.0,
+        92.0
+      ]
+    },
+    "charges::hit, every charge stat": {
+      "scenario": "charges",
+      "metric": "hit, every charge stat",
+      "unit": "ns/roll",
+      "value": 641.241,
+      "samples": [
+        651.144,
+        631.338
+      ]
+    },
+    "charges::hit, every charge stat, allocated": {
+      "scenario": "charges",
+      "metric": "hit, every charge stat, allocated",
+      "unit": "B/roll",
+      "value": 516.0,
+      "samples": [
+        516.0,
+        516.0
+      ]
+    },
+    "charges::hit, no charge stats": {
+      "scenario": "charges",
+      "metric": "hit, no charge stats",
+      "unit": "ns/roll",
+      "value": 455.341,
+      "samples": [
+        468.136,
+        442.545
+      ]
+    },
+    "charges::hit, no charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "hit, no charge stats, allocated",
+      "unit": "B/roll",
+      "value": 55.0,
+      "samples": [
+        55.0,
+        55.0
+      ]
+    },
+    "charges::kill, a few charge stats": {
+      "scenario": "charges",
+      "metric": "kill, a few charge stats",
+      "unit": "ns/roll",
+      "value": 235.916,
+      "samples": [
+        238.111,
+        233.722
+      ]
+    },
+    "charges::kill, a few charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "kill, a few charge stats, allocated",
+      "unit": "B/roll",
+      "value": 50.0,
+      "samples": [
+        50.0,
+        50.0
+      ]
+    },
+    "charges::kill, every charge stat": {
+      "scenario": "charges",
+      "metric": "kill, every charge stat",
+      "unit": "ns/roll",
+      "value": 369.755,
+      "samples": [
+        369.426,
+        370.085
+      ]
+    },
+    "charges::kill, every charge stat, allocated": {
+      "scenario": "charges",
+      "metric": "kill, every charge stat, allocated",
+      "unit": "B/roll",
+      "value": 372.0,
+      "samples": [
+        372.0,
+        372.0
+      ]
+    },
+    "charges::kill, no charge stats": {
+      "scenario": "charges",
+      "metric": "kill, no charge stats",
+      "unit": "ns/roll",
+      "value": 263.916,
+      "samples": [
+        293.669,
+        234.164
+      ]
+    },
+    "charges::kill, no charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "kill, no charge stats, allocated",
+      "unit": "B/roll",
+      "value": 32.0,
+      "samples": [
+        32.0,
+        32.0
+      ]
+    },
+    "charges::skill use, a few charge stats": {
+      "scenario": "charges",
+      "metric": "skill use, a few charge stats",
+      "unit": "ns/roll",
+      "value": 76.956,
+      "samples": [
+        83.594,
+        70.318
+      ]
+    },
+    "charges::skill use, a few charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "skill use, a few charge stats, allocated",
+      "unit": "B/roll",
+      "value": 32.0,
+      "samples": [
+        32.0,
+        32.0
+      ]
+    },
+    "charges::skill use, every charge stat": {
+      "scenario": "charges",
+      "metric": "skill use, every charge stat",
+      "unit": "ns/roll",
+      "value": 90.699,
+      "samples": [
+        92.388,
+        89.01
+      ]
+    },
+    "charges::skill use, every charge stat, allocated": {
+      "scenario": "charges",
+      "metric": "skill use, every charge stat, allocated",
+      "unit": "B/roll",
+      "value": 112.0,
+      "samples": [
+        112.0,
+        112.0
+      ]
+    },
+    "charges::skill use, no charge stats": {
+      "scenario": "charges",
+      "metric": "skill use, no charge stats",
+      "unit": "ns/roll",
+      "value": 138.69,
+      "samples": [
+        139.116,
+        138.264
+      ]
+    },
+    "charges::skill use, no charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "skill use, no charge stats, allocated",
+      "unit": "B/roll",
+      "value": 32.0,
+      "samples": [
+        32.0,
+        32.0
+      ]
+    },
+    "charges::stun, a few charge stats": {
+      "scenario": "charges",
+      "metric": "stun, a few charge stats",
+      "unit": "ns/roll",
+      "value": 142.415,
+      "samples": [
+        142.898,
+        141.931
+      ]
+    },
+    "charges::stun, a few charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "stun, a few charge stats, allocated",
+      "unit": "B/roll",
+      "value": 32.0,
+      "samples": [
+        32.0,
+        32.0
+      ]
+    },
+    "charges::stun, every charge stat": {
+      "scenario": "charges",
+      "metric": "stun, every charge stat",
+      "unit": "ns/roll",
+      "value": 194.467,
+      "samples": [
+        194.247,
+        194.687
+      ]
+    },
+    "charges::stun, every charge stat, allocated": {
+      "scenario": "charges",
+      "metric": "stun, every charge stat, allocated",
+      "unit": "B/roll",
+      "value": 156.0,
+      "samples": [
+        156.0,
+        156.0
+      ]
+    },
+    "charges::stun, no charge stats": {
+      "scenario": "charges",
+      "metric": "stun, no charge stats",
+      "unit": "ns/roll",
+      "value": 130.314,
+      "samples": [
+        130.842,
+        129.785
+      ]
+    },
+    "charges::stun, no charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "stun, no charge stats, allocated",
+      "unit": "B/roll",
+      "value": 32.0,
+      "samples": [
+        32.0,
+        32.0
+      ]
+    },
+    "charges::when hit, a few charge stats": {
+      "scenario": "charges",
+      "metric": "when hit, a few charge stats",
+      "unit": "ns/roll",
+      "value": 97.677,
+      "samples": [
+        98.609,
+        96.744
+      ]
+    },
+    "charges::when hit, a few charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "when hit, a few charge stats, allocated",
+      "unit": "B/roll",
+      "value": 55.0,
+      "samples": [
+        55.0,
+        55.0
+      ]
+    },
+    "charges::when hit, every charge stat": {
+      "scenario": "charges",
+      "metric": "when hit, every charge stat",
+      "unit": "ns/roll",
+      "value": 141.456,
+      "samples": [
+        140.008,
+        142.904
+      ]
+    },
+    "charges::when hit, every charge stat, allocated": {
+      "scenario": "charges",
+      "metric": "when hit, every charge stat, allocated",
+      "unit": "B/roll",
+      "value": 170.0,
+      "samples": [
+        170.0,
+        170.0
+      ]
+    },
+    "charges::when hit, no charge stats": {
+      "scenario": "charges",
+      "metric": "when hit, no charge stats",
+      "unit": "ns/roll",
+      "value": 70.988,
+      "samples": [
+        70.944,
+        71.032
+      ]
+    },
+    "charges::when hit, no charge stats, allocated": {
+      "scenario": "charges",
+      "metric": "when hit, no charge stats, allocated",
+      "unit": "B/roll",
+      "value": 32.0,
+      "samples": [
+        32.0,
+        32.0
+      ]
+    },
+    "coop-4p::PlanMonsterAi 4p KB per step": {
+      "scenario": "coop-4p",
+      "metric": "PlanMonsterAi 4p KB per step",
+      "unit": "KB",
+      "value": 261.656,
+      "samples": [
+        261.608,
+        261.704
+      ]
+    },
+    "coop-4p::PlanMonsterAi 4p us per step": {
+      "scenario": "coop-4p",
+      "metric": "PlanMonsterAi 4p us per step",
+      "unit": "us",
+      "value": 1465.733,
+      "samples": [
+        1440.512,
+        1490.955
+      ]
+    },
+    "equip-churn::allocated KB per cycle": {
+      "scenario": "equip-churn",
+      "metric": "allocated KB per cycle",
+      "unit": "KB",
+      "value": 2048.485,
+      "samples": [
+        2050.746,
+        2046.224
+      ]
+    },
+    "equip-churn::cycle us": {
+      "scenario": "equip-churn",
+      "metric": "cycle us",
+      "unit": "us",
+      "value": 5814.705,
+      "samples": [
+        5455.236,
+        6174.174
+      ]
+    },
+    "save-flush::dirty inventory flush KB": {
+      "scenario": "save-flush",
+      "metric": "dirty inventory flush KB",
+      "unit": "KB",
+      "value": 110.755,
+      "samples": [
+        110.755,
+        110.755
+      ]
+    },
+    "save-flush::dirty inventory flush us": {
+      "scenario": "save-flush",
+      "metric": "dirty inventory flush us",
+      "unit": "us",
+      "value": 663.073,
+      "samples": [
+        662.618,
+        663.528
+      ]
+    },
+    "save-flush::idle dirty flushes": {
+      "scenario": "save-flush",
+      "metric": "idle dirty flushes",
+      "unit": "",
+      "value": 0.0,
+      "samples": [
+        0.0,
+        0.0
+      ]
+    },
+    "stats::CharacterPlayerStats KB per call": {
+      "scenario": "stats",
+      "metric": "CharacterPlayerStats KB per call",
+      "unit": "KB",
+      "value": 182.023,
+      "samples": [
+        182.007,
+        182.038
+      ]
+    },
+    "stats::CharacterPlayerStats us per call": {
+      "scenario": "stats",
+      "metric": "CharacterPlayerStats us per call",
+      "unit": "us",
+      "value": 287.639,
+      "samples": [
+        269.435,
+        305.842
+      ]
+    }
+  }
+}

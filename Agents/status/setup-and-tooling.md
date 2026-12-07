@@ -239,6 +239,7 @@ maintainer-only (`AGENTS.md`, contributors run local tests without committing th
 PR hygiene checks the template, status entries and maintainer-only `tests/` policy, and flags possible unused methods.
 The Gateway suite checks save round-trips and framework invariants. Separate checks cover docs, SQL and protected files.
 See the [PR checks](../docs/dev/pr-checks.md) and [review checklist](../docs/dev/review-checklist.md).
+PR CI runs on ubuntu-latest (no R2R); `scripts/bench/` runs the daily [bench](../docs/dev/maintainer-bench.md).
 
 Everything used to work out the protocol is in the repository: the Ghidra, Frida and Python scripts in `scripts/re/`,
 our own tools in `Tools/`, and how to install the third-party ones in [GettingStarted](../GettingStarted.md)

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Maintainer-only headless full-stack testbench (Agents/docs/dev/maintainer-bench.md).
+       Intentionally excluded from GameServer.slnx so PR CI pays zero compile cost. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>testbench</AssemblyName>
+    <RootNamespace>LocalExile.TestBench</RootNamespace>
+    <TieredPGO>false</TieredPGO>
+    <Precompile>false</Precompile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\GameServer.Auth\GameServer.Auth.csproj" />
+    <ProjectReference Include="..\..\..\src\GameServer.Core\GameServer.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\GameServer.Data\GameServer.Data.csproj" />
+    <ProjectReference Include="..\..\..\src\GameServer.Gateway\GameServer.Gateway.csproj" />
+    <ProjectReference Include="..\..\..\src\GameServer.Modding\GameServer.Modding.csproj" />
+    <ProjectReference Include="..\..\..\src\GameServer.Storage\GameServer.Storage.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Core\Game\Game.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Core\World\QuestObjects\QuestObjects.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Core\Player\Social\Social.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Core\NPC\Vendors\Vendors.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Core\World\Portals\Portals.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Core\World\Atlas\Atlas.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Core\World\Shrines\Shrines.csproj" />
+  </ItemGroup>
+
+</Project>
