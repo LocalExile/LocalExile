@@ -51,6 +51,7 @@ public static partial class Game
         if (AreaExecutors.TryGetValue(area, out var executor)) executor.CancelOwned(m);
         if (cadence is null && AreaRuntimes.TryGetValue(area, out var runtime)) cadence = runtime.Cadence;
         cadence?.ClearPendingSwing(m);
+        if (m.SwingGeneration is int swingGen) ClearOrdinaryTotemSwing(m, swingGen);
         m.SwingGeneration = null;
     }
 
@@ -314,6 +315,7 @@ public static partial class Game
 
     static void CompleteInterruptedPlannedSwing(MonsterAiCadence cadence, SpawnedMonster m, int action)
     {
+        ClearOrdinaryTotemSwing(m, action);
         cadence.CompleteSwing(m, action);
         if (m.SwingGeneration == action) m.SwingGeneration = null;
     }

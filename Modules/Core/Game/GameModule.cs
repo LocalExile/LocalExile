@@ -624,6 +624,8 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
 
     public void Left(Player player)
     {
+        Rules.DropAllZones(player, player.Id);
+        Rules.ReleaseFrameStats(player);
         Rules.ReleaseCharacter(player);
         Rules.ForgetVitalsAdmission(player);
         Rules.ClearEnemyMineAuras(player);

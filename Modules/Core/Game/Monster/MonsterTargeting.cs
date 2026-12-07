@@ -48,6 +48,12 @@ public static partial class Game
                     if (IsTauntedByPlayerCompanion(owner, m, now)) taunted = true;
                 }
             }
+            if (MonsterCanTargetOrdinaryTotem(m))
+            {
+                double totemDist = ClosestLivingTotemDistanceLocked(owner, at, now);
+                if (totemDist <= (m.Aggro ? MonsterLeashRange(m) : noticeRange))
+                    best = Math.Min(best, totemDist);
+            }
             return (best, taunted);
         }
     }
@@ -146,7 +152,10 @@ public static partial class Game
             if (live && ReferenceEquals(incumbentTarget, context.Player))
             {
                 if (!context.Monster.Aggro && candidate.Distance > MonsterNoticeRange(context.Monster))
+                {
                     context.Monster.Target = null; // gave up: free for whoever comes
+                    if (MonsterBrains.Find(context.Monster) is { } brain) brain.Target = null;
+                }
                 return TargetDecision.Accept;
             }
             // The base rule's reach: a non-aggro monster notices at MinAgroRange; a chase reaches AggroRange while its

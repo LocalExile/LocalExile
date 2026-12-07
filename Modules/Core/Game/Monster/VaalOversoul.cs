@@ -20,6 +20,8 @@ public static class VaalOversoul
     public static bool IsBoss(MonsterCatalog.Variety? v) => v?.Id == Boss;
     static ushort Skill(int effect) => (ushort)(0x4000 + Array.IndexOf(Effects, effect));
     public static int Level(SkillCatalog catalog, int effect, int monsterLevel) => catalog.MaxLevelAt(effect, monsterLevel);
+    static int TravelDurationMs(Player player, int monsterLevel) =>
+        Math.Max(1000, Stat(player, Travel, monsterLevel, global::Stat.BaseSkillEffectDuration));
     public static int Stat(Player player, int effect, int level, uint name)
     {
         var catalog = Game.SkillsFor(player);
@@ -58,6 +60,8 @@ public static class VaalOversoul
             var stats = Attack(player, v, level, effect).SkillStats().ToList();
             // The controller aims each of the three shots separately; the geometry must not repeat each shot again.
             if (effect == Laser) stats.Add((global::Stat.SkillRepeatCount, 0));
+            // IncaBossTravel reads the final skill duration when it hides the model underground.
+            if (effect == Travel) stats.Add((global::Stat.SkillEffectDuration, TravelDurationMs(player, level)));
             return catalog.FindByRow(Skill(effect), effect, Level(catalog, effect, level), Game.WithBehaviourVariation(player, effect, stats));
         }).OfType<GrantedSkill>()];
     }
@@ -192,7 +196,6 @@ public static class VaalOversoul
                 burrowing = false;
                 boss.Walk.Teleport(destination.X, destination.Y, now);
                 await All(InstanceProtocol.Teleport(id, destination.X, destination.Y), true);
-                await All(InstanceProtocol.AnimationUpdate(id, 0, 20, 1), true);
                 await All(ModelScale(), true);
                 readyAt = now + .8;
                 Console.WriteLine($"[gateway] Vaal Oversoul: re-emerged at {destination}");
@@ -327,7 +330,7 @@ public static class VaalOversoul
                     boss.EntranceGrace = true; burrowing = true;
                     double angle = AreaRng(c).NextDouble() * Math.Tau;
                     destination = Floor(c, ((int)Math.Round(centre.X + Math.Cos(angle) * 18), (int)Math.Round(centre.Y + Math.Sin(angle) * 18)));
-                    surfaceAt = now + Math.Max(1, Stat(c, Travel, boss.Level, global::Stat.BaseSkillEffectDuration) / 1000d);
+                    surfaceAt = now + TravelDurationMs(c, boss.Level) / 1000d;
                     await Cast(c, Travel, now, destination);
                     boss.BusyUntil = surfaceAt; readyAt = surfaceAt;
                     Console.WriteLine($"[gateway] Vaal Oversoul: submerged until {surfaceAt:0.000}, destination {destination}");
@@ -407,7 +410,7 @@ public static class VaalOversoul
             { await Send(p, [.. message], null, still: () => !stopped && !p.Closed && !p.LeavingArea && (!monster || Awake(p))); }
         }
         byte TransitionIndex() => (byte)boss.Variety!.ComponentsOrBase.ToList().IndexOf("Transitionable");
-        // The travel action squashes x/y to zero underground; restoring only its clip leaves an invisible actor.
+        // The travel action sets x/y scale to zero underground. Viewers above ground need ordinary scale.
         byte[] ModelScale() => InstanceEntities.ComponentUpdate(id, 0,
             new BlobWriter().U16(0x20).F32(1).F32(1).F32(1).ToArray());
         void UpdateOriginTransition(Player c, byte state)

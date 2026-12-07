@@ -74,9 +74,13 @@ public static partial class Game
                 {
                     if (m.Variety?.Id == bandit.Variety)
                     {
-                        m.EntranceGrace = banditHeld && !m.Aggro
+                        m.EntranceGrace = banditHeld
                             && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
-                        if (m.EntranceGrace) continue;
+                        if (m.EntranceGrace)
+                        {
+                            MonsterBrains.SetAggro(m, false);
+                            continue;
+                        }
                     }
                     else if (banditHeld && banditLeaderAnchor is { } campCenter
                         && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
@@ -159,8 +163,8 @@ public static partial class Game
                 // A swing that has only just been ordered: the client's monster has not begun it while the player is out of
                 // reach, it walks after the player until it can (07 §5), so the chase goes on and the swing is off.
                 // A lockstep client needs no 0x1ac to begin, so it can't be called off: it would stand through the swing.
-                // Nor is a swing at a Decoy Totem: the player's distance says nothing about it.
-                if (decoy is null && !player.Connection.LockstepClient && m.Attack is { InPlace: false } ordered && m.SwingGeneration == m.ActionGeneration
+                // Nor is a swing at a Decoy or ordinary totem: the player's distance says nothing about it.
+                if (decoy is null && !HasActiveOrdinaryTotemSwing(m) && !player.Connection.LockstepClient && m.Attack is { InPlace: false } ordered && m.SwingGeneration == m.ActionGeneration
                     && now - m.SwingOrderedAt < SwingOrderSeconds && d > ordered.Range)
                 {
                     m.BusyUntil = now;
@@ -182,7 +186,7 @@ public static partial class Game
                 if (PlanMonsterMinionTarget(new(player, id, m, plan, cadence, now, (mx, my)), still)) return;
                 var decoyChasers = DecoyChasers;
                 if (PlanMonsterSpecialActions(new(player, id, m, plan, cadence, now, (mx, my)), d, action, decoy,
-                    hasRampageWeapons, ref decoyChasers))
+                    hasRampageWeapons, still, ref decoyChasers))
                 {
                     DecoyChasers = decoyChasers;
                     return;

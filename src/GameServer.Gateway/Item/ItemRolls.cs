@@ -538,7 +538,7 @@ public sealed class ItemRolls
     /// missing/empty pools.</summary>
     public Item? Chance(Item item, Random random)
     {
-        if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) ||
+        if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) || HasEldritchImplicit(item) ||
             !TryModifiable(item, out var type) || Pool(type, item).Count == 0) return null;
         return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random)
             : Roll(item, ItemRarity.Magic, random, (random.Next(2, 5), 2))) with { Identified = true };

@@ -184,12 +184,15 @@ static class PerfBench
 
     static Task PopulateArea(Wire wire, Player player) => Game.PopulateArea(player);
 
-    // A copy of world.db (the Gateway holds its own open), then the client tables and the catalogues.
+    static string? _world;
+
+    // A copy of world.db (or built from sql/ on a clean checkout), then the client tables and the catalogues.
     public static void LoadWorld()
     {
-        string world = Path.Combine(Path.GetTempPath(), $"localexile-perf-world-{Guid.NewGuid():N}.db");
-        File.Copy(GameData.DefaultPath, world);
-        GameData.Open(world);
+        GameServer.Storage.SqlUpdater.Update(GameServer.Core.ClientTables.DefaultPath, "client", log: _ => { });
+        _world = Path.Combine(Path.GetTempPath(), $"localexile-perf-world-{Guid.NewGuid():N}.db");
+        if (File.Exists(GameData.DefaultPath)) File.Copy(GameData.DefaultPath, _world);
+        GameData.Open(_world);
         GameServer.Core.ClientTables.LoadAll();
         WorldLoader.Load();
         GameServer.Modules.Game.GameModule.LoadData();
@@ -219,11 +222,22 @@ static class PerfBench
 
     public static void DeleteSaves()
     {
-        if (_saves == null) return;
-        Saves.Db.Dispose();
-        foreach (string f in new[] { _saves, _saves + "-wal", _saves + "-shm" })
-            try { File.Delete(f); }
-            catch (IOException e) { Console.Error.WriteLine($"perfbench: {f} not deleted: {e.Message}"); }
+        if (_saves != null)
+        {
+            Saves.Db.Dispose();
+            foreach (string f in new[] { _saves, _saves + "-wal", _saves + "-shm" })
+                try { File.Delete(f); }
+                catch (IOException e) { Console.Error.WriteLine($"perfbench: {f} not deleted: {e.Message}"); }
+            _saves = null;
+        }
+        if (_world != null)
+        {
+            try { GameData.Close(); } catch { }
+            foreach (string f in new[] { _world, _world + "-wal", _world + "-shm" })
+                try { File.Delete(f); }
+                catch (IOException e) { Console.Error.WriteLine($"perfbench: {f} not deleted: {e.Message}"); }
+            _world = null;
+        }
     }
 
     static long Allocated() => GC.GetTotalAllocatedBytes(precise: false);

@@ -91,7 +91,8 @@ public static partial class Game
         var decoy = DecoyTarget(m, now);
         if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
             && GolemEnemyOrderLocked(player, id, m, now, distance)) return new(true, null);
-        if (!m.Aggro && distance <= MonsterNoticeRange(m) * playerNoticeFactor)
+        if (!m.Aggro && (distance <= MonsterNoticeRange(m) * playerNoticeFactor
+            || (MonsterCanTargetOrdinaryTotem(m) && ClosestLivingTotemDistanceLocked(player, (mx, my), now) <= MonsterNoticeRange(m))))
         {
             MonsterBrains.SetAggro(m, true);
             MonsterBrains.SetReturningHome(m, false, now);
@@ -153,10 +154,13 @@ public static partial class Game
             return false;
         }
         // A flee walk is not cut short. A minion or temporary ally keeps its own target policy.
-        // Retail leash: break pursuit when the player pulls beyond MonsterLeashRange OR when an ordinary monster
-        // is dragged beyond 2 × AggroRange from its SpawnAnchor, then walk back to SpawnAnchor.
+        // Retail leash: break pursuit when the player (and any targetable ordinary totem) pulls beyond
+        // MonsterLeashRange OR when an ordinary monster is dragged beyond 2 × AggroRange from its SpawnAnchor,
+        // then walk back to SpawnAnchor.
         if (!(decoy is null && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
-            && (distance > MonsterLeashRange(m)
+            && ((MonsterCanTargetOrdinaryTotem(m)
+                    ? Math.Min(distance, ClosestLivingTotemDistanceLocked(player, (mx, my), now))
+                    : distance) > MonsterLeashRange(m)
                 || (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange)))))
             return false;
         MonsterBrains.SetAggro(m, false);
@@ -293,7 +297,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
 
     /// <summary>Special targets and the lockstep walk-up swing. Returns true when it handled the monster's pass.</summary>
     static bool PlanMonsterSpecialActions(in MonsterPlanStep step, double distance, double action,
-        (Player Owner, TotemState.Totem Source, double Until)? decoy, bool hasRampageWeapons,
+        (Player Owner, TotemState.Totem Source, double Until)? decoy, bool hasRampageWeapons, bool still,
         ref List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? decoyChasers)
     {
         var (player, id, m, plan, cadence, now, at) = step;
@@ -304,6 +308,9 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             PlanDecoyTarget(player, cadence, plan, id, m, targetDecoy.Source, now, (mx, my), decoyChasers ??= []);
             return true;
         }
+        if (m.Hostile && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
+            && PlanOrdinaryTotemTarget(player, cadence, plan, id, m, now, (mx, my), distance, still, ref decoyChasers))
+            return true;
         if (hasRampageWeapons && PlanRampageWeaponTarget(player, cadence, plan, id, m, now, (mx, my), distance)) return true;
         // A lockstep client's chase walk-up swings by itself, waiting for no 0x1ac (0x141e9afc0), in the frame its goal
         // test finds the player in reach: where the monster stands when the order applies (PlaceLockstepChase), or on the

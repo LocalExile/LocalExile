@@ -168,6 +168,9 @@ public static class BanditChoices
     static bool HasActiveVote(InstanceState? instance) =>
         instance is not null && ActiveVotes.TryGetValue(instance, out var session) && !session.Resolved;
 
+    internal static bool IsProtectedLeader(Player player, SpawnedMonster monster) =>
+        monster.EntranceGrace && In(player) is { } bandit && monster.Variety?.Id == bandit.Variety;
+
     public static bool Held(Player player, Bandit bandit)
     {
         if (Npcs.Find(bandit.Variety) is null) return false;

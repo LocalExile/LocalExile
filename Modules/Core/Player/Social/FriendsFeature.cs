@@ -47,8 +47,8 @@ static class FriendsFeature
             if (peer is { } owner) Register(owner);
     }
 
-    static Player? Changing(string name) =>
-        Moving.TryGetValue(name, out var m) && DateTime.UtcNow - m.Since < MovingGrace ? m.From : null;
+    static MovingSnapshot? Changing(string name) =>
+        Moving.TryGetValue(name, out var m) && DateTime.UtcNow - m.Since < MovingGrace ? m : null;
 
     static Player? Connected(string name) => Online.TryGetValue(name, out var c) && !c.Closed && !c.LeavingArea ? c : null;
 
@@ -140,7 +140,7 @@ static class FriendsFeature
         {
             if (now - kv.Value.Since < MovingGrace
                 && (string.Equals(kv.Key, senderAccountOrCharacter, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(CharacterName(kv.Value.From), senderAccountOrCharacter, StringComparison.OrdinalIgnoreCase)))
+                    || string.Equals(kv.Value.CharacterName, senderAccountOrCharacter, StringComparison.OrdinalIgnoreCase)))
                 lock (ignored) return ignored.Contains(kv.Key);
         }
         return false;
@@ -152,9 +152,11 @@ static class FriendsFeature
     static byte[] Details(Account a)
     {
         string status = StatusOf(a.Name);
-        return (Connected(a.Name) ?? Changing(a.Name)) is { } c
-            ? InstanceSocial.KnownPlayer(a.Name, CharacterName(c), c.Layout.Hash, PackedClass(c), c.Character.PortraitFrame, WornPortrait(c), status)
-            : InstanceSocial.OfflinePlayer(a.Name, status);
+        if (Connected(a.Name) is { } c)
+            return InstanceSocial.KnownPlayer(a.Name, CharacterName(c), c.Layout.Hash, PackedClass(c), c.Character.PortraitFrame, WornPortrait(c), status);
+        if (Changing(a.Name) is { } m)
+            return InstanceSocial.KnownPlayer(a.Name, m.CharacterName, m.AreaHash, m.PackedClass, m.PortraitFrame, m.WornPortrait, status);
+        return InstanceSocial.OfflinePlayer(a.Name, status);
     }
 
     public static IEnumerable<(string Log, byte[] Message)> Enter(Player c)
@@ -456,16 +458,19 @@ static class FriendsFeature
         // and an online notice on every area change, live 2026-11-05); a player who does not come back is told offline.
         if (c.LeavingArea || c.TransferAccepted)
         {
-            Moving[name] = (DateTime.UtcNow, c);
-            _ = OfflineIfNotBack(name, me, CharacterName(c));
+            Moving[name] = new(DateTime.UtcNow, CharacterName(c), c.Layout.Hash, PackedClass(c), c.Character.PortraitFrame, WornPortrait(c));
+            if (ExecutionContext.IsFlowSuppressed()) _ = OfflineIfNotBack(name, me, CharacterName(c));
+            else using (ExecutionContext.SuppressFlow()) _ = OfflineIfNotBack(name, me, CharacterName(c));
             return;
         }
         EvictAccountCaches(name, CharacterName(c));
         foreach (var other in Online.Values) await RefreshSafely(other, me);
     }
 
+    readonly record struct MovingSnapshot(DateTime Since, string CharacterName, ushort AreaHash, byte PackedClass, ushort PortraitFrame, ushort WornPortrait);
+
     // Accounts between two connections of an area change, since when.
-    static readonly ConcurrentDictionary<string, (DateTime Since, Player From)> Moving = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, MovingSnapshot> Moving = new(StringComparer.OrdinalIgnoreCase);
     static readonly TimeSpan MovingGrace = TimeSpan.FromSeconds(60);
 
     static async Task OfflineIfNotBack(string name, Account me, string characterName)
