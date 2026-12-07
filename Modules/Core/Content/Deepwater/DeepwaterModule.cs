@@ -389,6 +389,9 @@ public sealed partial class DeepwaterModule : IModule
         // main and expanded inventories (the client's own gate).
         GameEvents.InventoryRefusal.Add(id, (player, row, item) => row == DeepwaterExtraction.CapsuleRow
             ? DeepwaterExtraction.CapsuleRefusal(player, RunOf(player), row, item) : DeepwaterExtraction.DredgeRefusal(player, row, item));
+        GameEvents.InventoryPick.Add(id, (player, pick) => DeepwaterExtraction.PickCapsule(player, RunOf(player), pick));
+        GameEvents.InventoryPlace.Add(id, (player, place) => DeepwaterExtraction.PlaceCapsule(player, RunOf(player), place));
+        GameEvents.InventoryItemAction.Add(id, (player, action) => DeepwaterExtraction.PlaceOnCapsuleItem(player, RunOf(player), action));
         // C→S 0x0112: Ctrl + click into or out of an open capsule.
         GameEvents.Packet(InstanceItems.ExtractionMoveId).Add(id, async (player, bytes) =>
         {
