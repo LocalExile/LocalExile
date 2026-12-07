@@ -53,6 +53,8 @@ public static partial class Game
         "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss",
     };
     const double IntroWakeCells = 60;
+    // Set on the instance once every descent is over: a module reload clears MapExtras, never this.
+    static readonly string BossIntroOver = Quests.InstanceFlag("MapBossIntroOver");
 
     static void BossIntroGrace(Player player, MapExtrasState state, double now)
     {
@@ -60,6 +62,7 @@ public static partial class Game
         state.HasIntroBoss ??= Packs.For(player.Layout.Id)?.Bosses
             .Any(row => Monsters.Find(row.ToString())?.Id is { } id && DescendingBosses.Contains(id)) == true;
         if (state.HasIntroBoss != true || state.IntroOver) return;
+        if (player.Instance.HasState(BossIntroOver)) { state.IntroOver = true; return; }
         foreach (var (id, m) in player.Area.Monsters)
         {
             if (m.Dead || m.Variety is not { } v || !DescendingBosses.Contains(v.Id)) continue;
@@ -82,6 +85,7 @@ public static partial class Game
             }
         }
         state.IntroOver = state.IntroUntil.Count > 0 && state.IntroUntil.Values.All(u => u == 0);
+        if (state.IntroOver) player.Instance.SetState(BossIntroOver);
     }
 
     static readonly RuleTable<GameArea, MapExtrasState> MapExtras = new();
@@ -164,9 +168,9 @@ public static partial class Game
         int radius = mods.Get(Stat.MapGroundEffectRadius);
         if (per100 <= 0 || radius <= 0 || player.Layout.Walkable is not { } walk) return;
         int fire = mods.Get(Stat.MapBaseGroundFireDamageToDealPerMinute)
-            + (Program.Stats.Key("map_base_ground_fire_damage_to_deal_per_10_seconds") is uint per10 ? mods.Get(per10) * 6 : 0);
+            + mods.Get(Stat.MapBaseGroundFireDamageToDealPer10Seconds) * 6;
         int desecration = mods.Get(Stat.MapBaseGroundDesecrationDamageToDealPerMinute);
-        int chill = Program.Stats.Key("map_ground_ice_base_magnitude") is uint iceKey ? mods.Get(iceKey) : 0;
+        int chill = mods.Get(Stat.MapGroundIceBaseMagnitude);
         if (chill == 0 && mods.Get(Stat.MapGroundIce) > 0) chill = 10;
         // Every kind the map names: a map with more than one lays them in turn.
         var kinds = new List<(GroundKind Kind, Dictionary<uint, int> Stats)>();
@@ -222,10 +226,12 @@ public static partial class Game
 
     // "Monsters' Melee Attacks apply random Hexes on Hit" (Maelstrom of Chaos): the curses the maps' own player hexes use,
     // at gem level 20, each for its skill's duration (5 s when it names none).
-    static readonly (string Effect, string Name, ushort Buff)[] RandomHexes =
+    static readonly (string Effect, uint Flag, ushort Buff)[] RandomHexes =
     [
-        ("Vulnerability", "vulnerability", 79), ("TemporalChains", "temporal_chains", 69), ("ElementalWeakness", "elemental_weakness", 70),
-        ("Flammability", "flammability", 71), ("Frostbite", "frostbite", 72), ("Conductivity", "conductivity", 73), ("Despair", "despair", 1016),
+        ("Vulnerability", Stat.YouAreCursedWithVulnerability, 79), ("TemporalChains", Stat.YouAreCursedWithTemporalChains, 69),
+        ("ElementalWeakness", Stat.YouAreCursedWithElementalWeakness, 70), ("Flammability", Stat.YouAreCursedWithFlammability, 71),
+        ("Frostbite", Stat.YouAreCursedWithFrostbite, 72), ("Conductivity", Stat.YouAreCursedWithConductivity, 73),
+        ("Despair", Stat.YouAreCursedWithDespair, 1016),
     ];
 
     /// <summary>A monster's hit on a player (GameEvents.MonsterHitTaken): a melee hit queues a random hex for the next tick.</summary>
@@ -249,18 +255,18 @@ public static partial class Game
         if (row < 0) return;
         var native = skills.EffectStats(row, 20).ToDictionary(s => s.Item1, s => s.Item2);
         var stats = MonsterSkills.CursePlayerStats(native);
-        if (Program.Stats.Key("you_are_cursed_with_" + hex.Name) is uint flag) stats[flag] = 1;
+        stats[hex.Flag] = 1;
         double seconds = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var ms ? ms / 1000d : 5;
         await AddPlayerDebuff(player, hex.Buff, caster, stats, seconds);
     }
 
     // --- Synthesis ---
 
-    static IReadOnlyList<(uint Stat, int Value, int Weight, int Min, int Max)>? synthesisPool;
+    static IReadOnlyList<(uint Stat, int Value, int Weight, int Min, int Max)> synthesisPool = [];
 
-    static IReadOnlyList<(uint Stat, int Value, int Weight, int Min, int Max)> SynthesisPool()
+    /// <summary>Builds the Synthesis global mod pool (SynthesisGlobalMods) when the module loads (GameModule.LoadData).</summary>
+    internal static void LoadSynthesisPool()
     {
-        if (synthesisPool is { } pool) return pool;
         var mods = ClientTables.TableOrEmpty("Mods");
         var list = new List<(uint, int, int, int, int)>();
         foreach (var r in ClientTables.TableOrEmpty("SynthesisGlobalMods"))
@@ -270,7 +276,7 @@ public static partial class Game
             if (mod.IntOrNull("StatsKey1") is int s)
                 list.Add(((uint)s + 1, mod.Int("Stat1Max"), r.Int("Weight"), r.Int("MinLevel"), r.Int("MaxLevel")));
         }
-        return synthesisPool = list;
+        synthesisPool = list;
     }
 
     /// <summary>The extra Synthesis mods of a map's stats, rolled from the instance seed, added to <paramref name="stats"/>.</summary>
@@ -278,7 +284,7 @@ public static partial class Game
     {
         int count = stats.GetValueOrDefault(Stat.MapAddsXExtraSynthesisMods) + stats.GetValueOrDefault(Stat.MapAddsXExtraSynthesisSpecialMods);
         if (count <= 0) return;
-        var pool = SynthesisPool().Where(p => areaLevel >= p.Min && areaLevel <= p.Max).ToList();
+        var pool = synthesisPool.Where(p => areaLevel >= p.Min && areaLevel <= p.Max).ToList();
         var rng = new Random(unchecked((int)seed ^ 0x5717));
         for (int n = 0; n < count && pool.Count > 0; n++)
         {
@@ -302,9 +308,9 @@ public static partial class Game
         if (m.Rarity != MonsterRarity.Rare || m.TemporarilyAllied || MapModsOf(player) is not { } mods || !IsSynthesised(m)) return;
         // The mods go to a killer: the player, or what the player owns (its totem, trap, mine or minion) on the player's behalf.
         if (KilledByPlayerOrOwned(kill) && player.PlayerLife > 0
-            && RandomRolls.Chance(SynthesisedStat(mods, m, "gives_mods_to_killer_chance_%"), 100, Random.Shared) && m.Mods.Affixes.Any())
+            && RandomRolls.Chance(SynthesisedStat(mods, m, GivesModsToKiller), 100, Random.Shared) && m.Mods.Affixes.Any())
             player.StolenMods.Steal(m.Mods, ItemsFor(player).Mods, AreaTime(player), 20);
-        if (RandomRolls.Chance(SynthesisedStat(mods, m, "resurrect_as_ally_chance_%"), 100, Random.Shared) && m.Variety is { } variety)
+        if (RandomRolls.Chance(SynthesisedStat(mods, m, ResurrectAsAlly), 100, Random.Shared) && m.Variety is { } variety)
         {
             var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
             lock (state.Allies) state.Allies.Add((variety, (byte)m.Level, kill.At, m.Mods));
@@ -317,9 +323,9 @@ public static partial class Game
     public static List<AreaPopulation.Spawn> MapSynthesisPacks(List<AreaPopulation.Spawn> spawns, MapMods? mods, uint seed,
         Func<int, int, bool> walkable)
     {
-        int Get(string name) => mods is not null && Program.Stats.Key(name) is uint key ? mods.Get(key) : 0;
-        int toMagic = Get("map_upgrade_synthesised_pack_to_magic_%_chance"), toRare = Get("map_upgrade_synthesised_pack_to_rare_%_chance");
-        int extraRare = Get("map_additional_rare_in_synthesised_rare_pack_%_chance"), duplicate = Get("map_duplicate_x_synthesised_rare_monsters");
+        int Get(uint key) => mods?.Get(key) ?? 0;
+        int toMagic = Get(Stat.MapUpgradeSynthesisedPackToMagicPctChance), toRare = Get(Stat.MapUpgradeSynthesisedPackToRarePctChance);
+        int extraRare = Get(Stat.MapAdditionalRareInSynthesisedRarePackPctChance), duplicate = Get(Stat.MapDuplicateXSynthesisedRareMonsters);
         if (toMagic <= 0 && toRare <= 0 && extraRare <= 0 && duplicate <= 0) return spawns;
         bool Synthesised(AreaPopulation.Spawn s) => MonsterModRolls.HasVarietyTag(s.Variety, "synthesised_monster");
         var rng = new Random(unchecked((int)seed ^ 0x5e7a));
@@ -356,12 +362,52 @@ public static partial class Game
 
     static bool IsSynthesised(SpawnedMonster m) => m.Variety is { } v && MonsterModRolls.HasVarietyTag(v.Row, "synthesised_monster");
 
-    // The map's map_synthesised_{rare_|magic_|}monster_{name} for this monster's rarity; 0 when the monster is not synthesised.
-    static int SynthesisedStat(MapMods? mods, SpawnedMonster m, string name)
+    // A map_synthesised_{,magic_,rare_}monster_X stat by the monster's rarity (0: the rarity has none).
+    readonly record struct SynthesisedStatKeys(uint Normal, uint Magic, uint Rare);
+    static readonly SynthesisedStatKeys GivesModsToKiller = new(0, 0, Stat.MapSynthesisedRareMonsterGivesModsToKillerChancePct),
+        ResurrectAsAlly = new(0, 0, Stat.MapSynthesisedRareMonsterResurrectAsAllyChancePct),
+        FracturedChance = new(Stat.MapSynthesisedMonsterFracturedItemDropChancePlusPct,
+            Stat.MapSynthesisedMagicMonsterFracturedItemDropChancePlusPct, Stat.MapSynthesisedRareMonsterFracturedItemDropChancePlusPct),
+        DroppedQuantity = new(Stat.MapSynthesisedMonsterDroppedItemQuantityPlusPct,
+            Stat.MapSynthesisedMagicMonsterDroppedItemQuantityPlusPct, Stat.MapSynthesisedRareMonsterDroppedItemQuantityPlusPct),
+        DroppedRarity = new(Stat.MapSynthesisedMonsterDroppedItemRarityPlusPct,
+            Stat.MapSynthesisedMagicMonsterDroppedItemRarityPlusPct, Stat.MapSynthesisedRareMonsterDroppedItemRarityPlusPct),
+        UniqueChance = new(Stat.MapSynthesisedMonsterUniqueItemDropChancePlusPct,
+            Stat.MapSynthesisedMagicMonsterUniqueItemDropChancePlusPct, Stat.MapSynthesisedRareMonsterUniqueItemDropChancePlusPct),
+        MapChance = new(Stat.MapSynthesisedMonsterMapDropChancePlusPct,
+            Stat.MapSynthesisedMagicMonsterMapDropChancePlusPct, Stat.MapSynthesisedRareMonsterMapDropChancePlusPct),
+        DropCorrupted = new(Stat.MapSynthesisedMonsterItemsDropCorruptedPct,
+            Stat.MapSynthesisedMagicMonsterItemsDropCorruptedPct, Stat.MapSynthesisedRareMonsterItemsDropCorruptedPct),
+        SlainExperience = new(Stat.MapSynthesisedMonsterSlainExperiencePlusPct,
+            Stat.MapSynthesisedMagicMonsterSlainExperiencePlusPct, Stat.MapSynthesisedRareMonsterSlainExperiencePlusPct);
+
+    // Synthesised monsters' extra drops (SynthesisedExtraDrops).
+    static readonly SynthesisedStatKeys
+        K_additional_abyss_jewel_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalAbyssJewelDropChancePct),
+        K_additional_breach_splinter_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalBreachSplinterDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalBreachSplinterDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalBreachSplinterDropChancePct),
+        K_additional_currency_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalCurrencyItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalCurrencyItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalCurrencyItemDropChancePct),
+        K_additional_currency_shard_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalCurrencyShardDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalCurrencyShardDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalCurrencyShardDropChancePct),
+        K_additional_divination_card_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalDivinationCardDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalDivinationCardDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalDivinationCardDropChancePct),
+        K_additional_elder_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalElderItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalElderItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalElderItemDropChancePct),
+        K_additional_essence_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalEssenceDropChancePct),
+        K_additional_fossil_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalFossilDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalFossilDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalFossilDropChancePct),
+        K_additional_jewel_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalJewelDropChancePct),
+        K_additional_map_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalMapDropChancePct),
+        K_additional_quality_currency_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalQualityCurrencyItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalQualityCurrencyItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalQualityCurrencyItemDropChancePct),
+        K_additional_shaper_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalShaperItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalShaperItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalShaperItemDropChancePct),
+        K_additional_talisman_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalTalismanDropChancePct),
+        K_additional_vaal_fragment_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalVaalFragmentDropChancePct),
+        K_drop_additional_breach_splinter = new(0, 0, Stat.MapSynthesisedRareMonsterDropAdditionalBreachSplinter),
+        K_drop_additional_currency = new(0, Stat.MapSynthesisedMagicMonsterDropAdditionalCurrency, Stat.MapSynthesisedRareMonsterDropAdditionalCurrency),
+        K_drop_additional_currency_shard = new(0, Stat.MapSynthesisedMagicMonsterDropAdditionalCurrencyShard, Stat.MapSynthesisedRareMonsterDropAdditionalCurrencyShard),
+        K_drop_additional_quality_currency = new(0, Stat.MapSynthesisedMagicMonsterDropAdditionalQualityCurrency, Stat.MapSynthesisedRareMonsterDropAdditionalQualityCurrency);
+
+    // The map's value of the stat for this monster's rarity; 0 when the monster is not synthesised.
+    static int SynthesisedStat(MapMods? mods, SpawnedMonster m, SynthesisedStatKeys keys)
     {
         if (mods is null || !IsSynthesised(m)) return 0;
-        string rarity = m.Rarity switch { MonsterRarity.Rare or MonsterRarity.Unique => "rare_", MonsterRarity.Magic => "magic_", _ => "" };
-        return Program.Stats.Key($"map_synthesised_{rarity}monster_{name}") is uint key ? mods.Get(key) : 0;
+        uint key = m.Rarity switch { MonsterRarity.Rare or MonsterRarity.Unique => keys.Rare, MonsterRarity.Magic => keys.Magic, _ => keys.Normal };
+        return key == 0 ? 0 : mods.Get(key);
     }
 
     /// <summary>What the map's Synthesis mods do to a synthesised monster's drops: increased quantity (a factor), rarity
@@ -378,12 +424,12 @@ public static partial class Game
     {
         // Every kill passes here: outside a map or for an ordinary monster, one lookup each and no stat names.
         if (MapModsOf(player) is not { } mods || !IsSynthesised(m)) return NoSynthesis;
-        int fractured = SynthesisedStat(mods, m, "fractured_item_drop_chance_+%");
-        return new(1 + SynthesisedStat(mods, m, "dropped_item_quantity_+%") / 10000d,
-            SynthesisedStat(mods, m, "dropped_item_rarity_+%") / 100,
-            1 + SynthesisedStat(mods, m, "unique_item_drop_chance_+%") / 100d,
-            1 + SynthesisedStat(mods, m, "map_drop_chance_+%") / 100d,
-            SynthesisedStat(mods, m, "items_drop_corrupted_%"),
+        int fractured = SynthesisedStat(mods, m, FracturedChance);
+        return new(1 + SynthesisedStat(mods, m, DroppedQuantity) / 10000d,
+            SynthesisedStat(mods, m, DroppedRarity) / 100,
+            1 + SynthesisedStat(mods, m, UniqueChance) / 100d,
+            1 + SynthesisedStat(mods, m, MapChance) / 100d,
+            SynthesisedStat(mods, m, DropCorrupted),
             fractured > 0 ? SynthesisedFracturedBase * (1 + fractured / 100d) : 0);
     }
 
@@ -405,7 +451,7 @@ public static partial class Game
     {
         var mods = MapModsOf(player);
         if (mods is null) return 0;
-        int bonus = SynthesisedStat(mods, m, "slain_experience_+%");
+        int bonus = SynthesisedStat(mods, m, SlainExperience);
         if (mods.Get(Stat.DisplayMapBossGivesExperiencePlusPct) is > 0 and var boss && IsMapBoss(player, m))
             bonus += boss;
         return bonus;
@@ -419,42 +465,42 @@ public static partial class Game
         if (mods is null || !IsSynthesised(m)) yield break;
         var drops = DropsFor(player);
         bool rare = m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
-        int currencies = rare ? SynthesisedStat(mods, m, "drop_additional_currency")
-            : RandomRolls.Chance(SynthesisedStat(mods, m, "additional_currency_item_drop_chance_%"), 100, rng) ? 1 : 0;
-        currencies += rare ? SynthesisedStat(mods, m, "drop_additional_quality_currency")
-            : RandomRolls.Chance(SynthesisedStat(mods, m, "additional_quality_currency_item_drop_chance_%"), 100, rng) ? 1 : 0;
+        int currencies = rare ? SynthesisedStat(mods, m, K_drop_additional_currency)
+            : RandomRolls.Chance(SynthesisedStat(mods, m, K_additional_currency_item_drop_chance), 100, rng) ? 1 : 0;
+        currencies += rare ? SynthesisedStat(mods, m, K_drop_additional_quality_currency)
+            : RandomRolls.Chance(SynthesisedStat(mods, m, K_additional_quality_currency_item_drop_chance), 100, rng) ? 1 : 0;
         for (int i = 0; i < currencies; i++)
             if (drops.CurrencyDrop(m.Level, rng, weights, context) is { } currency) yield return currency;
-        if (RandomRolls.Chance(SynthesisedStat(mods, m, "additional_divination_card_drop_chance_%"), 100, rng)
+        if (RandomRolls.Chance(SynthesisedStat(mods, m, K_additional_divination_card_drop_chance), 100, rng)
             && drops.Card(rng, m.Level, weights, context) is { } card) yield return card;
-        if (rare && RandomRolls.Chance(SynthesisedStat(mods, m, "additional_map_drop_chance_%"), 100, rng)
+        if (rare && RandomRolls.Chance(SynthesisedStat(mods, m, K_additional_map_drop_chance), 100, rng)
             && drops.Map(m.Level, m.Rarity, Math.Max(1, MapRunOf(player)?.Area.Tier ?? 1), rng, chanceFactor: 1_000_000) is { } map)
             yield return map;
         // "Synthesised [Rare/Magic] Monsters have X% chance to drop an additional …": a rare monster's stat is a count for
         // splinters, shards and currency ("drop_additional_*"), a chance (%) for the rest.
-        int Extra(string chanceName, string? countName = null) =>
-            countName is not null && SynthesisedStat(mods, m, countName) is > 0 and var count ? count
+        int Extra(SynthesisedStatKeys chanceName, SynthesisedStatKeys? countName = null) =>
+            countName is { } countKeys && SynthesisedStat(mods, m, countKeys) is > 0 and var count ? count
             : RandomRolls.Chance(SynthesisedStat(mods, m, chanceName), 100, rng) ? 1 : 0;
         foreach (var (count, pick) in new (int, Func<ItemCatalog.BaseType, bool>)[]
         {
-            (Extra("additional_currency_shard_drop_chance_%", "drop_additional_currency_shard"),
+            (Extra(K_additional_currency_shard_drop_chance, K_drop_additional_currency_shard),
                 t => t.Class == "StackableCurrency" && t.Id.EndsWith("Shard", StringComparison.Ordinal) && !t.Id.Contains("Breach", StringComparison.Ordinal)),
-            (Extra("additional_breach_splinter_drop_chance_%", "drop_additional_breach_splinter"),
+            (Extra(K_additional_breach_splinter_drop_chance, K_drop_additional_breach_splinter),
                 t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal)),
-            (Extra("additional_fossil_drop_chance_%"), t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal)),
-            (Extra("additional_essence_drop_chance_%"), t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal)
+            (Extra(K_additional_fossil_drop_chance), t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal)),
+            (Extra(K_additional_essence_drop_chance), t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal)
                 && !t.Id.Contains("Corrupt", StringComparison.Ordinal) && t.DropLevel <= m.Level),
-            (Extra("additional_vaal_fragment_drop_chance_%"), t => t.Class == "MapFragment" && t.Id.Contains("/VaalFragment", StringComparison.Ordinal)),
+            (Extra(K_additional_vaal_fragment_drop_chance), t => t.Class == "MapFragment" && t.Id.Contains("/VaalFragment", StringComparison.Ordinal)),
         })
             for (int i = 0; i < count; i++)
                 if (Stackable(player, pick, rng) is { } stack) yield return stack;
         foreach (var (count, pick, influence) in new (int, Func<ItemCatalog.BaseType, bool>, ItemInfluence)[]
         {
-            (Extra("additional_jewel_drop_chance_%"), t => t.Class == "Jewel" && !t.Id.Contains("Timeless", StringComparison.Ordinal), ItemInfluence.None),
-            (Extra("additional_abyss_jewel_drop_chance_%"), t => t.Class == "AbyssJewel", ItemInfluence.None),
-            (Extra("additional_talisman_drop_chance_%"), t => t.Class == "Amulet" && t.Id.Contains("/Talisman", StringComparison.Ordinal), ItemInfluence.None),
-            (Extra("additional_shaper_item_drop_chance_%"), t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Shaper),
-            (Extra("additional_elder_item_drop_chance_%"), t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Elder),
+            (Extra(K_additional_jewel_drop_chance), t => t.Class == "Jewel" && !t.Id.Contains("Timeless", StringComparison.Ordinal), ItemInfluence.None),
+            (Extra(K_additional_abyss_jewel_drop_chance), t => t.Class == "AbyssJewel", ItemInfluence.None),
+            (Extra(K_additional_talisman_drop_chance), t => t.Class == "Amulet" && t.Id.Contains("/Talisman", StringComparison.Ordinal), ItemInfluence.None),
+            (Extra(K_additional_shaper_item_drop_chance), t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Shaper),
+            (Extra(K_additional_elder_item_drop_chance), t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Elder),
         })
             for (int i = 0; i < count; i++)
                 if (RareOf(player, pick, m.Level, influence, rng) is { } rolled) yield return rolled;

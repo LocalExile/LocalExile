@@ -188,33 +188,36 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Channel and Waterways use walkable arrival and portal anchors on generated layouts.
 - Nightmare map flask uses schedule meteors in the map instance.
 
-- Legendary maps: a unique map opens its own area (`UniqueMaps.WorldAreasKey`, by its name word) at the level of the
-  `Maps` tier that names it (#1092). They are world.db `unique_items` on their 3.29 base (`MapStashUniqueMapInfo`: the
-  tier-1 key, The Beachhead's and The Tower of Ordeals' own) with poewiki's fixed mods, which act in the run;
-  `map_item_level_override` / `map_level_+` set the level. The client finds the area from the Base visual identity
-  (`UniqueMaps.ItemVisualIdentityKey`, MapKey `0x1424b4d80`); the old area-named MapWorlds bases were what it refused.
-  Live 2026-12-03: Doryani's Machinarium went in on its own node (0x00d8 target 0x9c2c) and opened. Atlas map drops
-  are a unique map 0.67% of the time (our rate), by `unique_weights`, on the dropping map's tier key; a unique map plays
-  at its key's tier (tier + 67, its tooltip's Monster Level). Unique areas without packs of their own use their base
-  map's (`Maps.Unique_WorldAreasKey`) and the pool; Pillars of Arun's packs stand on all of its islands (no bridges).
-  Their player curses, corrupted drops, chest rarity, boss bonus drops (maps, currency, cards, Poorjoy's rare class),
-  Olmec's +4 item level and the monster shock/ailment/curse stats act. "Area contains many Totems" (Whakawairua
-  Tuahu, the map mod) adds one or two Grinning/Vaal support totems to each ordinary pack (our pick: no table names
-  them). Every completed run sends 0x1a4, which the client shows as "{0} (Complete)", also for a map done before.
-  Doryani's Machinarium: its three payload carts roll on their rails while a player stands in their circle, the
-  rails' spawn controllers wake their spawners' monsters, and each cart's arrival enables its arm's fire, cold and
-  lightning buttons. The Apex Assembly rises once all three arms are augmented and drops the matching Doryani's
-  Delusion (minion arm: base, slam arm: purity, laser arm: added damage). Its augments are ours, as it has no arm
-  skills here: 50% of physical as the laser element, the minion element's Shadow Minions every 12 s, and the slam
-  element's ground under a player every 8 s. Live check pending.
-  The Coward's Trial fights its four floors as waves at the rooms' spawners (6 a floor, one more per extra-wave mod,
-  a rare Necromancer each) and Oba's Cursed Trove its five rooms under Oba's timer; each floor's way on opens once it
-  is clear, and Oba's fifth room completes the map (`UniqueMapFloors`). Oba's treasure room has its two rare Ornate
-  and three unique strongboxes. Live: Oba's Cursed Trove works.
-  `MapModExtras`: map ground patches (burning, chilled, desecrated), restless dead, boss experience, flask charges
-  every 3 s, random ailment/stun immunity, random hexes on melee hits and Vaults of Atziri's no-monsters act. The
-  Synthesis maps' extra mods roll from SynthesisGlobalMods and act, but for the ambush chests and veiled drops; the
-  fractured drops' 1% base chance is our estimate. Live check pending.
+- Legendary maps: a unique map opens its own area (`UniqueMaps.WorldAreasKey`, by its name word) (#1092).
+  They are world.db `unique_items` on their 3.29 base (`MapStashUniqueMapInfo`) with poewiki's fixed mods, which act.
+  The client finds the area from the Base visual identity (`UniqueMaps.ItemVisualIdentityKey`, MapKey `0x1424b4d80`).
+  A unique map plays at its key's tier (tier + 67, its tooltip's Monster Level); level override mods set it.
+  Atlas map drops are a unique map 0.67% of the time (our rate), by `unique_weights`, on the dropping map's tier key.
+  Unique areas without packs of their own use their base map's (`Maps.Unique_WorldAreasKey`) and the pool.
+  Pillars of Arun's packs stand on all of its islands (no bridges).
+  Player curses, corrupted drops, chest rarity, boss bonus drops and the monster shock/ailment/curse stats act.
+  "Area contains many Totems" (Whakawairua Tuahu) adds one or two support totems to each ordinary pack (our pick).
+  Every completed run sends 0x1a4, which the client shows as "{0} (Complete)", also for a map done before.
+  Doryani's Machinarium: its three carts roll on their rails while a player stands in their circle.
+  The rails' spawn controllers wake their spawners' monsters, each spawner once.
+  Each cart's arrival enables its arm's fire, cold and lightning buttons.
+  The Apex Assembly rises once all three arms are augmented and drops the matching Doryani's Delusion.
+  Its augments are ours (no arm skills here): laser element damage, the minion element's Shadow Minions, slam ground.
+  The Coward's Trial fights its floors as waves at the rooms' spawners: 6 a floor and one per extra-wave mod.
+  A wave has 5 monsters and one more each wave, and a floor's last wave brings a rare Necromancer (our sizes).
+  Oba's Cursed Trove fights its five rooms under Oba's timer, and its fifth room completes the map.
+  Each floor's way on opens once it is clear (`UniqueMapFloors`).
+  Oba's treasure room has its two rare Ornate and three unique strongboxes.
+  `MapModExtras`: map ground patches, restless dead, boss experience, flask charges every 3 s, random ailment immunity.
+  It also applies random hexes on melee hits and Vaults of Atziri's no monsters.
+  Cortex's Venarius takes no damage until his descent (3 s) ends.
+  The Synthesis maps' extra mods roll from SynthesisGlobalMods and act, but for the ambush chests and veiled drops.
+  The fractured drops' 1% base chance is our estimate.
+  Live 2026-12-07 (3.29.3c, `logs\` checked): The Apex Assembly rose visible and dropped its Delusion.
+  All three Machinarium carts were delivered without stalling, and none of the 37 spawn controllers fired twice.
+  The Coward's Trial's floor 1 ran its 8 waves with the Necromancer last, cleared and opened its way on.
+  Venarius took no damage before or during his descent and died after it.
+  Repeat runs sent 0x1a4 ("completed again") for Machinarium and Cortex; Oba's Cursed Trove was checked live earlier.
 - Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from
   world.db `valdo_box_outcomes` (poewiki's trade-observed outcomes, weighted by the reward's `unique_weights`), with
   4–7 MapSupporter modifiers and a 25% Void modifier (G). The device opens its layout without the Atlas tree; 90% of

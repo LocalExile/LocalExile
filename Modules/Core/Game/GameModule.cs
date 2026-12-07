@@ -161,6 +161,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadSelfBuffSkillsData();
         Rules.LoadPactConditionData();
         Rules.LoadMapAreaStats();
+        global::Game.LoadSynthesisPool();
         AtlasKeystoneMechanics.LoadGameData();
         Rules.LoadAchievementsData();
     }
