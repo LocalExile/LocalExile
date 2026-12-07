@@ -1405,7 +1405,8 @@ public static partial class Game
         // A gem's attributes come from its percentage shares and the level requirement, at the gem's level clamped to its cap
         // (a corrupted level 21 gem keeps level 20's requirement; 0x142476710). The client checks them against
         // virtual_*_for_requirements, which are the attributes unless something overrides them (/set_stat).
-        var (str, dex, intel) = GemAttributeRequirements(player, gem, type, effect);
+        var (str, dex, intel) = GemAttributeRequirements(player, gem, type, effect,
+            snapshot?.AttributeRequirementsPct ?? AttributeRequirementsPct(player));
         foreach (var (need, attr, has) in new[] { (str, Stat.Strength, snapshot?.Strength ?? RequirementAttribute(player, Stat.Strength, player.Pools.Strength)),
             (dex, Stat.Dexterity, snapshot?.Dexterity ?? RequirementAttribute(player, Stat.Dexterity, player.Pools.Dexterity)),
             (intel, Stat.Intelligence, snapshot?.Intelligence ?? RequirementAttribute(player, Stat.Intelligence, player.Pools.Intelligence)) })
