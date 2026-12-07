@@ -847,7 +847,7 @@ public static partial class MonsterSkills
                 recipient = (allyId, ally);
                 targetObject = allyId;
             }
-            else if (use.Shape == MonsterSkillShape.Self && (use.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0
+            else if (use.Shape == MonsterSkillShape.Self && (a.Effect is PoporoLightningPulse or HybridWidowWeb or LyciusWolfCast || use.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0
                 || a.Effect is int effect && SkillCatalog.ActionTypeId(effect) is "FireShield" or "RalakeshBlessing"))
                 targetObject = id;
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
