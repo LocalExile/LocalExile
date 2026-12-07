@@ -233,10 +233,13 @@ public sealed class MercenaryFullFlowTests
             Assert.NotNull(player.Companion);
             Assert.True(player.Companion!.IsPermanent);
 
-            // Clicking the hired companion opens MercenaryLoadout (0x7b 0x60).
+            // The active follower has no NPC interaction. Its portrait opens the loadout.
             uint compId = player.Companion.EntityId;
-            Assert.True(player.Npcs.ContainsKey(compId));
-            Assert.True(await GameEvents.AnyNpcTalk(player, compId, player.Npcs[compId]));
+            var follower = player.MinionOrigins[compId].Object;
+            Assert.Equal(1, follower.StateMachine!.SharedStates[1]); // Active follower in Mercenary.ot.
+            Assert.Equal((byte)0, follower.InteractionFlags);
+            Assert.False(follower.HasDialogue);
+            Assert.False(player.Npcs.ContainsKey(compId));
 
             // C->S 0x2ca ruleset 0xa2 sub 4 (ShowCurrentMercenary) & sub 5 (ShowTemporaryMercenary) decode and emit 0x7b 0x60 cleanly.
             Assert.True(await GameEvents.AnyPacket(player, InstanceRulesets.ActionId, [0x02, 0xca, areaRow, 0x01, 0x04]));

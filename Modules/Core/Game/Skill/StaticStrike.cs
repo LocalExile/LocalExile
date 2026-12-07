@@ -209,7 +209,7 @@ static partial class Game
             var task = AreaSkillHitForUse(RuthlessUse.None, player, state.SkillId, state.Gem,
                 from, target.Position, immediate: true, sequence: state.Sequence, melee: false, criticalRoll: null,
                 damageMore: more, radiusOverride: reach, singleStrikeTarget: target.Id,
-                scheduledSession: session, cryExerted: false);
+                scheduledSession: session, cryExerted: false, allowMeleeSplash: false);
             if (!task.IsCompleted) throw new InvalidOperationException("Static Strike beam contact must not yield.");
             task.GetAwaiter().GetResult();
         }

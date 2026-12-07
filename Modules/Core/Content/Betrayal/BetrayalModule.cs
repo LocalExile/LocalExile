@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Betrayal;
@@ -25,12 +26,22 @@ public sealed class BetrayalModule : IModule
         GameEvents.MapOpening.Add(id, Opening);
         module.Lifetime.Own(new Cleanup(encounter.Clear));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
+        module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
+            npc.Id.StartsWith("Metadata/NPC/League/Betrayal/", StringComparison.Ordinal)));
+        module.Lifetime.Own(Quests.Register(id, [new BetrayalQuests()]));
+        GameEvents.PlayerEntered.Add(id, BetrayalQuests.PlaceTownJun);
         GameEvents.AreaPopulated.Add(id, encounter.Place);
         GameEvents.EnterMessages.Add(id, encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.ObjectUse.Add(id, encounter.Use);
         GameEvents.Kill.Add(id, encounter.Killed);
+        module.Lifetime.Own(new Cleanup(Unveiling.Clear));
+        GameEvents.ItemCurrencyEffect.Add(id, VeiledOrbs.Effect);
+        GameEvents.NpcOption.Add(id, Unveiling.OnNpcOption);
+        GameEvents.Packet(InstanceUnveiling.RequestId).Add(id, (player, _) => Unveiling.Request(player));
+        GameEvents.Packet(InstanceUnveiling.ChooseId).Add(id, (player, bytes) =>
+            bytes.Length >= 3 ? Unveiling.Choose(player, bytes[2]) : Task.FromResult(false));
     }
 
     public static void Opening(MapOpening request)

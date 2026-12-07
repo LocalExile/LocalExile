@@ -62,6 +62,8 @@ public static class HitReaction
     public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
     {
         if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || now < m.StunImmuneUntil) return false;
+        // cannot_be_stunned_while_stunned (the Atlas Memory Incarnations): no stun lands, or extends one, during recovery.
+        if (now < m.FlinchUntil && BossMods.NoStunWhileStunned(m.Variety)) return false;
         if (m.StunImmuneSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
             && now >= m.SwingOrderedAt && now < m.BusyUntil) return false;
         double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);

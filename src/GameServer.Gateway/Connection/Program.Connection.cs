@@ -49,7 +49,7 @@ public partial class Program
     public sealed record PreparedArea(InstanceState Instance, MapDevice.Run? Map, byte AreaLevel,
         IReadOnlyDictionary<uint, int> AreaStats, int LeagueCategory,
         IReadOnlyList<(ushort Plugin, byte[] State)> PluginStates, uint Seed, AreaLayout Layout,
-        IReadOnlyDictionary<uint, int>? AreaDisplayStats = null);
+        IReadOnlyDictionary<uint, int>? AreaDisplayStats = null, bool HardMode = false);
 
     /// <summary>Prepares the destination instance's map, area stats, league category, terrain plugin states, playable
     /// seed and generated layout before S→C 0x27 opens the client's loading screen.</summary>
@@ -78,15 +78,18 @@ public partial class Program
         var pluginStates = LabyrinthDay.DifficultyOf(AreaLayouts.IdOf(areaHash)) is not null ? []
             : instance.TerrainPluginStates(() => InstanceEvents.ComposeTerrainPluginStates(areaLeague,
                 areaRequest with { Seed = authSeed, HardMode = areaLeague.HardMode, AreaStats = areaStats }));
-        // The client generates the area at the seed, level, stats, category and plugin states of 0x1d: a seed the
-        // Gateway can generate too. Cached on the instance so a transfer that pre-generated it while the client showed
-        // "Entering <area>" hands the finished layout straight to HandleAsync without regenerating on the loading screen.
+        // The client generates the area at the seed, level, stats, category, plugin states and HardMode flag of 0x1d: a
+        // seed the Gateway can generate too. Cached on the instance so a transfer that pre-generated it while the client
+        // showed "Entering <area>" hands the finished layout straight to HandleAsync without regenerating on the loading
+        // screen.
         var (seed, layout) = instance.PreparedLayout(authSeed, areaLevel, () =>
         {
-            uint playable = AreaLayouts.PlayableSeed(areaHash, authSeed, areaLevel, areaStats, leagueCategory, pluginStates);
+            uint playable = AreaLayouts.PlayableSeed(areaHash, authSeed, areaLevel, areaStats, leagueCategory, pluginStates,
+                areaLeague.HardMode);
             return (playable, AreaLayouts.For(areaHash, playable));
         }, knownSeed => AreaLayouts.For(areaHash, knownSeed), Instances.Now);
-        return new(instance, map, areaLevel, areaStats, leagueCategory, pluginStates, seed, layout, areaDisplayStats);
+        return new(instance, map, areaLevel, areaStats, leagueCategory, pluginStates, seed, layout, areaDisplayStats,
+            areaLeague.HardMode);
     }
 
     public static async Task HandleAsync(TcpClient client, InstanceKeyring keyring)
@@ -265,7 +268,8 @@ public partial class Program
                     TerrainData: terrainData, B20: UnownedHideout(player, areaHash) ? AreaInstance.UnownedHideoutKind : (byte)0,
                     AchievementSets: moduleHeader?.AchievementSets, B28: (byte)leagueCategory,
                     ReturnAreaHash: player.ReturnAreaHash,
-                    DisplayStats: preparedArea.AreaDisplayStats, Rulesets: rules.Rows, PreloadGroups: rules.PreloadGroups);
+                    DisplayStats: preparedArea.AreaDisplayStats, Rulesets: rules.Rows, PreloadGroups: rules.PreloadGroups,
+                    HardMode: preparedArea.HardMode);
                 await Send(remote, stream, ciphers, area.Encode(), $"0x001d {area}; {areaStats.Count} area stat(s); ascendancy family {player.Character.MainAscendancy.Selection?.Family.Name()}" +
                     (labyrinthNode is null ? "" : $"; labyrinth day {labyrinthNode.Seed} node {labyrinthNode.Row} difficulty {labyrinthNode.Difficulty}") +
                     string.Concat(pluginStates.Select(p => $"; plugin {p.Plugin} state {Convert.ToHexString(p.State)}")));
@@ -613,8 +617,51 @@ public partial class Program
             }
             still = null; atGate = null;
         }
+        if (!player.Area.Owned && player.Connection.LockstepClient && player.Connection.WorldOutput.Started
+            && !player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
+            && PlayerWorldMessage(atGate is null ? bytes : null) is not false)
+            return SendFramedTalk(player, bytes, log, still, atGate, sync);
         return player.Connection.Session.Connected ? Send(player.Connection.Session.Remote, player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes, log, still, atGate, sync)
             : Task.CompletedTask;
+    }
+
+    static async Task SendFramedTalk(Player player, byte[] bytes, string? log,
+        Func<bool>? still, Func<byte[]?>? atGate, string? sync)
+    {
+        if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed) return;
+        var performance = sync is not null ? MetricsFor(player.Connection.Session.Ciphers) : null;
+        if (performance is not null && !performance.SyncReady(sync!, SyncPublishMilliseconds)) return;
+        if (still is not null && !still()) return;
+        if (atGate is not null) bytes = atGate() ?? [];
+        if (bytes.Length == 0) return;
+        if (PlayerWorldMessage(bytes) is not true)
+        {
+            if (player.Connection.Session.Connected)
+                await Send(player.Connection.Session.Remote, player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes, log, sync: sync);
+            return;
+        }
+        // Keep player-private 0x0084 NPC Talk ordered behind queued 0x02bc quest/league-flag updates in WorldOutput
+        // even when triggered outside an owned area frame (e.g. C→S 0x0082 ChooseNpcOption on the connection reader loop).
+        uint npcId = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2));
+        var order = new WorldOrder(
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
+        WorldObject target;
+        try { target = player.Connection.WorldOutput.PublishedObject(npcId); }
+        catch (ObjectDisposedException) { return; }
+        var previousView = ViewOf.Value;
+        ViewOf.Value = player;
+        try
+        {
+            await SendRecords(player, [target], _ =>
+            {
+                performance?.SyncPublished(sync!);
+                if (player.Connection.LockstepClient)
+                    player.Connection.QueueTalk(bytes);
+                return new(OutputRecord.World(target, order, bytes, log));
+            }, still);
+        }
+        finally { ViewOf.Value = previousView; }
     }
 
     /// <summary>Whether a message is a player-private world-group message that must preserve order with <see cref="AreaDelta"/>

@@ -269,6 +269,28 @@ def stash_deposit_packet(request):
     return list(struct.pack(">HHIBBHQ", 0xe0, tab, item, 0, 0, 0, 0))
 
 
+def map_move_packet(request, into):
+    """C->S 0xe4 (into) / 0xe5 (out of) the map device's slots, 12 bytes (21-hideouts.md §5): u32 item id, u8 flags (0),
+    u8 0, u8 0, u8 (0x80 = into the device), u16 the open device object's +0x7b (`device`, default 0; the Gateway reads
+    the direction from where the item is and ignores it). Maps and scarabs go this way, never 0xe8 (Atlas Idols)."""
+    item, device = request.get("id"), request.get("device", 0)
+    for name, value, low, top in (("id", item, 1, 0xffffffff), ("device", device, 0, 0xffff)):
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= top:
+            raise ValueError(f"map:{'put' if into else 'take'} needs an integer {name}")
+    return list(struct.pack(">HIBBBBH", 0xe4 if into else 0xe5, item, 0, 0, 0, 0x80 if into else 0, device))
+
+
+def map_activate_packet(request):
+    """C->S 0xd8 (5 bytes, the map device's Activate button, mode 0xd): u16 target, u8 primordial boss option (0 none,
+    1 Maven, 2 Eater, 3 Exarch). The `target` for the first map button is not known (the Gateway only logs it), so it is
+    required, not guessed."""
+    target, boss = request.get("target"), request.get("boss", 0)
+    for name, value, top in (("target", target, 0xffff), ("boss", boss, 3)):
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= top:
+            raise ValueError(f"map:activate needs an integer {name} (target 0-0xffff, boss 0-3)")
+    return list(struct.pack(">HHB", 0xd8, target, boss))
+
+
 def use_item_packet(request):
     """C->S 0x58 (10 bytes, 13-items.md): use an item that needs no target (a right-click: a quest book, an Orb of
     Regret), u32 inventory id (default 1, the main inventory) and u32 item id, both big-endian."""
@@ -802,6 +824,13 @@ class ClientControl:
             if request.get("lockstep"):
                 return self.rpc("interaction", bytes=lockstep_interact_packet(target, skill))
             return self.rpc("interaction", bytes=interact_packet(target, skill, bool(request.get("ctrl")), bool(request.get("alt"))))
+        if command in ("map:open", "map:portal"):
+            # The map device (opens its window) or one of its portals (enters the map): the same 0x24 as object:interact.
+            return {**self.rpc("interaction", bytes=interact_packet(request.get("id"))), "id": request["id"]}
+        if command in ("map:put", "map:take"):
+            return {**self.rpc("interaction", bytes=map_move_packet(request, command == "map:put")), "id": request["id"]}
+        if command == "map:activate":
+            return {**self.rpc("interaction", bytes=map_activate_packet(request)), "target": request["target"]}
         if command == "item:pickup":
             return {**self.rpc("interaction", bytes=interact_packet(request.get("id"))), "id": request["id"]}
         if command == "waypoint:travel":
@@ -933,7 +962,7 @@ def main():
             request.setdefault("wait", True)
         if request["command"] == "pantheon:select" and options.text is not None:
             request["row"] = int(request.pop("text"))
-        if request["command"] in ("item:pickup", "item:use") and options.text is not None:
+        if request["command"] in ("item:pickup", "item:use", "map:open", "map:put", "map:take", "map:portal") and options.text is not None:
             request["id"] = int(request.pop("text"), 0)
         result = run_request(control, request)
         print(json.dumps(result, ensure_ascii=True), flush=True)

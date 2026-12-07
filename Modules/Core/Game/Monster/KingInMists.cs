@@ -17,9 +17,11 @@ using static Game;
 /// </summary>
 public static class KingInMists
 {
+    static readonly LootConstant CorpseChancePct = new("king_in_mists.corpse_chance_pct", 50);
+
     public static ItemDrops.Drop? RollRitualCorpse(byte level, Random random)
     {
-        if (random.Next(2) != 0) return null;
+        if (random.Next(100) >= CorpseChancePct.Value) return null;
         int tierRoll = random.Next(100);
         var candidates = Items.All
             .Where(type => type is { Supported: true, Class: "ItemisedCorpse" }

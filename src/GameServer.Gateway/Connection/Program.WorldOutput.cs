@@ -235,7 +235,8 @@ public partial class Program
     // the client's frame order.
     static IReadOnlyList<WorldOutput.Packet> FrameRecords(Player player, WorldOutput.Frame frame, IReadOnlyList<AreaDelta.Record>? delta)
     {
-        if (delta is not { Count: > 0 }) return frame.Packets;
+        var own = FilterOwnTalks(player, frame.Packets);
+        if (delta is not { Count: > 0 }) return own;
         var shared = new List<WorldOutput.Packet>(delta.Count);
         for (int i = 0; i < delta.Count; i++)
         {
@@ -243,21 +244,37 @@ public partial class Program
             if (record.For(player) && (record.Kind != AreaDelta.Kind.NpcTalk || player.Connection.TakeTalk(record.Bytes)))
                 shared.Add(new(record.Bytes, record.Log, record.Order, IsWorld: record.Kind != AreaDelta.Kind.Message, SharedView: true));
         }
-        if (shared.Count == 0) return frame.Packets;
+        if (shared.Count == 0) return own;
         StableSortByOrder(shared);
-        if (frame.Packets.Count == 0) return shared;
-        var merged = new List<WorldOutput.Packet>(frame.Packets.Count + shared.Count);
+        if (own.Count == 0) return shared;
+        var merged = new List<WorldOutput.Packet>(own.Count + shared.Count);
         int fi = 0, si = 0;
-        while (fi < frame.Packets.Count && si < shared.Count)
+        while (fi < own.Count && si < shared.Count)
         {
-            if (frame.Packets[fi].Order.CompareTo(shared[si].Order) <= 0)
-                merged.Add(frame.Packets[fi++]);
+            if (own[fi].Order.CompareTo(shared[si].Order) <= 0)
+                merged.Add(own[fi++]);
             else
                 merged.Add(shared[si++]);
         }
-        while (fi < frame.Packets.Count) merged.Add(frame.Packets[fi++]);
+        while (fi < own.Count) merged.Add(own[fi++]);
         while (si < shared.Count) merged.Add(shared[si++]);
         return merged;
+    }
+
+    static IReadOnlyList<WorldOutput.Packet> FilterOwnTalks(Player player, IReadOnlyList<WorldOutput.Packet> packets)
+    {
+        List<WorldOutput.Packet>? filtered = null;
+        for (int i = 0; i < packets.Count; i++)
+        {
+            var packet = packets[i];
+            if (!packet.SharedView && PlayerWorldMessage(packet.Bytes) is true && !player.Connection.TakeTalk(packet.Bytes))
+            {
+                filtered ??= [.. packets.Take(i)];
+                continue;
+            }
+            filtered?.Add(packet);
+        }
+        return filtered ?? packets;
     }
 
     static void StableSortByOrder(List<WorldOutput.Packet> list)

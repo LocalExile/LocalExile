@@ -437,6 +437,56 @@ public class ArrowRainAndMirageTests
         }
     }
 
+    [Fact]
+    public void Projectile_grounds_scale_damage_when_lifetap_is_linked_and_active()
+    {
+        foreach (string skill in new[] { "Creeping Frost", "Caustic Arrow" })
+        {
+            uint unbuffed = GroundDamage(skill, linked: true, buffed: false);
+            uint unlinked = GroundDamage(skill, linked: false, buffed: true);
+            uint buffed = GroundDamage(skill, linked: true, buffed: true);
+            Assert.Equal(unbuffed, unlinked);
+            Assert.InRange((double)buffed, unbuffed * 1.1 - 1, unbuffed * 1.1 + 1);
+        }
+
+        static uint GroundDamage(string skill, bool linked, bool buffed)
+        {
+            using var b = linked
+                ? new Battle(skill, "Lifetap Support", "Tornado Shot", "Lifetap Support")
+                : new Battle(skill, "Tornado Shot", "Lifetap Support");
+            var player = b.Player;
+            var items = Game.ItemsOf(player);
+            var host = Assert.Single(items.Items(PlayerInventories.Weapon1));
+            items.Change(PlayerInventories.Weapon1, host.Id,
+                item => item with { ItemLevel = 80, Links = linked ? [2, 2] : [1, 2] });
+            b.StatOverrides[Stat.DamageOverTimePlusPct] = 9900;
+            player.Pools = Game.PoolsFor(player, 100);
+            var gems = Game.GemSkillEffects(player);
+            var gem = gems.Single(gem => gem.Name == skill);
+            var payer = gems.Single(gem => gem.Name == "Tornado Shot");
+
+            void Advance(double to) => b.Session.AdvanceTo(ProjectileRuntime.Time(to));
+            Advance(1);
+            if (buffed)
+            {
+                Assert.True(Game.PayMana(player, payer.Id, out uint paidMana, out uint paidLife));
+                Assert.Equal(0u, paidMana);
+                Assert.True(paidLife >= 23);
+            }
+            Assert.Equal(buffed, Lifetap.ActiveAt(player, Game.ProjectileWorldTime(player)));
+            Assert.Equal(linked ? 10 : 0, Game.SupportedSkill(player, gem.Id).Stats.GetValueOrDefault(Lifetap.DamageStat));
+
+            var use = Game.CaptureGemProjectile(player, b.Session, gem.Id, gem, (120, 100), new(0));
+            b.Session.Runtime.Release(use with { Profile = use.Profile with { Range = 20, Lifetime = ProjectileRuntime.Time(.25) } });
+            Advance(1.5); // The projectile and its initial hit have ended.
+            uint before = b.Enemy.Life;
+            Advance(2);
+            Assert.True(b.Enemy.Life < before);
+            Assert.Equal(b.Ally.MaxLife, b.Ally.Life);
+            return before - b.Enemy.Life;
+        }
+    }
+
     static readonly MethodInfo CurrentRighteousFireSkillMethod = typeof(Game).GetMethod(
         "CurrentRighteousFireSkillLocked", BindingFlags.NonPublic | BindingFlags.Static)!;
     static readonly MethodInfo RighteousFireEnemyDpsMethod = typeof(Game).GetMethod(
@@ -529,6 +579,28 @@ public class ArrowRainAndMirageTests
         long boostedDamage = RunTrapToxicPodDamage(10000);
         Assert.True(baseDamage > 0, $"Expected Trap Toxic Rain pods to deal damage under Ancestral Bond, got {baseDamage}.");
         Assert.True(boostedDamage > baseDamage * 1.5, $"Expected TrapDamagePlusPct to scale pod DoT ({boostedDamage} vs {baseDamage}).");
+
+        // Occupying Force gives a mirage its own firing position. Only an actual trap gains trap penetration.
+        static uint FirstRainHit(bool mirage, bool detached, int trapPenetration)
+        {
+            using var battle = new Battle("Rain of Arrows", mirage ? "Mirage Archer Support" : "Trap Support");
+            battle.StatOverrides[Stat.TrapDamagePenetratesPctElementalResistance] = trapPenetration;
+            battle.StatOverrides[Stat.GlobalCannotCrit] = 1;
+            using var hit = GameEvents.OutgoingDamage.Add("Game", (p, _, target, damage) =>
+                p == battle.Player && target == battle.Enemy ? DamagePacket.Of(DamageType.Fire, 100, 100) : damage);
+            var skill = Game.GemSkillEffects(battle.Player).Single();
+            Game.ReleaseArrowRain(battle.Session, skill.Id, skill, (120, 100), new(1), 0,
+                mirage: mirage, from: detached ? (100, 100) : null);
+            battle.Session.AdvanceTo(ProjectileRuntime.Time(.36));
+            return battle.Enemy.MaxLife - battle.Enemy.Life;
+        }
+
+        uint ordinary = FirstRainHit(mirage: true, detached: true, trapPenetration: 0);
+        Assert.True(ordinary > 0);
+        Assert.Equal(ordinary, FirstRainHit(mirage: true, detached: true, trapPenetration: 50));
+        Assert.Equal(ordinary, FirstRainHit(mirage: true, detached: false, trapPenetration: 50));
+        Assert.True(FirstRainHit(mirage: false, detached: true, trapPenetration: 50)
+            > FirstRainHit(mirage: false, detached: true, trapPenetration: 0));
     }
 
     [Fact]

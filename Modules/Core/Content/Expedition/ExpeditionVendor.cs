@@ -292,7 +292,7 @@ public static class ExpeditionVendor
         var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
 
         // ~8% chance to hit a real drop-eligible Unique of this base type (Gwennen gamble feel).
-        if (rng.Next(100) < 8)
+        if (rng.Next(100) < LootConstants.Get("expedition.gamble.unique_chance_pct", 8))
         {
             var matching = uniques.All
                 .Where(u => u.BaseTypeId.Equals(baseType.Id, StringComparison.OrdinalIgnoreCase)

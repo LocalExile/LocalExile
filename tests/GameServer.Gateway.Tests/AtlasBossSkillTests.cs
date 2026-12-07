@@ -107,7 +107,8 @@ public class AtlasBossSkillTests
             Assert.NotEmpty(effects);
             foreach (int effect in effects)
             {
-                Assert.Contains(effect, variety!.GrantedEffects!);
+                Assert.True(variety!.GrantedEffects!.Contains(effect) || AtlasBosses.TriggeredEffect(variety, effect),
+                    $"{id} effect {effect} is neither granted nor a triggered kit effect");
                 ushort skillId = AtlasBosses.Skill(variety, effect);
                 Assert.True(skillId >= 0x4000, $"{id} effect {effect} produced player-range skill id 0x{skillId:x4}");
             }

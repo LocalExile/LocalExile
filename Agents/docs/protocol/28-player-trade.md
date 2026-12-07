@@ -101,7 +101,9 @@ Invite, accept and leave work. The Social module keeps human and module-owned pa
   3. wstr leader account (`+0x48`);
   4. u32 party id again;
   5. u8 `+0x6e`, the receiving player's own index in the member list (0xff none);
-  6. u8 `+0x6c`, u8 `+0x6d`, u8 `+0x6f`;
+  6. u8 `+0x6c` (the party's item allocation mode: 0 free for all, 1 short, 2 permanent), u8 `+0x6d` (its level scaling: 0
+     enabled, 1 disabled), u8 `+0x6f`; the leader's C→S 0x99 (`u8 0x80|mode, u8 scaling`) sets them, a non-leader's (bit 7 clear) only
+     stores a preference;
   7. u8 count, then count × (wstr account name, u8 status).
 
   `0x1421506d0` maps a status byte 0 → 1, 1 → 2, 2 → 0, any other → 3 (none).
@@ -109,7 +111,8 @@ Invite, accept and leave work. The Social module keeps human and module-owned pa
   `0x140dce360` on the event at `+0x7f78` (case 0x2a's slot). It shows only when all of these hold:
   - the party id is one the client doesn't know (`+0xc668`; a reused id only updates the entry);
   - the second wstr is an account name in the known players (`0x14216d350` → `0x14216d400`), so both sides get 0xa7 first;
-  - `+0x6c` is 0 and `+0x6d` is non-zero.
+  - `+0x6c` is 0 and `+0x6d` is non-zero (live; the bytes are the party options above, so the invite is sent as free for all with
+    level scaling disabled, and a member's own record carries the real options).
 
   To reuse an existing party id, discard only the invitee's old known-party entry with 0xaa before the invite.
   Invitations set `+0x6d` = 1; accepted membership uses the same id with `+0x6d` = 0.
