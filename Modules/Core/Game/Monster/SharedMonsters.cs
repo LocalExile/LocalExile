@@ -353,7 +353,9 @@ public static partial class Game
             Team = m.TemporarilyAllied ? (ushort)0 : o.Object.Team,
         };
         // One that has risen meanwhile is created risen (targetable), not in the wait it was placed in.
-        if (!corpse && !dormant && m.Variety is { } v && Emerges.Kind(v, m.Rarity) != EmergeKind.None
+        if (m.StageEffectApplied && m.Stage is { } stage)
+            shown = shown with { TransitionState = stage.TransitionTo };
+        else if (!corpse && !dormant && m.Variety is { } v && Emerges.Kind(v, m.Rarity) != EmergeKind.None
             && !MonsterEmerge.Waiting(player, id) && shown.TransitionState != MonsterEmerge.RisenState(v)
             && v.ComponentsOrBase.Contains("Transitionable"))
             shown = shown with { TransitionState = MonsterEmerge.RisenState(v) };

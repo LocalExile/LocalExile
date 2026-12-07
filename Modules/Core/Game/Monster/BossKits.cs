@@ -1802,9 +1802,13 @@ public static class BossKits
 
     static bool IsSkillUsable(Player? player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, double now,
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
-        player is not null
-            ? MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
-            : usable is null || usable(attack);
+        (monster.Stage is null || monster.StageEffectApplied
+            || !BossFights.RequiresDrawnSword(monster.Variety?.Id, attack.Effect))
+        && (player is not null
+            ? (attack.Effect is int effect && BasilicaStatues.Skill(monster.Variety, effect)
+                ? BasilicaStatues.Usable(player, monster, effect)
+                : MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists))
+            : usable is null || usable(attack));
 
     // Per-monster kit state: walk-up/fight timers (NaN when unset), default-attack burst count, and pending teleport opener.
     sealed class KitState
