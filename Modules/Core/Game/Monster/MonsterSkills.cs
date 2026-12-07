@@ -718,7 +718,7 @@ public static partial class MonsterSkills
             && SkillCatalog.ActionTypeId(warpEffect) == "LightningWarp";
         double startedAt = 0, seconds = a.Seconds, warpDelay = 0;
         ushort seq = player.NextActionSequence();
-        (int X, int Y) from = default, target = default;
+        (int X, int Y) from = default, target = default, teleportAim = default;
         (uint Id, SpawnedMonster Monster)? recipient = null;
         bool allyThorns = a.Effect is int thornsEffect && AllyThornsRow(thornsEffect) != 0;
         if (!await SendMonsterAction(player, id, m, action, () =>
@@ -740,7 +740,8 @@ public static partial class MonsterSkills
                 }
                 else
                 {
-                    if (Landing(player, m, preFrom, prePlayer) is not { } land) return null;
+                    double back = kosisTeleport ? use.Stats.GetValueOrDefault(Stat.TeleportAdditionalDistanceBetweenSelfAndTarget) : LandShort;
+                    if (Landing(player, m, preFrom, prePlayer, back) is not { } land) return null;
                     preTarget = land;
                 }
                 // Refuse travels whose straight line crosses a solid wall, closed door, or (for ground-sliding
@@ -762,6 +763,7 @@ public static partial class MonsterSkills
             if (MonsterSwingOrderLocked(player, m, a, action, false, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             from = order.From;
+            if (kosisTeleport) teleportAim = order.Player;
             target = use.Shape == MonsterSkillShape.Travel ? preTarget
                 : recipient is { } selected ? selected.Monster.Walk.Position(startedAt)
                 : use.Shape == MonsterSkillShape.Self ? from : order.Player;
@@ -780,6 +782,13 @@ public static partial class MonsterSkills
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             uint? targetObject = recipient?.Id
                 ?? (use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.TargetDebuff || corpseWarp ? player.Id : (uint?)null);
+            if (a.Effect is int zoneEffect && KosisDeathZones.Handles(m.Variety, zoneEffect))
+            {
+                if (KosisDeathZones.Target(player, m, startedAt) is { } zone)
+                    (target, targetObject) = (zone.At, zone.Id);
+                else
+                    target = order.Player;
+            }
             // FireShield reads the target's Life component at contact even when the caster shields itself.
             if (allyThorns)
             {
@@ -1291,14 +1300,14 @@ public static partial class MonsterSkills
 
     /// <summary>Where a travel lands: short of the player on the line from the monster, on a walkable cell outside
     /// barriers; null when no valid cell exists (cancelling the travel).</summary>
-    static (int X, int Y)? Landing(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
+    static (int X, int Y)? Landing(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt, double shortOfTarget = LandShort)
     {
         int size = Math.Max(0, LivingCollision.Size(m));
         double dx = from.X - playerAt.X, dy = from.Y - playerAt.Y, d = Math.Sqrt(dx * dx + dy * dy);
         if (d < 1)
             return player.Layout.WalkableFor(playerAt.X, playerAt.Y, size) && !player.Barrier.Contains(playerAt)
                 ? playerAt : null;
-        for (double back = LandShort; back >= 0; back--)
+        for (double back = shortOfTarget; back >= 0; back--)
         {
             int x = playerAt.X + (int)Math.Round(dx / d * back), y = playerAt.Y + (int)Math.Round(dy / d * back);
             if (player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y))) return (x, y);

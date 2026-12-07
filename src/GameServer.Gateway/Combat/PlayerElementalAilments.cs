@@ -285,9 +285,10 @@ public sealed class PlayerElementalAilments
             if (chill >= 5) Add(Kind.Chill, chill, 2 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
             if (!settings.NeverFreeze && (critical || RandomRolls.Chance(settings.FreezeChance, 100, random)))
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal));
-            double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
-                * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)
-                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)));
+            double shockModifier = Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)
+                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal);
+            double shock = MonsterElementalAilments.Effectiveness(lightning, 1, shockModifier, 50,
+                settings.SourceStats?.Invoke(Stat.ShockMinimumDamageTakenIncreasePct) ?? 0);
             if (shock >= 5 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }

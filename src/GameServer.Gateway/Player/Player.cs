@@ -192,6 +192,15 @@ public sealed record CorruptedBloodOnHit(int Stacks, double Seconds, int Physica
     }
 }
 
+public sealed record MonsterAreaCone(double DirectionX, double DirectionY, double MinimumCosine, bool Knockback)
+{
+    public bool Covers((int X, int Y) origin, (int X, int Y) target)
+    {
+        double x = target.X - origin.X, y = target.Y - origin.Y;
+        return DirectionX * x + DirectionY * y >= MinimumCosine * Math.Sqrt(x * x + y * y);
+    }
+}
+
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
     /// <summary>The ground the skill leaves where its area lands or its projectile ends (Game.HostileGrounds); null for
