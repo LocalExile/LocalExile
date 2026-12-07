@@ -190,10 +190,10 @@ public static partial class Game
         (int X, int Y) at, double now, int radius, DamagePacket basis, Func<DamagePacket, DamagePacket> resolveHit,
         IReadOnlyDictionary<uint, int> playerStats, Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
         Cull cull = default, LeechSources? leech = null,
-        MonsterIgnites.Settings ignite = default, bool playerOwned = true)
+        MonsterIgnites.Settings ignite = default, bool playerOwned = true, bool consumeCorpse = true)
     {
         var player = session.Player;
-        if (!corpse.CorpseConsumed)
+        if (consumeCorpse && !corpse.CorpseConsumed)
         {
             corpse.CorpseConsumed = true;
             player.Area.Monsters.Remove(corpseId);
