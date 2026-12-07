@@ -5,7 +5,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
-- Eldritch pinnacle-presence implicits on player equipment apply within 80 cells of a living hostile pinnacle boss.
+- Eldritch pinnacle-presence implicits on player equipment apply within 80 cells of a living hostile pinnacle boss,
+  and fifth-slot flask lockout blocks using a flask in slot 5 (verified live).
 - Ground items belong to the area instance and stay across logouts, disconnects and crashes; drops play native audio.
   Docs: [13](../docs/protocol/13-items.md) §5.
 - Life and mana flasks: recovery over time, flask mods, queueing, full-pool refusal and the drinking sound.
@@ -84,6 +85,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Not read yet: nearby-enemy auras, reflect, Unholy Might, Conflux, damage against ailing enemies,
   damage over time with attacks and the weapon-local ailment stats.
 - Item modifier effect and affix-cap implicits. Docs: [13](../docs/protocol/13-items.md), "Item modifier effect".
+- Eldritch unique-enemy-presence implicits on player equipment gate on a living hostile unique enemy within 80 cells;
+  combat flask affixes cover shock/burning cleanse, low-life/low-mana instant recovery, life recovery on mana flask
+  use, kill-charge multipliers, and Life Flask Onslaught (live client verification pending).
 - Utility-flask orbs replace enchantments. Instilling supports automatic use on Bleed, Poison or full charges.
   Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb".
 - Tinctures (#564): flask-belt placement, drops, toggle activation/deactivation, Mana Burn / Weeping Wounds drain,

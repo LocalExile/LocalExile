@@ -1085,10 +1085,15 @@ public static partial class Game
         var flaskCharacter = WithFlaskSlotEffect(player, (byte)slot, flask.Item, Get);
         double finalMultiplier = MapFlaskEffectMultiplier(player);
         recoveryOwner = ResourceEffectsOf(player);
+        bool countsAsLowLife = Get(Stat.YouCountAsLowLifeWhileNotOnFullLife) != 0
+                && !CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, character)
+            || Get(Stat.YouCountAsLowLifeWhileAffectedByVulnerability) != 0
+                && (Get(Stat.CursedByVulnerability) != 0 || Get(Stat.YouAreCursedWithVulnerability) != 0);
         r = FlaskRecovery.For(use, flask.Item, local,
             stat => flaskCharacter(stat) + (stat == Stat.FlaskLifeToRecoverPlusPct ? Lifetap.FlaskRecovery(player) : 0),
             player.PlayerLife, player.PlayerMaxLife, playerLevel, finalMultiplier,
-            lifeAmountMultiplier: Get(Stat.KeystoneEmperorsHeart) != 0 ? .7 : 1);
+            lifeAmountMultiplier: Get(Stat.KeystoneEmperorsHeart) != 0 ? .7 : 1,
+            mana: player.PlayerMana, maxMana: (uint)Math.Max(0, player.Pools.Mana), countsAsLowLife: countsAsLowLife);
         copyLife = ManaFlaskCopiesLife(r, character);
         string? RecoveryUseRestriction(Func<uint, int> read)
         {
