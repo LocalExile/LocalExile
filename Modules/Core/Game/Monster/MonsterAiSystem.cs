@@ -14,13 +14,77 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static partial class Game
 {
-    // Each player's pass: its cadence, and the sending of the last plan (never two at once).
-    sealed class AreaAi
+    // The area-owned pass: one timing snapshot, one cadence, one budget, and one serialized send per area.
+    internal sealed class AreaAiRuntime
     {
-        public readonly MonsterAiCadence Cadence = new();
+        /// <summary>This area's immutable timing snapshot, taken when the runtime was created.</summary>
+        public readonly AiTimingOptions Timing;
+        public readonly MonsterAiCadence Cadence;
+        public readonly AiTickBudget Budget;
         public Task Pass = Task.CompletedTask;
+
+        public AreaAiRuntime()
+        {
+            Timing = AiTiming;
+            Cadence = new(Timing);
+            Budget = new() { Milliseconds = Timing.TickMilliseconds };
+        }
     }
-    static readonly ConditionalWeakTable<Player, AreaAi> AreaAis = new();
+    static readonly RuleTable<GameArea, AreaAiRuntime> AreaRuntimes = new();
+    // One scheduler and one executor per area.
+    static readonly RuleTable<GameArea, AreaAiScheduler> AreaSchedulers = new();
+    static readonly RuleTable<GameArea, IntentExecutor> AreaExecutors = new();
+
+    internal static AreaAiScheduler SchedulerFor(GameArea area) =>
+        AreaSchedulers.GetValue(area, static a => new AreaAiScheduler(a));
+
+    internal static IntentExecutor ExecutorFor(GameArea area) =>
+        AreaExecutors.GetOrCreateValue(area);
+
+    internal static AreaAiRuntime RuntimeFor(GameArea area) => AreaRuntimes.GetOrCreateValue(area);
+
+    /// <summary>Cancels the action a body still owns and its cadence marker, for an interrupt that bumps
+    /// <see cref="SpawnedMonster.ActionGeneration"/> or drops the target. Uses only live per-area state: a scripted
+    /// actor with no runtime pays nothing.</summary>
+    internal static void CancelMonsterAction(GameArea area, SpawnedMonster m, MonsterAiCadence? cadence = null)
+    {
+        if (AreaExecutors.TryGetValue(area, out var executor)) executor.CancelOwned(m);
+        if (cadence is null && AreaRuntimes.TryGetValue(area, out var runtime)) cadence = runtime.Cadence;
+        cadence?.ClearPendingSwing(m);
+        if (m.SwingGeneration is int swingGen) ClearOrdinaryTotemSwing(m, swingGen);
+        m.SwingGeneration = null;
+    }
+
+    /// <summary>Releases a body that died or left the area. Uses the live executor only.</summary>
+    internal static void ForgetMonsterAction(GameArea area, SpawnedMonster m)
+    {
+        if (AreaExecutors.TryGetValue(area, out var executor)) executor.Forget(m);
+    }
+
+    /// <summary>A periodic live proof that the executor's ownership counts add up. It is opt-in through
+    /// `Game_TRACE=ai` and runs once per ten seconds at the standard frame rate.</summary>
+    static void TraceOwnership(GameArea area)
+    {
+        if (!ServerTrace.Ai) return;
+        var scheduler = SchedulerFor(area);
+        var executor = ExecutorFor(area);
+        var runtime = RuntimeFor(area);
+        var host = HostFor(area);
+        long expected = executor.Completed + executor.Cancelled + executor.ActiveCount;
+        string invariant = executor.Started == expected ? "ok" : $"BROKEN expected={expected}";
+        Console.WriteLine($"[gateway] ai ownership area {area.Frame}: scheduler={scheduler.Count} "
+            + $"planned={scheduler.Planned} "
+            + $"budgetHits={runtime.Budget.Overruns} tickMs={runtime.Budget.LastMilliseconds:0.000} "
+            + $"paths={runtime.Cadence.Paths.LastServed} pathDeferred={runtime.Cadence.Paths.Deferred} "
+            + $"host={host.Pass.Passes} hostSkipped={host.Pass.Skipped} "
+            + $"hostMs={host.Pass.LastMs:0.000} hostPeakMs={host.Pass.PeakMs:0.000} "
+            + $"started={executor.Started} completed={executor.Completed} rejected={executor.Rejected} "
+            + $"cancelled={executor.Cancelled} active={executor.ActiveCount} pending={executor.PendingCount} "
+            + $"invariant={invariant}");
+    }
+
+    internal static void RegisterForScheduler(GameArea area, uint id, SpawnedMonster monster, double now) =>
+        SchedulerFor(area).Register(MonsterBrains.Of(monster), monster, id, now);
 
     sealed class MonsterAreaStatBuffSync
     {
@@ -33,11 +97,152 @@ public static partial class Game
     {
         var frames = player.Frames;
         var monsters = player.Area.Monsters;
+        // The area's timing snapshot: a settings reload reaches areas created after it, not this one.
+        var timing = RuntimeFor(area).Timing;
         area.Events.On<StatBuffsChanged>(e => SyncMonsterAreaStatBuffs(area, monsters, frames, e.Entity), source);
-        area.Systems.Add("monster ai", AreaPhase.Ai, a =>
+        area.Systems.Add("monster scheduler", AreaPhase.Ai, a =>
         {
-            foreach (var peer in frames.Players()) AreaMonsterAi(a, peer);
-        }, source: source);
+            var scheduler = SchedulerFor(a);
+            if (scheduler.Count > 0)
+            {
+                if (scheduler.HasDue(a.Time))
+                {
+                    if (!timing.LevelOfDetail)
+                        scheduler.Tick(a.Time, static (brain, now) => brain.NextThinkAt = now + MonsterAiCadence.StepSeconds);
+                    else
+                    {
+                        var players = frames.Players();
+                        scheduler.Tick(a.Time, (brain, now) =>
+                            brain.NextThinkAt = now + (brain.Aggro || brain.State is not MonsterState.Idle
+                                ? MonsterAiCadence.StepSeconds
+                                : MonsterAiThink.Interval(brain, NearestPlayerCells(scheduler, brain, players, now), timing)));
+                    }
+                }
+                else
+                {
+                    scheduler.ClearDue();
+                }
+            }
+            if (a.Frame % 600 == 0) TraceOwnership(a);
+        }, order: -1, source: source);
+        area.Systems.Add("monster ai", AreaPhase.Ai, a => AreaMonsterAiNext(a, frames), source: source);
+        area.Systems.Add("encounter host", AreaPhase.Ai, a => AreaEncountersNext(a, frames), order: 1, source: source);
+    }
+
+    /// <summary>The area's one AI pass on the new path. The scheduler has already opened the frame's due set; this pass
+    /// plans exactly those brains, for the player each monster acts for, and sends each player's plan as that player.
+    /// A player the area's rules no longer step is left out, as the per-player pass left it out.</summary>
+    static void AreaMonsterAiNext(GameArea area, AreaFrames frames)
+    {
+        if (!CurrentGameWork) return;
+        var runtime = RuntimeFor(area);
+        // One pass at a time per area: its orders wait at their frame's gates, and the next pass waits for the last.
+        if (DeferAreaPass(area, runtime)) return;
+        List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)>? plans = null;
+        runtime.Budget.Begin();
+        runtime.Cadence.Paths.Begin();
+        try
+        {
+            foreach (var peer in frames.Players())
+            {
+                if (!AreaAiPlayerCurrent(peer, out var updates)) continue;
+                (plans ??= []).Add((peer, updates, PlanMonsterAiNext(area, peer, updates, runtime)));
+            }
+        }
+        finally
+        {
+            runtime.Cadence.Paths.End();
+            runtime.Budget.End();
+        }
+        if (plans is not null) runtime.Pass = SendMonsterAiArea(runtime, plans);
+    }
+
+    /// <summary>Keeps the frame's due brains for the next frame when the area's previous pass still runs. Returns true
+    /// when this frame is deferred; false when the pass may run.</summary>
+    internal static bool DeferAreaPass(GameArea area, AreaAiRuntime runtime)
+    {
+        if (runtime.Pass.IsCompleted) return false;
+        // The scheduler already moved these deadlines; keep the due set for the next frame.
+        SchedulerFor(area).DeferDue(area.Time);
+        return true;
+    }
+
+    static bool AreaAiPlayerCurrent(Player peer, out PlayerUpdatesState updates)
+    {
+        updates = null!;
+        if (peer.Instance is null || peer.Closed || peer.LeavingArea || peer.PendingTransfer is not null || !peer.Connection.PlayerSent
+            || peer.PlayerUpdatesState is not PlayerUpdatesState state || !PlayerUpdatesCurrent(peer, state)) return false;
+        updates = state;
+        return true;
+    }
+
+    // Planned as the player's loop planned: on their frame time (AreaTime) and output guard.
+    static MonsterAiPlan PlanMonsterAiNext(GameArea area, Player peer, PlayerUpdatesState updates, AreaAiRuntime runtime)
+    {
+        var (context, guard) = (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value);
+        AreaUpdateContext.Value = updates;
+        Program.ProjectileOutputGuard.Value = () => PlayerUpdatesCurrent(peer, updates);
+        double now = Math.Max(ProjectileWorldTime(peer), AreaTime(peer));
+        var scheduler = SchedulerFor(area);
+        try
+        {
+            using (ProjectileMutation(peer, phase: "ai"))
+                return MonsterAiPass.Run(peer, runtime.Cadence, now, clocked: false,
+                    think: (_, m) => AiThinkAllowed(runtime.Budget, scheduler, m, now));
+        }
+        finally { (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value) = (context, guard); }
+    }
+
+    /// <summary>Whether the scheduler has this monster's think this frame and the frame's budget can still plan it. A
+    /// budget-denied brain is put back at <paramref name="now"/>, so it keeps its place for the next frame instead of
+    /// waiting out its LOD interval.</summary>
+    internal static bool AiThinkAllowed(AiTickBudget budget, AreaAiScheduler scheduler, SpawnedMonster monster, double now)
+    {
+        if (!ThinkNow(scheduler, monster, now)) return false;
+        if (budget.Allow()) return true;
+        if (MonsterBrains.Find(monster) is { } brain) scheduler.Defer(brain, now);
+        return false;
+    }
+
+    /// <summary>Whether the area scheduler has this monster's think this frame. Monsters without a brain entry (minions,
+    /// scripted actors, anything spawned before registration) keep thinking, as they did before the scheduler.</summary>
+    internal static bool ThinkNow(AreaAiScheduler scheduler, SpawnedMonster monster, double now) =>
+        MonsterBrains.Find(monster) is not { } brain || scheduler.IsDue(brain, now);
+
+    internal static bool ThinkNow(GameArea area, SpawnedMonster monster, double now) =>
+        ThinkNow(SchedulerFor(area), monster, now);
+
+    /// <summary>The Chebyshev distance from a brain's body to the nearest player, or infinity when the body is gone.
+    /// Chebyshev matches the wake zone's square.</summary>
+    static double NearestPlayerCells(AreaAiScheduler scheduler, MonsterBrain brain, Player[] players, double now)
+    {
+        if (!scheduler.TryBody(brain, out var body)) return double.PositiveInfinity;
+        var at = body.Walk.Position(now);
+        double best = double.PositiveInfinity;
+        for (int i = 0; i < players.Length; i++)
+        {
+            if (players[i].PlayerLife == 0) continue;
+            var pos = players[i].Walk.Position(now);
+            double d = Math.Max(Math.Abs((long)at.X - pos.X), Math.Abs((long)at.Y - pos.Y));
+            if (d < best) best = d;
+        }
+        return best;
+    }
+
+    /// <summary>A player hit lands on a monster: an idle LOD brain thinks now, as a damage event wakes a sleeping body.</summary>
+    internal static void MonsterHitWakes(Player player, uint id, SpawnedMonster monster, double now) =>
+        MonsterBrains.Wake(monster, now);
+
+    static async Task SendMonsterAiArea(AreaAiRuntime runtime,
+        List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)> plans)
+    {
+        foreach (var (peer, updates, plan) in plans)
+            await AsPlayer(peer, updates, async () =>
+            {
+                await SendMonsterAiPlan(peer, runtime.Cadence, plan);
+                // The next pass's upkeep, before its plan as in the AI loop.
+                await MonsterAiUpkeep(peer);
+            });
     }
 
     /// <summary>Projects <see cref="AreaStatBuffs"/> changes onto a monster's temporary stat layer.
@@ -76,41 +281,20 @@ public static partial class Game
     }
 
 
-    static void AreaMonsterAi(GameArea area, Player peer)
-    {
-        if (!CurrentGameWork || peer.Instance is null || peer.Closed || peer.LeavingArea || peer.PendingTransfer is not null || !peer.Connection.PlayerSent
-            || peer.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(peer, updates)) return;
-        var ai = AreaAis.GetValue(peer, _ => new());
-        // The last pass is still sending (each order waits for its frame's gate): as in the AI loop, the next waits.
-        if (!ai.Pass.IsCompleted) return;
-        MonsterAiPlan plan;
-        // Planned as the player's loop planned: on their frame time (AreaTime) and output guard.
-        var (context, guard) = (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value);
-        AreaUpdateContext.Value = updates;
-        Program.ProjectileOutputGuard.Value = () => PlayerUpdatesCurrent(peer, updates);
-        try
-        {
-            using (ProjectileMutation(peer, phase: "ai"))
-                plan = PlanMonsterAi(peer, ai.Cadence, Math.Max(ProjectileWorldTime(peer), AreaTime(peer)));
-        }
-        finally { (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value) = (context, guard); }
-        ai.Pass = AsPlayer(peer, updates, async () =>
-        {
-            await SendMonsterAiPlan(peer, ai.Cadence, plan);
-            // The next pass's upkeep, before its plan as in the AI loop.
-            await MonsterAiUpkeep(peer);
-        });
-    }
-
     // The plan's records and actions, sent as the AI loop sent them: each order built at its frame's gate.
     internal static async Task SendMonsterAiPlan(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
     {
         bool swingsDispatched = false;
         try
         {
-            foreach (var (packet, log) in plan.Ailments) await Send(player, packet, log);
-            foreach (uint id in plan.EndedActions)
-                await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), ServerTrace.Ai ? $"0x01ac monster 0x{id:x} action ended" : null);
+            foreach (var intent in MonsterIntents.PreludeFromPlan(plan))
+            {
+                if (intent.Kind == MonsterActionIntentKind.Ailment)
+                    await Send(player, intent.Packet!, intent.Log);
+                else
+                    await SendWorldRecord(player, intent.Id, InstanceProtocol.ActionEnded(intent.Id),
+                        ServerTrace.Ai ? $"0x01ac monster 0x{intent.Id:x} action ended" : null);
+            }
             await SendMonsterAiOrders(player, plan);
             await SendMonsterTrails(player, plan);
             swingsDispatched = await MonsterAiActions(player, cadence, plan);
@@ -131,6 +315,7 @@ public static partial class Game
 
     static void CompleteInterruptedPlannedSwing(MonsterAiCadence cadence, SpawnedMonster m, int action)
     {
+        ClearOrdinaryTotemSwing(m, action);
         cadence.CompleteSwing(m, action);
         if (m.SwingGeneration == action) m.SwingGeneration = null;
     }
@@ -158,22 +343,50 @@ public static partial class Game
     // What the pass starts besides its orders: boss bars, swings (each waits for its contact on the player's frames).
     static async Task<bool> MonsterAiActions(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
     {
-        foreach (var (id, m) in plan.BossBars)
+        var actions = MonsterIntents.ActionsFromPlan(plan);
+        if (actions.Length == 0) return true;
+        var executor = ExecutorFor(player.Area);
+        bool checkedAfterBossBars = false;
+        foreach (var intent in actions)
         {
-            if (!MonsterPresent(player, id, m)) continue; BossBars(player).Add(id);
-            await ShowBossLifeBar(id, m, player);
+            if (intent.Kind != MonsterActionIntentKind.BossBar && !checkedAfterBossBars)
+            {
+                if (!CurrentGameWork) return false;
+                checkedAfterBossBars = true;
+            }
+            switch (intent.Kind)
+            {
+                case MonsterActionIntentKind.BossBar:
+                    var (bossId, boss) = (intent.Id, intent.Monster!);
+                    if (!MonsterPresent(player, bossId, boss)) continue;
+                    BossBars(player).Add(bossId);
+                    await ShowBossLifeBar(bossId, boss, player);
+                    break;
+                case MonsterActionIntentKind.Swing:
+                    var (swingId, swingMonster, swingAction) = (intent.Id, intent.Monster!, intent.Action);
+                    if (executor.Start(swingMonster, swingAction,
+                            () => RunPlannedMonsterSwing(player, cadence, swingId, swingMonster, swingAction)) is null)
+                        CompleteInterruptedPlannedSwing(cadence, swingMonster, swingAction);
+                    break;
+                case MonsterActionIntentKind.ArrivedSwing:
+                    var (arrivedId, arrivedMonster, arrivedAction, begunAt) =
+                        (intent.Id, intent.Monster!, intent.Action, intent.BegunAt);
+                    if (executor.Start(arrivedMonster, arrivedAction,
+                            () => RunPlannedMonsterSwing(player, cadence, arrivedId, arrivedMonster, arrivedAction, begunAt)) is null)
+                        CompleteInterruptedPlannedSwing(cadence, arrivedMonster, arrivedAction);
+                    break;
+                case MonsterActionIntentKind.MinionSwing:
+                    StartMinionSwing(player, intent.Minion!);
+                    break;
+                case MonsterActionIntentKind.WeaponSwing:
+                    _ = RunPlannedRampageWeaponSwing(player, cadence, intent.Id, intent.Monster!, intent.Action,
+                        intent.Target, intent.Weapon!);
+                    break;
+                case MonsterActionIntentKind.DecoySwing:
+                    _ = RunDecoySwing(player, cadence, intent.Id, intent.Monster!, intent.Action, intent.Totem!);
+                    break;
+            }
         }
-        if (!CurrentGameWork) return false;
-        foreach (var (id, m, action) in plan.Swings)
-            _ = RunPlannedMonsterSwing(player, cadence, id, m, action);
-        foreach (var (id, m, action, begun) in plan.ArrivedSwings)
-            _ = RunPlannedMonsterSwing(player, cadence, id, m, action, begun);
-        foreach (var attack in plan.MinionSwings)
-            StartMinionSwing(player, attack);
-        foreach (var (id, m, action, target, weapon) in plan.WeaponSwings)
-            _ = RunPlannedRampageWeaponSwing(player, cadence, id, m, action, target, weapon);
-        foreach (var (id, m, action, totem) in plan.DecoySwings)
-            _ = RunDecoySwing(player, cadence, id, m, action, totem);
         return true;
     }
 

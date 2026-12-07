@@ -50,7 +50,19 @@ public sealed class AnimationContacts
 
     private sealed record ActorAnimations(Dictionary<string, AnimationClip> Clips,
         Dictionary<string, AnimationClip> AllClips, Dictionary<string, DefaultAttackClip[]> AttackPools,
-        Dictionary<(string Stance, string Skill), string> SkillClips);
+        Dictionary<(string Stance, string Skill), string> SkillClips, ActTables Act);
+
+    /// <summary>The class ACT's own entries (animation_act_*) and the .ao chain's views and Melee damage windows.</summary>
+    private sealed record ActTables(Dictionary<string, string?> StanceParents,
+        Dictionary<(string Stance, string Action), ActEntry[]> Actions, Dictionary<string, (string Source, int Begin, int? End)> Views,
+        Dictionary<string, double[][]> MeleeWindows)
+    {
+        public static readonly ActTables Empty = new([], [], [], []);
+    }
+
+    /// <summary>One ACT entry: a clip of the action's `then` sequence (with its attack_time budget), an @alias, or a
+    /// delete (neither).</summary>
+    private readonly record struct ActEntry(string? Animation, string? Alias, double? BudgetSeconds);
 
     private readonly Dictionary<string, ActorAnimations> _byAo;
 
@@ -178,7 +190,7 @@ public sealed class AnimationContacts
     public (string Name, double Contact)? ActAttackContact(string animatedObject, WeaponProfile weapon, string skill)
     {
         if (weapon.DualWield || !_byAo.TryGetValue(animatedObject, out var actor)
-            || StanceFor(weapon) is not { } stance || !actor.SkillClips.TryGetValue((stance, skill), out string? name)
+            || StanceIn(actor, weapon) is not { } stance || !actor.SkillClips.TryGetValue((stance, skill), out string? name)
             || !actor.Clips.TryGetValue(name, out var clip) || clip.Length <= 0) return null;
         return (name, (double)clip.Contact / clip.Length);
     }
@@ -186,7 +198,8 @@ public sealed class AnimationContacts
     /// <summary>Named events of the exact single clip selected by an ACT action and weapon stance.</summary>
     public (string Name, int LengthMs, IReadOnlyList<int> Times)? ActAnimationEvents(
         string animatedObject, WeaponProfile weapon, string action, string eventName) =>
-        ActAnimationEvents(animatedObject, StanceFor(weapon) ?? "Unarmed", action, eventName);
+        ActAnimationEvents(animatedObject,
+            (_byAo.TryGetValue(animatedObject, out var actor) ? StanceIn(actor, weapon) : StanceFor(weapon)) ?? "Unarmed", action, eventName);
 
     public (string Name, int LengthMs, IReadOnlyList<int> Times)? ActAnimationEvents(
         string animatedObject, string stance, string action, string eventName)
@@ -212,6 +225,88 @@ public sealed class AnimationContacts
         foreach (string prefix in (string[])[skillClip + "_", "attack_" + skillClip])
             foreach (var (name, clip) in anims.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
                 if (clip.Length > 0 && name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return (name, clip);
+        return null;
+    }
+
+    /// <summary>
+    /// How many clips the class ACT's pool for <paramref name="action"/> (an Animation.dat Id, <see cref="SkillAnimations.Key"/>)
+    /// has in the weapon's stance: a `then` sequence is a combo the client plays in turn (Glacial Hammer with a mace:
+    /// attack_maul_01a, attack_maul_01b, bash1_mace); 0 when the ACT has none (deleted, or no data).
+    /// </summary>
+    public int ActionClipCount(string animatedObject, WeaponProfile weapon, string action) =>
+        _byAo.TryGetValue(animatedObject, out var actor) && ActPool(actor.Act, StanceIn(actor, weapon) ?? "Unarmed", action) is { } pool
+            ? pool.Length : 0;
+
+    /// <summary>
+    /// The clip the client plays for <paramref name="action"/> in the weapon's stance at step <paramref name="step"/> of
+    /// its ACT pool (taken modulo the pool's size), resolved as the client resolves it: the stance's own entry, else its
+    /// parent's (the root block is "Unarmed"), an @alias read in the same stance. A view (the .ao chain's view_of) carries
+    /// its source clip's events inside its span, shifted to its start. Null without data for the class, the action or the
+    /// clip.
+    /// </summary>
+    static int? FirstEventMs(AnimationClip clip, string eventName, int begin, int stop)
+    {
+        if (clip.Events is null || !clip.Events.TryGetValue(eventName, out var times)) return null;
+        for (int i = 0; i < times.Count; i++)
+        {
+            int t = times[i];
+            if (t >= begin && t < stop) return t - begin;
+        }
+        return null;
+    }
+
+    public ActionClip? ActionClip(string animatedObject, WeaponProfile weapon, string action, int step)
+    {
+        if (!_byAo.TryGetValue(animatedObject, out var actor)
+            || ActPool(actor.Act, StanceIn(actor, weapon) ?? "Unarmed", action) is not { Length: > 0 } pool) return null;
+        var entry = pool[((step % pool.Length) + pool.Length) % pool.Length];
+        string name = entry.Animation!;
+        string source = name;
+        int begin = 0;
+        int? end = null;
+        if (actor.Act.Views.TryGetValue(name, out var view)) (source, begin, end) = view;
+        if (!actor.AllClips.TryGetValue(source, out var clip) || clip.Length <= 0) return null;
+        int stop = Math.Min(end ?? clip.Length, clip.Length);
+        if (begin < 0 || stop <= begin) return null;
+        int? contact = FirstEventMs(clip, "contact", begin, stop);
+        int? cancel = FirstEventMs(clip, "lock_cancelling", begin, stop);
+        double? meleeUntil = null;
+        if ((cancel ?? contact) is int free && actor.Act.MeleeWindows.TryGetValue(source, out var windows))
+        {
+            // Native 0x141e093c0 blocks cancel only while clip time is inside a Melee window (+1 client frame),
+            // so walk sorted windows starting at the cancel/contact point and stop at any gap (e.g. Double Strike's
+            // second strike window).
+            const double frameMs = 1000.0 * global::ActionClip.MeleeFrameSeconds;
+            double cursor = free;
+            for (int i = 0; i < windows.Length; i++)
+            {
+                var w = windows[i];
+                if (w[1] <= begin || w[0] >= stop) continue;
+                double wBegin = Math.Max(w[0], begin) - begin;
+                double wEnd = Math.Min(w[1], stop) - begin;
+                if (wBegin > cursor + frameMs) break;
+                if (wEnd >= cursor - frameMs && (meleeUntil is null || wEnd > meleeUntil.Value))
+                {
+                    meleeUntil = wEnd;
+                    cursor = Math.Max(cursor, wEnd + frameMs);
+                }
+            }
+        }
+        return new ActionClip(name, source, begin, stop - begin, contact, cancel, meleeUntil,
+            entry.BudgetSeconds);
+    }
+
+    static ActEntry[]? ActPool(ActTables act, string stance, string action, int depth = 0)
+    {
+        if (depth > 8) return null;   // an alias cycle
+        for (string? s = act.StanceParents.ContainsKey(stance) ? stance : "Unarmed"; s is not null; s = act.StanceParents.GetValueOrDefault(s))
+        {
+            if (!act.Actions.TryGetValue((s, action), out var entries)) continue;
+            if (entries is [{ Alias: { } alias }]) return ActPool(act, stance, alias, depth + 1);
+            for (int i = 0; i < entries.Length; i++)
+                if (entries[i].Animation is null) return null;
+            return entries;
+        }
         return null;
     }
 
@@ -254,21 +349,19 @@ public sealed class AnimationContacts
         return null;
     }
 
-    /// <summary>The suffix the class ACT uses for this weapon's stance clips.</summary>
+    /// <summary>The suffix the class ACT uses for this weapon's stance clips (a two-hand axe plays the mace's,
+    /// a one-hand axe the sword's: ItemClasses.ItemStance).</summary>
     static string? WeaponSuffix(WeaponProfile weapon) =>
         weapon.Unarmed ? "unarmed" : weapon.Bow ? "bow" : weapon.Staff ? "staff"
         : weapon.Sword && weapon.TwoHandMelee ? "2hsword" : weapon.Mace ? "maul"
         : weapon.Sword ? "sword" : weapon.Dagger ? "dagger" : weapon.Claw ? "claw" : weapon.Wand ? "wand"
-        : weapon.Axe ? (weapon.TwoHandMelee ? "2hsword" : "sword") : null;
+        : weapon.Axe ? (weapon.TwoHandMelee ? "maul" : "sword") : null;
 
     private (string Name, AnimationClip Clip)? AttackClip(string animatedObject, WeaponProfile weapon)
     {
         if (!_byAo.TryGetValue(animatedObject, out var actor)) return null;
         var anims = actor.Clips;
-        string? main = weapon.Unarmed ? "unarmed" : weapon.Bow ? "bow" : weapon.Staff ? "staff"
-            : weapon.Sword && weapon.TwoHandMelee ? "2hsword" : weapon.Mace ? "maul"
-            : weapon.Sword ? "sword" : weapon.Dagger ? "dagger" : weapon.Claw ? "claw" : weapon.Wand ? "wand"
-            : weapon.Axe ? (weapon.TwoHandMelee ? "2hsword" : "sword") : null;
+        string? main = WeaponSuffix(weapon);
         if (main is null) return null;
         string[] candidates = weapon.Shield
             ? [$"attack1_{main}_shield", $"attack1_{main}"]
@@ -282,13 +375,22 @@ public sealed class AnimationContacts
         return null;
     }
 
-    /// <summary>The ACT stance the client picks the default attack's clip from, by the hands' items.
-    /// A one-hand mace uses the sword pool; thrusting swords are not distinguished here.</summary>
+    /// <summary>The stance this rig's .act plays for the hands: the client's own name (<see cref="WeaponProfile.Stance"/>)
+    /// when the .act has a block for it, else <see cref="StanceFor"/>. A pair with no block (a wand with another weapon)
+    /// leaves the client in the stance it was in before (0x141e9d3f0 ignores a name it cannot find), which is not
+    /// tracked here.</summary>
+    static string? StanceIn(ActorAnimations actor, WeaponProfile weapon) =>
+        weapon.Stance is { Length: > 0 } stance
+            && (actor.Act.StanceParents.ContainsKey(stance) || actor.AttackPools.ContainsKey(stance)) ? stance : StanceFor(weapon);
+
+    /// <summary>The ACT stance from the weapon flags alone, for a profile without <see cref="WeaponProfile.Stance"/>
+    /// (ItemClasses.ItemStance: a one-hand mace or axe uses the sword pool, a two-hand axe the mace's). It cannot tell a
+    /// thrusting sword or which hand holds which weapon.</summary>
     public static string? StanceFor(WeaponProfile weapon)
     {
         string? main = weapon.Unarmed ? (weapon.Shield ? "Shield" : "Unarmed") : weapon.Bow ? "Bow" : weapon.Staff ? "Staff"
-            : weapon.Sword && weapon.TwoHandMelee ? "TwoHandSword" : weapon.Mace && weapon.TwoHandMelee ? "TwoHandMace"
-            : weapon.Sword || weapon.Mace ? "OneHandSword" : weapon.Dagger ? "Dagger" : weapon.Claw ? "Claw" : weapon.Wand ? "Wand" : null;
+            : weapon.Sword && weapon.TwoHandMelee ? "TwoHandSword" : (weapon.Mace || weapon.Axe) && weapon.TwoHandMelee ? "TwoHandMace"
+            : weapon.Sword || weapon.Mace || weapon.Axe ? "OneHandSword" : weapon.Dagger ? "Dagger" : weapon.Claw ? "Claw" : weapon.Wand ? "Wand" : null;
         if (main is null || weapon.Unarmed || weapon.Bow || weapon.TwoHandMelee || weapon.Staff) return main;
         return weapon.Shield ? main + "Shield" : weapon.DualWield ? main + main : main;
     }
@@ -304,7 +406,7 @@ public sealed class AnimationContacts
         out DefaultAttackClip selection)
     {
         selection = default;
-        if (StanceFor(weapon) is not { } stance || !_byAo.TryGetValue(animatedObject, out var actor)
+        if (!_byAo.TryGetValue(animatedObject, out var actor) || StanceIn(actor, weapon) is not { } stance
             || !actor.AttackPools.TryGetValue(stance, out var pool)) return false;
         selection = pool.Any(a => a.Pair)
             ? pool.MaxBy(a => a.ContactSeconds(attackSeconds))
@@ -318,7 +420,8 @@ public sealed class AnimationContacts
         string animatedObject, WeaponProfile weapon, ushort sequence, double attackSeconds)
     {
         if (!TryDefaultAttackClip(animatedObject, weapon, sequence, attackSeconds, out var latest)) return null;
-        var pool = _byAo[animatedObject].AttackPools[StanceFor(weapon)!];
+        var actor = _byAo[animatedObject];
+        var pool = actor.AttackPools[StanceIn(actor, weapon)!];
         double earliest = pool.Any(a => a.Pair)
             ? pool.Min(a => a.ContactSeconds(attackSeconds))
             : latest.ContactSeconds(attackSeconds);
@@ -335,7 +438,7 @@ public sealed class AnimationContacts
     /// <summary>A single swing using the ACT Melee action starts at the first clip of a paired stance.</summary>
     public double SingleMeleeContactSeconds(string animatedObject, WeaponProfile weapon, ushort sequence, double attackSeconds)
     {
-        if (StanceFor(weapon) is { } stance && _byAo.TryGetValue(animatedObject, out var actor)
+        if (_byAo.TryGetValue(animatedObject, out var actor) && StanceIn(actor, weapon) is { } stance
             && actor.AttackPools.TryGetValue(stance, out var pool) && pool[0].Pair)
             return pool[0].ContactSeconds(attackSeconds);
         return DefaultAttackContactSeconds(animatedObject, weapon, sequence, attackSeconds);
@@ -361,13 +464,21 @@ public sealed class AnimationContacts
         var eventsByClip = By("animation_clip_events", "clip");
         var attacksByRig = By("animation_default_attacks", "rig");
         var skillClipsByRig = By("animation_skill_clips", "rig");
+        var stancesByRig = By("animation_act_stances", "rig");
+        var actionsByRig = By("animation_act_actions", "rig");
+        var viewsByRig = By("animation_clip_views", "rig");
+        var meleeByClip = By("animation_clip_melee_windows", "clip");
         foreach (var rig in rigs)
         {
             string ao = rig.Text("ao")!;
             var clips = new Dictionary<string, AnimationClip>(StringComparer.OrdinalIgnoreCase);
             var allClips = new Dictionary<string, AnimationClip>(StringComparer.OrdinalIgnoreCase);
+            var melee = new Dictionary<string, double[][]>(StringComparer.OrdinalIgnoreCase);
             foreach (var c in clipsByRig[rig.Index])
             {
+                if (meleeByClip[c.Index].OrderBy(w => w.Real("begin")).ThenBy(w => w.Real("end"))
+                    .Select(w => new[] { w.Real("begin"), w.Real("end") }).ToArray()
+                    is { Length: > 0 } windows) melee[c.Text("name")!] = windows;
                 if (c.IsNull("length")) continue;   // a clip listed only for its position, index or cancel
                 var times = framesByClip[c.Index].Where(f => !f.IsNull("ms")).Select(f => f.Int("ms")).ToList();
                 var events = eventsByClip[c.Index].Where(e => e.Text("name") is not null && !e.IsNull("ms"))
@@ -403,7 +514,15 @@ public sealed class AnimationContacts
             }
             var skillClips = skillClipsByRig[rig.Index].ToDictionary(
                 r => (r.Text("stance")!, r.Text("skill")!), r => r.Text("animation")!);
-            result[ao] = new ActorAnimations(clips, allClips, pools, skillClips);
+            var act = new ActTables(
+                stancesByRig[rig.Index].ToDictionary(r => r.Text("stance")!, r => r.Text("parent"), StringComparer.Ordinal),
+                actionsByRig[rig.Index].GroupBy(r => (r.Text("stance")!, r.Text("action")!))
+                    .ToDictionary(g => g.Key, g => g.OrderBy(r => r.Int("ord"))
+                        .Select(r => new ActEntry(r.Text("animation"), r.Text("alias"), r.RealOrNull("budget"))).ToArray()),
+                viewsByRig[rig.Index].ToDictionary(r => r.Text("name")!, r => (r.Text("source")!, r.Int("begin"), r.IntOrNull("end")),
+                    StringComparer.OrdinalIgnoreCase),
+                melee);
+            result[ao] = new ActorAnimations(clips, allClips, pools, skillClips, act);
         }
         return result;
     }
@@ -477,9 +596,52 @@ public readonly record struct DefaultAttackClip(string Animation, string Source,
         return begin / pace + spanPlayed + (at - end) / pace;
     }
 
-    double PlayedAt(int ms, double attackSeconds)
+    double PlayedAt(int ms, double attackSeconds) => PlayedAt(ms, LengthMs, BudgetSeconds, attackSeconds);
+
+    /// <summary>When a clip's moment <paramref name="ms"/> plays in an attack of <paramref name="attackSeconds"/>: over the
+    /// attack for a clip without a budget, else at the clip's pace over its budget, with the rest of a longer attack
+    /// added (<see cref="ContactSeconds"/>).</summary>
+    public static double PlayedAt(double ms, double lengthMs, double? budgetSeconds, double attackSeconds)
     {
-        if (BudgetSeconds is not { } budget || attackSeconds < budget) return attackSeconds * ms / LengthMs;
-        return ms / 1000.0 * budget / (LengthMs / 1000.0) + (attackSeconds - budget);
+        if (budgetSeconds is not { } budget || attackSeconds < budget) return attackSeconds * ms / lengthMs;
+        return ms / 1000.0 * budget / (lengthMs / 1000.0) + (attackSeconds - budget);
+    }
+}
+
+/// <summary>
+/// The clip an action plays from the class ACT's pool (<see cref="AnimationContacts.ActionClip"/>): a rig clip, or a view
+/// of <see cref="Source"/> from <see cref="BeginMs"/>, its contact and lock_cancelling keyframes and the end of its last
+/// Melee damage window, all relative to that start, and the ACT entry's attack_time budget in seconds.
+/// </summary>
+public readonly record struct ActionClip(string Animation, string Source, int BeginMs, int LengthMs, int? ContactMs, int? CancelMs,
+    double? MeleeUntilMs, double? BudgetSeconds)
+{
+    /// <summary>One client frame: the Melee test (0x141e093c0) holds the action a frame past a window's end
+    /// (0x1436ada24@3.29.3d = 1/30 s at the clip's pace).</summary>
+    public const double MeleeFrameSeconds = 1.0 / 30;
+
+    /// <summary>A spell's early and late Move windows from this clip (0x141942b50, as
+    /// <see cref="AnimationContacts.SpellMoveWindow"/>): null without a contact.</summary>
+    public GameServer.Core.World.LockstepCastWindow? SpellMoveWindow(double start, double duration, bool cannotCancelBeforeContact)
+    {
+        if (ContactMs is not int contact) return null;
+        double? early = cannotCancelBeforeContact ? null : duration * Math.Max(.2, (double)contact / LengthMs - .3);
+        return new(start, duration, early, duration * (CancelMs ?? contact) / LengthMs);
+    }
+
+    /// <summary>
+    /// When the client lets a Move or another action cut an attack short, in seconds after the swing's start
+    /// (0x141942b50, 0x141ca21a0): its lock_cancelling keyframe, else its contact, and not inside a Melee damage window
+    /// plus one 1/30 s frame (attack_maul_01a, contact 499 of 566 ms and a window to 530, frees at its end; bash1_mace,
+    /// contact 799 of 1166 and a window to 803, just after the window; cleave_maul at its lock_cancelling, 633 of 1133).
+    /// A clip with neither keyframe holds the whole attack. Played as <see cref="DefaultAttackClip.PlayedAt"/>.
+    /// </summary>
+    public double AttackCutInSeconds(double attackSeconds)
+    {
+        if ((CancelMs ?? ContactMs) is not int free) return attackSeconds;
+        double at = DefaultAttackClip.PlayedAt(free, LengthMs, BudgetSeconds, attackSeconds);
+        if (MeleeUntilMs is double until)
+            at = Math.Max(at, DefaultAttackClip.PlayedAt(until, LengthMs, BudgetSeconds, attackSeconds) + MeleeFrameSeconds);
+        return Math.Min(at, attackSeconds);
     }
 }

@@ -200,6 +200,22 @@ public sealed class AreaObjectRecords(GameArea area)
 
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
 
+    /// <summary>Forgets a departing player so long-lived areas (towns, hideouts) do not retain closed sessions.</summary>
+    public void RemoveRecipient(Player player)
+    {
+        lock (objects)
+        {
+            List<uint>? empty = null;
+            foreach (var (id, set) in directRecipients)
+            {
+                if (set.Remove(player) && set.Count == 0)
+                    (empty ??= []).Add(id);
+            }
+            if (empty is not null)
+                foreach (uint id in empty) directRecipients.Remove(id);
+        }
+    }
+
     /// <summary>Snapshots all retained 0x02bb creates (<c>id</c>, <c>typeHash</c>, raw create blob) so modules can rebuild
     /// area-bound state after a hot-reload without duplicating entities.</summary>
     public List<(uint Id, uint TypeHash, byte[] Blob)> SnapshotCreates()

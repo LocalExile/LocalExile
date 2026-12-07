@@ -101,6 +101,7 @@ public static partial class Game
         public GameArea? Area;
         // The items the steps last saw, and their change count (StatInput.Items).
         public PlayerInventories? Items;
+        public Action? ItemsChangedHandler;
         public long ItemChanges;
         public AreaBuffs.RowChanges? BuffRows;
         public long BuffRowVersion;
@@ -364,10 +365,15 @@ public static partial class Game
         bool skillHooksChanged = frame.SkillHooksRevision >= 0 && frame.SkillHooksRevision != skillHooksRev;
         frame.SkillHooksRevision = skillHooksRev;
         // A moving or newly spawned enemy can cross the radius while the player stands still.
-        if (player.StatSourcesCache?.Key.Flags is ReadFlags watched
-            && watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
-            && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock)))
-            graph.MarkRule((int)PlayerStatStep.Sources);
+        if (player.StatSourcesCache?.Key.Flags is ReadFlags watched)
+        {
+            if (watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
+                && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock)))
+                graph.MarkRule((int)PlayerStatStep.Sources);
+            if (watched.TryGetValueUnrecorded(StatConditions.UniqueEnemyInPresence, out bool wasUniqueInPresence)
+                && wasUniqueInPresence != (player.PlayerLife > 0 && UniqueInPresenceForStatSnapshot(player, clock)))
+                graph.MarkRule((int)PlayerStatStep.Sources);
+        }
         if (frame.BuffRows is { } buffRows && buffRows.Version != frame.BuffRowVersion)
             graph.MarkRule((int)PlayerStatStep.TailOffence);
         runningFrame = frame;
@@ -477,7 +483,10 @@ public static partial class Game
         player.PhysicalAegis.Changed = () => PresentStats(player);
         player.BlockersChanged = () => PresentNearby(player);
         player.AuraStatsDirtied = () => PresentNearby(player);
-        ItemsOf(player).Changed = () => PresentStats(player);
+        var items = ItemsOf(player);
+        Action onItemsChanged = () => PresentStats(player);
+        frame.ItemsChangedHandler = onItemsChanged;
+        items.Changed = onItemsChanged;
         On(PlayerStatChangeReaders[(int)PlayerStatChange.IncomingAilments],
             a => player.IncomingAilments.Changed = () => { a(); PresentStats(player); });
         On(PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments],
@@ -491,6 +500,16 @@ public static partial class Game
     internal static void MarkLaterStep(Player player, PlayerStatStep step)
     {
         if (runningFrame is not null) MarkPlayerStats(player, step);
+    }
+
+    internal static void ReleaseFrameStats(Player player)
+    {
+        if (!FrameStatsOf.TryGetValue(player, out var frame)) return;
+        if (frame.ItemsChangedHandler is { } handler && ItemsOfUnread(player) is { } items
+            && ReferenceEquals(items.Changed, handler))
+            items.Changed = null;
+        frame.ItemsChangedHandler = null;
+        frame.Items = null;
     }
 
     /// <summary>Whether the area's Stats phase publishes the player's stats when they change: a send of them after a change

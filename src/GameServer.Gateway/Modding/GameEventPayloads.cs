@@ -99,6 +99,10 @@ public sealed class EncounterSpawnRequest(Player player, string kind, byte level
     public IPlayer ModPlayer => Program.PlayerOf(Player);
     /// <summary>Lowercase encounter kind identifier (e.g. <c>"mercenary"</c>).</summary>
     public string Kind { get; } = kind;
+    /// <summary>Target area id being rolled (may differ from <c>Player.Layout.Id</c> during terrain planning before entry).</summary>
+    public string AreaId { get; init; } = player.Layout.Id;
+    /// <summary>Target area hash being rolled (may differ from <c>Player.Layout.Hash</c> during terrain planning before entry).</summary>
+    public ushort AreaHash { get; init; } = player.Layout.Hash;
     /// <summary>Encounter level to spawn at (defaults to area level).</summary>
     public byte Level { get; set; } = level;
     /// <summary>Spawn chance percentage (0..100+).</summary>

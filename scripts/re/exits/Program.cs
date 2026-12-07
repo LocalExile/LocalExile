@@ -58,6 +58,15 @@ for (int i = 0; i < args.Length; i++)
     }
 
 if (!File.Exists("AGENTS.md") || !GameServer.Core.ClientTables.Has("WorldAreas")) { Console.Error.WriteLine("run from the repository root (needs data/client.db)"); return 2; }
+GameServer.Core.ClientTables.LoadAll();
+LabyrinthTrials.LoadGameData();
+AreaTerrainPlugins.LoadGameData();
+ServerLevels.LoadGameData();
+QuestObjectTypes.LoadGameData();
+AreaTransitionCatalog.LoadGameData();
+WaypointCatalog.LoadGameData();
+HideoutCatalog.LoadGameData();
+Quests.LoadGameData();
 AreaTransitionCatalog.UseCaptures = false;
 // The act tables (Modules/Core/World/QuestObjects/Acts/, compiled into this tool: Exits.csproj), found as the module finds
 // them, in act order: a quest's gate makes the catalog create an exit the layout disables (AreaTransitionCatalog.Gated: The
