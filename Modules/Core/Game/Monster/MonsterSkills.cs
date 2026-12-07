@@ -1069,7 +1069,7 @@ public static partial class MonsterSkills
         try
         {
             double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
-            var hitAttack = a with { Use = null, AreaAtSelf = true, AreaRadius = radius };
+            var hitAttack = a with { Use = null, AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = radius };
             for (double nextHit = startedAt + hitInterval * 0.5; nextHit <= arrives + 0.05; nextHit += hitInterval)
             {
                 if (!await WaitMonsterActionTime(player, id, m, action, Math.Min(nextHit, arrives))) return;

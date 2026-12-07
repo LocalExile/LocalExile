@@ -2967,8 +2967,8 @@ public static partial class Game
                 ? SkillsFor(player).MonsterContact(queen.Id, "SpellAreaOfEffect", seq)?.ContactFraction : null;
             double contact = a.Release?.Fraction ?? stanceContact ?? summonContact ?? (walkUp && m.Variety is { } variety
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5;
-            if (a.Effect is int seqBarrage && BossMoves.IsSequentialBarrage(SkillsFor(player), seqBarrage)
-                && a.Projectile is { Count: > 1 } barrageShot)
+            if (a.Projectile is { Count: > 1 } barrageShot && a.Effect is int seqBarrage
+                && BossMoves.IsSequentialBarrage(SkillsFor(player), seqBarrage))
             {
                 int count = Math.Clamp(barrageShot.Count, 1, 256);
                 double first = MonsterLaunchDelay(a, contact, seconds);
@@ -3489,7 +3489,8 @@ public static partial class Game
         }, $"0x01af monster 0x{id:x} area hit on the player");
         if (!contacted) return;
         if (peers.Length != 0)
-            await Task.WhenAll(peers.Select(ApplyPeerHit));
+            await Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, m, a, aim,
+                radius, sequence, pathFrom, reaveFrom)));
 
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
         if (a.Aftershock is { } aftershock)
@@ -3498,15 +3499,17 @@ public static partial class Game
                 aftershock, aim);
         if (hit || peers.Length != 0 || a.Ground is not null && a.Effect == BossMoves.ForemanGroundSlamEffect)
             await LeaveSkillGround(player, id, a, aim);
+    }
 
-        Task ApplyPeerHit(Player peer)
-        {
-            bool InSameArea() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area);
-            if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
-                return Task.CompletedTask;
-            return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, m, a with { Ground = null },
-                aim, radius, sequence, InSameArea, pathFrom, reaveFrom));
-        }
+    static Task MonsterPeerAreaHit(Player peer, GameArea area, uint id, SpawnedMonster monster, MonsterAttack attack,
+        (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
+        (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null)
+    {
+        bool InSameArea() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area);
+        if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
+            return Task.CompletedTask;
+        return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },
+            aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce));
     }
 
     /// <summary>The ground a monster skill leaves where it landed (MonsterAttack.Ground), unless its own action draws
@@ -3609,6 +3612,9 @@ public static partial class Game
             var stageAttack = more == 1.0 ? a : a with { Damage = a.Damage.Scale(more) };
             await MonsterDetachedAreaHit(player, id, m, stageAttack, centre, radius, sequence, Still,
                 pathFrom: null, reaveFrom: null, hitOnce: struck);
+            if (Still())
+                foreach (var peer in AreaPlayers(player).Where(peer => !ReferenceEquals(peer, player)).ToArray())
+                    await MonsterPeerAreaHit(peer, area, id, m, stageAttack, centre, radius, sequence, hitOnce: struck);
         }
     }
 
