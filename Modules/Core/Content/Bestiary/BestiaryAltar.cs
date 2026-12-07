@@ -17,7 +17,6 @@ public static class BestiaryAltar
     public const string Type = "Metadata/Terrain/Missions/Hideouts/Objects/MenagerieCraftingBench";
     const string Model = "Metadata/Terrain/Doodads/Leagues/Bestiary/Bestiary_Altar.ao";
     public const string ImprintType = "Metadata/Items/Currency/CurrencyImprint";
-    const string ImprintKey = "Bestiary/Imprint";
     const string Window = "bestiary-altar";
 
     /// <summary>The client's BestiaryCrafting inventory row (2 × 4), the item the altar works on.</summary>
@@ -59,6 +58,8 @@ public static class BestiaryAltar
         public readonly BestiaryRecipes.Recipe Recipe = recipe;
         public readonly IReadOnlyList<ulong> BeastIds = beastIds;
         public readonly HashSet<uint> Alive = [];
+        /// <summary>The last beast is dead and the altar is resolving: the ritual still holds the altar.</summary>
+        public bool Ending;
     }
 
     const string SpawnerType = "Metadata/Monsters/LeagueBestiary/Spawners/MenagerieCraftSpawner";
@@ -71,6 +72,23 @@ public static class BestiaryAltar
     static readonly ConditionalWeakTable<Player, object> Synced = new();
 
     static bool InMenagerie(Player player) => player.Layout.Id == WaypointCatalog.MenagerieHub;
+
+    static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
+
+    /// <summary>Everyone in the player's instance who can still be sent to (the player first when still there).</summary>
+    static List<Player> Clients(Player player) => [.. player.Instance.PlayersExcept(player.Id).Prepend(player)
+        .Where(c => Current(c) && ReferenceEquals(c.Instance, player.Instance)).Distinct()];
+
+    /// <summary>A ritual holds the altar while its crafter is here and a released beast lives or the altar is resolving.</summary>
+    static bool Busy(Player player, Ritual ritual) =>
+        Current(ritual.Owner) && (ritual.Ending || ritual.Alive.Any(id => Living(player, id)));
+
+    /// <summary>Module unload: the tables hold host objects (areas, players) and this module's rituals.</summary>
+    public static void Clear()
+    {
+        Altars.Clear();
+        Synced.Clear();
+    }
 
     static bool Offered(Player player, BestiaryRecipes.Recipe recipe) =>
         recipe.For(LeagueFor(player).HardMode);
@@ -179,13 +197,28 @@ public static class BestiaryAltar
         // A kept instance generated before the module (re)loaded has no altar yet.
         await Place(player);
         await Sync(player);
+        if (!Altars.TryGetValue(player.Area, out var altar)) return;
+        if (altar.Active is { } ritual && Current(ritual.Owner))
+        {
+            // A ritual is running: the closed gates block the newcomer too.
+            foreach (var (id, x, y) in altar.ArenaGates) if (id != 0) player.SetBlocker(id, x, y, GateBlocker);
+            return;
+        }
+        // The crafter left an empty instance mid-ritual (nobody was there to be sent the opening): open it now.
+        altar.Active = null;
+        if (altar.Stand != 0 || altar.ArenaGates.Any(g => g.Id != 0))
+        {
+            await SetSealed(player, altar, false);
+            await SetArenaGates(player, altar, closed: false);
+            await ClearHub(player);
+        }
     }
 
     /// <summary>GameEvents.ObjectUse: walk to the altar and open its window.</summary>
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double at)
     {
         if (!Altars.TryGetValue(player.Area, out var altar) || !altar.Ids.Contains(use.TargetId)) return false;
-        if (altar.Active is { } running && running.Alive.Any(id => Living(player, id)))
+        if (altar.Active is { } running && Busy(player, running))
         {
             await PlayerOf(player).Tell("The Blood Altar is sealed until the released beasts are slain.");
             return true;
@@ -310,7 +343,7 @@ public static class BestiaryAltar
             return;
         }
 
-        var made = result.Made.Select(i => i.ImprintedItem is { } imprinted ? WithImprintSave(i, imprinted, ctx.Catalog) : i).ToList();
+        var made = result.Made;
         var ids = picked.Select(b => b.Id).ToList();
         var committed = Saves.Atomically<Commit?>(() =>
         {
@@ -330,7 +363,8 @@ public static class BestiaryAltar
             var ground = new List<Item>();
             foreach (var item in made)
             {
-                if (placed is null && (slot is null || removed)) placed = items.Add(Slot, 0, 0, item);
+                // The altar holds one item: the result goes in only when the slot is empty now.
+                if (placed is null && items.Items(Slot).Count == 0) placed = items.Add(Slot, 0, 0, item);
                 else ground.Add(item);
             }
             return new Commit(changed, removed, placed, ground);
@@ -367,6 +401,42 @@ public static class BestiaryAltar
             + $"{(committed.Ground.Count > 0 ? $", {committed.Ground.Count} item(s) on the ground" : "")}");
     }
 
+    // ---- the altar's item slot (BestiaryCrafting, row 31) ----------------------------------------------------------------
+
+    /// <summary>The altar's slot is the player's own only while its window is open and no ritual holds the altar.</summary>
+    static string? SlotClosed(Player player)
+    {
+        if (!Current(player) || player.ModuleWindow != Window) return "the Blood Altar is not open";
+        if (Altars.TryGetValue(player.Area, out var altar) && altar.Active is { } ritual && Busy(player, ritual))
+            return "the Blood Altar is sealed during its ritual";
+        return null;
+    }
+
+    /// <summary>GameEvents.InventoryPick: no item leaves the altar's slot unless its window is open and no ritual runs.</summary>
+    public static bool RefusedPick(IModuleContext module, Player player, InstanceItems.PickUpItem pick)
+    {
+        if (PlayerInventories.Row(pick.InventoryId) != Slot || SlotClosed(player) is not { } why) return false;
+        module.Log($"{PlayerOf(player).Character} <= 0x0028 pick item {pick.ItemId} from the Blood Altar: refused ({why})");
+        return true;
+    }
+
+    /// <summary>GameEvents.InventoryPlace: no item enters the altar's slot unless its window is open and no ritual runs.</summary>
+    public static bool RefusedPlace(IModuleContext module, Player player, InstanceItems.PlaceItem place)
+    {
+        if (PlayerInventories.Row(place.InventoryId) != Slot || SlotClosed(player) is not { } why) return false;
+        module.Log($"{PlayerOf(player).Character} <= 0x002a place into the Blood Altar: refused ({why})");
+        return true;
+    }
+
+    /// <summary>GameEvents.InventoryPlacementRefusal: the slot is a 2 × 4 grid on the client but holds one item; a placement
+    /// that displaces it is a swap, any other one while it is full is refused.</summary>
+    public static string? PlacementRefusal(InventoryPlacement placement)
+    {
+        if (placement.Row != Slot) return null;
+        if (SlotClosed(placement.Player) is { } why) return why;
+        return ItemsOf(placement.Player).Items(Slot).Any(i => i.Id != placement.Replaced?.Id) ? "the Blood Altar holds one item" : null;
+    }
+
     // ---- the ritual: the beasts leave the gates, fight, and their blood feeds the altar ----------------------------------
 
     static async Task StartRitual(IModuleContext module, Player player, Altar altar, BestiaryRecipes.Recipe recipe,
@@ -375,7 +445,7 @@ public static class BestiaryAltar
         var modPlayer = PlayerOf(player);
         if (altar.Active is { } running)
         {
-            if (!running.Owner.Closed && running.Alive.Any(id => Living(player, id)))
+            if (Busy(player, running))
             {
                 await modPlayer.Tell("The Blood Altar is already in use: slay the released beasts first.");
                 return;
@@ -385,8 +455,11 @@ public static class BestiaryAltar
         var ritual = new Ritual(module, player, recipe, [.. picked.Select(b => b.Id)]);
         altar.Active = ritual;
         var world = WorldOf(modPlayer);
-        // The client hides the window itself when the craft is sent (0x140b76230); the altar is sealed until the beasts die.
-        if (WorldOf(modPlayer).OpenWindowOwner == Window) player.ModuleWindow = null;
+        // The client hides the crafter's window itself when the craft is sent (0x140b76230). Anyone else's altar window is
+        // closed on the server, so no second craft starts from it; the altar is sealed until the beasts die.
+        foreach (var peer in Clients(player))
+            if (peer.ModuleWindow == Window) peer.ModuleWindow = null;
+        if (player.ModuleWindow == Window) player.ModuleWindow = null;
         await SetSealed(player, altar, true);
         await SetArenaGates(player, altar, closed: true);
         for (int i = 0; i < picked.Count; i++)
@@ -410,7 +483,9 @@ public static class BestiaryAltar
         }
         if (ritual.Alive.Count == 0)
         {
-            // Nothing could be spawned (unsupported varieties): the altar works at once rather than not at all.
+            // Nothing could be spawned (unsupported varieties): the altar opens and works at once rather than not at all.
+            await SetSealed(player, altar, false);
+            await SetArenaGates(player, altar, closed: false);
             altar.Active = null;
             await Finish(module, player, altar, recipe, ritual.BeastIds);
             return;
@@ -426,35 +501,56 @@ public static class BestiaryAltar
     {
         if (!Altars.TryGetValue(kill.Player.Area, out var altar) || altar.Active is not { } ritual
             || !ritual.Alive.Remove(kill.Monster.ObjectId)) return;
+        // The last kill keeps the altar held (Ending) until it has resolved, so no other craft starts in between.
         bool last = ritual.Alive.Count == 0;
-        if (last) altar.Active = null;
-        var owner = ritual.Owner.Closed ? kill.Player : ritual.Owner;
+        if (last) ritual.Ending = true;
         kill.Later(async () =>
         {
-            await SendEffect(kill.Player, kill.At, BestiaryEffects.SoulBurstAo, "released beast's soul");
+            if (Carrier(kill.Player, ritual) is { } now)
+                await SendEffect(now, kill.At, BestiaryEffects.SoulBurstAo, "released beast's soul");
             // The body dissolves into the altar's blood, with whatever it summoned (Saqawal's whirlwinds …).
-            await AreaDelay(kill.Player, 1.5);
-            await RemoveMonster(kill.Player, kill.Monster.ObjectId, "released beast's body dissolves");
-            await RemoveSummons(kill.Player, kill.Monster.ObjectId);
+            await AreaDelay(Carrier(kill.Player, ritual) ?? kill.Player, 1.5);
+            // Whoever is still here carries the updates: the killer may have left meanwhile.
+            if (Carrier(kill.Player, ritual) is not { } carrier) return;
+            await RemoveMonster(carrier, kill.Monster.ObjectId, "released beast's body dissolves");
+            await RemoveSummons(carrier, kill.Monster.ObjectId);
             if (!last) return;
-            await ClearHub(kill.Player);
-            // Only once every released beast is dead does the blood reach the altar and the altar work.
-            await SendEffect(kill.Player, (altar.X, altar.Y), BestiaryEffects.AltarBloodAo, "blood reaches the altar");
-            await SendEffect(kill.Player, (altar.X, altar.Y), BestiaryEffects.AltarActiveAo, "Blood Altar works");
-            await SetSealed(kill.Player, altar, false);
-            await SetArenaGates(kill.Player, altar, closed: false);
-            await Finish(ritual.Module, owner, altar, ritual.Recipe, ritual.BeastIds);
+            // The crafter left during the delay: Leaving ended the ritual (nothing spent) and opened the altar.
+            if (!ReferenceEquals(altar.Active, ritual) || !Current(ritual.Owner)) return;
+            try
+            {
+                await ClearHub(carrier);
+                // Only once every released beast is dead does the blood reach the altar and the altar work.
+                await SendEffect(carrier, (altar.X, altar.Y), BestiaryEffects.AltarBloodAo, "blood reaches the altar");
+                await SendEffect(carrier, (altar.X, altar.Y), BestiaryEffects.AltarActiveAo, "Blood Altar works");
+                await SetSealed(carrier, altar, false);
+                await SetArenaGates(carrier, altar, closed: false);
+                // Checked again after those sends: a crafter who has left gets nothing spent or made on an empty floor.
+                if (ReferenceEquals(altar.Active, ritual) && Current(ritual.Owner))
+                    await Finish(ritual.Module, ritual.Owner, altar, ritual.Recipe, ritual.BeastIds);
+            }
+            finally
+            {
+                if (ReferenceEquals(altar.Active, ritual)) altar.Active = null;
+            }
         });
     }
 
-    /// <summary>GameEvents.PlayerLeaving: a ritual whose crafter leaves ends without spending the beasts, and the altar opens.</summary>
+    /// <summary>The client that carries a ritual's updates: the crafter while here, else anyone left in the instance.</summary>
+    static Player? Carrier(Player near, Ritual ritual) =>
+        Current(ritual.Owner) ? ritual.Owner : Clients(near).FirstOrDefault();
+
+    /// <summary>GameEvents.PlayerLeaving: a ritual whose crafter leaves ends without spending the beasts, and the altar opens.
+    /// The leaving client can no longer be sent to, so whoever remains carries the opening; with nobody left, the next
+    /// player to enter opens it (<see cref="Entered"/>).</summary>
     public static async Task Leaving(Player player)
     {
         if (!Altars.TryGetValue(player.Area, out var altar) || altar.Active?.Owner != player) return;
         altar.Active = null;
-        await SetSealed(player, altar, false);
-        await SetArenaGates(player, altar, closed: false);
-        await ClearHub(player);
+        if (Clients(player).FirstOrDefault(c => !ReferenceEquals(c, player)) is not { } carrier) return;
+        await SetSealed(carrier, altar, false);
+        await SetArenaGates(carrier, altar, closed: false);
+        await ClearHub(carrier);
     }
 
     /// <summary>Removes a monster (alive or a corpse) from the instance and the client.</summary>
@@ -472,12 +568,12 @@ public static class BestiaryAltar
             await RemoveMonster(player, id, $"summoned by released beast 0x{owner:x}");
     }
 
-    /// <summary>The Menagerie hub has no monsters of its own: after a ritual, whatever the released beasts left (bodies,
-    /// whirlwinds, minions) goes.</summary>
+    /// <summary>The Menagerie hub has no hostile monsters of its own: after a ritual, whatever the released beasts left
+    /// (bodies, whirlwinds, their minions) goes. Players' minions and mercenaries (owned, or never hostile) stay.</summary>
     static async Task ClearHub(Player player)
     {
         if (!InMenagerie(player)) return;
-        foreach (var id in player.Area.Monsters.Keys.ToList())
+        foreach (var id in player.Area.Monsters.Where(p => p.Value.OriginallyHostile && p.Value.OwnerId is null).Select(p => p.Key).ToList())
             await RemoveMonster(player, id, "the Blood Altar's ritual is over");
     }
 
@@ -517,11 +613,13 @@ public static class BestiaryAltar
                 await SendWorldCreate(player, gate, InstanceEntities.CreateObject(gate, InstanceEntities.ObjectTypeHash(StandType), obj.Blob()),
                     $"0x02bb the Menagerie arena gate 0x{gate:x} closes at ({x}, {y})");
                 await SendWorldRecord(player, gate, InstanceProtocol.EnterWakeZone(gate), $"0x01a9 arena gate 0x{gate:x} enters wake zone");
-                player.SetBlocker(gate, x, y, GateBlocker);
+                // Blockers are per player: every client in the instance is walled in (newcomers on entering).
+                foreach (var c in Clients(player)) c.SetBlocker(gate, x, y, GateBlocker);
                 altar.ArenaGates[i] = (gate, x, y);
             }
             else if (!closed && id != 0)
             {
+                foreach (var c in Clients(player)) c.RemoveBlocker(id);
                 player.RemoveBlocker(id);
                 await SendWorldRemoval(player, id, $"0x02bd the Menagerie arena gate 0x{id:x} opens");
                 altar.ArenaGates[i] = (0, x, y);
@@ -596,30 +694,12 @@ public static class BestiaryAltar
 
     // ---- imprints ----------------------------------------------------------------------------------------------------
 
-    /// <summary>The Gateway does not save an item's Imprint payload, so the imprinted item is kept in the imprint's own data.</summary>
-    static Item WithImprintSave(Item imprint, Item imprinted, ItemCatalog catalog)
-    {
-        var data = new Dictionary<string, string>(imprint.ContentData ?? new Dictionary<string, string>(), StringComparer.Ordinal)
-        {
-            [ImprintKey] = JsonSerializer.Serialize(CharacterSaves.ToSaved(imprinted, catalog.Mods)),
-        };
-        return imprint with { ContentData = data };
-    }
-
-    static Item? ImprintOf(Item imprint, ItemCatalog catalog)
-    {
-        if (imprint.ImprintedItem is { } live) return live;
-        if (imprint.ContentData?.GetValueOrDefault(ImprintKey) is not { } text) return null;
-        try { return JsonSerializer.Deserialize<CharacterSaves.SavedItem>(text) is { } saved ? CharacterSaves.FromSaved(saved, catalog) : null; }
-        catch (Exception ex) when (ex is JsonException or UnknownSavedItemException or InvalidDataException) { return null; }
-    }
-
     /// <summary>GameEvents.CurrencyUse: an Imprint restores the item it was made from (same base) to its imprinted modifiers.</summary>
     public static Task UseImprint(CurrencyUseContext use)
     {
         var catalog = ItemsFor(use.Player);
         if (catalog.ById(ImprintType) is not { } type || use.Currency.TypeHash != type.Hash) return Task.CompletedTask;
-        if (ImprintOf(use.Currency, catalog) is not { } stored)
+        if (use.Currency.OriginalItem is not { } stored)
             use.Refusal = "This Imprint holds no item.";
         else if (use.Target.TypeHash != stored.TypeHash || use.Target.Corrupted || use.Target.Mirrored || use.Target.Rarity == ItemRarity.Unique)
             use.Refusal = "An Imprint can only be used on an item of the base it was made from.";

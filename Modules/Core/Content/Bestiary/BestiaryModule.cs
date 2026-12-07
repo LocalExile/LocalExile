@@ -54,6 +54,7 @@ public sealed class BestiaryModule : IModule
         LoadData();
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(encounter.Clear));
+        module.Lifetime.Own(new Cleanup(BestiaryAltar.Clear));
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
             npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal) || npc.Id == BestiaryEncounter.EinharType));
         GameEvents.Packet(InstanceWaypoints.VisitMenagerieId).Add(id, async (player, bytes) =>
@@ -90,6 +91,10 @@ public sealed class BestiaryModule : IModule
         GameEvents.Kill.Add(id, BestiaryAltar.Killed);
         GameEvents.PlayerLeaving.Add(id, (player, _) => BestiaryAltar.Leaving(player));
         GameEvents.CurrencyUse.Add(id, BestiaryAltar.UseImprint);
+        // The altar's item slot (row 31) only while its window is open, one item, nothing during a ritual.
+        GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(BestiaryAltar.RefusedPick(module, player, pick)));
+        GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(BestiaryAltar.RefusedPlace(module, player, place)));
+        module.Lifetime.Own(GameEvents.InventoryPlacementRefusal.Add(id, BestiaryAltar.PlacementRefusal));
         GameEvents.Packet(InstanceBestiary.CraftId).Add(id, async (player, bytes) =>
         {
             if (bytes.Length < InstanceBestiary.CraftLength) return false;
