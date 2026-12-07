@@ -4227,7 +4227,7 @@ public static partial class Game
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
         double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
         var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
-        if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now))
+        if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now) && !IsMonsterExtinguished(m, now))
         {
             var takenForAilments = ailmentTaken.Select((_, r) =>
                 new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
