@@ -383,8 +383,20 @@ public static class BossKits
     {
         if (lost <= 0) return;
         foreach (var entry in monster.Kit)
-            if (entry.TriggerThreshold > 0 && (!dot || entry.TriggerTracksDot))
+            if (entry.TriggerThreshold > 0 && entry.CounterattackChance == 0 && (!dot || entry.TriggerTracksDot))
                 monster.KitDamageTaken[entry.Effect] = monster.KitDamageTaken.GetValueOrDefault(entry.Effect) + lost;
+    }
+
+    internal static void TryCounterattack(Player player, SpawnedMonster monster, (int X, int Y) source, double now)
+    {
+        if (monster.Variety?.Row != 4281) return;
+        double distance = Dist(monster.Walk.Position(now), source);
+        foreach (var entry in monster.Kit)
+            if (entry.CounterattackChance > 0 && distance <= entry.Attack.Range
+                && monster.KitReadyAt.GetValueOrDefault(entry.Effect) <= now
+                && monster.KitDamageTaken.GetValueOrDefault(entry.Effect) == 0
+                && RandomRolls.Chance(entry.CounterattackChance, 100, AreaRng(player)))
+                monster.KitDamageTaken[entry.Effect] = entry.TriggerThreshold;
     }
 
     /// <summary>Its kit: the effect the monster's own default attack uses first (so a boss keeps the attack it had
@@ -453,8 +465,14 @@ public static class BossKits
             int effectLevel = catalog.MaxLevelAt(effect, level);
             double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
             bool isBarrage = BossMoves.IsBarrage(catalog, effect);
-            bool isTeleport = BossMoves.IsTeleport(catalog, effect);
-            int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
+            bool oshabiSlam = variety.Row == 8658 && effect == BossMoves.OshabiTeleportSlam;
+            bool isTeleport = oshabiSlam || variety.Row == 8446 && effect == KosisTeleport.Cast || BossMoves.IsTeleport(catalog, effect);
+            int counterattackChance = variety.Row == 4281 && effect == 4746
+                ? GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.MeleeCounterattackTriggerOnHitPct)
+                : 0;
+            int trigger = counterattackChance > 0 ? 1 : DamageTakenThreshold(catalog, effect, effectLevel);
+            bool triggerTracksDot = trigger > 0 && GolemData.Skill(catalog, effect, level).Stats
+                .GetValueOrDefault(Stat.CastOnDamageTakenAlsoTracksDot) != 0;
             ushort id = (ushort)(0x4000 + kit.Count);
             if (unique && !MonsterSkills.IsFleshrendRaise(effect) && SkillCatalog.IsEmptyAction(effect) && MonsterCombos.HasCombo(catalog, variety, effect))
             {
@@ -584,8 +602,8 @@ public static class BossKits
                 cooldown = 3.0;
             kit.Add(new(effect, scaled, Math.Max(0, cooldown))
             {
-                TriggerThreshold = trigger, IsTeleport = isTeleport, IsBarrage = isBarrage,
-                MinRange = minRange, CooldownGroup = cdGroup,
+                TriggerThreshold = trigger, TriggerTracksDot = triggerTracksDot, CounterattackChance = counterattackChance,
+                IsTeleport = isTeleport, IsBarrage = isBarrage, MinRange = minRange, CooldownGroup = cdGroup,
             });
 
             MonsterAttack Scaled(MonsterAttack action)

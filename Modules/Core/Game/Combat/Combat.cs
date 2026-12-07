@@ -4048,7 +4048,12 @@ public static partial class Game
         }
         else if (m.Hostile)
         {
-            if (hitContact && damage >= 0) ApplyPunishmentOnHitLocked(player, m, hitNow);
+            if (hitContact && damage >= 0)
+            {
+                ApplyPunishmentOnHitLocked(player, m, hitNow);
+                if (!m.Invulnerable)
+                    BossKits.TryCounterattack(player, m, allyAt ?? player.Walk.Position(hitNow), hitNow);
+            }
             GainMonsterChargeWhenHitLocked(player, m, hitNow);
             var pos = m.Walk.Position(hitNow);
             if (!(m.ReturningHome && m.SpawnAnchor != default && Dist(pos, m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange)))
