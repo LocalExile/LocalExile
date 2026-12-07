@@ -491,44 +491,50 @@ public static partial class Game
                 int baseCritMult = SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats);
 
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
+                var pierce = GatewayProjectileModifiers.Resolve(new(effectId), Get, attack: true);
+                int hitsPerRay = pierce.CannotPierce ? 1 : pierce.Pierce < 0
+                    ? nearby.Length : (int)Math.Min(nearby.Length, 1L + pierce.Pierce);
                 var hitSet = new HashSet<uint>();
                 for (int p = 0; p < projCount; p++)
                 {
                     double angle = Math.Tau * p / projCount;
                     double rx = Math.Cos(angle), ry = Math.Sin(angle);
-                    uint bestId = 0;
-                    SpawnedMonster? bestMonster = null;
-                    double bestDist = double.MaxValue;
-                    for (int i = 0; i < nearby.Length; i++)
+                    for (int hit = 0; hit < hitsPerRay; hit++)
                     {
-                        var (id, m) = nearby[i];
-                        if (id == originTargetId || hitSet.Contains(id)
-                            || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
-                            || MonsterAsleep(player, id) || !MonsterPresent(player, id, m))
-                            continue;
-                        var pos = m.Walk.Position(now);
-                        double dx = pos.X - centre.X, dy = pos.Y - centre.Y;
-                        double along = dx * rx + dy * ry;
-                        if (along < 0 || along > range) continue;
-                        double perp = Math.Abs(dx * ry - dy * rx);
-                        if (perp <= rayWidth + 4 && along < bestDist)
+                        uint bestId = 0;
+                        SpawnedMonster? bestMonster = null;
+                        double bestDist = double.MaxValue;
+                        for (int i = 0; i < nearby.Length; i++)
                         {
-                            bestDist = along;
-                            bestId = id;
-                            bestMonster = m;
+                            var (id, m) = nearby[i];
+                            if (id == originTargetId || hitSet.Contains(id)
+                                || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
+                                || MonsterAsleep(player, id) || !MonsterPresent(player, id, m))
+                                continue;
+                            var pos = m.Walk.Position(now);
+                            double dx = pos.X - centre.X, dy = pos.Y - centre.Y;
+                            double along = dx * rx + dy * ry;
+                            if (along < 0 || along > range) continue;
+                            double perp = Math.Abs(dx * ry - dy * rx);
+                            if (perp <= rayWidth + 4 && along < bestDist)
+                            {
+                                bestDist = along;
+                                bestId = id;
+                                bestMonster = m;
+                            }
                         }
+                        if (bestMonster is null) break;
+                        hitSet.Add(bestId);
+                        if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
+                            baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                            continue;
+                        if (accepted.StageStarts)
+                        {
+                            CommitProjectileBossStage(session, bestId, bestMonster, session.Runtime.Now);
+                            accepted = accepted with { StageStarts = false };
+                        }
+                        CommitAcceptedHitLocked(player, bestId, bestMonster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
                     }
-                    if (bestMonster is null) continue;
-                    hitSet.Add(bestId);
-                    if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
-                        baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
-                        continue;
-                    if (accepted.StageStarts)
-                    {
-                        CommitProjectileBossStage(session, bestId, bestMonster, session.Runtime.Now);
-                        accepted = accepted with { StageStarts = false };
-                    }
-                    CommitAcceptedHitLocked(player, bestId, bestMonster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
                 }
             }
         }
