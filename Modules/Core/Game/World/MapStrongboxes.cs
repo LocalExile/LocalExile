@@ -360,12 +360,12 @@ public static partial class MapStrongboxes
         int firstRandom = boxes.Count;
         int level = AreaLevel(player);
         var (count, roll) = Count(player, level);
-        var mods = AreaMods(player);
         if (count <= 0)
         {
             Console.WriteLine($"[map-content] strongboxes area={player.Layout.Id} level={level}: Ambush roll {roll} → 0");
             return boxes;
         }
+        var mods = AreaMods(player);
         var random = new Random(unchecked((int)(player.Seed ^ 0x53544258)));
         bool hardMode = LeagueFor(player).HardMode;
         bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
