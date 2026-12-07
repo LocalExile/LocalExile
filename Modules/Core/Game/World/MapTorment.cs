@@ -764,9 +764,11 @@ public static partial class MapTorment
         DropsFor(player).CurrencyDrop(level, random, excludeScrolls: true);
 
     // A Vaal Cultist's "Vaal items": a Vaal skill gem of the area's level.
-    static ItemDrops.Drop? VaalItem(Player player, int level, Random random)
+    internal static ItemDrops.Drop? VaalItem(Player player, int level, Random random)
     {
-        var gems = ItemsFor(player).All.Where(t => t.Supported && t.Id.Contains("/SkillGemVaal", StringComparison.Ordinal) && t.DropLevel <= level).ToArray();
+        var catalog = ItemsFor(player);
+        var gems = catalog.All.Where(t => t.Supported && t.Id.Contains("/SkillGemVaal", StringComparison.Ordinal)
+            && t.DropLevel <= level && catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }).ToArray();
         return gems.Length == 0 ? null : ModDrop(player, gems[random.Next(gems.Length)].Id, level);
     }
 
