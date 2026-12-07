@@ -1303,6 +1303,8 @@ public sealed class SkillCatalog
         /// <summary>How many projectiles one release creates (VoodooKingBugRend's six BugSoulrends; a mortar's from its
         /// skill, MonsterProjectile; one otherwise).</summary>
         public int Count { get; init; } = 1;
+        /// <summary>The signed direction offset applied at release, in radians.</summary>
+        public double AimOffsetRadians { get; init; }
         /// <summary>The Animation.dat Id of the clips the client plays for the skill (GrantedEffects.Animation, else the
         /// action class or table row such as MonsterMortar.Animation), the key of the variety's ACT pool; null when none.</summary>
         public string? AnimationKey { get; init; }

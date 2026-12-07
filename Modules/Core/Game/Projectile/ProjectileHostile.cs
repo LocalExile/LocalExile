@@ -90,6 +90,9 @@ public static partial class Game
             aim = from + (aim - from).Rotate((random.NextDouble() - .5) * spread);
             speed = Math.Max(.1, speed * (1 + (random.NextDouble() * 2 - 1) * variation));
         }
+        if (projectile.AimOffsetRadians != 0)
+            aim = from + (aim - from).Rotate(projectile.AimOffsetRadians);
+
         double distance = Math.Max(1, (aim - from).Length);
         var toward = (aim - from).Unit;
         // The release point: the clip's contact keyframe along the line to the aim (the Spitter's lies 4.2 cells behind a
