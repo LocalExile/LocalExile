@@ -147,6 +147,8 @@ instance + 8, so its +0xd068 is +0xd070:
   memoryLineTypeHash16, u8 stepIndex, u8 totalSteps}), 0x10 Astrolabe Shaped Regions (`0x1421c1b60` → `0x1424e58e0` →
   +0xd0e0: u8 regionCount, region × {u8 quadrant, u8 missionTypeRow, u8 nodeCount, node × {u16 BE atlasNodeHash16, u8
   modCount, mod × {u16 BE modHash16, CompactInt[]}}}). A section that is sent replaces its set.
+  The quadrant renderer checks the Voidstone socket node's revealed bit before drawing the corner extension.
+  Completing a connected map or socketing its Voidstone adds that socket to section 0x1.
 - **S→C 0x1a4** (case 0x80 `0x1421576ac`, read `0x141f9cf90`), one node: u16 BE AtlasNode HASH16 (looked up in the
   AtlasNode table's HASH16 index), u8 → +0xc408 (Tangle count), u8 → +0xc409 (Cleansing Fire count), u8 flags.
   The node is added to +0xd030, with bit 0x2 also to +0xd070 (bonus completed), with bit 0x4 its area to +0xcff0 (Maven

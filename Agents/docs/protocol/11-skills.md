@@ -1873,8 +1873,8 @@ target's cell or a detour's end. A target behind a pillar or a corner is reached
 reachable the use is refused. The client's pick has no line-of-sight test (`0x141a5fa50`): skipping a sealed target is
 the server's own rule. A Multistrike repeat goes to a random reachable monster in range. Not checked live.
 Its buff (BuffDefinitions 1344 `flicker_strike_speed_boost`, `base_movement_velocity_+%`) is the server's too:
-each use gives it for the skill's duration, and its bonus is in the movement speed the Gateway sends; increased buff
-effect does not scale it yet.
+each use gives it for the skill's duration, scaled by `skill_buff_effect_+%` and `buff_effect_on_self_+%` (floored at
+0%), and its bonus is in the movement speed the Gateway sends.
 
 A transfigured gem (`AltX`, `AltY`) swings its base gem's rig clip: Holy Sweep of Hammerfalls shares Sweep's
 Animation row 173 and `sweep_maul` (contact 350 of 1375 ms), so `GemAttackContactDelay` falls back to the base Id

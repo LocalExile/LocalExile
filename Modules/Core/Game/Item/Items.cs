@@ -1880,6 +1880,7 @@ public static partial class Game
                 taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used" + (taken.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
         return true;
@@ -2163,6 +2164,42 @@ public static partial class Game
         return true;
     }
 
+    // MiscAnimated.dat row for SkillBookUseEffect (Metadata/Effects/misc/quest_hand_in/gold.ao, 3.29.3c row 984).
+    const ushort FallbackSkillBookUseEffectRow = 984;
+    static ushort? _skillBookUseEffectRow;
+
+    static ushort SkillBookUseEffectRow()
+    {
+        if (_skillBookUseEffectRow is { } cached) return cached;
+        ushort row = FallbackSkillBookUseEffectRow;
+        if (GameServer.Core.ClientTables.Has("MiscAnimated"))
+        {
+            foreach (var r in GameServer.Core.ClientTables.Table("MiscAnimated"))
+                if (string.Equals(r.Text("Id"), "SkillBookUseEffect", StringComparison.Ordinal))
+                {
+                    row = (ushort)r.Index;
+                    break;
+                }
+        }
+        _skillBookUseEffectRow = row;
+        return row;
+    }
+
+    /// <summary>Plays the golden <c>SkillBookUseEffect</c> (<c>MiscAnimated</c> <c>quest_hand_in/gold.ao</c>)
+    /// on <paramref name="player"/> for the player and all other viewers in the same area via S→C 0x01ca.</summary>
+    public static async Task SendSkillBookUseEffect(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        byte[] packet = InstanceEntities.MiscObjectSpawn(SkillBookUseEffectRow(), miscAnimated: true, entityId: player.Id);
+        await Send(player, packet, $"0x01ca SkillBookUseEffect on player 0x{player.Id:x}");
+        if (player.Instance is { } instance)
+        {
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                if (peer.Connection.PlayerSent && !peer.LeavingArea && !peer.Closed && ReferenceEquals(peer.Instance, instance))
+                    await Send(peer, (byte[])packet.Clone(), null);
+        }
+    }
+
     // A Book of Skill used (C→S 0x58, right-click; any of the quest books named so, Metadata/Items/QuestItems/SkillBooks/…):
     // the book is used up and the character gets one more passive skill point, as /add_passive_points 1 (S→C 0x33).
     public static async Task<bool> UseSkillBook(Player player, PlayerInventories items,
@@ -2182,6 +2219,7 @@ public static partial class Game
         await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        await SendSkillBookUseEffect(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +1 passive point, {extra} extra in all");
         return true;
@@ -2423,7 +2461,8 @@ public static partial class Game
         }
         // The currency and the changed item are saved together, with the quest flags the use sets (GameEvents.CurrencyQuestFlags).
         var useFlags = GameEvents.QuestFlagsOfCurrencyUse(player, used.Item);
-        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags)
+        bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
+        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal)
             is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
             await ReconcileTincturesAfterFlaskBarChange(player);
@@ -2533,7 +2572,7 @@ public static partial class Game
     // items. Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
-        IReadOnlyCollection<string>? questFlags = null)
+        IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false)
     {
         bool flagged = questFlags is { Count: > 0 };
         if (Saves.Atomically(() =>
@@ -2563,7 +2602,7 @@ public static partial class Game
         if (heldItem is not null)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor), items.NextRevision(PlayerInventories.Cursor), [], [heldItem]),
                 $"0x00bf cursor: {name} made item {heldItem.Id}");
-        await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name);
+        await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name, revealFlash);
         if (flagged) await SetQuestFlags(player, questFlags!);
         return (changed, heldItem);
     }
@@ -2579,9 +2618,9 @@ public static partial class Game
     }
 
     // After a currency use's places: 0x263 the currency used and, when an item changed, 0x225 the currency's effect on it
-    // and 0x174 its slot flash.
+    // and, for a reveal (revealFlash), 0x174 its slot flash.
     static async Task SendCurrencyUsed(Player player, AccountStash stash, ItemMoves.Spot used, ItemMoves.Spot target,
-        InventoryItem? changed, uint currencyTypeHash, string name)
+        InventoryItem? changed, uint currencyTypeHash, string name, bool revealFlash = false)
     {
         uint srcInvId = used.Tab is int st ? stash.InventoryOf(st) : PlayerInventories.InventoryId(used.Row);
         await Send(player, InstanceItems.ItemUsed(currencyTypeHash, srcInvId, used.Id), $"0x0263 {name} used");
@@ -2592,8 +2631,11 @@ public static partial class Game
         uint h = (uint)Math.Max(1, (int)(shape?.Height ?? 1));
         await Send(player, InstanceItems.CurrencyUseEffect(changed.X, changed.Y, changed.X + w, changed.Y + h,
             currencyTypeHash, targetInvId), $"0x0225 {name} effect on item {changed.Id}");
-        await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
-            $"0x0174 item {changed.Id} slot flash");
+        // S→C 0x0174 (0x1402dfad0 -> 0x1416d92e0) plays the ItemRevealFlash* slot shimmer; retail only triggers
+        // it for reveal/upgrade moments (e.g. chancing a Unique), not on every ordinary currency craft.
+        if (revealFlash)
+            await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
+                $"0x0174 item {changed.Id} slot flash");
     }
 
     // C→S 0x4a: the held item clicked on an item. A stack of the same type with room takes what fits (PlayerInventories.MergeOnto,

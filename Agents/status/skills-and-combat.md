@@ -893,8 +893,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Spirit of Utula's Leadership and Rakiata's Mark trigger need their own chieftain executors.
   Docs: [11](../docs/protocol/11-skills.md) Â§10f.
 - Where Flicker Strike lands beside the monster is the server's own rule (a random reachable cell around it, clear of
-  stationary objects, in sight and strike reach; unpublished, not checked live), and its buff ignores increased buff
-  effect.
+  stationary objects, in sight and strike reach; unpublished, not checked live).
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Effects attached to bones (Righteous Fire's orbs) are not sent.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.
