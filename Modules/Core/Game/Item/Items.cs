@@ -2496,14 +2496,13 @@ public static partial class Game
                 return;
             }
             // What the currency makes of the target, or null (nothing happens, nothing is spent).
-            // A corrupted item takes no currency but a Scroll of Wisdom and Tainted currency (which needs one). A mirrored item
+            // Corrupted items admit identifying, Tainted currency, and eligible Glimpse of Chaos re-corruption. A mirrored item
             // can still be identified with a Scroll of Wisdom (e.g. mirrored drops from strongboxes), and refuses all modifying
             // currency (a Reflective Oil is not modelled).
             result = type?.Id == CurrencyEffects.HinekorasLock
                 ? RollsFor(player).ApplyLock(target.Item, random)
                 : target.Item.Vestigial || (target.Item.Mirrored && type?.Id != Wisdom) ? null
-                : ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods) && type?.Id != Wisdom
-                    && type?.Id != VaalCorruption.DjinnOrb && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
+                : ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods) && !CanApplyCurrencyToCorrupted(player, type?.Id, target.Item) ? null
                 : type?.Id == CurrencyEffects.FacetorsLens
                     ? (ItemsFor(player).ByHash(target.Item.TypeHash) is { } lensGemType
                         ? CurrencyEffects.ApplyFacetorsLens(target.Item, ItemsFor(player).Gem(lensGemType), used.Item.GemExperience)
@@ -2597,12 +2596,17 @@ public static partial class Game
             || action is "add_flask_seal" or "add_flask_injector");
 
     // The item error a handled currency gets from its target's state, or null: a mirrored item takes only a Scroll of Wisdom
-    // (a Reflective Oil is not modelled), a corrupted one only a Scroll of Wisdom and Tainted currency. An item the server
+    // (a Reflective Oil is not modelled), a corrupted one follows the currency's corruption admission. An item the server
     // does not handle keeps its "not handled" log instead of a reason. Vestigial items have no known string and stay silent.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
         || type.Id is VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt
         || GameEvents.ResolveItemCurrencyEffect(player, type) is not null;
+
+    static bool CanApplyCurrencyToCorrupted(Player player, string? currencyId, Item target) =>
+        currencyId is "Metadata/Items/Currency/CurrencyIdentification" or VaalCorruption.DjinnOrb
+        || CurrencyEffects.TaintedIds.Contains(currencyId ?? "")
+        || currencyId == CurrencyEffects.VaalOrb && VaalCorruption.CanRecorrupt(ItemsFor(player), target);
 
     public static ushort? RefusedByState(Player player, Item currency, Item target)
     {
@@ -2616,8 +2620,7 @@ public static partial class Game
             && type.Id is not (CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt
                 or VaalCorruption.TempleGemCorrupt or CurrencyEffects.MirrorOfKalandra))
             return null;
-        return type.Id is "Metadata/Items/Currency/CurrencyIdentification" or VaalCorruption.DjinnOrb || CurrencyEffects.TaintedIds.Contains(type.Id)
-            ? null : InstanceItems.ItemErrorTargetCorrupted;
+        return CanApplyCurrencyToCorrupted(player, type.Id, target) ? null : InstanceItems.ItemErrorTargetCorrupted;
     }
 
     // The refusal line the player reads: BackendErrors FailedToApplyCurrency (149) "Failed to apply item: {0}" with the
@@ -2662,12 +2665,12 @@ public static partial class Game
     // items. Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
-        IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false)
+        IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false, Item? expectedTarget = null)
     {
         bool flagged = questFlags is { Count: > 0 };
         if (Saves.Atomically(() =>
             {
-                var moved = ItemMoves.Use(items, stash, used, target, change, held);
+                var moved = ItemMoves.Use(items, stash, used, target, change, held, expectedTarget);
                 if (moved is not null && flagged) CharacterSaves.ChangeQuestFlags(CharacterName(player), questFlags!, true);
                 return moved;
             }) is not var (left, changed, heldItem))
