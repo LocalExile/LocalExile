@@ -152,6 +152,8 @@ public static partial class Game
         {
             if (!protectedCharges) StealChargesOnMonsterHitLocked(player, id, m, victim: null, now, random);
             GainMonsterHitChargesLocked(player.Area, id, m, now, random);
+            if (PlayerStat(player, Stat.KeystoneMagneticCharge) != 0 && RandomRolls.Chance(10, 100, random))
+                GrantMonsterChargeLocked(player.Area, id, m, Charges.Types[random.Next(Charges.Types.Length)], now);
         }
 
         if (spell && e[Stat.GainXPowerChargesOnCastingASpell] is int spellPower and > 0)

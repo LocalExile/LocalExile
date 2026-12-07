@@ -28,6 +28,17 @@ public static partial class Game
             DegenerationDamageTime = () => GuardDamageOverTime(player, DamageType.Fire),
             FireDegenerationTime = guard => BurningProtectionWindow(player, guard),
             ShareCharges = (type, count, at) => ShareConduitChargesLocked(player, type, count, at),
+            ShareSupremeGrandstandingCharges = (type, count, at, conduit) =>
+            {
+                if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player)) return;
+                ShareSupremeGrandstandingChargesLocked(player.Area, player.Walk.Position(at), type, count, at,
+                    source: player, conduitParty: conduit ? HumanPartyMembers(player) : null);
+            },
+            ShareLinkedCharges = (type, count, at) =>
+            {
+                if (player.Links.Incoming is { } incoming && ReferenceEquals(incoming.Link.PlayerTarget, player))
+                    ShareLinkedChargeLocked(incoming.Source, incoming.Link.Target, type, count, at);
+            },
             OnslaughtFromFrenzy = (at, seconds) =>
             {
                 if (player.PlayerLife == 0 || !KillOnslaughtOf(player).Gain(at, seconds)) return;
@@ -69,6 +80,17 @@ public static partial class Game
                 && !member.Closed && !member.LeavingArea && member.Connection.PlayerSent && member.PlayerLife > 0
                 && Dist(at, member.Walk.Position(AreaTime(member))) <= ConduitRadius)
                 ChargesOf(member).Enqueue(new ChargeEvent.Grant(type, count, "Conduit") { Shared = true });
+    }
+
+    static void ShareSupremeGrandstandingChargesLocked(GameArea area, (int X, int Y) sourcePosition,
+        ChargeType type, int count, double now, Player? source = null, IReadOnlyList<Player>? conduitParty = null)
+    {
+        foreach (var recipient in area.PlayerMembers())
+            if (!ReferenceEquals(recipient, source) && !recipient.Closed && !recipient.LeavingArea
+                && recipient.Connection.PlayerSent && recipient.PlayerLife > 0 && conduitParty?.Contains(recipient) != true
+                && Dist(sourcePosition, recipient.Walk.Position(now)) <= NearbyChargeRadius
+                && PlayerStat(recipient, Stat.KeystoneMagneticCharge) != 0)
+                ChargesOf(recipient).Enqueue(new ChargeEvent.Grant(type, count, "Supreme Grandstanding") { Shared = true });
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkillCatalog, System.Collections.Concurrent.ConcurrentDictionary<(int Effect, int Level, int Quality), Func<uint, int>>> ChargeHitSkillStats = new();

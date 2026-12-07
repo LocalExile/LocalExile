@@ -78,6 +78,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     internal Action<double, double>? OnslaughtFromFrenzy;
     internal Action<ChargeType, int, double>? ShareCharges;
     readonly List<ChargeGains.Gain> rollBuffer = [];
+    internal Action<ChargeType, int, double>? ShareLinkedCharges;
+    internal Action<ChargeType, int, double, bool>? ShareSupremeGrandstandingCharges;
 
     /// <summary>Events wait: the ticker works the character's stats out (outside the lock) before the next step.</summary>
     public bool Pending => !events.IsEmpty;
