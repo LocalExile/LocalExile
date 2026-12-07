@@ -1523,7 +1523,7 @@ public sealed class SkillCatalog
     public MonsterProjectileInfo? MonsterProjectile(int effectRow) => MonsterProjectile(effectRow, includeWeaponAttacks: false);
 
     /// <summary>The projectile of <c>mortar_with_ground_effects</c> by its <c>monster_projectile_variation</c> (0 without),
-    /// as the client's own table lists them (3.29.3 arm64: 11 entries at 0x10444a8a8, read at 0x10096be7c).</summary>
+    /// as the client's own table lists them (3.29.3c 0x1419ed840, jump table 0x1419ed8d8: 11 entries).</summary>
     static readonly string[] GroundMortarProjectiles = [.. new[]
     {
         "MalachaiMortar", "MalachaiMortar", "TarMortar", "MalachaiMortar", "MalachaiMortar", "NetMortar", "WebMortar",

@@ -132,8 +132,8 @@ static partial class Game
         else if (drain.Buff is null || drain.Until > drain.BuffUntil)
         {
             drain.BuffUntil = drain.Until;
-            ShowDot(player, id, ref drain.Buff, ref drain.BuffSource, new(EssenceDrainBuffRow, player.Id, active.SkillId,
-                U68: Buff.Seconds(drain.Until - ProjectileWorldTime(player))));
+            ShowDot(player, id, ref drain.Buff, ref drain.BuffSource, new(EssenceDrainBuffRow, active.Caster?.Id ?? player.Id,
+                active.SkillId, U68: Buff.Seconds(drain.Until - ProjectileWorldTime(player))));
         }
     }
 
@@ -256,6 +256,7 @@ static partial class Game
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     m.EssenceDrain.Clear();
+                    ShowEssenceDrain(player, id, m);
                 }
                 hits.Add((id, m, m.Life, damage, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);

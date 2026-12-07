@@ -485,7 +485,7 @@ static partial class Game
                 else if (dot.Buff is null)
                 {
                     // One buff for the debuff's life: shown once with its remaining time, replaced only when it ends.
-                    ShowDot(player, id, ref dot.Buff, ref dot.BuffSource, new(ContagionBuffRow, player.Id,
+                    ShowDot(player, id, ref dot.Buff, ref dot.BuffSource, new(ContagionBuffRow, dot.Active.Caster?.Id ?? player.Id,
                         dot.Active.SkillId, U68: Buff.Seconds(dot.Until - now)));
                 }
             }

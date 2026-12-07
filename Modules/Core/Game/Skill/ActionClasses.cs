@@ -111,7 +111,7 @@ public static class ActionClasses
             Ground = new("CausticCloud", Stat.GroundCausticArtVariation, GroundAt.ProjectileEnd),
         },
         new("Desecrate") { Ground = new("Desecration", null, GroundAt.Landing) },
-        // 3.29.3 arm64 (0x1008d8304): skill_art_variation 1-21 index the client's table, anything else the default.
+        // 3.29.3c (0x141acc6f0): skill_art_variation 1-21 index the client's table, anything else the default.
         new("DeceleratingProjectile")
         {
             Projectile = get => "Metadata/Projectiles/" + (get(Stat.SkillArtVariation) is >= 1 and <= 21 and var art

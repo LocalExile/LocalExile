@@ -408,11 +408,17 @@ public static partial class Game
         Stat.SupportMultipleProjectileDamagePlusPctFinal, Stat.SupportLesserMultipleProjectileDamagePlusPctFinal,
         Stat.SupportGreaterVolleyProjectileDamagePlusPctFinal, Stat.SupportParallelProjectilesDamagePlusPctFinal,
         Stat.SupportSlowerProjectilesDamagePlusPctFinal, Stat.SupportPierceProjectileDamagePlusPctFinal,
-        Stat.SupportForkProjectileDamagePlusPctFinal,
+        Stat.SupportForkProjectileDamagePlusPctFinal, Stat.SupportRainProjectileDamagePlusPctFinal,
+        Stat.SupportSplitProjectileDamagePlusPctFinal, Stat.ActiveSkillProjectileDamagePlusPctFinal,
     ];
 
-    static double ProjectileDotMore(Func<uint, int> own) => own(Stat.ProjectileDamageModifiersApplyToSkillDot) == 0 ? 1
-        : ProjectileDotMoreStats.Aggregate(1d, (more, stat) => more * Math.Max(0, 1 + own(stat) / 100d));
+    static double ProjectileDotMore(Func<uint, int> own)
+    {
+        if (own(Stat.ProjectileDamageModifiersApplyToSkillDot) == 0) return 1;
+        double more = 1;
+        foreach (uint stat in ProjectileDotMoreStats) more *= Math.Max(0, 1 + own(stat) / 100d);
+        return more;
+    }
 
     static double ToxicPodDps(Func<uint, int> get, Func<uint, int> own, bool totem = false,
         bool trap = false, bool mine = false, bool recentMine = false) =>
