@@ -290,10 +290,20 @@ public sealed class MapRunCatalog
                 quality = slot.Quality;
                 rarity = slot.Rarity;
                 corrupted = slot.Corrupted;
+                // The map item's own local_explicit_mod_effect_+% (the corruption implicit) raises each of its explicit
+                // values first, rounded down as on any other item; the Atlas map-mod effect then applies on top
+                // (estimated: the order is not in the client data). The local stat is not an area stat.
+                int ownEffect = ItemModStats.LocalValue(new Item(0, [], 0) { Mods = slot.Mods }, mods,
+                    Stat.LocalExplicitModEffectPlusPct);
                 foreach (var mod in slot.Mods.Where(m => m.Section == ModSection.Explicit))
                 {
                     var own = new Dictionary<uint, int>();
                     AddItemMods(own, [mod], mods);
+                    // Only stats the client marks scalable (Stats.IsScalable): rule ids, flags and counts keep their value.
+                    if (ownEffect != 0 && mods.ByHash(mod.Hash) is { } row)
+                        foreach (var stat in row.Stats)
+                            if (stat.Scalable && own.TryGetValue(stat.Id, out int value))
+                                own[stat.Id] = ItemModStats.Scale(value, ownEffect);
                     explicitMods.Add(own);
                     explicitModKinds.Add(mods.ByHash(mod.Hash)?.GenerationType ?? 0);
                 }

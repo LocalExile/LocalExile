@@ -88,6 +88,13 @@ public static partial class Game
             var sources = CharacterStatSources(player, nodes).Stats;
             outputs.Sources = sources;
             foreach (var (k, v) in sources) stats[k] = v;
+            if (GetIn(stats, Stat.ImmuneToStatusAilmentsWhileFocused) != 0 && GetIn(stats, Stat.HasFocus) != 0)
+            {
+                stats[Stat.ImmuneToElementalAilments] = 1;
+                stats[Stat.ImmuneToBleeding] = 1;
+                stats[Stat.ImmuneToPoison] = 1;
+                AddTo(stats, Stat.AvoidAllElementalStatusPct, 100);
+            }
             double now = AreaTime(player);
             if (ChaoticMightRemaining(player, now) is > 0 and var might)
             {
@@ -103,6 +110,7 @@ public static partial class Game
             if (MapModsOf(player) is { } map)
             {
                 AddTo(stats, Stat.MapPlayersNoRegenerationIncludingEs, map.Get(Stat.MapPlayersNoRegenerationIncludingEs));
+                AddTo(stats, Stat.CannotInflictExposure, map.Get(Stat.MapPlayerCannotExpose));
                 AddTo(stats, Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal,
                     map.Get(Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal));
                 AddTo(stats, Stat.MapPlayersSkillAreaOfEffectPlusPctFinal, map.Get(Stat.MapPlayersSkillAreaOfEffectPlusPctFinal));
@@ -217,7 +225,8 @@ public static partial class Game
         });
         Step(PlayerStatStep.CryMovement, (player, stats, _) =>
         {
-            if (Stat.BaseMovementVelocityPlusPct is var cryMovement) AddTo(stats, cryMovement, IntimidatingCryMovement(player));
+            if (Stat.BaseMovementVelocityPlusPct is var cryMovement)
+                AddTo(stats, cryMovement, ScaleReceivedBuff(IntimidatingCryMovement(player), GetIn(stats, Stat.BuffEffectOnSelfPlusPct)));
         });
         Step(PlayerStatStep.Golems, (player, stats, _) => AddGolemStats(player, stats));
         Step(PlayerStatStep.Offerings, (player, stats, _) => AddSelfOfferingStats(player, stats));
@@ -241,6 +250,7 @@ public static partial class Game
             ApplyThirstForBloodStats(player, stats);
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
+            KeepOnlyAdditionalTyrantAuraStats(player, auras);
             if (ManaStaffAura(player) is { } staff && WeaponRestricted(player, staff.Effect) is null)
             {
                 var (manaCost, block) = ManaStaffGrants(staff);
@@ -441,7 +451,9 @@ public static partial class Game
             if (OwnConsecratedGroundAccuracy(player, FlaskGet) is long accuracy and not 0)
                 AddTo(stats, Stat.AccuracyRatingPlusPct, accuracy);
             AddItemUtilityFlaskRawStats(stats, running, Stats);
-            if (TimedUnholyMightActive(player, AreaTime(player))) stats[Stat.HasUnholyMight] = 1;
+            if (TimedUnholyMightActive(player, AreaTime(player))
+                || player.EnergyShield.Current == 0 && GetIn(stats, Stat.UnholyMightWhileYouHaveNoEnergyShield) > 0)
+                stats[Stat.HasUnholyMight] = 1;
             if (GetIn(stats, Stat.HasUnholyMight) > 0)
             {
                 AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
@@ -503,6 +515,12 @@ public static partial class Game
                 stats[Stat.PhysicalDamageReductionRating] = player.Pools.ArmourAt(moving);
             if (Stat.EvasionRating is var evasionKey)
                 stats[evasionKey] = PlayerEvasion(player, statsAt, stats);
+            if (Get(Stat.HasFocus) != 0
+                && Get(Stat.EvasionRatingPctAsLifeRegenerationPerMinuteDuringFocus) is int evaRegenPct and > 0)
+            {
+                int evasion = Stat.EvasionRating is var ek ? stats.GetValueOrDefault(ek) : 0;
+                if (evasion > 0) AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, (long)evasion * evaRegenPct / 100);
+            }
             WithLeechConditions(player, stats);
             // The low-life flag the damage pipeline reads (Pain Attunement's "30% more Spell Damage when on Low Life"), kept
             // here with the other live state flags so it cannot go stale with the cached stat head.

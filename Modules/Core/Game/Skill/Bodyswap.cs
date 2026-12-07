@@ -59,7 +59,8 @@ public static partial class Game
         var stats = SkillAreaStats(player, own, effect, caster);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         double areaMore = corpse ? Math.Max(0, 1 + Get(Stat.CorpseWarpAreaOfEffectPlusPctFinalWhenConsumingCorpse) / 100d) : 1;
-        return SkillArea.Radius(CorpseBodyswapBaseRadius, Get, spell: true, areaMore);
+        int baseRadius = own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        return SkillArea.Radius(baseRadius > 0 ? baseRadius : CorpseBodyswapBaseRadius, Get, spell: true, areaMore);
     }
 
     static bool ScheduleCorpseBodyswap(Player player,
@@ -97,7 +98,11 @@ public static partial class Game
         session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y), "Bodyswap landing");
         Hit(from);
         Hit(to);
-        if (target.Corpse) session.ApplyCorpseExplosion(gem.Id, target.Monster.MaxLife, to, radius, now);
+        if (target.Corpse)
+        {
+            session.ShowCorpseExplosionEffect(to, radius);
+            session.ApplyCorpseExplosion(gem.Id, target.Monster.MaxLife, to, radius, now);
+        }
 
         void Hit((int X, int Y) at)
         {
@@ -152,8 +157,8 @@ public static partial class Game
             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y), "Bodyswap totem landing");
             var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
             double more = Math.Max(0, 1 + GolemStat(source.Stats, Stat.SupportTotemDamagePlusPctFinal) / 100d);
-            TotemNovaLocked(player, session, totem, from, radius, sequence, damageMore: more, sharedCritical: critical);
-            TotemNovaLocked(player, session, totem, to, radius, sequence, damageMore: more, sharedCritical: critical);
+            TotemNovaLocked(player, session, totem, from, radius, sequence, sharedCritical: critical);
+            TotemNovaLocked(player, session, totem, to, radius, sequence, sharedCritical: critical);
             if (target.Corpse)
                 session.ApplyCorpseExplosion(totem.SkillId, target.Monster.MaxLife, to, radius, contact, more: more, totem: true);
         });

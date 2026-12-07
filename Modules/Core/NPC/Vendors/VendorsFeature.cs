@@ -54,6 +54,8 @@ static class VendorsFeature
         {
             if (PlayerInventories.Row(buy.InventoryId) is byte rewardRow)
                 await ClaimNpcReward(player, buy.ItemId, rewardRow, buy.X, buy.Y);
+            else if (IsGoldNpcReward(player, buy.ItemId))
+                await ClaimNpcReward(player, buy.ItemId);
             return;
         }
         if (PlayerInventories.Row(buy.InventoryId) is byte row)
@@ -254,6 +256,18 @@ static class VendorsFeature
             return;
         }
         var candidate = items.Items(row).FirstOrDefault(i => i.Id == itemId);
+        // A socketed passive jewel leaves only through the pick-up or a swap (Items.cs: PickUpItem, HeldOntoItem,
+        // PlaceItem), which check the tree it holds up.
+        if (candidate is not null && row == PlayerInventories.PassiveJewels)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is socketed in the passive tree");
+            return;
+        }
+        if (candidate is not null && GameEvents.HoldsItems(player, row))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: row {row} keeps item {itemId}");
+            return;
+        }
         if (candidate is not null && IsQuestItem(player, candidate.Item))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is a quest item");
@@ -405,8 +419,13 @@ static class VendorsFeature
         }
         lock (player.Npcs) if (player.Sale == sale) player.Sale = null;
         await Send(player, InstanceNpcs.TradeClose(0, accepted), $"0x00b9 sell window closed ({(accepted ? "accepted" : "cancelled")})");
+        if (sale is not null && !player.Closed && !player.LeavingArea)
+            await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                accepted ? InstanceProtocol.BackendErrorId.TradeAccepted : InstanceProtocol.BackendErrorId.TradeCancelled),
+                $"0x0018 vendor trade {(accepted ? "accepted" : "cancelled")}");
         // The client is still talking to the NPC (session +0xd7c0 = 2, +0xd7c4 = the NPC, live 2026-10-19) and the player cannot
-        // move until 0x84 with object 0 ends the talk. Cancel sends 0x85 for it, Accept sends nothing, so end it here.
+        // move until 0x84 with object 0 ends the talk (which also plays the NPC's NPCAudios2 farewell, FUN_142150700).
+        // Cancel sends 0x85 for it, Accept sends nothing, so end it here.
         player.TalkingTo = 0;
         player.InNpcTalk = false;
         await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (sale over)");
@@ -496,14 +515,14 @@ static class VendorsFeature
 
     internal static async Task RefreshKirac(Player player)
     {
-        if (player.Shop is not { } shop || VendorCatalog.Default.Find(shop.Npc.Npc.Id)?.Kind != "Kirac")
+        if (player.Shop is not { } shop || VendorCatalog.Default.Find(shop.Npc.Npc.Id)?.Kind != KiracStock.Kind)
         { await player.Commands!.Reply("Open Kirac's shop first."); return; }
         var window = Saves.Atomically(() =>
         {
-            if (PersonalStashOf(player).TrySpendGold(KiracProgress.For(PersonalStashOf(player)).ShopRerollCost) is null) return null;
+            if (PersonalStashOf(player).TrySpendGold(KiracTiers.For(PersonalStashOf(player)).ShopRerollCost) is null) return null;
             return BuildWindow(player,shop.Npc,[],refresh:true);
         });
-        if (window is null) { await player.Commands!.Reply($"Kirac's refresh costs {KiracProgress.For(PersonalStashOf(player)).ShopRerollCost} Gold."); return; }
+        if (window is null) { await player.Commands!.Reply($"Kirac's refresh costs {KiracTiers.For(PersonalStashOf(player)).ShopRerollCost} Gold."); return; }
         
         await Send(player,InstanceEntities.Gold(PersonalStashOf(player).Gold),"0x02aa Kirac refresh");
         uint npcObject = player.Npcs.FirstOrDefault(p => p.Value == shop.Npc).Key;

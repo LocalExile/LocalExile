@@ -91,7 +91,7 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
   Remaining: a live check of Lilly and Siosa once Act 6 and The Library are reachable (the towns have no walk-map
   capture yet).
 - **Corruption and Vaal skills:** Vaal Orb outcomes on gems (one level over the cap, quality up to 23%, the Vaal
-  variant), the Lapidary Lens's double corruption, and supported Vaal skill executors.
+  variant) and supported Vaal skill executors (the Temple's gem corruption has its rules: 13-items.md).
   Soul collection/budget payloads are implemented; native acceptance remains in skills-and-combat.
   Goes with item corruption (#60).
 - **Bonus levels:** local all-gem, active/support and GemTags family level/quality bonuses now feed the effective gem

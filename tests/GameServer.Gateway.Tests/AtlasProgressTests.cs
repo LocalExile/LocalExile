@@ -41,12 +41,37 @@ public sealed class AtlasProgressTests
         Assert.False(AtlasProgress.MeetsBonusObjective(MapRun(0, ItemRarity.Rare, corrupted: true)));
         Assert.False(AtlasProgress.MeetsBonusObjective(MapRun(17, ItemRarity.Rare, corrupted: true)));
 
+        // A non-unique map below the node's natural tier earns no bonus; unique maps and maps at the tier do.
+        var strand = AtlasProgress.Find("MapWorldsStrand")!;
+        int natural = Game.MapDevices.Atlas!.ByHash16(strand.Hash16)!.Tier;
+        Assert.True(strand.IsNormalMap && natural > 1);
+        MapDevice.Run StrandRun(int tier, ItemRarity rarity) =>
+            new("Tester", new MapDevice.MapArea(strand.Hash16, strand.Id, strand.Name, tier),
+                new MapMods(new Dictionary<uint, int>()) { MapRarity = rarity, Corrupted = true });
+        Assert.False(AtlasProgress.MeetsBonusObjective(StrandRun(natural - 1, ItemRarity.Rare), strand));
+        Assert.True(AtlasProgress.MeetsBonusObjective(StrandRun(natural, ItemRarity.Rare), strand));
+        Assert.True(AtlasProgress.MeetsBonusObjective(StrandRun(natural - 1, ItemRarity.Unique), strand));
+
         Assert.True(AtlasProgress.Complete(data, [Chateau]));
         Assert.Contains(Chateau.Id, AtlasProgress.Completed(data));
         Assert.Empty(AtlasProgress.BonusCompleted(data));
 
         Assert.True(AtlasProgress.CompleteBonus(data, [Chateau]));
         Assert.False(AtlasProgress.CompleteBonus(data, [Chateau]));
+        Assert.Single(AtlasProgress.BonusCompleted(data));
+
+        // Standard catch-up: only on a permanent league, and only once a Voidstone was acquired; completion only.
+        Assert.True(StandardCatchUp.IsPermanent("Standard"));
+        Assert.False(StandardCatchUp.IsPermanent("Allflame"));
+        var atlas = Game.MapDevices.Atlas!;
+        var lowest = AtlasProgress.Maps.First(n => n.IsNormalMap && !n.RequiresSpecificItem && atlas.ByHash16(n.Hash16) is { Tier: 1 });
+        Assert.False(StandardCatchUp.Apply(player, data, strand));
+        Assert.DoesNotContain(lowest.Id, AtlasProgress.Completed(data));
+        StandardCatchUp.Latch(player);
+        Assert.True(StandardCatchUp.Apply(player, data, strand));
+        Assert.Contains(lowest.Id, AtlasProgress.Completed(data));
+        var above = AtlasProgress.Maps.First(n => n.IsNormalMap && !n.RequiresSpecificItem && atlas.ByHash16(n.Hash16) is { } l && l.Tier > natural);
+        Assert.DoesNotContain(above.Id, AtlasProgress.Completed(data));
         Assert.Single(AtlasProgress.BonusCompleted(data));
     }
 
@@ -89,6 +114,33 @@ public sealed class AtlasProgressTests
         Assert.Equal(split.Length, empty.Length);
         Assert.Equal(split[..7], empty[..7]);
         Assert.All(empty[7..], b => Assert.Equal(0, b));
+    }
+
+    [Fact]
+    public void AnAdjacentCompletionOrSocketedVoidstoneRevealsTheCornerWithoutBonusCredit()
+    {
+        // Primordial Pool can be completed without its bonus (for example, on an uncorrupted red map).
+        var approach = AtlasProgress.Find("MapWorldsPrimordialPool")!;
+        byte[] packet = AtlasProgress.FullMessage(new HashSet<string> { approach.Id }, new HashSet<string>());
+        static bool Revealed(byte[] message, int row) => (message[7 + row / 8] & (1 << (row % 8))) != 0;
+
+        Assert.True(Revealed(packet, 137)); // Tangled Watchstone slot, the entrance to Eater and Exarch.
+        Assert.False(Revealed(packet, 136));
+        Assert.False(Revealed(packet, 138));
+        Assert.False(Revealed(packet, 139));
+        Assert.False(Revealed(packet, 151)); // The bosses have not been defeated.
+        Assert.False(Revealed(packet, 152));
+        Assert.All(packet[(7 + 22)..], b => Assert.Equal(0, b));
+
+        // The Originator's Voidstone does not require completing either of its socket node's neighbours.
+        var noCompletions = new HashSet<string>();
+        byte[] socketed = AtlasProgress.FullMessage(noCompletions, noCompletions,
+            AtlasProgress.VoidstoneMask(new HashSet<int> { 3 }));
+        Assert.True(Revealed(socketed, 136));
+        Assert.False(Revealed(socketed, 137));
+        Assert.False(Revealed(socketed, 138));
+        Assert.False(Revealed(socketed, 139));
+        Assert.All(socketed[(7 + 22)..], b => Assert.Equal(0, b));
     }
 
     [Fact]

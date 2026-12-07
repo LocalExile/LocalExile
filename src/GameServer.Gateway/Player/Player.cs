@@ -473,6 +473,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;
+    /// <summary>Hostile but not part of the area's remaining-monsters count (a hidden daemon an encounter spawns).</summary>
+    public bool ExcludedFromRemaining;
     /// <summary>A shrine's ally (the Skeletal shrine's skeletons): it fights the player's enemies as a minion does while
     /// not being one. GGG's shrine summons are the shrine's, not the player's ("You are not considered to be summoning
     /// them": your modifiers do not apply), so it carries no <c>is_player_minion</c> stat, takes no minion modifier, is
@@ -508,6 +510,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Optional non-lethal life floor owned by an encounter controller: when damage would reduce life to 0,
     /// life stops at 1 and this callback runs synchronously in the area's frame instead of killing the monster.</summary>
     public Action<SpawnedMonster>? OnNonLethalZero;
+    /// <summary>One-shot lethal-hit hook: the first hit that would kill this monster leaves it at 1 life, clears this field and
+    /// runs the callback synchronously in the area's frame (the owner decides when the real death comes). Unlike
+    /// <see cref="OnNonLethalZero"/> it is not an encounter marker: other systems still treat the monster as ordinary until it fires.</summary>
+    public Action<SpawnedMonster>? OnFirstLethal;
     // No damage, ailments, impale or hit reaction while a scripted grace runs.
     public bool DamageImmune;
     public bool Invulnerable => DamageImmune || KingGrace || RitualGrace || FetishGrace || EntranceGrace || LifePhases?.Active == true;
@@ -1159,7 +1165,11 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public void InvalidateIncomingHits(bool clear = true)
     {
         if (PlayerLife == 0 || Closed)
-        { PaidChannel = null; NonChaosDotBypassCarry = NonChaosDotTakenCarry = ChaosDotBypassCarry = ChaosDotManaCarry = 0; }
+        {
+            PaidChannel = null;
+            NonChaosDotBypassCarry = NonChaosDotTakenCarry = NonChaosDotManaCarry =
+                ChaosDotBypassCarry = ChaosDotManaCarry = LightningGroundDotCarry = 0;
+        }
         IncomingHitEpoch++;
         // The action state machine replaces the old swing epoch argument. Retired work cannot
         // resume after a failed transfer, even when admission reopens on this same connection.

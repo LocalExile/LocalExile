@@ -27,7 +27,9 @@ public sealed class InstancePauseLifecycleTests
             var leaver = runtime.PlayerOf(instance, wire, "Leaver");
             await Game.SetPaused(leaver, true);
             Assert.False(instance.World.Clock.IsRunning);
+            leaver.LightningGroundDotCarry = 0.75;
             Close(leaver);
+            Assert.Equal(0, leaver.LightningGroundDotCarry);
             Assert.True(instance.World.Clock.IsRunning);
             Assert.Null(instance.World.PausedBy);
 

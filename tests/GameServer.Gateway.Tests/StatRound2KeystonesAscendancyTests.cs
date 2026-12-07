@@ -10,7 +10,43 @@ public sealed class StatRound2KeystonesAscendancyTests
     {
         Equipped_hollow_palm_stats_and_default_attack_timing_agree();
         Keystones_HollowPalm_DiscipleOfKitava_NaturesPatience_VeteransAwareness_work_end_to_end();
+        NaturesPatiencePublishesAndClearsTheTravelSkillRestriction();
         Ascendancy_and_Bloodline_stats_spellslinger_guardian_warcry_phys_to_fire_auras_chaos_ailments_and_regen_work();
+    }
+
+    static void NaturesPatiencePublishesAndClearsTheTravelSkillRestriction()
+    {
+        using var registration = Game.InstallKeystoneMechanics();
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        player.Clock.Stop();
+        double now = Game.AreaTime(player);
+        player.Walk.Teleport(100, 100, now);
+
+        var jewel = Game.Uniques.Create("Natural Affinity", new Random(1))!;
+        Game.ItemsOf(player).Add(PlayerInventories.PassiveJewels, 20, 0, jewel);
+        player.Character.Passives.Add(Game.PassivesFor(player).JewelNodeForSlot(20)!.Value);
+        player.Character.ClusterPassives.Add(199);
+        player.StatSourcesCache = null;
+        Assert.Equal(1, Game.CharacterStatSources(player).Stats.GetValueOrDefault(Stat.KeystoneNaturesPresence));
+
+        Game.StepKeystoneMechanicsLocked(player, now);
+        Game.StepKeystoneMechanicsLocked(player, now + 1.1);
+
+        const ushort row = 2033;
+        var definition = BuffRows.Of(row);
+        Assert.NotNull(definition);
+        Assert.Equal("nature_grasping_vines_buff", definition.Id);
+        Assert.Equal(Stat.YourTravelSkillsAreDisabled, definition.GrantedStats[3]);
+        var buff = player.Area.Buffs.Get(player.Id, row, player.Id);
+        Assert.NotNull(buff);
+        uint[] values = [unchecked((uint)-16), 0u, 0u, 1u];
+        Assert.Equal(InstanceEntities.AddBuff(player.Id, 1, row, player.Id, values: values,
+            stacks: 2, u82: BuffRows.WireU82(definition, null)), buff.Add(player.Id, 1));
+
+        player.Walk.Order(150, 100, now + 1.2);
+        Game.StepKeystoneMechanicsLocked(player, now + 1.3);
+        Assert.Null(player.Area.Buffs.Get(player.Id, row, player.Id));
     }
 
     static void Equipped_hollow_palm_stats_and_default_attack_timing_agree()
@@ -171,13 +207,26 @@ public sealed class StatRound2KeystonesAscendancyTests
         Assert.Equal(0, movingVines.GetValueOrDefault(Stat.YourTravelSkillsAreDisabled));
         Assert.Equal(1000, IncomingResourceDefences.Taken(1000, movingVines.GetValueOrDefault));
         player.Walk.Teleport(100, 100, 17.0);
+        // Monster-hit vines (Nightmare map) share the buff: 3 vines, -8% movement each, broken by moving.
+        Game.AddHitGraspingVinesLocked(player, 3, 17.5);
+        var hitVines = Game.WithKeystoneMechanicStats(player, new Dictionary<uint, int>(), 17.5);
+        Assert.Equal((3, -24, 1), (hitVines.GetValueOrDefault(Stat.GraspingVineCount),
+            hitVines.GetValueOrDefault(Stat.GraspingVinesMovementSpeedPlusPctFinal), hitVines.GetValueOrDefault(Stat.YourTravelSkillsAreDisabled)));
+        player.Walk.Order(150, 100, 17.6);
+        // Vines break gradually (one per 0.25 s of travel, estimated): still 3 right after moving starts, a hit while moving adds, ~0.75 s breaks 3.
+        Assert.Equal(3, Game.WithKeystoneMechanicStats(player, new Dictionary<uint, int>(), 17.7).GetValueOrDefault(Stat.GraspingVineCount));
+        Game.AddHitGraspingVinesLocked(player, 2, 17.7);
+        Assert.Equal(5, Game.WithKeystoneMechanicStats(player, new Dictionary<uint, int>(), 17.7).GetValueOrDefault(Stat.GraspingVineCount));
+        Assert.Equal(2, Game.WithKeystoneMechanicStats(player, new Dictionary<uint, int>(), 18.35).GetValueOrDefault(Stat.GraspingVineCount));
+        player.Walk.Teleport(100, 100, 19.0);
 
         // 4. Veteran's Awareness: non-Vaal Guard active -> +10% all ele res, +10% max ele res, +20% phys DR; expired within 4s -> 20% more dmg taken.
         var veteransStats = new Dictionary<uint, int> { [Stat.KeystoneVeteransAwareness] = 1 };
         var guard = Game.TriggeredGuards.GetValue(player, _ => new(player.ProjectileEpoch, Game.CombatLifetime));
         guard.Effect = "QuickGuard";
         guard.Until = 25.0;
-        var guardActive = Game.WithKeystoneMechanicStats(player, veteransStats, 21.0);
+        var guardActive = Game.WithKeystoneMechanicStats(player,
+            Game.WithTriggeredGuard(player, new(veteransStats)), 21.0);
         Assert.Equal(10, guardActive.GetValueOrDefault(Stat.BaseResistAllElementsPct));
         Assert.Equal(10, guardActive.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct));
         Assert.Equal(20, ChargeEffects.Reduction(guardActive.GetValueOrDefault).Physical);
@@ -187,6 +236,10 @@ public sealed class StatRound2KeystonesAscendancyTests
         Assert.Equal(0, guardExpired.GetValueOrDefault(Stat.BaseResistAllElementsPct));
         Assert.Equal(20, guardExpired.GetValueOrDefault(Game.VeteransAwarenessDamageTakenFinalStat));
         Assert.Equal(1200, IncomingResourceDefences.Taken(1000, guardExpired.GetValueOrDefault));
+        double guardDamageCarry = 0;
+        Assert.Equal(120, IncomingResourceDefences.TakenOverTime(100, guardExpired.GetValueOrDefault, ref guardDamageCarry));
+        Assert.Equal(120, Game.DamagePlayerHitTyped(player, 100, 0, 0, 26.0, guardExpired,
+            DamagePacket.Of(DamageType.Physical, 100, 100)));
 
         var guardAfter4s = Game.WithKeystoneMechanicStats(player, veteransStats, 29.5);
         Assert.Equal(0, guardAfter4s.GetValueOrDefault(Game.VeteransAwarenessDamageTakenFinalStat));

@@ -253,6 +253,47 @@ public sealed class TotemTests
         finally { Game.AreaUpdateContext.Value = previous; }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Shockwave_goes_off_on_its_target_with_nova_spells_cast_at_target_location(bool projected)
+    {
+        var clock = new ViperStrikeMambaTests.AttackClock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.Walk.Teleport(20, 100, clock.At);
+        player.ProjectileRuntimeState = fixture.Session;
+        using var stats = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+        {
+            if (owner == player && projected) values[Stat.NovaSpellsCastAtTargetLocation] = 1;
+            return values;
+        });
+        ushort skillId = Assert.Single(fixture.Equip(("Shockwave Totem", 1)));
+        var skill = Game.SupportedSkill(player, skillId);
+        var variety = Game.TotemVariety(player, skill.Effect)!;
+        // Closer to the totem but hidden: never the nova's target, and alone it starts no cast (with or without the stat).
+        player.Area.Monsters.Add(902, new SpawnedMonster("hidden", new(57, 60, 0), 0, 0, 1000) { WorldHidden = true });
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            Assert.NotNull(await Game.CreateTotem(player, skillId, skill.Effect, skill.Level, variety, (57, 100)));
+            var strike = Assert.Single(player.Totems.All).Strike!;
+            Game.TickTotemUses(player);
+            Assert.False(strike.NextCast > clock.At);
+            // In totem range (80) but well outside the nova's radius around the totem.
+            var target = new SpawnedMonster("target", new(120, 100, 0), 0, 0, 1000);
+            player.Area.Monsters.Add(901, target);
+            Game.TickTotemUses(player);
+            Assert.True(strike.NextCast > clock.At);
+            clock.At = strike.NextCast;
+            using (Game.ProjectileMutation(player, advance: false))
+                fixture.Session.AdvanceTo(GameServer.Core.Projectiles.ProjectileRuntime.Time(clock.At));
+            Assert.Equal(projected, target.Life < target.MaxLife);
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
     [Fact]
     public async Task Decoy_totem_is_a_monster_target_until_it_dies()
     {

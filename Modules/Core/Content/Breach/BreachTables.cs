@@ -581,7 +581,10 @@ public static class BreachTables
         {
             double angle = idx * 2.399963229728653, radius = 5 + Math.Sqrt(idx) * 2;
             var at = ((int)Math.Round(cell.X + Math.Cos(angle) * radius), (int)Math.Round(cell.Y + Math.Sin(angle) * radius));
-            await DropGroundItem(player, at, drop.Item, "Breach chest drop");
+            // A Grasping Coffer can give a Foulborn unique directly (poewiki "Foulborn unique item").
+            var item = drop.Item.Rarity == ItemRarity.Unique && rng.NextDouble() < BreachGenesisTree.FoulbornBaseChance
+                && BreachGenesisTree.FoulbornCopy(player, drop.Item, 1, rng) is { } foulborn ? foulborn : drop.Item;
+            await DropGroundItem(player, at, item, "Breach chest drop");
             idx++;
         }
     }

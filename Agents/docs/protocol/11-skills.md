@@ -1800,7 +1800,9 @@ action does the same: for a self-targeted skill (target types 4 and 10) it repla
 unless `virtual_self_targeted_skills_target_location_instead` (0x2a6e) or `virtual_nova_spells_cast_at_marked_target`
 (0x5361) is set (`FUN_1419439e0`).
 Totem, mine and trap skills are left out, so Shockwave Totem and Stormblast Mine go off where they are aimed, and so do
-Novas without a self target (Dark Pact, Ice Nova of Frostbolts).
+Novas without a self target (Dark Pact, Ice Nova of Frostbolts). The totem's own shockwave is not this rule: with
+`nova_spells_cast_at_target_location` it goes off on the nearest targetable monster in the totem's range
+(`TotemUseLocked`), else around the totem.
 0x2a6e is `casting_spell` AND `skill_is_nova_skill` (0x2a6c) AND the caster's `nova_spells_cast_at_target_location`
 (0x2a6d) (`FUN_14289d210`, registered by `FUN_1400dc6c0`), and the skill input handler `FUN_140121a30` reads it for the
 skill it builds a use for.
@@ -1863,10 +1865,18 @@ the player less its size is within 40 cells × (1 + `flicker_strike_teleport_ran
 `apply_cut_debuff_on_hit`), else the hostile monster in range nearest the aimed point (`0x141a60180`), else none and
 it strikes in place. A predictive client's 0x1ab echo snaps only at 92+ cells, so the Gateway sends S→C 0x1b7 to
 the landing (`FlickerStrike`); the action still keeps the use's sequence for the camera's smoothing (+0x11d0).
-Where GGG lands the player beside the target is not on the client; the Gateway uses the target's cell.
+Where GGG lands the player beside the target is not on the client (nor published); the Gateway's local rule
+(`FlickerDestination`, `PickFlickerLanding`): a random cell in a ring around the target (from just clear of its body to
+`FlickerLandingOuterRadius`) that the player can stand on clear of stationary objects (NPCs, stashes, chests), in sight
+of the target and within the strike's reach, preferring cells at least three cells from where the player stood, so
+repeats on one target land around it; with no fitting ring cell, a cell inside the ring, else the movement landing, the
+target's cell or a detour's end. A target behind a pillar or a corner is reached by a short walkable detour (bounded
+`ClientPathfinder.FindPath`); one sealed behind a wall or a closed door is skipped for the next candidate, and with none
+reachable the use is refused. The client's pick has no line-of-sight test (`0x141a5fa50`): skipping a sealed target is
+the server's own rule. A Multistrike repeat goes to a random reachable monster in range. Not checked live.
 Its buff (BuffDefinitions 1344 `flicker_strike_speed_boost`, `base_movement_velocity_+%`) is the server's too:
-each use gives it for the skill's duration, and its bonus is in the movement speed the Gateway sends; increased buff
-effect does not scale it yet.
+each use gives it for the skill's duration, scaled by `skill_buff_effect_+%` and `buff_effect_on_self_+%` (floored at
+0%), and its bonus is in the movement speed the Gateway sends.
 
 A transfigured gem (`AltX`, `AltY`) swings its base gem's rig clip: Holy Sweep of Hammerfalls shares Sweep's
 Animation row 173 and `sweep_maul` (contact 350 of 1375 ms), so `GemAttackContactDelay` falls back to the base Id
