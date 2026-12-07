@@ -342,7 +342,11 @@ public static partial class Game
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
         var stacked = ItemDrops.Stacked(drops);
-        if (award) modded?.Award();
+        if (award)
+        {
+            modded?.Award();
+            if (stacked.Count > 0 && GameEvents.HandleKillLoot.For(player).Any(handle => handle(player, m, stacked))) return [];
+        }
         return stacked;
     }
 

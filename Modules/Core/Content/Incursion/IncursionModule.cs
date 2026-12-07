@@ -32,7 +32,9 @@ public sealed class IncursionModule : IModule
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.Leaving(player));
+        GameEvents.PlayerDeath.Add(id, encounter.OnDeath);
         GameEvents.Kill.Add(id, encounter.Killed);
+        GameEvents.HandleKillLoot.Add(id, encounter.DeferLoot);
         // "Enter Incursion": NPCTalkCategory OpenIncursionPortal on Metadata/NPC/League/Incursion/TreasureHunterWild,
         // whose script ends the chat (FinishNPCChat) before the portal opens. Only the instance's own Alva.
         GameEvents.NpcOption.Add(id, async talk =>
@@ -47,6 +49,7 @@ public sealed class IncursionModule : IModule
             return await encounter.Talk(player);
         });
         GameEvents.ObjectUse.Add(id, encounter.OnUse);
+        GameEvents.GroundItemUse.Add(id, encounter.UsePassageStone);
     }
 
     public static Item Prepare(Player player, Item item)

@@ -564,6 +564,10 @@ public static partial class Game
         SpawnPackMonster(0, player, variety, level, rarity, x, y, alone: false, unrisen: false,
             extraMods: extraMods, ownedCurrent: current, bulk: true, register: register);
 
+    public static Task<uint> SpawnEncounterMonster(Player player, MonsterCatalog.Variety variety,
+        byte level, MonsterRarity rarity, int x, int y, Action<uint> register) =>
+        SpawnPackMonster(0, player, variety, level, rarity, x, y, log: false, alone: false, bulk: true, register: register);
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
