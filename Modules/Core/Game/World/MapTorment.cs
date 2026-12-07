@@ -321,7 +321,16 @@ public static partial class MapTorment
             if (area.Spirits is null || player.Closed || player.LeavingArea) return;
             await PayOut(player, area);
             await Present(player, area);
-            if (IsMonsterRunner(player)) await Drive(player, area, Math.Clamp(seconds, 0, 1));
+            if (IsMonsterRunner(player))
+            {
+                await Drive(player, area, Math.Clamp(seconds, 0, 1));
+                uint[] arsonists;
+                lock (area.Marks)
+                    arsonists = [.. area.Marks.Where(entry => entry.Value.Spirits.Contains(3)).Select(entry => entry.Key)];
+                foreach (uint id in arsonists)
+                    if (player.Area.Monsters.TryGetValue(id, out var monster))
+                        StartArsonistFirestorm(player, id, monster);
+            }
             FlushMarks(player, area);
         }
         finally { area.Gate.Release(); }
