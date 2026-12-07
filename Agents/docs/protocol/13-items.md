@@ -1161,6 +1161,17 @@ checks the input); what the next Lens does after a cap (here the capped level is
 another blue gem stays level 6); league gem limits (`LeagueRules.AllowsGemBase`, e.g. Ruthless) are not applied to the
 result; the Lens has no natural source yet.
 
+### Veiled Scarab (2026-12-07)
+
+`Metadata/Items/Currency/CurrencyStackedScarab`, CurrencyItems action `create_random_scarab`, text "Right Click to
+reveal a random Scarab". Its CurrencyUseType is 1, the Stacked Deck's, so it opens on the deck's path (inventory and
+stash use): one item per click, the result onto the cursor (or the inventory when the cursor is busy); Ctrl +
+right-click puts it in the inventory, Shift + right-click drops it on the ground (not in town). The scarab is one draw
+from the player's league scarab drop pool (`ItemDrops.Scarab`, see [drop data](../dev/drop-data-schema.md)), stack
+size 1. The "drew a card" chat line (ClientString 8009) names divination cards, so a revealed scarab sends none.
+Unknown: the real reveal weights (the scarab drop weights stand in); whether the game posts a chat line on Ctrl +
+right-click.
+
 ### Fracturing Orb (2026-10-21, verified live; rules rechecked 2026-10-30)
 
 `CurrencyFractureRare`, same handler (0x71, 0x72 with Shift). As the official orb: a rare item with at least four explicit
