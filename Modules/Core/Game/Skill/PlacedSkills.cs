@@ -495,7 +495,7 @@ public static partial class Game
             if (admission.Mine && (count = admittedMines = ReservableMineCount(player, admission.Skill, gem, count, limit)) == 0)
                 return null;
             while (limit > 0 && player.Placed.All.Values.Count(p => p.Mine == admission.Mine) + count > limit
-                && player.Placed.All.Values.Where(p => p.Mine == admission.Mine).MinBy(p => (p.Armed, p.Id)) is { } oldest)
+                && player.Placed.All.Values.Where(p => p.Mine == admission.Mine).MinBy(p => p.Id) is { } oldest)
                 RemovePlacedLocked(player, oldest, bytes);
             if (bytes.Count == 0) return null;
             ClampReservedResources(player);
@@ -648,7 +648,7 @@ public static partial class Game
                     }
                     while (player.Placed.All.Values.Count(p => p.Mine == admission.Mine) > limit)
                     {
-                        var trim = player.Placed.All.Values.Where(p => p.Mine == admission.Mine).MinBy(p => (p.Armed, p.Id))!;
+                        var trim = player.Placed.All.Values.Where(p => p.Mine == admission.Mine).MinBy(p => p.Id)!;
                         if (trim.Id == id)
                         {
                             // This object has not published a create in this packet yet. Removing it is local state
@@ -1045,7 +1045,14 @@ public static partial class Game
         int seconds = ageMs / 1000;
         damageMore += Math.Clamp((long)damageRate * seconds, 0, 100) / 100d;
         areaIncrease = (int)Math.Clamp((long)areaRate * seconds, 0, 100);
-        return areaIncrease == 0 ? placed : placed with { Own = WithInventionArea(placed.Own, areaIncrease) };
+        return areaIncrease == 0 ? placed : WithPlacedDistiller(placed, placed with { Own = WithInventionArea(placed.Own, areaIncrease) });
+    }
+
+    static PlacedSkills.Placed WithPlacedDistiller(PlacedSkills.Placed from, PlacedSkills.Placed to)
+    {
+        if (!ReferenceEquals(from, to) && PlacedDistillers.TryGetValue(from, out var distiller))
+            PlacedDistillers.AddOrUpdate(to, distiller);
+        return to;
     }
 
     static IReadOnlyDictionary<uint, int> WithInventionArea(IReadOnlyDictionary<uint, int> own, int increase) =>
@@ -1906,7 +1913,8 @@ public static partial class Game
                     LandPlacedRecordsLocked(player, placed, now, bytes);
                     if (now < placed.Armed || now < placed.TrapRearmAt) continue;
                     string? effect = SkillsFor(player).EffectId(placed.Effect);
-                    if (placed.Mine && IsPyroclastMine(effect)) KeepEnemyMineAura(player, placed, pyroclast: true);
+                    if (placed.Mine && (placed.Landed || now >= placed.LandAt) && IsPyroclastMine(effect))
+                        KeepEnemyMineAura(player, placed, pyroclast: true);
                     if (placed.Mine && !MineCanDetonateFrom(placed, playerAt, now))
                     {
                         if (now >= placed.DetonateAt) placed.DetonateAt = double.PositiveInfinity;
@@ -1945,7 +1953,7 @@ public static partial class Game
                             && Dist(m.Value.Walk.Position(now), placed.At) <= placed.TriggerRadius));
                     if (!skitter && !nearby && !expired && now < placed.DetonateAt) continue;
                     var releasePlaced = placed.Mine && !placed.Landed && now < placed.LandAt
-                        ? placed with { At = PlacedPosition(placed, now) } : placed;
+                        ? WithPlacedDistiller(placed, placed with { At = PlacedPosition(placed, now) }) : placed;
                     bool enemyForCharges = placed.Mine
                         ? GolemStat(placed.Own, Stat.SupportLocusMineMinesAlwaysTargetYourLocation) == 0
                             && player.Area.MonstersNear(releasePlaced.At, 60).Any(m => ArcProxyTarget(player, m.Key, m.Value)
@@ -2024,13 +2032,13 @@ public static partial class Game
                     if (rearmMine)
                     {
                         RemoveEnemyMineAura(player.Area, placed.Id);
-                        var rearming = placed with
+                        var rearming = WithPlacedDistiller(placed, placed with
                         {
                             Armed = now + PlacedArmSeconds,
                             SkitterTriggered = true,
                             DetonateAt = double.PositiveInfinity,
                             Landed = false,
-                        };
+                        });
                         player.Placed.All[placed.Id] = rearming;
                         KeepEnemyMineAura(player, rearming, pyroclast: false);
                     }

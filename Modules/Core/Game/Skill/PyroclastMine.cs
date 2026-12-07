@@ -150,7 +150,8 @@ public static partial class Game
         else Clear(area);
     }
 
-    static bool EnemyMineAuraActive(EnemyMineAura aura, double now) => aura.Mine.Armed <= now && aura.Mine.Until > now
+    static bool EnemyMineAuraActive(EnemyMineAura aura, double now) =>
+        (aura.Mine.Landed || now >= aura.Mine.LandAt) && aura.Mine.Armed <= now && aura.Mine.Until > now
         && aura.Owner is { PlayerLife: > 0, Closed: false, LeavingArea: false }
         && ReferenceEquals(aura.Owner.Area, aura.Area) && aura.Owner.Placed.All.GetValueOrDefault(aura.Mine.Id) == aura.Mine;
 

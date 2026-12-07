@@ -509,9 +509,14 @@ public static partial class Game
         SupportedCriticalChanceVsGround(player, skillId, release, weaponCritical, 0, extraBaseCrit: 0);
 
     static GroundCritical SupportedCriticalChanceVsGround(Player player, ushort skillId, bool release,
-        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0, IReadOnlyDictionary<uint, int>? stats = null) =>
-        GroundCriticalWith(player, extra => SupportedCriticalChanceFor(player, skillId, release, extra + extraIncrease, weaponCritical, extraBaseCrit),
-            player.Pools.VsBlindedCriticalPct, player.Pools.VsPoisonedCriticalPct, stats);
+        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0, IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        var gem = SupportedSkill(player, skillId);
+        var caster = stats ?? CharacterPlayerStats(player);
+        return GroundCriticalWith(player, extra => SupportedCriticalChanceFor(player, gem, release,
+            extra + extraIncrease, weaponCritical, extraBaseCrit, caster),
+            player.Pools.VsBlindedCriticalPct, player.Pools.VsPoisonedCriticalPct, caster);
+    }
 
     // damage_taken_+%_from_blinded_enemies (PoB DamageTaken INC, "from Blinded Enemies") for a Blinded monster's hits, where
     // it joins the other increased damage taken (shock), and the ticks of the ignite its hit inflicted (Advance's takenFrom).

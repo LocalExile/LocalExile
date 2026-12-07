@@ -10,6 +10,8 @@ public static partial class Game
             long extra = (long)Math.Round(Maximum * Math.Clamp((distance - 35) / 35, 0, 1), MidpointRounding.AwayFromZero);
             bool blinded = Blinded(player, target);
             extra += GroundCriticalOn(player, target, GroundIncreases, blinded) ?? (blinded ? BlindedIncrease : 0);
+            if (player.Area.Monsters.GetValueOrDefault(target) is { } monster)
+                extra += IcicleMineCriticalChance(monster, ProjectileWorldTime(player));
             return Math.Clamp(Chance(extra) + EnemyCriticalBaseBonus(player, target), 0, 10_000);
         }
     }

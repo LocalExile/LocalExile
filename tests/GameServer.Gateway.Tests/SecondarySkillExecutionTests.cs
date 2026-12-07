@@ -243,17 +243,21 @@ public sealed class SecondarySkillExecutionTests
             Assert.Equal(10, fanning.Stats.GetValueOrDefault(Stat.ColdProjectileMineEnemyCriticalStrikeChancePlusPctAgainstSelf));
 
             var firstMine = new PlacedSkills.Placed(7001, fanningSkill, fanning.Effect, (100, 100), Mine: true,
-                Armed: 10.6, Until: 20.0, DamagePacket.Empty, fanning.Stats, 0, 0, false, 0);
+                Armed: 10.0, Until: 20.0, DamagePacket.Empty, fanning.Stats, 0, 0, false, 0)
+            {
+                LandAt = 10.2,
+                Landed = false,
+            };
             player.Placed.All[firstMine.Id] = firstMine;
             Game.KeepEnemyMineAura(player, firstMine, pyroclast: false);
 
-            // Unarmed mine grants neither aura crit nor client debuff row 1400.
+            // A thrown mine still in flight (Armed <= now < LandAt) does not project enemy auras yet.
             area.Step(1, clock.At);
             area.Zones.Update(moved: true);
             Assert.Equal(0, Game.IcicleMineCriticalChance(near, clock.At));
             Assert.False(area.Buffs.Has(nearId, 1400, firstMine.Id));
 
-            // Armed mine activates within 35-cell base radius, excluding enemies outside it.
+            // Once landed and armed, the aura activates within 35-cell base radius, excluding enemies outside it.
             clock.At = 11.0;
             area.Step(2, clock.At);
             area.Zones.Update(moved: false);
@@ -268,6 +272,11 @@ public sealed class SecondarySkillExecutionTests
             int expected10 = Game.SupportedCriticalChanceFor(player, fireball, release: true, extraIncrease: 10);
             Assert.Equal(expected10, Game.CriticalChanceOn(player, nearId, baseCrit, null, vsGround));
             Assert.Equal(baseCrit, Game.CriticalChanceOn(player, farId, baseCrit, null, vsGround));
+
+            // Distance-ramped arrow critical path also includes Icicle Mine's enemy aura.
+            var arrowCrit = new Game.ArrowDistanceCritical(0, 0, default, extra => (int)(500 * (100 + extra) / 100));
+            Assert.Equal(550, arrowCrit.On(player, nearId, 0));
+            Assert.Equal(500, arrowCrit.On(player, farId, 0));
 
             // Aura effect scales per-mine value (40 * 1.5 = 60%); overlapping mines cap at 500%.
             Game.RemoveEnemyMineAura(area, firstMine.Id);
@@ -372,6 +381,25 @@ public sealed class SecondarySkillExecutionTests
             Assert.Equal(11.0, landed.DetonateAt);
             await Game.PlayerMinionsTick(player, clock.At);
             Assert.DoesNotContain(landed.Id, player.Placed.All.Keys);
+
+            // 3. Removing the mine gem's source retires active placements and publishes a HUD roster removal.
+            var unequipped = new PlacedSkills.Placed(7203, skill, supported.Effect, (110, 100), Mine: true,
+                Armed: 10.0, Until: 20.0, DamagePacket.Empty, supported.Stats, 0, 0, false, 0)
+            {
+                LandAt = 10.2,
+                Landed = true,
+            };
+            player.Placed.All[unequipped.Id] = unequipped;
+            player.Placed.DetonationPublished = true;
+            player.Minions.OutputQueue.Clear();
+            Game.RetireDirectMinionSourcesLocked(player,
+                [new Game.PlayerSkillSource(skill, supported.Effect, "IcicleMine", 1, 0, 0, default, null, null, null, true)]);
+            Assert.DoesNotContain(unequipped.Id, player.Placed.All.Keys);
+            Assert.False(player.Placed.DetonationPublished);
+            byte[] expectedRosterRemoval = InstanceEntities.PlayerMinionsChange(player.Id,
+                [new(unequipped.Id, 0, 12)], canDetonateMines: false);
+            Assert.Contains(player.Minions.OutputQueue, entry => entry.WorldId == player.Id
+                && entry.Packet.SequenceEqual(expectedRosterRemoval));
         }
         finally
         {
