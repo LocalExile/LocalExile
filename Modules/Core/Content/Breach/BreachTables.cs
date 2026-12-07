@@ -390,7 +390,7 @@ public static class BreachTables
     // ---- Shared world & drop helpers ---------------------------------------------------------------------------------
 
     public static byte AreaLevel(Player player) =>
-        (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.PlayedLevel(player.Layout.Id, player.Seed), 1, 100);
 
     public static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 

@@ -84,6 +84,8 @@ public sealed class BreachWorldHost
         GameEvents.AreaRuleset.Add(id, player => BarrierRulesetRow is { } row && Established(player) ? (row, null) : null);
         GameEvents.PlayerEntered.Add(id, async player =>
         {
+            if (await Unstable.PopulateDelve(player) is { } why)
+                module.Log($"Breach: no unstable breach in {player.Layout.Id} ({why})");
             await Unstable.Enter(player);
             await Hives.Enter(player);
             await Fortresses.Enter(player);
@@ -288,9 +290,24 @@ public sealed class BreachEncounter
 
     static BreachAtlas AtlasOf(Player player, Encounter encounter) => encounter.Atlas ??= BreachAtlas.From(player);
 
-    public async Task<string?> Populate(AreaPopulated area)
+    public Task<string?> Populate(AreaPopulated area) => Populate(area.Player, area.Seed, area.Taken,
+        (taken, rng) => AreaPopulation.EncounterSpot(area, taken, rng));
+
+    /// <summary>The Delve scene's Breach room (<c>encounter_major_breach.arm</c>, Delve feature 8): the generic monster
+    /// population does not run in the mine, so the entering player's scene places its Breach (<see cref="Populate(Player, int,
+    /// IReadOnlyList{ValueTuple{int, int}}, Func{List{ValueTuple{int, int}}, Random, ValueTuple{int, int}?})"/>).</summary>
+    public Task<string?> PopulateDelve(Player player) => DelveBreach(player) is not { } room || player.Instance is not { } instance || Of(instance) is not null
+        ? Task.FromResult<string?>(null)
+        : Populate(player, AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed), [], (_, _) =>
+        {
+            // The room's own Breach spot (its rotation is already in X/Y), the room centre only when the room has none.
+            var spot = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == DelveBreachSpot);
+            return player.Layout.Near(spot is null ? (room.X + room.Width / 2, room.Y + room.Height / 2) : (spot.X, spot.Y));
+        });
+
+    async Task<string?> Populate(Player player, int seed, IReadOnlyList<(int X, int Y)> populated,
+        Func<List<(int X, int Y)>, Random, (int X, int Y)?> spot)
     {
-        var player = area.Player;
         if (player.Instance is not { } instance) return "no instance";
         if (Of(instance) is not null) return "the instance has its Breaches already";
         if (RulesetRow is not { } row || Initiator is not { } initiator) return "the client data has no Breach ruleset or Initiator";
@@ -299,18 +316,18 @@ public sealed class BreachEncounter
         if (!Eligible(player)) return "not a map or Part 2 combat area";
         if (!PlacesUnstable(player)) return "a campaign Hive area (the Hive defence runs instead of Unstable Breaches)";
         if (layout.Walkable is null) return "no walk map";
-        var (count, roll) = Count(player, unchecked((uint)area.Seed));
+        var (count, roll) = Count(player, unchecked((uint)seed));
         if (count <= 0 && layout.Id == CoastAreaId && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
             (count, roll) = (1, "Act 6 Coast Breach introduction");
         if (count <= 0) return $"the roll gave none ({roll})";
-        var rng = new Random(unchecked(area.Seed ^ (int)RollSalt));
+        var rng = new Random(unchecked(seed ^ (int)RollSalt));
         var atlas = BreachAtlas.From(player);
-        var taken = area.Taken.ToList();
+        var taken = populated.ToList();
         var encounter = new Encounter { Atlas = atlas };
         double now = AreaTime(player);
         for (int i = 0; i < Math.Min(count, 32); i++)
         {
-            if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } site) break;
+            if (spot(taken, rng) is not { } site) break;
             taken.Add(site);
             var breach = new Breach
             {
@@ -388,9 +405,18 @@ public sealed class BreachEncounter
     /// <summary>The Act 6 Coast, whose introduction places one Breach for a host who has not unlocked the league area.</summary>
     const string CoastAreaId = "2_6_2";
 
+    const string DelveAreaId = "Delve_Main", DelveBreachRoom = "/encounter_major_breach.arm",
+        DelveBreachSpot = "Metadata/Terrain/Leagues/Delve/Objects/EncounterControlObjects/BreachEncounterController";
+
+    /// <summary>3.28.0: Delve's Breach rooms (feature 8, "Whispering Gallery") contain an Unstable Breach. The mine terrain
+    /// carries the room only when the Delve trip's generation chose that feature; the room's own spot is its centre.</summary>
+    static PlacedArmRoom? DelveBreach(Player player) => player.Layout.Id == DelveAreaId && player.Layout.Level is { } level
+        ? level.Rooms.FirstOrDefault(r => r.Path.EndsWith(DelveBreachRoom, StringComparison.OrdinalIgnoreCase)) : null;
+
     /// <summary>The areas that can hold Unstable Breaches: standard Atlas maps and Part 2 campaign combat areas, not Breach sub-areas or boss/unique arenas.</summary>
     internal static bool Eligible(Player player) =>
-        player.Layout.Id is not (FortressAreaId or BossAreaId or MonasteryAreaId)
+        DelveBreach(player) is not null
+        || player.Layout.Id is not (FortressAreaId or BossAreaId or MonasteryAreaId)
         && AllowsRandomLeagueEncounters(player)
         && (MapDevices.IsMapArea(player.Layout.Hash) || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal));
 
@@ -410,6 +436,7 @@ public sealed class BreachEncounter
     (int Count, string Roll) Count(Player player, uint seed)
     {
         string layoutId = player.Layout.Id;
+        if (DelveBreach(player) is not null) return (1, "the Delve Breach room");
         if (LeagueChances.Current.LeagueOf(LeagueChances.Breach) is { } league && LeagueChances.Forced(league.Id) is int forced)
             return (LeagueChances.Current.Count(layoutId, LeagueChances.Breach, new Random(unchecked((int)(seed ^ RollSalt)))),
                 $"Game_LEAGUE_CHANCES {forced}%");

@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Modules.Delve;
@@ -21,10 +22,14 @@ static class DelveTerrain
         byte previousFeature = mine.LastScene?.DestinationFeature ?? 7;
         byte destination = (byte)random.Next(10, 21);
         while (destination == previousFeature) destination = (byte)random.Next(10, 21);
+        bool breach = false;
         for (int i = 0; i < path.Count; i++)
         {
             int at = 10 + (path[i].Y * w + path[i].X) * 5;
-            terrain[at] = i == 0 ? previousFeature : i == path.Count - 1 ? destination : (byte)random.Next(10, 21);
+            byte feature = i == 0 ? previousFeature : i == path.Count - 1 ? destination : (byte)random.Next(10, 21);
+            // 3.28.0: a Breach room (DelveFeatures 8) sits on the way, one per trip, never on the start or the destination.
+            if (i > 0 && i < path.Count - 1 && !breach && BreachRoom(plan.Route[i].Depth, random)) { feature = BreachFeature; breach = true; }
+            terrain[at] = feature;
             if (i == 0) terrain[at + 4] = 1;
             if (i == 0) continue;
             var a = path[i - 1]; var b = path[i];
@@ -40,6 +45,26 @@ static class DelveTerrain
         do seed = (uint)random.Next(2, int.MaxValue);
         while (seed is 12 or 13 or 14 or 15 || (mine.SceneSeeds ?? []).Contains(seed));
         return plan with { SceneSeed = seed, Terrain = terrain, DestinationFeature = destination };
+    }
+
+    /// <summary>The client's Breach room feature (<c>DelveFeatures</c> row 8, "Whispering Gallery"): the Breach module places
+    /// its Unstable Breach in the room it brings.</summary>
+    const byte BreachFeature = 8;
+
+    /// <summary>Whether a mine cell at this depth becomes the Breach room: the feature's own minimum depth and spawn weight against
+    /// the Azurite cells (features 10-20) that depth can roll, as the client's table lists them.</summary>
+    static bool BreachRoom(int depth, Random random)
+    {
+        var table = ClientTables.Table("DelveFeatures");
+        if (table.Row(BreachFeature) is not { } breach || breach.Text("Id") != "Breach") return false;
+        int Weight(ClientRow row) => row.IsNull("SpawnWeight") ? 0 : row.Ints("SpawnWeight").FirstOrDefault();
+        bool Reached(ClientRow row) => row.IsNull("MinDepth") || row.Ints("MinDepth") is not [var min, ..] || depth >= min;
+        int weight = Weight(breach);
+        if (weight <= 0 || !Reached(breach)) return false;
+        int total = weight;
+        for (int feature = 10; feature <= 20; feature++)
+            if (table.Row(feature) is { } azurite && Reached(azurite)) total += Weight(azurite);
+        return random.Next(total) < weight;
     }
 
     public static (int X, int Y)? Anchor(byte[] terrain, bool destination)
