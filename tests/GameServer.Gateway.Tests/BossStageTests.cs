@@ -7,6 +7,7 @@ using System.Net.Sockets;
 
 namespace GameServer.Gateway.Tests;
 
+[Trait("contract", "authored-content")]
 public sealed class BossStageTests
 {
     [Fact]

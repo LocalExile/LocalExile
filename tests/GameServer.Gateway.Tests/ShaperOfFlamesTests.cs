@@ -2,6 +2,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
+[Trait("contract", "runtime")]
 public class ShaperOfFlamesTests
 {
     static Func<uint, int> With(params (string Stat, int Value)[] stats) =>

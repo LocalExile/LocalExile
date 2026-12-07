@@ -2,6 +2,7 @@ namespace GameServer.Gateway.Tests;
 
 // The Atlas pinnacle bosses played one granted effect as a plain swing, because nothing took their kit: their varieties
 // list it in GrantedEffectsKeys and the client can only play an action whose skill id its actor owns (AtlasBosses.cs).
+[Trait("contract", "authored-content")]
 public class AtlasBossSkillTests
 {
     // The four rows that fight with Sirus' kit; the standalone arenas grant everything but the two teleports.

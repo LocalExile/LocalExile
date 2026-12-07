@@ -2,6 +2,7 @@ using GameServer.Modules.M_questobjects;
 
 namespace GameServer.Gateway.Tests;
 
+[Trait("contract", "authored-content")]
 public class RyslathaEncounterTests
 {
     // The Wetlands layout and its room points come from the extracted game files, so a checkout without them skips.

@@ -4,9 +4,10 @@ using GameServer.Modding;
 
 namespace GameServer.Gateway.Tests;
 
-/// <summary>Stage 4 parity: the utility selector must choose the same kit effect as the legacy BossKits heuristic on
-/// the same state. The corpus freezes the shapes the legacy selector cares about: rotation, min range, cooldown groups,
-/// line of sight, triggers, fallback, and rarity. Real boss kits are checked through the game module.</summary>
+/// <summary>Temporary parity scaffold: the utility selector chooses the same kit effect as the copied legacy
+/// <c>BossKits.SelectLegacy</c> heuristic. It proves two implementations of the same assumptions agree, not base
+/// parity; retire this file when the legacy selector is deleted. Runtime planner/perf tests live separately.</summary>
+[Trait("contract", "parity")]
 public sealed class MonsterAbilitySelectorTests
 {
     static MonsterAttack Melee(ushort id, double range = 8) =>
@@ -231,61 +232,6 @@ public sealed class MonsterAbilitySelectorTests
         var monster = Monster(kit, rarity);
         AssertSameChoice(monster, now: 0, distance: 5);
         AssertSameChoice(monster, now: 0, distance: 25);
-    }
-
-    [Fact]
-    public void Select_does_not_allocate_per_tick()
-    {
-        MonsterKitSkill[] kit =
-        [
-            new(100, Melee(0x4000, 8), 0),
-            new(200, Ranged(0x4001, 40), 12),
-        ];
-        var monster = Monster(kit);
-        var context = new MonsterAbilityContext(null, 0, monster, 0, 5);
-        for (int i = 0; i < 16; i++) UtilityAbilitySelector.Default.Select(context);
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) UtilityAbilitySelector.Default.Select(context);
-        long after = GC.GetAllocatedBytesForCurrentThread();
-
-        Assert.Equal(before, after);
-    }
-
-    [Fact]
-    public void The_choice_reports_the_standard_gate_scores()
-    {
-        MonsterKitSkill[] kit =
-        [
-            new(100, Melee(0x4000, 8), 0),
-        ];
-        var monster = Monster(kit);
-        var context = new MonsterAbilityContext(null, 0, monster, 0, 5);
-
-        var choice = UtilityAbilitySelector.Default.Choose(context);
-
-        Assert.NotNull(choice);
-        Assert.Equal(0x4000, choice.Attack.SkillId);
-        Assert.Equal(MonsterAbilityConsiderations.Gates.Count, choice.Considerations.Count);
-        Assert.All(choice.Considerations, c => Assert.Equal(1, c.Score));
-    }
-
-    [Fact]
-    public void The_planner_uses_the_selector_seam_behind_the_flag()
-    {
-        using var harness = new MonsterAiHarness();
-        var melee = Melee(0x4000, 8);
-        var special = Ranged(0x4001, 40);
-        var monster = new SpawnedMonster("kit", new PlayerWalk(100, 100, 8), 60, 2, 1000)
-        {
-            Attack = melee,
-            Kit = [new MonsterKitSkill(100, melee, 0), new MonsterKitSkill(200, special, 5)],
-            Aggro = true,
-            SpawnAnchor = (100, 100),
-        };
-        harness.Player.Area.Monsters[0x5001] = monster;
-        harness.Plan(0);
-        Assert.Equal(special.SkillId, monster.Attack?.SkillId);
     }
 
     [Fact]

@@ -2,11 +2,10 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-/// <summary>
-/// Characterization tests for the current monster AI. They freeze behavior before the refactor; later stages must
-/// keep them green or replace them with an explicit, documented behavior change.
-/// </summary>
-public sealed class MonsterAiCharacterizationTests
+/// <summary>Observable planner behavior: notice range, melee swing, ranged LOS, flinch and kit cooldown. These are
+/// stable runtime outputs, not a temporary freeze of a boss implementation.</summary>
+[Trait("contract", "runtime")]
+public sealed class MonsterAiPlannerBehaviorTests
 {
     [Fact]
     public void A_monster_notices_the_player_inside_its_notice_range_and_ignores_one_outside_it()

@@ -83,6 +83,11 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 
 - Focused host tests: pass guard, bind-before-step, register/replace in place, one live object across
   passes, stop/clear.
+- Test contract labels: `Trait("contract", "runtime")` is an invariant that must survive boss re-authoring;
+  `authored-content` is a player-visible boss baseline, updated in the same PR as the content; `parity` is
+  temporary copied-oracle evidence with a retirement condition; `known-gap` records a documented residual.
+  Boss-named runtime/integration tests are seams, not a general runtime specification, and the legacy
+  selector/registry parity classes are deleted when their legacy paths are removed.
 - Full suites on the merged head (`d8f9073fc`): Release build; Data 47/47; Core 568/568; Gateway
   **1486 passed, 1 skipped, 0 failed** (1487); `mod-compat` 9 published mods, 0 missing.
 - `PerfBench boss` (The Shaper, `MapWorldsShapersRealm`, seed 1, fixed adds; 75% intermission warmed,
@@ -130,7 +135,7 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   route, intents); S18/S19 (Abberath/Shaper) remain `not-reproduced`; map-realm co-op is confirmed
   live through the hideout/map-device path (first-bind bar caveat below). Full report:
   `artifacts/pr-1914/parity/evidence/03-in-process/03-report.md` (local, not committed).
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1522 passed, 1 skipped,
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1521 passed, 1 skipped,
   0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
   concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key, the base MinAgroRange targeting,
   SideBoss/Gemling kill semantics, both AI timing modes, encounter leaving/stop isolation and the Atlas

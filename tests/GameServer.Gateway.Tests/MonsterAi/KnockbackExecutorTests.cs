@@ -4,6 +4,7 @@ namespace GameServer.Gateway.Tests;
 
 /// <summary>The production "chance to Knock Back on Hit" path, not only the commit helper: the pushed body must release
 /// the executor and the cadence marker the interrupted swing owned.</summary>
+[Trait("contract", "runtime")]
 public sealed class KnockbackExecutorTests
 {
     [Fact]

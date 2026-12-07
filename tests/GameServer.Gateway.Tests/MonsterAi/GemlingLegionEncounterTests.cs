@@ -5,6 +5,7 @@ using GameServer.Modding;
 namespace GameServer.Gateway.Tests;
 
 /// <summary>The kill hook only reports; the encounter owns the inbox so a death before the first Step is not lost.</summary>
+[Trait("contract", "authored-content")]
 public sealed class GemlingLegionEncounterTests
 {
     [Fact]

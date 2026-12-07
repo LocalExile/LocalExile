@@ -4,6 +4,7 @@ namespace GameServer.Gateway.Tests;
 
 /// <summary>Rampage's <c>AlwaysStun</c> is a real stun that bypasses <see cref="HitReaction.TryFlinch"/>: it must release
 /// the executor and cadence ownership just as the ordinary stun path does.</summary>
+[Trait("contract", "runtime")]
 public sealed class RampageStunTests
 {
     [Fact]

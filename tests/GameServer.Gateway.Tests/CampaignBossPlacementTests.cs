@@ -7,6 +7,7 @@ namespace GameServer.Gateway.Tests;
 /// cell from the entrance, where a boss room would be, instead of standing nowhere. The fallback only fills in bosses no
 /// room point brought, so a point that did bring its boss is not paid a second one.
 /// </summary>
+[Trait("contract", "authored-content")]
 public class CampaignBossPlacementTests
 {
     // Variety rows of WorldAreas' Bosses list; nothing here looks a variety up, so any row does.

@@ -2,6 +2,7 @@ namespace GameServer.Gateway.Tests;
 
 /// <summary>Stage 6 model tests: triggers fire once per phase, timeline events stay ordered, and conditions defer an
 /// event instead of consuming it.</summary>
+[Trait("contract", "runtime")]
 public sealed class MonsterEncounterTimelineTests
 {
     static TriggerContext At(double elapsed = 0, double life = 100, int addsDead = 0, int addsAlive = 0,

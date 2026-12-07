@@ -7,6 +7,7 @@ namespace GameServer.Gateway.Tests;
 /// A boss with no encounter controller of its own fights with the whole list of granted effects the tables give it
 /// (BossKits), instead of walking up and swinging one default attack forever.
 /// </summary>
+[Trait("contract", "authored-content")]
 public sealed class BossKitsTests
 {
     [Theory]

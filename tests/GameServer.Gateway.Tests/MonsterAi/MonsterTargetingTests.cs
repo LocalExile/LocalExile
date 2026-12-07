@@ -2,6 +2,7 @@
 
 namespace GameServer.Gateway.Tests;
 
+[Trait("contract", "runtime")]
 public sealed class MonsterTargetingTests
 {
     static AreaLayout Layout(bool closedSight = false) =>

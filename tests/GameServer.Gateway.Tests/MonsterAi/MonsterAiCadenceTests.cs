@@ -4,6 +4,7 @@ namespace GameServer.Gateway.Tests;
 
 /// <summary>S23: Base keeps the legacy per-player chase clock inside the area's one cadence, so a co-op target handoff
 /// gives the new owner a fresh deadline; Budgeted keeps one area-wide clock.</summary>
+[Trait("contract", "runtime")]
 public sealed class MonsterAiCadenceTests
 {
     static Player Owner(uint id) =>

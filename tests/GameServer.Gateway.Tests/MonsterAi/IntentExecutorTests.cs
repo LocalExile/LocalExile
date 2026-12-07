@@ -4,6 +4,7 @@ namespace GameServer.Gateway.Tests;
 
 /// <summary>Executor ownership: one active action per body, task ownership, cancel-once, and observed faults.
 /// The brain's own action lifecycle is covered by <see cref="MonsterBrainTests"/>.</summary>
+[Trait("contract", "runtime")]
 public sealed class IntentExecutorTests
 {
     static SpawnedMonster Monster() => new("executor", new PlayerWalk(0, 0, 8), 60, 2, 100);
@@ -226,7 +227,8 @@ public sealed class IntentExecutorTests
     }
 
     [Fact]
-    public async Task Ownerless_stun_with_no_target_clears_the_swing_marker_but_leaves_the_executor_active()
+    [Trait("contract", "known-gap")]
+    public async Task Ownerless_stun_with_no_target_clears_the_swing_marker_but_leaves_the_executor_active_S1_B_HR_01()
     {
         using var harness = new MonsterAiHarness();
         var monster = new SpawnedMonster("ownerless-stun-no-target", new PlayerWalk(10, 10, 8), 60, 2, 100)

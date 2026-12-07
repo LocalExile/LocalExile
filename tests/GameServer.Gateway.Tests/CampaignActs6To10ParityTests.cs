@@ -4,6 +4,8 @@ using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Gateway.Tests;
 
+[Trait("contract", "authored-content")]
+[Trait("kind", "data")]
 public sealed class CampaignActs6To10ParityTests
 {
     [Fact]

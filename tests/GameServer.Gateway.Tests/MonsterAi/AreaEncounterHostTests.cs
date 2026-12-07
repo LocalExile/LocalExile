@@ -2,6 +2,7 @@ namespace GameServer.Gateway.Tests;
 
 /// <summary>Stage 1 host ownership and the Stage 6 encounter contract: one pass at a time per area, one live encounter
 /// per <c>(area, name)</c>, every viewer bound before the single step, and a stop on cleanup.</summary>
+[Trait("contract", "runtime")]
 public sealed class AreaEncounterHostTests
 {
     [Fact]

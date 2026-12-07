@@ -2,10 +2,11 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-/// <summary>The single planner path is deterministic for the same scene: two runs produce the same swings, moves,
-/// chases, and boss bars. The ability parity corpus separately compares the utility choice with the old heuristic's
-/// oracle in <see cref="BossKits.SelectLegacy"/>.</summary>
-public sealed class MonsterAiParityTests
+/// <summary>Determinism, not base/head parity: the single planner path produces the same swings, moves, chases and
+/// boss bars for the same scene. The ability parity corpus separately compares the utility choice with the old
+/// heuristic's oracle in <see cref="BossKits.SelectLegacy"/>.</summary>
+[Trait("contract", "runtime")]
+public sealed class MonsterAiDeterminismTests
 {
     [Fact]
     public void Planner_plan_is_stable_for_the_deterministic_scene()

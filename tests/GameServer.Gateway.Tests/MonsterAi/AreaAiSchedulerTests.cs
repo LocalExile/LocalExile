@@ -4,6 +4,7 @@ namespace GameServer.Gateway.Tests;
 
 /// <summary>Stage 7 scheduler core: one plan per due brain, cadence, death unregister, and stale entries after a
 /// re-register.</summary>
+[Trait("contract", "runtime")]
 public sealed class AreaAiSchedulerTests
 {
     [Fact]

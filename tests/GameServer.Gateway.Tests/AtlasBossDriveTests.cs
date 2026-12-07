@@ -13,6 +13,8 @@ namespace GameServer.Gateway.Tests;
 // then swallows every ordered swing while the player still has entry protection: Game.InGracePeriod in
 // Monsters.MonsterSwing (Monsters.cs:1426), which the ordinary monsters' AI passes through as well. These tests
 // drive Bind/Step with a hand-set clock and a real socket, so the halves are told apart.
+[Trait("contract", "runtime")]
+[Trait("kind", "integration")]
 public sealed class AtlasBossDriveTests
 {
     const uint BossId = 0x80000d4;

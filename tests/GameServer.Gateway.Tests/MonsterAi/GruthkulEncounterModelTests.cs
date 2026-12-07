@@ -1,6 +1,8 @@
 namespace GameServer.Gateway.Tests;
 
 /// <summary>Stage 2 model ownership: every fight gets fresh, independent phase and timeline state.</summary>
+[Trait("contract", "authored-content")]
+[Trait("kind", "characterization")]
 public sealed class GruthkulEncounterModelTests
 {
     static TriggerContext At(double lifePercent) => new(0, lifePercent);

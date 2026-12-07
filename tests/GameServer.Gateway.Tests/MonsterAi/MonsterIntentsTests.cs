@@ -2,6 +2,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
+[Trait("contract", "runtime")]
 public sealed class MonsterIntentsTests
 {
     [Fact]

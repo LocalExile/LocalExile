@@ -5,6 +5,7 @@ namespace GameServer.Gateway.Tests;
 /// <summary>Stage 9 debug surface: a snapshot answers state/target/next events, the trace is opt-in and bounded, and the
 /// stale-swing replay reproduces a historical lost-order bug deterministically.</summary>
 [Collection("MonsterAiTrace")]
+[Trait("contract", "runtime")]
 public sealed class MonsterAiDebugTests
 {
     [Fact]

@@ -1,6 +1,7 @@
 namespace GameServer.Gateway.Tests;
 
 /// <summary>Stage 5 ownership: one active King fight per actor id, and a module unload cancels it instead of leaking it.</summary>
+[Trait("contract", "runtime")]
 public sealed class KingFightHostTests
 {
     [Fact]

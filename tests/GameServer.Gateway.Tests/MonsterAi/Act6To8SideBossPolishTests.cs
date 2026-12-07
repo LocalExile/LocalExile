@@ -5,6 +5,7 @@ using GameServer.Modding;
 namespace GameServer.Gateway.Tests;
 
 /// <summary>Per-player lifecycle of the Act 6-8 side-boss encounter: a departed player loses the magma exposure key.</summary>
+[Trait("contract", "authored-content")]
 public sealed class Act6To8SideBossPolishTests
 {
     [Fact]

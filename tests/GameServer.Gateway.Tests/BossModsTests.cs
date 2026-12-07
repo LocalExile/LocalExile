@@ -5,6 +5,8 @@ namespace GameServer.Gateway.Tests;
 /// <summary>The mods a monster's own row carries (BossMods) decide what the client's tables state outright: an act boss
 /// that nothing shoves, a boss whose stage gives no items or no experience, and how far a slow may take a boss's action
 /// speed.</summary>
+[Trait("contract", "authored-content")]
+[Trait("kind", "data")]
 public class BossModsTests
 {
     static MonsterCatalog.Variety Variety(string id) =>

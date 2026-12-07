@@ -3,6 +3,7 @@ using GameServer.Core.World;
 namespace GameServer.Gateway.Tests;
 
 /// <summary>Retiring a scripted encounter's monsters releases the executor they owned before the body leaves the area.</summary>
+[Trait("contract", "runtime")]
 public sealed class RetireMonstersTests
 {
     [Fact]
