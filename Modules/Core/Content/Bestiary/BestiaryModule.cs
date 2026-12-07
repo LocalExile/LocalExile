@@ -79,6 +79,7 @@ public sealed class BestiaryModule : IModule
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(encounter.Clear));
         module.Lifetime.Own(new Cleanup(BestiaryAltar.Clear));
+        module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
             npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal) || npc.Id == BestiaryEncounter.EinharType));
         GameEvents.ExtraTownNpcs.Add(id, ExtraTownNpcs);

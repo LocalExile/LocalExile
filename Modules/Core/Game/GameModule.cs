@@ -250,6 +250,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Drops.Add(module.Manifest.Id, MapScarabPacks.Drops);
         GameEvents.Drops.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnDrops);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapStrongboxes.Opening);
+        module.Lifetime.Own(Rules.RegisterDeliriumPauseSource(MapStrongboxes.DeliriumPaused));
+        module.Lifetime.Own(Rules.RegisterDeliriumPauseSource(MapEssences.DeliriumPaused));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, MapStrongboxes.Enter);
         GameEvents.ObjectUse.Add(module.Manifest.Id, MapStrongboxes.Use);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => MapStrongboxes.Tick(player)));
