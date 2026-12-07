@@ -359,7 +359,7 @@ public sealed class MonsterModEffects
     static readonly string[] s_monsterMovementSpeedInputs = ["base_speed", "movement_pct"];
     static readonly string[] s_monsterMaxResistanceInputs = ["all_bonus", "elemental_bonus", "is_elemental"];
     static readonly string[] s_monsterPhysicalReductionCappedInputs = ["flat_pdr"];
-    static readonly string[] s_monsterArmourFinalInputs = ["base_armour", "flat_armour", "increased_pct"];
+    static readonly string[] s_monsterArmourFinalInputs = ["base_armour", "flat_armour", "increased_pct", "final_pct"];
     static readonly string[] s_monsterMaxEnergyShieldInputs = ["base_es", "max_life", "add_pct", "increased_pct"];
     static readonly string[] s_monsterAccuracyFinalInputs = ["base_val", "increased_pct"];
     static readonly string[] s_monsterEvasionFinalInputs = ["base_val", "increased_pct"];
@@ -526,11 +526,12 @@ public sealed class MonsterModEffects
     {
         int flatArmour = this[Stat.BasePhysicalDamageReductionRating];
         int incPct = this[Stat.PhysicalDamageReductionRatingPlusPct];
-        int code = (int)Math.Clamp(Math.Round(((long)Math.Max(0, baseArmour) + flatArmour) * Math.Max(0, 1 + incPct / 100.0)),
-            0, int.MaxValue);
+        int finalPct = this[Stat.DeterminationAuraArmourPlusPctFinal];
+        int code = (int)Math.Clamp(Math.Round(((long)Math.Max(0, baseArmour) + flatArmour)
+            * Math.Max(0, 1 + incPct / 100.0) * Math.Max(0, 1 + finalPct / 100.0)), 0, int.MaxValue);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_armour_final", code, s_monsterArmourFinalInputs,
-                [baseArmour, flatArmour, incPct]), 0, int.MaxValue);
+                [baseArmour, flatArmour, incPct, finalPct]), 0, int.MaxValue);
     }
 
     /// <summary>Maximum energy shield from base ES (MonsterTypes.EnergyShield × 40% of base life) plus
