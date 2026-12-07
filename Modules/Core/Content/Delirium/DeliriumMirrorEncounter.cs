@@ -33,7 +33,10 @@ public sealed class DeliriumMirrorEncounter
     static int MaxRewardTiles => MirrorRewardPool.Length;
 
     static readonly string[] FallbackMirrorComponents = ["Positioned", "BaseEvents", "Functions", "Animated", "MinimapIcon", "StateMachine"];
-    internal static readonly int[] MirrorRewardPool = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13, 14, 15, 17, 22, 23, 24, 25];
+    // AfflictionRewardTypes kinds the mirror offers. 20 (Labyrinth) is in; 7 (Abyss) and 22 (Legion) are out: in 3.29 only Abyss
+    // gives Abyss Jewels and Stygian Vises, and Timeless Splinters drop only from Legion with Incubators removed.
+    // SimulacrumRewards.Eligible still handles 7 and 22 for saves that already rolled them.
+    internal static readonly int[] MirrorRewardPool = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 15, 17, 20, 23, 24, 25];
     static readonly uint[] EndgameRewardStats =
     [
         Stat.MapEndgameAfflictionReward1, Stat.MapEndgameAfflictionReward2, Stat.MapEndgameAfflictionReward3,
