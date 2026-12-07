@@ -114,7 +114,7 @@ public static class BestiaryAltar
         // MenagerieCraftingBench: Positioned, BaseEvents, Animated, InteractionAction, Transitionable, StateMachine (no shared
         // states), MinimapIcon. Transitionable is outside HideoutObject's set, so it is written as a QuestObject
         // (Transitionable state 1, untransitioned: the type's on_untransition keeps it targetable).
-        if (HideoutCatalog.TypeOf(Type) is not var (components, states)
+        if (HideoutCatalog.TypeOf(Type) is not var (components, _)
             || !QuestObject.CanSerialize(components, haveStateMachine: true))
         {
             Console.WriteLine($"[bestiary] {player.Connection.Remote} Blood Altar: {Type} cannot be written "
@@ -126,7 +126,7 @@ public static class BestiaryAltar
         if (spawners.Count == 0) spawners = [.. GateOffsets.Select(o => (x + o.X, y + o.Y))];
         var altar = new Altar
         {
-            X = x, Y = y, Rotation = rotation, Model = model, Components = components, States = states.Count,
+            X = x, Y = y, Rotation = rotation, Model = model, Components = components, States = 0,
             Gates = [.. spawners.Select(player.Layout.Near)],
             TransitionIndex = (byte)Math.Max(0, components.ToList().IndexOf("Transitionable")),
         };
@@ -170,7 +170,10 @@ public static class BestiaryAltar
         var obj = new QuestObject(altar.X, altar.Y, altar.Components, altar.Rotation, Model: altar.Model, TransitionState: 1)
         {
             Awake = true,
-            StateMachine = new StateMachineData([.. Enumerable.Repeat(0, altar.States)], 0),
+            // No shared states: MenagerieCraftingBench.ot has an empty StateMachine (server and client). client.db's
+            // object_type_shared_states gives its row (10603) MiracleMapDevice1's two states, and the client stops on the
+            // count ("Number of shared states is different on client and server").
+            StateMachine = new StateMachineData([], 0),
         };
         await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(Type), obj.Blob()),
             $"0x02bb create the Blood Altar 0x{id:x} at ({altar.X}, {altar.Y}) of {player.Layout.Id}");
