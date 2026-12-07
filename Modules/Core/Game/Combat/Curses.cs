@@ -217,6 +217,8 @@ public static partial class Game
             ExpandedCapacity = expandedCapacity,
             IgnoresLimit = ignoresLimit,
             CursedDamageTaken = damageTaken,
+            MarkedDamageTaken = definition.Mark ? Get(Stat.MarkedEnemyDamageTakenPlusPct) : 0,
+            MarkedAccuracy = definition.Mark ? Get(Stat.MarkedEnemyAccuracyRatingPlusPct) : 0,
             PreventsCriticalStrikes = preventsCritical,
             PreventsLifeRegeneration = preventsRegeneration,
             TransferChance = definition.Mark ? Get(Stat.YourMarksTransferToNearbyEnemiesOnDeathPctChance) : 0,
@@ -879,7 +881,7 @@ public static partial class Game
                 SettleBleeding(m, now);
                 m.Ignites.SetExpiryRate(now, rate); m.Poisons.SetExpiryRate(now, rate); m.Ailments.SetExpiryRate(now, rate);
                 m.RetimeSourceMarks(InflictedKeys[(int)AilmentType.Poison], now, oldRate, rate);
-                RetimeGlacialCageChills(m, now, oldRate, rate);
+                RetimeAccumulatedAilments(m, now, oldRate, rate);
                 m.Decay.SetExpiryRate(now, rate);
                 m.RuleAilments.SetExpiryRate(now, rate);
                 m.SpiderWebs.SetExpiryRate(now, rate);

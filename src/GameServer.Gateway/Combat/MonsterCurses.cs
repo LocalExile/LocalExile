@@ -20,6 +20,8 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         public bool RemainsOnDeath { get; init; }
         public int CursedDamageTaken { get; init; }
+        public int MarkedDamageTaken { get; init; }
+        public int MarkedAccuracy { get; init; }
         public int TransferChance { get; init; }
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
@@ -105,8 +107,14 @@ public sealed class MonsterCurses(Action? changed = null)
         if (!hasCursedDamageTaken) return 0;
         int pct = 0;
         foreach (var curse in All.Values)
-            if (curse.Until > now) pct = Math.Max(pct, curse.CursedDamageTaken);
-        return pct;
+        {
+            if (curse.Until <= now) continue;
+            cursed = Math.Max(cursed, curse.CursedDamageTaken);
+            if (curse.Mark) marked = Math.Max(marked, curse.MarkedDamageTaken);
+            if (curse.LateDamageTaken is { } late && late.At <= now)
+                lateTaken = Math.Max(lateTaken, late.Pct);
+        }
+        return (int)Math.Min(int.MaxValue, (long)cursed + marked + lateTaken);
     }
 
     public Curse WithReceivedEffect(Curse curse) => curse.EffectMagnitude is not { } magnitude ? curse : curse with
@@ -237,9 +245,11 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         stats = [];
         hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = hasMalediction = false;
+        int markedAccuracy = 0;
         foreach (var curse in All.Values)
         {
-            hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
+            hasCursedDamageTaken |= curse.CursedDamageTaken > 0 || curse.MarkedDamageTaken > 0 || curse.LateDamageTaken is not null;
+            if (curse.Mark) markedAccuracy = Math.Min(markedAccuracy, curse.MarkedAccuracy);
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
             hasExpandedCurse |= curse.ExpandedCapacity > 0;
             hasDelayedBuff |= curse.Delayed is not null;
@@ -249,6 +259,9 @@ public sealed class MonsterCurses(Action? changed = null)
         foreach (var family in All.Values.GroupBy(c => c.Effect))
             foreach (var (key, value) in family.MaxBy(c => c.Stats.Sum(p => Math.Abs((long)p.Value)))!.Stats)
                 stats[key] = stats.GetValueOrDefault(key) + value;
+        if (markedAccuracy != 0)
+            stats[Stat.AccuracyRatingPlusPct] = (int)Math.Clamp(
+                (long)stats.GetValueOrDefault(Stat.AccuracyRatingPlusPct) + markedAccuracy, int.MinValue, int.MaxValue);
         Version++;
         changed?.Invoke();
     }
