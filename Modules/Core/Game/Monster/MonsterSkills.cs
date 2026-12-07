@@ -857,6 +857,16 @@ public static partial class MonsterSkills
             case MonsterSkillShape.Curse:
                 await Curse(player, id, use);
                 break;
+            case MonsterSkillShape.Mine:
+                if (await DetonateDarkSeawitchMine(player, id, m, action, a, use, target))
+                    ApplyBuff(player, id, m, id, use with
+                    {
+                        Stats = new Dictionary<uint, int>
+                        {
+                            [Stat.BaseMovementVelocityPlusPct] = use.Stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct),
+                        },
+                    }, a.Effect);
+                break;
             case MonsterSkillShape.TargetDebuff:
                 double contactAt = AreaTime(player);
                 if (player.PlayerLife > 0 && !InGracePeriod(player)
