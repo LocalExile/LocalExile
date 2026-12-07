@@ -54,6 +54,8 @@ static class VendorsFeature
         {
             if (PlayerInventories.Row(buy.InventoryId) is byte rewardRow)
                 await ClaimNpcReward(player, buy.ItemId, rewardRow, buy.X, buy.Y);
+            else if (IsGoldNpcReward(player, buy.ItemId))
+                await ClaimNpcReward(player, buy.ItemId);
             return;
         }
         if (PlayerInventories.Row(buy.InventoryId) is byte row)
