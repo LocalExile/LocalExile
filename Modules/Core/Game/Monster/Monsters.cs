@@ -643,9 +643,12 @@ public static partial class Game
         }
         if (!friendly) mods = MapWisps.Apply(player, variety, mods, packId, x, y, revivedFrom);
         if (!friendly) mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
-        if (!friendly && rarity == MonsterRarity.Unique && mods.ShrineBuffRows is null
-            && MapModsOf(player)?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) is int shrineCount and > 0)
-            mods = RollMonsterShrineBuffs(mods, shrineCount, AreaRng(player));
+        if (!friendly && rarity == MonsterRarity.Unique && mods.ShrineBuffRows is null)
+        {
+            int shrineCount = Math.Max(0, MapModsOf(player)?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) ?? 0);
+            if (extraMods?.Effects[Stat.MapMercenaryHasRandomShrineEffect] > 0 && shrineCount < int.MaxValue) shrineCount++;
+            if (shrineCount > 0) mods = RollMonsterShrineBuffs(mods, shrineCount, AreaRng(player));
+        }
         // A hostile unique keeps its auras up (a Rogue Exile's Hatred, Haste): their stats are its own from the spawn, and
         // a kept one keeps them in its mods.
         var auras = !friendly && rarity == MonsterRarity.Unique ? MonsterSkills.Auras(SkillsFor(player), variety, level) : default;
@@ -870,6 +873,17 @@ public static partial class Game
             : scripted || scriptedSkills is not null ? (IReadOnlyList<MonsterKitSkill>)[]
             : BossKits.Kit(player, variety, level, effect, attack, unique: !friendly && rarity == MonsterRarity.Unique,
                 modifiers: mods.Effects, mapDamage: mapBossScaling.Damage);
+        if (ownKit && !friendly && variety.Id.StartsWith("Metadata/Monsters/Mercenaries/", StringComparison.Ordinal))
+        {
+            // Saved encounters reconstruct their owned kit from the skill rows and retain the monster's modifiers.
+            double commonSpeed = mods.Effects[Stat.AttackAndCastSpeedPlusPct];
+            double attacks = Math.Max(.01, 1 + (commonSpeed + mods.Effects[Stat.AttackSpeedPlusPct]) / 100d);
+            double spells = Math.Max(.01, 1 + (commonSpeed + mods.Effects[Stat.BaseCastSpeedPlusPct]) / 100d);
+            kit = [.. kit.Select(entry => entry with
+            {
+                Attack = entry.Attack with { Seconds = entry.Attack.Seconds / (entry.Attack.Spell ? spells : attacks) },
+            })];
+        }
         bool fromOrdinaryKit = false;
         if (kit.Count == 0 && !friendly && !scripted && !uberMapCore && scriptedSkills is null && extraKit is not { Count: > 0 })
         {
