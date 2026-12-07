@@ -56,7 +56,7 @@ yet confirmed on screen).
   | u8 | +0x269 | the second ascendancy layer's **Descendancy.dat row** (0 none): nodes whose `PassiveSkills.DescendancyKey` equals it are that layer's tree and spend the same earned points as the main ascendancy. The panel's own copy is the Player component's +0x1b0 ([04](04-player-entity.md) §4) |
   | u8 flags | | bit0 → +0x91, bit1 → no lists (then `0x141efdcb0` sets only the numbers) |
   | vec16 u16 | +0x180 | **allocated nodes**: PassiveSkills.dat `PassiveSkillGraphId`, raw (little-endian), **sorted** (§2 Gold respec) |
-  | vec16 u16 | | (sent empty) |
+  | vec16 u16 | | **nodes drawn allocated without a path**: a Forbidden Flame/Flesh pair's notable, raw (little-endian), sorted; the unspent points stay (live 2026-12-05) |
   | vec16 u16 | +0x1b0 | **the cluster jewel nodes** of the tree's expansion cells: the client's own small layout ids (202, 206 live for a Voices), not PassiveSkillGraphIds; sorted |
   | vec16 u32 | | mastery effects: node \| effect << 16, raw little-endian; effect is the `PassiveSkillMasteryEffects.dat` HASH16 |
   | vec16 u32 | +0x1f8 | **applied tattoos**: node \| `PassiveSkillOverrides.dat` HASH16 << 16, raw little-endian; empty when no tattoo |
@@ -154,9 +154,10 @@ yet confirmed on screen).
   traced with `scripts/re/frida/trace-tree-mode.js`).
   0x34 has the same u32 node + u8 expansion layout (its "u16 0" is the node's high half).
 - **Gold respec**: the client's per-node cost `0x141f019b0` is `VillageBalancePerLevelShared.dat` GoldRespecCost at
-  the character's level (4 gold at level 1, 29119 at 100) times the node's multiplier: 1, 0 for an `IsMultipleChoice`
-  node, an `IsExpansion` node's own value (unnamed i32 at +0xb2). The full cost (`GetFullGoldRespecCost`, lambda
-  `0x141f21df0`) skips ascendancy nodes. The Gateway (`PassiveTree.GoldRespecCost`, `ChangePassives` with
+  the character's level (4 gold at level 1, 29119 at 100) times the node's multiplier (`0x141f01950`): 1, 0 for an
+  `IsMultipleChoice` node, an `IsExpansion` node's own value (unnamed i32 at +0xb2), and for an ascendancy node that
+  is no descendancy node `GameConstants.AscendancyRespecCost` (5; the same multiplier prices refund points). The full
+  cost (`GetFullGoldRespecCost`, lambda `0x141f21df0`) skips ascendancy and descendancy nodes. The Gateway (`PassiveTree.GoldRespecCost`, `ChangePassives` with
   `goldRespec`) refunds only allocated nodes, refuses when the gold is short, removes the nodes' mastery effects,
   saves the passives, takes the gold from the account (`AccountStash.TrySpendGold`, nothing when refused), and answers with the gold (0x2aa), the stats and the tree (0x33). Refund All
   refunds every non-ascendancy node.
@@ -164,8 +165,8 @@ yet confirmed on screen).
   point from 0x33's first u16, removes the node's mastery effect, saves the tree and the points, and answers with the
   stats and the tree. An unallocated node or too few points is refused (the old tree is sent back). Refund points are
   saved per character. Using an Orb of Regret (right-click, C→S 0x58) takes one item and adds one point; the stack's
-  0xbf and the tree's 0x33 are sent back. `/add_refund_points <n>` remains a dev shortcut. Expansion nodes are still
-  refused.
+  0xbf and the tree's 0x33 are sent back. `/add_refund_points <n>` remains a dev shortcut. Expansion (cluster jewel)
+  nodes go through `ChangeClusterPassive`, priced per node ([cluster jewels](../game/cluster-jewels.md)).
 - `/passives` lists the ordinary passive and refund points; `/reset_passives` refunds ordinary nodes (free).
 - **Keystone indication (3.29.3c client tables).** Most keystones have no `BuffDefinitions` row (Resolute Technique,
   Precise Technique, Pain Attunement, Magebane, Unwavering Stance, Arrow Dancing, Vaal Pact, Lethe Shade, Perfect
@@ -245,7 +246,8 @@ add to the ordinary budget, independently of their ascendancy cost. Level trimmi
 
 Refund currency has a different rule from allocation cost: a multiple-choice parent consumes one ascendancy point
 and its effect consumes zero; refunding the parent costs zero regrets, the effect five. Other ascendancy nodes cost
-five, ordinary nodes one. Gold respec remains ordinary-only. Removing point grants or prerequisites cannot leave
+five, ordinary and descendancy nodes one; a single-node gold respec charges the same multiples of a node's gold (Refund
+All stays ordinary-only). Removing point grants or prerequisites cannot leave
 overspending or orphaned ascendancy nodes. Changing the selected class/family requires an empty ascendancy allocation.
 
 Identity, allocations, choices and refund payment commit in one save before runtime/stat publication. A passive

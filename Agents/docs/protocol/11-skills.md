@@ -1863,7 +1863,15 @@ the player less its size is within 40 cells × (1 + `flicker_strike_teleport_ran
 `apply_cut_debuff_on_hit`), else the hostile monster in range nearest the aimed point (`0x141a60180`), else none and
 it strikes in place. A predictive client's 0x1ab echo snaps only at 92+ cells, so the Gateway sends S→C 0x1b7 to
 the landing (`FlickerStrike`); the action still keeps the use's sequence for the camera's smoothing (+0x11d0).
-Where GGG lands the player beside the target is not on the client; the Gateway uses the target's cell.
+Where GGG lands the player beside the target is not on the client (nor published); the Gateway's local rule
+(`FlickerDestination`, `PickFlickerLanding`): a random cell in a ring around the target (from just clear of its body to
+`FlickerLandingOuterRadius`) that the player can stand on clear of stationary objects (NPCs, stashes, chests), in sight
+of the target and within the strike's reach, preferring cells at least three cells from where the player stood, so
+repeats on one target land around it; with no fitting ring cell, a cell inside the ring, else the movement landing, the
+target's cell or a detour's end. A target behind a pillar or a corner is reached by a short walkable detour (bounded
+`ClientPathfinder.FindPath`); one sealed behind a wall or a closed door is skipped for the next candidate, and with none
+reachable the use is refused. The client's pick has no line-of-sight test (`0x141a5fa50`): skipping a sealed target is
+the server's own rule. A Multistrike repeat goes to a random reachable monster in range. Not checked live.
 Its buff (BuffDefinitions 1344 `flicker_strike_speed_boost`, `base_movement_velocity_+%`) is the server's too:
 each use gives it for the skill's duration, scaled by `skill_buff_effect_+%` and `buff_effect_on_self_+%` (floored at
 0%), and its bonus is in the movement speed the Gateway sends.

@@ -29,6 +29,7 @@ public static partial class Game
         (Stat.LocalUniqueFlaskKiarasDetermination, Stat.BaseCannotBeStunned, true),
         (Stat.LocalFlaskNonDamagingAilmentEffectPlusPctDuringFlaskEffect, Stat.NonDamagingAilmentEffectPlusPct, false),
         (Stat.LocalChanceToPoisonOnHitPctDuringFlaskEffect, Stat.BaseChanceToPoisonOnHitPct, false),
+        (Stat.LocalFlaskIgniteProliferationRadiusDuringEffect, Stat.FlaskIgniteProliferationRadius, false),
         (Stat.LocalFlaskAddsKnockbackWhileHealing, Stat.MeleeKnockback, true),
         (Stat.LocalUniqueLionsRoarMeleePhysicalDamagePlusPctFinalDuringFlaskEffect,
             Stat.UniqueLionsRoarMeleePhysicalDamagePlusPctFinal, false),

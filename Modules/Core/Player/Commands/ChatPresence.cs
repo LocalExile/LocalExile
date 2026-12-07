@@ -34,6 +34,7 @@ static class ChatPresence
         InstanceItems.UseFlaskId,
         InstanceItems.UseItemId,
         InstanceItems.UseItemOnId,
+        InstanceItems.UseItemOnTwoId,
         InstanceItems.UseItemTypeOnId,
         InstanceWaypoints.TravelId,
         InstanceEntities.AllocatePassiveId,
