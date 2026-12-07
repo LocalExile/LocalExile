@@ -134,8 +134,8 @@ public class PartyAreaTests
                     Assert.Equal(opened.Run, MapDevice.ForInstance(guest)?.Run);
                     Assert.Same(mods, MapDevice.ForInstance(guest)?.Mods);
                     Assert.Equal(79, MapDevice.ForInstance(guest)?.Area.Level);
-                    Assert.Equal(1.4, Game.ItemQuantityFactor(guest), 8);
-                    Assert.Equal(30, Game.IncreasedItemRarity(guest));
+                    Assert.Equal(1.4, Game.LootModifiersOf(guest).MonsterQuantityFactor, 8);
+                    Assert.Equal(30, Game.LootModifiersOf(guest).MonsterIncreasedRarityPct);
                     for (int i = 1; i < 6; i++)
                         Assert.Equal(5 - i, MapDevice.TakePortal(member.Character.Name!, i, opened.Run)?.Left);
                     Assert.Equal(6, MapDevice.OpenOf(guest.Character.Name!)!.PortalsLeft);

@@ -91,8 +91,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Holy Sweep's art: base `skill_art_variation` 2 plus the worn effect's value.
   Docs: [23](../docs/protocol/23-microtransactions.md) Â§3.
 - Holy Sweep's area: its swings hit around the player. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Flicker Strike: the server teleports the player to the target, with its charge speed and buff; with no monster in
-  range the use is refused and costs nothing.
+- Flicker Strike: teleports to a reachable target with varied landing rings, randomized Multistrike repeat targeting,
+  bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or
+  out-of-range uses are refused and cost nothing.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
@@ -888,7 +889,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - Spirit of Utula's Leadership and Rakiata's Mark trigger need their own chieftain executors.
   Docs: [11](../docs/protocol/11-skills.md) Â§10f.
-- Where Flicker Strike lands beside the monster is the server's guess, and its buff ignores increased buff effect.
+- Where Flicker Strike lands beside the monster is the server's guess.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Effects attached to bones (Righteous Fire's orbs) are not sent.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.

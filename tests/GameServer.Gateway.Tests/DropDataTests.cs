@@ -11,10 +11,10 @@ public sealed class DropDataTests
         var store = GameData.Store!;
         var counts = store.DropCounts();
         Assert.Equal(36, counts.CurrencyWeights);
-        Assert.Equal(635, counts.Bosses);
-        Assert.Equal(288, counts.BossItems);
+        Assert.Equal(659, counts.Bosses);
+        Assert.Equal(337, counts.BossItems);
         Assert.Equal(788, counts.CardAreas);
-        Assert.Equal(531, counts.ItemWeights);
+        Assert.Equal(844, counts.ItemWeights);
 
         var provider = new DropDataProvider();
         Assert.False(provider.HasTable);
@@ -32,9 +32,73 @@ public sealed class DropDataTests
         Assert.Equal(0.12, drops.BossItems[("Metadata/Monsters/LeagueHarvest/Red/HarvestBearBoss", "Metadata/Items/MapFragments/CurrencyHarvestBossKey")].Chance);
         // Oshabi's guaranteed unique: Forbidden Shako's share of the one pick.
         Assert.Equal(0.50, drops.BossItems[("Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss", "Forbidden Shako")].Chance);
-        Assert.Equal("3.27.0", drops.ItemWeights[("card", "Metadata/Items/DivinationCards/DivinationCardRainOfChaos")].Patch);
+        // The Incarnation of Fear's guaranteed unique: Servant of Decay's share (AtlasBosses.Drops).
+        Assert.Equal(0.50, drops.BossItems[("Metadata/Monsters/AtlasMemory/AngerBoss", "Servant of Decay")].Chance);
+        Assert.Equal("3.29.3", drops.ItemWeights[("card", "Metadata/Items/DivinationCards/DivinationCardRainOfChaos")].Patch);
+
+        Assert.Equal(3, LootConstants.Get("boss_first_kill.act.rares", -1, provider));
+        Assert.Equal(2, LootConstants.Get("boss_first_kill.act.currency", -1, provider));
+        Assert.Equal(2, LootConstants.Get("boss_first_kill.quest.rares", -1, provider));
+        Assert.Equal(1, new LootConstant("boss_first_kill.quest.currency", -1, provider).Value);
+        Assert.Equal(7.5, LootConstants.Get("no.such.key", 7.5, provider));
 
         CheckDisabledCardOverlays();
+        CheckBadRowsFailTheLoad();
+    }
+
+    // A bad row fails the load with a message naming the table, and a reload keeps the previous snapshot.
+    static void CheckBadRowsFailTheLoad()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "localexile-bad-drop-rows-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            string path = Path.Combine(folder, "world.db");
+            using var store = new GameServer.Storage.GameDataStore(path);
+            var provider = new DropDataProvider();
+            GameDataDrops.Reload(store, provider);
+            var before = provider.Current;
+
+            (string Insert, string Delete, string Table, string Value)[] bad =
+            [
+                ("INSERT INTO drop_item_weights VALUES ('card', 'BadCard', 9e999, 1, 't', 'estimated', 'p', 's', NULL)",
+                    "DELETE FROM drop_item_weights WHERE item_id = 'BadCard'", "drop_item_weights", "BadCard"),
+                ("INSERT INTO drop_item_weights VALUES ('card', 'BadCard', -1, 1, 't', 'estimated', 'p', 's', NULL)",
+                    "DELETE FROM drop_item_weights WHERE item_id = 'BadCard'", "drop_item_weights", "-1"),
+                ("INSERT INTO drop_item_weights VALUES ('card', 'BadCard', 1, 1, 't', 'sure', 'p', 's', NULL)",
+                    "DELETE FROM drop_item_weights WHERE item_id = 'BadCard'", "drop_item_weights", "sure"),
+                ("INSERT INTO drop_boss_items (boss_id, item_id, item_kind, chance, confidence, source, notes) VALUES ('BadBoss', 'BadItem', 'other', 1.5, 'estimated', 't', NULL)",
+                    "DELETE FROM drop_boss_items WHERE boss_id = 'BadBoss'", "drop_boss_items", "1.5"),
+                ("INSERT INTO drop_currency_weights VALUES ('BadCurrency', 1, 101, 1, 't', 'estimated', NULL)",
+                    "DELETE FROM drop_currency_weights WHERE currency_id = 'BadCurrency'", "drop_currency_weights", "101"),
+            ];
+            foreach (var (insert, delete, table, value) in bad)
+            {
+                Execute(path, "PRAGMA ignore_check_constraints = ON; " + insert);
+                var error = Assert.Throws<InvalidOperationException>(() => GameDataDrops.Reload(store, provider));
+                Assert.Contains(table, error.Message);
+                Assert.Contains(value, error.Message);
+                Assert.Same(before, provider.Current);
+                Execute(path, delete);
+            }
+            Execute(path, "PRAGMA ignore_check_constraints = ON; INSERT INTO unique_weights (name, weight, ruthless_weight) VALUES ('Bad Unique', 1.5, 1)");
+            Assert.Contains("unique_weights", Assert.Throws<InvalidOperationException>(() => GameDataWeights.Reload(store, new UniqueWeightProvider())).Message);
+            Execute(path, "DELETE FROM unique_weights WHERE name = 'Bad Unique'");
+            GameDataDrops.Reload(store, provider); // the clean rows load again
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+        }
+
+        static void Execute(string path, string sql)
+        {
+            using var db = GameServer.Storage.SqlUpdater.Open(path);
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            command.ExecuteNonQuery();
+        }
     }
 
     static void CheckDisabledCardOverlays()
@@ -133,15 +197,25 @@ public sealed class DropDataTests
         var fragFear = drops.BossDrops("Metadata/Monsters/AtlasMemory/FragmentOfAnger", 83, rng, provider.Current);
         Assert.Contains(fragFear, d => d.Type.Id == "Metadata/Items/MapFragments/AtlasMemory/CurrencyFearKey");
 
-        // Pinnacle bosses roll 1 guaranteed unique from their NULL-chance retail unique pool (including Incarnations & Maven Nucleus).
+        // Pinnacle bosses roll 1 guaranteed unique from their NULL-chance retail unique pool (including Maven Nucleus).
         var exarch = drops.BossDrops("Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss", 84, rng, provider.Current);
         Assert.Contains(exarch, d => d.Item.Rarity == ItemRarity.Unique && !d.Item.Identified);
 
+        // The Incarnations' uniques have shares (AtlasBosses.Drops picks them); the boss roll keeps the guaranteed Astrolabe.
         var dread = drops.BossDrops("Metadata/Monsters/AtlasMemory/BenevolenceBoss", 83, rng, provider.Current);
-        Assert.Contains(dread, d => d.Item.Rarity == ItemRarity.Unique && !d.Item.Identified);
+        Assert.Single(dread, d => d.Type.Id.StartsWith("Metadata/Items/Currency/Astrolabe", StringComparison.Ordinal));
+        Assert.DoesNotContain(dread, d => d.Item.Rarity == ItemRarity.Unique);
 
         var nucleus = drops.BossDrops("Metadata/Monsters/MavenBoss/MavenBrainBoss", 84, rng, provider.Current);
         Assert.Contains(nucleus, d => d.Item.Rarity == ItemRarity.Unique && !d.Item.Identified);
+
+        // Incarnation of Fear guarantees 1 Astrolabe in BossDrops while leaving explicit-chance uniques to AtlasBosses.Drops.
+        for (int i = 0; i < 20; i++)
+        {
+            var fear = drops.BossDrops("Metadata/Monsters/AtlasMemory/AngerBoss", 84, rng, provider.Current);
+            Assert.Single(fear, d => d.Type.Id.StartsWith("Metadata/Items/Currency/Astrolabe", StringComparison.Ordinal));
+            Assert.DoesNotContain(fear, d => d.Item.Rarity == ItemRarity.Unique);
+        }
 
         // Mutually-exclusive fragment sets (Shaper, Elder, T17 Nightmare) guarantee exactly 1 fragment on every kill.
         var t17Seen = new HashSet<string>(StringComparer.Ordinal);

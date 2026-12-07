@@ -75,6 +75,55 @@ public sealed class NpcConversationTests
     }
 
     [Fact]
+    public void A_click_plays_the_talk_the_client_marks_with_an_exclamation_mark()
+    {
+        var catalog = NpcCatalog.Load();
+        // Isla in Rogue Harbour: her "Introduction" (NPCTalk 2534) is a Gossip row with no QuestFlag4; its __col19 league
+        // flag 763 makes it pending until heard. Her other Gossip rows have no marker and stay in the list.
+        var isla = catalog.Find("Metadata/NPC/League/Heist/Engineer1")!;
+        var none = new HashSet<string>();
+        var league = new HashSet<int>();
+        var intro = catalog.NextConversationOf(isla, none, new HashSet<int>(), league, int.MaxValue, null);
+        Assert.Equal(2534, intro?.Row);
+        Assert.Equal("Gossip", intro!.Category);
+        league.Add(763);
+        Assert.Null(catalog.NextConversationOf(isla, none, new HashSet<int>(), league, int.MaxValue, null));
+        // Without the NPC's league flags the server cannot tell it was heard: the row stays manual.
+        Assert.Null(catalog.NextConversationOf(isla, none, new HashSet<int>()));
+
+        // A row whose QuestFlag4 is NEVER_SET never wins a click: the client draws no "!" for it.
+        foreach (var npc in catalog.Rows)
+            foreach (var talk in catalog.TalksOf(npc).Where(t => t.StartNeverSet && t.Automatic))
+                Assert.NotEqual(talk.Row, catalog.NextConversationOf(npc, talk.RequiredFlags.ToHashSet(), new HashSet<int>(),
+                    talk.LeagueFlagsRequired.ToHashSet())?.Row);
+    }
+
+    [Fact]
+    public void A_click_never_plays_a_row_the_client_marks_only_while_it_is_available()
+    {
+        var catalog = NpcCatalog.Load();
+        var talks = catalog.Rows.SelectMany(n => catalog.TalksOf(n).Select(t => (Npc: n, Talk: t))).ToList();
+        // Act 10 Lilly's Set Sail from Oriath (1433), Helena (472, 1095, 1968), Johan (3628), Kirac (2313-2323), Eagon
+        // (3677-3689) and Deepwater Valerie's reclaimable offer (3955, 3974): a warp, an action or a reward offer the
+        // client marks with "!" through __col23. A click opens the NPC's list with them as options.
+        int[] named = [1433, 472, 1095, 1968, 3628, .. Enumerable.Range(2313, 11), .. Enumerable.Range(3677, 13), 3955, 3974];
+        foreach (var (npc, talk) in talks.Where(x => named.Contains(x.Talk.Row)))
+        {
+            int row = talk.Row;
+            if (!talk.Automatic) continue;
+            Assert.True(talk.PendingWhileAvailable, $"NPCTalk {row}");
+            var flags = talk.RequiredFlags.ToHashSet();
+            if (talk.StartFlag is { } start) flags.Add(start);
+            Assert.NotEqual(row, catalog.NextConversationOf(npc, flags, new HashSet<int>(),
+                talk.LeagueFlagsRequired.ToHashSet(), int.MaxValue, _ => true)?.Row);
+        }
+        // __col19 = 1 keeps the row (and the NPC) off the "!" even when it would win.
+        foreach (var (npc, talk) in talks.Where(x => x.Talk.Automatic && x.Talk.MarkerLeagueFlag == 1))
+            Assert.NotEqual(talk.Row, catalog.NextConversationOf(npc, talk.RequiredFlags.ToHashSet(), new HashSet<int>(),
+                talk.LeagueFlagsRequired.ToHashSet(), int.MaxValue, _ => true)?.Row);
+    }
+
+    [Fact]
     public void Ctrl_and_alt_pick_the_option_the_client_tables_give_each_shortcut()
     {
         var catalog = NpcCatalog.Load();
