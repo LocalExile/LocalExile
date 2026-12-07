@@ -179,8 +179,8 @@ public static partial class Game
         : transition.LayoutDisabled && LabyrinthDay.IzaroRoom(player.Layout.Id, player.Seed) is not null ? IzaroFights.Beaten
         : transition.SourceType == IzaroFights.ArenaTransition && LabyrinthDay.IzaroRoom(player.Layout.Id, player.Seed) is not null ? IzaroFights.GateOpen
         : transition.LayoutDisabled && transition.TeleportTo.HasValue && QuestsOf(player).DisabledTeleportFlag(player.Layout.Id) is { } locked ? locked
-        : AreaTransitionCatalog.IdOf(transition.DestinationHash16) is { } dest && QuestsOf(player).ExitOf(player.Layout.Id, dest) is { } gate
-            && (gate.Entrance is null || gate.Entrance == transition.Entrance) ? gate.Flag : null;
+        : AreaTransitionCatalog.IdOf(transition.DestinationHash16) is { } dest
+            && QuestsOf(player).ExitOf(player.Layout.Id, dest, transition.Entrance) is { } gate ? gate.Flag : null;
 
     // Whether a Labyrinth tier's trials are done (Labyrinths RequiredTrials: Normal's six, …; the character's flag or the
     // league's, LabyrinthTrials).

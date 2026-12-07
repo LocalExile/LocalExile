@@ -85,7 +85,10 @@ public static partial class Quests
     /// <summary>The exit from one area to the other needs the flag: the Gateway refuses it and creates it only once the
     /// client has the flag. With <see cref="Entrance"/> only that "entranceN" is gated, and the area's other exits to the
     /// same destination stay open (The Flooded Depths' boat, entrance2disabled, beside its way back, entrance1).</summary>
-    public sealed record ExitRule(string From, string To, string Flag, int? Entrance = null) : Rule;
+    public sealed record ExitRule(string From, string To, string Flag) : Rule
+    {
+        public int? Entrance { get; init; }
+    }
     /// <summary>The monster never dies: when a hit takes its life to <see cref="LifePct"/> % of its maximum or below (a
     /// lethal hit and /kill included) the flags are set and it leaves the fight (Kitava on the Cathedral Rooftop:
     /// a5q6-CompletedBoss; the real fight ends when he destroys the Sign of Purity at about half life).</summary>
@@ -245,7 +248,8 @@ public static partial class Quests
             new ObjectRule(area, objectType, openedBy) { GoneWhenTransitioned = true };
         public static Rule Spawns(string area, string objectType, string variety) => new SpawnRule(area, objectType, variety);
         public static Rule Cleared(string area, string? after, params string[] flags) => new ClearedRule(area, flags, after);
-        public static Rule Exit(string from, string to, string flag, int? entrance = null) => new ExitRule(from, to, flag, entrance);
+        public static Rule Exit(string from, string to, string flag) => new ExitRule(from, to, flag);
+        public static Rule Exit(string from, string to, string flag, int entrance) => new ExitRule(from, to, flag) { Entrance = entrance };
         public static Rule LevelUp(string area, string variety, int level) => new LevelRule(area, variety, level);
         public static Rule Threshold(string area, string variety, int lifePct, params string[] flags) => new ThresholdRule(area, variety, lifePct, flags);
         public static Rule Chest(string area, string chestType, string item, string? opensWith = null) => new ChestRule(area, chestType, item, opensWith);
@@ -503,11 +507,16 @@ public static partial class Quests
 
         /// <summary>The flag a character needs to take any exit from one area to the other, or null (also when the rule
         /// gates only one of them: <see cref="ExitRule.Entrance"/>).</summary>
-        public string? FlagToEnter(string fromArea, string toArea) => ExitOf(fromArea, toArea) is { Entrance: null } rule ? rule.Flag : null;
+        public string? FlagToEnter(string fromArea, string toArea) => ExitOf(fromArea, toArea, entrance: null)?.Flag;
 
         /// <summary>The rule that gates the exit from one area to the other, or null.</summary>
         public ExitRule? ExitOf(string fromArea, string toArea) =>
             In<ExitRule>(fromArea).FirstOrDefault(r => r.To == toArea);
+
+        /// <summary>The rule that gates <paramref name="entrance"/> (or every entrance to <paramref name="toArea"/>
+        /// when <see cref="ExitRule.Entrance"/> is null), or null.</summary>
+        public ExitRule? ExitOf(string fromArea, string toArea, int? entrance) =>
+            In<ExitRule>(fromArea).FirstOrDefault(r => r.To == toArea && (r.Entrance is null || r.Entrance == entrance));
 
         /// <summary>For a room's server object of this type in this area: the flag that takes it away, or null when no rule
         /// manages it as a wall (only managed room objects are created).</summary>
@@ -635,6 +644,7 @@ public static partial class Quests
     public static int LevelAfterKill(string areaId, string varietyId) => Everything.LevelAfterKill(areaId, varietyId);
     public static string? FlagToEnter(string fromArea, string toArea) => Everything.FlagToEnter(fromArea, toArea);
     public static ExitRule? ExitOf(string fromArea, string toArea) => Everything.ExitOf(fromArea, toArea);
+    public static ExitRule? ExitOf(string fromArea, string toArea, int? entrance) => Everything.ExitOf(fromArea, toArea, entrance);
     public static string? RoomObjectRemovedBy(string areaId, string objectType) => Everything.RoomObjectRemovedBy(areaId, objectType);
     public static IReadOnlyList<ChestRule> Chests(string areaId) => Everything.Chests(areaId);
     public static IReadOnlyList<string> DropsOnKill(string areaId, string varietyId) => Everything.DropsOnKill(areaId, varietyId);
