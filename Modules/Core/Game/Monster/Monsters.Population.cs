@@ -13,27 +13,39 @@ public static partial class Game
     /// (<see cref="AreaPopulation.ForInstance"/>). Everything that picks a monster out of "the area's packs" asks here
     /// rather than reading <c>Packs.For(...).Scattered</c>, so the scattered monsters, a strongbox's guards and summons,
     /// an Essence's monster and the like draw from the one set: on a map whose signature list is one single-entry pack
-    /// (Forbidden Woods: Vendigo) they were otherwise all that one variety. A pure function of (area, area hash, seed),
-    /// so no two callers can disagree; kept for the instance, as the pool is walked once per draw.
+    /// (Forbidden Woods: Vendigo) they were otherwise all that one variety. A pure function of (area, area hash, seed,
+    /// extra pack kinds), so no two callers can disagree; kept for the instance, as the pool is walked once per draw.
     /// Null for an area the pack catalog does not know.</summary>
     public static PackCatalog.AreaPacks? InstancePacks(Player player)
     {
         var layout = player.Layout;
-        if (player.Instance is null) return InstancePacks(layout.Id, layout.Hash, player.Seed);
+        int extra = ExtraPackKinds(player);
+        if (player.Instance is null) return InstancePacks(layout.Id, layout.Hash, player.Seed, extra);
         var cached = InstancePackCache.TryGetValue(player.Instance, out var hit) ? hit : null;
-        if (cached is not null && cached.AreaId == layout.Id && cached.Hash == layout.Hash && cached.Seed == player.Seed)
+        if (cached is not null && cached.AreaId == layout.Id && cached.Hash == layout.Hash && cached.Seed == player.Seed
+            && cached.Extra == extra)
             return cached.Packs;
-        var packs = InstancePacks(layout.Id, layout.Hash, player.Seed);
-        InstancePackCache.AddOrUpdate(player.Instance, new InstancePackEntry(layout.Id, layout.Hash, player.Seed, packs));
+        var packs = InstancePacks(layout.Id, layout.Hash, player.Seed, extra);
+        InstancePackCache.AddOrUpdate(player.Instance, new InstancePackEntry(layout.Id, layout.Hash, player.Seed, extra, packs));
         return packs;
     }
 
-    /// <summary>The packs of an instance by its area, hash and seed (<see cref="InstancePacks(Player)"/>, uncached).</summary>
+    // Kept with its earlier signature for compiled mods.
     public static PackCatalog.AreaPacks? InstancePacks(string areaId, ushort areaHash, uint areaSeed) =>
-        Packs.For(areaId) is not { } area ? null
-            : AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(areaHash, areaSeed), PoolSpawnable);
+        InstancePacks(areaId, areaHash, areaSeed, 0);
 
-    sealed record InstancePackEntry(string AreaId, ushort Hash, uint Seed, PackCatalog.AreaPacks? Packs);
+    /// <summary>The packs of an instance by its area, hash and seed (<see cref="InstancePacks(Player)"/>, uncached).</summary>
+    public static PackCatalog.AreaPacks? InstancePacks(string areaId, ushort areaHash, uint areaSeed, int extraPackKinds) =>
+        Packs.For(areaId) is not { } area ? null
+            : AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(areaHash, areaSeed), PoolSpawnable, null,
+                extraPackKinds);
+
+    /// <summary>How many more pack kinds than usual this map's area draws: <c>map_additional_number_of_packs_to_choose</c>
+    /// (Multifarious, "Area has increased monster variety", +3). Part of the instance pack cache key.</summary>
+    static int ExtraPackKinds(Player player) =>
+        Math.Max(0, MapModsOf(player)?.Get(Stat.MapAdditionalNumberOfPacksToChoose) ?? 0);
+
+    sealed record InstancePackEntry(string AreaId, ushort Hash, uint Seed, int Extra, PackCatalog.AreaPacks? Packs);
 
     static readonly ConditionalWeakTable<InstanceState, InstancePackEntry> InstancePackCache = new();
 
@@ -110,7 +122,8 @@ public static partial class Game
         var notes = new List<string>();
         // This instance's draw from the shared map pool, before anything reads the area's packs (a no-op where the
         // area has no pool, or where the override above emptied it).
-        area = AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(layout.Hash, player.Seed), PoolSpawnable, notes);
+        area = AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(layout.Hash, player.Seed), PoolSpawnable, notes,
+            ExtraPackKinds(player));
         var placedRooms = new List<AreaPopulation.PlacedRoom>();
         var (points, objects, capturedRooms) = AreaPopulation.FitRooms(layout.Id, player.Seed, notes, "data", placedRooms: placedRooms);
         // A boss whose room or tile has a spawner object for it (The Quay's Tolman, The Marketplace's Marceus) stands at the spawner.

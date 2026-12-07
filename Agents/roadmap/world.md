@@ -160,9 +160,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   (`VaalTempleChest`, `VaalEmpoweredChest`, `OrnateVaalBox*`): innately corrupted and rare, guarded by a Vaal side-area
   boss, and the Exquisite ones of Valdo's maps roll the Vaalsmithed prefixes, daemons that cast a Vaal skill
   (`ChestDaemonVaal*`: Spark, Flameblast, Firestorm, Caustic Arrow, Blade Vortex, Thrown Weapon, Volcanic Fissure).
-- **Start:** the Exquisite Vaal Vessels of Valdo's map mod as `MapStrongboxes` boxes; then each Vaal daemon, as the
-  strongbox spell daemons are (`StrongboxDaemonSpells.cs`).
-- **Done when:** Valdo's Exquisite Vaal Vessels spawn and their Vaalsmithed prefixes act.
+- **Done:** Vaal Temple Map vessels and the Exquisite Vessel implicit are placed ([status](../status/hideouts-and-maps.md)).
+- **Start:** the Vaal side-area boss that guards them; then each Vaalsmithed daemon, as the strongbox spell daemons
+  are (`StrongboxDaemonSpells.cs`).
+- **Done when:** the Vaal side-area boss spawns and the Vaalsmithed prefixes act.
 
 ### The Labyrinth
 

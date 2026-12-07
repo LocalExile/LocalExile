@@ -71,7 +71,7 @@ public static class AbyssWire
     /// [capture 1/1: the same body, with the player and 0x9002 where the order is]. The client's open (its highlight and
     /// name off) follows it.</summary>
     public static byte[] ChestClick(uint chest, uint player) =>
-        new LoginWriter().U16(0x1bd).U32(chest).U32(0).U16(0).U8(1).U8(0).U8(0).U32(player).ToArray();
+        InstanceProtocol.ChestUpdate(chest, opened: true, openerId: player);
 
     // Positioned: i32 x, i32 y, f32 rotation, u16 team, u8 flags (0x40 world position, 0x04 fixed height, 0x02 shown),
     // u8 0, and what those flags carry: the world position as two f32, or the height as an i32 in 7.8125 steps and an f32.
