@@ -414,6 +414,13 @@ public static partial class Game
                     weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
                 int baseCritMult = SupportedCriticalMultiplier(player, gem, null, playerStats);
                 bool caustic = effectId == BitingBraidNovaEffect;
+                var ignite = MonsterIgnites.Settings.None;
+                if (effectId == FireBurstOnHitEffect)
+                {
+                    var rows = AilmentPanelStats.Compute(new("spell", Spell: true), basePacket, conversion, Get);
+                    ignite = WithIgniteSpread(IgniteSettingsFrom(rows, "spell", Get, player),
+                        playerStats, gem.Stats, spell: true, "spell");
+                }
                 var poison = MonsterPoisons.Settings.None;
                 if (caustic)
                 {
@@ -439,6 +446,9 @@ public static partial class Game
                     if (blindOnHit)
                         InflictMonsterBlind(player, id, monster, now,
                             (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng);
+                    if (accepted.Life > 0 && damage > 0 && ignite.CanIgnite(resisted))
+                        IgniteOnHitLocked(session, id, monster, ignite, critical, now, default,
+                            playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: gem.Stats);
                     if (caustic && monster.Life > 0)
                     {
                         PoisonOnHitLocked(player, monster, resisted, spell: true, critical, playerStats, gem.Stats, poison, now, rng);
