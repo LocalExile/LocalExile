@@ -40,24 +40,25 @@ public static class CurrencyEffects
     public const string OrbOfUnmaking = "Metadata/Items/Currency/CurrencyAtlasPassiveRefund";
 
     /// <summary>Eldritch Chaos Orb, the documented LocalExile rule: a Chaos Orb (all unprotected explicit affixes
-    /// rerolled, new tiers and values) on a rare item that carries an Eldritch implicit; the implicit stays. An item
-    /// without one is refused before the orb is spent.</summary>
+    /// rerolled, new tiers and values) on a rare item that carries an Eldritch implicit; the implicit stays. Only the
+    /// dominant influence's side is rerolled (Exarch: prefixes, Eater: suffixes; the CurrencyItems text); equal tiers or
+    /// no implicit are refused before the orb is spent.</summary>
     public static Item? EldritchChaos(Item item, ItemRolls rolls, Random random) =>
-        rolls.HasEldritchImplicit(item) ? rolls.Chaos(item, random) : null;
+        rolls.EldritchDominantSide(item) is { } side ? rolls.ChaosSide(item, random, side) : null;
 
     /// <summary>Eldritch Exalted Orb, the documented LocalExile rule: an Exalted Orb (one more explicit affix within the
-    /// rare limits) on a rare item that carries an Eldritch implicit; the implicit stays. An item without one is
-    /// refused before the orb is spent.</summary>
+    /// rare limits) on a rare item that carries an Eldritch implicit; the implicit stays. Only the dominant
+    /// influence's side gets the mod; equal tiers, no implicit or a full side are refused before the orb is spent.</summary>
     public static Item? EldritchExalted(Item item, ItemRolls rolls, Random random) =>
-        rolls.HasEldritchImplicit(item) ? rolls.Exalted(item, random) : null;
+        rolls.EldritchDominantSide(item) is { } side ? rolls.ExaltedSide(item, random, side) : null;
 
     public const string EldritchAnnulmentOrb = "Metadata/Items/Currency/CurrencyEldritchRemoveMod";
 
     /// <summary>Eldritch Orb of Annulment, the documented LocalExile rule: an Orb of Annulment (one random unprotected
     /// explicit affix leaves, the implicits stay) on a magic or rare item that carries an Eldritch implicit; the implicit
-    /// stays. An item without one is refused before the orb is spent.</summary>
+    /// stays. Only a mod of the dominant influence's side leaves; equal tiers or no implicit are refused before the orb is spent.</summary>
     public static Item? EldritchAnnulment(Item item, ItemRolls rolls, Random random) =>
-        rolls.HasEldritchImplicit(item) ? rolls.Annul(item, random) : null;
+        rolls.EldritchDominantSide(item) is { } side ? rolls.Annul(item, random, side) : null;
 
     public const string OrbOfConflict = "Metadata/Items/Currency/CurrencyConflictOrb";
 
