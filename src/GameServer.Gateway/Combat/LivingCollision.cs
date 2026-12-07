@@ -11,5 +11,5 @@ public static class LivingCollision
     /// <summary>A monster whose type phases through objects: no body to the others, and stopped by none of theirs (the
     /// client's player walked straight through Maven's orbs and they through each other, path searches and step checks
     /// traced 2026-11-10). Terrain and stationary objects still stop it.</summary>
-    public static bool Phases(SpawnedMonster m) => m.Variety?.Phases == true;
+    public static bool Phases(SpawnedMonster m) => m.FormPhasesThroughBodies || m.Variety?.Phases == true;
 }
