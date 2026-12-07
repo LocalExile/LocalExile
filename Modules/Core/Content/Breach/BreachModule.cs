@@ -52,6 +52,9 @@ public sealed class BreachModule : IModule
         // Map Unstable Breaches, Established Hives, Hive Fortresses, Wild/Pinnacle Bosses, Atlas & Scarabs.
         _world.Register(module);
 
+        // Flesh of Xesht: a Breach unique into its alternate form.
+        BreachFlesh.Register(id);
+
         // Hiveblood & Genesis Tree state MUST be sent BEFORE 0x0021 EnterArea so the client's
         // BrequelSkillTreeCanvas::OnInstanceChanged finds BrequelTreePassives* already allocated.
         GameEvents.BeforeEnterMessages.Add(id, player =>
