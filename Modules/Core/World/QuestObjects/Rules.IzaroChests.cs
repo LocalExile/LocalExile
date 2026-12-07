@@ -110,20 +110,27 @@ static partial class QuestobjectsRules
                 if (chest.Opened || chest.Opening) return true;
                 chest.Opening = true;
             }
-            if (!await TakeTreasureKey(player))
-            {
-                lock (IzaroChests) chest.Opening = false;
-                await PlayerOf(player).Tell("Izaro's Treasure needs a Treasure Key.");
-                return true;
-            }
+            // The key is spent and the chest marked opened before anything is sent, so a disconnect cannot leave it
+            // reserved with the key gone.
+            byte[]? keyUsed = TakeTreasureKey(player);
             uint oldId;
             lock (IzaroChests)
             {
-                chest.Opened = true;
                 chest.Opening = false;
                 oldId = chest.Id;
-                chest.Id = player.TakeObjectId();
+                if (keyUsed is not null)
+                {
+                    chest.Opened = true;
+                    chest.Id = player.TakeObjectId();
+                }
             }
+            if (keyUsed is null)
+            {
+                await PlayerOf(player).Tell("Izaro's Treasure needs a Treasure Key.");
+                return true;
+            }
+            try { await Send(player, keyUsed, "0x00bf Treasure Key used on Izaro's Treasure"); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
             await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1), $"0x02bc Izaro's Treasure 0x{oldId:x} opens");
             await AreaDelay(player, 0.6);
             if (LiveAreaPlayer(player, instance) is not { } live) return true;
@@ -138,20 +145,20 @@ static partial class QuestobjectsRules
         }
     }
 
-    static async Task<bool> TakeTreasureKey(Player player)
+    // Spends one Treasure Key and returns its inventory update (0x00bf) for the opener, or null without a key.
+    static byte[]? TakeTreasureKey(Player player)
     {
         var items = ItemsOf(player);
-        if (ItemsFor(player).Find(TreasureKeyType) is not { } key) return false;
+        if (ItemsFor(player).Find(TreasureKeyType) is not { } key) return null;
         foreach (byte row in new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory })
             foreach (var found in items.Items(row).Where(i => i.Item.TypeHash == key.Hash).ToList())
             {
                 // An offered stack (in a trade window) is refused: the next one in the row is tried.
                 if (items.ConsumeOne(row, found.Id) is not { } taken) continue;
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row),
-                    [found.Id], taken.Left is { } left ? [left] : []), "0x00bf Treasure Key used on Izaro's Treasure");
-                return true;
+                return InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row),
+                    [found.Id], taken.Left is { } left ? [left] : []);
             }
-        return false;
+        return null;
     }
 
     static async Task DropIzaroChestLoot(Player player, IzaroChest chest)
