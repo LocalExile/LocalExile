@@ -52,11 +52,12 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   hook, not the encounter lifecycle. `IEncounter` is for multi-actor authored fights.
 - AI timing is one area mode: `Base` (default) keeps the legacy step cadence with no plan/path caps;
   `Budgeted` opts into LOD, the 4 ms planning cap and 32 paths/frame. `aiTimingMode` is read once
-  when the module loads; each area snapshots it, so a reload never flips a running area. The cadence
+  when the module loads; each area snapshots it when its runtime is created. A running area keeps that snapshot, but a
+  module reload creates a new runtime and may apply the new setting. The cadence
   object is per area, but Base keys `NextChase`/`LastChase` by the acting player (S23), so a co-op
   target handoff gets a fresh Base chase deadline; Budgeted keeps one area-wide clock.
 - No published `Game` signature breaks: `KnockbackCommitLocked` is the original three-argument method again, and the
-  area-aware overload is internal. `mod-compat` resolves 9 published mods with 0 missing; the campaign encounter hook
+  area-aware overload is internal. `mod-compat` resolves the 8 currently published mods with 0 missing; the campaign encounter hook
   classes are internal `IEncounter` objects no published mod uses, and new diagnostics (`MonsterAiSnapshot`,
   `MonsterAiTrace`) are additive. `PathRequestQueue`, `MonsterAiCadence.Paths` and `KingInMists.CleanupOnUnload`
   are internal.
@@ -88,8 +89,9 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   temporary copied-oracle evidence with a retirement condition; `known-gap` records a documented residual.
   Boss-named runtime/integration tests are seams, not a general runtime specification, and the legacy
   selector/registry parity classes are deleted when their legacy paths are removed.
-- Full suites on the merged head (`d8f9073fc`): Release build; Data 47/47; Core 568/568; Gateway
-  **1486 passed, 1 skipped, 0 failed** (1487); `mod-compat` 9 published mods, 0 missing.
+- Full suites on the integration head (merge `d64ec9973`): Release build; Data 47/47; Core 568/568;
+  Gateway **1517 passed, 1 skipped, 0 failed** (1518); `mod-compat` 8 published mods, 0 missing
+  (upstream removed the old `pob-1.0.5` asset).
 - `PerfBench boss` (The Shaper, `MapWorldsShapersRealm`, seed 1, fixed adds; 75% intermission warmed,
   50% measured): host pass **0.029 ms average / 0.816 ms peak**, area frame 0.559/2.503 ms against
   the 4 ms per-area-frame budget; executor invariant `ok`; phases 2. `PerfBench busy` **185.933
@@ -135,14 +137,14 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   route, intents); S18/S19 (Abberath/Shaper) remain `not-reproduced`; map-realm co-op is confirmed
   live through the hideout/map-device path (first-bind bar caveat below). Full report:
   `artifacts/pr-1914/parity/evidence/03-in-process/03-report.md` (local, not committed).
-- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1514 passed, 1 skipped,
+- Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1517 passed, 1 skipped,
   0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
   concurrent-start race, the grace taunt, the Act 6-8 `Leaving` key, the base MinAgroRange targeting,
   SideBoss/Gemling kill semantics, both AI timing modes, encounter leaving/stop isolation and the Atlas
   per-viewer boss bar. The unused test-only `MonsterBrain` action lifecycle was removed; its state/target
   mirror remains. `mod-compat`
-  checked all 9 published mods with 0 missing before the upstream `pob-1.0.5` asset was removed (the final rerun
-  stopped at its GitHub 404 after six mods, all six with 0 missing). `PerfBench boss` on the Base default:
+  checks the 8 currently published mods with 0 missing; upstream removed the old `pob-1.0.5` asset. `PerfBench boss`
+  on the Base default:
   host pass **0.022-0.026 ms average / 0.631-1.184 ms peak**; `planner` **730.649-735.971 us/step and
   80.088 KB/step**; `busy` **157.680 / 170.169 / 198.433 ms per game second** (median 170.169) in three runs on
   a shared machine.

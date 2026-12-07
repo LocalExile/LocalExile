@@ -3,8 +3,7 @@ using GameServer.Core.World;
 namespace GameServer.Gateway.Tests;
 
 /// <summary>Determinism, not base/head parity: the single planner path produces the same swings, moves, chases and
-/// boss bars for the same scene. The ability parity corpus separately compares the utility choice with the old
-/// heuristic's oracle in <see cref="BossKits.SelectLegacy"/>.</summary>
+/// boss bars for the same scene.</summary>
 [Trait("contract", "runtime")]
 public sealed class MonsterAiDeterminismTests
 {

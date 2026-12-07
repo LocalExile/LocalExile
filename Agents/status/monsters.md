@@ -144,7 +144,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster AI: area-owned scheduler, one executor action per body, idle LOD
   ([refactor](../docs/refactor/monster-ai.md)). In-process base/head differential 2026-12-07: planner and phase
   order identical; Base keys chase deadlines per owner, so the S23 co-op handoff matches base; Budgeted keeps
-  the area-wide chase clock. A committed test pins the production handoff wiring. Chance-on-hit knockback,
+  the area-wide chase clock. A committed test pins the planner handoff; the area host path is covered by in-process
+  traces. Chance-on-hit knockback,
   an isolated Rampage cancel and the 135-cell leash were confirmed live on 2026-12-07. Map-realm two-client
   co-op shares one hideout/map instance and gets one fight start plus one viewer-scoped bar per connection.
 - Scripted encounters (Gruthkul, Atlas, Act 6-10) are per-instance `IEncounter` objects on one area

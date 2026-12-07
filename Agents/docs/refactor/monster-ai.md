@@ -1,8 +1,9 @@
 # Monster AI refactor
 
-Status: done (2026-12-04). The legacy per-player path and the temporary
-`Game_AI_NEXT`/`Game_AI_LOD` flags are gone. The AI now runs as one area-owned
-pipeline: perception and targeting -> planner phases -> intents -> executor.
+Status: done (2026-12-04). The temporary `Game_AI_NEXT`/`Game_AI_LOD` flags are
+gone. The AI runs as one area-owned pipeline: perception and targeting -> planner
+phases -> intents -> executor. `Monsters.StartMonsterAi` keeps a per-connection
+fallback for areas that do not run the Game systems.
 
 ## Shape
 
@@ -18,18 +19,19 @@ pipeline: perception and targeting -> planner phases -> intents -> executor.
 - `MonsterIntents` and `MonsterOrderPresenter` turn plan lists into intents and
   lockstep-aware orders.
 - `IntentExecutor` owns one active action per body: start, contact, complete,
-  cancel. A target change cancels ownership once; the swing path has no
-  fire-and-forget `_ =`.
-- `AiTickBudget` (4 ms per area frame) and `PathRequestQueue` (32 requests per
-  frame) defer work to the next think instead of dropping it. Paths stay
-  synchronous because lockstep placement needs the result in the same pass.
+  cancel. A target change cancels ownership once; executor-owned actions are
+  observed, not fire-and-forget.
+- `Budgeted` uses `AiTickBudget` (4 ms per area frame) and `PathRequestQueue`
+  (32 requests per frame) and defers work to the next think instead of dropping
+  it. `Base` leaves both unlimited. Paths stay synchronous because lockstep
+  placement needs the result in the same pass.
 
 ## Invariants
 
 - One area pass, one scheduler, and one executor per area.
 - One action per body; `Started == Completed + Cancelled + Active`.
 - `NextThinkAt` belongs to the scheduler; the observation mirror never writes it.
-- Only idle monsters get LOD; `Aggro` or any non-`Idle` state keeps the step.
+- In `Budgeted`, only idle monsters get LOD; `Aggro` or any non-`Idle` state keeps the step. `Base` disables LOD.
 - Wake pulls a deadline forward: player hit, wake-zone entry, pack alert,
   reaggro, and post-target engagement.
 - Planning order is player-major. Do not make it monster-major without parity
@@ -40,9 +42,11 @@ pipeline: perception and targeting -> planner phases -> intents -> executor.
 ## Debug
 
 - `Game.Snapshot(player, id)` answers state, target and reason
-  (decoy/taunt/nearest), phase, current effect, next think, cooldowns, and the
-  next encounter-timeline events. The legacy `ActionPhase` field stays for API
-  compatibility and is null; the live action fields are reported above it.
+  (decoy/taunt/nearest), phase, current effect, next think, and the next
+  encounter-timeline events. Two fields are placeholders: `ActionPhase` is
+  always null (the brain action seam was removed) and `Cooldowns` stays empty
+  until a kit-cooldown mirror writes it. The live action is reported by the
+  state and current effect; ai-debug prints both placeholder fields as they are.
 - `MonsterAiTrace` is an opt-in bounded ring per player/monster. When off it is
   one static read and no allocation; when on it records target, state, and the
   ability choice with its consideration scores.
@@ -53,11 +57,11 @@ pipeline: perception and targeting -> planner phases -> intents -> executor.
 
 ## Tests
 
-Fast set (124 tests):
+Fast set (125 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiPlannerBehaviorTests|FullyQualifiedName~MonsterAiDeterminismTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterAiDebugTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
+  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiPlannerBehaviorTests|FullyQualifiedName~MonsterAiDeterminismTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterAiDebugTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
 ```
 
 Stage gate:
@@ -76,13 +80,15 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## Evidence
 
-- Merged base: Data 47/47, Core 568/568, Gateway 1 462 passed, 1 skipped
-  (known Scarab flake excluded).
+- Integration head (merge `d64ec9973` plus the branch): Release build 0 warnings/0 errors;
+  Data 47/47; Core 568/568; Gateway 1517 passed, 1 skipped (1518);
+  `mod-compat` 8 published mods, 0 missing (upstream removed `pob-1.0.5`).
 - One-hour flagless soak on the refactor head: `started=39207 completed=39206
   rejected=0 cancelled=0 invariant=ok`; continuous melee and ranged attacks.
 - Hot reload: Game unloaded/loaded, counters reset, monsters kept acting.
-- `mod-compat`: 9 published mods, 0 missing server references.
-- `PerfBench planner` 728 µs/step; `busy` 125.0 ms per game-second.
+- `PerfBench planner` 730.649-735.971 us/step and 80.088 KB/step; `busy`
+  157.680 / 170.169 / 198.433 ms per game second (median 170.169). Neither busy
+  range has a same-run upstream baseline; the spread is wider than +/-20%.
 
 The AI suite is kept as the refactor's regression suite; the pull request needs
 the maintainer's `extra-tests` label.

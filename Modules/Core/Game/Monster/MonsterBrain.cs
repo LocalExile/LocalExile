@@ -27,26 +27,8 @@ sealed class MonsterBrain
     public double PhaseEnteredAt;
     public readonly Dictionary<int, double> Cooldowns = [];
 
-    /// <summary>Whether the coarse lifecycle allows <paramref name="next"/>. Same-state transitions are a no-op and
-    /// allowed; <see cref="MonsterState.Dead"/> is terminal; everything else is explicit.</summary>
-    public static bool CanEnter(MonsterState from, MonsterState to) => (from, to) switch
-    {
-        _ when from == to => true,
-        (_, MonsterState.Dead) => true,
-        (MonsterState.Idle, MonsterState.Alert or MonsterState.Windup) => true,
-        (MonsterState.Alert, MonsterState.Idle or MonsterState.Chase or MonsterState.Windup or MonsterState.Flee or MonsterState.Return) => true,
-        (MonsterState.Chase, MonsterState.Idle or MonsterState.Alert or MonsterState.Windup or MonsterState.Flee or MonsterState.Return) => true,
-        (MonsterState.Windup, MonsterState.Recover or MonsterState.Idle) => true,
-        (MonsterState.Recover, MonsterState.Idle or MonsterState.Alert or MonsterState.Chase or MonsterState.Flee or MonsterState.Return) => true,
-        (MonsterState.Flee, MonsterState.Idle or MonsterState.Chase or MonsterState.Return) => true,
-        (MonsterState.Return, MonsterState.Idle or MonsterState.Alert or MonsterState.Chase) => true,
-        (MonsterState.Dead, _) => false,
-        _ => false,
-    };
-
-    /// <summary>Updates the mirror used while the old fields are still authoritative. It bypasses the transition
-    /// matrix on purpose: it records what the existing code already decided, so it cannot reject a real state. Later
-    /// stages replace this with the authoritative <see cref="TryEnter"/> path.</summary>
+    /// <summary>Updates the mirror used while the old fields are still authoritative. It records what the existing
+    /// code already decided, so it cannot reject a real state.</summary>
     public void Observe(MonsterState state, Player? target, bool aggro, (int X, int Y) lastKnownTarget, double now)
     {
         ForceState(state, now);
@@ -56,28 +38,12 @@ sealed class MonsterBrain
     }
 
     /// <summary>Records a state the existing code already decided, without validating the transition. Used only by
-    /// the migration mirror; authoritative writes use <see cref="TryEnter"/>.</summary>
+    /// the migration mirror.</summary>
     public void ForceState(MonsterState state, double now)
     {
         if (State == state) return;
         State = state;
         PhaseEnteredAt = now;
-    }
-
-    public bool TryEnter(MonsterState next, double now, out string? reason)
-    {
-        if (!CanEnter(State, next))
-        {
-            reason = $"{State}->{next}";
-            return false;
-        }
-        if (State != next)
-        {
-            State = next;
-            PhaseEnteredAt = now;
-        }
-        reason = null;
-        return true;
     }
 
 }

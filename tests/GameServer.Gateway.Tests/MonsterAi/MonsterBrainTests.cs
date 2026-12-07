@@ -14,15 +14,6 @@ public sealed class MonsterBrainTests
     }
 
     [Fact]
-    public void An_illegal_transition_is_rejected_with_the_edge_in_the_reason()
-    {
-        var brain = new MonsterBrain();
-
-        Assert.False(brain.TryEnter(MonsterState.Chase, 0, out var reason));
-        Assert.Equal("Idle->Chase", reason);
-    }
-
-    [Fact]
     public void The_planner_mirrors_a_notice_into_the_brain()
     {
         using var h = new MonsterAiHarness();

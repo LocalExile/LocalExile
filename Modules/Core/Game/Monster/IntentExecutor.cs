@@ -1,10 +1,10 @@
 using GameServer.Core.Diagnostics;
 
-/// <summary>Owns the one active action per monster body. The brain decides and validates a brain action; the packet
-/// path can also register its action generation. A cancelled action can never contact because contact is forwarded
-/// through the brain's action id. Keying by the body, not the id, keeps two areas with the same object id from sharing
-/// an action. The send tasks complete on their own threads, so the bookkeeping is guarded; the area frame is the only
-/// caller that starts plans, but a completion can land beside it.</summary>
+/// <summary>Owns the one active action per monster body. The planner or packet path registers an action generation;
+/// a cancelled action can never contact because contact is forwarded through that generation. Keying by the body, not
+/// the id, keeps two areas with the same object id from sharing an action. The send tasks complete on their own
+/// threads, so the bookkeeping is guarded; the area frame is the only caller that starts plans, but a completion can
+/// land beside it.</summary>
 sealed class IntentExecutor
 {
     readonly object gate = new();

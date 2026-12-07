@@ -1358,12 +1358,6 @@ public static class BossKits
     static bool IsBlockedRanged(MonsterAttack atk, bool rangedBlocked) =>
         rangedBlocked && atk.Ranged && atk.Summon is null && atk.Projectile?.Lobbed != true;
 
-    /// <summary>The old tier → last-used → first-effect selection, kept only as the parity corpus's oracle for the tests.
-    /// No runtime path calls it; the utility selector must choose the same skill for the same scene.</summary>
-    internal static MonsterAttack? SelectLegacy(in MonsterAbilityContext context) =>
-        ChooseCore(context.Monster, context.Now, context.Distance, context.Player, context.MonsterId,
-            context.Usable, context.CachedAreaLists, context.RangedBlocked);
-
     internal static bool IsArakaaliPhase(SpawnedMonster monster) =>        Arakaali.IsBoss(monster.Variety) && monster.LifePhases is not null;
 
     internal static bool SkillUsable(in MonsterAbilityContext context, MonsterAttack attack) =>

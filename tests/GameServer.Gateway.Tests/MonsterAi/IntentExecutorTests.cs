@@ -2,8 +2,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-/// <summary>Executor ownership: one active action per body, task ownership, cancel-once, and observed faults.
-/// The brain's own action lifecycle is covered by <see cref="MonsterBrainTests"/>.</summary>
+/// <summary>Executor ownership: one active action per body, task ownership, cancel-once, and observed faults.</summary>
 [Trait("contract", "runtime")]
 public sealed class IntentExecutorTests
 {
