@@ -2417,6 +2417,10 @@ public static partial class Game
             }
             var (from, playerAt) = (order.From, order.Player);
             (beamOrigin, beamAim) = (from, playerAt);
+            if (a.Effect == IvoryFlameWall.Cast && IvoryFlameWall.Handles(m.Variety, IvoryFlameWall.Cast))
+                beamAim = IvoryFlameWall.Landing(player, m, from, playerAt);
+            bool polearmDash = a.Effect == IvoryPolearmDash.Cast && IvoryPolearmDash.Handles(m.Variety, IvoryPolearmDash.Cast);
+            if (polearmDash) beamAim = IvoryPolearmDash.Landing(player, m, from, playerAt);
             summonAim = playerAt;
             // The client-drawn straight mortar retains the action order's aim throughout its windup
             // (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
@@ -2432,9 +2436,10 @@ public static partial class Game
             // 2026-11-01: the Immolator stayed shut): its actor's clip is played instead (0x1d1, SummonAnimation).
             if (a.Summon is { KeepsAttack: false }) return InstanceProtocol.ActorAnimation(id, (float)seconds,
                     a.Effect == BossSummons.DwellerSummonEffect ? DwellerSummonAnimation : SummonAnimation);
-            var aim = a.AreaAtSelf ? from : playerAt;
-            uint aimedObject = a.AreaAtSelf ? id : player.Id;
-            return walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject)
+            var aim = a.AreaAtSelf ? from : beamAim;
+            uint? aimedObject = a.Effect == IvoryFlameWall.Cast || polearmDash || kaomsFlameblast
+                ? null : a.AreaAtSelf ? id : player.Id;
+            return walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject.GetValueOrDefault())
                 : InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, player.MonsterOrderFlags, targetObjectId: aimedObject);
         }, ServerTrace.Combat || ServerTrace.Ai
             ? (a.Summon is not null ? $"0x01d1 monster 0x{id:x} ({m.Label}) summons, cast time {seconds:0.00} s"
