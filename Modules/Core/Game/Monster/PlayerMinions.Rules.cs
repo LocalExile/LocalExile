@@ -36,5 +36,6 @@ public static partial class Game
                 .. KeepItemisedCorpses(monsters, now), .. HeldBackLocked(left)];
         }
         RemoveLeavingMinionsLocked(left);
+        ReleaseMonsterRunnerLocked(left);
     }
 }

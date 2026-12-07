@@ -294,7 +294,14 @@ public static partial class Game
                 local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) + mainAlt.CriticalStrikeChancePct,
                 local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0) : 0,
             LocalAttackSpeedPct: local.GetValueOrDefault(Stat.LocalAttackSpeedPlusPct) + mainAlt.AttackSpeedPct,
-            LocalAccuracy: local.GetValueOrDefault(Stat.LocalAccuracyRating));
+            LocalAccuracy: local.GetValueOrDefault(Stat.LocalAccuracyRating))
+        {
+            // The active set's hands, as the client names their animation stance (main hand, then off hand).
+            // Native 0x141e9da30 forces default ("Unarmed") when main hand is empty and off hand is not a Shield.
+            Stance = activeSet
+                ? main1 is null && off1?.Class != "Shield" ? "" : SkillAnimations.StanceName(main1?.Stance ?? 0xff, off1?.Stance ?? 0xff)
+                : null,
+        };
     }
 
     // Both stored offhands, used only by the explicit inventory-wide profile inspection above.

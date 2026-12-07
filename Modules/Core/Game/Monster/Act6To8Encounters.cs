@@ -80,41 +80,30 @@ public static class Act6To8Encounters
     static void Register(string owner, IModuleLifetime? lifetime)
     {
         // Act 6
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(TukohamaEncounter.Area, TukohamaEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => TukohamaEncounter.Leaving(p));
-        lifetime?.Own(TukohamaEncounter.CleanupOnUnload());
+        RegisterEncounter(new(TukohamaEncounter.Area, nameof(TukohamaEncounter), ctx => new TukohamaEncounter(ctx)));
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(ShavronneBrutusEncounter.Area, ShavronneBrutusEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => ShavronneBrutusEncounter.Leaving(p));
-        lifetime?.Own(ShavronneBrutusEncounter.CleanupOnUnload());
+        RegisterEncounter(new(ShavronneBrutusEncounter.Area, nameof(ShavronneBrutusEncounter),
+            ctx => new ShavronneBrutusEncounter(ctx)));
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(AbberathEncounter.Area, AbberathEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => AbberathEncounter.Leaving(p));
-        lifetime?.Own(AbberathEncounter.CleanupOnUnload());
+        RegisterEncounter(new(AbberathEncounter.Area, nameof(AbberathEncounter), ctx => new AbberathEncounter(ctx)));
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(RyslathaEncounter.Area, RyslathaEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => RyslathaEncounter.Leaving(p));
-        lifetime?.Own(RyslathaEncounter.CleanupOnUnload());
+        RegisterEncounter(new(RyslathaEncounter.Area, nameof(RyslathaEncounter), ctx => new RyslathaEncounter(ctx)));
 
         // Act 7
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(MaligaroSanctumEncounter.Area, MaligaroSanctumEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => MaligaroSanctumEncounter.Leaving(p));
-        lifetime?.Own(MaligaroSanctumEncounter.CleanupOnUnload());
+        RegisterEncounter(new(MaligaroSanctumEncounter.Area, nameof(MaligaroSanctumEncounter),
+            ctx => new MaligaroSanctumEncounter(ctx)));
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(RalakeshEncounter.Area, RalakeshEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => RalakeshEncounter.Leaving(p));
-        lifetime?.Own(RalakeshEncounter.CleanupOnUnload());
+        RegisterEncounter(new(RalakeshEncounter.Area, nameof(RalakeshEncounter), ctx => new RalakeshEncounter(ctx)));
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(GruthkulEncounter.Area, GruthkulEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => GruthkulEncounter.Leaving(p));
-        lifetime?.Own(GruthkulEncounter.CleanupOnUnload());
+        // Act 7 - Dread Thicket (Gruthkul): stepped once per area frame by the encounter host, not by an
+        // AreaTick per player. Its per-viewer state is the bar and the hazard exposures, both handled by Step.
+        RegisterEncounter(new(GruthkulEncounter.Area, nameof(GruthkulEncounter), ctx => new GruthkulEncounter(ctx)));
 
         // Act 8
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(TolmanEncounter.Area, TolmanEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => TolmanEncounter.Leaving(p));
-        lifetime?.Own(TolmanEncounter.CleanupOnUnload());
+        RegisterEncounter(new(TolmanEncounter.Area, nameof(TolmanEncounter), ctx => new TolmanEncounter(ctx)));
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(GemlingLegionEncounter.Area, GemlingLegionEncounter.Tick));
+        RegisterEncounter(new(GemlingLegionEncounter.Area, nameof(GemlingLegionEncounter),
+            ctx => new GemlingLegionEncounter(ctx)));
         GameEvents.MonsterKilled.Add(owner, GemlingLegionEncounter.OnMonsterKilled);
         GameEvents.Kill.Add(owner, kill =>
         {
@@ -122,16 +111,18 @@ public static class Act6To8Encounters
             var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => GemlingLegionEncounter.OnMonsterKilled(payload));
         });
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => GemlingLegionEncounter.Leaving(p));
-        lifetime?.Own(GemlingLegionEncounter.CleanupOnUnload());
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(DawnDuskEncounters.SolarisArea, DawnDuskEncounters.Tick));
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(DawnDuskEncounters.LunarisArea, DawnDuskEncounters.Tick));
-        lifetime?.Own(DawnDuskEncounters.CleanupOnUnload());
+        RegisterEncounter(new(DawnDuskEncounters.SolarisArea, nameof(DawnDuskEncounters),
+            ctx => new DawnDuskEncounters(ctx)));
+        RegisterEncounter(new(DawnDuskEncounters.LunarisArea, nameof(DawnDuskEncounters),
+            ctx => new DawnDuskEncounters(ctx)));
 
         // Act 6 & 8 side boss polish
         foreach (string sideArea in Act6To8SideBossPolish.Areas)
-            GameEvents.AreaTick.Add(owner, GameEvents.InArea(sideArea, Act6To8SideBossPolish.Tick));
+        {
+            string area = sideArea;
+            RegisterEncounter(new(area, nameof(Act6To8SideBossPolish), ctx => new Act6To8SideBossPolish(ctx, area)));
+        }
         GameEvents.MonsterKilled.Add(owner, Act6To8SideBossPolish.OnMonsterKilled);
         GameEvents.Kill.Add(owner, kill =>
         {
@@ -140,8 +131,6 @@ public static class Act6To8Encounters
             var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => Act6To8SideBossPolish.OnMonsterKilled(payload));
         });
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => Act6To8SideBossPolish.Leaving(p));
-        lifetime?.Own(Act6To8SideBossPolish.CleanupOnUnload());
     }
 }
 
