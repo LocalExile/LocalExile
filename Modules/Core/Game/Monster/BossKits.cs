@@ -895,7 +895,7 @@ public static class BossKits
                     radius * 0.42, duration),
             };
         }
-        if (effect == AurelioFrostbolt && catalog.Projectile("Metadata/Projectiles/FrostBolt") is { } frostbolt)
+        if ((effect == AurelioFrostbolt || IsPurunaBolt(effect)) && catalog.Projectile("Metadata/Projectiles/FrostBolt") is { } frostbolt)
         {
             var missile = new SkillCatalog.MonsterProjectileInfo(frostbolt.Id, frostbolt.Speed, false,
                 catalog.ProjectileContactCells(frostbolt.Id) ?? 2)

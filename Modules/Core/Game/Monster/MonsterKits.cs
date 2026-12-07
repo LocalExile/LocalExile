@@ -60,6 +60,8 @@ public static class MonsterKits
         bool comboParent = false)
     {
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
+        if (variety.Row == PurunaVariety && effect == PurunaNova) return true;
+        if (effect == SpectralSawblade) return false;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
         if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
