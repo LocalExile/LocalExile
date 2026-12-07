@@ -558,7 +558,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
             player.PaidChannel = null;
         }
         player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.NonChaosDotManaCarry =
-            player.ChaosDotBypassCarry = player.ChaosDotManaCarry = 0;
+            player.ChaosDotBypassCarry = player.ChaosDotManaCarry = player.LightningGroundDotCarry = 0;
         player.IncomingAilments.Clear();
         Rules.ClearPlayerDecay(player);
         Rules.ClearCorruptedBlood(player);

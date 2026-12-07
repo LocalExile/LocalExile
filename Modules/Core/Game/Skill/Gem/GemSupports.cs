@@ -96,6 +96,20 @@ public sealed class GemSupports
             && char.IsAsciiDigit(name[marker + fixedMarker.Length]));
     }
 
+    /// <summary>The primary effect for an IndexableSupportGems index, or null for a missing index.</summary>
+    public int? RandomSupportEffect(int index)
+    {
+        var effects = _indexable.Effects(index);
+        return effects.Count > 0 ? effects[0] : null;
+    }
+
+    /// <summary>The primary effect for an IndexableNonActiveSupportGems index, or null for a missing index.</summary>
+    public int? NonActiveSupportEffect(int index)
+    {
+        var effects = _nonActiveIndexable.Effects(index);
+        return effects.Count > 0 ? effects[0] : null;
+    }
+
     /// <summary>All support effects named by an IndexableNonActiveSupportGems index.</summary>
     public IReadOnlyList<int> NonActiveSupportEffects(int index) => _nonActiveIndexable.Effects(index);
 
