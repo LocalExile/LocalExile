@@ -239,14 +239,35 @@ public sealed partial class UltimatumModule : IModule
         return peer is null ? Task.CompletedTask : SayTrialmaster(peer, UltimatumTables.PickTrialmasterAudio(result, previous), result);
     }
 
-    static bool CanPlace(Player p) => MapDevices.IsMapArea(p.Layout.Hash)
-        && S(p, "map_area_contains_ultimatum") > 0 && S(p, "map_nuke_everything") == 0
-        && S(p, "atlas_keystone_no_extra_content") == 0 && (S(p, "map_disable_leagues") & (1 << 24)) == 0;
+    const int NaturalRollSalt = 0x554c544e;
+
+    /// <summary>Whether the area may hold the trial: forced by its map stats, or a map that rolls random league content
+    /// (no boss arena, vault or unique map), where <see cref="Rolls"/> decides. The tick binds on this, before population.</summary>
+    static bool CanPlace(Player p) => MapDevices.IsMapArea(p.Layout.Hash) && S(p, "map_nuke_everything") == 0
+        && S(p, "atlas_keystone_no_extra_content") == 0 && (S(p, "map_disable_leagues") & (1 << LeagueChances.Ultimatum)) == 0
+        && (S(p, "map_area_contains_ultimatum") > 0 || AllowsRandomLeagueEncounters(p));
+
+    /// <summary>Whether the trial is placed: forced (<c>map_area_contains_ultimatum</c>), or the natural roll. CoreLeagues
+    /// row 24 is one the generator does not roll (+0xa0 set, as Expedition's row 21), so the chance is Expedition's: the
+    /// area's WorldAreaLeagueChances chance (+116; the Ruthless row in a HardMode league), the map's league stats, then
+    /// the row's own stats. The row's disable stat holds unless its chance +% stat is above 0.</summary>
+    static bool Rolls(Player p, int seed)
+    {
+        if (S(p, "map_area_contains_ultimatum") > 0) return true;
+        if (S(p, "map_disable_ultimatum_from_chance") != 0 && S(p, "map_ultimatum_encounter_chance_+%") <= 0) return false;
+        int natural = LeagueChances.Current.ChanceOf(p.Layout.Id, LeagueChances.Ultimatum, LeagueFor(p).HardMode).Chance;
+        int baseChance = S(p, "map_extra_content_has_no_base_chance_to_spawn") > 0 || natural <= 0 ? 0 : natural;
+        long chance = baseChance * Math.Max(0L, 100L + S(p, "map_league_base_chance_+%_final")) / 100
+            + S(p, "map_league_content_additional_chance_%") + S(p, "map_ultimatum_encounter_additional_chance_%");
+        long multiplier = Math.Max(0L, 100L + S(p, "map_ultimatum_encounter_chance_+%"));
+        long percent = Math.Clamp(chance, 0L, 10000L) * Math.Min(multiplier, 10000L) / 100;
+        return percent > 0 && (percent >= 100 || new Random(seed ^ NaturalRollSalt).Next(100) < percent);
+    }
 
     async Task Place(IModuleContext module, AreaPopulated area)
     {
         var p = area.Player;
-        if (stopped || Of(p) is not null || !CanPlace(p)) return;
+        if (stopped || Of(p) is not null || !CanPlace(p) || !Rolls(p, area.Seed)) return;
         var rng = new Random(area.Seed ^ 0x554c5449);
         if (Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true }
             || UltimatumTables.Monsters.Count == 0 || UltimatumTables.MonsterChoices.Count < 3) return;

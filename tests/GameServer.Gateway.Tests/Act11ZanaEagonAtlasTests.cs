@@ -163,7 +163,7 @@ public sealed class Act11ZanaEagonAtlasTests
         Assert.DoesNotContain("not yet implemented", why, StringComparison.OrdinalIgnoreCase);
 
         // 2. Colourful Roses (Quest 205) flag progression: 3319 -> 3320 -> 3318 -> 3321 -> 3322 -> clears 3319.
-        var roses = await MemoryTears.InitColourfulRoses(player);
+        var roses = await MemoryTears.InitColourfulRoses(player, phase: 1);
         Assert.Contains(MemoryTears.QfMemoryBossCollectBothRoses, player.Character.QuestFlags);
         Assert.True(await MemoryTears.TryCollectRose(player, roses, isBlue: true));
         Assert.Contains(MemoryTears.QfBlueRoseHeld, player.Character.QuestFlags);

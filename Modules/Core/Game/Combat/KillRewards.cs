@@ -175,7 +175,7 @@ public static partial class Game
 
     /// <summary>Unified monster loot roll across Combat, Projectiles, and Minions: wires area-scoped campaign Divination
     /// Cards, overlevel currency/card penalty, curved IIR/IIQ gold scaling, Twilight Strand Hillock starter drops,
-    /// first-kill Act/Quest boss bonuses, King in the Mists / Encounter Jewels / Sirus / Party Currency / Map drops,
+    /// first-kill Act/Quest boss bonuses, King in the Mists / Encounter Jewels / Party Currency / Map drops,
     /// and mod hooks.</summary>
     public static IReadOnlyList<ItemDrops.Drop> RollKillLoot(Player player, SpawnedMonster m, (int X, int Y) at,
         Random rng, bool firstBossKill = false) => RollKillLoot(player, m, at, rng, firstBossKill, award: false);
@@ -193,11 +193,11 @@ public static partial class Game
         var league = LeagueFor(player);
         var balance = league.Rules;
         var modded = GameEvents.RunDrops(player, ModMonster(m, at));
-        int iir = IncreasedItemRarity(player, m);
-        double iiq = ItemQuantityFactor(player, m);
+        int areaLevel = ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : m.Level;
+        var loot = LootModifiersOf(player, m, areaLevel, at);
+        int iir = loot.MonsterIncreasedRarityPct;
         bool noMaps = m.Effects[Stat.MonsterNoMapDrops] > 0
             || m.Rarity != MonsterRarity.Rare && m.Effects[Stat.MonsterNoMapDropsIfNotRare] > 0;
-        int areaLevel = ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : m.Level;
         var mapMods = MapModsOf(player);
         bool isBoss = m.Rarity == MonsterRarity.Unique && m.Variety is { } variety
             && (variety.BossHealthBar || BossMods.IsActBoss(variety) || BossMods.IsQuestBoss(variety)
@@ -213,17 +213,33 @@ public static partial class Game
 
         if (modded is not { Cancel: true })
         {
-            var sirusRewards = Sirus.Rewards(player, m).ToList();
+            bool sirusClaimed = Sirus.ClaimRewards(player, m);
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
-                drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
+                // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
+                if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss))
+                    drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
                 // Roll world.db drop_boss_items (fragments, crests, memory echoes, Uber fragments, boss-only currency,
                 // and boss unique pools), skipping bosses owned by dedicated module drop handlers.
                 bool hasDedicatedDrops = KingInMists.IsBoss3(boss)
-                    || sirusRewards.Count > 0
+                    || Sirus.OwnsKill(player, boss) && !sirusClaimed // his loot rolls from drop_boss_pools once, on the final phase
                     || boss.Id.StartsWith("Metadata/Monsters/LeagueHarvest/", StringComparison.Ordinal);
                 if (!hasDedicatedDrops)
-                    drops.AddRange(DropsFor(player).BossDrops(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
+                {
+                    // Uber pinnacles run at area level 85+; Uber Atziri is Alluring Abyss (MapAtziri2, area level 80).
+                    // Regular Uber Elder (MapWorldsElderArenaUber, area level 84) is distinct from Uber Uber Elder (level 85).
+                    // T17 Nightmare map bosses scale their Uber Boss Fragment drops with Area IIQ (map_is_uber_map).
+                    // A gauntlet's Incarnation drops its own Incarnation's pool.
+                    string dropBossId = AtlasBosses.IsFear(boss)
+                        ? (AtlasBosses.IsFearUber(boss) ? AtlasBosses.FearBossUber : AtlasBosses.FearBoss)
+                        : AtlasBosses.IsDread(boss)
+                            ? (AtlasBosses.IsDreadUber(boss) ? AtlasBosses.DreadBossUber : AtlasBosses.DreadBoss)
+                            : boss.Id;
+                    bool isUber = areaLevel >= 85 || player.Layout.Id == "MapAtziri2";
+                    double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;
+                    drops.AddRange(DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
+                        snapshot: DropDataProvider.Default.Current, fragmentQuantityFactor: bossFragIiq));
+                }
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
                     drops.AddRange(DropsFor(player).RollHillockStarterDrop(player.Character.ClassRow, rng));
@@ -240,36 +256,60 @@ public static partial class Game
 
             var map = MapRunOf(player);
             int mapTier = map?.Area.Tier ?? 0;
-            string dropAreaId = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mapMods, rng);
+            string cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mapMods, rng);
+            double dropPenalty = loot.CurrencyAndCardPenalty;
             var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
+            var catMults = CategoryMultipliersFor(m, mapMods, loot);
+            // Party bonus multiplies regular monster drops (Currency +100%/player, armour/jewellery/gems +23%/player, Uniques +50%/player in total; cards stay solo) — NEVER Map drops.
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,
-                balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * iiq,
+                balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * loot.MonsterQuantityWithPartyFactor,
                 balance.EquipmentRarityMultiplier * (modded?.Rarity ?? 1),
-                mapTier, mapMods, dropAreaId, MapScarabQuantity(mapMods),
+                mapTier, mapMods, cardArea, MapScarabQuantity(mapMods),
                 characterLevel: player.Pools.Level,
                 areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
-                equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))));
-            drops.AddRange(PartyCurrency(player, drops, rng));
+                equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity)),
+                categoryMultipliers: catMults));
             if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
+            {
+                if (mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
+                    Interlocked.Increment(ref LootStateOf(player.Instance).NightmareMapsDropped);
                 drops.Add(mapDrop);
-            // GoldAmountCore already applies the monster rarity multiplier (e.g. 15x Unique), so pass player+area IIR/IIQ
-            // rather than monster/boss IIR/IIQ to avoid double-multiplying Act Boss gold stacks.
+                if (mapDrop.Type.Class != ItemDrops.GoldClass && mapMods is not null && mapMods.Get(Stat.MapDroppedMapsAreDuplicatedChancePermillage) is int dupPerm and > 0
+                    && rng.Next(1000) < dupPerm)
+                    drops.Add(mapDrop with { Item = mapDrop.Item });
+            }
+            // Gold scales with Player+Area+Monster(normalized excess)+League IIQ/IIR, Party Currency (+100%/player),
+            // map quality (+2%/quality per GameConstants.GoldPlusPercentPerQuality), and native gold stats.
+            double goldIirFactor = Math.Max(0.0, 100.0 + loot.EffectivePlayerIirPct) / 100.0
+                * loot.AreaRarityFactor
+                * Math.Min(3.0, Math.Max(0.0, loot.MonsterIirFactor))
+                * Math.Max(0.0, modded?.Rarity ?? 1.0);
+            int goldIir = (int)Math.Round((goldIirFactor - 1.0) * 100.0);
+            double goldStatMult = Math.Max(0.0, 1.0 + (lootStats.GetValueOrDefault(Stat.ItemFoundGoldPlusPct)
+                    + lootStats.GetValueOrDefault(Stat.KilledMonsterDroppedGoldPlusPct)
+                    + (mapMods?.Get(Stat.MapGoldFoundPlusPct) ?? 0)
+                    + (mapMods?.Quality ?? 0) * 2) / 100.0)
+                * Math.Max(0.0, 1.0 + m.Effects[Stat.MonsterDroppedGoldPlusPct] / 100.0);
+            double goldQty = loot.PlayerQuantityFactor * loot.AreaQuantityFactor * loot.SafePartyCurrencyFactor
+                * Math.Min(4.0, Math.Max(0.0, loot.MonsterIiqFactor)) * Math.Max(0.0, modded?.Quantity ?? 1.0);
             if (DropsFor(player).Gold(
                 m.Level, m.Rarity, rng,
-                balance.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier * (modded?.Gold ?? 1)
-                    * Math.Max(0, 1 + lootStats.GetValueOrDefault(Stat.ItemFoundGoldPlusPct) / 100d),
-                increasedRarity: IncreasedItemRarity(player),
-                quantityFactor: ItemQuantityFactor(player)) is { } gold)
+                balance.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier * (modded?.Gold ?? 1) * goldStatMult,
+                increasedRarity: goldIir,
+                quantityFactor: goldQty) is { } gold)
                 drops.Add(gold);
             if (RandomRolls.Chance(lootStats.GetValueOrDefault(Stat.AdditionalScrollOfWisdomDropChancePct), 100, rng)
                 && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyIdentification") is { Supported: true } wisdom)
                 drops.Add(new(ItemCatalog.Create(wisdom) with { StackSize = 1 }, wisdom));
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, mapCurrencyContext));
-            drops.AddRange(sirusRewards);
+            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, cardArea, mapTier, dropPenalty, mapCurrencyContext, loot, catMults));
+            // The Atlas "map boss drops ..." stats belong to the map's own boss, not to every unique in the map (rogue
+            // exiles, league uniques).
+            if (m.Rarity == MonsterRarity.Unique && mapTier > 0 && MapEssences.IsMapBoss(player, m.Variety))
+                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights));
         }
 
         if (modded is { Stacks.Count: > 0 }) drops.AddRange(ModStacks(player, modded));
@@ -277,7 +317,7 @@ public static partial class Game
         drops.AddRange(MadeDrops(player, modded));
         modded?.ApplyTransforms(drops);
         if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");
-        if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(drops);
+        if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
         else if (mapMods is not null)
         {
             int corruptionChance = m.Rarity switch
@@ -287,7 +327,7 @@ public static partial class Game
                 MonsterRarity.Unique => mapMods.Get(Stat.MapUniqueMonstersDropCorruptedItems) != 0 ? 100 : mapMods.Get(Stat.MapUniqueMonsterItemsDropCorruptedPct),
                 _ => 0,
             };
-            if (corruptionChance > 0) CorruptDrops(drops, corruptionChance, rng);
+            if (corruptionChance > 0) CorruptDrops(player, drops, corruptionChance, rng);
         }
         if (lootStats.GetValueOrDefault(Stat.MagicItemsDropIdentified) != 0)
             for (int i = 0; i < drops.Count; i++)

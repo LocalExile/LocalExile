@@ -188,8 +188,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- League encounters: each area rolls every CoreLeagues mechanic at its WorldAreaLeagueChances chance as the client does,
-  and modules place theirs after the packs. Anarchy: wild Rogue Exiles (5% in campaign and map areas), unique, with their
+- League encounters: each area rolls every CoreLeagues mechanic at its WorldAreaLeagueChances chance as the client does
+  (the HardMode rows in Ruthless, flagged in 0x1d), and modules place theirs after the packs.
+  Anarchy: wild Rogue Exiles (5% in campaign and map areas), unique, with their
   level's more life, weapons and archetype kits (hits, travel skills, war cries and buffs, Molten Shell's shield, auras
   standing from the spawn, curses on the player, triggers on damage taken at their level's threshold, and for any monster: the player's minions, totems, traps, Storm Call markers, shared projectiles, multi-strikes, skills
   shaped by type and client action class (rains, class radii and projectiles, grounds that burn and debuffs on the
@@ -272,6 +273,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
   Code: `Modules/Core/Game/Monster/PinnacleBosses/`, `ItemDrops.cs`, `sql/updates/pending_world/`.
   Docs: [21](../docs/protocol/21-hideouts.md).
+- Incarnation of Fear (verified live in 3.29.3d): Valdo's study memory (props dissolving, young Zana's and Valdo's
+  lines, the boss hidden and untargetable until the transform) and its poewiki kit on the `PrisonerBoss.act` clips,
+  each held for its clip's length; Crush, Scorch, Ignite and fire conversion from its skill stats; Orb Fire stops life
+  and energy shield recovery (its fire and maximum-resistance values are not in the client tables); `world.db` drop
+  pool (guaranteed unique by its poewiki shares, Bound By Destiny, Greater Devour, Orb of Intention, guaranteed
+  Astrolabe, and Uber Traumatic Reliquary Key).
+  Code: `MemoryBossFights.cs`, `MemoryBossFight.cs`, `MemoryArena.cs`, `AtlasBosses.Drops`.
+- Incarnation of Dread (not yet verified live in full): the Moment of Reverence memory (Valdo's speech, the crowd and
+  railings dissolving at the boss clip's `dissolve` event) and its poewiki kit on the `SpectacularDemonBoss.act` clips;
+  rose phases at 75/50/25% (uber 90/60/30%) with portal volleys, both roses ending each phase, and Harness Memory after
+  the first; the uber's 8 eyebeams, rose-carrying Neglect and Fear, stacking hazards, random roses with their burst and
+  lasting ground; `world.db` drop pool (poewiki shares, Bound By Destiny, Congregation, Orb of Unravelling, Astrolabe,
+  Reverent Reliquary Key, Memory Strand equipment; the uber's Mantle of Dreams is not in the 3.29 client).
+  Code: `MemoryBossFights.cs` (`DreadFight`), `MemoryTears.cs`, `AtlasBosses.Drops`.
 
 - Enemy Ancestral Protector attacks use the native parent range ([14](../docs/protocol/14-monster-packs.md)).
 

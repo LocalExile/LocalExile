@@ -231,9 +231,74 @@ static class PortalsFeature
             : new MapDevice.Slot(i.Item.TypeHash, "", $"Item 0x{i.Item.TypeHash:x8}", -1, [], 0) { SourceItem = i.Item })];
         byte bossOption = !campaign && bossOptionInput is >= 1 and <= 3 ? bossOptionInput : (byte)0;
         var opening = MapDevices.Check(checkedSlots, CharacterName(player), Items.Mods, out string why, campaign: campaign, player: player);
+        if (opening is not null && !campaign)
+        {
+            // Unwavering Vision (map_device_cannot_augment_maps_with_fragments): refuse maps augmented by scarabs/fragments.
+            if (opening.Mods.FragmentCount > 0 && global::Game.AtlasStats(player).GetValueOrDefault(Stat.MapDeviceCannotAugmentMapsWithFragments) > 0)
+            {
+                opening = null;
+                why = "Unwavering Vision prevents augmenting Maps with Scarabs or Fragments.";
+            }
+            else if (opening.Mods.Get(Stat.MapNumberOfAdditionalMods) is int extraMods and > 0
+                && checkedSlots.FirstOrDefault(s => s.IsMap) is { } mapSlot
+                && Items.ByHash(mapSlot.TypeHash) is { } mapType)
+            {
+                // Cartography Scarab of Risk: roll X additional random map explicit modifiers onto the opened map.
+                var extraExplicit = opening.Mods.ExplicitMods.ToList();
+                var extraKinds = opening.Mods.ExplicitModKinds.ToList();
+                var sum = opening.Mods.Stats.ToDictionary();
+                var rolls = RollsFor(player);
+                var rng = AreaRng(player);
+                var probe = ItemCatalog.Create(mapType) with { ItemLevel = (byte)Math.Clamp(opening.Area.Level, 1, 100), Rarity = ItemRarity.Rare };
+                var rolledExtra = rolls.Roll(probe, ItemRarity.Rare, rng, shape: (extraMods, Math.Max(1, (extraMods + 1) / 2)));
+                foreach (var mod in rolledExtra.Mods.Where(m => m.Section == ModSection.Explicit).Take(extraMods))
+                {
+                    if (Items.Mods.ByHash(mod.Hash) is not { } def) continue;
+                    var own = new Dictionary<uint, int>();
+                    for (int s = 0; s < def.Stats.Count && s < mod.Values.Count; s++)
+                        if (mod.Values[s] != 0)
+                        {
+                            uint st = def.Stats[s].Id;
+                            own[st] = own.GetValueOrDefault(st) + mod.Values[s];
+                            sum[st] = sum.GetValueOrDefault(st) + mod.Values[s];
+                        }
+                    if (own.Count > 0)
+                    {
+                        extraExplicit.Add(own);
+                        extraKinds.Add(def.GenerationType);
+                    }
+                }
+                opening = opening with
+                {
+                    Mods = new MapMods(sum, opening.Mods.Quality)
+                    {
+                        ExplicitMods = extraExplicit, ExplicitModKinds = extraKinds,
+                        Implicit = opening.Mods.Implicit, Fragments = opening.Mods.Fragments,
+                        FragmentCount = opening.Mods.FragmentCount, ScarabCount = opening.Mods.ScarabCount,
+                        ScarabKinds = opening.Mods.ScarabKinds, MapRarity = opening.Mods.MapRarity,
+                        Corrupted = opening.Mods.Corrupted, AtlasFamilies = opening.Mods.AtlasFamilies,
+                        ContentFlags = opening.Mods.ContentFlags,
+                    },
+                };
+            }
+        }
         if (opening is not null && bossOption != 0)
             opening = opening with { BossOption = global::Game.EligibleBossOption(player, opening, bossOption) };
         var request = new MapOpening(player, checkedSlots, campaign, opening, why) { Target = target };
+        // Horned Scarab of Preservation (chance_to_not_consume_other_scarabs_%): preserve other scarabs in the device.
+        if (opening is not null && !campaign && opening.Mods.Get(Stat.ChanceToNotConsumeOtherScarabsPct) is int preservePct and > 0
+            && (preservePct >= 100 || AreaRng(player).Next(100) < preservePct))
+        {
+            var keepConsume = new List<int>(checkedSlots.Length);
+            for (int i = 0; i < checkedSlots.Length; i++)
+            {
+                bool isOtherScarab = checkedSlots[i].BaseId.Contains("/Scarabs/", StringComparison.Ordinal)
+                    && !(MapDevices.Runs.FragmentOf(checkedSlots[i].BaseRow) is { } frag
+                        && frag.ModRows.Any(mr => Items.Mods.Row(mr)?.Stats.Any(st => st.Id == Stat.ChanceToNotConsumeOtherScarabsPct) == true));
+                if (!isOtherScarab) keepConsume.Add(i);
+            }
+            request.ConsumeSlots = keepConsume;
+        }
         GameEvents.ResolveMapOpening(request);
         opening = request.Opening;
         why = request.Reason;

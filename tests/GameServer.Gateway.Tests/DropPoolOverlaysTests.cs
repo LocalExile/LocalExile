@@ -173,9 +173,10 @@ public sealed class DropPoolOverlaysTests
                 .ToList();
             Assert.Contains(fromMapMods, d => d.Type.Id == CustomCurrencyId);
 
-            // 6. Custom unique rolls naturally under area-level & rarity gates.
+            // 6. Custom unique rolls naturally under area-level & rarity gates (level 20 must never roll the L30 overlay unique).
             var beltBase = Program.Items.ById(StockBeltBaseId)!;
-            Assert.Null(drops.TryUnique(beltBase, 20, 22, rng, DropContext.MonsterKill(MonsterRarity.Unique)));
+            for (int i = 0; i < 16; i++)
+                Assert.NotEqual(CustomUniqueName, drops.TryUnique(beltBase, 20, 22, rng, DropContext.MonsterKill(MonsterRarity.Unique))?.CustomName);
             var rolledUnique = drops.TryUnique(beltBase, 50, 52, rng, DropContext.MonsterKill(MonsterRarity.Unique));
             Assert.NotNull(rolledUnique);
             Assert.Equal(CustomUniqueName, rolledUnique.CustomName);
@@ -317,6 +318,8 @@ public sealed class DropPoolOverlaysTests
         const string customUtilityId = "Metadata/Items/Flasks/FlaskOverlayCustomUtility";
         var drops = new ItemDrops(Program.Items, Program.Rolls, maps: Game.MapDevices.Atlas, uniques: Game.Uniques);
         var flaskOnly = new DropWeights { Currency = 0, Gems = 0, Equipment = 0, Flasks = 1 };
+        // The stock bases still compete with weight 1 each, so the overlay must dwarf them for the exact-zero checks.
+        const double OverlayDominantWeight = 1_000_000_000;
 
         List<ItemDrops.Drop> RollFlasks(int count, int seed)
         {
@@ -338,7 +341,7 @@ public sealed class DropPoolOverlaysTests
 
             // 1. IsUtilityFlask = true routes even a LifeFlask base into the Utility sub-pool (~35%),
             //    leaving the Recovery sub-pool (~55%) intact with stock recovery flasks.
-            using (DropPoolOverlays.Register(owner, new DropPoolEntry(DropPoolCategory.Flask, customLifeId, 1_000_000)
+            using (DropPoolOverlays.Register(owner, new DropPoolEntry(DropPoolCategory.Flask, customLifeId, OverlayDominantWeight)
             {
                 IsUtilityFlask = true,
             }))
@@ -355,7 +358,7 @@ public sealed class DropPoolOverlaysTests
 
             // 2. IsUtilityFlask = false routes even a UtilityFlask base into the Recovery sub-pool (~55%),
             //    leaving the Utility sub-pool (~35%) intact with stock utility flasks.
-            using (DropPoolOverlays.Register(owner, new DropPoolEntry(DropPoolCategory.Flask, customUtilityId, 1_000_000)
+            using (DropPoolOverlays.Register(owner, new DropPoolEntry(DropPoolCategory.Flask, customUtilityId, OverlayDominantWeight)
             {
                 IsUtilityFlask = false,
             }))
@@ -370,7 +373,7 @@ public sealed class DropPoolOverlaysTests
             }
 
             // 3. IsUtilityFlask = null infers Utility vs Recovery from BaseType.Class.
-            using (DropPoolOverlays.Register(owner, new DropPoolEntry(DropPoolCategory.Flask, customUtilityId, 1_000_000)))
+            using (DropPoolOverlays.Register(owner, new DropPoolEntry(DropPoolCategory.Flask, customUtilityId, OverlayDominantWeight)))
             {
                 var rolled = RollFlasks(200, seed: 303);
                 int customCount = rolled.Count(d => d.Type.Id == customUtilityId);

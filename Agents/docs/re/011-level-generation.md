@@ -130,6 +130,11 @@ Vaal side area and trial forcing, shrine and breach counts) and `0x141ea8530` mi
 chance; checked live on five maps with area stats by the client's tile hash (2026-11-14), not yet draw by draw
 (traces do not record the stats). The WorldAreas row in memory
 is the `.datc64` row, so `AreaInfo.Load` reads these offsets from the file (`RawDat`).
+In HardMode (world +0xd7, 0x1d flag bit 0xe: `AreaInfo.HardMode`, a Ruthless league) the rolls read the +0x23e row
+(`0x142051018`, `0x141ea8820`), the Vaal side area block is skipped, stat 5945 included (`0x142051543`), and a
+`CoreLeagues` row whose bit is set in `map_hard_mode_leagues` (17180, kept at generator +0x280 by `0x142042798`) goes
+to `0x141ea8530` at chance 100 with no follow-up (`0x142050bb9`). The Gateway keys a played seed by the flag
+(`ServerLevels`), except where `0x142050dc0` returns at once.
 
 **The extra room pool** (generator +0x40, `ExtraRoomPool.cs`). Each rolled feature that is an `ExtraTerrainFeatures`
 row (`0x141f2f390`: by id; the Vaal side area flag, the discoverable hideout and the shrine count are not rows) goes

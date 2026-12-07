@@ -62,7 +62,7 @@ internal static class ScarabTempestAssertions
         owner.Player.Walk.Teleport(x, y, 0); peer.Player.Walk.Teleport(x, y, 0);
         var monster = new SpawnedMonster("Tempest target", new(x, y, 0), 100, 3, 10000) { Hostile = true };
         owner.Player.Area.Monsters[700] = monster;
-        double baselineQuantity = Game.ItemQuantityFactor(owner.Player, monster);
+        double baselineQuantity = Game.LootModifiersOf(owner.Player, monster).MonsterQuantityFactor;
         StopNewStorms();
         await Step(2.1);
         Assert.Empty(Storms().EnumerateArray());
@@ -70,7 +70,7 @@ internal static class ScarabTempestAssertions
         Assert.True(Game.HasPlayerDebuff(peer.Player, playerBuff.Row));
         Assert.Equal(1000, monster.Effects[Stat.MonsterDifficultyTankinessPlusPct]);
         Assert.Equal(10000, monster.Effects[Stat.FromLeagueItemQuantityPlusPctPermyriad]);
-        Assert.Equal(baselineQuantity * 2, Game.ItemQuantityFactor(owner.Player, monster), 6);
+        Assert.Equal(baselineQuantity * 2, Game.LootModifiersOf(owner.Player, monster).MonsterQuantityFactor, 6);
         Assert.Equal(100, Game.CharacterPlayerStats(owner.Player).GetValueOrDefault(Stat.BaseItemFoundRarityPlusPct));
         await Step(12.1);
         Assert.Equal(500, monster.Effects[Stat.MonsterDifficultyTankinessPlusPct]);
