@@ -466,7 +466,7 @@ public static partial class Game
         // equipment/requirements/support walk for every field while holding the combat lock.
         using var snapshot = new PlayerStatScope(player, fresh: true);
         var playerStats = CharacterPlayerStats(player);
-        var actualCaster = totem is not null || placedMine.HasValue ? TotemCasterStats(playerStats) : null;
+        var actualCaster = totem is not null || placedMine.HasValue ? TotemCasterStats(playerStats, totem) : null;
         var admittedGem = capturedSkill ?? SupportedSkill(player, skillId);
         bool projectileDamage = admittedGem.WildStrikeFollowupElement is null or DamageType.Cold;
         var own = admittedGem.Stats;

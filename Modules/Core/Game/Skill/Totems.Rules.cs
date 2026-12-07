@@ -1095,7 +1095,7 @@ public static partial class Game
                 capturedGem: capturedGem, projectileTotemLife: sourceLife) is not { } inputs) return;
         if (baseChaos > 0) inputs = inputs with { Raw = inputs.Raw.Add(GameServer.Core.World.DamageType.Chaos, new(baseChaos, baseChaos)) };
         var ownerStats = CharacterPlayerStats(player);
-        var caster = TotemCasterStats(ownerStats);
+        var caster = TotemCasterStats(ownerStats, totem);
         bool attack = SkillsFor(player).IsAttack(skill.Effect);
         var damageContext = new SkillDamageContext(attack ? SkillHitKind.Attack : SkillHitKind.Spell, caster);
         var hit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false));
@@ -1204,8 +1204,8 @@ public static partial class Game
             if (accepted.StageStarts) { CommitProjectileBossStage(session, id, m, session.Runtime.Now); accepted = accepted with { StageStarts = false }; }
             if (hitSummon)
                 HitSummonsOnHitLocked(player, m, skill.Stats, totem.SkillId, now, AreaRng(player), playerConsumesCorpse: false);
-            double ailmentMore = ailmentDamageMore ?? (hex is null ? damageMore
-                : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
+            double ailmentMore = SpectralTotemDamageFactor(caster) * (ailmentDamageMore ?? (hex is null ? damageMore
+                : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d)));
             if (!m.Dead && damage > 0)
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),

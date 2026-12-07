@@ -64,9 +64,14 @@ public static partial class Game
         TotemSources.Add(totem, new(skill, CaptureGemSourceLifetimeLocked(player, totem.SkillId, skill.Effect)));
     }
 
-    public static Dictionary<uint, int> TotemCasterStats(IReadOnlyDictionary<uint, int> owner)
+    public static Dictionary<uint, int> TotemCasterStats(IReadOnlyDictionary<uint, int> owner) =>
+        TotemCasterStats(owner, null);
+
+    internal static Dictionary<uint, int> TotemCasterStats(IReadOnlyDictionary<uint, int> owner, TotemState.Totem? totem)
     {
         var caster = new Dictionary<uint, int>(owner);
+        if (totem is { Spectral: true })
+            caster[Stat.SkillDamagePlusPctFinalFromGhostTotem] = totem.SpectralDamagePct;
         // Only owner-only prohibitions are bypassed. Gruthkul's spell prohibition still belongs to the spell.
         foreach (uint name in new[]
         {
@@ -461,7 +466,7 @@ public static partial class Game
                 session.ScheduleContact(due, Current, () =>
                 {
                     var spell = SupportedSkill(player, totem.SkillId);
-                    var caster = TotemCasterStats(CharacterPlayerStats(player));
+                    var caster = TotemCasterStats(CharacterPlayerStats(player), totem);
                     double at = ProjectileWorldTime(player);
                     var centre = target.Monster is { Dead: false, Life: > 0 } enemy
                         && player.Area.Monsters.GetValueOrDefault(target.Id) == enemy ? enemy.Walk.Position(at) : aim;
@@ -483,7 +488,7 @@ public static partial class Game
                 {
                     var spell = SupportedSkill(player, totem.SkillId);
                     var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
-                    session.ReleaseVaalBladeVortex(spell, TotemCasterStats(CharacterPlayerStats(player)), totem.At, Current,
+                    session.ReleaseVaalBladeVortex(spell, TotemCasterStats(CharacterPlayerStats(player), totem), totem.At, Current,
                         (at, radius) => TotemNovaLocked(player, session, totem, at, radius, sequence, sharedCritical: critical));
                 });
                 continue;
@@ -494,7 +499,7 @@ public static partial class Game
                 session.ScheduleContact(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), Current, () =>
                 {
                     var spell = SupportedSkill(player, totem.SkillId);
-                    session.ReleaseBladeVortex(totem.Id, totem.SkillId, SkillArtVariation(player, gem.Gem), spell, TotemCasterStats(CharacterPlayerStats(player)), Current,
+                    session.ReleaseBladeVortex(totem.Id, totem.SkillId, SkillArtVariation(player, gem.Gem), spell, TotemCasterStats(CharacterPlayerStats(player), totem), Current,
                         (radius, scale, critIncrease) => TotemNovaLocked(player, session, totem, totem.At, radius + BladeVortexSizeReach, sequence,
                             damageMore: scale, extraCriticalIncrease: critIncrease,
                             targetFilter: (id, p) => BladeVortexReaches(player, totem.At, radius, id, p)));
@@ -513,7 +518,7 @@ public static partial class Game
                         if (curse.Mark && player.Area.Monsters.GetValueOrDefault(target.Id) != target.Monster) return;
                         double releasedAt = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                         var linked = SupportedSkill(player, totem.SkillId);
-                        var caster = TotemCasterStats(CharacterPlayerStats(player));
+                        var caster = TotemCasterStats(CharacterPlayerStats(player), totem);
                         ApplyCurseTargetsLocked(player, totem.SkillId, linked, curse, aim, target.Id, releasedAt, caster, fromPlacement: true);
                         session.Enqueue(() => EnemyDebuffsTick(player, releasedAt));
                     }
@@ -644,7 +649,7 @@ public static partial class Game
                     var centre = ReleaseAim();
                     var spell = SupportedSkill(player, totem.SkillId);
                     var area = ManabondArea(player, gem.Effect, spell.Stats, centre,
-                        TotemCasterStats(CharacterPlayerStats(player)));
+                        TotemCasterStats(CharacterPlayerStats(player), totem));
                     TotemNovaLocked(player, session, totem, centre, area.Reach, sequence, targetFilter: area.Covers);
                 });
                 continue;
@@ -653,7 +658,7 @@ public static partial class Game
             {
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 var spell = SupportedSkill(player, totem.SkillId);
-                var caster = TotemCasterStats(CharacterPlayerStats(player));
+                var caster = TotemCasterStats(CharacterPlayerStats(player), totem);
                 int radius = SkillRadius(player, SkillArea.BaseRadius(effect, spell.Stats.GetValueOrDefault), spell.Stats,
                     spell: true, gem.Effect, caster);
                 var centre = aim;
@@ -676,7 +681,7 @@ public static partial class Game
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
                 {
                     var spell = SupportedSkill(player, totem.SkillId);
-                    var caster = TotemCasterStats(CharacterPlayerStats(player));
+                    var caster = TotemCasterStats(CharacterPlayerStats(player), totem);
                     int radius = SkillRadius(player, SkillArea.BaseRadius(effect, spell.Stats.GetValueOrDefault), spell.Stats,
                         spell: true, gem.Effect, caster);
                     var releasedAim = ReleaseAim();
@@ -697,7 +702,7 @@ public static partial class Game
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
                 {
                     var spell = SupportedSkill(player, totem.SkillId);
-                    session.ReleaseCracklingLance(gem.Effect, spell.Stats, TotemCasterStats(CharacterPlayerStats(player)),
+                    session.ReleaseCracklingLance(gem.Effect, spell.Stats, TotemCasterStats(CharacterPlayerStats(player), totem),
                         totem.At, ReleaseAim(), (reach, filter, _) =>
                             TotemNovaLocked(player, session, totem, totem.At, reach, sequence, targetFilter: filter));
                 });
@@ -716,17 +721,17 @@ public static partial class Game
                     var at = ReleaseAim();
                     if (effect == ForceWallEffect)
                         session.ReleaseForceWall(gem.Effect, SupportedSkill(player, totem.SkillId).Stats,
-                            TotemCasterStats(CharacterPlayerStats(player)), totem.At, at);
+                            TotemCasterStats(CharacterPlayerStats(player), totem), totem.At, at);
                     else if (effect == FlameWallEffect)
                     {
                         var own = SupportedSkill(player, totem.SkillId).Stats;
                         double more = Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
-                        session.ReleaseFlameWall(totem.Id, gem.Effect, own, TotemCasterStats(CharacterPlayerStats(player)),
+                        session.ReleaseFlameWall(totem.Id, gem.Effect, own, TotemCasterStats(CharacterPlayerStats(player), totem),
                             totem.At, at, more);
                     }
                     else if (IsFrostWall(effect))
                         session.ReleaseFrostWall(totem.Id, gem.Effect, SupportedSkill(player, totem.SkillId).Stats,
-                            TotemCasterStats(CharacterPlayerStats(player)), totem.At, at, Current,
+                            TotemCasterStats(CharacterPlayerStats(player), totem), totem.At, at, Current,
                             contact => TotemNovaLocked(player, session, totem, contact.At, contact.Radius, sequence,
                                 targetFilter: contact.Covers, onHit: contact.Hit,
                                 damageMore: contact.More, ailmentDamageMore: contact.More));
@@ -734,7 +739,7 @@ public static partial class Game
                     else if (IsVortex(effect) || effect is "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale")
                     {
                         var spell = SupportedSkill(player, totem.SkillId);
-                        var caster = TotemCasterStats(CharacterPlayerStats(player));
+                        var caster = TotemCasterStats(CharacterPlayerStats(player), totem);
                         double more = Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
                         var centre = IsVortex(effect) ? SpellCentre(player, gem.Effect, totem.At, at) : at;
                         int radius = SkillRadius(player, spell.Stats, spell: true, gem.Effect);
@@ -781,14 +786,14 @@ public static partial class Game
                     }
                     else if (IsPurifyingFlame(effect))
                         SchedulePurifyingFlame(player, session, gem.Effect, SupportedSkill(player, totem.SkillId).Stats,
-                            TotemCasterStats(CharacterPlayerStats(player)), totem.At, at, Current,
+                            TotemCasterStats(CharacterPlayerStats(player), totem), totem.At, at, Current,
                             (radius, covers, more, onHit) => TotemNovaLocked(player, session, totem, at, radius, sequence,
                                 damageMore: more, targetFilter: covers, onHit: onHit));
                     else if (IsGroundBladeBlast(effect) || IsBladeBlastOfUnloading(effect))
                     {
                         var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
                         var own = SupportedSkill(player, totem.SkillId).Stats;
-                        var caster = TotemCasterStats(CharacterPlayerStats(player));
+                        var caster = TotemCasterStats(CharacterPlayerStats(player), totem);
                         void Hit((int X, int Y) centre, int radius, double scale) =>
                             TotemNovaLocked(player, session, totem, centre, radius, sequence, damageMore: scale, sharedCritical: critical);
                         if (IsBladeBlastOfUnloading(effect))
@@ -800,7 +805,7 @@ public static partial class Game
                     }
                     else
                         session.ReleaseConvictionWave(totem.Id, gem.Effect, SupportedSkill(player, totem.SkillId).Stats,
-                            TotemCasterStats(CharacterPlayerStats(player)), totem.At, at, Current,
+                            TotemCasterStats(CharacterPlayerStats(player), totem), totem.At, at, Current,
                             (origin, reach, filter) => TotemNovaLocked(player, session, totem, origin, reach, sequence,
                                 targetFilter: filter));
                 });

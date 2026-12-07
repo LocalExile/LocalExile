@@ -170,7 +170,8 @@ public static partial class Game
 
         var skill = SupportedSkill(player, skillId);
         var ownerStats = CharacterPlayerStats(player);
-        var caster = TotemCasterStats(ownerStats);
+        var caster = TotemCasterStats(ownerStats,
+            totem ? player.Totems.All.FirstOrDefault(t => t.Id == emitter) : null);
         var blind = BlindHitInput.Capture(caster, skill.Stats);
         var stats = MergeSkillStats(caster, skill.Stats);
         int Get(uint name) => GolemStat(stats, name);

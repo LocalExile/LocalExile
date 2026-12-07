@@ -810,7 +810,7 @@ public static partial class Game
             var totems = Player.Totems.All;
             double clock = AreaTime(Player);
             for (int i = 0; i < totems.Count; i++)
-                if (totems[i].Alive(clock)) InOrder(result, TotemActor(totems[i]));
+                if (totems[i].CanBeHit(clock)) InOrder(result, TotemActor(totems[i]));
             if (Player.PlayerLife > 0)
                 InOrder(result, playerActor ??= new(new(Player.Id, epoch), 1,
                     t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
@@ -832,7 +832,7 @@ public static partial class Game
             var totems = Player.Totems.All;
             double clock = AreaTime(Player);
             for (int i = 0; i < totems.Count; i++)
-                if (totems[i].Id == key.Id && key.Generation == epoch && totems[i].Alive(clock))
+                if (totems[i].Id == key.Id && key.Generation == epoch && totems[i].CanBeHit(clock))
                     return TotemActor(totems[i]);
             if (Player.Area.Monsters.TryGetValue(key.Id, out var monster)
                 && !monster.Dead && monster.Life > 0 && !monster.WorldHidden
@@ -1263,7 +1263,7 @@ public static partial class Game
             double deadeyeFarShotMore = player.GetValueOrDefault(Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases)
                 is int deadeyeFarShot and > 0
                 ? 1 + (deadeyeFarShot / 100.0) * Math.Clamp((contact.Projectile.Distance - 35.0) / 35.0, 0.0, 1.0) : 1;
-            double ailmentMore = chainsMore * returnMore * elementalMore * deadeyeFarShotMore * (!exertedAttack ? 1
+            double ailmentMore = SpectralTotemDamageFactor(player) * chainsMore * returnMore * elementalMore * deadeyeFarShotMore * (!exertedAttack ? 1
                 : ExertedAttackMore(shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions, shot.RallyingDamage,
                     player, ambush: shot.CriticalRoll?.AmbushExerted == true));
             if (ailmentMore != 1)

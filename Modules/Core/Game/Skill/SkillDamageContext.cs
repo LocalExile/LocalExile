@@ -4,6 +4,9 @@ using GameServer.Core.World;
 public static partial class Game
 {
     internal static readonly uint RingBurningDamageFactorDelta = Stat.Of("server_ring_burning_damage_factor_delta_per_million");
+    internal static readonly uint WeaponOnlyDamage = Stat.Of("server_active_weapon_only_damage");
+    internal static double SpectralTotemDamageFactor(IReadOnlyDictionary<uint, int> caster) =>
+        Math.Max(0, 1 + caster.GetValueOrDefault(Stat.SkillDamagePlusPctFinalFromGhostTotem) / 100d);
     internal static double RingBurningDamageFactor(int delta) => Math.Max(0, 1 + delta / 1_000_000d);
 
     static double LifetapDamageOverTimeMore(Player player, double now, Func<uint, int> own)
@@ -47,5 +50,5 @@ public readonly record struct SkillDamageContext(SkillHitKind Kind, IReadOnlyDic
         return DamageStats.Prohibited(type, Get, attack: Kind == SkillHitKind.Attack);
     }
 
-    double DamageFactor => Game.HitRollsFor(ActualCaster).DamageFactor;
+    double DamageFactor => Game.HitRollsFor(ActualCaster).DamageFactor * Game.SpectralTotemDamageFactor(ActualCaster);
 }
