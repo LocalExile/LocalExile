@@ -55,6 +55,9 @@ public static partial class Game
 
         const string DetonateDeadArt = "Metadata/Effects/Spells/detonate_dead_v2/blast_scalable.ao";
 
+        internal void ShowCorpseExplosionEffect((int X, int Y) at, int radius, double duration = .5) =>
+            Effect(at.X, at.Y, DetonateDeadArt, ProjectileRuntime.Time(duration), radius);
+
         internal void SchedulePlacedDetonateDead(PlacedAreaHit placement, Func<bool> current)
         {
             Runtime.Schedule(Runtime.Now, () =>

@@ -341,6 +341,13 @@ public static class MonsterKits
             int lvl = catalog.MaxLevelAt(effect, level);
             double cd = catalog.CooldownMs(effect, lvl) / 1000d;
             var rawAttack = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+            if (rawAttack.Damage.IsZero && rawAttack.Projectile is null && rawAttack.Summon is null && rawAttack.Ground is null
+                && MonsterCombos.GeometryTriggerChildEffect(catalog, effect) is int geoChild)
+            {
+                var subRaw = BossKits.AttackFor(player, variety, level, geoChild, 0x4000) with { Effect = geoChild };
+                if (!subRaw.Damage.IsZero || subRaw.Projectile is not null || subRaw.Summon is not null || subRaw.Ground is not null)
+                    rawAttack = subRaw with { Effect = effect };
+            }
 
             // Generic melee fallback: keep separately so iconic spells/ranged/summons win slot 0.
             if (IsGenericMelee(id))

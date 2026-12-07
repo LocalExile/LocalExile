@@ -13,7 +13,7 @@ public static partial class Game
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) aim, uint target, double windup, ushort sequence, Func<bool> commit,
             SkillCriticalRoll? critical, SacrificeUse sacrifice, double more, int repeat, (int X, int Y)? origin = null,
-            bool allowDead = false)
+            bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null)
         {
             var intensity = CastingIntensity(Player, gem.Id);
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
@@ -37,14 +37,21 @@ public static partial class Game
                 }
                 if (effect == FlameWallEffect)
                 {
-                    ReleaseFlameWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player),
-                        origin ?? Player.Walk.Position(now), aim, more * beidatMore);
+                    var from = origin ?? Player.Walk.Position(now);
+                    double scale = more * beidatMore;
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendFlameWall(gem, source, from, aim, suspendExtraAreas, scale);
+                    ReleaseFlameWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player), from, aim, scale);
                     return;
                 }
                 if (IsFrostWall(effect))
                 {
-                    ReleaseFrostWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player),
-                        origin ?? Player.Walk.Position(now), aim, Current, contact =>
+                    var from = origin ?? Player.Walk.Position(now);
+                    if (CaptureFrostWall(gem.Effect, source.Stats, CharacterPlayerStats(Player)) is not { } pattern)
+                        return;
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendFrostWall(gem, source, from, aim, suspendExtraAreas, pattern, sacrifice, more * beidatMore);
+                    ReleaseFrostWall(Player.Id, pattern, from, aim, Current, contact =>
                             Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, contact.At, contact.At, immediate: true,
                                 sequence: sequence, repeat: repeat, radiusOverride: contact.Radius,
                                 criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current, targetFilter: contact.Covers,
@@ -60,7 +67,9 @@ public static partial class Game
                 }
                 if (IsBladeVortex(effect))
                 {
-                    ReleaseBladeVortex(Player.Id, gem.Id, SkillArtVariation(Player, gem.Gem), source, CharacterPlayerStats(Player), Current,
+                    if (CaptureBladeVortex(source, CharacterPlayerStats(Player)) is not { } pattern) return;
+                    int art = SkillArtVariation(Player, gem.Gem);
+                    ReleaseBladeVortex(Player.Id, gem.Id, art, source, pattern, RollVortexBlades(pattern), Current,
                         (radius, scale, critIncrease) =>
                         {
                             var at = Player.Walk.Position(ProjectileWorldTime(Player));
@@ -73,6 +82,8 @@ public static partial class Game
                             if (!task.IsCompleted) throw new InvalidOperationException("Blade Vortex contact must not yield.");
                             task.GetAwaiter().GetResult();
                         });
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendBladeVortex(gem, source, Player.Walk.Position(now), aim, art, pattern, sacrifice);
                     return;
                 }
                 if (VolatileDeadEffect(effect))
@@ -90,14 +101,19 @@ public static partial class Game
                 }
                 if (FrostBombEffect(effect))
                 {
-                    ReleaseFrostBomb(gem.Effect, source.Stats, aim, Current, impact => Hit(impact.Centre, impact.Radius, impact.At,
+                    var pattern = CaptureFrostBomb(gem.Effect, source.Stats, CharacterPlayerStats(Player));
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendFrostBomb(gem, source, aim, suspendExtraAreas, pattern, more, beidatMore);
+                    ReleaseFrostBomb(pattern, aim, Current, impact => Hit(impact.Centre, impact.Radius, impact.At,
                         hitMore: impact.HitMore, ailmentMore: impact.AilmentMore));
                     return;
                 }
                 if (VoidSphereEffect(effect))
                 {
-                    ReleaseVoidSphere(Player.Id, gem.Effect, source.Stats, aim, Current,
-                        (at, radius, time) => Hit(at, radius, time));
+                    if (CaptureVoidSphere(gem.Effect, source.Stats) is not { } pattern) return;
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendVoidSphere(gem, source, origin ?? Player.Walk.Position(now), aim, pattern, more, beidatMore);
+                    ReleaseVoidSphere(Player.Id, pattern, aim, Current, (at, radius, time) => Hit(at, radius, time));
                     return;
                 }
                 if (HydrosphereEffect(effect))
@@ -124,7 +140,11 @@ public static partial class Game
                 }
                 if (effect == "BallLightningAltY")
                 {
-                    ReleaseStaticBall(gem.Effect, source.Stats, aim, Current, (at, radius, time) => Hit(at, radius, time));
+                    var pattern = CaptureStaticBall(gem.Effect, source.Stats);
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendStaticBall(gem, source, origin ?? Player.Walk.Position(now), aim, suspendExtraAreas,
+                            pattern, sacrifice, more, beidatMore);
+                    ReleaseStaticBall(pattern, aim, Current, (at, radius, time) => Hit(at, radius, time));
                     return;
                 }
                 if (OrbOfStormsEffect(effect))
@@ -141,8 +161,12 @@ public static partial class Game
                 }
                 if (BladefallEffect(effect))
                 {
-                    ReleaseBladefall(gem.Id, gem.Effect, source.Stats, Player.Walk.Position(now), aim, Current,
-                        (centre, radius, at, scale, extraCrit) => Hit(centre, radius, at, scale, extraCrit));
+                    var from = origin ?? Player.Walk.Position(now);
+                    var pattern = CaptureBladefall(gem.Effect, source.Stats);
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendBladefall(gem, source, from, aim, suspendExtraAreas, pattern, more, beidatMore);
+                    ReleaseBladefall(gem.Id, pattern, from, aim, Current, volley =>
+                        Hit(volley.At, volley.Radius, ProjectileWorldTime(Player), volley.More, volley.CriticalIncrease));
                     return;
                 }
 

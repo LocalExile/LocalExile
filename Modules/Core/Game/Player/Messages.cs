@@ -296,6 +296,7 @@ public static partial class Game
                 bool leapSkill = attack && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
                 if (attack && !leapSkill && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double attackSeconds, use.Slot))
                 {
+                    ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: ignored, the previous attack is still running (attack time {attackSeconds:0.00} s) (t={AreaTime(player):0.000})");
                     continue;
                 }
@@ -365,14 +366,10 @@ public static partial class Game
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
-                    // there at its own speed instead (ShieldCharge.cs).
+                    // there at its own speed instead (ShieldCharge.cs). Flicker Strike commits its server teleport atomically
+                    // with its 0x01ab/0x01b7 send gate below so an unacknowledged use never desyncs player.Walk.
                     if (leap is not null) { CommitLeapSlam(player, leap); movedByCast = leap.Landing != leap.From; }
-                    else if (flicker && flickerTo is { } to)
-                    {
-                        player.Walk.Teleport(to.Landing.X, to.Landing.Y, lockstep ? ProjectileWorldTime(player) : actionAt);
-                        player.Walk.Face(to.Landing, to.At);
-                        movedByCast = to.Landing != (px, py);
-                    }
+                    else if (flicker && flickerTo is { } to) { movedByCast = to.Landing != (px, py); }
                     else if (resolvedTravel && travelTo is { } fd)
                     {
                         player.Walk.Teleport(fd.X, fd.Y, at);
@@ -441,6 +438,7 @@ public static partial class Game
                                 (use.X, use.Y)) is not null
                             : null))
                     {
+                        ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
                         if (noFlickerTarget) await FlickerRefused(player, gem.Name, flickerFrom);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
                         else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
@@ -506,12 +504,28 @@ public static partial class Game
                             var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
                                 SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
                             var started = InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
+                            if (flicker && flickerTo is { } to)
+                            {
+                                using (ProjectileMutation(player, phase: "send"))
+                                {
+                                    double t = ProjectileWorldTime(player);
+                                    double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
+                                    player.Walk.Teleport(to.Landing.X, to.Landing.Y, walkAt);
+                                    player.Walk.Face(to.Landing, to.At);
+                                }
+                                return [started, InstanceProtocol.ActionEnded(player.Id),
+                                    InstanceProtocol.Teleport(player.Id, to.Landing.X, to.Landing.Y)];
+                            }
                             return cast ? [started, InstanceProtocol.ActionEnded(player.Id)] : [started];
                         }, echoLog, still: EchoStill);
                     if (acknowledged) await SendNativeCooldownRefresh(player);
-                    else if (ServerTrace.Latency)
-                        Console.WriteLine($"[gateway] {player.Connection.Remote} action echo refused 0x{use.SkillId:x4}:"
-                            + $" ActionCount={player.ActionCount} action={action} life={player.PlayerLife} closed={player.Closed}");
+                    else
+                    {
+                        if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
+                        if (ServerTrace.Latency)
+                            Console.WriteLine($"[gateway] {player.Connection.Remote} action echo refused 0x{use.SkillId:x4}:"
+                                + $" ActionCount={player.ActionCount} action={action} life={player.PlayerLife} closed={player.Closed}");
+                    }
                 };
                 // The action acknowledgement is sent here and not queued behind the projectile presentation: it is a
                 // state reply that the client needs within this use, and the queue's own records (creates, moves, bursts)
@@ -527,12 +541,7 @@ public static partial class Game
                     await CloseInteractionsIfMovingAway(player, (use.X, use.Y), at);
                 if (cooldownUse?.Current(player) == false) continue;
                 if (flickerTo is { } flickerDestination)
-                {
                     await FlickerArt(player, gem.Gem, (px, py), flickerDestination.Landing);
-                    await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, flickerDestination.Landing.X, flickerDestination.Landing.Y),
-                        $"0x01b7 {gem.Name} to ({flickerDestination.Landing.X}, {flickerDestination.Landing.Y}) for monster 0x{flickerDestination.Id:x} "
-                        + $"at ({flickerDestination.At.X}, {flickerDestination.At.Y}) (t={swingAt ?? at:0.000})");
-                }
                 if (flicker) await GrantFlickerSpeed(player, use.SkillId);
                 if (flameDash && movedByCast)
                 {
