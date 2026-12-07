@@ -213,10 +213,12 @@ public sealed record BreachAtlas
         DuplicateBreachBossChancePct + Math.Max(Math.Max(DuplicateXophPct, DuplicateTulPct),
             Math.Max(DuplicateEshPct, Math.Max(DuplicateUulNetolPct, DuplicateChayulaPct))) / 4, 0, 100);
 
-    /// <summary>Speed &amp; density multiplier from <c>ScarabBreachNew6</c> (Resonant Cascade) for the N-th opened Breach
-    /// (1-based <paramref name="breachesOpened"/>).</summary>
-    public double ResonantCascadeFactor(int breachesOpened) =>
-        1.0 + Math.Max(0, breachesOpened) * MonsterCountAndSpeedPctPerBreachOpened / 100.0;
+    /// <summary>Resonant Cascade scales with the Unstable Breaches opened before this one.</summary>
+    public double ResonantCascadeFactor(int previouslyOpened) =>
+        1.0 + ResonantCascadePct(previouslyOpened) / 100.0;
+
+    int ResonantCascadePct(int previouslyOpened) =>
+        ActorScale.Saturate((long)Math.Max(0, previouslyOpened) * MonsterCountAndSpeedPctPerBreachOpened);
 
     /// <summary>Expansion/collapse speed multiplier from <c>map_breach_time_passed_+%</c> (Violent Skirmish +20%,
     /// Heavy Breach -30%).</summary>
@@ -225,12 +227,12 @@ public sealed record BreachAtlas
     /// <summary>Effective max Breach radius factoring <c>map_breach_size_+%</c>.</summary>
     public float EffectiveMaxRadius => (float)Math.Clamp(BreachRulesets.FullRadius * (1.0 + SizePct / 100.0), 100.0, 240.0);
 
-    public double BaseCollapseSeconds => Math.Max(15.0, BreachTables.OpenSeconds / TimeSpeedFactor);
+    public double BaseCollapseSeconds(int previouslyOpened) =>
+        Math.Max(15.0, BreachTables.OpenSeconds / TimeSpeedFactor / ResonantCascadeFactor(previouslyOpened));
 
-    /// <summary>Effective open duration before collapse (seconds): base 60 s scaled by time speed + additional seconds
-    /// before collapse from Atlas passives.</summary>
-    public double EffectiveCollapseSeconds =>
-        BaseCollapseSeconds + AdditionalSecondsBeforeCollapse;
+    /// <summary>Effective open duration before collapse after speed modifiers and the flat Atlas hold.</summary>
+    public double EffectiveCollapseSeconds(int previouslyOpened) =>
+        BaseCollapseSeconds(previouslyOpened) + AdditionalSecondsBeforeCollapse;
 
     /// <summary>Scales a base Hiveblood reward by map/Atlas Hiveblood quantity, broken spawners (Adaptive Reaction),
     /// and player <c>brequel_resource_gained_+%</c>.</summary>
@@ -292,12 +294,14 @@ public sealed record BreachAtlas
         int lifeScale = isBoss ? 0 : BreachTables.LifeScale(level);
         int extraLife = lifeScale + MonstersLifePct + brokenSpawners * HiveMonstersToughnessPerBrokenSpawnerPct + (enraged ? 35 : 0);
         int extraDmg = MonstersDamagePct + brokenSpawners * (HiveMonstersToughnessPerBrokenSpawnerPct / 2) + (enraged ? 25 : 0);
-        int extraSpeed = Math.Max(0, breachesOpened) * MonsterCountAndSpeedPctPerBreachOpened + (enraged ? 20 : 0);
+        int cascade = ResonantCascadePct(breachesOpened);
+        int extraSpeed = ActorScale.Saturate((long)cascade + (enraged ? 20 : 0));
         if (extraLife == 0 && extraDmg == 0 && extraSpeed == 0) return null;
         var dict = new Dictionary<uint, int>();
         if (extraLife != 0) dict[MonsterModCatalog.EncounterLifeStat] = extraLife;
         if (extraDmg != 0) dict[Stat.DamagePlusPct] = extraDmg;
         if (extraSpeed != 0) dict[Stat.AttackAndCastSpeedPlusPct] = extraSpeed;
+        if (cascade > 0) dict[Stat.MonsterDifficultyTankinessPlusPct] = cascade;
         return new MonsterModSet([], [], new MonsterModEffects(dict));
     }
 }
