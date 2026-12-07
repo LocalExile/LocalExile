@@ -84,11 +84,11 @@ public sealed class EssenceAdaptationTests
                             [Stat.FromLeagueItemRarityPlusPctPermyriad] = -1500,
                         });
                         monster.Mods = enhanced with { Effects = ordinary };
-                        double quantity = Game.ItemQuantityFactor(owner.Player, monster);
-                        int rarity = Game.IncreasedItemRarity(owner.Player, monster);
+                        double quantity = Game.LootModifiersOf(owner.Player, monster).MonsterQuantityFactor;
+                        int rarity = Game.LootModifiersOf(owner.Player, monster).MonsterIncreasedRarityPct;
                         monster.Mods = enhanced;
-                        Assert.True(Game.ItemQuantityFactor(owner.Player, monster) > quantity);
-                        Assert.True(Game.IncreasedItemRarity(owner.Player, monster) > rarity);
+                        Assert.True(Game.LootModifiersOf(owner.Player, monster).MonsterQuantityFactor > quantity);
+                        Assert.True(Game.LootModifiersOf(owner.Player, monster).MonsterIncreasedRarityPct > rarity);
                         Assert.True(Game.MonsterToughnessFactor(enhanced.Effects) < Game.MonsterToughnessFactor(ordinary));
                     }
                     var target = Read()[1];

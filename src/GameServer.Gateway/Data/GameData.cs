@@ -78,6 +78,8 @@ public static class GameData
 
         // Build the catalogues and settings first: a bad payload leaves the previous ranges/limits and catalogues intact.
         foreach (var validate in Validating.All) validate(snapshot);
+        // The drop and weight tables are checked before anything is published, so a bad row changes nothing.
+        DropDataValidation.Validate(store);
         GameDataCatalog.Reload(store);
         SystemSettings.Reload(store);
         GameDataWeights.Reload(store);

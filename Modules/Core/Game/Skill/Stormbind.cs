@@ -18,7 +18,7 @@ public static partial class Game
     static readonly RuleTable<GameArea, Dictionary<(int X, int Y), List<StormbindRune>>> StormbindFields = new();
 
     internal sealed record StormbindSource((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Skill,
-        SupportedGem Gem, GemSourceLifetimes.SourceLifetime Lifetime, ushort Sequence, bool Totem = false)
+        SupportedGem Gem, GemSourceLifetimes.SourceLifetime Lifetime, ushort Sequence, TotemState.Totem? Totem = null)
     {
         public bool Current(Player player) => GemSourceLifetimeCurrentLocked(player, Skill.Id, Skill.Effect, Lifetime)
             && SameTriggerSource(Gem, SupportedSkill(player, Skill.Id))
@@ -269,8 +269,7 @@ public static partial class Game
             }
             if (CaptureGemSourceLifetimeLocked(Player, gem.Id, gem.Effect) is not { } lifetime) return;
             var supported = SupportedSkill(Player, gem.Id);
-            double more = Math.Max(0, 1 + supported.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
-            PlaceStormbindRune(new(gem, supported, lifetime, sequence, Totem: true), aim, now, more, originOverride: totem.At);
+            PlaceStormbindRune(new(gem, supported, lifetime, sequence, totem), aim, now, more: 1, originOverride: totem.At);
         }
 
         StormbindRune? StormbindAt((int X, int Y) aim, double now, (int X, int Y)? originOverride = null) =>
@@ -326,7 +325,7 @@ public static partial class Game
             var source = rune.Source;
             var own = source.Gem.Stats;
             var area = SkillAreaStats(Player, own, source.Skill.Effect,
-                source.Totem ? TotemCasterStats(CharacterPlayerStats(Player)) : null);
+                source.Totem is not null ? TotemCasterStats(CharacterPlayerStats(Player)) : null);
             int baseRadius = area.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (baseRadius <= 0) baseRadius = StormbindExplosionRadius;
             double areaMore = 1 + rune.Level * (double)own.GetValueOrDefault(Stat.RunePaintAreaOfEffectPlusPctFinalPerRuneLevel) / 100;
@@ -335,13 +334,18 @@ public static partial class Game
             var art = rune.Level == 0 ? "rune/rune_explosion.ao" : "rune/rune_explosion_bigger.ao";
             Effect(at.X, at.Y, StormbindArt + art, ProjectileRuntime.Time(.6), radius);
             TraceStormbind($"detonated at={at} level={rune.Level} wave={wave} radius={radius} more={damageMore:F2}");
+            bool Visible(uint id, (int X, int Y) target) => StormbindLine(Player, at, target)
+                && Player.Area.Monsters.TryGetValue(id, out var monster) && !monster.WorldHidden;
+            if (source.Totem is { } totem)
+            {
+                TotemNovaLocked(Player, this, totem, at, radius, source.Sequence, damageMore: damageMore,
+                    targetFilter: Visible, sharedCritical: critical, capturedGem: source.Gem);
+                return;
+            }
             var contact = AreaSkillHitForUse(null, Player, source.Skill.Id, source.Skill, at, at, immediate: true,
                 sequence: source.Sequence, criticalRoll: critical, radiusOverride: radius, nearbyOnly: true,
                 scheduledSession: this, triggeredCurrent: () => Active && Player.PlayerLife > 0,
-                hitAndAilmentMore: damageMore * rune.More,
-                triggeredSpellSource: source.Totem ? source.Gem : null,
-                targetFilter: (id, target) => StormbindLine(Player, at, target)
-                    && Player.Area.Monsters.TryGetValue(id, out var monster) && !monster.WorldHidden);
+                hitAndAilmentMore: damageMore * rune.More, targetFilter: Visible);
             if (!contact.IsCompleted) throw new InvalidOperationException("Stormbind explosion contact must not yield.");
             contact.GetAwaiter().GetResult();
         }

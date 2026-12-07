@@ -1113,7 +1113,7 @@ own estimate; the client's snap at the next action settles any difference, and i
 |---|---|---|
 | 0x015a | 2 | id only, after entering |
 | 0x01ef | 2 | id only |
-| 0x0099 | 4 | `0099 0000`: two u8 (class `0x1435cac90`); meaning unknown. The 20 bytes once taken for it were 0x99, the two chat channel joins 0x134 ([10](10-chat-and-commands.md) §2) and 0x129 (id only) |
+| 0x0099 | 4 | `0099 8200`: party options, u8 `(leader ? 0x80 : 0) \| allocation mode` + u8 level scaling ([28](28-player-trade.md), [13](13-items.md) §5). The 20 bytes once taken for it were 0x99, the two chat channel joins 0x134 ([10](10-chat-and-commands.md) §2) and 0x129 (id only) |
 | 0x004e | 5 | `004E 00 2909`: u8 + Move skill id, after a click (skill released?) |
 
 ## Open

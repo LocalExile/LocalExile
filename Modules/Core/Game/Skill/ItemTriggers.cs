@@ -204,7 +204,7 @@ public static partial class Game
         if (meleeHit && PassiveMoltenBurstSource(player) is { PassiveGrant: { } pgrant } source)
         {
             var gem = SupportedSkill(player, source.Id);
-            int chance = gem.Stats.GetValueOrDefault(MoltenBurstTriggerChanceStat, 100);
+            int chance = gem.Stats.GetValueOrDefault(Stat.AttackTriggerOnMeleeHitPct, 100);
             Add(new(Source([new(source.Id, gem)]), chance, pgrant.Host, "Molten Burst",
                 0, CaptureGemSourceLifetimeLocked(player, source), DirectEffect: TriggeredMoltenStrikeEffect, Hand: hand));
         }
@@ -254,7 +254,7 @@ public static partial class Game
             int saviour = local?.GetValueOrDefault(Stat.SummonMirageWarriorOnCrit) ?? 0;
             int warding = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXCurseNovaOnHitWhileCursed) ?? 0 : 0;
             int fieryImpact = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXFieryImpactOnMeleeHitWithThisWeapon) ?? 0 : 0;
-            int moltenBurst = meleeHit ? local?.GetValueOrDefault(MoltenBurstDisplayChanceStat) ?? 0 : 0;
+            int moltenBurst = meleeHit ? local?.GetValueOrDefault(Stat.LocalDisplayMoltenBurstOnMeleeHitPct) ?? 0 : 0;
             int hitCry = local?.GetValueOrDefault(Stat.LocalUseSkillOnHitPct) ?? 0;
             if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && lightningBolt <= 0 && saviour <= 0
                 && warding <= 0 && fieryImpact <= 0 && moltenBurst <= 0 && hitCry <= 0
@@ -287,7 +287,7 @@ public static partial class Game
                     && source.WornGrant is { EffectId: TriggeredMoltenStrikeEffect } grant && grant.Host == host.Id) is { } moltenSrc)
             {
                 var gem = SupportedSkill(player, moltenSrc.Id);
-                int chance = gem.Stats.GetValueOrDefault(MoltenBurstTriggerChanceStat);
+                int chance = gem.Stats.GetValueOrDefault(Stat.AttackTriggerOnMeleeHitPct);
                 if (chance <= 0) chance = moltenBurst;
                 if (chance > 0)
                     Add(new(Source([new(moltenSrc.Id, gem)]), chance, host.Id, "Molten Burst",

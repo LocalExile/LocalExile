@@ -7,7 +7,7 @@ using GameServer.Modding;
 public static class MapInfluence
 {
     public const string Shaper = "Influence.Shaper", Elder = "Influence.Elder";
-    internal const string ElevatedVoidstoneQuadrant = "Atlas.VoidstoneQuadrant";
+    public const string ElevatedVoidstoneQuadrant = "Atlas.VoidstoneQuadrant";
     public const string CeremonialVoidstoneRewards = "Atlas.CeremonialVoidstone";
     public const string OriginatorVoidstoneRewards = "Atlas.OriginatorVoidstone";
     // Density is server calibration; the client describes packs and sizes, but does not publish a total.

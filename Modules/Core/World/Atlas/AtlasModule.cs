@@ -86,10 +86,13 @@ public sealed class AtlasModule : IModule
         await CompleteMapObjective(player, node, monster.Name, monster);
     }
 
-    static Task CompleteMapOnContainerOpened(Player player, string container) =>
-        container == StrongboxCatalog.AtziriVessel && player.Layout.Id == "MapWorldsVaalPyramidUnique"
+    internal static Task CompleteMapOnContainerOpened(Player player, string container) =>
+        !ValdoMaps.InValdoMap(player)
+        && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, container)
         && AtlasProgress.OfArea(player.Layout.Id) is { IsUniqueMap: true } node
-            ? CompleteMapObjective(player, node, "Atziri's Vessel") : Task.CompletedTask;
+        && (player.Instance is null || player.Instance.SetState("Atlas/containerCompleted"))
+            ? CompleteMapObjective(player, node, StrongboxCatalog.FindUnique(container)?.Name ?? container)
+            : Task.CompletedTask;
 
     static async Task CompleteMapObjective(Player player, AtlasProgress.Node node, string description, MonsterInfo? monster = null)
     {
@@ -183,6 +186,7 @@ public sealed class AtlasModule : IModule
         }
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnMapOpening);
         MemoryTears.Register(module.Manifest.Id);
+        module.Lifetime.Own(MemoryTears.CleanupOnUnload());
         AstrolabesAndVaults.Register(module.Manifest.Id);
         AtlasAnomalies.Register(module.Manifest.Id);
         ValdoMaps.Register(module.Manifest.Id);
@@ -873,6 +877,7 @@ public static class AtlasFeature
             $"0x00bf inventory {invId}: {type.Name} ({type.Id}) consumed");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, invId, item.Id),
             $"0x0263 {type.Name} used");
+        await global::Game.SendSkillBookUseEffect(player);
         if (player.Connection.PlayerSent)
         {
             await global::Game.SendWorldRecord(player, player.Id,
@@ -1097,7 +1102,8 @@ public static class AtlasFeature
         if (chance <= 0 || !player.Instance.ContentState.TryAdd("Atlas.HigherTierMapRolled", "1")
             || random.Next(10_000) >= chance
             || DropsFor(player).MapAtTier(run.Area.Tier + 1, monster.Level, monster.Rarity, random,
-                global::Game.IncreasedItemRarity(player), mods.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) > 0) is not { } drop) return;
+                // A map drop takes the map-drop rarity only (Atlas map_dropped_maps_rarity), never the area's or the player's (as RollMapDropForKill).
+                mods.Get(Stat.MapDroppedMapsRarityPlusPct), mods.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) > 0) is not { } drop) return;
         var at = player.Layout.Near((monster.X, monster.Y));
         var ground = new WorldItemObject(at.X, at.Y, drop.Item);
         uint id = player.Instance.Ground.Add(ground, player);

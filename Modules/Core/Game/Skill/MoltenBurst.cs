@@ -4,8 +4,6 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     public const string TriggeredMoltenStrikeEffect = "TriggeredMoltenStrike";
-    static readonly uint MoltenBurstDisplayChanceStat = Stat.Of("local_display_molten_burst_on_melee_hit_%");
-    static readonly uint MoltenBurstTriggerChanceStat = Stat.Of("attack_trigger_on_melee_hit_%");
 
     static PlayerSkillSource? PassiveMoltenBurstSource(Player player)
     {

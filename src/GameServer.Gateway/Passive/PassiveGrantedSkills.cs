@@ -69,9 +69,12 @@ public sealed class PassiveGrantedSkills
     /// <summary>A skill each footstep triggers (its trigger has a runtime: Program.WakeFootsteps).</summary>
     public static bool IsFootstepSkill(string effectId) => effectId == "RepeatingShockwave";
 
+    /// <summary>Counts footsteps with the fallback run animation.</summary>
+    public static int Footsteps(double from, double to) => Footsteps(from, to, null);
+
     /// <summary>The footsteps the run animation passes from <paramref name="from"/> to <paramref name="to"/> (its own clock:
     /// seconds since the run began at the animation's base rate): every footstep event in (from, to].</summary>
-    public static int Footsteps(double from, double to, AnimationClip? run = null)
+    public static int Footsteps(double from, double to, AnimationClip? run)
     {
         if (to <= from) return 0;
         // The Templar's 800 ms run is the fallback for an unavailable rig.

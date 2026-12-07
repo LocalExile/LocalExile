@@ -41,7 +41,6 @@ public static partial class Game
     public const int GravebindRadius = 60;
     static readonly RuleTable<SpawnedMonster, object> GravebindPartyClaims = new();
 
-    static readonly uint CastLinkedSpellsOnShockedEnemyKillStat = Stat.Of("cast_linked_spells_on_shocked_enemy_kill_%");
     readonly record struct EquipmentKillSource(uint Host, int Chance);
     sealed record EquippedLocalKillFlags(PlayerInventories Items, long Mutations, HashSet<uint>? Inactive, long ModsRevision,
         bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells,
@@ -80,7 +79,7 @@ public static partial class Game
                     is > 0 and var chance)
                 (socketedSpells ??= []).Add(new(equipped.Id, chance));
             if (equipped.Item.Sockets.Any(socket => socket.Gem is not null)
-                && PlainItemSum(equipped.Item, mods).GetValueOrDefault(CastLinkedSpellsOnShockedEnemyKillStat)
+                && PlainItemSum(equipped.Item, mods).GetValueOrDefault(Stat.CastLinkedSpellsOnShockedEnemyKillPct)
                     is > 0 and var shockedChance)
                 (shockedKillSpells ??= []).Add(new(equipped.Id, shockedChance));
             if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1

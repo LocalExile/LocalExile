@@ -667,16 +667,15 @@ public static class MonsterCombos
         };
     }
 
-    static Dictionary<int, int>? geometryTriggerChildren;
+    static Dictionary<int, int> geometryTriggerChildren = [];
 
-    static Dictionary<int, int> GeometryTriggerChildren()
+    public static void LoadMonsterCombosData()
     {
-        if (geometryTriggerChildren is { } cached) return cached;
         var map = new Dictionary<int, int>();
         foreach (var row in ClientTables.TableOrEmpty("GeometryTrigger"))
             if (row.IntOrNull("GrantedEffect") is int child && child >= 0)
                 map.TryAdd(row.Int("Id"), child);
-        return geometryTriggerChildren = map;
+        geometryTriggerChildren = map;
     }
 
     /// <summary>Resolves the child <c>GrantedEffects</c> row referenced by <c>GeometryTrigger.Id == SkillID</c>.</summary>
@@ -684,7 +683,7 @@ public static class MonsterCombos
     {
         if (SkillCatalog.ActionTypeId(effect) != "GeometryTrigger") return null;
         int id = catalog.BehaviourVariation(effect);
-        return id > 0 && GeometryTriggerChildren().TryGetValue(id, out int child) && child != effect ? child : null;
+        return id > 0 && geometryTriggerChildren.TryGetValue(id, out int child) && child != effect ? child : null;
     }
 
     static MonsterAttack? BuildChildAttack(

@@ -35,7 +35,7 @@ public static partial class MapEssences
         return set;
     });
 
-    static bool IsMapBoss(Player conn, MonsterCatalog.Variety? v) =>
+    internal static bool IsMapBoss(Player conn, MonsterCatalog.Variety? v) =>
         v is not null && (BossIdsOf(conn).Contains(v.Id) || v.BossHealthBar || MapScarabBosses.IsBoss(v));
 
     /// <summary>The essence's display mod (Essences Display_Monster_ModsKey), the row that names the essence on the

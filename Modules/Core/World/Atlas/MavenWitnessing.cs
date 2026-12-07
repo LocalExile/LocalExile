@@ -1049,17 +1049,26 @@ public static class MavenWitnessing
         }
     }
 
+    static readonly LootConstant CrescentVoid5 = new("maven.crescent_splinters.void5", 8),
+        CrescentVoid = new("maven.crescent_splinters.void_other", 5),
+        CrescentAtlas5 = new("maven.crescent_splinters.atlas5", 3),
+        CrescentOther = new("maven.crescent_splinters.other", 2);
+
     static async Task DropCrescentSplinters(Player player, MapBossFights.Invitation? fight, (int X, int Y) at)
     {
         if (!GameEvents.AllowsLoot(player)) return;
         if (ItemsFor(player).Find(CrescentSplinterId) is not { Supported: true } type) return;
-        ushort count = fight?.Id switch
+        ushort baseCount = fight?.Id switch
         {
-            "Void5" => 8,
-            "Void1" or "Void2" or "Void3" or "Void4" or "Void6" => 5,
-            "Atlas5" => 3,
-            _ => 2,
+            "Void5" => (ushort)CrescentVoid5.Value,
+            "Void1" or "Void2" or "Void3" or "Void4" or "Void6" => (ushort)CrescentVoid.Value,
+            "Atlas5" => (ushort)CrescentAtlas5.Value,
+            _ => (ushort)CrescentOther.Value,
         };
+        double iiq = global::Game.MapModsOf(player)?.QuantityFactor ?? 1.0;
+        double scaled = baseCount * Math.Max(0.5, iiq) * LeagueFor(player).Rules.ItemDropMultiplier;
+        int whole = (int)Math.Floor(scaled) + (AreaRng(player).NextDouble() < scaled - Math.Floor(scaled) ? 1 : 0);
+        ushort count = (ushort)Math.Clamp(Math.Max(1, whole), 1, Math.Max(1, (int)type.MaxStack));
         var pos = player.Layout.Near(at);
         var item = ItemCatalog.Create(type) with { StackSize = count };
         var ground = new WorldItemObject(pos.X, pos.Y, item);
