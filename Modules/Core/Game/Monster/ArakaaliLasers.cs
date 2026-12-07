@@ -10,17 +10,31 @@ public static class ArakaaliLasers
     const string Root = "Metadata/Monsters/Arakaali/Turrets/ArakaaliTurret", Prefix = "Arakaali/";
     // GEAL identifier hash: 1406db8f0 (Murmur2 over UTF-16LE, seed 0).
     internal const uint NextVariable = 0x61f4555e;
+    internal const string Map = "MapWorldsSunkenCity";
     internal const int TowardEffect = 7802, AwayEffect = 7805;
+    const int Armala = 5743, MapActivate = 6880, MapToward = 7803, MapAway = 7806;
+
+    internal static bool MapActivation(MonsterCatalog.Variety variety, int effect) =>
+        variety.Row == Armala && effect is MapActivate or MapToward or MapAway;
     // turret_rig.amd: activate 533 ms; fire's contact 1999 ms, end 3333 ms.
     internal const double Charge = .533, Contact = 1.999, Duration = 3.333;
     internal const double Radius = 3; // Collision-band calibration in grid cells.
+    internal static double LineDistance((int X, int Y) p, (int X, int Y) from, (int X, int Y) to)
+    {
+        double dx = to.X - from.X, dy = to.Y - from.Y, length = dx * dx + dy * dy;
+        double t = length == 0 ? 0 : Math.Clamp(((p.X - from.X) * dx + (p.Y - from.Y) * dy) / length, 0, 1);
+        return Math.Sqrt(Math.Pow(p.X - from.X - t * dx, 2) + Math.Pow(p.Y - from.Y - t * dy, 2));
+    }
+
     static readonly Store<InstanceState, Field> Fields = new();
     public static async Task Tick(Player c)
     {
-        if (c.Layout.Id != Arakaali.Area || !CurrentGameWork || !c.Connection.PlayerSent || c.Closed || c.LeavingArea || c.Paused) return;
-        var found = c.Area.Monsters.FirstOrDefault(p => Arakaali.IsBoss(p.Value.Variety));
+        bool map = c.Layout.Id == Map;
+        if ((!map && c.Layout.Id != Arakaali.Area) || !CurrentGameWork || !c.Connection.PlayerSent || c.Closed || c.LeavingArea || c.Paused) return;
+        var found = c.Area.Monsters.FirstOrDefault(p =>
+            map ? p.Value.Variety?.Row == Armala : Arakaali.IsBoss(p.Value.Variety));
         if (found.Value is null) return;
-        var field = Fields.GetValue(c.Instance, _ => new(c, found.Key, found.Value));
+        var field = Fields.GetValue(c.Instance, _ => new(c, found.Key, found.Value, map));
         await field.Gate.WaitAsync();
         try { await field.Bind(c); if (IsMonsterRunner(c)) await field.Step(c, AreaTime(c)); }
         finally { field.Gate.Release(); }
@@ -47,13 +61,14 @@ public static class ArakaaliLasers
         readonly List<Lane> groupA = [], groupB = [];
         readonly List<ActiveLane> activeSweep = [];
         internal IReadOnlyList<Lane> Lanes => lanes;
+        readonly bool map;
         double next;
-        int wave;
+        int wave, payloadEffect = 6879;
         bool stopped, reset = true;
 
-        public Field(Player c, uint id, SpawnedMonster actor)
+        public Field(Player c, uint id, SpawnedMonster actor, bool map = false)
         {
-            bossId = id; boss = actor; instance = c.Instance;
+            bossId = id; boss = actor; instance = c.Instance; this.map = map;
             var places = CampaignBossHelpers.AreaPlacements(c);
             var a = places.Of(Root + "_A"); var b = places.Of(Root + "_B"); var displays = places.Of(Root + "Display");
             if (a.Count == 0 || b.Count == 0 || displays.Count != a.Count + b.Count) return;
@@ -140,26 +155,26 @@ public static class ArakaaliLasers
             activeSweep.Clear();
         }
 
-        internal static double LineDistance((int X, int Y) p, (int X, int Y) from, (int X, int Y) to)
-        {
-            double dx = to.X - from.X, dy = to.Y - from.Y, length = dx * dx + dy * dy;
-            double t = length == 0 ? 0 : Math.Clamp(((p.X - from.X) * dx + (p.Y - from.Y) * dy) / length, 0, 1);
-            return Math.Sqrt(Math.Pow(p.X - from.X - t * dx, 2) + Math.Pow(p.Y - from.Y - t * dy, 2));
-        }
-
         async Task Damage(Player p, Lane lane)
         {
             var from = instance.World.SceneObjects[lane.Source].Object;
             var to = instance.World.SceneObjects[lane.End].Object;
             bool Inside((int X, int Y) at) => LineDistance(at, (from.GridX, from.GridY), (to.GridX, to.GridY)) <= Radius;
-            var attack = BossKits.AttackFor(p, boss.Variety!, boss.Level, 6879, boss.Attack?.SkillId ?? 0x4000)
+            ushort skillId = map
+                ? boss.Kit.FirstOrDefault(skill => skill.Effect == payloadEffect)?.Attack.SkillId ?? 0x4000
+                : boss.Attack?.SkillId ?? 0x4000;
+            var attack = BossKits.AttackFor(p, boss.Variety!, boss.Level, payloadEffect, skillId)
                 with { Spell = true, Scripted = true };
+            double minionFactor = map
+                ? Math.Max(0, 1 + ArenaHazards.Stat(p, payloadEffect, boss.Level,
+                    Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d)
+                : .5;
             MonsterHitOutcome? outcome = null;
             await SendWorldRecord(p, bossId, [], null, atGate: () =>
             {
                 if (stopped || !CurrentGameWork || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p) || boss.Dead || boss.Life == 0 || boss.StageRunning || boss.LifePhases?.Active == true) return null;
                 double now = Math.Max(AreaTime(p), ProjectileWorldTime(p));
-                var minionAttack = attack with { Damage = attack.Damage.Scale(.5) };
+                var minionAttack = attack with { Damage = attack.Damage.Scale(minionFactor) };
                 foreach (var g in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
                     if (!g.Monster.Dead && Inside(g.Monster.Walk.Position(now))) GolemTakeHitLocked(p, g, bossId, boss, minionAttack, now, area: true);
                 if (p.PlayerLife == 0 || !Inside(p.Walk.Position(now))) return null;
@@ -206,11 +221,20 @@ public static class ArakaaliLasers
                 var group = (wave % 2 == 0) ? groupA : groupB;
                 if (group.Count == 0) group = groupA.Count > 0 ? groupA : groupB;
                 bool toward = (wave % 4) < 2;
-                int patternEffect = toward ? TowardEffect : AwayEffect;
+                int patternEffect = map ? wave == 0 ? MapActivate : toward ? MapToward : MapAway
+                    : toward ? TowardEffect : AwayEffect;
+                double start = now;
+                if (map)
+                {
+                    var cast = boss.Kit.FirstOrDefault(skill => skill.Effect == patternEffect);
+                    if (cast is null || !await StartMapSweep(c, cast.Attack, target.Walk.Position(now), now)) return;
+                    start += SkillsFor(c).CastTimeMs(patternEffect) / 1000d;
+                    payloadEffect = patternEffect;
+                }
                 var sweepLanes = BuildSweepOrder(group, target.Walk.Position(now), toward);
                 double stagger = boss.LifePhases?.Completed > 0 ? 0.48 : 0.62;
                 for (int i = 0; i < sweepLanes.Count; i++)
-                    activeSweep.Add(new(sweepLanes[i], now + i * stagger));
+                    activeSweep.Add(new(sweepLanes[i], start + i * stagger));
                 wave++;
                 Console.WriteLine($"[Arakaali] native laser sweep {wave} ({(toward ? "Toward[7802]" : "Away[7805]")}, {sweepLanes.Count} lanes, eff {patternEffect})");
             }
@@ -256,11 +280,30 @@ public static class ArakaaliLasers
             if (!anyRemaining)
             {
                 activeSweep.Clear();
-                int eff = (wave % 4) < 2 ? TowardEffect : AwayEffect;
+                int eff = map ? payloadEffect : (wave % 4) < 2 ? TowardEffect : AwayEffect;
                 double cd = SkillsFor(c).CooldownMs(eff, SkillsFor(c).MaxLevelAt(eff, boss.Level)) / 1000d;
                 next = now + Math.Max(boss.LifePhases?.Completed > 0 ? 3.5 : 4.5, cd);
             }
         }
+        async Task<bool> StartMapSweep(Player c, MonsterAttack cast, (int X, int Y) target, double now)
+        {
+            (int X, int Y) origin;
+            using (ProjectileMutation(c))
+            {
+                if (!MonsterPresent(c, bossId, boss) || !boss.Aggro || MonsterAsleep(c, bossId)
+                    || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0)
+                    return false;
+                origin = boss.Walk.Position(now);
+                boss.Walk.Teleport(origin.X, origin.Y, now);
+                boss.ActionGeneration++;
+                boss.ClientSwingAt = null;
+                boss.BusyUntil = now + SkillsFor(c).CastTimeMs(cast.Effect ?? MapActivate) / 1000d;
+            }
+            return await SendWorldRecord(c, bossId, () => InstanceProtocol.ActionStartedNow(bossId, origin.X, origin.Y,
+                target.X, target.Y, cast.SkillId, c.NextActionSequence(), c.MonsterOrderFlags, 0),
+                "[Sunken City] Armala activates turret sweep", () => MonsterPresent(c, bossId, boss));
+        }
+
         public void Stop() { stopped = true; }
     }
 }
