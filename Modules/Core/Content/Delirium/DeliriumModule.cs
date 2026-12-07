@@ -119,6 +119,7 @@ public sealed partial class DeliriumModule : IModule
         GameEvents.MapOpening.Add(module.Manifest.Id, request => SimulacrumRules.Resolve(request, global::Game.AreaRng(request.Player)));
         GameEvents.MapOpening.Add(module.Manifest.Id, DeliriumScarabs.Opening);
         GameEvents.GroundItemPreparing.Add(module.Manifest.Id, DeliriumScarabs.Prepare);
+        GameEvents.ItemCurrencyEffect.Add(module.Manifest.Id, RefractingFog.Effect);
         GameEvents.ItemCurrencyEffect.Add(module.Manifest.Id, (player, type) =>
         {
             var catalog = global::Game.ItemsFor(player);
