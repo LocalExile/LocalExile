@@ -243,5 +243,89 @@ public sealed class OrbOfChanceUniqueTests
         var second = OrbOfChanceUnique.CandidatesFor(items, uniques, drops, woolShoes.Id);
         Assert.NotNull(first);
         Assert.Same(first, second);
+
+        // 6. Socketed gem blocks Kaom's Heart (LocalHasNoSockets) without losing the gem; Tabula Rasa preserves gem in 6W6L.
+        var gemItem = ItemCatalog.Create(items.Find("Metadata/Items/Gems/SkillGemHeavyStrike")!);
+        var gloriousPlate = items.Find("Glorious Plate")!;
+        var platePool = OrbOfChanceUnique.CandidatesFor(items, uniques, drops, gloriousPlate.Id)!;
+        int kaomsIdx = Array.FindIndex(platePool.Candidates, c => c.Definition.Name == "Kaom's Heart");
+        Assert.True(kaomsIdx >= 0);
+        double kaomsBefore = 0;
+        for (int i = 0; i < kaomsIdx; i++) kaomsBefore += platePool.Candidates[i].Weight;
+        double kaomsPick = (kaomsBefore + platePool.Candidates[kaomsIdx].Weight * 0.5) / platePool.TotalWeight;
+        var socketedPlate = ItemCatalog.Create(gloriousPlate) with
+        {
+            ItemLevel = 84,
+            Sockets = [new ItemSocket(SocketColour.Red, gemItem), new ItemSocket(SocketColour.Red)],
+            Links = [2],
+        };
+        var plateRolled = Assert.IsType<Item>(Game.CurrencyResult(player, socketedPlate, chanceHash,
+            new DeterministicChanceRandom(doubles: [0.0, kaomsPick], nextMax100: [10])));
+        Assert.NotEqual(ItemRarity.Unique, plateRolled.Rarity);
+        Assert.Equal(2, plateRolled.Sockets.Count);
+        Assert.NotNull(plateRolled.Sockets[0].Gem);
+
+        var simpleRobe = items.Find("Metadata/Items/Armours/BodyArmours/BodyInt1")!;
+        var socketedRobe = ItemCatalog.Create(simpleRobe) with
+        {
+            ItemLevel = 84,
+            Sockets = [new ItemSocket(SocketColour.Red, gemItem)],
+            Links = [1],
+        };
+        var tabulaPool = OrbOfChanceUnique.CandidatesFor(items, uniques, drops, simpleRobe.Id)!;
+        int tabulaIdx = Array.FindIndex(tabulaPool.Candidates, c => c.Definition.Name == "Tabula Rasa");
+        if (tabulaIdx >= 0)
+        {
+            double beforeWeight = 0;
+            for (int i = 0; i < tabulaIdx; i++) beforeWeight += tabulaPool.Candidates[i].Weight;
+            double pickRatio = (beforeWeight + tabulaPool.Candidates[tabulaIdx].Weight * 0.5) / tabulaPool.TotalWeight;
+            var tabulaRolled = Assert.IsType<Item>(Game.CurrencyResult(player, socketedRobe, chanceHash,
+                new DeterministicChanceRandom(doubles: [0.0, pickRatio], nextMax100: [10])));
+            Assert.Equal(ItemRarity.Unique, tabulaRolled.Rarity);
+            Assert.Equal(6, tabulaRolled.Sockets.Count);
+            Assert.All(tabulaRolled.Sockets, s => Assert.Equal(SocketColour.White, s.Colour));
+            Assert.Equal([6], tabulaRolled.Links);
+            Assert.NotNull(tabulaRolled.Sockets[0].Gem);
+        }
+
+        // 7. Synthesised, Fractured, and Eldritch-implicit Normal bases skip unique upgrade and stay Magic/Rare.
+        var synthBoots = normalBoots with { Synthesised = true };
+        Assert.NotEqual(ItemRarity.Unique, Assert.IsType<Item>(Game.CurrencyResult(player, synthBoots, chanceHash,
+            new DeterministicChanceRandom(doubles: [0.0, 0.0], nextMax100: [10]))).Rarity);
+        var fracturedBoots = normalBoots with { FracturedCount = 1 };
+        Assert.NotEqual(ItemRarity.Unique, Assert.IsType<Item>(Game.CurrencyResult(player, fracturedBoots, chanceHash,
+            new DeterministicChanceRandom(doubles: [0.0, 0.0], nextMax100: [10]))).Rarity);
+        var eldritchMod = items.Mods.All.First(m => m.GenerationType is 28 or 29);
+        var eldritchBoots = normalBoots with { Mods = [.. normalBoots.Mods, new ItemMod(ModSection.Implicit, eldritchMod.Hash, [1])] };
+        Assert.True(rolls.HasEldritchImplicit(eldritchBoots));
+        Assert.NotEqual(ItemRarity.Unique, Assert.IsType<Item>(Game.CurrencyResult(player, eldritchBoots, chanceHash,
+            new DeterministicChanceRandom(doubles: [0.0, 0.0], nextMax100: [10]))).Rarity);
+
+        // 8. Chanced unique preserves Enchant mods, target base Implicit (when definition.Implicits is null), Note, and ContentData.
+        var leatherBelt = items.Find("Metadata/Items/Belts/Belt3")!;
+        var baseBelt = ItemCatalog.Create(leatherBelt) with { ItemLevel = 84 };
+        var enchantDef = items.Mods.All.First(m => m.Domain == 1 && m.GenerationType == 3);
+        var targetImplicit = baseBelt.Mods.First(m => m.Section == ModSection.Implicit);
+        var contentData = new Dictionary<string, string> { ["source"] = "test" };
+        var annotatedBelt = baseBelt with
+        {
+            Mods = [targetImplicit with { Values = [39] }, new ItemMod(ModSection.Enchant, enchantDef.Hash, [1])],
+            Note = "~price 1 chaos",
+            ContentData = contentData,
+        };
+        var chancedBelt = Assert.IsType<Item>(Game.CurrencyResult(player, annotatedBelt, chanceHash,
+            new DeterministicChanceRandom(doubles: [0.0, 0.0], nextMax100: [10])));
+        Assert.Equal(ItemRarity.Unique, chancedBelt.Rarity);
+        Assert.Equal("~price 1 chaos", chancedBelt.Note);
+        Assert.Equal("test", chancedBelt.ContentData!["source"]);
+        Assert.Contains(chancedBelt.Mods, m => m.Section == ModSection.Enchant && m.Hash == enchantDef.Hash);
+        Assert.Contains(chancedBelt.Mods, m => m.Section == ModSection.Implicit && m.Hash == targetImplicit.Hash && m.Values.SequenceEqual([39]));
+
+        // 9. Per-ItemDrops RuleTable cache does not thrash when alternating between Standard and HardMode ItemDrops.
+        var altDrops = new ItemDrops(items, rolls, uniques: uniques);
+        var altPool = OrbOfChanceUnique.CandidatesFor(items, uniques, altDrops, woolShoes.Id);
+        Assert.NotNull(altPool);
+        Assert.Same(first, OrbOfChanceUnique.CandidatesFor(items, uniques, drops, woolShoes.Id));
+        Assert.Same(altPool, OrbOfChanceUnique.CandidatesFor(items, uniques, altDrops, woolShoes.Id));
     }
 }

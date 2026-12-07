@@ -40,14 +40,17 @@ public static class OrbOfChanceUnique
     sealed record CacheSnapshot(
         ItemCatalog Catalog,
         UniqueCatalog Uniques,
-        ItemDrops Drops,
         long ItemRevision,
         long UniqueRevision,
         long DropRevision,
         Dictionary<string, BaseUniquePool> ByBase);
 
-    static readonly Lock CacheLock = new();
-    static CacheSnapshot? _cache;
+    sealed class CacheSlot
+    {
+        public CacheSnapshot? Snapshot;
+    }
+
+    static readonly RuleTable<ItemDrops, CacheSlot> Cache = new();
 
     /// <summary>
     /// Applies an Orb of Chance to <paramref name="item"/> using <paramref name="random"/> (deterministic under
@@ -59,17 +62,21 @@ public static class OrbOfChanceUnique
         if (!TryAdmit(catalog, rolls, item, out var type))
             return null;
 
-        var cache = GetCache(catalog, uniques, drops);
-        if (cache.ByBase.TryGetValue(type.Id, out var pool)
-            && pool.Candidates.Length > 0
-            && pool.TotalWeight > 0)
+        // Synthesised, Fractured, and Eldritch-implicit Normal bases cannot chance into Uniques in PoE 3.29.
+        if (!item.Synthesised && item.FracturedCount == 0 && !rolls.HasEldritchImplicit(item))
         {
-            double uniqueChance = pool.EffectiveUniqueChance;
-            if (uniqueChance > 0 && random.NextDouble() < uniqueChance)
+            var cache = GetCache(catalog, uniques, drops);
+            if (cache.ByBase.TryGetValue(type.Id, out var pool)
+                && pool.Candidates.Length > 0
+                && pool.TotalWeight > 0)
             {
-                var chosen = PickCandidate(pool, random);
-                if (TryBuildChancedUnique(catalog, uniques, type, item, chosen.Definition, random) is { } uniqueItem)
-                    return uniqueItem;
+                double uniqueChance = pool.EffectiveUniqueChance;
+                if (uniqueChance > 0 && random.NextDouble() < uniqueChance)
+                {
+                    var chosen = PickCandidate(pool, random);
+                    if (TryBuildChancedUnique(catalog, uniques, type, item, chosen.Definition, random) is { } uniqueItem)
+                        return uniqueItem;
+                }
             }
         }
 
@@ -229,6 +236,22 @@ public static class OrbOfChanceUnique
         if (created.TypeHash != target.TypeHash)
             return null;
 
+        bool keepTargetImplicits = definition.Implicits is null;
+        var mergedMods = new List<ItemMod>(created.Mods.Count + target.Mods.Count);
+        for (int i = 0; i < target.Mods.Count; i++)
+        {
+            var m = target.Mods[i];
+            if (m.Section == ModSection.Enchant || (keepTargetImplicits && m.Section == ModSection.Implicit))
+                mergedMods.Add(m);
+        }
+        for (int i = 0; i < created.Mods.Count; i++)
+        {
+            var m = created.Mods[i];
+            if (m.Section == ModSection.Enchant || (keepTargetImplicits && m.Section == ModSection.Implicit))
+                continue;
+            mergedMods.Add(m);
+        }
+
         var chanced = created with
         {
             ItemLevel = target.ItemLevel,
@@ -242,12 +265,16 @@ public static class OrbOfChanceUnique
             MemoryStrands = target.MemoryStrands,
             Intangibility = target.Intangibility,
             Split = target.Split,
-            Synthesised = target.Synthesised,
+            Note = target.Note,
+            ContentData = target.ContentData,
+            Mods = mergedMods,
             Identified = true,
         };
 
-        // Enforce mandatory unique socket overrides (Tabula Rasa 6W6L, Kaom's Heart no-sockets, Abyssal/fixed sockets)
-        // when no gems are socketed in the target; ordinary uniques keep the target's exact sockets and links.
+        // Enforce mandatory fixed-socket unique overrides (Tabula Rasa 6W6L, Kaom's Heart no-sockets, Abyssal/fixed
+        // sockets). When gems are socketed, allow only overrides that preserve every gem without dropping or changing
+        // a socket into an incompatible colour; otherwise fall through so gems are never lost and illegal sockets
+        // (such as a socketed Kaom's Heart) are never created.
         bool hasSocketedGem = false;
         for (int i = 0; i < target.Sockets.Count; i++)
         {
@@ -258,10 +285,32 @@ public static class OrbOfChanceUnique
             }
         }
 
+        var withFixedSockets = UniqueCatalog.WithUniqueSockets(chanced, targetType, catalog, random, fixedOnly: true);
         if (!hasSocketedGem)
-            chanced = UniqueCatalog.WithUniqueSockets(chanced, targetType, catalog, random, fixedOnly: true);
+            return withFixedSockets;
 
-        return chanced;
+        if (ReferenceEquals(withFixedSockets, chanced))
+            return chanced;
+
+        var preserved = new ItemSocket[withFixedSockets.Sockets.Count];
+        for (int i = 0; i < preserved.Length; i++)
+            preserved[i] = withFixedSockets.Sockets[i];
+
+        for (int i = 0; i < target.Sockets.Count; i++)
+        {
+            var gem = target.Sockets[i].Gem;
+            if (gem is null)
+                continue;
+            if (i >= preserved.Length)
+                return null;
+            var nextColour = preserved[i].Colour;
+            if (nextColour == SocketColour.Abyss
+                || (nextColour != SocketColour.White && nextColour != target.Sockets[i].Colour))
+                return null;
+            preserved[i] = preserved[i] with { Gem = gem };
+        }
+
+        return withFixedSockets with { Sockets = preserved };
     }
 
     static bool HasAlternateVariantBase(UniqueCatalog.Variant[] variants)
@@ -282,38 +331,37 @@ public static class OrbOfChanceUnique
 
     static CacheSnapshot GetCache(ItemCatalog catalog, UniqueCatalog uniques, ItemDrops drops)
     {
+        var slot = Cache.GetOrCreateValue(drops);
         long itemRev = catalog.Revision;
         long uniqueRev = uniques.Revision;
         long dropRev = drops.PoolRevision;
-        var current = Volatile.Read(ref _cache);
+        var current = Volatile.Read(ref slot.Snapshot);
         if (current is not null
             && ReferenceEquals(current.Catalog, catalog)
             && ReferenceEquals(current.Uniques, uniques)
-            && ReferenceEquals(current.Drops, drops)
             && current.ItemRevision == itemRev
             && current.UniqueRevision == uniqueRev
             && current.DropRevision == dropRev)
             return current;
 
-        lock (CacheLock)
+        lock (slot)
         {
             itemRev = catalog.Revision;
             uniqueRev = uniques.Revision;
             dropRev = drops.PoolRevision;
-            current = _cache;
+            current = slot.Snapshot;
             if (current is not null
                 && ReferenceEquals(current.Catalog, catalog)
                 && ReferenceEquals(current.Uniques, uniques)
-                && ReferenceEquals(current.Drops, drops)
                 && current.ItemRevision == itemRev
                 && current.UniqueRevision == uniqueRev
                 && current.DropRevision == dropRev)
                 return current;
 
             var rebuilt = new CacheSnapshot(
-                catalog, uniques, drops, itemRev, uniqueRev, dropRev,
+                catalog, uniques, itemRev, uniqueRev, dropRev,
                 BuildLookup(catalog, uniques, drops.UniqueWeight));
-            Volatile.Write(ref _cache, rebuilt);
+            Volatile.Write(ref slot.Snapshot, rebuilt);
             return rebuilt;
         }
     }
