@@ -570,7 +570,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   a pod per arrow. See [projectile skills](../docs/game/projectile-skills.md).
 - Somatic Shell absorbs other hits and transfers on depletion. Its own skill damage bypasses existing shells.
   See [projectile skills](../docs/game/projectile-skills.md).
-- Caustic Arrow stops at the aimed point and leaves caustic ground: chaos damage over time that does not stack.
+- Caustic Arrow stops at the aimed point and leaves caustic ground there and on each enemy it hits: chaos damage over
+  time that does not stack and takes the projectile supports' damage modifiers.
   The ground is the art's pieces laid over the radius, for the worn skill effect; the layout is the server's own.
   Only the default, Celestial and Tentacles grounds fade in and out.
 - Projectile modifiers and named projectile skills. Docs: [framework](../docs/game/projectile-framework.md),

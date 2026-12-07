@@ -11,7 +11,7 @@ public static partial class Game
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + get(Stat.CausticArrowDamagePlusPct) + get(Stat.CausticArrowDamageOverTimePlusPct);
-        double more = 1;
+        double more = ProjectileDotMore(own);
         foreach (var stat in new[]
         {
             Stat.SupportVoidManipulationChaosDamagePlusPctFinal,

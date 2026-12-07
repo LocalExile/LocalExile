@@ -401,6 +401,19 @@ public static partial class Game
         Stat.SupportLocusMineDamagePlusPctFinal,
     ];
 
+    // The projectile supports' more and less damage, for a skill whose damage over time takes projectile damage modifiers
+    // (projectile_damage_modifiers_apply_to_skill_dot).
+    static readonly uint[] ProjectileDotMoreStats =
+    [
+        Stat.SupportMultipleProjectileDamagePlusPctFinal, Stat.SupportLesserMultipleProjectileDamagePlusPctFinal,
+        Stat.SupportGreaterVolleyProjectileDamagePlusPctFinal, Stat.SupportParallelProjectilesDamagePlusPctFinal,
+        Stat.SupportSlowerProjectilesDamagePlusPctFinal, Stat.SupportPierceProjectileDamagePlusPctFinal,
+        Stat.SupportForkProjectileDamagePlusPctFinal,
+    ];
+
+    static double ProjectileDotMore(Func<uint, int> own) => own(Stat.ProjectileDamageModifiersApplyToSkillDot) == 0 ? 1
+        : ProjectileDotMoreStats.Aggregate(1d, (more, stat) => more * Math.Max(0, 1 + own(stat) / 100d));
+
     static double ToxicPodDps(Func<uint, int> get, Func<uint, int> own, bool totem = false,
         bool trap = false, bool mine = false, bool recentMine = false) =>
         ChaosGroundDps(get, own, Stat.ToxicRainDamagePlusPct, totem, trap, mine, recentMine);
@@ -417,7 +430,7 @@ public static partial class Game
             + (trap || mine ? (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + get(Stat.TrapOrMineDamagePlusPct) + (recentMine ? get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0) : 0)
             + get(Stat.DamageOverTimePlusPctWithBowSkills) + (skillIncrease is uint key ? get(key) : 0);
-        double more = Math.Max(0, 1 + own(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d);
+        double more = Math.Max(0, 1 + own(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d) * ProjectileDotMore(own);
         foreach (var stat in ChaosGroundMoreStats) more *= Math.Max(0, 1 + own(stat) / 100d);
         if (trap || mine)
         {
