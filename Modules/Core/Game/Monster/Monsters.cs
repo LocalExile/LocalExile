@@ -3304,6 +3304,8 @@ public static partial class Game
                 radius, sequence, pathFrom, reaveFrom)));
 
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
+        if (a.Effect == MinotaurSlamEffect && player.Layout.Id == MinotaurArea)
+            await StartMinotaurRockfall(player, id, m, a, aim, radius);
         if (a.Aftershock is { } aftershock)
             await PlaceMonsterMarker(player, id, m,
                 a with { Damage = a.Damage.Scale(a.AftershockDamageFactor), AreaRadius = radius, Aftershock = null },
