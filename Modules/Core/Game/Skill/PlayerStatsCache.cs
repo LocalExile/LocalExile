@@ -40,21 +40,70 @@ public static partial class Game
             ? graph.Values : CharacterPlayerStatsSnapshot(player, out _, out _);
 
     // The published graph belongs to the last equipment it saw. An in-flight projectile can arrive
-    // after a swap and before the next Stats phase. Off-frame probes can repeat at exactly the same
-    // game instant: keep their private snapshot until the clock, source, rules or equipment changes.
+    // after a swap and before the next Stats phase. An off-frame contact follows the same stat
+    // invalidations and timed boundaries as the graph; ordinary wall-clock progress is not a stat change.
     internal readonly record struct ChargeContactInputs(IReadOnlyDictionary<uint, int> Values, WeaponProfile Weapon);
     sealed record PublishedChargeInputs(PlayerInventories Items, long Changes, ChargeContactInputs Inputs);
-    sealed record ChargeContactSnapshot(double At, PlayerInventories Items, long Changes, StatSourcesResult? Sources,
-        GameArea Area, int Rules, long StatsHooks, long SourceHooks, ChargeContactInputs Inputs);
+    internal readonly record struct ScopedChargeInputs(PlayerInventories Items, long Changes, GameArea Area, int Rules,
+        long Providers, ChargeContactInputs Inputs);
+    sealed record ChargeContactSnapshot(ChargeContactTimes Times, PlayerInventories Items, long Changes, StatSourcesResult? Sources,
+        GameArea Area, int Rules, long Providers, bool Opaque, ChargeContactInputs Inputs);
+
+    static long ChargeProviderRevision => GameEvents.PlayerStatSources.Revision + GameEvents.Stats.Revision
+        + GameEvents.DerivedStats.Revision + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision
+        + GameEvents.GrantedPassives.Revision + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision;
+
+    sealed class ChargeContactTimes(Player player, double at, ChargeContactTimes? outer)
+    {
+        public readonly Player Player = player;
+        public readonly ChargeContactTimes? Outer = outer;
+        public readonly double At = at;
+        public double Until = double.PositiveInfinity;
+        public List<(double At, Func<double> Now)>? OtherClocks;
+
+        public bool Current(double now)
+        {
+            if (now < At || now >= Until) return false;
+            if (OtherClocks is not null)
+                foreach (var clock in OtherClocks)
+                    if (clock.Now() >= clock.At) return false;
+            return true;
+        }
+    }
+    [ThreadStatic] static ChargeContactTimes? collectingChargeTimes;
     sealed class ChargeContactCache
     {
         public ChargeContactSnapshot? Last;
     }
 
+    // A cast works out its character stats once. Keep the weapon that exact build computed so all
+    // the victims of an area skill can use its inputs without re-running the player's graph.
+    internal static IReadOnlyDictionary<uint, int> StatsForSkillScope(Player player, out ScopedChargeInputs? contact)
+    {
+        contact = null;
+        if (FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph)
+        {
+            var values = graph.Values;
+            if (Volatile.Read(ref frame.PublishedCharges) is { } published && ReferenceEquals(published.Inputs.Values, values))
+                contact = new(published.Items, published.Changes, player.Area, EffectRules.CarrierRulesKey(player),
+                    ChargeProviderRevision, published.Inputs);
+            return values;
+        }
+        using var equipment = LevelUpdatesFor(player).Gate.EnterScope();
+        var items = ItemsOfUnread(player);
+        long changes = items.Changes;
+        var fresh = CharacterPlayerStatsSnapshot(player, out _, out _, out _, out WeaponProfile weapon);
+        contact = new(items, changes, player.Area, EffectRules.CarrierRulesKey(player), ChargeProviderRevision, new(fresh, weapon));
+        return fresh;
+    }
+
     internal static ChargeContactInputs ChargeInputsAtContact(Player player)
     {
-        var items = ItemsOf(player);
+        var items = ItemsOfUnread(player);
         long changes = items.Changes;
+        if (BuildScopeOf(player)?.ChargeInputs is { } scoped && ReferenceEquals(items, scoped.Items)
+            && changes == scoped.Changes && ReferenceEquals(player.Area, scoped.Area)
+            && scoped.Providers == ChargeProviderRevision && scoped.Rules == EffectRules.CarrierRulesKey(player)) return scoped.Inputs;
         var frame = FrameStatsOf.GetValue(player, static _ => new());
         if (frame.ByFrame && Volatile.Read(ref frame.PublishedCharges) is { } published
             && ReferenceEquals(items, published.Items) && changes == published.Changes)
@@ -68,23 +117,44 @@ public static partial class Game
         }
         double at = AreaTime(player);
         int rules = EffectRules.CarrierRulesKey(player);
-        long statsHooks = GameEvents.Stats.Revision, sourceHooks = GameEvents.PlayerStatSources.Revision;
-        if (Volatile.Read(ref cache.Last) is { } last && at == last.At
-            && ReferenceEquals(last.Items, items) && changes == last.Changes && ReferenceEquals(last.Area, player.Area)
-            && ReferenceEquals(last.Sources, player.StatSourcesCache) && rules == last.Rules
-            && statsHooks == last.StatsHooks && sourceHooks == last.SourceHooks)
-            return last.Inputs;
+        long providers = ChargeProviderRevision;
+        var last = Volatile.Read(ref cache.Last);
+        bool sameSource = last is not null && ReferenceEquals(last.Items, items) && changes == last.Changes
+            && ReferenceEquals(last.Area, player.Area) && ReferenceEquals(last.Sources, player.StatSourcesCache)
+            && rules == last.Rules && providers == last.Providers;
+        // A provider can use arbitrary clock or mutable state, including two reads at an identical game
+        // time. Only a single skill's explicitly captured scope can reuse those values.
+        static bool Active<T>(GameEvent<T> hooks, Player owner) where T : Delegate =>
+            hooks.Any && hooks.For(owner).Any();
+        bool opaque = Active(GameEvents.PlayerStatSources, player) || Active(GameEvents.Stats, player)
+            || Active(GameEvents.DerivedStats, player) || Active(GameEvents.ItemStatSources, player)
+            || Active(GameEvents.ItemExtraMods, player) || Active(GameEvents.GrantedPassives, player)
+            || Active(GameEvents.RequirementAttribute, player) || Active(GameEvents.RequirementExemptions, player);
+        if (sameSource && !last!.Opaque && !opaque && last.Times.Current(at)) return last.Inputs;
+        for (var building = collectingChargeTimes; building is not null; building = building.Outer)
+            if (ReferenceEquals(building.Player, player))
+            {
+                if (sameSource) return last!.Inputs;
+                throw new InvalidOperationException("A stat provider requested combat charge inputs before its first character snapshot was complete.");
+            }
 
         // A scope may still describe the previous weapon set. The private rebuild also leaves the
         // frame's published snapshot untouched for the other participants in that step.
         using var equipment = LevelUpdatesFor(player).Gate.EnterScope();
-        items = ItemsOf(player);
+        items = ItemsOfUnread(player);
         changes = items.Changes;
-        var values = CharacterPlayerStatsSnapshot(player, out _, out _, out _, out WeaponProfile weapon);
-        var inputs = new ChargeContactInputs(values, weapon);
-        Volatile.Write(ref cache.Last, new(at, items, changes, player.StatSourcesCache, player.Area,
-            rules, statsHooks, sourceHooks, inputs));
-        return inputs;
+        var previous = collectingChargeTimes;
+        var times = new ChargeContactTimes(player, at, previous);
+        collectingChargeTimes = times;
+        try
+        {
+            var values = CharacterPlayerStatsSnapshot(player, out _, out _, out _, out WeaponProfile weapon);
+            var inputs = new ChargeContactInputs(values, weapon);
+            Volatile.Write(ref cache.Last, new(times, items, changes, player.StatSourcesCache, player.Area,
+                rules, providers, opaque, inputs));
+            return inputs;
+        }
+        finally { collectingChargeTimes = previous; }
     }
 
     public static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond) =>
@@ -202,6 +272,8 @@ public static partial class Game
     /// changes in <paramref name="seconds"/>, and the step runs again in the Stats phase then.</summary>
     public static void StatsChangeIn(double seconds)
     {
+        if (collectingChargeTimes is { } contact)
+            contact.Until = Math.Min(contact.Until, contact.At + Math.Max(0, seconds));
         if (runningFrame is not { } frame) return;
         double at = frame.Clock + Math.Max(0, seconds);
         AddTimed(frame, at, null);
@@ -214,6 +286,7 @@ public static partial class Game
     /// projectile runtime's): the step runs again once <paramref name="now"/> reaches <paramref name="at"/>.</summary>
     public static void StatsChangeAt(double at, Func<double> now)
     {
+        if (collectingChargeTimes is { } contact) (contact.OtherClocks ??= []).Add((at, now));
         if (runningFrame is not { } frame) return;
         AddTimed(frame, at, now);
     }

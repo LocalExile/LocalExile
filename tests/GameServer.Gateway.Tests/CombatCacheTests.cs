@@ -524,6 +524,10 @@ public sealed class CombatCacheTests
                 return values;
             });
 
+            // Area skills already have an actor snapshot for their damage roll. A volatile provider
+            // must not incur another build per target while the same cast is being resolved.
+            using var cast = new Game.PlayerStatScope(player, fresh: true);
+            _ = Game.CharacterPlayerStats(player);
             for (int i = 0; i < 50; i++)
                 Game.ChargesOnHit(player, target, false, true, nova.Effect, nova.Level, nova.Quality);
             Game.ChargesOf(player).Die();
@@ -575,6 +579,7 @@ public sealed class CombatCacheTests
 
                 // Both the ally and the minion receive charges from the current frame's cached item stats.
                 grantNearby = true;
+                cast.Dispose();
                 Assert.True(player.PlayerUpdatesWorker.TryStart(player, updates.Rules, null, updates, out updates.Generation));
                 Game.StepPlayerStats(player);
 

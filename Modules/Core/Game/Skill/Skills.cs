@@ -69,7 +69,8 @@ public static partial class Game
         /// (2026-11-05: a cast message built it five or six times, and 154 builds a second cost a full core.)
         /// In an area's frames that is the graph's last Stats phase (a change made in this flow reaches the stats, and the
         /// client, in the next one); off them a fresh build.</summary>
-        public IReadOnlyDictionary<uint, int> Stats => character ??= PlayerStatValues(player);
+        internal ScopedChargeInputs? ChargeInputs;
+        public IReadOnlyDictionary<uint, int> Stats => character ??= StatsForSkillScope(player, out ChargeInputs);
         public List<(uint, int)>? Final;
         public readonly Dictionary<ushort, SupportedGem> Supported = [];
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>

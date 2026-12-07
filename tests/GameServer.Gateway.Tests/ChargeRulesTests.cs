@@ -38,13 +38,24 @@ public sealed class ChargeRulesTests
         var shield = ItemCatalog.Create(Program.Items.Find("Splintered Tower Shield")!);
         items.Put(PlayerInventories.Offhand2, new(2, 0, 0, shield));
         items.SwapWeaponSets();
-        int chance = 100;
+        int chance = 100, periodic = 0;
         using var source = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
         {
-            if (ReferenceEquals(owner, player)) values[Stat.EnduranceChargeOnKillPercentChanceWhileHoldingShield] = chance;
+            if (ReferenceEquals(owner, player))
+            {
+                values[Stat.EnduranceChargeOnKillPercentChanceWhileHoldingShield] = chance;
+                values[Stat.GainXRandomChargesEvery6Seconds] = periodic;
+            }
             return values;
         });
         var skill = new Dictionary<uint, int> { [Stat.AddPowerChargeOnKillPctChance] = 50 };
+        // Outside a cast, opaque hooks may change without a stat mark or a clock tick.
+        Assert.Equal(100, Game.ChargeInputsAtContact(player).Values.GetValueOrDefault(Stat.EnduranceChargeOnKillPercentChanceWhileHoldingShield));
+        chance = 19;
+        Assert.Equal(19, Game.ChargeInputsAtContact(player).Values.GetValueOrDefault(Stat.EnduranceChargeOnKillPercentChanceWhileHoldingShield));
+        chance = 100;
+        using var cast = new Game.PlayerStatScope(player, fresh: true);
+        _ = Game.CharacterPlayerStats(player);
         var session = Game.ChargesOf(player);
         var expected = new Random(1);
         var actual = new Random(1);
@@ -74,14 +85,41 @@ public sealed class ChargeRulesTests
         // Projectile reactions settle whenever a contact was queued, even when it grants no charge of
         // its own. A due random-type timer must draw from this contact's RNG at that boundary.
         session.Die();
-        session.Observe(stat => stat == Stat.GainXRandomChargesEvery6Seconds ? 1 : 0);
+        cast.Dispose();
+        periodic = 1;
         Game.RaiseCombatEvent(player, new ChargeEvent.Hit(false, true, false, MonsterRarity.Normal)
             { PlayerStats = new Dictionary<uint, int>() });
         Assert.True(session.Pending);
-        session.Step(7, _ => 0, () => default, alive: true, moving: false, inTown: false, actual);
+        var atContact = Game.CharacterPlayerStats(player);
+        session.Observe(atContact.GetValueOrDefault);
+        session.Step(7, atContact.GetValueOrDefault, () => default, alive: true, moving: false, inTown: false, actual);
         var timed = Charges.Types[expected.Next(Charges.Types.Length)];
         Assert.Equal(1, session.Effective(timed));
         Assert.Equal(expected.Next(), actual.Next());
+
+        // Bare contacts without an external stat provider may reuse the real timed gear snapshot
+        // while the clock advances. Malachai's Mark changes the charge it grants exactly at six seconds.
+        source.Dispose();
+        player.LeagueModule = new(new("charge-clock", "Standard", false, false), new HashSet<string>());
+        player.God = true;
+        var gloves = Game.Uniques.Create("Malachai's Mark", new Random(1))!;
+        items.Add(PlayerInventories.Gloves, 0, 0, gloves);
+        var clock = new AutomationTests.ManualClock(100);
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            var first = Game.ChargeInputsAtContact(player);
+            Assert.Equal(10, first.Values.GetValueOrDefault(Stat.AddEnduranceChargeOnSkillHitPct));
+            clock.At += 0.5;
+            var before = Game.ChargeInputsAtContact(player);
+            Assert.Same(first.Values, before.Values);
+            clock.At += 5.5;
+            var after = Game.ChargeInputsAtContact(player);
+            Assert.Equal(0, after.Values.GetValueOrDefault(Stat.AddEnduranceChargeOnSkillHitPct));
+            Assert.Equal(10, after.Values.GetValueOrDefault(Stat.AddFrenzyChargeOnSkillHitPct));
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
     }
 
     [Fact]
