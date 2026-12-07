@@ -304,7 +304,17 @@ public static partial class MonsterSkills
         Usable(player, id, m, a, now, cachedAreaLists: false);
 
     internal static bool Usable(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists) =>
-        (!a.IsDischarge || HasAnyMonsterCharge(m))
+        TowerPair.Allows(player, m, a.Effect, now)
+        && !ChimeraSmokeOwnsSkill(player, m, a.Effect)
+        && SiloStanceAllows(player, id, m, a.Effect)
+        && (!ExperimenterEnrage.Handles(m.Variety, a.Effect) || ExperimenterEnrage.CanUse(player, m, now))
+        && (!BloodChieftainThrow.Handles(m.Variety, a.Effect) || BloodChieftainThrow.CanUse(player, m, now))
+        && (!a.IsDischarge || HasAnyMonsterCharge(m))
+        && (a.Effect is not int volatileEffect || !SyntheteVolatiles.Handles(m.Variety, volatileEffect)
+            || SyntheteVolatiles.CanUse(player, m, volatileEffect, now))
+        && (KosisSwords.For(m.Variety, a.Effect) is not { } sword || KosisSwords.CanThrow(player, m, sword))
+        && (a.Effect is not int deathZone || !KosisDeathZones.Handles(m.Variety, deathZone)
+            || KosisDeathZones.CanUse(player, m, deathZone, now))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
