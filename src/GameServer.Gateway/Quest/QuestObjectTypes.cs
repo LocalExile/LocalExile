@@ -38,6 +38,7 @@ public static class QuestObjectTypes
     public static bool IsTileQuestObject(string type) =>
         type.StartsWith("Metadata/QuestObjects/", StringComparison.Ordinal) || type.StartsWith("Metadata/Chests/QuestChests/", StringComparison.Ordinal)
         || type.StartsWith("Metadata/Monsters/IncaShadowBoss/", StringComparison.Ordinal)
+        || type.Equals("Metadata/MiscellaneousObjects/VinktarSquareBossSpawner", StringComparison.OrdinalIgnoreCase)
         || type.StartsWith("Metadata/Monsters/Doedre/DoedreSewer/", StringComparison.Ordinal)
         || type.StartsWith("Metadata/Terrain/", StringComparison.Ordinal) && type.Contains("/Objects/", StringComparison.Ordinal);
 
