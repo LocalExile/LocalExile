@@ -165,7 +165,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   consumed from the character inventory or the open stash / currency tab (live: an orb right-clicked in the currency tab
   and clicked on the box), the source's stack updated. Our own:
   `__col2` as the item count, Jumbled Abundance's one-in-four, the freeze's one second, stand-ins for the summons the
-  tables leave empty. Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
+  tables leave empty. Fixed unique-map objective chests also spawn in Oba's Cursed Trove (`ObaChest1`–`ObaChest3`) and
+  Hall of Grandmasters (two Grandmaster caches, placed across intra-area transitions) alongside Vaults of Atziri;
+  opening one completes the unique map's Atlas objective once per instance.
+  Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
   [03](../docs/protocol/03-area-and-world.md#strongbox-objects-metadatachestsstrongboxes).
 
 - Lockstep is served whenever the client picks it (no server setting; the log notes Predictive is preferred). The
