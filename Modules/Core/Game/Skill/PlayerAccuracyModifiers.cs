@@ -59,7 +59,8 @@ public static partial class Game
         WeaponAccuracyFor(player, weapon, playerStats, own, effect: -1);
 
     static int WeaponAccuracyFor(Player player, SkillCatalog.Unarmed? weapon,
-        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own, int effect, long extraIncreased = 0)
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own, int effect, long extraIncreased = 0,
+        bool blind = true)
     {
         var weapons = WeaponProfileFor(player, activeSet: true);
         int jewel = playerStats.GetValueOrDefault(Stat.DualStrikeAccuracyRatingPlusPctWhileWieldingSword);
@@ -73,6 +74,19 @@ public static partial class Game
             localDifference = (local?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0L)
                 - (MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
         return PlayerAccuracyModifiers.Selected(player.Pools, weapons, Own,
-            GolemStat(playerStats, Stat.BootsImplicitAccuracyRatingPlusPctFinal), localDifference, PlayerBlindPenalty(player, playerStats));
+            GolemStat(playerStats, Stat.BootsImplicitAccuracyRatingPlusPctFinal), localDifference,
+            blind ? PlayerBlindPenalty(player, playerStats) : 0);
+    }
+
+    /// <summary>Undeniable's "{0}% increased Attack Speed per 150 Accuracy Rating" (attack_speed_+%_per_200_accuracy_rating)
+    /// with this hand's weapon and this skill's own accuracy (<paramref name="own"/>): the increase beyond what the pools
+    /// already counted from the character's accuracy (both without Blind). Zero without the stat: the caller's player
+    /// stats are read, so the check costs one lookup.</summary>
+    internal static int AccuracyAttackSpeedDelta(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        SkillCatalog.Unarmed? weapon, IReadOnlyDictionary<uint, int>? own, int effect)
+    {
+        if (playerStats.GetValueOrDefault(Stat.AttackSpeedPlusPctPer200AccuracyRating) is not (not 0 and var per150)) return 0;
+        int rating = WeaponAccuracyFor(player, weapon, playerStats, own, effect, blind: false);
+        return ActorScale.Saturate(((long)rating / 150 - player.Pools.Accuracy / 150) * per150);
     }
 }

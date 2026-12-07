@@ -461,7 +461,9 @@ public sealed class MonsterElementalAilments
         // "X% chance to Freeze Enemies which are Chilled" (Hypothermia) counts the target's chill from earlier hits, not
         // the one this hit is about to add.
         bool wasChilled = Magnitude(Kind.Chill, now) > 0;
-        if (ChillFromHit(damage, critical, threshold, now, attacker, target, area, chillIncreasesColdTaken,
+        // The Chill from the hit is applied directly, so roll avoidance here.
+        if (!RandomRolls.Chance(Avoidance(Kind.Chill, target), 100, random)
+            && ChillFromHit(damage, critical, threshold, now, attacker, target, area, chillIncreasesColdTaken,
                 includeAllDamage: false, source: 0, maceChillDamage: maceChillDamage) is { } chilled)
             added.Add(chilled);
         // The chance rolls first, so a prohibition leaves the random sequence of the hits after it unchanged.

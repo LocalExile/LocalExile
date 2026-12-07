@@ -516,7 +516,7 @@ public static partial class Game
                         foreach (var pending in player.Golems.All.Values.Where(g => g.Monster.Dead && double.IsFinite(g.ReviveAt)
                             && g.Definition.Kind == definition.Kind).ToArray())
                             RemoveGolemLocked(player, pending, committed, reconcileBlessing: false);
-                    if (player.Golems.Replacement(definition.Kind, limit) is { } old)
+                    while (player.Golems.Replacement(definition.Kind, limit) is { } old)
                     {
                         if (!old.Monster.Dead && old.Monster.Life > 0) OwnedMinionDeathEffectsLocked(player, old, committed);
                         RemoveGolemLocked(player, old, committed, reconcileBlessing: false);
@@ -794,7 +794,9 @@ public static partial class Game
             int oldGuard = GolemStat(g.OwnerBuff, Stat.MeleeDamageRemovedFromStoneGolemBeforeLifeOrEsPct);
             g.OwnerBuff = [];
             if (player.PlayerLife == 0 || g.Definition.Buff == 0) continue;
-            double scale = 1 + GolemCatalog.BuffEffect(g.Definition, n => GolemStat(playerStats, n), n => GolemStat(g.Own, n), alive.Length) / 100.0;
+            double scale = Math.Max(0, 1 + ((long)GolemCatalog.BuffEffect(g.Definition,
+                n => GolemStat(playerStats, n), n => GolemStat(g.Own, n), alive.Length)
+                + GolemStat(playerStats, Stat.BuffEffectOnSelfPlusPct)) / 100d);
             foreach (var (source, target) in g.Definition.BuffStats)
                 GolemAdd(g.OwnerBuff, target, (int)Math.Floor(GolemStat(g.Own, source) * scale));
             if (g.Definition.Buff == 592 && oldGuard != GolemStat(g.OwnerBuff, Stat.MeleeDamageRemovedFromStoneGolemBeforeLifeOrEsPct))

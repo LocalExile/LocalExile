@@ -229,6 +229,25 @@ public static partial class Game
             "death from reflected attack self-damage", reflectedPhysical: true);
     }
 
+    // One evade roll and one block roll for a map Thorns packet (poewiki Thorns: reflected Thorns damage can be mitigated by
+    // Evasion and Block). ESTIMATED: no 3.29 source gives Thorns' accuracy or block type; it uses the Thorns monster's own
+    // accuracy and the attack block chance, as that monster's melee attack hit does. Returns null when evaded, else the
+    // share of the packet kept: 100, or the player's "% of damage taken from blocked hits" for the packet's type when
+    // blocked. No on-block recovery or triggers fire.
+    static double? MapThornsKeptLocked(Player player, uint id, SpawnedMonster monster, DamageType type,
+        IReadOnlyDictionary<uint, int> stats, MapMods? map, double now)
+    {
+        // Entropy's reset clock must not move backwards if the player's last evade roll is later than this frame.
+        int hitChance = AttackHitChanceAgainstPlayer(player, id, monster, stats, now, projectile: false, melee: false,
+            attackHit: true, out bool cannotEvade, out _, out _);
+        if (!cannotEvade && EvadesLocked(player, hitChance, Math.Max(now, player.LastEvasionAt))) return null;
+        int blockChance = PlayerBlockChanceAgainst(player, monster, stats, map, now, spell: false, projectile: false,
+            attackHit: true);
+        if (!DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
+                player.Pools.AttackBlockLucky, player.Pools.AttackBlockUnlucky)) return 100;
+        return PlayerDamageTaken.BlockedPct(type, stats);
+    }
+
     static void ApplyMonsterReflectToPlayerLocked(Player player, uint enemyId, SpawnedMonster monster,
         DamagePacket hit, int dealt, bool critical, double now, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skillStats, HitTakenRules? takenRules = null, bool spell = false)
@@ -275,14 +294,19 @@ public static partial class Game
             if (physThorns > 0 && hit[DamageType.Physical].Min > 0
                 && MapThornsActiveLocked(player, enemyId, monster, 2759, now, ref activation.PhysicalAt, received.PhysicalAt))
             {
-                rawPhys += physThorns;
+                if (MapThornsKeptLocked(player, enemyId, monster, DamageType.Physical, playerStats, mapMods, now) is { } kept)
+                    rawPhys += physThorns * kept / 100d;
                 received.PhysicalAt = now;
             }
             if (elemThorns > 0 && MapThornsElement(hit) is { } strongestType
                 && MapThornsActiveLocked(player, enemyId, monster, 2760, now, ref activation.ElementalAt, received.ElementalAt))
             {
-                rawElem = rawElem.Add(strongestType, new(elemThorns, elemThorns));
-                anyElem = true;
+                if (MapThornsKeptLocked(player, enemyId, monster, strongestType, playerStats, mapMods, now) is { } kept)
+                {
+                    double part = elemThorns * kept / 100d;
+                    rawElem = rawElem.Add(strongestType, new(part, part));
+                    anyElem = part > 0 || anyElem;
+                }
                 received.ElementalAt = now;
             }
         }

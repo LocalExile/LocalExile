@@ -99,9 +99,11 @@ public static partial class Game
 
     static void InitializePlayerEnergyShield(Player player)
     {
-        bool ambition = PlayerStat(player, Stat.KeystoneSoulTether) != 0;
-        player.EnergyShield.SetMaximum(player.Pools.EnergyShield, refill: !ambition);
-        if (ambition) player.EnergyShield.Empty();
+        var stats = PlayerStatValues(player);
+        bool startsEmpty = stats.GetValueOrDefault(Stat.KeystoneSoulTether) != 0
+            || stats.GetValueOrDefault(Stat.StartAtZeroEnergyShield) != 0;
+        player.EnergyShield.SetMaximum(player.Pools.EnergyShield, refill: !startsEmpty);
+        if (startsEmpty) player.EnergyShield.Empty();
         KeystoneRecovery.Remove(player);
     }
 

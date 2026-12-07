@@ -123,14 +123,17 @@ public static partial class Game
             StatsChangeIn(warning.Until - now);
         }
         if (grants is null) return;
-        AddWarcryStats(grants, area, now, stats);
+        AddWarcryStats(grants, area, now, stats, stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
         foreach (var grant in grants)
             if (grant.Row is VengefulCryBuffRow or EnduringCryBuffRow or GuardianWarcrySpeedBuffRow && grant.Area == area && grant.Until > now)
                 StatsChangeIn(grant.Until - now);
         AddEscalation(grants, area, now, stats);
     }
 
-    static void AddWarcryStats(List<WarcryGrant> grants, GameArea area, double now, Dictionary<uint, int> stats)
+    static int ScaleReceivedBuff(int value, int effect) =>
+        ActorScale.Saturate(value * Math.Max(0L, 100L + effect) / 100);
+
+    static void AddWarcryStats(List<WarcryGrant> grants, GameArea area, double now, Dictionary<uint, int> stats, int receivedEffect = 0)
     {
         // One copy of a given buff applies. A weaker caster's unexpired grant takes over when the stronger ends.
         for (int i = 0; i < grants.Count; i++)
@@ -149,7 +152,9 @@ public static partial class Game
                     long competing = grant.Row == RallyingCryBuffRow ? other.Strength : other.Values[k].Value;
                     strongest = competing < strength || competing == strength && i < j;
                 }
-                if (strongest && value != 0) stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
+                if (strongest && value != 0)
+                    stats[key] = ActorScale.Add(key, stats.GetValueOrDefault(key),
+                        ScaleReceivedBuff(value, receivedEffect));
             }
         }
     }

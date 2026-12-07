@@ -183,7 +183,10 @@ public static partial class Game
     {
         var session = FortificationOf(player);
         int GetStat(uint key) => (stats ?? player.StatSourcesCache?.Sources)?.GetValueOrDefault(key) ?? 0;
-        int addedMax = stats is not null ? GetStat(FortificationState.MaximumStat) : session.AddedMaximum;
+        int addedMax = stats is not null
+            ? GetStat(FortificationState.MaximumStat) + GetStat(Stat.MaxFortificationPlus1Per5) / 5
+                + (GetStat(Stat.HasFocus) != 0 ? GetStat(Stat.MaxFortificationWhileFocusedPlus1Per5) / 5 : 0)
+            : session.AddedMaximum;
         int maximum = FortificationState.Maximum(addedMax);
         bool hasChampionFortitude = GetStat(Stat.YouHaveYourMaximumFortification) != 0;
         var ally = allyOverride ?? (skipPeerShare ? default : SelfAllyFortificationBonusLocked(player, now));

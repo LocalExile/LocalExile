@@ -2,18 +2,127 @@ using System.Buffers.Binary;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// What the area wrote of its objects (stash, benches, doodads, chests, shrines, portals, effects…): each one's create and
-/// its latest record of each kind, until its removal. A client that joins the area is written the same (Join), as monsters
-/// and players join from their own state. Records for one player alone (a player's quest view) are that player's, and the
-/// Buffs, Stats and Life components join themselves.
+/// What the area wrote of its objects (stash, benches, doodads, chests, shrines, portals, effects…): each one's create,
+/// its latest record of each kind, and its active life/direct-buff/direct-stat snapshots until removal. A client that
+/// joins the area is written the same (Join), as monsters and players join from their own state. Records for one player
+/// alone (a player's quest view) are that player's, and Buffs/Stats managed by <see cref="AreaBuffs"/> and
+/// <see cref="AreaStats"/> join themselves without duplication.
 /// </summary>
 public sealed class AreaObjectRecords(GameArea area)
 {
     readonly Dictionary<uint, List<AreaDelta.Record>> objects = [];
     readonly Dictionary<uint, HashSet<Player>> directRecipients = [];
+    readonly Dictionary<uint, Dictionary<byte, AreaDelta.Record>> lifeSnapshots = [];
+    readonly Dictionary<uint, Dictionary<ushort, AreaDelta.Record>> directBuffs = [];
+    readonly Dictionary<uint, Dictionary<uint, int>> directStats = [];
 
     static bool IsPlayer(uint id) => (id & 0xF0000000) == 0x20000000;
     static bool IsSharedMonster(uint id) => (id & 0xF8000000) == 0x08000000;
+
+    void ClearSnapshotsLocked(uint id)
+    {
+        lifeSnapshots.Remove(id);
+        directBuffs.Remove(id);
+        directStats.Remove(id);
+    }
+
+    bool RecordSnapshotLocked(uint id, AreaDelta.Record record, bool fromAreaDelta)
+    {
+        ushort message = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes);
+        switch (message)
+        {
+            case InstanceProtocol.LifeUpdateId:
+                if (record.Bytes.Length > 20)
+                {
+                    byte pool = record.Bytes[20];
+                    if (!lifeSnapshots.TryGetValue(id, out var pools)) lifeSnapshots[id] = pools = [];
+                    pools[pool] = record;
+                }
+                return true;
+            case InstanceEntities.AddBuffId:
+                if ((!fromAreaDelta || !area.Buffs.IsPublishing) && record.Bytes.Length >= 14)
+                {
+                    ushort instance = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes.AsSpan(12));
+                    if (!directBuffs.TryGetValue(id, out var buffs)) directBuffs[id] = buffs = [];
+                    buffs[instance] = record;
+                }
+                return true;
+            case InstanceEntities.RemoveBuffId:
+                if ((!fromAreaDelta || !area.Buffs.IsPublishing) && record.Bytes.Length >= 14)
+                {
+                    ushort instance = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes.AsSpan(12));
+                    if (directBuffs.TryGetValue(id, out var buffs) && buffs.Remove(instance) && buffs.Count == 0)
+                        directBuffs.Remove(id);
+                }
+                return true;
+            case InstanceEntities.StatsUpdateId:
+                if ((!fromAreaDelta || !area.Stats.IsPublishing) && record.Bytes.Length > 12
+                    && TryReadStatsUpdate(record.Bytes.AsSpan(12), out var pairs) && pairs.Count > 0)
+                {
+                    if (!directStats.TryGetValue(id, out var stats)) directStats[id] = stats = [];
+                    foreach (var (stat, value) in pairs) stats[stat] = value;
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    static bool TryReadStatsUpdate(ReadOnlySpan<byte> payload, out List<(uint Stat, int Value)> pairs)
+    {
+        pairs = [];
+        int pos = 0;
+        if (!TryReadCompactUInt(payload, ref pos, out uint count) || count > 4096) return false;
+        if (count == 0) return true;
+        pairs.Capacity = (int)count;
+        for (uint i = 0; i < count; i++)
+        {
+            if (!TryReadCompactUInt(payload, ref pos, out uint stat)
+                || !TryReadCompactInt(payload, ref pos, out int value))
+                return false;
+            pairs.Add((stat, value));
+        }
+        return pos == payload.Length;
+    }
+
+    static bool TryReadCompactUInt(ReadOnlySpan<byte> data, ref int pos, out uint value)
+    {
+        value = 0;
+        if (pos >= data.Length) return false;
+        byte b0 = data[pos];
+        int len = b0 < 0x80 ? 1 : b0 < 0xc0 ? 2 : b0 < 0xe0 ? 3 : b0 < 0xf0 ? 4 : 5;
+        if (pos + len > data.Length) return false;
+        value = len switch
+        {
+            1 => b0,
+            2 => ((uint)(b0 & 0x3f) << 8) | data[pos + 1],
+            3 => ((uint)(b0 & 0x1f) << 16) | ((uint)data[pos + 1] << 8) | data[pos + 2],
+            4 => ((uint)(b0 & 0x0f) << 24) | ((uint)data[pos + 1] << 16) | ((uint)data[pos + 2] << 8) | data[pos + 3],
+            _ => BinaryPrimitives.ReadUInt32BigEndian(data.Slice(pos + 1, 4)),
+        };
+        pos += len;
+        return true;
+    }
+
+    static bool TryReadCompactInt(ReadOnlySpan<byte> data, ref int pos, out int value)
+    {
+        value = 0;
+        if (pos >= data.Length) return false;
+        byte b0 = data[pos];
+        int len = b0 < 0x80 ? 1 : b0 < 0xc0 ? 2 : b0 < 0xe0 ? 3 : b0 < 0xf0 ? 4 : 5;
+        if (pos + len > data.Length) return false;
+        uint u = len switch
+        {
+            1 => (b0 & 0x40) != 0 ? (uint)b0 | 0xffffff80u : b0,
+            2 => (((uint)(b0 & 0x3f) << 8) | data[pos + 1]) | ((b0 & 0x20) != 0 ? 0xffffc000u : 0u),
+            3 => (((uint)(b0 & 0x1f) << 16) | ((uint)data[pos + 1] << 8) | data[pos + 2]) | ((b0 & 0x10) != 0 ? 0xffe00000u : 0u),
+            4 => (((uint)(b0 & 0x0f) << 24) | ((uint)data[pos + 1] << 16) | ((uint)data[pos + 2] << 8) | data[pos + 3]) | ((b0 & 0x08) != 0 ? 0xf0000000u : 0u),
+            _ => BinaryPrimitives.ReadUInt32BigEndian(data.Slice(pos + 1, 4)),
+        };
+        value = (int)u;
+        pos += len;
+        return true;
+    }
 
     internal void Written(AreaDelta.Record record)
     {
@@ -21,13 +130,11 @@ public sealed class AreaObjectRecords(GameArea area)
         lock (objects)
         {
             uint id = record.Entity;
-            if (record.Kind == AreaDelta.Kind.Remove) { objects.Remove(id); directRecipients.Remove(id); return; }
+            if (record.Kind == AreaDelta.Kind.Remove) { objects.Remove(id); directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
             if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)) return;
-            if (record.Kind == AreaDelta.Kind.Create) { objects[id] = [record]; directRecipients.Remove(id); return; }
+            if (record.Kind == AreaDelta.Kind.Create) { objects[id] = [record]; directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
             if (!objects.TryGetValue(id, out var records)) return;
-            ushort message = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes);
-            if (message is InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId
-                or InstanceProtocol.LifeUpdateId) return;
+            if (RecordSnapshotLocked(id, record, fromAreaDelta: true)) return;
             // The latest of a kind replaces the one before (a component update by its component).
             int same = records.FindIndex(1, r => Kind(r) == Kind(record));
             if (same >= 0) records[same] = record; else records.Add(record);
@@ -44,7 +151,7 @@ public sealed class AreaObjectRecords(GameArea area)
         if (kind == AreaDelta.Kind.Message || bytes.Length < 12) return;
         lock (objects)
         {
-            if (kind == AreaDelta.Kind.Remove) { objects.Remove(entity); directRecipients.Remove(entity); return; }
+            if (kind == AreaDelta.Kind.Remove) { objects.Remove(entity); directRecipients.Remove(entity); ClearSnapshotsLocked(entity); return; }
             if (IsPlayer(entity) || IsSharedMonster(entity) || area.Monsters.ContainsKey(entity) || area.DormantMonsters.ContainsKey(entity)) return;
             var copy = bytes.ToArray();
             if (kind == AreaDelta.Kind.Create && copy.Length >= 12)
@@ -59,14 +166,15 @@ public sealed class AreaObjectRecords(GameArea area)
             {
                 objects[entity] = [record];
                 directRecipients[entity] = [recipient];
+                ClearSnapshotsLocked(entity);
                 return;
             }
             if (!objects.TryGetValue(entity, out var records)) return;
-            ushort message = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes);
-            if (message is InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId
-                or InstanceProtocol.LifeUpdateId) return;
-            int same = records.FindIndex(1, r => Kind(r) == Kind(record));
-            if (same >= 0) records[same] = record; else records.Add(record);
+            if (!RecordSnapshotLocked(entity, record, fromAreaDelta: false))
+            {
+                int same = records.FindIndex(1, r => Kind(r) == Kind(record));
+                if (same >= 0) records[same] = record; else records.Add(record);
+            }
             if (!directRecipients.TryGetValue(entity, out var set)) directRecipients[entity] = set = [];
             set.Add(recipient);
         }
@@ -118,6 +226,9 @@ public sealed class AreaObjectRecords(GameArea area)
     public void Join(Player player)
     {
         area.AssertOwner();
+        List<(uint Id, List<(uint Stat, int Value)> Stats)>? replayStats = null;
+        List<(uint Id, ushort Instance, AreaDelta.Record Record)>? replayBuffs = null;
+        List<AreaDelta.Record>? replayLife = null;
         lock (objects)
         {
             foreach (var (id, records) in objects)
@@ -133,7 +244,38 @@ public sealed class AreaObjectRecords(GameArea area)
                     if (held && record.Kind == AreaDelta.Kind.Create) replay = record with { Bytes = GameEvents.ReplayAllocatedGroundItem(player, id, record.Bytes) };
                     area.Delta.Add(replay with { Only = player, Except = null });
                 }
+                if (directStats.TryGetValue(id, out var stats) && stats.Count > 0)
+                    (replayStats ??= []).Add((id, [.. stats.Select(kv => (kv.Key, kv.Value))]));
+                if (directBuffs.TryGetValue(id, out var buffs) && buffs.Count > 0)
+                    foreach (var (instance, buffRecord) in buffs)
+                        (replayBuffs ??= []).Add((id, instance, buffRecord));
+                if (lifeSnapshots.TryGetValue(id, out var pools) && pools.Count > 0)
+                    foreach (var lifeRecord in pools.Values)
+                        (replayLife ??= []).Add(lifeRecord);
             }
+        }
+        if (replayStats is not null)
+        {
+            foreach (var (id, stats) in replayStats)
+            {
+                List<(uint Stat, int Value)>? filtered = null;
+                foreach (var pair in stats)
+                    if (!area.Stats.HasWrittenKey(id, pair.Stat))
+                        (filtered ??= []).Add(pair);
+                if (filtered is not null)
+                    area.Delta.Add(id, InstanceEntities.StatsUpdate(id, filtered), null, only: player);
+            }
+        }
+        if (replayBuffs is not null)
+        {
+            foreach (var (id, instance, buffRecord) in replayBuffs)
+                if (area.Buffs.Find(id, instance) is null)
+                    area.Delta.Add(buffRecord with { Only = player, Except = null });
+        }
+        if (replayLife is not null)
+        {
+            foreach (var lifeRecord in replayLife)
+                area.Delta.Add(lifeRecord with { Only = player, Except = null });
         }
     }
 }

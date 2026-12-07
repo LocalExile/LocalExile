@@ -648,10 +648,11 @@ public static partial class Game
         if (TryPlaceCursedGroundLocked(player, skill, gem, aim, now, playerStats)) return;
         var doomBlast = DoomBlastForCastLocked(player, gem);
         int radius = CurseRadius(player, skill, false, gem, playerStats);
-        var centres = cascadeFrom is { } from ? SpellCascadeAreas(player, gem.Effect, gem.Stats, from, aim, radius) : [];
-        centres.Insert(0, aim);
+        var cascadeAreas = cascadeFrom is { } from ? SpellCascadeAreas(player, gem.Effect, gem.Stats, from, aim, radius) : [];
         if (extraAreas > 0 && cascadeFrom is { } origin)
         {
+            var centres = new List<(int X, int Y)>(cascadeAreas.Count + extraAreas + 1) { aim };
+            centres.AddRange(cascadeAreas);
             AppendBeidatAreas(origin, aim, radius, extraAreas, centres);
             var applied = new HashSet<uint>();
             foreach (var centre in centres)
@@ -661,18 +662,51 @@ public static partial class Game
             return;
         }
 
-        // A boss can teleport before the movement phase updates the grid. Ordinary hexes use its current position.
-        foreach (var monster in player.Area.Monsters.Values)
+        void ApplyWave(IReadOnlyList<(int X, int Y)> centres, double at)
         {
-            if (monster.Dead || monster.Life == 0 || !monster.Hostile) continue;
-            var position = monster.Walk.Position(now);
-            foreach (var centre in centres)
-                if (Dist(position, centre) <= radius)
-                {
-                    ApplyCurseLocked(player, monster, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement, endTrigger: doomBlast);
-                    break;
-                }
+            // A boss can teleport before the movement phase updates the grid. Ordinary hexes use its current position.
+            foreach (var monster in player.Area.Monsters.Values)
+            {
+                if (monster.Dead || monster.Life == 0 || !monster.Hostile) continue;
+                var position = monster.Walk.Position(at);
+                foreach (var centre in centres)
+                    if (Dist(position, centre) <= radius)
+                    {
+                        ApplyCurseLocked(player, monster, skill, at, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement, endTrigger: doomBlast);
+                        break;
+                    }
+            }
         }
+
+        ApplyWave([aim], now);
+        if (cascadeAreas.Count == 0) return;
+        // Spell Cascade applies its flanking areas in staggered waves (0.10 s for forward/backward, 0.20 s for sideways)
+        // so enemies in overlapping cascade zones receive each sequential wave (e.g. Vixen's Entrapment + manual curse).
+        var session = player.ProjectileRuntime;
+        if (session is not { Active: true })
+        {
+            ApplyWave(cascadeAreas, now);
+            return;
+        }
+        var lifetime = CombatLifetime;
+        int epoch = player.ProjectileEpoch;
+        bool WaveCurrent() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && session.Active
+            && player.ProjectileActive(epoch) && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
+        var primaryWave = cascadeAreas.Take(2).ToArray();
+        var sidewaysWave = cascadeAreas.Count > 2 ? cascadeAreas.Skip(2).ToArray() : [];
+        long baseTime = GameServer.Core.Projectiles.ProjectileRuntime.Time(now);
+        void ScheduleWave((int X, int Y)[] wave, double delaySeconds)
+        {
+            if (wave.Length == 0) return;
+            session.ScheduleContact(baseTime + GameServer.Core.Projectiles.ProjectileRuntime.Time(delaySeconds), WaveCurrent, () =>
+            {
+                double waveAt = ProjectileWorldTime(player);
+                ApplyWave(wave, waveAt);
+                session.Enqueue(() => EnemyDebuffsTick(player, waveAt));
+            });
+        }
+        ScheduleWave(primaryWave, 0.10);
+        ScheduleWave(sidewaysWave, 0.20);
     }
 
     static bool IsHexblastEffect(string? effect) => effect is "Hexblast" or "HexblastAltX" or "HexblastAltY";
@@ -825,6 +859,15 @@ public static partial class Game
 
     // One monster's curses: a mark ends with its monster or caster, a curse aura's with its zone (inAura), and what
     // changed is shown.
+    static void PresentMaledictionLocked(Player player, uint id, SpawnedMonster monster, double now)
+    {
+        const ushort row = 1091;
+        if (!monster.Dead && monster.Life > 0 && MaledictionPct(monster, now) != 0)
+            player.Area.Buffs.Keep(id, new(row, id));
+        else if (player.Area.Buffs.Has(id, row, id))
+            player.Area.Buffs.Clear(id, row, id);
+    }
+
     static void StepCursesLocked(Player player, CurseAura[] auras, IReadOnlyDictionary<uint, int>? playerStats, uint id, SpawnedMonster m,
         double now, Func<ushort, bool> inAura)
     {
@@ -879,14 +922,7 @@ public static partial class Game
                 ReleaseEndedDoomBlastsLocked(player, m, now);
             }
         }
-        const ushort maledictionRow = 1091;
-        if (m.HasCurses || player.Area.Buffs.Has(id, maledictionRow, id) || m.Ignites.HasMalediction(now))
-        {
-            if (!m.Dead && m.Life > 0 && ((m.HasCurses && m.Curses.Malediction(now)) || m.Ignites.HasMalediction(now)))
-                player.Area.Buffs.Keep(id, new(maledictionRow, id));
-            else if (player.Area.Buffs.Has(id, maledictionRow, id))
-                player.Area.Buffs.Clear(id, maledictionRow, id);
-        }
+        PresentMaledictionLocked(player, id, m, now);
         bool anyActiveCurse = m.HasCurses && m.Curses.All.Count > 0;
         if (anyActiveCurse) anyActiveCurse = m.Curses.HasActive(now);
         double slow = !anyActiveCurse ? 0

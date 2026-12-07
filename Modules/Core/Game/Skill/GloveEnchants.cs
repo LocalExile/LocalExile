@@ -296,7 +296,7 @@ public static partial class Game
             var rolled = HitRollModifiers.RestrictCriticalDamage(hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls),
                 critical, playerStats, gem.Stats);
             var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                rolled, critical: critical, attack: isAttack, now, mods,
+                hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: isAttack, now, mods,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: !isAttack);
             if (critical)

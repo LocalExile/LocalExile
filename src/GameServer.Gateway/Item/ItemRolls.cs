@@ -93,28 +93,47 @@ public sealed class ItemRolls
     public IReadOnlyList<Word> Words => _words;
     private readonly Dictionary<(int Class, int Influence), string> _influenceTags;
 
+    // Kept with its earlier signature for compiled mods.
+    public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> CorruptedImplicitPool(
+        ItemCatalog.BaseType type, int itemLevel, int? domainOverride = null) =>
+        CorruptedImplicitPool(type, itemLevel, domainOverride, null);
+
     /// <summary>The GenerationType 5 (corrupted implicit) mods that can roll on <paramref name="type"/> at
     /// <paramref name="itemLevel"/>, filtered by domain, level bounds (<c>Level &lt;= itemLevel &lt;= MaxLevel</c>)
     /// and positive spawn weight for the base's tags.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> CorruptedImplicitPool(
-        ItemCatalog.BaseType type, int itemLevel, int? domainOverride = null)
+        ItemCatalog.BaseType type, int itemLevel, int? domainOverride, Item? item)
     {
         int domain = domainOverride ?? type.ModDomain;
         if (!CurrentTables().CorruptedImplicitsByDomain.TryGetValue(domain, out var domainMods)) return [];
+        // An item's non-explicit mods add item tags (as in ItemPool), e.g. an implicit that makes a map infected_map.
+        IReadOnlySet<string> tags = type.Tags;
+        if (item is not null)
+        {
+            HashSet<string>? merged = null;
+            foreach (var mod in item.Mods)
+                if (mod.Section != ModSection.Explicit && catalog.Mods.ByHash(mod.Hash) is { AddedTags.Count: > 0 } row)
+                    (merged ??= new HashSet<string>(type.Tags)).UnionWith(row.AddedTags);
+            if (merged is not null) tags = merged;
+        }
         var result = new List<(ModCatalog.Mod, int)>();
         for (int i = 0; i < domainMods.Length; i++)
         {
             var m = domainMods[i];
             if (m.Level > itemLevel || itemLevel > m.MaxLevel) continue;
-            int weight = m.WeightFor(type.Tags);
+            int weight = m.WeightFor(tags);
             if (weight > 0) result.Add((m, weight));
         }
         return result;
     }
 
-    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride = null)
+    // Kept with its earlier signature for compiled mods.
+    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride = null) =>
+        RollCorruptedImplicit(type, itemLevel, random, domainOverride, null);
+
+    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride, Item? item)
     {
-        var pool = CorruptedImplicitPool(type, itemLevel, domainOverride);
+        var pool = CorruptedImplicitPool(type, itemLevel, domainOverride, item);
         if (pool.Count == 0) return null;
         long pick = random.NextInt64(pool.Sum(entry => (long)entry.Weight));
         foreach (var (mod, weight) in pool)
@@ -198,9 +217,20 @@ public sealed class ItemRolls
     bool TryModifiable(Item item, out ItemCatalog.BaseType type)
     {
         type = null!;
-        if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
             catalog.ByHash(item.TypeHash) is not { } found || !found.Supported || !found.Components.Contains("Mods") ||
             found.Unmodifiable) return false;
+        type = found;
+        return true;
+    }
+
+    /// <summary><see cref="TryModifiable"/> without the base's Unmodifiable flag, for a caller that has decided the
+    /// flagged base takes this currency anyway.</summary>
+    bool TryModifiableBase(Item item, out ItemCatalog.BaseType type)
+    {
+        type = null!;
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
+            catalog.ByHash(item.TypeHash) is not { } found || !found.Supported || !found.Components.Contains("Mods")) return false;
         type = found;
         return true;
     }
@@ -304,12 +334,16 @@ public sealed class ItemRolls
         return AddAffixCore(item, MaxAffixesPerSide(type, item), random, respectMetamods: true, requiredTag: null, favorHigherTiers: true);
     }
 
+    // Kept with its earlier signature for compiled mods.
+    public Item? Chaos(Item item, Random random) => Chaos(item, random, false);
+
     /// <summary>Chaos Orb's validated rare reroll: every unprotected explicit affix is replaced by 4-6 new weighted
     /// ones, a new rare name is drawn, and metamod-protected affixes stay. Flasks and tinctures are magic-only and cannot be
     /// rare.</summary>
-    public Item? Chaos(Item item, Random random)
+    public Item? Chaos(Item item, Random random, bool ignoreUnmodifiable)
     {
-        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type) ||
+        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) ||
+            !(ignoreUnmodifiable ? TryModifiableBase(item, out var type) : TryModifiable(item, out type)) ||
             Pool(type, item).Count == 0) return null;
         return Roll(item, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true };
     }
@@ -373,6 +407,10 @@ public sealed class ItemRolls
         int extra = Math.Max(0, maxPrefix + maxSuffix - defaultSum);
         return Math.Min(cap, weighted + extra);
     }
+
+    /// <summary>A rare affix count for this item, drawn as a reroll draws it (<see cref="RareAffixCount(int, int, int, int)"/>);
+    /// four when its base is unknown.</summary>
+    public int RareAffixCount(Item item, Random rng) => catalog.ByHash(item.TypeHash) is { } type ? RarePlan(type, item, rng).Count : 4;
 
     (int Count, int MaxPrefix, int MaxSuffix) RarePlan(ItemCatalog.BaseType type, Item item, Random rng)
     {
@@ -454,7 +492,7 @@ public sealed class ItemRolls
     /// are refused, and so is an item whose new tier has no Mods.dat row.</summary>
     public Item? Conflict(Item item, Random random)
     {
-        if (item.Rarity == ItemRarity.Unique || item.Corrupted || item.Mirrored) return null;
+        if (item.Rarity == ItemRarity.Unique || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored) return null;
         if (EldritchImplicitOn(item, EaterImplicit) is not (int eaterAt, int eaterTier) ||
             EldritchImplicitOn(item, ExarchImplicit) is not (int exarchAt, int exarchTier)) return null;
         bool eaterCanRise = eaterTier < 6;
@@ -479,7 +517,9 @@ public sealed class ItemRolls
 
     Item? EldritchImplicit(Item item, ItemCatalog.BaseType type, int tier, int influence, int keptInfluence, Random random)
     {
+        // An item cannot carry both Eldritch implicits and an influence: influenced items are refused.
         if (tier is < 1 or > 4 || item.Rarity is not (ItemRarity.Normal or ItemRarity.Magic or ItemRarity.Rare) ||
+            item.Influences != ItemInfluence.None ||
             type.Class is not ("Helmet" or "Body Armour" or "Gloves" or "Boots") ||
             !TryModifiable(item, out _)) return null;
         var pool = EldritchPool(type, influence, tier);
@@ -512,8 +552,23 @@ public sealed class ItemRolls
     {
         if (item.Rarity != ItemRarity.Rare || item.FracturedCount > 0 || item.Influences != ItemInfluence.None || item.Synthesised ||
             !TryModifiable(item, out var type) || !type.CanBeFractured) return null;
+        return item.Mods.Count(m => m.Section == ModSection.Explicit) < 4 ? null : FractureRandomExplicit(item, random);
+    }
+
+    /// <summary>A drop that comes fractured (monster and area mods, content rewards): a magic or rare item of a class the
+    /// game can fracture, with an explicit mod, not influenced, synthesised, corrupted, mirrored, vestigial, unmodifiable
+    /// or already fractured, has one random explicit mod fractured, moved to the front as a Fracturing Orb's is (a dropped
+    /// fractured item has one fractured mod, poewiki "Fractured item"); null when it cannot.</summary>
+    public static Item? FractureDropped(Item item, ItemCatalog.BaseType type, Random random) =>
+        item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) || item.FracturedCount > 0 || item.Influences != ItemInfluence.None
+            || item.Synthesised || item.Corrupted || item.Mirrored || item.Vestigial || type.Unmodifiable || !type.CanBeFractured
+            ? null : FractureRandomExplicit(item, random);
+
+    // One random explicit mod fractured: it moves to the front of the explicits, where FracturedCount counts from.
+    static Item? FractureRandomExplicit(Item item, Random random)
+    {
         var explicits = item.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit).ToList();
-        if (explicits.Count < 4) return null;
+        if (explicits.Count == 0) return null;
         var (mod, index) = explicits[random.Next(explicits.Count)];
         var mods = item.Mods.Where((_, i) => i != index).ToList();
         mods.Insert(explicits[0].i, mod);
@@ -543,7 +598,8 @@ public sealed class ItemRolls
     /// unmodifiable, with every property kept (mods and their values, fractured mods, quality, sockets, links, socketed
     /// gems, name). The original stays as it was; the caller puts the copy on the cursor.</summary>
     public Item? Mirror(Item item) =>
-        item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && TryModifiable(item, out var type) && MirrorTarget(type)
+        item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
+        && TryModifiable(item, out var type) && MirrorTarget(type)
             ? item with { Mirrored = true, Sockets = ClearMirroredGemBindings(item.Sockets) } : null;
 
     static IReadOnlyList<ItemSocket> ClearMirroredGemBindings(IReadOnlyList<ItemSocket> sockets) =>
@@ -577,7 +633,7 @@ public sealed class ItemRolls
         }
         bool target = item.Components.Contains("Weapon") || item.Components.Contains("Armour") ||
             type.Class is "Ring" or "Amulet" or "Belt";
-        if (!target || item.Rarity == ItemRarity.Unique || !TryModifiable(item, out _) ||
+        if (!target || item.Corrupted || item.Rarity == ItemRarity.Unique || !TryModifiable(item, out _) ||
             Pool(type, item).Count == 0) return null;
         int roll = random.Next(100);
         Item result = item.Rarity != ItemRarity.Rare || roll >= 90 ? Roll(item, ItemRarity.Rare, random)
@@ -831,6 +887,18 @@ public sealed class ItemRolls
     public Item? AddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag, bool respectMetamods = true) =>
         AddAffixCore(item, max, rng, respectMetamods, tag);
 
+    /// <summary>One more explicit affix among those whose spawn weights give <paramref name="spawnTag"/> a positive weight
+    /// (an influence's item tag, for example), as <see cref="AddAffix(Item, (int Prefix, int Suffix), Random, bool)"/>
+    /// otherwise; null when none fits.</summary>
+    public Item? AddAffixSpawnedBy(Item item, (int Prefix, int Suffix) max, Random rng, string spawnTag,
+        bool respectMetamods = true) =>
+        AddAffixCore(item, max, rng, respectMetamods, requiredTag: null, spawnTag: spawnTag);
+
+    /// <summary>Whether an explicit mod on the item can spawn with <paramref name="spawnTag"/> (a positive weight for it).</summary>
+    public bool HasAffixSpawnedBy(Item item, string spawnTag) =>
+        item.Mods.Any(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash) is { } mod
+            && mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0));
+
     /// <summary>The affixes <see cref="AddAffix"/> may add: the base's pool at the item's level, without families
     /// already on the item, without a side that already has <paramref name="maxEach"/> of that kind, and filtered by
     /// the item's metamods and an optional Tags.dat tag.</summary>
@@ -855,9 +923,11 @@ public sealed class ItemRolls
         [.. pool.Select(p => (p.Mod, Math.Max(1, p.Weight * (1 + p.Mod.Level / 20))))];
 
     Item? AddAffixCore(Item item, (int Prefix, int Suffix) max, Random rng, bool respectMetamods, string? requiredTag,
-        bool favorHigherTiers = false)
+        bool favorHigherTiers = false, string? spawnTag = null)
     {
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
+        if (spawnTag is not null)
+            allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
         return AddExplicit(item, Pick(allowed, rng), rng);

@@ -55,7 +55,7 @@ public static class GatewayProjectileSkillProfiles
         effect is "HolyFlameTotem" or "HolyFlameTotemAltX" or "HolyFlameTotemRoyale";
     internal static bool IsForbiddenRite(string? effect) => effect is "ForbiddenRite" or "ForbiddenRiteAltX";
     public static bool IsMoltenStrike(string? effect, Func<string, bool>? isVariantOf = null) =>
-        effect is "MoltenStrike" or "MoltenStrikeAltX" or "MoltenStrikeAltY" or "VaalMoltenStrike"
+        effect is "MoltenStrike" or "MoltenStrikeAltX" or "MoltenStrikeAltY" or "VaalMoltenStrike" or Game.TriggeredMoltenStrikeEffect
         || isVariantOf?.Invoke("molten_strike") == true;
     public static bool IsCausticArrow(string? effect) =>
         effect is "CausticArrow" or "CausticArrowAltX" or "CausticArrowAltY" or "VaalCausticArrow";

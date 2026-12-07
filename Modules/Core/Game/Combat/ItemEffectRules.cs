@@ -1,26 +1,86 @@
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
 
-/// <summary>World rules bind a stat to an existing effect: charges on every charge event, recovery and Onslaught on kill, a worn
-/// skill's mark on hit and its socketed spell on block.</summary>
+/// <summary>World rules bind a stat to an existing effect: charges on every charge event, recovery (unconditional,
+/// conditional, losses, on-block) and buffs/debuffs/ailments on kill/hit/block, a worn skill's mark on hit and its
+/// socketed spell on block, with per-actor compiled active-rule sets.</summary>
 sealed partial class ItemEffectRules
 {
     internal sealed record MarkRule(uint Stat, bool RareOrUnique, bool RequiresNoMark);
     sealed record OnslaughtRule(uint[] Stats, bool Roll, double Seconds, uint? DurationStat, bool FromRoll);
+    internal enum RecoveryPoolKind : byte { Life, Mana, EnergyShield }
+    internal enum KillCondition : byte { Ignited, Chilled, Shocked, Frozen, Cursed, Poisoned, PerPoisonPermyriad, PerWitherPct }
+    internal sealed record ConditionalKillRule(uint Stat, RecoveryPoolKind Pool, KillCondition Condition, bool Percent);
+    internal sealed record LossOnKillRule(uint Stat, RecoveryPoolKind Pool);
+
+    internal enum BlockRecoveryKind : byte { LifePct, ManaPct, EnergyShieldPct, EnergyShieldPctOfArmour, StartEsRecharge, RestoreWard }
+    internal sealed record BlockRecoveryRule(uint Stat, BlockRecoveryKind Kind, bool? RequiresAttack, bool RequiresStaff, bool ChanceRoll);
+    internal enum BlockBuffKind : byte { UnholyMight, Elusive }
+    internal sealed record BlockBuffRule(uint Stat, BlockBuffKind Buff, bool ChanceRoll, double Seconds, uint? DurationStat, bool RequiresDualWield);
+    internal sealed record BlockDebuffRule(uint Stat, string Debuff, bool ChanceRoll, double Seconds, bool RequiresShield);
+    internal sealed record NearbyEnemyBuffRule(uint Stat, string Buff, double Seconds);
+
     readonly List<OnslaughtRule> onKill = [];
+    readonly List<uint> onHitOnslaughtMs = [];
+    readonly List<uint> onTauntedKillOnslaughtMs = [];
+    readonly List<NearbyEnemyBuffRule> nearbyEnemyKillBuffs = [];
     readonly RecoveryPool lifeOnKill = new(), manaOnKill = new(), shieldOnKill = new();
-    readonly List<uint> ignitedLife = [], chilledLifePct = [], shockedShield = [], frozenMana = [];
-    readonly (uint Ignited, uint Chilled, uint Shocked, uint Frozen)? elementalStats;
+    readonly List<ConditionalKillRule> conditionalKillRecovery = [];
+    readonly List<LossOnKillRule> lossOnKill = [];
+    readonly List<BlockRecoveryRule> blockRecovery = [];
+    readonly List<BlockBuffRule> blockBuffs = [];
+    readonly List<BlockDebuffRule> blockDebuffs = [];
     readonly List<MarkRule> onHit = [];
     readonly HashSet<uint> blockSupportStats = [];
     readonly ConcurrentDictionary<(SkillCatalog Skills, int Effect, int Level), MarkRule[]> grantedMarks = new();
-    readonly IReadOnlyList<ChargeGains.Rule> killCharges, hitCharges, whenHitCharges, blockCharges, stunCharges, skillUseCharges;
-    internal readonly IReadOnlyList<ChargeGains.Rule> MinionKillCharges, MinionHitCharges;
+    readonly ChargeGains.Rule[] killCharges, hitCharges, whenHitCharges, blockCharges, stunCharges, skillUseCharges;
+    internal readonly ChargeGains.Rule[] MinionKillCharges, MinionHitCharges;
+    internal readonly ChargeGains.Rule[] TotemKillCharges, TotemHitCharges, TotemWhenHitCharges;
     internal readonly (uint Stat, ChargeType Type)[] MonsterHitCharges, MonsterWhenHitCharges;
+    readonly ActorActiveRules emptyPlayer, emptyMinion, emptyTotem;
     internal readonly bool NeedsRareHit;
+    internal readonly bool HasConditionalKillRecovery;
+    internal readonly bool HasBlockRecoveryRules;
 
-    /// <summary>Whose event a rule listens to: the player's, a supported minion's, or a hostile monster's.</summary>
-    internal enum Actor { Player, Minion, Monster }
+    /// <summary>Whose event a rule listens to: the player's, a supported minion's, a totem's, or a hostile monster's.</summary>
+    internal enum Actor { Player, Minion, Totem, Monster }
+
+    /// <summary>Per-actor compiled active-rule set: holds only the rules whose stat is non-zero in the actor's
+    /// snapshot so an actor with no active rules pays an O(1) length check.</summary>
+    internal sealed class ActorActiveRules
+    {
+        internal readonly ItemEffectRules Rules;
+        internal readonly Actor Actor;
+        internal readonly ChargeGains.Rule[] Kill, Hit, WhenHit, Block, Stun, SkillUse;
+        internal readonly bool AnyCharge;
+
+        internal ActorActiveRules(ItemEffectRules rules, Actor actor,
+            ChargeGains.Rule[] kill, ChargeGains.Rule[] hit, ChargeGains.Rule[] whenHit,
+            ChargeGains.Rule[] block, ChargeGains.Rule[] stun, ChargeGains.Rule[] skillUse)
+        {
+            Rules = rules;
+            Actor = actor;
+            Kill = kill;
+            Hit = hit;
+            WhenHit = whenHit;
+            Block = block;
+            Stun = stun;
+            SkillUse = skillUse;
+            AnyCharge = kill.Length != 0 || hit.Length != 0 || whenHit.Length != 0
+                || block.Length != 0 || stun.Length != 0 || skillUse.Length != 0;
+        }
+
+        internal ChargeGains.Rule[] For(ChargeEvent e) => e switch
+        {
+            ChargeEvent.Kill => Kill,
+            ChargeEvent.Hit => Hit,
+            ChargeEvent.WhenHit => WhenHit,
+            ChargeEvent.Block => Block,
+            ChargeEvent.Stun => Stun,
+            ChargeEvent.SkillUse => SkillUse,
+            _ => [],
+        };
+    }
 
     sealed class ChargeRuleLists
     {
@@ -34,7 +94,7 @@ sealed partial class ItemEffectRules
     }
 
     /// <summary>The player's charge rules for an event, in roll order.</summary>
-    internal IReadOnlyList<ChargeGains.Rule> PlayerCharges(ChargeEvent e) => e switch
+    internal ChargeGains.Rule[] PlayerCharges(ChargeEvent e) => e switch
     {
         ChargeEvent.Kill => killCharges,
         ChargeEvent.Hit => hitCharges,
@@ -45,6 +105,99 @@ sealed partial class ItemEffectRules
         _ => [],
     };
 
+    internal bool MatchesPlayer(ActorActiveRules existing, StatMap stats)
+    {
+        if (!ReferenceEquals(existing.Rules, this) || existing.Actor != Actor.Player) return false;
+        return MatchesBucket(killCharges, existing.Kill, stats)
+            && MatchesBucket(hitCharges, existing.Hit, stats)
+            && MatchesBucket(whenHitCharges, existing.WhenHit, stats)
+            && MatchesBucket(blockCharges, existing.Block, stats)
+            && MatchesBucket(stunCharges, existing.Stun, stats)
+            && MatchesBucket(skillUseCharges, existing.SkillUse, stats);
+
+        static bool MatchesBucket(ChargeGains.Rule[] all, ChargeGains.Rule[] active, StatMap stats)
+        {
+            int j = 0;
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (stats.GetValueOrDefault(all[i].Stat) != 0)
+                {
+                    if (j >= active.Length || !ReferenceEquals(active[j], all[i])) return false;
+                    j++;
+                }
+            }
+            return j == active.Length;
+        }
+    }
+
+    /// <summary>Builds a compiled active-rule set for one actor from its current stat map (zero allocation when inactive).</summary>
+    internal ActorActiveRules CompileActor(Actor actor, StatMap stats)
+    {
+        static ChargeGains.Rule[] Filter(ChargeGains.Rule[] source, StatMap stats)
+        {
+            if (source.Length == 0) return [];
+            List<ChargeGains.Rule>? active = null;
+            for (int i = 0; i < source.Length; i++)
+                if (stats.GetValueOrDefault(source[i].Stat) != 0)
+                    (active ??= []).Add(source[i]);
+            return active is null ? [] : [.. active];
+        }
+
+        return actor switch
+        {
+            Actor.Player => Build(emptyPlayer,
+                Filter(killCharges, stats), Filter(hitCharges, stats), Filter(whenHitCharges, stats),
+                Filter(blockCharges, stats), Filter(stunCharges, stats), Filter(skillUseCharges, stats)),
+            Actor.Minion => Build(emptyMinion,
+                Filter(MinionKillCharges, stats), Filter(MinionHitCharges, stats), [], [], [], []),
+            Actor.Totem => Build(emptyTotem,
+                Filter(TotemKillCharges, stats), Filter(TotemHitCharges, stats), Filter(TotemWhenHitCharges, stats), [], [], []),
+            _ => throw new ArgumentOutOfRangeException(nameof(actor), actor, "Per-actor active rules apply to Player, Minion, and Totem."),
+        };
+
+        ActorActiveRules Build(ActorActiveRules empty,
+            ChargeGains.Rule[] kill, ChargeGains.Rule[] hit, ChargeGains.Rule[] whenHit,
+            ChargeGains.Rule[] block, ChargeGains.Rule[] stun, ChargeGains.Rule[] skillUse) =>
+            kill.Length == 0 && hit.Length == 0 && whenHit.Length == 0
+                && block.Length == 0 && stun.Length == 0 && skillUse.Length == 0
+                ? empty
+                : new(this, actor, kill, hit, whenHit, block, stun, skillUse);
+    }
+
+    /// <summary>Builds a compiled active-rule set for one actor from its current stat snapshot.</summary>
+    internal ActorActiveRules CompileActor(Actor actor, Func<uint, int> get)
+    {
+        static ChargeGains.Rule[] Filter(ChargeGains.Rule[] source, Func<uint, int> get)
+        {
+            if (source.Length == 0) return [];
+            List<ChargeGains.Rule>? active = null;
+            for (int i = 0; i < source.Length; i++)
+                if (get(source[i].Stat) != 0)
+                    (active ??= []).Add(source[i]);
+            return active is null ? [] : [.. active];
+        }
+
+        return actor switch
+        {
+            Actor.Player => Build(emptyPlayer,
+                Filter(killCharges, get), Filter(hitCharges, get), Filter(whenHitCharges, get),
+                Filter(blockCharges, get), Filter(stunCharges, get), Filter(skillUseCharges, get)),
+            Actor.Minion => Build(emptyMinion,
+                Filter(MinionKillCharges, get), Filter(MinionHitCharges, get), [], [], [], []),
+            Actor.Totem => Build(emptyTotem,
+                Filter(TotemKillCharges, get), Filter(TotemHitCharges, get), Filter(TotemWhenHitCharges, get), [], [], []),
+            _ => throw new ArgumentOutOfRangeException(nameof(actor), actor, "Per-actor active rules apply to Player, Minion, and Totem."),
+        };
+
+        ActorActiveRules Build(ActorActiveRules empty,
+            ChargeGains.Rule[] kill, ChargeGains.Rule[] hit, ChargeGains.Rule[] whenHit,
+            ChargeGains.Rule[] block, ChargeGains.Rule[] stun, ChargeGains.Rule[] skillUse) =>
+            kill.Length == 0 && hit.Length == 0 && whenHit.Length == 0
+                && block.Length == 0 && stun.Length == 0 && skillUse.Length == 0
+                ? empty
+                : new(this, actor, kill, hit, whenHit, block, stun, skillUse);
+    }
+
     static readonly RuleTable<GameData.Snapshot, ItemEffectRules> Tables = new();
     internal static ItemEffectRules Current => Tables.GetValue(GameData.Current, static snapshot => new(snapshot));
     // Restart with Game_EFFECT_RULES=0 to use the original combat effect mappings.
@@ -54,8 +207,6 @@ sealed partial class ItemEffectRules
     {
         var charges = new ChargeRuleLists();
         foreach (var row in snapshot.FxRules) Compile(row, charges);
-        if (ignitedLife is [var ignited] && chilledLifePct is [var chilled] && shockedShield is [var shocked] && frozenMana is [var frozen])
-            elementalStats = (ignited, chilled, shocked, frozen);
         lifeOnKill.Compile();
         manaOnKill.Compile();
         shieldOnKill.Compile();
@@ -67,9 +218,17 @@ sealed partial class ItemEffectRules
         skillUseCharges = charges.Of("skill_use", Actor.Player);
         MinionKillCharges = charges.Of("kill", Actor.Minion);
         MinionHitCharges = charges.Of("hit", Actor.Minion);
+        TotemKillCharges = charges.Of("kill", Actor.Totem);
+        TotemHitCharges = charges.Of("hit", Actor.Totem);
+        TotemWhenHitCharges = charges.Of("when_hit", Actor.Totem);
         MonsterHitCharges = charges.Pairs("hit", Actor.Monster);
         MonsterWhenHitCharges = charges.Pairs("when_hit", Actor.Monster);
+        emptyPlayer = new(this, Actor.Player, [], [], [], [], [], []);
+        emptyMinion = new(this, Actor.Minion, [], [], [], [], [], []);
+        emptyTotem = new(this, Actor.Totem, [], [], [], [], [], []);
         NeedsRareHit = onHit.All(rule => rule.RareOrUnique);
+        HasConditionalKillRecovery = conditionalKillRecovery.Count != 0 || lossOnKill.Count != 0;
+        HasBlockRecoveryRules = blockRecovery.Count != 0;
     }
 
     internal static void Validate(GameData.Snapshot snapshot) => Tables.GetValue(snapshot, static data => new(data));
@@ -77,6 +236,11 @@ sealed partial class ItemEffectRules
     internal bool HasBlockRules => blockSupportStats.Count != 0;
     internal bool TriggersOnBlock(IReadOnlyList<(uint Key, int Value)> stats) =>
         stats.Any(s => s.Value != 0 && blockSupportStats.Contains(s.Key));
+
+    internal IReadOnlyList<BlockRecoveryRule> BlockRecoveryRules => blockRecovery;
+    internal IReadOnlyList<BlockBuffRule> BlockBuffRules => blockBuffs;
+    internal IReadOnlyList<BlockDebuffRule> BlockDebuffRules => blockDebuffs;
+    internal IReadOnlyList<NearbyEnemyBuffRule> NearbyEnemyKillBuffRules => nearbyEnemyKillBuffs;
 
     sealed class RecoveryPool
     {
@@ -115,12 +279,6 @@ sealed partial class ItemEffectRules
         return sum;
     }
 
-    internal KillRecovery.Ailing ElementalRecoveryOnKill(Func<uint, int> get, bool life, bool shield) =>
-        elementalStats is { } keys
-            ? new(life ? get(keys.Ignited) : 0, life ? get(keys.Chilled) : 0, shield ? get(keys.Shocked) : 0, get(keys.Frozen))
-            : new(life ? ActorScale.Saturate(Sum(ignitedLife, get)) : 0, life ? ActorScale.Saturate(Sum(chilledLifePct, get)) : 0,
-                shield ? ActorScale.Saturate(Sum(shockedShield, get)) : 0, ActorScale.Saturate(Sum(frozenMana, get)));
-
     // Cache signed amounts at stat build. The kill handler reads the current maximum and rounds once.
     internal (int Life, int LifePct, int Mana, int ManaPct, int EnergyShield, int EnergyShieldPct)
         RecoveryOnKill(Func<uint, int> get, int level, bool life, bool shield)
@@ -129,6 +287,85 @@ sealed partial class ItemEffectRules
         var (flatMana, manaPct) = manaOnKill.AtLevel(get, level, true);
         var (flatShield, shieldPct) = shield ? shieldOnKill.AtLevel(get, level, true) : default;
         return (ActorScale.Saturate(flatLife), lifePct, (int)flatMana, manaPct, (int)flatShield, shieldPct);
+    }
+
+    internal (KillRecovery.Ailing When, int LifeLossPct, int EnergyShieldLossPct)
+        ConditionalRecoveryOnKill(Func<uint, int> get, bool life, bool shield)
+    {
+        long ignitedLife = 0, chilledLifePct = 0, shockedEs = 0, frozenMana = 0;
+        long poisonedLifePct = 0, lifePermyriadPerPoison = 0, cursedLifePct = 0, cursedEsPct = 0, lifePctPerWither = 0;
+        for (int i = 0; i < conditionalKillRecovery.Count; i++)
+        {
+            var r = conditionalKillRecovery[i];
+            if (r.Pool == RecoveryPoolKind.Life && !life) continue;
+            if (r.Pool == RecoveryPoolKind.EnergyShield && !shield) continue;
+            int value = get(r.Stat);
+            if (value == 0) continue;
+            switch (r.Pool, r.Condition, r.Percent)
+            {
+                case (RecoveryPoolKind.Life, KillCondition.Ignited, false): ignitedLife += value; break;
+                case (RecoveryPoolKind.Life, KillCondition.Chilled, true): chilledLifePct += value; break;
+                case (RecoveryPoolKind.EnergyShield, KillCondition.Shocked, false): shockedEs += value; break;
+                case (RecoveryPoolKind.Mana, KillCondition.Frozen, false): frozenMana += value; break;
+                case (RecoveryPoolKind.Life, KillCondition.Poisoned, true): poisonedLifePct += value; break;
+                case (RecoveryPoolKind.Life, KillCondition.PerPoisonPermyriad, true): lifePermyriadPerPoison += value; break;
+                case (RecoveryPoolKind.Life, KillCondition.Cursed, true): cursedLifePct += value; break;
+                case (RecoveryPoolKind.EnergyShield, KillCondition.Cursed, true): cursedEsPct += value; break;
+                case (RecoveryPoolKind.Life, KillCondition.PerWitherPct, true): lifePctPerWither += value; break;
+            }
+        }
+        long lifeLoss = 0, esLoss = 0;
+        for (int i = 0; i < lossOnKill.Count; i++)
+        {
+            var r = lossOnKill[i];
+            int value = Math.Max(0, get(r.Stat));
+            if (value == 0) continue;
+            if (r.Pool == RecoveryPoolKind.Life) lifeLoss += value;
+            else if (r.Pool == RecoveryPoolKind.EnergyShield) esLoss += value;
+        }
+        return (new KillRecovery.Ailing(ActorScale.Saturate(ignitedLife), ActorScale.Saturate(chilledLifePct),
+                ActorScale.Saturate(shockedEs), ActorScale.Saturate(frozenMana))
+            {
+                PoisonedLifePct = ActorScale.Saturate(poisonedLifePct),
+                LifePermyriadPerPoison = ActorScale.Saturate(lifePermyriadPerPoison),
+                CursedLifePct = ActorScale.Saturate(cursedLifePct),
+                CursedEnergyShieldPct = ActorScale.Saturate(cursedEsPct),
+                LifePctPerWither = ActorScale.Saturate(lifePctPerWither),
+            },
+            ActorScale.Saturate(lifeLoss), ActorScale.Saturate(esLoss));
+    }
+
+    internal int OnslaughtHitMs(Func<uint, int> get)
+    {
+        if (onHitOnslaughtMs.Count == 0) return get(Stat.GainOnslaughtOnHitDurationMs);
+        int max = 0;
+        for (int i = 0; i < onHitOnslaughtMs.Count; i++) max = Math.Max(max, get(onHitOnslaughtMs[i]));
+        return max;
+    }
+
+    internal int OnslaughtTauntedKillMs(Func<uint, int> get)
+    {
+        if (onTauntedKillOnslaughtMs.Count == 0) return get(Stat.OnslaughtBuffDurationOnKillingTauntedEnemyMs);
+        int max = 0;
+        for (int i = 0; i < onTauntedKillOnslaughtMs.Count; i++) max = Math.Max(max, get(onTauntedKillOnslaughtMs[i]));
+        return max;
+    }
+
+    internal (int OnslaughtChance, int ChaoticMightChance) NearbyEnemyKillBuffChances(Func<uint, int> get)
+    {
+        if (nearbyEnemyKillBuffs.Count == 0)
+            return (get(Stat.ChanceToGrantNearbyEnemiesOnslaughtOnKillPct),
+                get(Stat.ChanceToGrantNearbyEnemiesOldUnholyMightOnKillPct));
+        int onslaught = 0, chaotic = 0;
+        for (int i = 0; i < nearbyEnemyKillBuffs.Count; i++)
+        {
+            var r = nearbyEnemyKillBuffs[i];
+            int chance = get(r.Stat);
+            if (chance <= 0) continue;
+            if (r.Buff == "onslaught") onslaught = Math.Max(onslaught, chance);
+            else if (r.Buff == "chaotic_might") chaotic = Math.Max(chaotic, chance);
+        }
+        return (onslaught, chaotic);
     }
 
     internal IReadOnlyList<(int Chance, double Seconds)> OnslaughtRolls(Func<uint, int> get)
@@ -169,6 +406,20 @@ public static partial class Game
     sealed record ItemMarkSource(ushort Skill, WornGrantedSkills.Grant Grant, ItemEffectRules.MarkRule Rule);
     sealed record ItemMarks(PlayerInventories Items, long Changes, LeagueRuntime League, ItemEffectRules Rules, ItemMarkSource[] Sources);
     static readonly RuleTable<Player, ItemMarks> ItemMarksByPlayer = new();
+    static readonly RuleTable<Player, ItemEffectRules.ActorActiveRules> PlayerActiveEffectRules = new();
+
+    internal static void RefreshPlayerActiveEffectRules(Player player, StatMap stats)
+    {
+        if (!ItemEffectRules.Enabled) return;
+        var current = ItemEffectRules.Current;
+        if (PlayerActiveEffectRules.TryGetValue(player, out var existing) && current.MatchesPlayer(existing, stats)) return;
+        PlayerActiveEffectRules.AddOrUpdate(player, current.CompileActor(ItemEffectRules.Actor.Player, stats));
+    }
+
+    internal static ItemEffectRules.ActorActiveRules? PlayerActiveEffectRulesOf(Player player) =>
+        ItemEffectRules.Enabled && PlayerActiveEffectRules.TryGetValue(player, out var active)
+            && ReferenceEquals(active.Rules, ItemEffectRules.Current) ? active : null;
+
     static ItemMarkSource[] MarksForHit(Player player, ItemEffectRules rules)
     {
         var items = ItemsOf(player);

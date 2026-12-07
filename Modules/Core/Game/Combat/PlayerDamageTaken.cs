@@ -219,6 +219,10 @@ public static class PlayerDamageTaken
         Math.Max(0, get(Blocked) + (get(GlancingBlows) != 0 ? GlancingBlowsBlockedPct : 0)
             + (DamageTypes.IsElemental(type) ? get(ElementalBlocked) : 0));
 
+    public static int BlockedPct(DamageType type, IReadOnlyDictionary<uint, int> stats) =>
+        Math.Max(0, stats.GetValueOrDefault(Blocked) + (stats.GetValueOrDefault(GlancingBlows) != 0 ? GlancingBlowsBlockedPct : 0)
+            + (DamageTypes.IsElemental(type) ? stats.GetValueOrDefault(ElementalBlocked) : 0));
+
     static int SharedManaBeforeLife(Func<uint, int> get) => (get(ManaShield) != 0 ? ManaShieldPct : 0) + get(ManaBeforeLife);
 
     /// <summary>"X% of Damage is taken from Mana before Life", Mind Over Matter's 40% and the typed forms ("30% of

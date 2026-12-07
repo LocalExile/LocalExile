@@ -126,10 +126,17 @@ public static class AtlasProgress
     /// <summary>Node-aware bonus objective check: Tier 17 Nightmare maps grant their Atlas point on completion without
     /// requiring corruption (they are always uncorrupted rare Nightmare maps).</summary>
     public static bool MeetsBonusObjective(MapDevice.Run map, Node? node) =>
-        node?.IsNightmareMap == true || MeetsBonusObjectiveAtTier(map,
-            node is { IsNormalMap: true, RequiresSpecificItem: false }
-                && global::Game.MapDevices?.Atlas?.ByHash16(map.Area.Hash16) is { Tier: > 0 } layout
-                ? layout.Tier : map.Area.Tier);
+        node?.IsNightmareMap == true || MeetsBonusObjectiveAtNode(map, node);
+
+    /// <summary>A non-unique map below the node's natural tier earns no bonus objective (poewiki, Atlas of Worlds 3.26.0).</summary>
+    static bool MeetsBonusObjectiveAtNode(MapDevice.Run map, Node? node)
+    {
+        if (node is not { IsNormalMap: true, RequiresSpecificItem: false }
+            || global::Game.MapDevices?.Atlas?.ByHash16(map.Area.Hash16) is not { Tier: > 0 } layout)
+            return MeetsBonusObjectiveAtTier(map, map.Area.Tier);
+        if (map.Mods.MapRarity != ItemRarity.Unique && map.Area.Tier < layout.Tier) return false;
+        return MeetsBonusObjectiveAtTier(map, layout.Tier);
+    }
 
     /// <summary>Saves the nodes as completed; false when they all were.</summary>
     public static bool Complete(ISavedData data, IEnumerable<Node> nodes)

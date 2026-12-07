@@ -39,20 +39,21 @@ public static partial class Game
         return use with { Profile = profile, ProjectileTargets = targets, Payload = shot with { Presentation = presentation } };
     }
 
-    const ushort HighImpactMineBuff = 1402;
+    const ushort IcicleMineBuff = 1400, HighImpactMineBuff = 1402;
+    const int IcicleMineCriticalCap = 500;
     sealed record EnemyMineAura(GameArea Area, Player Owner, PlacedSkills.Placed Mine, Zone Zone,
-        int Exposure, int DamageTaken, int DoubleDamage, int MasteryTaken, int MasteryDealt);
+        int Exposure, int DamageTaken, int DoubleDamage, int CriticalChance, int MasteryTaken, int MasteryDealt);
     static readonly RuleTable<GameArea, Dictionary<uint, EnemyMineAura>> EnemyMineAuras = new();
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, EnemyMineAura>> EnemyMineAuraRecipients = new();
 
-    static void KeepEnemyMineAura(Player player, PlacedSkills.Placed mine)
+    internal static void KeepEnemyMineAura(Player player, PlacedSkills.Placed mine, bool pyroclast)
     {
         var area = player.Area;
         if (EnemyMineAuras.TryGetValue(area, out var current) && current.ContainsKey(mine.Id)) return;
-        bool pyroclast = IsPyroclastMine(SkillsFor(player).EffectId(mine.Effect));
         int exposure = pyroclast ? mine.Own.GetValueOrDefault(Stat.PyroclastMineAuraFireExposurePctToApply) : 0;
         int damageTaken = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.LightningExplosionMineAuraDamageTakenPlusPct);
         int doubleDamage = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.SupportRemoteMine2ChanceToDealDoubleDamagePctAgainstEnemiesNearMines);
+        int criticalChance = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.ColdProjectileMineEnemyCriticalStrikeChancePlusPctAgainstSelf);
         var stats = CharacterPlayerStats(player);
         var caster = mine.Offense?.Caster ?? stats;
         int masteryTaken = Math.Clamp(caster.GetValueOrDefault(Stat.SabotuerMinesApplyDamageTakenPlusPctToNearbyEnemiesUpTo10Pct), 0, 10);
@@ -67,25 +68,31 @@ public static partial class Game
             exposure = InflictedExposure(Get, DamageType.Fire, (int)Math.Clamp(Math.Truncate(exposure
                 * Math.Max(0, 1 + increased / 100)), int.MinValue, 0));
         else
+        {
             damageTaken = (int)Math.Clamp(Math.Truncate(damageTaken
                 * Math.Max(0, 1 + (increased + Get(Stat.LightningExplosionMineAuraEffectPlusPct)) / 100)), 0, int.MaxValue);
+            if (criticalChance > 0)
+                criticalChance = (int)Math.Clamp(Math.Truncate(criticalChance
+                    * Math.Max(0, 1 + increased / 100)), 0, IcicleMineCriticalCap);
+        }
         bool mastery = masteryTaken != 0 || masteryDealt != 0;
-        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0 && !mastery) return;
+        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0 && criticalChance <= 0 && !mastery) return;
 
         var scaling = SkillAreaStats(player, mine.Own, mine.Effect, stats);
         int radius = SkillArea.Radius(35, key => scaling.GetValueOrDefault(key)
             + (key == SkillArea.Increase ? player.Pools.AuraAreaPct : 0),
             spell: doubleDamage <= 0 || !SkillsFor(player).IsAttack(mine.Effect));
+        bool showsBuff = doubleDamage > 0 || criticalChance > 0;
         EnemyMineAura? aura = null;
         var zone = new Zone
         {
             At = mine.At,
             // Changing the radius wakes zone membership when the mine arms beside a stationary enemy.
-            Radius = () => EnemyMineAuraActive(aura!, area.Time) ? radius : -1,
+            Radius = () => !(showsBuff || mastery) || EnemyMineAuraActive(aura!, area.Time) ? radius : -1,
             Reach = id => area.Monsters.GetValueOrDefault(id.Value) is
-                { Hostile: true, Dead: false, Life: > 0, OwnerId: null } monster
-                && (mastery || doubleDamage > 0 || damageTaken > 0 || monster.Mods.Effects[Stat.ImmuneToExposure] == 0)
-                ? 0 : null,
+                { Dead: false, Life: > 0, OwnerId: null } monster
+                && (!pyroclast || monster.Hostile && (mastery || monster.Mods.Effects[Stat.ImmuneToExposure] == 0))
+                && (!(showsBuff || mastery) || monster.Hostile && EnemyMineAuraActive(aura!, area.Time)) ? 0 : null,
             Entered = id =>
             {
                 if (area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
@@ -93,10 +100,12 @@ public static partial class Game
                 if (exposure < 0) PresentElementExposureLocked(area, id.Value, target, 0, area.Time);
                 if (doubleDamage > 0)
                     area.Buffs.Keep(id.Value, new(HighImpactMineBuff, mine.Id, 0x4000, Values: [(uint)doubleDamage]));
+                if (criticalChance > 0)
+                    area.Buffs.Keep(id.Value, new(IcicleMineBuff, mine.Id, 0x4000, Values: [(uint)criticalChance]));
             },
             Left = id => DropRecipient(area, mine.Id, id),
         };
-        aura = new(area, player, mine, zone, exposure, damageTaken, doubleDamage, masteryTaken, masteryDealt);
+        aura = new(area, player, mine, zone, exposure, damageTaken, doubleDamage, criticalChance, masteryTaken, masteryDealt);
         (current ?? EnemyMineAuras.GetOrCreateValue(area)).Add(mine.Id, aura);
         area.Zones.Add(zone, CombatLifetime);
     }
@@ -110,6 +119,8 @@ public static partial class Game
             {
                 if (aura.DoubleDamage > 0)
                     area.Buffs.Clear(id.Value, HighImpactMineBuff, mineId);
+                if (aura.CriticalChance > 0)
+                    area.Buffs.Clear(id.Value, IcicleMineBuff, mineId);
                 if (sources.Count == 0) EnemyMineAuraRecipients.Remove(target);
                 if (aura.Exposure < 0) PresentElementExposureLocked(area, id.Value, target, 0, area.Time);
             }
@@ -117,7 +128,7 @@ public static partial class Game
         }
     }
 
-    static void RemoveEnemyMineAura(GameArea area, uint mineId)
+    internal static void RemoveEnemyMineAura(GameArea area, uint mineId)
     {
         if (!EnemyMineAuras.TryGetValue(area, out var active) || !active.Remove(mineId, out var aura)) return;
         foreach (var id in aura.Zone.Inside) DropRecipient(area, mineId, id);
@@ -142,7 +153,8 @@ public static partial class Game
         else Clear(area);
     }
 
-    static bool EnemyMineAuraActive(EnemyMineAura aura, double now) => aura.Mine.Landed && aura.Mine.Armed <= now && aura.Mine.Until > now
+    static bool EnemyMineAuraActive(EnemyMineAura aura, double now) =>
+        (aura.Mine.Landed || now >= aura.Mine.LandAt) && aura.Mine.Armed <= now && aura.Mine.Until > now
         && aura.Owner is { PlayerLife: > 0, Closed: false, LeavingArea: false }
         && ReferenceEquals(aura.Owner.Area, aura.Area) && aura.Owner.Placed.All.GetValueOrDefault(aura.Mine.Id) == aura.Mine;
 
@@ -196,5 +208,21 @@ public static partial class Game
             if (mastery <= -10) return -10;
         }
         return mastery;
+    }
+
+    // Icicle Mine's enemy aura (cold_projectile_mine_enemy_critical_strike_chance_+%_against_self): stacks additively
+    // across overlapping armed mines and caps at 500% (3.29.3c FUN_142895200 clamps stat 0x28d4 to 500).
+    internal static int IcicleMineCriticalChance(SpawnedMonster monster, double now)
+    {
+        if (double.IsNaN(now) || !EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
+            || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
+        int increase = 0;
+        foreach (var aura in auras.Values)
+            if (aura.CriticalChance > 0 && EnemyMineAuraActive(aura, now))
+            {
+                increase += aura.CriticalChance;
+                if (increase >= IcicleMineCriticalCap) return IcicleMineCriticalCap;
+            }
+        return increase;
     }
 }

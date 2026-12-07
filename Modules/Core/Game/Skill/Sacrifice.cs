@@ -44,6 +44,7 @@ static partial class Game
 
         bool OwnerCurrent => CurrentGameWork && ReferenceEquals(owner, CombatLifetime) && caster.ProjectileActive(epoch);
         internal bool Triggered => triggered;
+        internal int CapturedAddedChaos => added.GetValueOrDefault();
         internal int LifePaid { get; } = lifePaid;
         internal bool Current => OwnerCurrent
             && (original.SourceGem is null || sources.Length > 0 && sources.All(source =>

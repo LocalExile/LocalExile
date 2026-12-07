@@ -212,7 +212,8 @@ public static partial class Game
         double bestDist = double.MaxValue;
         foreach (var p in player.Placed.All.Values)
         {
-            if (p.SkitterTriggered || now < p.Armed || Dist(p.At, owner) > 100) continue;
+            if (p.SkitterTriggered || double.IsFinite(p.DetonateAt) || now < p.Armed
+                || (!p.Landed && now < p.LandAt) || Dist(p.At, owner) > 100) continue;
             GolemState.Golem? nearest = null;
             double nearestDist = double.MaxValue;
             foreach (var g in state.Fighters.Values)

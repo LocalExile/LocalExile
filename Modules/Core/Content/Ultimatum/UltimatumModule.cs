@@ -69,7 +69,7 @@ public sealed partial class UltimatumModule : IModule
         public uint[] Runes = saved.Runes ?? [];
         public readonly Dictionary<uint, AltarContact> Contacts = [];
         public double NextAuras;
-        public readonly Dictionary<uint, AuraRecipient> EnemyAuras = [];
+        public readonly Dictionary<uint, EnemyAuraRecipient> EnemyAuras = [];
     }
     sealed record Kept(string Owner, int X, int Y, byte Level, byte Encounter, int Total,
         CharacterSaves.SavedItem Preview, UltimatumRun.Snapshot Run, uint[]? Members = null,

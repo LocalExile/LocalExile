@@ -9,7 +9,19 @@ public sealed class EnergyShield
 
     public readonly record struct Snapshot(uint Current, double Fraction, double? InterruptedSecondsAgo);
 
-    public uint Current { get => current; private set { bool was = Full; if (current != value) { current = value; Changed?.Invoke(); } if (Full != was) ConditionsChanged?.Invoke(); } }
+    public uint Current
+    {
+        get => current;
+        private set
+        {
+            if (current == value) return;
+            bool wasFull = Full;
+            bool wasEmpty = current == 0;
+            current = value;
+            Changed?.Invoke();
+            if (Full != wasFull || (current == 0) != wasEmpty) ConditionsChanged?.Invoke();
+        }
+    }
     public uint Maximum { get => maximum; private set { bool was = Full; maximum = value; if (Full != was) ConditionsChanged?.Invoke(); } }
     public bool Full => Maximum > 0 && Current >= Maximum;
     public bool Recharging { get => recharging; private set { if (recharging == value) return; recharging = value; ConditionsChanged?.Invoke(); } }
@@ -25,6 +37,7 @@ public sealed class EnergyShield
     public Action? RecoveryReachedFull;
     double interruptedAt = double.NegativeInfinity, fraction;
     double rechargeStartedAt = double.NegativeInfinity, rechargeProtection;
+    public double LastRechargeStartedAt { get; private set; } = double.NegativeInfinity;
 
     public void SetRechargeProtection(double seconds) => rechargeProtection = Math.Max(0, seconds);
 
@@ -57,7 +70,7 @@ public sealed class EnergyShield
         if (!double.IsFinite(now) || Current >= Maximum || Recharging || RechargePerMinute(Maximum, get) <= 0
             || get(Stat.CannotRecoverEnergyShield) != 0 || get(Stat.NoEnergyShieldRecovery) != 0) return;
         interruptedAt = double.NegativeInfinity;
-        rechargeStartedAt = now;
+        LastRechargeStartedAt = rechargeStartedAt = now;
         Recharging = true;
         RechargeStarted?.Invoke(now);
     }
@@ -71,7 +84,13 @@ public sealed class EnergyShield
         Current -= absorbed;
         return amount - (int)absorbed;
     }
-    public void Empty() { Current = 0; fraction = 0; StopRecharge(); }
+    public void Empty()
+    {
+        Current = 0;
+        fraction = 0;
+        LastRechargeStartedAt = double.NegativeInfinity;
+        StopRecharge();
+    }
     /// <summary>A cost paid from Energy Shield (a skill's cost): unlike damage, it does not restart the recharge delay.
     /// False, and nothing spent, when there is not that much.</summary>
     public bool Spend(uint amount)
@@ -195,7 +214,7 @@ public sealed class EnergyShield
         if (to >= start && recharge > 0)
         {
             bool started = !Recharging;
-            if (started) rechargeStartedAt = Math.Max(from, start);
+            if (started) LastRechargeStartedAt = rechargeStartedAt = Math.Max(from, start);
             Recharging = true;
             if (started) RechargeStarted?.Invoke(rechargeStartedAt);
         }

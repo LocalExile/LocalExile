@@ -86,4 +86,35 @@ public static class ForbiddenPassives
 
     public static ushort[] GrantedArrayFor(Player player) =>
         GrantedFor(player) is ushort node ? [node] : [];
+
+    // The notable the last 0x33 drew allocated (its second list), so a jewel change that grants or drops one resends it.
+    sealed class Drawn
+    {
+        public ushort? Node;
+    }
+
+    static readonly RuleTable<Player, Drawn> DrawnNodes = new();
+
+    /// <summary>The granted notable for 0x33's second list (drawn allocated without a path), remembered as drawn.</summary>
+    public static ushort[] DrawnArrayFor(Player player)
+    {
+        ushort? node = GrantedFor(player);
+        var drawn = DrawnNodes.GetOrCreateValue(player);
+        lock (drawn) drawn.Node = node;
+        return node is ushort n ? [n] : [];
+    }
+
+    /// <summary>Whether the granted notable differs from the one the last 0x33 drew, or no 0x33 drew one since this
+    /// module loaded (a reload forgets what the client was told).</summary>
+    public static bool DrawnStale(Player player)
+    {
+        ushort? node = GrantedFor(player);
+        if (!DrawnNodes.TryGetValue(player, out var drawn)) return true;
+        lock (drawn) return drawn.Node != node;
+    }
+
+    /// <summary>The passive self buffs' 0x1c1/0x1c2 (run at the send gate), the Forbidden pair's notable's buffs included:
+    /// they already count in the stats, and a jewel change must also publish or clear their icon.</summary>
+    public static byte[]? PassiveBuffPresentation(Player player) =>
+        PassiveBuffAuras.Presentation(player, GrantedArrayFor(player));
 }

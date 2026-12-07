@@ -372,7 +372,7 @@ public static partial class Game
                     var rolled = HitRollModifiers.RestrictCriticalDamage(hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls),
                         critical, playerStats, gem.Stats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                        rolled, critical: critical, attack: false, now, mods,
+                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: false, now, mods,
                         PenetrationAgainst(player, id, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
                     if (critical)
@@ -483,7 +483,7 @@ public static partial class Game
                     var rolled = HitRollModifiers.RestrictCriticalDamage(hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls),
                         critical, playerStats, gem.Stats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(bestMonster,
-                        rolled, critical: critical, attack: true, now, mods,
+                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: true, now, mods,
                         PenetrationAgainst(player, bestId, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
                     if (critical)

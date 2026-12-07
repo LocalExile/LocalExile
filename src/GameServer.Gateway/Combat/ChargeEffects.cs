@@ -208,14 +208,22 @@ public static class ChargeEffects
     /// count (none without it).
     /// </summary>
     public static Dictionary<uint, int> Expand(Func<uint, int> get, Func<ChargeType, int> held, Func<ChargeType, bool>? converted = null,
-        IEnumerable<Rule>? rules = null, Func<ChargeType, int>? maximum = null, bool includePhysicalReduction = true)
+        IEnumerable<Rule>? rules = null, Func<ChargeType, int>? maximum = null, bool includePhysicalReduction = true) =>
+        Expand(get, held, converted, rules, maximum, includePhysicalReduction, countsAsMax: null);
+
+    /// <summary>Expands charge effects while keeping counted-maximum standard charges (<paramref name="countsAsMax"/>)
+    /// separate from converted special charges (Brutal, Affliction, Absorption), which always use actual held stacks.</summary>
+    public static Dictionary<uint, int> Expand(Func<uint, int> get, Func<ChargeType, int> held, Func<ChargeType, bool>? converted,
+        IEnumerable<Rule>? rules, Func<ChargeType, int>? maximum, bool includePhysicalReduction, Func<ChargeType, bool>? countsAsMax)
     {
         var added = new Dictionary<uint, int>();
         void Add(uint stat, long value)
         {
             if (value != 0) added[stat] = (int)Math.Clamp(added.GetValueOrDefault(stat) + value, int.MinValue, int.MaxValue);
         }
-        int Standard(ChargeType type) => converted?.Invoke(type) == true ? 0 : held(type);
+        int Standard(ChargeType type) =>
+            countsAsMax?.Invoke(type) == true && maximum is not null ? Math.Max(0, maximum(type))
+                : (converted?.Invoke(type) == true ? 0 : held(type));
         int Special(ChargeType type) => converted?.Invoke(type) == true ? held(type) : 0;
         int total = Charges.Types.Sum(Standard);
         foreach (var rule in rules is null ? PerCharge : PerCharge.Concat(rules))

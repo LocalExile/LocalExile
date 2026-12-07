@@ -247,6 +247,8 @@ public static partial class Game
                 break;
             case StatInput.EnergyShield:
                 foreach (var step in ConditionReaders) graph.MarkRule((int)step);
+                if (graph.Values.GetValueOrDefault(Stat.UnholyMightWhileYouHaveNoEnergyShield) != 0)
+                    graph.MarkRule((int)PlayerStatStep.UtilityFlasks);
                 break;
             case StatInput.VaalPrevention:
                 graph.MarkRule((int)PlayerStatStep.VaalPrevention);

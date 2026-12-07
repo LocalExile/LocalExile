@@ -76,7 +76,19 @@ public static partial class Game
         public bool Building;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
+        internal PlayerInventories? GemsItems;
+        internal long GemsItemChanges;
+        internal IReadOnlySet<uint>? GemsInactive;
+        internal int GemsPassivesCount;
+        internal int GemsAscendancyCount;
+        internal int GemsDescendancyCount;
+        /// <summary>The build's own-aura restriction (OwnAuraRestrictionValue): every gem's record publishes the same
+        /// value, and each read summed the item-stat sources again (2026-12-05: 7% of a fighting Gateway's CPU).</summary>
+        public int? OwnAuraRestriction;
     }
+
+    static int BuildOwnAuraRestriction(Player player) => BuildScopeOf(player) is { Building: true } build
+        ? build.OwnAuraRestriction ??= OwnAuraRestrictionValue(player) : OwnAuraRestrictionValue(player);
 
     public static readonly AsyncLocal<SkillBuildScope?> StatsScope = new();
 
@@ -197,8 +209,9 @@ public static partial class Game
         {
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
+            // Undeniable's off-hand accuracy too, as the default attack's timing (DefaultAttackSeconds) counts it.
             int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-                stats, weapon.IncreasedAttackSpeed(stats));
+                stats, weapon.IncreasedAttackSpeed(stats), AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
             list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
             AddHand(offHit, "off_hand");
             // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
@@ -494,6 +507,13 @@ public static partial class Game
                 if (SkillsFor(player).CooldownGroup(effect, level) is 1 or 11 && Stat.SkillCooldownGroupOverride is var group)
                     stats[group] = cooldown.SharedGroup ?? 36;
                 if (Stat.VirtualTotalCooldownCount is var countKey) stats[countKey] = cooldown.Uses;
+                // The client takes a skill's cooldown time from the record's GEPL time or this stat on the skill, and the
+                // network record runs no calculator: the Reliquarian's Al Dhih ("Warcry Skills' Cooldown Time is 4
+                // seconds", a player stat) reaches a warcry only through it. Without it the client kept the gem's 6.67 s
+                // and sent no use before then (live 2026-12-05), though the server allowed one after 4 s.
+                if (skills.IsWarcry(effect) && (GolemStat(playerStats, Stat.WarcrySkillsCooldownIs4Seconds) != 0
+                    || GolemStat(own, Stat.WarcrySkillsCooldownIs4Seconds) != 0))
+                    stats[Stat.SkillCooldownIs4Seconds] = 1;
             }
             int additionalAttackMs = SkillsFor(player).IsAttack(effect) ? SkillAttackTiming.AdditionalMilliseconds(stats) : 0;
             SkillAttackTiming.Apply(SkillsFor(player), effect, level, stats);
@@ -738,8 +758,8 @@ public static partial class Game
                 var shieldWeapon = ShieldWeapon(player, id);
                 double chargeMore = ConditionalSupportMore(own, attack: SkillsFor(player).IsAttack(effect),
                     chilled: false, lowLife: false, fullLife: false, lifetap: false,
-                    powerCharges: ChargesOf(player).Effective(ChargeType.Power),
-                    enduranceCharges: ChargesOf(player).Effective(ChargeType.Endurance));
+                    powerCharges: StandardChargeCount(player, ChargeType.Power),
+                    enduranceCharges: StandardChargeCount(player, ChargeType.Endurance));
                 double hitMore = bloodMore * chargeMore;
                 var inputs = SupportedHitInputsFor(player, id, weapon: shieldWeapon);
                 SupportedHitInputs? offInputs = null;
@@ -865,7 +885,7 @@ public static partial class Game
             if (Stat.SkillShowAverageDamageInsteadOfDps is var showAverage)
                 stats[showAverage] = Get(Stat.BaseSkillShowAverageDamageInsteadOfDps) != 0 ? 1 : 0;
             stats[OwnAuraRestriction.BaseAura] = own.GetValueOrDefault(OwnAuraRestriction.BaseAura);
-            OwnAuraRestriction.PublishSkill(stats, OwnAuraRestrictionValue(player));
+            OwnAuraRestriction.PublishSkill(stats, BuildOwnAuraRestriction(player));
             if (OwnAuraRestriction.IsAura(stats) && SublimeDisables(player, effect, playerStats))
                 stats[OwnAuraRestriction.SkillDisabled] = 1;
             // Published like the own-aura reason (never zero over another); the client also derives it (FUN_1428d6330).
@@ -1659,11 +1679,34 @@ public static partial class Game
     // (EquipmentStatSources), so it grants nothing here; a use that still arrives is refused (GemDisabled).
     public static IEnumerable<(ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)> GemSkillEffects(Player player)
     {
-        if (BuildScopeOf(player) is not { Building: true } && CurrentActiveSkills(player) is { } current) return current.Gems;
+        var scope = BuildScopeOf(player);
+        if (scope is not { Building: true } && CurrentActiveSkills(player) is { } current) return current.Gems;
         string name = CharacterName(player);
-        var equipment = ItemsOf(player).EquipmentSnapshot();
-        return GemSkillEffectsAt(name, equipment, InactiveItems.GetValueOrDefault(name), LeagueFor(player),
+        var items = ItemsOf(player);
+        var inactive = InactiveItems.GetValueOrDefault(name);
+        if (scope is { Building: false, Gems: { } scoped }
+            && ReferenceEquals(scope.GemsItems, items) && scope.GemsItemChanges == items.Changes
+            && ReferenceEquals(scope.GemsInactive, inactive)
+            && scope.GemsPassivesCount == player.Character.Passives.Count
+            && scope.GemsAscendancyCount == player.Character.MainAscendancy.Allocated.Count
+            && scope.GemsDescendancyCount == player.Character.DescendancyNodes.Count)
+            return scoped;
+        var equipment = items.EquipmentSnapshot();
+        var effects = GemSkillEffectsAt(name, equipment, inactive, LeagueFor(player),
             GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment));
+        if (scope is { Building: false })
+        {
+            var cached = effects.ToArray();
+            scope.GemsItems = items;
+            scope.GemsItemChanges = items.Changes;
+            scope.GemsInactive = inactive;
+            scope.GemsPassivesCount = player.Character.Passives.Count;
+            scope.GemsAscendancyCount = player.Character.MainAscendancy.Allocated.Count;
+            scope.GemsDescendancyCount = player.Character.DescendancyNodes.Count;
+            scope.Gems = cached;
+            return cached;
+        }
+        return effects;
     }
 
     // Worn-item grants follow socketed gems; passive grants (GrantedSkillsOf) follow those. Gem 0 marks both virtual
@@ -1742,7 +1785,7 @@ public static partial class Game
                 AscendancyPolicies.RequireCurrentSelection(player.Character.MainAscendancy.Selection, save.MainAscendancy?.Selection);
                 ValidateSavedProgress(player, save);
                 var ascendancy = save.MainAscendancy ?? new();
-                var nodes = new List<ushort>(save.Passives ?? []);
+                var nodes = new List<ushort>(SavedOrdinaryPassives(player, save.Passives ?? [], ascendancy, log: false));
                 ushort extra = save.ExtraPassivePoints ?? 0, refunds = save.RefundPoints ?? 0;
                 int points = Progression.PassivePoints(level) + extra + QuestStaticRewards.Default.PassivePoints(save.QuestFlags ?? []) + Game.AscendancyRules.OrdinaryPointsGranted(
                     (byte)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId, ascendancy);
@@ -2095,6 +2138,7 @@ public static partial class Game
             RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
             RetireGolemWithDeathEffectsLocked(player, golem, now);
+        List<MinionOwnershipChange>? removedPlaced = null;
         foreach (var placed in player.Placed.All.Values.Where(p => gone.Contains(p.Skill)).ToArray())
         {
             player.Placed.All.Remove(placed.Id);
@@ -2104,8 +2148,16 @@ public static partial class Game
             SpectralTrapHands.Remove(placed);
             if (!player.Placed.Grounds.Any(g => g.Object == placed.Id))
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(placed.Id), "placed skill source removed", WorldId: placed.Id, RemovesObject: true));
+            (removedPlaced ??= []).Add(new(placed.Id, 0, PlacedMinionType(placed.Mine)));
             player.Placed.Dirty = true;
             player.Minions.StatRevision++;
+        }
+        if (removedPlaced is not null)
+        {
+            bool detonation = CanDetonateMines(player);
+            player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerMinionsChange(player.Id, removedPlaced, detonation),
+                "placed skill source removed from roster", WorldId: player.Id));
+            player.Placed.DetonationPublished = detonation;
         }
         foreach (var ground in player.Placed.Grounds.Where(g => gone.Contains(g.Source)).ToArray())
         {

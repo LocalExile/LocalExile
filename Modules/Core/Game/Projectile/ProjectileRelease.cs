@@ -255,6 +255,7 @@ public static partial class Game
             firstCompleted += SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
         for (int release = 0; release <= repeats + seals; release++)
         {
+            bool firstRelease = release == 0;
             int ordinal = Math.Max(0, release - seals);
             int left = repeats - ordinal;
             double more = (release > 0 && release <= seals ? reoccurrenceMore : 1) * (paidIceShot?.PactDamageMore ?? 1);
@@ -263,8 +264,7 @@ public static partial class Game
             // A new action ends an attack's remaining repeats, as it ends the client's (the melee repeats' rule), though
             // the paid first release survives a Move.
             Func<bool> current = attack && ordinal > 0 ? () => PlayerActionCurrent(player, action) && Valid() : Valid;
-            bool first = release == 0;
-            if (first && paidIceShot is { } paidUse)
+            if (firstRelease && paidIceShot is { } paidUse)
             {
                 var valid = current;
                 current = () => valid() && VaalAdmissionCurrent(player, paidUse);
@@ -276,14 +276,16 @@ public static partial class Game
                     using var pact = ghorr is null ? null : new GhorrCastScope(ghorr);
                     using var beidatScope = beidat is null ? null : new BeidatCastScope(beidat);
                     // Vaal Ice Shot's paid release summons its Mirage Sharpshooters; the player's Ice Shot makes them fire.
-                    if (first && effect == VaalIceShotEffect) session.SummonSharpshooters(skillId, aim);
-                    else if (first && TriggersSharpshooters(effect)) session.SharpshootersFire(aim);
-                    return ClientDrawnVolley(player, session, skillId, gem,
+                    if (firstRelease && effect == VaalIceShotEffect) session.SummonSharpshooters(skillId, aim);
+                    else if (firstRelease && TriggersSharpshooters(effect)) session.SharpshootersFire(aim);
+                    var use = ClientDrawnVolley(player, session, skillId, gem,
                         CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence, (uint)left, delay,
                             cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal, reoccurrenceMore: more,
                             hitAndAilmentMore: releaseMore, rallyingDamage: rallyingDamage, allowDisgorge: gluttony, playerAction: true),
                         sequence, (uint)left);
-                }, release == 0 ? firstCompleted : completed);
+                    if (firstRelease && !attack) session.SuspendProjectileSpell(use, aim);
+                    return use;
+                }, firstRelease ? firstCompleted : completed);
         }
         return Task.CompletedTask;
     }
@@ -703,7 +705,7 @@ public static partial class Game
             WeaponHitTriggers = weaponAttack && hitInputs is { Attack: true, Secondary: false }
                 && attackSource is not null && totem is null && !fromMirage
                 ? CaptureWeaponHitTriggers(player, skillId, swingHand, attackSource,
-                    swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null, allowUnarmedCritical: false) : null,
+                    swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null, allowUnarmedCritical: false, meleeHit: false) : null,
             BowKillTrigger = weaponAttack && hitInputs is { Attack: true, Secondary: false }
                 && totem is null && from is null && !fromMirage
                 ? CaptureBowKillTrigger(player, attackSource, playerStats) : null,
@@ -821,13 +823,17 @@ public static partial class Game
             double more = GreaterEchoHitMore(repeat, Own);
             shot = shot with { Hit = shot.Hit.Scale(more), AreaHit = shot.AreaHit?.Scale(more), HitProfileMore = more };
         }
-        if (totem is not null || reoccurrenceMore != 1)
+        if (reoccurrenceMore != 1)
+            shot = shot.ScaleDamage(reoccurrenceMore);
+        if (totem is not null)
         {
-            double totemMore = reoccurrenceMore * (totem is null ? 1 : Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d));
-            shot = shot.ScaleDamage(totemMore) with
+            double totemDotMore = Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+            shot = shot with
             {
+                DotProfileMore = shot.DotProfileMore * totemDotMore,
+                Soulrend = shot.Soulrend is { } sr ? sr with { DamagePerSecond = sr.DamagePerSecond * totemDotMore } : null,
                 // Pending casts still require their source; released projectiles live with the area session.
-                Leech = totem is null ? shot.Leech : new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
+                Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
             };
         }
         if (hitAndAilmentMore != 1) shot = shot.ScaleHitAndAilmentDamage(hitAndAilmentMore);
