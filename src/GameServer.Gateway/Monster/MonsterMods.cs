@@ -414,7 +414,7 @@ public sealed class MonsterModEffects
     /// Every attack-speed mod of the pool gives cast speed alike, so a casting monster's skill uses the same time.</summary>
     public double AttackSeconds(double baseSeconds, bool spell = false)
     {
-        int totalInc = this[spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct];
+        int totalInc = spell ? CastSpeedPct : this[Stat.AttackSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct];
         int raritySpeed = this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal];
         int baseTypeSpeed = this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal];
         double code = baseSeconds
@@ -442,11 +442,13 @@ public sealed class MonsterModEffects
                 [baseSeconds, totalInc, skillMorePct, raritySpeed, baseTypeSpeed]);
     }
 
+    public int CastSpeedPct => this[Stat.BaseCastSpeedPlusPct] + this[Stat.CastSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct];
+
     /// <summary>The cast time with monster cast-speed mods and the skill's own base_cast_speed_+% /
     /// active_skill_cast_speed_+%_final modifiers (e.g. Flame Mother -66%, Inua Totem -33%).</summary>
     public double CastSeconds(double baseSeconds, int skillIncreasedPct = 0, int skillMorePct = 0)
     {
-        int totalInc = this[Stat.BaseCastSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct] + skillIncreasedPct;
+        int totalInc = CastSpeedPct + skillIncreasedPct;
         int raritySpeed = this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal];
         int baseTypeSpeed = this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal];
         double code = baseSeconds
@@ -1144,3 +1146,4 @@ public sealed class MonsterModCatalog
         return [.. ClientTables.Table("Rarity").Select(r => (r.Int("MaxPrefix"), r.Int("MaxSuffix")))];
     }
 }
+    public int CastSpeedPct => this[Stat.BaseCastSpeedPlusPct] + this[Stat.CastSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct];

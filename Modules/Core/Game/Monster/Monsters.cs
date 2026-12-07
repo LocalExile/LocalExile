@@ -5579,12 +5579,12 @@ public static partial class Game
 
     static double MonsterBuffedSkillSeconds(SpawnedMonster m, MonsterAttack attack, double seconds, int extra = 0)
     {
-        uint stat = attack.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct;
         var effects = m.Effects;
         var mods = m.Mods.Effects;
-        int baseline = mods[stat] + mods[Stat.AttackAndCastSpeedPlusPct];
+        int baseline = attack.Spell ? mods.CastSpeedPct : mods[Stat.AttackSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct];
+        int effective = attack.Spell ? effects.CastSpeedPct : effects[Stat.AttackSpeedPlusPct] + effects[Stat.AttackAndCastSpeedPlusPct];
         int frenzy = MonsterChargesOf(m).Frenzy;
-        int bonus = effects[stat] + effects[Stat.AttackAndCastSpeedPlusPct] - baseline
+        int bonus = effective - baseline
             + frenzy * attack.FrenzyAttackSpeedPerCharge + extra;
         return bonus == 0 ? seconds
             : seconds * Math.Max(.1, 1 + baseline / 100d) / Math.Max(.1, 1 + (baseline + bonus) / 100d);
@@ -5620,8 +5620,9 @@ public static partial class Game
                 if (m.SwingSecondsSent is not null) { m.SwingSecondsSent = null; (retired ??= []).Add(mid); }
                 return;
             }
-            uint speedStat = a.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct;
-            if (m.SwingSecondsSent is null && m.Effects[speedStat] == m.Mods.Effects[speedStat]
+            bool sameSpeed = a.Spell ? m.Effects.CastSpeedPct == m.Mods.Effects.CastSpeedPct
+                : m.Effects[Stat.AttackSpeedPlusPct] == m.Mods.Effects[Stat.AttackSpeedPlusPct];
+            if (m.SwingSecondsSent is null && sameSpeed
                 && (a.Spell ? m.Ailments.ShockSpeedModifiers(now).Cast == 0 : !slows || now - hitAt > RecentlySeconds)
                 && m.Effects[Stat.AttackAndCastSpeedPlusPct] == m.Mods.Effects[Stat.AttackAndCastSpeedPlusPct]
                 && MonsterChargesOf(m).Frenzy == 0
