@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -73,6 +74,20 @@ static partial class Game
         m.EssenceDrain.Apply(now, cast);
         Console.WriteLine($"[gateway] essence drain: hit 0x{id:x} ({m.Label}), {cast.DamagePerSecond:0.#}/s for " +
             $"{cast.Seconds:0.##} s, leech {cast.LeechPermyriad / 100.0:0.##}%");
+    }
+
+    // A totem's, trap's or mine's shot scales the debuff by its own damage over time factor.
+    static MonsterEssenceDrain.Cast ShotEssenceDrain(ProjectileOffense shot, MonsterEssenceDrain.Cast drain) =>
+        shot.FromTotem || shot.FromTrapOrMine
+            ? drain with { DamagePerSecond = drain.DamagePerSecond * shot.DotProfileMore } : drain;
+
+    /// <summary>An enemy caught in the projectile's burst takes the debuff without being hit.</summary>
+    static ProjectileHitResult EssenceDrainBurstLocked(uint id, SpawnedMonster m, ProjectileOffense shot, double now)
+    {
+        if (shot.EssenceDrain is not { } drain || !m.Hostile || m.OwnerId is not null || m.Invulnerable
+            || m.Effects[Stat.BaseCannotBeDamaged] != 0) return ProjectileHitResult.Miss;
+        EssenceDrainOnHitLocked(id, m, ShotEssenceDrain(shot, drain), now);
+        return ProjectileHitResult.Hit;
     }
 
     // The debuff's leech goes to its caster only, if alive and still in this instance: on this connection directly, on

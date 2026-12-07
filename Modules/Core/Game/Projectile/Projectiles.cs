@@ -1018,6 +1018,8 @@ public static partial class Game
             if (contact.Stage == SoulrendPulseStage && shot.Soulrend is { } soulrend)
                 return ApplySoulrendDamage(Player, contact.Target.Id, target, soulrend,
                     contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            if (contact.Stage == GatewayProjectileSkillProfiles.EssenceDrainBurstStage)
+                return EssenceDrainBurstLocked(contact.Target.Id, target, shot, contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             if (contact.Stage == FleshrendPulseStage && shot.Fleshrend is { } fleshrend)
                 return ApplyFleshrendDamage(contact, target, fleshrend);
             if (contact.Phase == 0 && shot.ExcludedTarget == contact.Target) return ProjectileHitResult.Miss;
@@ -1514,8 +1516,7 @@ public static partial class Game
                     TryDeathmarkedLocked(Player, target, at, player);
             }
             if (!immune && hit.Value.Life > 0 && shot.EssenceDrain is { } drain)
-                EssenceDrainOnHitLocked(contact.Target.Id, target, shot.FromTotem || shot.FromTrapOrMine
-                    ? drain with { DamagePerSecond = drain.DamagePerSecond * shot.DotProfileMore } : drain, at);
+                EssenceDrainOnHitLocked(contact.Target.Id, target, ShotEssenceDrain(shot, drain), at);
             if (!immune && hit.Value.Life > 0)
             {
                 if (shot.TrarthusBurn is { } burn)
