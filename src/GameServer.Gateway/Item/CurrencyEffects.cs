@@ -76,7 +76,7 @@ public static class CurrencyEffects
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
         (int Str, int Dex, int Int) requirements, Random random) => Binding(item, type, rolls, requirements, random, null);
 
-    /// <summary>Orb of Binding makes a normal map rare, or upgrades eligible equipment with four linked sockets.
+    /// <summary>Orb of Binding makes a normal map rare, or upgrades eligible equipment with up to four linked sockets.
     /// Existing socket colours stay. Newly added sockets are white.</summary>
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
         (int Str, int Dex, int Int) requirements, Random random, ModCatalog? mods = null)
@@ -85,10 +85,12 @@ public static class CurrencyEffects
         if (item.Rarity != ItemRarity.Normal || lockedByCorruption || item.Mirrored) return null;
         if (IsMap(item, type)) return rolls.Alchemy(item, random);
         if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour")) return null;
-        if (SocketCapacity(item, type) < 4 || MaximumSockets(item, type) < 4 || item.Sockets.Any(s => s.Gem is not null))
-            return null;
-        var sockets = item.Sockets.Take(4).Concat(Enumerable.Repeat(new ItemSocket(SocketColour.White), 4)).Take(4).ToArray();
-        return rolls.Alchemy(item with { Sockets = sockets, Links = [4] }, random);
+        // Up to four linked sockets, capped by the base's own maximum; the item-level socket limit does not apply (it works
+        // below item level 25), and sockets beyond the count are lost.
+        int count = Math.Min(4, SocketCapacity(item, type));
+        if (count == 0 || item.Sockets.Any(s => s.Gem is not null)) return null;
+        var sockets = item.Sockets.Take(count).Concat(Enumerable.Repeat(new ItemSocket(SocketColour.White), count)).Take(count).ToArray();
+        return rolls.Alchemy(item with { Sockets = sockets, Links = [(byte)count] }, random);
     }
 
     public const string TaintedChaosOrb = "Metadata/Items/Currency/CurrencyHellscapeRerollRare";
