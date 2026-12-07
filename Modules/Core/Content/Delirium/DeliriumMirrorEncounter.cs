@@ -83,6 +83,8 @@ public sealed class DeliriumMirrorEncounter
         public int MapCompletionRewardTypes { get; set; }
         public HashSet<uint> Monsters { get; set; } = [];
         public HashSet<string> SpawnedBosses { get; set; } = [];
+        public HashSet<string> RolledBosses { get; set; } = [];
+        public int MapTier { get; set; }
         public Dictionary<uint, string> Bosses { get; set; } = [];
         public HashSet<uint> RewardedBosses { get; set; } = [];
         public HashSet<string> RewardedBossVarieties { get; set; } = [];
@@ -272,6 +274,7 @@ public sealed class DeliriumMirrorEncounter
             if (state.Bosses.TryGetValue(id, out var variety)) state.RewardedBossVarieties.Add(variety);
         if (state.Level == 0)
             state.Level = (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        if (state.MapTier == 0 && MapRunOf(player) is { } tierRun) state.MapTier = tierRun.Area.Tier;
         var stats = instance.AreaStats(() => AreaLeagueStats(player));
         state.DoubleDistanceScaling = stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0;
         state.Wave = MirrorFogWave.For(state.Level, stats);
@@ -1271,9 +1274,12 @@ public sealed class DeliriumMirrorEncounter
             return BossVarieties.FirstOrDefault(b => !state.SpawnedBosses.Contains(b));
         if (state.IsDeliriousMap)
         {
-            if (state.DepthPercent >= 60 && state.Spawned >= 5 && !state.SpawnedBosses.Contains(SimulacrumRules.Omniphobia))
+            // One roll per boss per encounter, chance = deliriousness percent (poewiki Delirium).
+            if (state.Spawned >= 5 && !state.SpawnedBosses.Contains(SimulacrumRules.Omniphobia)
+                && state.RolledBosses.Add(SimulacrumRules.Omniphobia) && rng.Next(100) < state.DepthPercent)
                 return SimulacrumRules.Omniphobia;
-            if (state.DepthPercent >= 80 && state.Spawned >= 10 && !state.SpawnedBosses.Contains(SimulacrumRules.Kosis))
+            if (state.Spawned >= 10 && state.MapTier >= 11 && !state.SpawnedBosses.Contains(SimulacrumRules.Kosis)
+                && state.RolledBosses.Add(SimulacrumRules.Kosis) && rng.Next(100) < state.DepthPercent)
                 return SimulacrumRules.Kosis;
             return null;
         }
