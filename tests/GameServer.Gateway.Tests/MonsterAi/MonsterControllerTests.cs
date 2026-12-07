@@ -5,7 +5,7 @@ using GameServer.Modding;
 namespace GameServer.Gateway.Tests;
 
 /// <summary>Runtime registry contract: one owner per variety, Atlas/King/special adapters resolve, null and ordinary
-/// varieties do not. The copied legacy-list comparisons live in the parity test file.</summary>
+/// varieties do not. The temporary copied-oracle comparisons were retired with the legacy path.</summary>
 [Trait("contract", "runtime")]
 public sealed class MonsterControllerTests
 {

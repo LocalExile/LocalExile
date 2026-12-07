@@ -6,7 +6,7 @@ namespace GameServer.Gateway.Tests;
 
 /// <summary>Temporary parity scaffold: the utility selector chooses the same kit effect as the copied legacy
 /// <c>BossKits.SelectLegacy</c> heuristic. It proves two implementations of the same assumptions agree, not base
-/// parity; retire this file when the legacy selector is deleted. Runtime planner/perf tests live separately.</summary>
+/// parity; retire this file when the legacy selector is deleted.</summary>
 [Trait("contract", "parity")]
 public sealed class MonsterAbilitySelectorTests
 {

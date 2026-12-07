@@ -40,8 +40,9 @@ pipeline: perception and targeting -> planner phases -> intents -> executor.
 ## Debug
 
 - `Game.Snapshot(player, id)` answers state, target and reason
-  (decoy/taunt/nearest), phase, current effect, action phase, next think,
-  cooldowns, and the next encounter-timeline events.
+  (decoy/taunt/nearest), phase, current effect, next think, cooldowns, and the
+  next encounter-timeline events. The legacy `ActionPhase` field stays for API
+  compatibility and is null; the live action fields are reported above it.
 - `MonsterAiTrace` is an opt-in bounded ring per player/monster. When off it is
   one static read and no allocation; when on it records target, state, and the
   ability choice with its consideration scores.
