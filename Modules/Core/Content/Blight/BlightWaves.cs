@@ -212,6 +212,28 @@ public static class BlightWaves
         return MonsterRarity.Normal;
     }
 
+    internal static MonsterCatalog.Variety? NormalWaveVariety(int encounter, int wave, int areaLevel, int lane, int index)
+    {
+        for (int phase = wave; phase >= 1; phase--)
+        {
+            if (!BlightTables.NormalWaveSpawners.TryGetValue((encounter, phase), out var candidates)) continue;
+            for (int spawner = 0; spawner < candidates.Length; spawner++)
+            {
+                var byLevel = candidates[(lane + index + spawner) % candidates.Length];
+                foreach (var entry in byLevel)
+                {
+                    if (entry.MinAreaLevel > areaLevel) continue;
+                    var rows = entry.MonsterRows;
+                    for (int monster = 0; monster < rows.Length; monster++)
+                        if (Monsters.Find(rows[(lane + index + monster) % rows.Length]) is { Supported: true } variety)
+                            return variety;
+                    break;
+                }
+            }
+        }
+        return null;
+    }
+
     /// <summary>Returns a supported MonsterVarieties entry for the lane's theme and rarity (boss varieties for Unique).</summary>
     public static MonsterCatalog.Variety? VarietyFor(int encounterTypeRow, int lane, int index, MonsterRarity rarity)
     {
