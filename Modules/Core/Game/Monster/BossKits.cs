@@ -317,7 +317,26 @@ public static class BossKits
         foreach (int effect in candidates)
         {
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect))) continue;
-            if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
+            if ((BreachContinuation(variety, effect)
+                    || variety.Row == 10485 && (effect == TulShield.Throw || effect == TulIceShower.Start)
+                    || variety.Row == 10482 && (effect == EshSpiderMines.Dash || effect == EshEnergyEruption.Start)
+                    || TituciusCharge.IsOrbFollowup(variety, effect) || IvoryPolearmDash.Handles(variety, effect) || IvoryFlameWall.Handles(variety, effect) || SulphurGorgonGaze(variety, effect) || LithomancerGeyser(variety, effect) || SiloReflectionSkill(variety, effect) || OrmudWaterspoutSkill(variety, effect) || MurgethTree.Skill(variety, effect) || BasilicaStatues.Skill(variety, effect) || ArakaaliLasers.MapActivation(variety, effect) || ReefFloodSkill(variety, effect) || ShrinePietyContinuation(variety, effect) || TerraceMirrors.Continuation(variety, effect) || EstuarySplit.Continuation(variety, effect) || SareshPhase.Continuation(variety, effect) || SareshGroundBeam.Handles(variety, effect) || SareshPillars.Handles(variety, effect)
+                    || SareshCleaveOrbs.Handles(variety, effect)
+                    || KosisDeathZones.Handles(variety, effect) || KosisSwords.For(variety, effect) is not null
+                    || KosisTeleport.Handles(variety, effect) || KosisLightning.Handles(variety, effect)
+                    || OmniphobiaMelee.Handles(variety, effect) || OmniphobiaVomit.Handles(variety, effect)
+                    || variety.Row == 8658 && effect == BossMoves.OshabiTeleportSlam
+                    || TrialmasterTether.Handles(variety, effect)
+                    || IsDarkSeawitchMine(variety, effect)
+                    || variety.Row == 2832 && effect == WurmSpitImpact
+                    || ClayborneCyclone.IsIceSpin(variety, effect)
+                    || variety.Row == 4281 && effect == 4746
+                    || variety.Row == 518 && effect == MonsterDirectedAttacks.AmbrosiaIncinerate
+                    || variety.Row == 520 && effect == MonsterDirectedAttacks.AmarissaLance
+                    || MonsterSkills.IsDaressoDodge(variety, effect)
+                    || variety.Row == 4692 && effect == GladiatorIceCrash
+                    || variety.Row == 4409 && effect is MonsterDirectedAttacks.MalachaiWave or MonsterDirectedAttacks.MalachaiWaveHit
+                    || IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
