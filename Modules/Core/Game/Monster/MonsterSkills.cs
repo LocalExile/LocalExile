@@ -905,6 +905,86 @@ public static partial class MonsterSkills
         }
     }
 
+    static async Task OshabiSlamAtLanding(Player player, uint id, SpawnedMonster boss, int action,
+        MonsterAttack attack, (int X, int Y) destination, double start, double seconds, ushort sequence)
+    {
+        double arrival = 2968d / 4000, contact = 3118d / 4000;
+        var clip = SkillsFor(player).MonsterContactPool(boss.Variety!.Id, "Teleport")?.FirstOrDefault();
+        if (clip is { LengthMs: > 0 })
+        {
+            if (clip.Events.FirstOrDefault(ev => ev.Name == "emerge") is { } emerge)
+                arrival = (double)emerge.Ms / clip.LengthMs;
+            contact = clip.ContactFraction ?? contact;
+        }
+        if (!await WaitMonsterActionTime(player, id, boss, action, start + seconds * arrival)) return;
+        if (!await SendMonsterAction(player, id, boss, action, () =>
+        {
+            if (!player.Layout.WalkableFor(destination.X, destination.Y, 0) || player.Barrier.Contains(destination)) return null;
+            boss.Walk.Teleport(destination.X, destination.Y, AreaTime(player));
+            return InstanceProtocol.Teleport(id, destination.X, destination.Y);
+        })) return;
+        if (!await WaitMonsterActionTime(player, id, boss, action, start + seconds * contact)) return;
+        var hit = attack with { Use = null, Effect = BossMoves.OshabiTeleportImpact };
+        await MonsterAreaHit(player, id, boss, hit, action, destination, attack.AreaRadius * boss.Effects.AreaScaleFactor, sequence);
+        if (MonsterActionCurrent(player, id, boss, action))
+            MonsterKitHooks.NotifyClipEvent(player, id, boss, BossMoves.OshabiTeleportSlam, "contact", AreaTime(player));
+    }
+
+    static async Task CastGraviciusFire(Player player, uint id, SpawnedMonster monster, int action,
+        (int X, int Y) from, (int X, int Y) aim, double start, double castSeconds, ushort sequence)
+    {
+        if (ClientTables.TableOrNull("GeometryTrigger")?.Row(59) is not { } geometry
+            || geometry.Int("GrantedEffect") != GraviciusFirePayload) return;
+        var catalog = SkillsFor(player);
+        var payload = GolemData.Skill(catalog, GraviciusFirePayload, monster.Level).Stats;
+        int fire = payload.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute);
+        double duration = payload.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+        if (fire <= 0 || duration <= 0 || GroundKindOf("Fire") is not { ArtCells: > 0 } ground) return;
+        var groundStats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = fire };
+        double first = start + castSeconds * (catalog.MonsterContact(monster.Variety!.Id, "SpellAreaOfEffectFire", sequence)?.ContactFraction ?? .6);
+        double angle = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+        int count = Math.Clamp(geometry.Int("__col3"), 1, 32);
+        double period = geometry.Int("__col4") / 1000d;
+        double spread = geometry.Int("__col8");
+        monster.BusyUntil = Math.Max(monster.BusyUntil, first + (count - 1) * period + player.LockstepActionTail);
+        for (int i = 0; i < count; i++)
+        {
+            if (!await WaitMonsterActionTime(player, id, monster, action, first + i * period)) return;
+            double bearing = angle + (i + .5) * Math.Tau / count;
+            var at = (X: aim.X + (int)Math.Round(Math.Cos(bearing) * spread),
+                      Y: aim.Y + (int)Math.Round(Math.Sin(bearing) * spread));
+            if (!player.Layout.WalkableFor(at.X, at.Y, 0)) at = aim;
+            await PlaceHostileGround(player, id, ground, groundStats, at, ground.ArtCells, duration);
+        }
+    }
+
+    static async Task CastBroodLarvae(Player player, uint id, SpawnedMonster monster, int action,
+        (int X, int Y) from, (int X, int Y) aim, double start, double castSeconds, ushort sequence)
+    {
+        if (ClientTables.TableOrNull("GeometryTrigger")?.Row(22) is not { } geometry
+            || geometry.Int("GrantedEffect") != BroodLarvaPayload) return;
+        var catalog = SkillsFor(player);
+        if (catalog.MonsterSummon(BroodLarvaPayload, catalog.MonsterEffectLevel(BroodLarvaPayload, monster.Level)) is not { } larvae)
+            return;
+
+        string animation = SkillCatalog.EffectAnimationName(BroodLarvaTrigger) ?? "SpellAreaOfEffect";
+        double first = start + castSeconds * (catalog.MonsterContact(monster.Variety!.Id, animation, sequence)?.ContactFraction ?? .6);
+        int count = Math.Clamp(geometry.Int("__col3"), 1, 32);
+        double period = geometry.Int("__col4") / (1000d * Math.Max(1, count - 1));
+        double facing = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+        double arc = geometry.Int("__col9") * Math.PI / 180;
+        double spread = geometry.Int("__col8");
+        monster.BusyUntil = Math.Max(monster.BusyUntil, first + (count - 1) * period + player.LockstepActionTail);
+        for (int i = 0; i < count; i++)
+        {
+            if (!await WaitMonsterActionTime(player, id, monster, action, first + i * period)) return;
+            double bearing = facing + arc * ((i + .5) / count - .5);
+            var at = (X: aim.X + (int)Math.Round(Math.Cos(bearing) * spread),
+                      Y: aim.Y + (int)Math.Round(Math.Sin(bearing) * spread));
+            await MonsterSummon(player, id, monster, larvae, at);
+        }
+    }
+
     static async Task LandMonsterWarp(Player player, uint id, SpawnedMonster monster, int action, MonsterAttack attack,
         (int X, int Y) destination, ushort sequence)
     {
