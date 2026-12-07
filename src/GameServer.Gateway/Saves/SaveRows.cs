@@ -206,9 +206,9 @@ public static class SaveRows
             NullIfEmpty(Rows(db, "SELECT key, value FROM character_module_data WHERE save = $s ORDER BY key", id)
                 .ToDictionary(x => x.Text("key")!, x => x.Text("value")!)),
             row.Json<List<string>>("quest_refunds_credited"), row.Text("pantheon_major"), row.Text("pantheon_minor"),
-            (ushort?)row.Long("attack_in_place_slots"), (ushort?)row.Long("skill_bar_mask52"), row.Text("stance"),
-            row.Json<List<string>>("killed_varieties"))
+            (ushort?)row.Long("attack_in_place_slots"), (ushort?)row.Long("skill_bar_mask52"), row.Text("stance"))
         {
+            KilledVarieties = row.Json<List<string>>("killed_varieties"),
             Unknown = row.Json<Dictionary<string, JsonElement>>("unknown"),
         };
     }

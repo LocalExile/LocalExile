@@ -645,8 +645,7 @@ public static class CurrencyEffects
     public static Item? Jewellers(Item item, ItemCatalog.BaseType type, Random random)
     {
         int max = MaximumSockets(item, type);
-        int abyssCount = item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
-        if (max == 0 || item.Sockets.Count - abyssCount >= max || item.Sockets.Any(s => s.Gem is not null)) return null;
+        if (max == 0 || item.Sockets.Count >= max || item.Sockets.Any(s => s.Gem is not null)) return null;
         double qualityBonus = 1.0 + item.Quality / 100.0;
         int boostedMinSockets = Math.Min(max, 5);
         (int Count, double Weight)[] choices = [(1, 50), (2, 120), (3, 100), (4, 30), (5, 5), (6, 1)];
@@ -1024,6 +1023,26 @@ public static class CurrencyEffects
         mods.AddRange(kept);
         mods.AddRange(newExplicits);
 
+        // Bloodstained Fossil: corrupt item and roll a corrupted implicit before Gilded Fossil appends its sell-price
+        // implicit, preserving Eldritch / multi-implicit items by replacing one random implicit (matching VaalCorruption).
+        if (corruptImplicit)
+        {
+            if (rolls.RollCorruptedImplicit(targetType, target.ItemLevel, random) is { } corruptedImp)
+            {
+                var implicitIndices = new List<int>();
+                for (int i = 0; i < mods.Count; i++)
+                    if (mods[i].Section == ModSection.Implicit) implicitIndices.Add(i);
+                bool preserveOthers = rolls.HasEldritchImplicit(target) || implicitIndices.Count > 1;
+                if (preserveOthers && implicitIndices.Count > 0)
+                    mods[implicitIndices[random.Next(implicitIndices.Count)]] = corruptedImp;
+                else
+                {
+                    mods.RemoveAll(m => m.Section == ModSection.Implicit);
+                    mods.Insert(0, corruptedImp);
+                }
+            }
+        }
+
         // Gilded Fossil: adds an implicit "Item sells for much more to vendors" mod if not already present.
         foreach (var f in fossils)
         {
@@ -1077,17 +1096,8 @@ public static class CurrencyEffects
             result = result with { Mods = reordered, FracturedCount = 1 };
         }
 
-        // Bloodstained Fossil: corrupt item and roll a corrupted implicit.
         if (corruptImplicit)
-        {
-            if (rolls.RollCorruptedImplicit(targetType, target.ItemLevel, random) is { } corruptedImp)
-            {
-                var withoutBaseImplicits = result.Mods.Where(m => m.Section != ModSection.Implicit).ToList();
-                withoutBaseImplicits.Insert(0, corruptedImp);
-                result = result with { Mods = withoutBaseImplicits };
-            }
             result = result with { Corrupted = true };
-        }
 
         return result;
     }

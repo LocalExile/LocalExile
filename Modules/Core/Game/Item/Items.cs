@@ -2412,6 +2412,7 @@ public static partial class Game
     // name are sent from now on) and loses one from its stack. Socket currency uses the same update path, including Shift.
     public static async Task UseItemOn(Player player, InstanceItems.UseItemOn use, string hex)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         const string Wisdom = "Metadata/Items/Currency/CurrencyIdentification";
         var items = ItemsOf(player);
         var stash = StashOf(player);

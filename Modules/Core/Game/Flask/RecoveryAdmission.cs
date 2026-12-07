@@ -105,7 +105,9 @@ public static partial class Game
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskStartEnergyShieldRecharge) != 0)
             player.EnergyShield.StartRecharge(now, character);
         ApplyConditionalFlaskAilmentProtectionLocked(player, local, now);
-        ApplyFlaskHinderNearbyEnemiesLocked(player, local, character, lifeBefore < lifeCap, manaBefore < (uint)Math.Max(0, unreservedMana), now);
+        ApplyFlaskHinderNearbyEnemiesLocked(player, local, character,
+            !CountsAsFullLife(lifeBefore, player.PlayerMaxLife, character),
+            manaBefore < player.Pools.Mana, now);
         bool hadRecoveryFlask = player.FlaskEffects.Any;
         if (recovery.ExtraLife > 0)
             player.FlaskEffects.Start(new((byte)slot, 0, 0, recovery.ExtraLife / FlaskRecovery.ExtraLifeSeconds, 0, now, now + FlaskRecovery.ExtraLifeSeconds,
@@ -279,7 +281,7 @@ public static partial class Game
             EndFlameTouched(player, now);
     }
 
-    // "of Interference" / "of Obstruction" / "of Occlusion" / "of Restraint" (Mods rows 27797-27804): Hinders enemies
+    // "of Interference" / "of Obstruction" / "of Occlusion" / "of Restraint" (Mods rows 27798-27805): Hinders enemies
     // within 3 metres (30 cells) with the rolled reduced Movement Speed (17-40%) for 4 seconds if used while not on Full
     // Life (Life flasks) or not on Full Mana (Mana flasks).
     static void ApplyFlaskHinderNearbyEnemiesLocked(Player player, IReadOnlyDictionary<uint, int> local,

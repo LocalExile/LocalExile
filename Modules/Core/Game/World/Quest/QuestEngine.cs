@@ -113,8 +113,8 @@ public static partial class Game
         var ground = new WorldItemObject(x, y, ItemCatalog.Create(type));
         uint id = player.Instance.Ground.Add(ground, player, shared: false);
         return [new(InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
-            $"0x02bb quest item {type.Name} 0x{id:x} from {source} at ({x}, {y})", WorldId: id, CreatesObject: true, Private: true),
-            new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id, Private: true)];
+            $"0x02bb quest item {type.Name} 0x{id:x} from {source} at ({x}, {y})", WorldId: id, CreatesObject: true) { Private = true },
+            new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id) { Private = true }];
     }
 
     internal static bool QuestDropVisibleTo(Player player, uint id)

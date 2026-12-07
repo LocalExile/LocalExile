@@ -56,7 +56,7 @@ sealed partial class VendorRecipes
         foreach (var ring in pool.Where(i => i.Type.Name == "Iron Ring").ToList())
             if (ring.Left > 0 && Find(i => _catalog.Gem(i.Type) is { Colour: >= 1 and <= 3 }) is { } gem)
             {
-                string name = _catalog.Gem(gem.Type)!.Colour switch { 1 => "Ruby Ring", 2 => "Sapphire Ring", _ => "Topaz Ring" };
+                string name = _catalog.Gem(gem.Type)!.Colour switch { 1 => "Ruby Ring", 2 => "Topaz Ring", _ => "Sapphire Ring" };
                 rewards.Add(NewBase(ring, Exact(name)!)); Consume("resistance ring", ring, gem);
             }
         foreach (var amulet in pool.Where(i => i.Type.Class == "Amulet").ToList())

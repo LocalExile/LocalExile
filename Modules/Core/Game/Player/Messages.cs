@@ -641,10 +641,11 @@ public static partial class Game
                 {
                     bool attackInPlace = id == InstanceProtocol.AttackInPlaceId;
                     string character = CharacterName(player);
+                    byte weaponSet = ItemsOf(player).WeaponSet;
                     ushort? seed = attackInPlace
-                        ? AttackInPlaceDefaults(player, SkillBarIds(player, CharacterSaves.Load(character)?.SkillBar))
+                        ? AttackInPlaceDefaults(player, SkillBarIds(player, CharacterSaves.SkillBarForSet(CharacterSaves.Load(character), weaponSet)))
                         : null;
-                    CharacterSaves.SetSkillBarOption(character, attackInPlace, slot, on, seed);
+                    CharacterSaves.SetSkillBarOption(character, attackInPlace, slot, on, seed, weaponSet);
                 }
             }
             else if (id == InstanceEntities.AllocatePassiveId)
@@ -778,6 +779,7 @@ public static partial class Game
                 await UseItemOnTwo(player, InstanceItems.ReadUseItemOnTwo(bytes), Convert.ToHexString(bytes));
             else if (id == InstanceItems.UseItemTypeOnId)
             {
+                if (player.Closed || player.LeavingArea || player.PlayerLife == 0) continue;
                 // Shift held: when crafting inside an open non-public stash tab, take from that tab first; otherwise
                 // empty the most recently added unoffered matching stack in MainInventory / ExpandedInventory (never Cursor),
                 // then fall back to open non-public stash tabs.
@@ -786,7 +788,9 @@ public static partial class Game
                 var stash = StashOf(player);
                 bool stashUsable = StashItemsUsable(player);
                 (int Tab, InventoryItem Item)? inStash = null;
-                if (stashUsable && stash.TabOf(again.TargetInventoryId) is int targetTab && !stash.IsPublic(targetTab)
+                if (stashUsable && stash.TabOf(again.TargetInventoryId) is int targetTab
+                    && stash.IsShownTab(targetTab) && !stash.IsPublic(targetTab)
+                    && stash.TabType(targetTab) is not (StashRules.Trade or StashRules.Folder)
                     && stash.Inventory(targetTab).Items.FirstOrDefault(i => i.Item.TypeHash == again.TypeHash && i.Id != again.TargetId) is { } sameTabFound)
                     inStash = (targetTab, sameTabFound);
                 (byte Row, InventoryItem? Item) stack = default;
@@ -808,7 +812,9 @@ public static partial class Game
                 }
                 if (inStash is null && stack.Item is null && stashUsable)
                     for (int t = 0; t < stash.Count; t++)
-                        if (!stash.IsPublic(t) && stash.Inventory(t).Items.FirstOrDefault(i => i.Item.TypeHash == again.TypeHash
+                        if (stash.IsShownTab(t) && !stash.IsPublic(t)
+                            && stash.TabType(t) is not (StashRules.Trade or StashRules.Folder)
+                            && stash.Inventory(t).Items.FirstOrDefault(i => i.Item.TypeHash == again.TypeHash
                             && (stash.InventoryOf(t) != again.TargetInventoryId || i.Id != again.TargetId)) is { } found)
                         {
                             inStash = (t, found);
@@ -1011,6 +1017,7 @@ public static partial class Game
             }
             else if (id == InstanceItems.SetItemNoteId)
             {
+                if (player.Closed || player.LeavingArea || player.PlayerLife == 0) continue;
                 if (!player.StashOpen && !player.GuildStashOpen && !player.TradeStashOpen) continue;
                 var req = InstanceItems.ReadSetItemNote(bytes);
                 // C→S 0x01a1 with Flag == true (bit 31 set, sender 0x1402fbbf0): pricing an unpriced held cursor item
@@ -1240,11 +1247,9 @@ public static partial class Game
                     await PlaceStartWeapon(player);
                     await SpawnTownNpcs(player);
                     if (generates) await SpawnTownStash(player);
-                    // All stationary objects must exist before validating the arrival cell.
+                    // All stationary objects must exist before validating the arrival cell; PushOutOfCollision
+                    // reanchors EntryProtection atomically inside the walk lock before any frame tick can run.
                     await PushOutOfCollision(player, tell: true);
-                    // The protection compares the player's position with the origin it was granted at, so the origin
-                    // follows the push-out to the final standing cell.
-                    { double at = AreaTime(player); player.EntryProtection.Reanchor(player.Walk.Position(at)); }
                     await player.Commands!.Reply($"Area generated at Seed: {player.Seed}");
                     if (tileHashMismatch && player.Commands is { } desyncCommands)
                         await desyncCommands.Reply($"Warning: client terrain hash differs from server generation (client {clientTileHash}, server {serverTileHash}); area layout may be desynchronised.");
@@ -1289,26 +1294,6 @@ public static partial class Game
         {
             ushort uid = unknown.Length > 1 ? (ushort)(unknown[0] << 8 | unknown[1]) : unknown[0];
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= unframed 0x{uid:x4} ({unknown.Length} bytes): {Convert.ToHexString(unknown.AsSpan(0, Math.Min(unknown.Length, 256)))}");
-            // C→S 0x29d: Hinekora's Lock preview request: u16 key, u32 currency inventory, u32 currency id,
-            // u32 target inventory, u32 target id (all BE after the key). The 0x2a0 answer uses the same key.
-            if (uid == 0x029d && unknown.Length >= 20)
-            {
-                static uint U32(byte[] b, int i) => (uint)(b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]);
-                ushort key = (ushort)(unknown[2] << 8 | unknown[3]);
-                uint currencyInventory = U32(unknown, 4), currencyId = U32(unknown, 8);
-                uint targetInventory = U32(unknown, 12), targetId = U32(unknown, 16);
-                var items = ItemsOf(player);
-                var stash = StashOf(player);
-                var (usedSpot, currency) = Locate(items, stash, currencyInventory, currencyId);
-                var (targetSpot, target) = Locate(items, stash, targetInventory, targetId);
-                Item? preview = await ComputeForesightPreview(player, usedSpot, currency, targetSpot, target, stash);
-                player.ForesightRequest = (key, currencyInventory, currencyId, targetInventory, targetId,
-                    target?.Item.ForeseeSeed ?? 0, preview);
-                await Send(player, InstanceItems.CurrencyApplicationForesightResult(
-                    key, preview is null ? InstanceItems.CurrencyApplicationForesightFailure : (ushort)0,
-                    preview is null ? [] : [preview]),
-                    $"0x02a0 foresight preview key {key} for item {targetId}: {(preview is null ? "refused" : "preview")}");
-            }
             // Unframed messages have the hooks too.
             if (GameEvents.WantsPacket(uid)) await GameEvents.AnyPacket(player, uid, unknown);
         }
@@ -1317,12 +1302,17 @@ public static partial class Game
     static async Task<Item?> ComputeForesightPreview(Player player, ItemMoves.Spot usedSpot, InventoryItem? currency, ItemMoves.Spot targetSpot, InventoryItem? target, AccountStash stash)
     {
         if (currency is null || target is null || !target.Item.Foreseeing) return null;
+        if ((usedSpot.Tab is not null || targetSpot.Tab is not null) && !StashItemsUsable(player)) return null;
         if (usedSpot.Tab is int pubTab && stash.IsPublic(pubTab)) return null;
         if (target.Item.MercenaryLocked || (targetSpot.Tab is null && targetSpot.Row == PlayerInventories.MercenaryTemporary)) return null;
         if (RefusedOnWorn(player, currency.Item, targetSpot)) return null;
+        var currencyType = ItemsFor(player).ByHash(currency.Item.TypeHash);
+        if (!target.Item.Identified && currencyType is not null
+            && ItemsFor(player).CurrencyAction(currencyType) is { } currencyAction
+            && RefusesUnidentifiedTarget.Contains(currencyAction)) return null;
         if (GameEvents.FirstCurrencyRefusal(player, target.Item, currency.Item.TypeHash) is not null) return null;
         var random = ItemRolls.ForeseeRandom(target.Item, currency.Item.TypeHash);
-        string? currencyId = ItemsFor(player).ByHash(currency.Item.TypeHash)?.Id;
+        string? currencyId = currencyType?.Id;
         Item? raw;
         if (!target.Item.Mirrored && !target.Item.Vestigial
             && currencyId is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
@@ -1356,7 +1346,8 @@ public static partial class Game
         {
             if (stash.TabOf(preferredInventoryId) is int prefTab)
             {
-                if (stashAllowed && !stash.IsPublic(prefTab)
+                if (stashAllowed && stash.IsShownTab(prefTab) && !stash.IsPublic(prefTab)
+                    && stash.TabType(prefTab) is not (StashRules.Trade or StashRules.Folder)
                     && stash.Inventory(prefTab).Items.FirstOrDefault(i => i.Item.TypeHash == typeHash) is { } prefStashHit)
                     return (preferredInventoryId, prefStashHit.Id);
             }
@@ -1373,7 +1364,8 @@ public static partial class Game
                 return (PlayerInventories.InventoryId(row), hit.Id);
         if (stashAllowed)
             for (int t = 0; t < stash.Count; t++)
-                if (!stash.IsPublic(t) && stash.Inventory(t).Items.FirstOrDefault(i => i.Item.TypeHash == typeHash) is { } hit)
+                if (stash.IsShownTab(t) && !stash.IsPublic(t) && stash.TabType(t) is not (StashRules.Trade or StashRules.Folder)
+                    && stash.Inventory(t).Items.FirstOrDefault(i => i.Item.TypeHash == typeHash) is { } hit)
                     return (stash.InventoryOf(t), hit.Id);
         return (0, 0);
     }

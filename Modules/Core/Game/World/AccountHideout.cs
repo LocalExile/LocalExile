@@ -9,6 +9,9 @@ public static partial class Game
     // Display-case items are strictly league-scoped in PersonalStashOf(player) so characters in different leagues
     // (Standard / Hardcore / SSF / Ruthless / Challenge) can never transfer items through a shared hideout.
     const string LeagueDisplayCasesKey = "game.hideout-display-cases.v1";
+    // Guild hideout display-case items are stored per league inside the guild hideout container so guild editing checks
+    // guild storage (never the officer's personal hideout) while preserving strict league isolation.
+    const string GuildDisplayCasesKey = "game.guild-hideout-display-cases.v1";
     public const int MaxHideoutDecorations = 750;
     public sealed record SavedHideoutDecoration(string Key, uint Hash, int X, int Y, float Rotation,
         byte Variation = 0, bool Mirrored = false);
@@ -93,13 +96,13 @@ public static partial class Game
         if (instanceOwner && IsGuildHideoutInstance(player))
         {
             string guildOwner = player.InstanceOwner!;
-            var guildStash = AccountStash.ForGuild(guildOwner, ItemsFor(player));
-            string? guildText = guildStash.ModuleData(AccountHideoutKey);
+            var guildStore = AccountStash.ForGuildData(guildOwner, ItemsFor(player));
+            string? guildText = guildStore.ModuleData(AccountHideoutKey);
             if (guildText is null)
             {
                 var initial = new AccountHideoutProfile(player.Layout.Id, guildOwner, [], [], UnlockedAreas: []);
-                guildStash.ChangeModuleData(AccountHideoutKey, prior => prior ?? JsonSerializer.Serialize(initial));
-                guildText = guildStash.ModuleData(AccountHideoutKey);
+                guildStore.ChangeModuleData(AccountHideoutKey, prior => prior ?? JsonSerializer.Serialize(initial));
+                guildText = guildStore.ModuleData(AccountHideoutKey);
             }
             return JsonSerializer.Deserialize<AccountHideoutProfile>(guildText!)
                 ?? throw new InvalidDataException("The guild hideout profile is empty.");
@@ -280,7 +283,7 @@ public static partial class Game
             string guildOwner = player.InstanceOwner!;
             var guildProfile = SharedHideout(player, instanceOwner: true, create: true);
             if (guildProfile is null) return;
-            AccountStash.ForGuild(guildOwner, ItemsFor(player)).ChangeModuleData(AccountHideoutKey, text =>
+            AccountStash.ForGuildData(guildOwner, ItemsFor(player)).ChangeModuleData(AccountHideoutKey, text =>
                 JsonSerializer.Serialize(change(text is null ? guildProfile : JsonSerializer.Deserialize<AccountHideoutProfile>(text)!)));
             foreach (var peer in InGame.Keys.Where(c => string.Equals(c.InstanceOwner, guildOwner, StringComparison.OrdinalIgnoreCase)))
                 peer.Furniture = null;
@@ -508,6 +511,14 @@ public static partial class Game
             ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>(text)
             : null;
 
+    static Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>? ReadGuildDisplayCaseMap(AccountStash guildStore) =>
+        guildStore.ModuleData(GuildDisplayCasesKey) is { } text
+            ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>>(text)
+            : null;
+
+    static string GuildDisplayCaseLeague(Player player) =>
+        string.IsNullOrWhiteSpace(player.Character.League) ? "Standard" : player.Character.League.Trim();
+
     static IEnumerable<AccountStash> AccountLeagueStashes(Player player)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -528,6 +539,11 @@ public static partial class Game
 
     public static bool DisplayCaseHasStoredItem(Player player, string area, string key)
     {
+        if (IsGuildHideoutInstance(player))
+        {
+            var guildMap = ReadGuildDisplayCaseMap(AccountStash.ForGuildData(player.InstanceOwner!, ItemsFor(player)));
+            return guildMap?.Values.Any(areas => areas.GetValueOrDefault(area)?.ContainsKey(key) == true) == true;
+        }
         if (player.Character.Account is null) return false;
         foreach (var stash in AccountLeagueStashes(player))
             if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area)?.ContainsKey(key) == true) return true;
@@ -536,18 +552,55 @@ public static partial class Game
 
     public static bool HideoutHasStoredDisplayCaseItems(Player player, string area)
     {
+        if (IsGuildHideoutInstance(player))
+        {
+            var guildMap = ReadGuildDisplayCaseMap(AccountStash.ForGuildData(player.InstanceOwner!, ItemsFor(player)));
+            return guildMap?.Values.Any(areas => areas.GetValueOrDefault(area) is { Count: > 0 }) == true;
+        }
         if (player.Character.Account is null) return false;
         foreach (var stash in AccountLeagueStashes(player))
             if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area) is { Count: > 0 }) return true;
         return false;
     }
 
-    public static CharacterSaves.SavedItem? AccountDisplayCaseItem(Player player, string area, string key) =>
-        player.Character.Account is null ? null
+    public static CharacterSaves.SavedItem? AccountDisplayCaseItem(Player player, string area, string key)
+    {
+        if (IsGuildHideoutInstance(player))
+        {
+            var guildMap = ReadGuildDisplayCaseMap(AccountStash.ForGuildData(player.InstanceOwner!, ItemsFor(player)));
+            if (guildMap is null) return null;
+            string league = GuildDisplayCaseLeague(player);
+            foreach (var (savedLeague, areas) in guildMap)
+                if (string.Equals(savedLeague, league, StringComparison.OrdinalIgnoreCase))
+                    return areas.GetValueOrDefault(area)?.GetValueOrDefault(key);
+            return null;
+        }
+        return player.Character.Account is null ? null
             : ReadDisplayCaseMap(PersonalStashOf(player))?.GetValueOrDefault(area)?.GetValueOrDefault(key);
+    }
 
     public static bool SetAccountDisplayCaseItem(Player player, string area, string key, CharacterSaves.SavedItem? item)
     {
+        if (IsGuildHideoutInstance(player))
+        {
+            string league = GuildDisplayCaseLeague(player);
+            return AccountStash.ForGuildData(player.InstanceOwner!, ItemsFor(player)).ChangeModuleData(GuildDisplayCasesKey, text =>
+            {
+                var byLeague = text is null
+                    ? new Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>(StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>(
+                        JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>>(text) ?? [],
+                        StringComparer.OrdinalIgnoreCase);
+                var cases = byLeague.TryGetValue(league, out var existingLeague)
+                    ? new Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>(existingLeague)
+                    : [];
+                var areaCases = cases.TryGetValue(area, out var old) ? new Dictionary<string, CharacterSaves.SavedItem>(old) : [];
+                if (item is null) areaCases.Remove(key); else areaCases[key] = item;
+                if (areaCases.Count == 0) cases.Remove(area); else cases[area] = areaCases;
+                if (cases.Count == 0) byLeague.Remove(league); else byLeague[league] = cases;
+                return JsonSerializer.Serialize(byLeague);
+            });
+        }
         if (player.Character.Account is null) return false;
         return PersonalStashOf(player).ChangeModuleData(LeagueDisplayCasesKey, text =>
         {

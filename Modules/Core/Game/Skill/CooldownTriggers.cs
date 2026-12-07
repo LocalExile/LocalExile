@@ -116,13 +116,33 @@ public static partial class Game
         }
     }
 
+    static void RememberCooldownTrigger(CooldownTriggerState state, CarriedCooldownTrigger entry)
+    {
+        if (!state.Remembered.Contains(entry)) state.Remembered.Add(entry);
+    }
+
+    static void PruneUnequippedRememberedLocked(Player player, CooldownTriggerState state)
+    {
+        if (state.Remembered.Count == 0 || player.Closed || player.LeavingArea) return;
+        var sources = PlayerSkillSourcesLocked(player);
+        for (int i = state.Remembered.Count - 1; i >= 0; i--)
+        {
+            var saved = state.Remembered[i];
+            if (sources.Any(s => s.Active && s.Effect == saved.Effect && s.Identity == saved.Source)) continue;
+            state.Remembered.RemoveAt(i);
+            CharacterSaves.SetCooldownTriggerActive(CharacterName(player), CooldownTriggerSaveKey(saved.Effect, saved.Source), false);
+        }
+    }
+
     internal static bool ClearCooldownTriggersLocked(Player player, IReadOnlyCollection<ushort>? onlyIds = null)
     {
-        if (!CooldownTriggers.TryGetValue(player, out var state) || state.Active.Count == 0) return false;
+        if (!CooldownTriggers.TryGetValue(player, out var state)) return false;
+        if (onlyIds is not null) PruneUnequippedRememberedLocked(player, state);
+        if (state.Active.Count == 0) return false;
         // The whole set ends (death, a town, an area change): what was running is remembered, not forgotten. A trigger
         // whose gem left the equipment (onlyIds) is not, and neither is one the player turned off.
         if (onlyIds is null)
-            foreach (var trigger in state.Active.Values) state.Remembered.Add(new(trigger.Source.Key, trigger.Effect));
+            foreach (var trigger in state.Active.Values) RememberCooldownTrigger(state, new(trigger.Source.Key, trigger.Effect));
         ushort[] targets = onlyIds is null
             ? [.. state.Active.Keys]
             : [.. state.Active.Keys.Where(onlyIds.Contains)];
@@ -241,7 +261,7 @@ public static partial class Game
         if (player.PlayerLife == 0 || InTown(player))
         {
             // A town or a dead character cannot run them yet: the intent stays and the tick admits it when it can.
-            state.Remembered.AddRange(toRestore);
+            foreach (var entry in toRestore) RememberCooldownTrigger(state, entry);
             return;
         }
         var sources = PlayerSkillSourcesLocked(player);
@@ -316,13 +336,13 @@ public static partial class Game
     static bool RestoreRememberedCooldownTriggersLocked(Player player, CooldownTriggerState state)
     {
         if (state.Remembered.Count == 0) return false;
-        var remembered = state.Remembered.ToArray();
-        state.Remembered.Clear();
         if (player.PlayerLife == 0 || InTown(player))
         {
-            state.Remembered.AddRange(remembered);
+            PruneUnequippedRememberedLocked(player, state);
             return false;
         }
+        var remembered = state.Remembered.ToArray();
+        state.Remembered.Clear();
         var sources = PlayerSkillSourcesLocked(player);
         foreach (var saved in remembered)
         {
@@ -372,7 +392,7 @@ public static partial class Game
                 {
                     // Death ends the running instance; the intent stays, the way the auras' does.
                     changed = true;
-                    state.Remembered.Add(new(trigger.Source.Key, trigger.Effect));
+                    RememberCooldownTrigger(state, new(trigger.Source.Key, trigger.Effect));
                     EndCooldownTrigger(player, state, id);
                 }
             var (children, mana, life) = ReadCooldownTriggers(player, state);

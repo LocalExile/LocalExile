@@ -2480,7 +2480,9 @@ public static partial class Game
                 // Crypt, a map's own device area) is generated anew, so the recorded device cell is not where anything stands
                 // now and the player arrives at that area's own arrival point.
                 if (exit.Instance != 0 && await AreaInstances.Gone(player, exit.Area, exit.Instance))
-                    exit = AreaInstances.RecreatedOnEntry(exit.Area) ? exit with { Instance = 0 } : new PendingTransfer(exit.Area, 0, false);
+                    exit = MapDevices.IsMapArea(exit.Area)
+                        ? ExpiredMapFallbackTransfer(player)
+                        : AreaInstances.RecreatedOnEntry(exit.Area) ? exit with { Instance = 0 } : new PendingTransfer(exit.Area, 0, false);
                 await ChangeArea(player, WithDeathRollback(exit),
                     "resurrect at checkpoint: out of the map, where it was entered from", allowWhileDead: true);
                 if (player.PlayerLife > 0) await GameEvents.RunResurrected(player);
@@ -2527,20 +2529,30 @@ public static partial class Game
         player.PlayerMana = (uint)UnreservedMana(player);
     }
 
+    /// <summary>Safe fallback destination when an Atlas map parent instance has expired (never creates a free map).</summary>
+    public static PendingTransfer ExpiredMapFallbackTransfer(Player player) =>
+        HasPersonalHideout(player) && HomeHideout(player) is { } hideout
+            ? new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            : new PendingTransfer(player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch, 0, false, AtSpawn: true);
+
     // "Resurrect at Checkpoint" in a map leaves it for where it was entered from, the map device's area (the hideout),
     // where its portals stand; "Resurrect in Town" still goes to the last town (the official servers, 3.30.0b; issue #1002). Null outside
-    // maps: there the checkpoint is in the area.
-    public static PendingTransfer? MapCheckpointExit(Player player) =>
-        MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin
-            ? new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
+    // maps (including campaign Vaal side areas): there the checkpoint is in the area.
+    public static PendingTransfer? MapCheckpointExit(Player player)
+    {
+        if (MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin)
+        {
+            if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash) && !MapDevices.IsMapArea(origin.Area))
+                return null;
+            return new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
+            {
                 // A guest goes back to the run owner's hideout, not to one of its own: when that instance is gone Auth
                 // keys a personal area on InstanceOwner (EnterPersonal), and without it the guest got a hideout of its own.
-                { InstanceOwner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? map.Owner : null }
-            : MapDevices.IsMapArea(player.Layout.Hash)
-                ? HomeHideout(player) is { } hideout
-                    ? new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
-                    : new PendingTransfer(player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch, 0, false, AtSpawn: true)
-                : null;
+                InstanceOwner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? map.Owner : null,
+            };
+        }
+        return MapDevices.IsMapArea(player.Layout.Hash) ? ExpiredMapFallbackTransfer(player) : null;
+    }
 
     // The player in its class: the Characters.dat row's object type (Metadata/Characters/StrInt/StrInt for the Templar), model
     // (AOFile), class byte (IntegerId), attributes and unarmed attack; the name is the character's.

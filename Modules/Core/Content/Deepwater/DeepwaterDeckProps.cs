@@ -108,6 +108,9 @@ public sealed partial class DeepwaterModule
     async Task UseHubChest(Player player, State state, double at)
     {
         if (!await WorldOf(player).WalkUpTo(state.ChestAt.X, state.ChestAt.Y, state.ChestReach, at)) return;
+        player.StashOpen = false;
+        player.GuildStashOpen = false;
+        player.TradeStashOpen = false;
         player.BenchOpen = false;
         player.ModuleWindow = DeepwaterExtraction.CollectionWindow;
         player.ModuleWindowAnchor = (DeepwaterExtraction.CollectionWindow, state.ChestAt.X, state.ChestAt.Y);

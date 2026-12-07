@@ -123,14 +123,22 @@ public sealed class BenchCrafting
                 bool CanRecolour(ItemSocket socket) => socket.Colour == SocketColour.White || SocketColours.IsColoured(socket.Colour);
                 var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => CanRecolour(item.Sockets[i])).ToArray();
                 if (need == 0 || ordinary.Length - fixedWhite < need || capacity == 0) return null;
+                int pinnedCount = Math.Min(fixedWhite, ordinary.Length);
+                var pinned = new HashSet<int>();
+                foreach (int i in ordinary)
+                    if (pinned.Count < pinnedCount && item.Sockets[i].Colour == SocketColour.White) pinned.Add(i);
+                foreach (int i in ordinary)
+                    if (pinned.Count < pinnedCount) pinned.Add(i);
+                var rollable = ordinary.Where(i => !pinned.Contains(i)).ToArray();
                 var sockets = item.Sockets.ToArray();
+                foreach (int i in pinned) sockets[i] = sockets[i] with { Colour = SocketColour.White };
                 for (int attempt = 0; attempt < 25 && (attempt == 0 || sockets.Count(s => SocketColours.IsColoured(s.Colour)) < need); attempt++)
-                    foreach (int i in ordinary)
+                    foreach (int i in rollable)
                         sockets[i] = sockets[i] with
                         {
                             Colour = SocketColours.Roll(requirements, item.ItemLevel, item.Quality, rng, chromatic: true),
                         };
-                foreach (int i in ordinary)
+                foreach (int i in rollable)
                 {
                     if (sockets.Count(s => SocketColours.IsColoured(s.Colour)) >= need) break;
                     if (sockets[i].Colour == SocketColour.White)

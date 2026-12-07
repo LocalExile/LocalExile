@@ -339,6 +339,11 @@ static class SocialFeature
         // open on both clients (a second 0xb8 opens a second window and the first is never closed).
         await ClosePendingRequests(player);
         await ClosePendingRequests(other);
+        if (player.Closed || player.LeavingArea || other.Closed || other.LeavingArea
+            || player.Trade is not null || other.Trade is not null
+            || player.Sale is not null || other.Sale is not null
+            || !PlayerTradeAllowed(player, other))
+            return;
         player.TradeRequestTo = other.Id;
         await Introduce(player, other);
         await Introduce(other, player);
@@ -359,7 +364,7 @@ static class SocialFeature
         {
             if (requester.TradeRequestTo == 0) return;
             try { await CancelTradeRequest(requester); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
         await Close(player);
         foreach (var other in player.Instance.PlayersExcept(player.Id))
@@ -378,7 +383,7 @@ static class SocialFeature
         if (!player.Closed)
         {
             try { await SendTo(player, InstanceNpcs.TradeClose(requester, false), "0x00b9 trade request declined"); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
     }
 
@@ -391,12 +396,12 @@ static class SocialFeature
         if (!player.Closed)
         {
             try { await SendTo(player, InstanceNpcs.TradeClose(to, false), "0x00b9 trade request cancelled"); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
         if (player.Instance.Player(to) is { Closed: false } other)
         {
             try { await SendTo(other, InstanceNpcs.TradeClose(player.Id, false), $"0x00b9 trade request from {CharacterName(player)} withdrawn"); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
     }
 
@@ -414,6 +419,11 @@ static class SocialFeature
         // The request is accepted: any other popup of either side (a waiting box of their own, another's request) closes.
         await ClosePendingRequests(player);
         await ClosePendingRequests(other);
+        if (player.Closed || player.LeavingArea || other.Closed || other.LeavingArea
+            || player.Trade is not null || other.Trade is not null
+            || player.Sale is not null || other.Sale is not null
+            || !PlayerTradeAllowed(player, other))
+            return;
         var trade = new PlayerTrade(other, player);
         other.Trade = player.Trade = trade;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b0 trade accepted: {CharacterName(other)} <-> {CharacterName(player)}");
@@ -423,8 +433,16 @@ static class SocialFeature
             // The window is the request's own panel, found again by the other party's id (0x140c38ef0), still bound to the
             // offer inventories created with the request: new ones here left its grids pointing at the old ones and every
             // offered item invisible (live 2026-10-28).
-            await SendTo(c, InstanceNpcs.TradeOpen(them.Id, PlayerTradeMine, PlayerTradeTheirs, PlayerTradeOpenFlags, CharacterName(them), -1),
-                $"0x00b8 trade with {CharacterName(them)} open");
+            try
+            {
+                await SendTo(c, InstanceNpcs.TradeOpen(them.Id, PlayerTradeMine, PlayerTradeTheirs, PlayerTradeOpenFlags, CharacterName(them), -1),
+                    $"0x00b8 trade with {CharacterName(them)} open");
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+            {
+                await CancelPlayerTrade(c, $"trade open failed: {ex.Message}");
+                return;
+            }
         }
     }
 
@@ -687,7 +705,7 @@ lock (trade.Lock)
                         [], [.. group.Select(i => i.Item)]), $"0x00bf trade cancelled: restore {group.Count()} item(s)");
                 await EndTradeView(c, trade.Other(c), accepted: false);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { c.Trade = null; c.TradeRequestTo = 0; }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { c.Trade = null; c.TradeRequestTo = 0; }
         }
     }
 

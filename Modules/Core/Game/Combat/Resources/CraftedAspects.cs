@@ -155,10 +155,12 @@ public static partial class Game
         };
     }
 
-    // The worn grant behind the aspect is still on the equipment: match by (HostId, EffectId) and refresh SkillId
-    // rather than relying on fragile per-snapshot skill IDs.
-    static bool CraftedAspectSourcePresent(Player player, string effectId, CraftedAspectSlot slot)
+    // The worn grant behind the aspect is still on the equipment: match by (HostId, EffectId), refresh SkillId, and
+    // reprice reservation cost/efficiency/life-conversion so passive/gear changes take effect immediately.
+    static bool CraftedAspectSourcePresent(Player player, string effectId, CraftedAspectSlot slot,
+        bool refreshReservation, out bool reservationChanged)
     {
+        reservationChanged = false;
         var match = PlayerSkillSourcesLocked(player).FirstOrDefault(s => s.Active
             && s.WornGrant is { } grant && grant.EffectId == effectId
             && (slot.HostId == 0 || grant.Host == slot.HostId)
@@ -167,11 +169,15 @@ public static partial class Game
         slot.SkillId = match.Id;
         slot.Effect = match.Effect;
         slot.HostId = matchedGrant.Host;
-        if (slot.ReservationPercent <= 0)
+        if (refreshReservation || slot.ReservationPercent <= 0)
         {
             var gem = SupportedSkill(player, match.Id);
             if (SkillsFor(player).Reservation(match.Effect, gem.Level) is not { } raw) return false;
+            int prevPct = slot.ReservationPercent;
+            bool prevLife = slot.ReservesLife;
+            int prevEff = slot.EfficiencyPct;
             PopulateCraftedAspectSlot(player, effectId, match.Id, match.Effect, matchedGrant.Host, raw, gem, slot);
+            reservationChanged = prevPct != slot.ReservationPercent || prevLife != slot.ReservesLife || prevEff != slot.EfficiencyPct;
         }
         return true;
     }
@@ -179,13 +185,13 @@ public static partial class Game
     // And the character can run it now: alive, outside a town and not between areas.
     static bool CraftedAspectSourceAvailable(Player player, string effectId, CraftedAspectSlot slot) =>
         !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0 && !InTown(player)
-        && CraftedAspectSourcePresent(player, effectId, slot);
+        && CraftedAspectSourcePresent(player, effectId, slot, refreshReservation: false, out _);
 
     // One slot's state: gone for good when its worn grant left the equipment, suspended while the character cannot run it
     // (dead, in a town, between areas) and running again when it can. False when the slot must be dropped.
-    static bool ReconcileCraftedAspectLocked(Player player, string effectId, CraftedAspectSlot slot)
+    static bool ReconcileCraftedAspectLocked(Player player, string effectId, CraftedAspectSlot slot, bool refreshReservation = true)
     {
-        if (!CraftedAspectSourcePresent(player, effectId, slot))
+        if (!CraftedAspectSourcePresent(player, effectId, slot, refreshReservation, out bool reservationChanged))
         {
             DeactivateCraftedAspectLocked(player, effectId, slot);
             if (!player.Closed && !player.LeavingArea)
@@ -198,7 +204,17 @@ public static partial class Game
             if (slot.Active) DeactivateCraftedAspectLocked(player, effectId, slot);
             return true;
         }
-        if (slot.Active) return true;
+        if (slot.Active)
+        {
+            if (reservationChanged)
+            {
+                ClampReservedResources(player);
+                player.AuraStatsDirty = true;
+                MarkPlayerStats(player, PlayerStatStep.Auras);
+                player.Frames.Area?.Life.Changed(player);
+            }
+            return true;
+        }
         if (!ReservationBudgetFits(player, slot.ReservationPercent, slot.ReservesLife, slot.EfficiencyPct)) return true;
         slot.Active = true;
         slot.NextPulseAt = AreaTime(player);
@@ -242,7 +258,7 @@ public static partial class Game
                 RestoreRememberedCraftedAspectsLocked(player, bundle);
                 if (bundle.Active.Count == 0) return;
                 foreach (var (effectId, slot) in bundle.Active.ToArray())
-                    if (!ReconcileCraftedAspectLocked(player, effectId, slot)) bundle.Active.Remove(effectId);
+                    if (!ReconcileCraftedAspectLocked(player, effectId, slot, refreshReservation: true)) bundle.Active.Remove(effectId);
             }
             finally { bundle.Reconciling = false; }
         }
@@ -313,10 +329,13 @@ public static partial class Game
         }
     }
 
+    internal static void ForgetRememberedCraftedAspects(Player player) =>
+        RememberedAspects.TryRemove(CharacterName(player), out _);
+
     internal static void ClearAllCraftedAspects()
     {
-        RememberedAspects.Clear();
         foreach (var (player, _) in CraftedAspectBundles) ClearCraftedAspects(player);
+        RememberedAspects.Clear();
         foreach (var (monster, state) in SolarisExposures)
         {
             if (state.Area is { } area && state.MonsterId != 0)
@@ -404,7 +423,7 @@ public static partial class Game
                 if (bundle.Active.Count == 0) return;
                 foreach (var (effectId, slot) in bundle.Active.ToArray())
                 {
-                    if (!ReconcileCraftedAspectLocked(player, effectId, slot)) bundle.Active.Remove(effectId);
+                    if (!ReconcileCraftedAspectLocked(player, effectId, slot, refreshReservation: false)) bundle.Active.Remove(effectId);
                     if (!slot.Active) continue;
                     if (effectId == AspectOfTheBrineKingEffect)
                     {
@@ -487,7 +506,7 @@ public static partial class Game
                 if (bundle.Active.Count == 0) return null;
                 foreach (var (effectId, slot) in bundle.Active.ToArray())
                 {
-                    if (!ReconcileCraftedAspectLocked(player, effectId, slot)) bundle.Active.Remove(effectId);
+                    if (!ReconcileCraftedAspectLocked(player, effectId, slot, refreshReservation: true)) bundle.Active.Remove(effectId);
                     if (!slot.Active || !CurrentGameWork) continue;
                     player.Area.Buffs.Keep(player.Id, new(CraftedAspectBuffRow(effectId), player.Id, slot.SkillId));
                     if (effectId == AspectOfSolarisEffect && !InGracePeriod(player) && now >= slot.NextPulseAt)

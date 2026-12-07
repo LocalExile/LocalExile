@@ -2579,7 +2579,7 @@ public sealed partial class MercenaryModule
             player.Minions.OutputQueue.Add(new(
                 InstanceEntities.PlayerMinionsChange(player.Id,
                     [new(comp.EntityId, 0, MercenaryMinionType)], CanDetonateMines(player)),
-                $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}", WorldId: player.Id));
+                $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}", WorldId: player.Id) { Private = true });
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(comp.EntityId),
                 $"0x02bd remove dead mercenary 0x{comp.EntityId:x}", comp.EntityId, m, RemovesObject: true));
         }

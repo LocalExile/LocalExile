@@ -69,10 +69,12 @@ public sealed class PlayerMinions
     public sealed record Output(byte[] Packet, string? Log, uint? TargetId = null, SpawnedMonster? Target = null,
         OutputKind Kind = OutputKind.Packet, double Until = 0, int Action = 0,
         AreaTransitionObject? Transition = null, MonsterInfo? Kill = null, IReadOnlyList<AcceptedCharges>? Charges = null, IReadOnlyList<(byte Row, uint[] Items)>? GemRows = null, long GemLayout = 0, (int X, int Y)? At = null, (ushort Row, byte Level)? MonsterType = null,
-        RighteousFireRingReceipt? RighteousFireRing = null, uint? WorldId = null, bool CreatesObject = false, bool RemovesObject = false, byte DeathKind = 0,
-        /// <summary>This player's own view (a quest item's ground object): its create and records are sent with the
-        /// player as the viewer, so they never enter the area's shared record.</summary>
-        bool Private = false);
+        RighteousFireRingReceipt? RighteousFireRing = null, uint? WorldId = null, bool CreatesObject = false, bool RemovesObject = false, byte DeathKind = 0)
+    {
+        /// <summary>This player's own view (a quest item's ground object or private minion roster update): its create
+        /// and records are sent with the player as the viewer, so they never enter the area's shared record.</summary>
+        public bool Private { get; init; }
+    }
     public sealed record AcceptedCharges(bool KillEvent, bool Critical, MonsterRarity Rarity, string? Effect,
         IReadOnlyDictionary<uint, int>? Skill, bool Primary, double At, bool Killed = false, bool Frozen = false,
         int Poisons = 0, bool Bleeding = false, bool Marked = false, bool SelfBleeding = false, bool SelfPoisoned = false)

@@ -236,6 +236,9 @@ internal static class DeepwaterExtraction
         {
             if (DeckChestAt(player) is { } chest && await world.WalkUpTo(chest.X, chest.Y, (Info(CollectionChest)?.Size ?? 1) + 2, requestedAt))
             {
+                player.StashOpen = false;
+                player.GuildStashOpen = false;
+                player.TradeStashOpen = false;
                 player.BenchOpen = false;
                 player.ModuleWindow = CollectionWindow;
                 player.ModuleWindowAnchor = (CollectionWindow, chest.X, chest.Y);

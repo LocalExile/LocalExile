@@ -1324,8 +1324,9 @@ public static class AreaPopulation
     /// arrival and the area transitions as the packs keep, and <paramref name="spacing"/> from every taken cell (the
     /// placed monsters, other encounters), and never inside a sub-area an ExtraTerrainFeatures row adds (the Sacred
     /// Grove beside a map, a Harvest grove's room): that room holds its own mechanic, not another league's content.
-    /// Only cells the arrival walks to count (the walk map of a generated map has walled-off pockets); null when no
-    /// such cell is free of the taken cells, or when the area has no cell at all.</summary>
+    /// Only cells the arrival walks to count (the walk map of a generated map has walled-off pockets); falls back to
+    /// the reachable candidate farthest from the nearest taken cell when every candidate is within <paramref name="spacing"/>,
+    /// and returns null only when no reachable candidate exists.</summary>
     public static (int X, int Y)? EncounterSpot(int w, int h, Func<int, int, bool> walkable, (int X, int Y) arrival,
         IReadOnlyList<(int X, int Y)> transitions, IReadOnlyList<(int X, int Y)> taken, Random rng, int spacing = 20,
         IReadOnlyList<(int X0, int Y0, int X1, int Y1)>? featureAreas = null)

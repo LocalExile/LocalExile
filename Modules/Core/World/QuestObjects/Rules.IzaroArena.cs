@@ -210,9 +210,10 @@ static partial class QuestobjectsRules
     // The trial ends: what of the arena's mechanic is still on stays on Izaro for the run's later trials (the earlier
     // trials' gargoyles killed here are gone), the risen statues and idols go down with their elevators. His line after the end
     // line: the arena's mechanic's (IzaroFinish…), or null.
-    static async Task<string?> EndIzaroMechanics(Player player)
+    static async Task<string?> EndIzaroMechanics(Player player, IzaroArena? explicitArena = null)
     {
-        if (!IzaroArenas.TryGetValue(player, out var arena)) return null;
+        var arena = explicitArena ?? (IzaroArenas.TryGetValue(player, out var found) ? found : null);
+        if (arena is null) return null;
         string? finish = null;
         List<StatueSlot> risen;
         List<IdolSlot> idolsUp;

@@ -150,6 +150,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadCampaignCombatAreas();
         global::CampaignDoors.LoadGameData();
         global::CampaignChests.LoadGameData();
+        global::VaalSideAreas.LoadGameData();
         global::MapVaultMechanism.LoadGameData();
         global::MalachaiEncounter.LoadGameData();
         global::WeaponIdentity.LoadGameData();
@@ -258,6 +259,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.ChestsOpened.Add(module.Manifest.Id, CampaignChests.OpenNear);
         GameEvents.BreakablesHit.Add(module.Manifest.Id, CampaignChests.BreakablesHit);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { CampaignChests.Leave(player); return Task.CompletedTask; });
+        GameEvents.CharacterAtRest.Add(module.Manifest.Id, player => { global::Game.ForgetRememberedCraftedAspects(player); return Task.CompletedTask; });
         LeagueLockers.Register(module);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapEssences.Opening);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabBosses.Opening);

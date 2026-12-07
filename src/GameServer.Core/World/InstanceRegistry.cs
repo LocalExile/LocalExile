@@ -152,7 +152,12 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
 
     /// <summary>Live instances of an area, newest first.</summary>
     public IReadOnlyList<AreaInstanceState> List(ushort area, string? character = null, string? league = null, bool solo = false,
-        string? soloIdentity = null, IReadOnlyCollection<string>? party = null)
+        string? soloIdentity = null) =>
+        List(area, character, league, solo, soloIdentity, party: null);
+
+    /// <summary>Live instances of an area visible to <paramref name="character"/> and <paramref name="party"/>, newest first.</summary>
+    public IReadOnlyList<AreaInstanceState> List(ushort area, string? character, string? league, bool solo,
+        string? soloIdentity, IReadOnlyCollection<string>? party)
     {
         lock (_lock)
         {

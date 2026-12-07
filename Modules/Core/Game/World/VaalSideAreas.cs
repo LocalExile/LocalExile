@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
@@ -17,6 +18,7 @@ public static class VaalSideAreas
     const int SideAreaModDomain = 5;
     const string SideAreaModTag = "secret_area";
     const string VaalGemPrefix = "Metadata/Items/Gems/SkillGemVaal";
+    const string VaalBreachGemId = "Metadata/Items/Gems/SkillGemVaalPortal";
     static readonly string[] SacrificeLowFragments =
     [
         "Metadata/Items/MapFragments/VaalFragment1_2", // Dawn
@@ -40,8 +42,8 @@ public static class VaalSideAreas
 
     sealed class EntranceState
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
-        public readonly Dictionary<(int X, int Y), ulong> Instances = [];
+        public readonly ConcurrentDictionary<(int X, int Y), ulong> Instances = new();
+        public readonly ConcurrentDictionary<(int X, int Y), TaskCompletionSource<ulong>> InFlight = new();
     }
 
     static readonly RuleTable<InstanceState, VesselState> Vessels = new();
@@ -50,6 +52,19 @@ public static class VaalSideAreas
     static VesselDef? CachedVesselDef;
     static bool VesselDefLoaded;
     static Dictionary<string, (IReadOnlyList<string> Components, StateMachineData? StateMachine)>? CachedObjectTypes;
+
+    /// <summary>Refreshes cached Vaal Vessel and transition object-type metadata on game-data load/reload.</summary>
+    public static void LoadGameData()
+    {
+        lock (LookupLock)
+        {
+            CachedVesselDef = null;
+            VesselDefLoaded = false;
+            CachedObjectTypes = null;
+        }
+        if (ClientTables.Has("Chests")) _ = ResolveVesselDef();
+        if (ClientTables.Has("ObjectTypes")) _ = ResolveTransitionType(AreaTransitionObject.MetadataPath);
+    }
 
     static string EntranceSaveKey(int x, int y) => $"VaalSideArea.entrance.{x}.{y}";
 
@@ -152,10 +167,10 @@ public static class VaalSideAreas
             {
                 var blob = new QuestObject(state.X, state.Y, def.Components, state.Rotation, state.Z, def.Model,
                     TransitionState: (byte)(opened ? def.States : 1), Opened: opened).Blob();
-                await SendWorldCreate(player, state.Id,
+                if (await SendWorldCreate(player, state.Id,
                     () => InstanceEntities.CreateObject(state.Id, InstanceEntities.ObjectTypeHash(def.Id), blob),
-                    $"0x02bb Vaal Vessel 0x{state.Id:x} at ({state.X}, {state.Y})", wake: true, awaitBirth: false);
-                state.Shown = true;
+                    $"0x02bb Vaal Vessel 0x{state.Id:x} at ({state.X}, {state.Y})", wake: true, awaitBirth: false))
+                    state.Shown = true;
             }
             player.SetBlocker(state.Id, state.X, state.Y, 1);
         }
@@ -271,9 +286,11 @@ public static class VaalSideAreas
 
         var allDrops = new List<ItemDrops.Drop>();
 
-        // 1. Guaranteed Vaal Skill Gem and/or Sacrifice fragment.
+        // 1. Guaranteed Vaal Skill Gem (excluding Breach-only Vaal Breach) and/or Sacrifice fragment.
         var vaalGems = catalog.All
-            .Where(t => t.Supported && t.Id.StartsWith(VaalGemPrefix, StringComparison.Ordinal) && t.DropLevel <= level)
+            .Where(t => t.Supported && t.Id.StartsWith(VaalGemPrefix, StringComparison.Ordinal)
+                && !string.Equals(t.Id, VaalBreachGemId, StringComparison.Ordinal)
+                && t.DropLevel <= level)
             .ToArray();
         var fragments = new List<ItemCatalog.BaseType>();
         if (level >= 36)
@@ -433,24 +450,41 @@ public static class VaalSideAreas
             || !TryBeginObjectWalk(player, requestedAt, gate.GridX, gate.GridY, 3, out var walk)) return true;
         if (walk.Arrive > walk.Now) await AreaDelay(player, walk.Arrive - walk.Now);
         if (!PlayerActionCurrent(player, walk.Action)) return true;
+        if (!GameServer.Core.World.PlayerWalk.InWalkUpRange(walk.Stop, (gate.GridX, gate.GridY), 3))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Vaal side area gate 0x{use.TargetId:x} out of reach from ({walk.Stop.X}, {walk.Stop.Y})");
+            return true;
+        }
         if (origin is { } back)
         {
             bool gone = back.Instance != 0 && await AreaInstances.Gone(player, back.Area, back.Instance);
-            var transfer = gone
-                ? new PendingTransfer(back.Area, 0, false, AtSpawn: true)
-                : new PendingTransfer(back.Area, back.Instance, false, ArriveAt: (back.X, back.Y));
+            if (!PlayerActionCurrent(player, walk.Action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                return true;
+            PendingTransfer transfer;
+            if (!gone)
+                transfer = new PendingTransfer(back.Area, back.Instance, false, ArriveAt: (back.X, back.Y));
+            else if (MapDevices.IsMapArea(back.Area))
+                transfer = ExpiredMapFallbackTransfer(player);
+            else
+                transfer = new PendingTransfer(back.Area, 0, false, AtSpawn: true);
             await ChangeArea(player, transfer, "Vaal side area return");
             return true;
         }
         // In: share one side-area instance per parent-instance entrance so co-op party members enter together.
-        // Scale campaign Vaal side areas to min(68, parentLevel + 1) and attach 1-2 corrupted Domain-5 mods.
+        // Scale campaign Vaal side areas to min(68, parentLevel + 1) and map Vaal side areas to the map's level,
+        // attaching 1-2 corrupted Domain-5 mods.
         var parentInstance = player.Instance;
         var entranceKey = (gate.GridX, gate.GridY);
         var entranceState = parentInstance is not null ? Entrances.GetOrCreateValue(parentInstance) : null;
-        if (entranceState is not null) await entranceState.Gate.WaitAsync();
-        try
+        while (true)
         {
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+            if (!PlayerActionCurrent(player, walk.Action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                return true;
+            if (entranceState is not null && entranceState.InFlight.TryGetValue(entranceKey, out var pending))
+            {
+                await pending.Task;
+                continue;
+            }
             ulong sharedInstance = 0;
             if (entranceState is not null && parentInstance is not null)
             {
@@ -458,11 +492,16 @@ public static class VaalSideAreas
                     && parentInstance.ContentState.TryGetValue(EntranceSaveKey(gate.GridX, gate.GridY), out var rawId)
                     && ulong.TryParse(rawId, out var savedId))
                     sharedInstance = savedId;
-                if (sharedInstance != 0 && await AreaInstances.Gone(player, gate.DestinationHash16, sharedInstance))
+                if (sharedInstance != 0)
                 {
-                    sharedInstance = 0;
-                    entranceState.Instances.Remove(entranceKey);
-                    parentInstance.ContentState.TryRemove(EntranceSaveKey(gate.GridX, gate.GridY), out _);
+                    if (await AreaInstances.Gone(player, gate.DestinationHash16, sharedInstance))
+                    {
+                        entranceState.Instances.TryRemove(new KeyValuePair<(int X, int Y), ulong>(entranceKey, sharedInstance));
+                        parentInstance.ContentState.TryRemove(new KeyValuePair<string, string>(EntranceSaveKey(gate.GridX, gate.GridY), sharedInstance.ToString()));
+                        sharedInstance = 0;
+                    }
+                    if (!PlayerActionCurrent(player, walk.Action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                        return true;
                 }
             }
             if (sharedInstance != 0)
@@ -471,28 +510,71 @@ public static class VaalSideAreas
                     "Vaal side area entrance (shared)");
                 return true;
             }
-            int parentLevel = Math.Clamp(ServerLevels.PlayedLevel(player.Layout.Id, player.Seed), 1, 100);
-            int level = MapDevices.IsMapArea(player.Layout.Hash) ? parentLevel : Math.Min(68, parentLevel + 1);
-            string sideId = AreaTransitionCatalog.IdOf(gate.DestinationHash16) ?? "";
-            var area = new MapDevice.MapArea(gate.DestinationHash16, sideId, AreaTransitionCatalog.NameOf(gate.DestinationHash16) ?? sideId, 0)
-            { Level = level };
-            var modRng = new Random(HashCode.Combine(player.Seed, gate.GridX, gate.GridY, 0x5641414c));
-            var mods = RollCorruptedMods(player, level, modRng);
-            var run = new MapDevice.Run(CharacterName(player), area, mods,
-                ReturnTo: new(player.Layout.Hash, player.InstanceNumber, gate.GridX, gate.GridY)) { Atlas = false };
-            var transfer = new PendingTransfer(area.Hash16, 0, New: true, AtSpawn: true)
+            TaskCompletionSource<ulong>? created = null;
+            if (entranceState is not null)
             {
-                Map = run,
-                Done = response =>
+                created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!entranceState.InFlight.TryAdd(entranceKey, created))
+                    continue;
+            }
+            void CompleteInFlight(ulong instanceId)
+            {
+                if (entranceState is null || created is null) return;
+                entranceState.InFlight.TryRemove(new KeyValuePair<(int X, int Y), TaskCompletionSource<ulong>>(entranceKey, created));
+                created.TrySetResult(instanceId);
+            }
+            bool handedToTransfer = false;
+            try
+            {
+                if (entranceState is not null && entranceState.Instances.TryGetValue(entranceKey, out ulong raced) && raced != 0)
                 {
-                    if (!response.Ok || response.Instance == 0 || entranceState is null || parentInstance is null) return;
-                    entranceState.Instances[entranceKey] = response.Instance;
-                    parentInstance.ContentState[EntranceSaveKey(gate.GridX, gate.GridY)] = response.Instance.ToString();
-                },
-            };
-            await ChangeArea(player, transfer, "Vaal side area entrance");
-            return true;
+                    CompleteInFlight(raced);
+                    await ChangeArea(player, new PendingTransfer(gate.DestinationHash16, raced, New: false, AtSpawn: true),
+                        "Vaal side area entrance (shared)");
+                    return true;
+                }
+                int parentLevel = Math.Clamp(
+                    MapRunOf(player) is { Area.Level: > 0 } parentRun
+                        ? parentRun.Area.Level
+                        : ServerLevels.PlayedLevel(player.Layout.Id, player.Seed),
+                    1, 100);
+                int level = MapDevices.IsMapArea(player.Layout.Hash) ? parentLevel : Math.Min(68, parentLevel + 1);
+                string sideId = AreaTransitionCatalog.IdOf(gate.DestinationHash16) ?? "";
+                var area = new MapDevice.MapArea(gate.DestinationHash16, sideId, AreaTransitionCatalog.NameOf(gate.DestinationHash16) ?? sideId, 0)
+                { Level = level };
+                var modRng = new Random(HashCode.Combine(player.Seed, gate.GridX, gate.GridY, 0x5641414c));
+                var mods = RollCorruptedMods(player, level, modRng);
+                var run = new MapDevice.Run(CharacterName(player), area, mods,
+                    ReturnTo: new(player.Layout.Hash, player.InstanceNumber, gate.GridX, gate.GridY)) { Atlas = false };
+                var transfer = new PendingTransfer(area.Hash16, 0, New: true, AtSpawn: true)
+                {
+                    Map = run,
+                    Done = response =>
+                    {
+                        ulong inst = response.Ok ? response.Instance : 0;
+                        if (inst != 0 && entranceState is not null && parentInstance is not null)
+                        {
+                            entranceState.Instances[entranceKey] = inst;
+                            parentInstance.ContentState[EntranceSaveKey(gate.GridX, gate.GridY)] = inst.ToString();
+                        }
+                        CompleteInFlight(inst);
+                    },
+                };
+                if (created is not null)
+                    _ = player.Connection.Ended.Task.ContinueWith(_ => CompleteInFlight(0), TaskScheduler.Default);
+                handedToTransfer = true;
+                await ChangeArea(player, transfer, "Vaal side area entrance");
+                return true;
+            }
+            catch
+            {
+                CompleteInFlight(0);
+                throw;
+            }
+            finally
+            {
+                if (!handedToTransfer) CompleteInFlight(0);
+            }
         }
-        finally { entranceState?.Gate.Release(); }
     }
 }

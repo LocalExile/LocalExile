@@ -143,6 +143,16 @@ public sealed partial class AccountStash
     public static AccountStash ForLeague(string? league, ItemCatalog catalog) =>
         Create(LeagueKey(league), catalog, FirstInventoryId, FirstItemId, []);
 
+    /// <summary>Shared module-data container for a guild hideout, persisted in <c>characters.db</c> under a canonical
+    /// key without double-prefixing <c>guild:</c> or allocating unused guild stash starter tabs.</summary>
+    public static AccountStash ForGuildData(string guildOwner, ItemCatalog catalog)
+    {
+        string normalized = guildOwner.StartsWith("guild:", StringComparison.OrdinalIgnoreCase)
+            ? guildOwner[6..]
+            : guildOwner;
+        return Create("guild-hideout:" + normalized, catalog, GuildFirstInventoryId, GuildFirstItemId, []);
+    }
+
     /// <summary>The guild stash of the account (no guilds yet: each account is its own guild), scoped to the full league.
     /// Standard retains the legacy "guild:&lt;account&gt;" key. SSF never opens or creates a guild stash.</summary>
     public static AccountStash ForGuild(string account, ItemCatalog catalog, string? league = null, bool solo = false) =>
@@ -933,6 +943,29 @@ public sealed partial class AccountStash
             if (at < 0) return null;
             it = items[at];
             items.RemoveAt(at);
+            if (it.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
+        }
+        Persist(tab);
+        return it;
+    }
+
+    /// <summary>Atomically validates and takes <paramref name="itemId"/> from <paramref name="tab"/> under one lock,
+    /// returning null without mutation if the tab is hidden/missing, not public when <paramref name="requirePublic"/>
+    /// is set, or <paramref name="match"/> rejects the current tab name and item.</summary>
+    public InventoryItem? TakeMatching(int tab, uint itemId, Func<string, InventoryItem, bool> match, bool requirePublic = false)
+    {
+        InventoryItem it;
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            var t = _tabs[tab];
+            if (t.Saved.Hidden || t.Saved.UniqueCategory != 0) return null;
+            if (requirePublic && !t.Saved.Public) return null;
+            int at = t.Items.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            it = t.Items[at];
+            if (!match(t.Saved.Name, it)) return null;
+            t.Items.RemoveAt(at);
             if (it.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
         }
         Persist(tab);

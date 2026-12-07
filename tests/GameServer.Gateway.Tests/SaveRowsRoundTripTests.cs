@@ -147,9 +147,9 @@ public sealed class SaveRowsRoundTripTests : IDisposable
             PantheonMinor: "Abberath",
             AttackInPlaceSlots: 0x05,
             SkillBarMask52: 0x0A,
-            Stance: "Blood",
-            KilledVarieties: ["ZombieBossExtract"])
+            Stance: "Blood")
         {
+            KilledVarieties = ["ZombieBossExtract"],
             Unknown = unknownMap,
         };
 

@@ -20,7 +20,7 @@ public static partial class Game
             {
                 int breakRadius = state.Cleave is { } cleaveArea ? Math.Max(2, cleaveArea.Radius)
                     : state.ReaveArc is { } reaveArea ? Math.Max(2, reaveArea.Radius)
-                    : state.Wave && state.WaveLength > 0 ? Math.Max(2, (int)Math.Ceiling(state.WaveLength))
+                    : state.Wave ? Math.Max(2, state.Radius)
                     : state.Radius > 0 ? Math.Max(2, state.Radius)
                     : Math.Max(2, MeleeSkillReach(state.Player, state.Weapon, state.Gem.Effect, state.SkillStats));
                 await GameEvents.RunBreakablesHit(state.Player, state.Centre, breakRadius);

@@ -124,7 +124,11 @@ public sealed class PortalsModule : IModule
             }
             (string Owner, int X, int Y, ushort ReturnToTown, ushort BackArea, ulong BackInstance)? peerPortal = null;
             lock (player.PeerPortals)
-                if (player.PeerPortals.TryGetValue(use.TargetId, out var pp)) peerPortal = pp;
+                if (player.PeerPortals.TryGetValue(use.TargetId, out var pp))
+                {
+                    var backInfo = player.PeerBackPortals.GetValueOrDefault(use.TargetId);
+                    peerPortal = (pp.Owner, pp.X, pp.Y, pp.ReturnToTown, backInfo.BackArea, backInfo.BackInstance);
+                }
             if (peerPortal is { } clickedPeer)
             {
                 // In the town the owner's portal leads to: it leads back into the area instance it was opened in.
@@ -139,8 +143,7 @@ public sealed class PortalsModule : IModule
                         lock (player.PeerPortals)
                             return player.PeerPortals.TryGetValue(use.TargetId, out var live)
                                 && live.X == clickedPeer.X && live.Y == clickedPeer.Y;
-                    },
-                    portalOwner: clickedPeer.Owner);
+                    });
                 return true;
             }
             (int X, int Y, int Index)? portal;

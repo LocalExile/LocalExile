@@ -1241,6 +1241,7 @@ public static partial class Game
         foreach (uint id in projectiles)
             await Game.SendWorldRemoval(player, id, $"0x02bd remove projectile 0x{id:x} (leaving area)",
                 still: () => !player.Closed);
+        if (player.Closed || player.Character.HardcoreDeathRecorded || !ReferenceEquals(player.PendingTransfer, t)) return;
         await Send(player, InstanceTransfer.ChangeArea(t.Area), $"0x02b4 change area to 0x{t.Area:x4} ({why})");
         // If the client never acknowledges, move it anyway after a moment.
         _ = AreaFrames.Start(async () => { await AreaDelay(player, 2); if (ReferenceEquals(player.PendingTransfer, t)) await RunTransfer(player, t); });
@@ -1256,26 +1257,33 @@ public static partial class Game
         }
     }
 
+    static readonly RuleTable<Player, Lock> TransferClaimLocks = new();
+
     /// <summary>Cancels an in-flight area change from outside the transfer flow — a Hardcore death while the move is in
     /// flight. Nulling the ticket alone left <see cref="Player.LeavingArea"/> set, so every LeavingArea-gated path (the
-    /// death screen, Resurrect) did nothing and the player stayed out of the instance's presence.</summary>
+    /// death screen, Resurrect) did nothing and the player stayed out of the instance's presence. If <see cref="Transfer"/>
+    /// already claimed the ticket (or already accepted the move), <see cref="Transfer"/> owns the single cancellation.</summary>
     public static async Task CancelAreaChange(Player player)
     {
-        var t = player.PendingTransfer;
-        player.PendingTransfer = null;
-        if (t is null && !player.LeavingArea) return;
+        PendingTransfer? t;
+        lock (TransferClaimLocks.GetOrCreateValue(player))
+        {
+            if (player.TransferAccepted) return;
+            t = player.PendingTransfer;
+            player.PendingTransfer = null;
+        }
+        if (t is null) return;
         try
         {
             await RunOnAreaFrame(player, async () =>
             {
                 var failure = new ControlResponse { Ok = false, Error = "cancelled" };
-                t?.Done?.Invoke(failure);
+                t.Done?.Invoke(failure);
                 ResumeVitalsAfterFailedTransfer(player);
                 player.ResumeAfterFailedTransfer();
                 await SendCancelChangeArea(player);
                 await GameEvents.RunTransferFailed(player);
-                if (t is not null)
-                    foreach (var resolved in GameEvents.TransferResolved.For(player)) await resolved(player, t, failure);
+                foreach (var resolved in GameEvents.TransferResolved.For(player)) await resolved(player, t, failure);
             });
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
@@ -1344,8 +1352,11 @@ public static partial class Game
     public static async Task Transfer(Player player,
         PendingTransfer t, Func<ControlRequest, Task<ControlResponse>>? control = null)
     {
-        if (!ReferenceEquals(player.PendingTransfer, t)) return; // the acknowledgement and fallback timer can race
-        player.PendingTransfer = null;
+        lock (TransferClaimLocks.GetOrCreateValue(player))
+        {
+            if (!ReferenceEquals(player.PendingTransfer, t)) return; // the acknowledgement, fallback timer, and CancelAreaChange can race
+            player.PendingTransfer = null;
+        }
         string remote = player.Connection.Remote;
         var call = control ?? (request => InstanceControl.CallAsync(request));
 

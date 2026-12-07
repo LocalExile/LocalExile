@@ -183,7 +183,7 @@ static partial class QuestobjectsRules
         var ground=new WorldItemObject(x,y,item);
         if(player.Instance.PlaceTutorialItem(TutorialObjects.DropKey(CharacterName(player),tutorial,support),ground,player) is not uint id) return [];
         return [new(InstanceEntities.CreateObject(id,InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),ground.Blob(justDropped: true)),
-            $"0x02bb tutorial {(support?"support":"skill")} gem {Items.GemName(item)} at ({x},{y})", WorldId: id, CreatesObject: true, Private: true),
-            new(InstanceProtocol.EnterWakeZone(id),null, WorldId: id, Private: true)];
+            $"0x02bb tutorial {(support?"support":"skill")} gem {Items.GemName(item)} at ({x},{y})", WorldId: id, CreatesObject: true) { Private = true },
+            new(InstanceProtocol.EnterWakeZone(id),null, WorldId: id) { Private = true }];
     }
 }

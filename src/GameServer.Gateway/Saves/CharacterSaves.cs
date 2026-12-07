@@ -101,9 +101,10 @@ public static class CharacterSaves
         Dictionary<ushort, ushort>? TattooKeystones = null, List<List<ushort>>? AtlasPassivePresets = null,
         ushort? AtlasPassivePoints = null, string? SelectedAtlasLayout = null, Dictionary<string, string>? ModuleData = null,
         List<string>? QuestRefundsCredited = null, string? PantheonMajor = null, string? PantheonMinor = null,
-        ushort? AttackInPlaceSlots = null, ushort? SkillBarMask52 = null, string? Stance = null,
-        List<string>? KilledVarieties = null)
+        ushort? AttackInPlaceSlots = null, ushort? SkillBarMask52 = null, string? Stance = null)
     {
+        /// <summary>MonsterVarieties Ids whose death freed a room NPC (<see cref="AddKilledVarieties"/>).</summary>
+        public List<string>? KilledVarieties { get; init; }
         /// <summary>Fields this build doesn't know (a newer build wrote them): kept as they are by the next write.</summary>
         [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; init; }
     }
@@ -330,12 +331,6 @@ public static class CharacterSaves
             if (active && !string.IsNullOrWhiteSpace(effectId)) list.Add(effectId);
             return WriteModuleDataKey(save, CraftedAspectsModuleDataKey, list.Count == 0 ? null : string.Join(',', list));
         });
-    }
-
-    public static void ClearCraftedAspects(string character)
-    {
-        if (RememberedCraftedAspects(character).Count == 0) return;
-        Update(character, save => WriteModuleDataKey(save, CraftedAspectsModuleDataKey, null));
     }
 
     public static IReadOnlyList<string> RememberedCooldownTriggers(string character) =>

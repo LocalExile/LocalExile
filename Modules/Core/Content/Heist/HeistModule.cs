@@ -126,6 +126,7 @@ public sealed partial class HeistModule : IModule
     {
         LoadData();
         string id = module.Manifest.Id;
+        VendorStock.Provide(id, WhakanoStock.NpcId, WhakanoStock.Open);
         module.Lifetime.Own(new Cleanup(() =>
         {
             _states.Clear();

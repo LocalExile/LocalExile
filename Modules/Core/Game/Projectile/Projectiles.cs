@@ -500,7 +500,7 @@ public static partial class Game
             }
             Runtime.Clear();
             foreach (var visual in visuals.Values) Player.UntrackProjectileObject(visual.Id);
-            visuals.Clear(); flightRays.Clear(); later.Clear(); output.Writer.TryComplete();
+            visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear(); later.Clear(); output.Writer.TryComplete();
         }
 
         void RetireSkillEffectObject(uint id)
