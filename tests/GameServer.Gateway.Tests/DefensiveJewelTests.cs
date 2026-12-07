@@ -22,4 +22,18 @@ public class DefensiveJewelTests
         Assert.Equal(2, result.ChaosMaxResistance);
         Assert.Equal(result.ColdResistance - 90, result.ColdOvercapEvasionPct);
     }
+
+    [Fact]
+    public void Overcapped_fire_resistance_increases_armour_only_while_the_flag_is_set()
+    {
+        var sources = new Dictionary<uint, int> { [Stat.BaseFireDamageResistancePct] = 200 };
+        var bonus = Game.PassiveBonus(sources, default, default);
+        Assert.Equal(0, ResistanceOvercap.Applied(bonus, sources, 0, Program.Stats).FireOvercapArmourPct);
+        sources[ResistanceOvercap.FireArmourFlag] = 1;
+        bonus = Game.PassiveBonus(sources, default, default);
+        var result = ResistanceOvercap.Applied(bonus, sources, 0, Program.Stats);
+        Assert.Equal(result.FireResistance - result.FireMaxResistance - DamageModel.DefaultMaxResistance,
+            result.FireOvercapArmourPct);
+        Assert.True(result.FireOvercapArmourPct > 0);
+    }
 }

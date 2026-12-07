@@ -51,7 +51,7 @@ public static class CharacterStats
         int AccuracyMoreVsUniquePct = 0, int AccuracyMoreInCloseRangePct = 0,
         int ManaReservationEfficiencyPct = 0, int LifeReservationEfficiencyPct = 0,
         int AuraEffectPct = 0, int AuraAreaPct = 0, uint EnergyShield = 0,
-        int ColdOvercapEvasionPct = 0, int LightningOvercapCritPct = 0,
+        int ColdOvercapEvasionPct = 0, int LightningOvercapCritPct = 0, int FireOvercapArmourPct = 0,
         int SpellSuppressionWhileFullEnergyShield = 0, int? SpellSuppressionChanceUncapped = null,
         bool ArmourAppliesToChaosDamage = false, uint Ward = 0,
         bool AttackBlockAtMaximum = false, bool SpellBlockAtMaximum = false,
@@ -136,8 +136,9 @@ public static class CharacterStats
         int ManaReservationEfficiencyPct = 0, int LifeReservationEfficiencyPct = 0,
         int AuraEffectPct = 0, int AuraAreaPct = 0, decimal ArmourMorePct = 0, decimal EvasionMorePct = 0, decimal ExtraDefenceMorePct = 0, int EnergyShield = 0,
         // The overcapped-resistance flags' derived increases (ResistanceOvercap), computed once in PoolsFor from the
-        // final raw resistances and maxima: +1% per 1% of cold overcap on evasion, lightning overcap on crit chance.
-        int ColdOvercapEvasionPct = 0, int LightningOvercapCritPct = 0,
+        // final raw resistances and maxima: +1% per 1% of cold overcap on evasion, lightning overcap on crit chance,
+        // fire overcap on armour.
+        int ColdOvercapEvasionPct = 0, int LightningOvercapCritPct = 0, int FireOvercapArmourPct = 0,
         int ManaPerFourStrength = 0,
         // These local shield values are already included in Armour/Evasion/EnergyShield. Keep their identity so
         // shield-only increases can add to the global increase bucket without scaling other flat sources.
@@ -296,7 +297,9 @@ public static class CharacterStats
         // character's 15 base and gains 1% per 5 dexterity; armour has no base outside items and passives. The
         // overcapped cold resistance's increase is one of the evasion increases (it applies before the conversion, so
         // Iron Reflexes' converted evasion keeps it, as PoB's converted branch reads the same Evasion INC bucket).
-        int armourPct = ActorScale.Saturate((long)b.ArmourPct + (b.ArmourStrengthDivisor > 0 ? str / b.ArmourStrengthDivisor : 0));
+        // The overcapped fire resistance's increase is one of the armour increases, as cold's is for evasion.
+        int armourPct = ActorScale.Saturate((long)b.ArmourPct + b.FireOvercapArmourPct
+            + (b.ArmourStrengthDivisor > 0 ? str / b.ArmourStrengthDivisor : 0));
         // Native slot calculations add slot-specific increases to the applicable global bucket. Sum fractional
         // contributions before rounding the final rating (AR 0x142739a97, EV 0x14273114b, ES 0x142533297).
         // A further slot (the helmet, or the gloves and boots) has its own increase in the same way.
@@ -473,6 +476,7 @@ public static class CharacterStats
             LifeReservationEfficiencyPct: b.LifeReservationEfficiencyPct,
             AuraEffectPct: b.AuraEffectPct, AuraAreaPct: b.AuraAreaPct,
             ColdOvercapEvasionPct: b.ColdOvercapEvasionPct, LightningOvercapCritPct: b.LightningOvercapCritPct,
+            FireOvercapArmourPct: b.FireOvercapArmourPct,
             ArmourAppliesToChaosDamage: b.ArmourAppliesToChaosDamage,
             Ward: ward,
             EvasionWhileMoving: evasionWhileMoving)
