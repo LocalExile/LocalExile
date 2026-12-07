@@ -90,6 +90,8 @@ public static partial class Game
             else alive = true;
         }
         // Keep a defeated boss after its corpse leaves the roster. Check live twins and later forms too.
+        if (player.Layout.Id == TwilightTemple.Area && TwilightTemple.UsesEncounter(player))
+            return !alive && progress.Killed.Contains(TwilightTemple.SelectedBoss(player));
         return !alive && progress.Bosses.IsSubsetOf(progress.Killed);
     }
 
