@@ -2407,6 +2407,13 @@ public static partial class Game
             if (repeatable) spellRepeats = MonsterSpellRepeatCount(SkillsFor(player), a, m.Level, m.Effects);
             if (MonsterSwingOrderLocked(player, m, a, action, use is null && !area, seconds, now, seq, spellRepeats) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
+            if ((kaomsFlameblast || m.Variety?.Row == 4690 && a.Effect is >= 3127 and <= 3130)
+                && a.Effect is int flameblast)
+            {
+                var stats = NativeMonsterSkillStats(SkillsFor(player), flameblast, m.Level);
+                flameblastStages = NativeMonsterStat(stats, Stat.SkillRepeatCount);
+                m.BusyUntil = Math.Max(m.BusyUntil, startedAt + flameblastStages * seconds + player.LockstepActionTail);
+            }
             var (from, playerAt) = (order.From, order.Player);
             (beamOrigin, beamAim) = (from, playerAt);
             summonAim = playerAt;
@@ -2457,7 +2464,34 @@ public static partial class Game
 // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;
-        if (a.Effect == TempleScholarIncinerate && a.Projectile is not null)
+        if (flameblastStages > 0 && a.Effect is int blast)
+        {
+            if (!await WaitMonsterActionTime(player, id, m, action, startedAt + flameblastStages * seconds))
+                return false;
+            var stats = NativeMonsterSkillStats(SkillsFor(player), blast, m.Level);
+            double hitFactor = 1 + NativeMonsterStat(stats, Stat.ChargedBlastSpellDamagePlusPctFinalPerStack) * flameblastStages / 100d;
+            double igniteFactor = 1 + NativeMonsterStat(stats, Stat.FlameblastAilmentDamagePlusPctFinalPerStack) * flameblastStages / 100d;
+            var attack = a with
+            {
+                Damage = a.Damage.Scale(hitFactor),
+                Ailments = a.Ailments with
+                {
+                    IgniteDamageFinalPct = (int)Math.Round((100 + a.Ailments.IgniteDamageFinalPct)
+                        * igniteFactor / hitFactor - 100),
+                },
+            };
+            double radius = a.AreaRadius > 0 ? a.AreaRadius : 14;
+            if (kaomsFlameblast)
+            {
+                // This variant supplies the final multiplier. Use the charged blast stage growth for its base radius.
+                const int baseStageRadius = 2, radiusPerStage = 3;
+                int chargedRadius = baseStageRadius + Math.Max(0, flameblastStages - 1) * radiusPerStage;
+                radius = SkillArea.Radius(chargedRadius, key => NativeMonsterStat(stats, key), spell: true);
+            }
+            await MonsterAreaHit(player, id, m, attack, action, areaAim, radius * m.Effects.AreaScaleFactor, seq);
+            return false;
+        }
+        if (IsMonsterFlamethrower(a.Effect) && a.Projectile is not null)
         {
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
@@ -2572,6 +2606,11 @@ public static partial class Game
         }
         if (a.Summon is { KeepsAttack: false } summon)
         {
+            if (m.Variety?.Row == 4690 && a.Effect == 1299)
+            {
+                await SummonMevionSkeletonArmy(player, id, m, summon, summonAim);
+                return false;
+            }
             if (a.Effect == CarrionQueenSpawnEffect && LivingSummonsLocked(player, id, summon) >= summon.Limit)
                 return false;
             if (a.Effect == 5572 && a.Projectile is { } orbMortar)

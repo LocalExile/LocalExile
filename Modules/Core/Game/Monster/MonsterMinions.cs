@@ -109,6 +109,23 @@ public static partial class Game
         return false;
     }
 
+
+    static async Task SummonMevionSkeletonArmy(Player player, uint id, SpawnedMonster mevion,
+        SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), 1299, mevion.Level).Stats;
+        (uint Stat, int Variety)[] types =
+        [
+            (Stat.NumberOfMeleeSkeletonsToSummon, 2197),
+            (Stat.NumberOfArcherSkeletonsToSummon, 2203),
+            (Stat.NumberOfMageSkeletonsToSummon, 2215),
+            (Stat.NumberOfLeaderSkeletonsToSummon, AreaRng(player).Next(2233, 2237)),
+        ];
+        foreach (var (stat, variety) in types)
+            if (stats.GetValueOrDefault(stat) is > 0 and var count)
+                await MonsterSummon(player, id, mevion, summon with { Variety = variety, Count = count }, aim);
+    }
+
     static SkillCatalog.MonsterSummonInfo? BrutusCloneSummon(SkillCatalog catalog, int effect, byte level)
     {
         if (Monsters.Find("Metadata/Monsters/Brute/BossBruteUniqueMapClone") is not { } clone) return null;
