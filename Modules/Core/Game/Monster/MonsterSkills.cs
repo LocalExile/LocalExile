@@ -1373,7 +1373,7 @@ public static partial class MonsterSkills
         return null;
     }
 
-    static void ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
+    internal static void ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
     {
         var buffs = MonsterBuffs.GetValue(m, _ => new());
         ushort buff;

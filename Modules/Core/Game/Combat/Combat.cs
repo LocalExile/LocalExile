@@ -906,7 +906,8 @@ public static partial class Game
                 uint lifeBefore = m.Life;
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
                 int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, contactAt, bypassesShell: false);
-                int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
+                int afterGuard = AbsorbMonsterGuardHit(player.Area, m, afterShell, ref chaosDamage, contactAt);
+                int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterGuard, ref chaosDamage, contactAt);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
                 var cull = Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources);
                 cull = WithStunCull(player, m, lifeDamage, cull, contactAt, ref stun);
@@ -3999,7 +4000,8 @@ public static partial class Game
             if (impaleResult.Applied || m.Impale.Stacks != beforeImpales) NotifyMonsterImpaleChanged(player, m);
         }
         int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, hitNow, bypassesShell);
-        int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, hitNow);
+        int afterGuard = hitContact ? AbsorbMonsterGuardHit(player.Area, m, afterShell, ref chaosDamage, hitNow) : afterShell;
+        int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterGuard, ref chaosDamage, hitNow);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, AreaTime(player));
         uint before = m.Life;
         var hitStats = cullPlayer ?? playerStats;

@@ -92,7 +92,8 @@ public static partial class Game
         if (totalDamage <= 0) return;
         int chaosDamage = MonsterHitChaosDamage(m, resisted, spell: false, now, totalDamage);
         int afterShell = AbsorbSomaticShell(m, totalDamage, ref chaosDamage, now, bypassesShell: false);
-        int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterShell, chaosDamage, now);
+        int afterGuard = AbsorbMonsterGuardHit(player.Area, m, afterShell, ref chaosDamage, now);
+        int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterGuard, chaosDamage, now);
         if (lifeDamage <= 0) return;
         uint before = m.Life;
         (m.Life, bool stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
