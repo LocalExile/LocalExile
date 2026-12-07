@@ -106,6 +106,9 @@ public static class CharacterStats
         // AscendancyDeadeye10) -- the per-charge value times the charges held, multiplied once per pool build by
         // PlayerAccuracyModifiers, so it reaches every attack. Kept out of AccuracyPct, which is the increased bucket.
         public int AccuracyChargeMorePct { get; init; }
+        /// <summary>Global Accuracy more multiplier from <see cref="Stat.AccuracyRatingIsDoubled"/>
+        /// (PoE 3.29: 50% more Global Accuracy Rating), carried into <see cref="PlayerAccuracyModifiers"/>.</summary>
+        public int AccuracyGlobalMorePct { get; init; }
     }
 
     /// <summary>What allocated passives and equipped base items add to the pools: attributes, flat and increased life,

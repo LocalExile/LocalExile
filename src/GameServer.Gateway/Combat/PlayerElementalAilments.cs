@@ -14,7 +14,6 @@ public sealed class PlayerElementalAilments
         int ChillEffectFinalPct, int ShockDurationFinalPct, int IgniteDamageFinalPct)
     {
         public bool NeverFreeze { get; init; }
-        public bool NeverIgnite { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
@@ -265,7 +264,7 @@ public sealed class PlayerElementalAilments
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
                 seconds * durationFactor, now, get, random, source, critAvoid, canInflict);
             double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
-            if (!settings.NeverIgnite && (critical || RandomRolls.Chance(settings.IgniteChance, 100, random)))
+            if (critical || RandomRolls.Chance(settings.IgniteChance, 100, random))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
                 Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)

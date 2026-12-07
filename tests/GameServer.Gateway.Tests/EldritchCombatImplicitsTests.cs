@@ -50,39 +50,39 @@ public sealed class EldritchCombatImplicitsTests
                 [Stat.GloveImplicitGainRageOnAttackHitCooldownMs] = 1000,
             };
 
-            // 1. Extinguish: 4s debuff prevents Ignite, applies 25% less Fire Damage, syncs and clears buff.
+            // 1. Extinguish: 4s debuff blocks all Elemental Ailments via ApplyPlayerAilmentsLocked (no -25% Fire penalty),
+            //    syncs a single monsterId-keyed buff row 2055 across co-op refreshes, and clears via CleanupDeadMonsterLocked.
             Assert.False(Game.TryApplyExtinguishOnHitLocked(player, target, stats, clock.At, failRng));
             Assert.False(Game.IsMonsterExtinguished(target, clock.At));
             Assert.True(Game.TryApplyExtinguishOnHitLocked(player, target, stats, clock.At, passRng));
             Assert.True(Game.IsMonsterExtinguished(target, clock.At));
-            Assert.True(Game.MonsterCannotIgnite(target, clock.At));
-
-            var outgoing = DamagePacket.Of(DamageType.Fire, 100, 200).Add(DamageType.Cold, new(100, 100));
-            var penalized = Game.ApplyExtinguishedFireDamagePenalty(target, outgoing, clock.At);
-            Assert.Equal(75, penalized[DamageType.Fire].Min);
-            Assert.Equal(150, penalized[DamageType.Fire].Max);
-            Assert.Equal(100, penalized[DamageType.Cold].Min);
 
             Game.StepExtinguishedBuffLocked(player.Area, 901, target, clock.At);
-            // Extinguished prevents Ignite even on a critical Fire hit (NeverIgnite = true).
-            var critFire = DamagePacket.Of(DamageType.Fire, 200, 200);
-            var extinguishedSettings = new PlayerElementalAilments.HitSettings(0, 0, 0, 0, 0, 0)
-            {
-                NeverIgnite = Game.MonsterCannotIgnite(target, clock.At),
-            };
-            player.ElementalAilments.Apply(critFire, critFire, critical: true, maxLife: 1000, clock.At,
-                _ => 0, passRng, extinguishedSettings, source: 901);
-            Assert.Equal(0, player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, clock.At));
+            // Co-op refresh extends duration under the same stable monsterId buff key.
+            Assert.True(Game.TryApplyExtinguishOnHitLocked(player, target, stats, clock.At + 1.0, passRng));
+            Game.StepExtinguishedBuffLocked(player.Area, 901, target, clock.At + 1.0);
 
-            Assert.False(Game.IsMonsterExtinguished(target, clock.At + Game.ExtinguishedDurationSeconds));
-            Game.StepExtinguishedBuffLocked(player.Area, 901, target, clock.At + Game.ExtinguishedDurationSeconds);
+            // Extinguished monster cannot inflict Ignite, Chill, Freeze, or Shock even on a critical hit.
+            var critEle = DamagePacket.Of(DamageType.Fire, 200, 200)
+                .Add(DamageType.Cold, new(200, 200))
+                .Add(DamageType.Lightning, new(200, 200));
+            var critSettings = new PlayerElementalAilments.HitSettings(100, 100, 100, 0, 0, 0);
+            Game.ApplyPlayerAilmentsLocked(player, critEle, critEle, critical: true, blocked: false,
+                clock.At + 1.0, new Dictionary<uint, int>(), critSettings, source: 901);
+            Assert.Equal(0, player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, clock.At + 1.0));
+            Assert.Equal(0, player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, clock.At + 1.0));
+            Assert.Equal(0, player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, clock.At + 1.0));
+            Assert.Equal(0, player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, clock.At + 1.0));
 
-            // Re-apply Extinguish, kill the monster with idle ailments, and verify dead-monster cleanup clears buff 2055.
+            Assert.False(Game.IsMonsterExtinguished(target, clock.At + 1.0 + Game.ExtinguishedDurationSeconds));
+            Game.StepExtinguishedBuffLocked(player.Area, 901, target, clock.At + 1.0 + Game.ExtinguishedDurationSeconds);
+
+            // Re-apply Extinguish and verify CleanupDeadMonsterLocked immediately clears state & buff row 2055.
             Assert.True(Game.TryApplyExtinguishOnHitLocked(player, target, stats, clock.At, passRng));
             Game.StepExtinguishedBuffLocked(player.Area, 901, target, clock.At);
             target.Life = 0;
             target.Dead = true;
-            Game.StepExtinguishedBuffLocked(player.Area, 901, target, clock.At);
+            Game.CleanupDeadMonsterLocked(player.Area, 901, target);
             Assert.False(Game.IsMonsterExtinguished(target, clock.At));
             target.Dead = false;
             target.Life = 10_000;
@@ -96,11 +96,20 @@ public sealed class EldritchCombatImplicitsTests
             Assert.Equal(1, Game.TriggerMaxLifeAoeFireWhenHitLocked(player, stats, clock.At));
             Assert.True(target.Life < lifeBefore);
 
-            // 4. Glove implicit Rage on Attack hit obeys 1000ms ICD and ignores spells.
-            Assert.False(Game.TryGainGloveImplicitRageOnAttackHitLocked(player, stats, isAttack: false, clock.At));
-            Assert.True(Game.TryGainGloveImplicitRageOnAttackHitLocked(player, stats, isAttack: true, clock.At));
-            Assert.False(Game.TryGainGloveImplicitRageOnAttackHitLocked(player, stats, isAttack: true, clock.At + 0.5));
-            Assert.True(Game.TryGainGloveImplicitRageOnAttackHitLocked(player, stats, isAttack: true, clock.At + 1.0));
+            // 4. Glove implicit Rage folds into RageState.Hit: obeys shared 0.5s on-hit cooldown and ignores spells.
+            Assert.False(Game.RageOnHitLocked(player, attack: false, melee: false, critical: false,
+                random: passRng, playerStats: stats));
+            Assert.True(Game.RageOnHitLocked(player, attack: true, melee: true, critical: false,
+                random: passRng, playerStats: stats));
+            var rageInputs = RageStats.Inputs(player, key => stats.GetValueOrDefault(key));
+            Assert.Equal(1, player.Rage.Read(clock.At, rageInputs).Effective);
+            // Same-timestamp second hit is blocked by RageState's shared 0.5s hitGainAt cooldown.
+            Assert.False(Game.RageOnHitLocked(player, attack: true, melee: true, critical: false,
+                random: passRng, playerStats: stats));
+            clock.At += 0.55;
+            Assert.True(Game.RageOnHitLocked(player, attack: true, melee: true, critical: false,
+                random: passRng, playerStats: stats));
+            Assert.Equal(2, player.Rage.Read(clock.At, rageInputs).Effective);
         }
         finally
         {
@@ -159,11 +168,24 @@ public sealed class EldritchCombatImplicitsTests
             Assert.Equal(baseEsDelay - 50, withFlaskStats.GetValueOrDefault(Stat.EnergyShieldDelayMinusPct));
             Assert.Equal(baseStunRed + 25, withFlaskStats.GetValueOrDefault(Stat.BaseStunThresholdReductionPlusPct));
 
-            // 2. Global Accuracy 1.5x multiplier (AccuracyRatingIsDoubled) through equipped item -> PoolsFor.
-            int accBeforeDouble = Game.PoolsFor(player, 85).Accuracy;
+            // 2. Global Accuracy 50% more multiplier (AccuracyRatingIsDoubled) carried through Pools & PlayerAccuracyModifiers.
+            var poolsBeforeDouble = Game.PoolsFor(player, 85);
             var accuracyRing = ModItem("Iron Ring", ("AccuracyRatingIsDoubledUber1", [1]));
             inv.Add(PlayerInventories.Ring1, 0, 0, accuracyRing);
-            Assert.Equal((int)Math.Round(accBeforeDouble * 1.5), Game.PoolsFor(player, 85).Accuracy);
+            var poolsAfterDouble = Game.PoolsFor(player, 85);
+            Assert.Equal(50, poolsAfterDouble.AccuracyGlobalMorePct);
+            Assert.Equal(PlayerAccuracyModifiers.Calculate(poolsBeforeDouble.AccuracyBase, poolsBeforeDouble.AccuracyPct,
+                0, 0, poolsBeforeDouble.AccuracyAreaMorePct, poolsBeforeDouble.AccuracyWeaponMorePct,
+                poolsBeforeDouble.AccuracyChargeMorePct, globalMorePct: 50), poolsAfterDouble.Accuracy);
+            // Blinded (Unselected) and off-hand/skill-modified (Selected) paths preserve the 50% more multiplier.
+            int blindedBefore = PlayerAccuracyModifiers.Unselected(poolsBeforeDouble, 0, blindLess: 20);
+            int blindedAfter = PlayerAccuracyModifiers.Unselected(poolsAfterDouble, 0, blindLess: 20);
+            Assert.Equal(PlayerAccuracyModifiers.Calculate(poolsBeforeDouble.AccuracyBase, poolsBeforeDouble.AccuracyPct,
+                0, 20, 0, 0, 0, globalMorePct: 50), blindedAfter);
+            Assert.True(blindedAfter > blindedBefore);
+            int selectedAfter = PlayerAccuracyModifiers.Selected(poolsAfterDouble, default, _ => 0, 0, localDifference: 100, blindLess: 0);
+            Assert.Equal(PlayerAccuracyModifiers.Calculate(poolsBeforeDouble.AccuracyBase + 100, poolsBeforeDouble.AccuracyPct,
+                0, 0, 0, 0, 0, globalMorePct: 50), selectedAfter);
 
             // 3. Tempest Shield buff effect floors scaled Spell Block % and threshold/conditional edge checks.
             var extraStats = new Dictionary<uint, int>
@@ -173,7 +195,6 @@ public sealed class EldritchCombatImplicitsTests
                 [Stat.AreaDamagePlusPctPer12Strength] = 3,
                 [Stat.AreaOfEffectPlusPctWith500OrMoreStrength] = 20,
                 [Stat.ArmourAndEvasionRatingPlusWhileFortified] = 250,
-                [Stat.EnergyShieldRegenerationRatePerMinutePctWhileAffectedByDiscipline] = 180,
                 [Stat.EnergyShieldDelayDuringFlaskEffectMinusPct] = 40,
                 [Stat.StunThresholdReductionPlusPctWhileUsingFlask] = 25,
             };
@@ -187,7 +208,7 @@ public sealed class EldritchCombatImplicitsTests
                 [StatConditions.DuringAnyFlaskEffect] = true,
             };
             var mutableSources = new Dictionary<uint, int>(extraStats);
-            Game.ApplyEldritchCombatSourceBonuses(mutableSources, strength: 504, dexterity: 101, flags, player);
+            Game.ApplyEldritchCombatSourceBonuses(mutableSources, strength: 504, dexterity: 101, flags);
             Assert.Equal(200, mutableSources[Stat.AccuracyRating]);
             Assert.Equal(126, mutableSources[Stat.AreaDamagePlusPct]);
             Assert.Equal(20, mutableSources[Stat.BaseSkillAreaOfEffectPlusPct]);
@@ -195,7 +216,6 @@ public sealed class EldritchCombatImplicitsTests
             Assert.Equal(250, mutableSources[Stat.BaseEvasionRating]);
             Assert.Equal(40, mutableSources[Stat.EnergyShieldDelayMinusPct]);
             Assert.Equal(25, mutableSources[Stat.BaseStunThresholdReductionPlusPct]);
-            Assert.False(mutableSources.ContainsKey(Stat.BaseEnergyShieldRegenerationRatePerMinutePct));
         }
         finally
         {

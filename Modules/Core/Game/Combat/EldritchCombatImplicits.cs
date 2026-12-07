@@ -3,14 +3,12 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    /// <summary><c>BuffDefinitions</c> row for <c>extinguished</c> (IsRecovery = 0, no values).</summary>
+    /// <summary><c>BuffDefinitions</c> row for <c>extinguished</c> (IsRecovery = 0, grants Stats row 2809
+    /// <c>cannot_inflict_status_ailments</c>).</summary>
     public const ushort ExtinguishedBuffRow = 2055;
 
     /// <summary>Base duration of Extinguished on hit in seconds (PoE 3.29).</summary>
     public const double ExtinguishedDurationSeconds = 4.0;
-
-    /// <summary>Extinguished enemies deal 25% less Fire Damage (PoE 3.29).</summary>
-    public const int ExtinguishedFireDamageLessPct = 25;
 
     /// <summary>Duration in seconds for <see cref="Stat.ChanceToGainUnholyMightOnKillFor3SecondsPct"/>.</summary>
     public const double UnholyMightOnKill3Seconds = 3.0;
@@ -22,24 +20,16 @@ public static partial class Game
     {
         public double Until = double.NegativeInfinity;
         public double ShownUntil = double.NegativeInfinity;
-        public uint SourceId;
         public bool BuffShown;
     }
 
-    sealed class GloveRageCooldownState
-    {
-        public GameArea? Area;
-        public int Epoch;
-        public double ReadyAt = double.NegativeInfinity;
-    }
-
     static readonly RuleTable<SpawnedMonster, ExtinguishedState> ExtinguishedMonsters = new();
-    static readonly RuleTable<Player, GloveRageCooldownState> GloveRageOnHitCooldowns = new();
 
     [ThreadStatic] static List<EntityId>? retaliationFireCandidates;
 
     /// <summary>Rolls <see cref="Stat.ExtinguishOnHitPctChance"/> and inflicts Extinguished for 4 seconds on a living
-    /// hostile monster. Extinguished enemies cannot Ignite and deal 25% less Fire Damage.</summary>
+    /// hostile monster. Extinguished enemies cannot inflict Elemental Ailments (PoE 3.29 BuffDefinitions row 2055 ->
+    /// Stats row 2809 <c>cannot_inflict_status_ailments</c>).</summary>
     public static bool TryApplyExtinguishOnHitLocked(Player player, SpawnedMonster monster,
         IReadOnlyDictionary<uint, int> playerStats, double now, Random? random = null)
     {
@@ -54,7 +44,6 @@ public static partial class Game
         var state = ExtinguishedMonsters.GetOrCreateValue(monster);
         double until = now + duration;
         if (until > state.Until) state.Until = until;
-        state.SourceId = player.Id;
         monster.PresentationChanged?.Invoke();
         return true;
     }
@@ -64,19 +53,21 @@ public static partial class Game
         double.IsFinite(now) && !monster.Dead && monster.Life > 0
         && ExtinguishedMonsters.TryGetValue(monster, out var state) && now < state.Until;
 
-    /// <summary>Whether <paramref name="monster"/> is prevented from inflicting Ignite (Extinguished enemies cannot Ignite).</summary>
-    public static bool MonsterCannotIgnite(SpawnedMonster monster, double now) =>
-        IsMonsterExtinguished(monster, now);
-
-    /// <summary>Applies Extinguished's 25% less Fire Damage penalty to an outgoing monster damage packet.</summary>
-    public static DamagePacket ApplyExtinguishedFireDamagePenalty(SpawnedMonster monster, DamagePacket packet, double now)
+    /// <summary>Clears Extinguished state and its buff icon (row 2055) immediately on monster death.</summary>
+    public static void ClearExtinguishedLocked(GameArea area, uint monsterId, SpawnedMonster monster)
     {
-        if (!IsMonsterExtinguished(monster, now) || ReferenceEquals(packet, DamagePacket.Empty)) return packet;
-        const double factor = (100 - ExtinguishedFireDamageLessPct) / 100.0;
-        return packet.Select(static (type, range) => type == DamageType.Fire ? range.Scale(factor) : range);
+        if (!ExtinguishedMonsters.TryGetValue(monster, out var state)) return;
+        if (state.BuffShown && monsterId != 0)
+        {
+            area.Buffs.Clear(monsterId, ExtinguishedBuffRow, monsterId);
+            state.BuffShown = false;
+        }
+        state.ShownUntil = double.NegativeInfinity;
+        ExtinguishedMonsters.Remove(monster);
     }
 
-    /// <summary>Synchronizes the <c>extinguished</c> buff icon (row 2055) on <paramref name="monster"/> during enemy debuff stepping.</summary>
+    /// <summary>Synchronizes the <c>extinguished</c> buff icon (row 2055) on <paramref name="monster"/> during enemy
+    /// debuff stepping. Keyed by stable <paramref name="monsterId"/> source so co-op refreshes overwrite cleanly.</summary>
     public static void StepExtinguishedBuffLocked(GameArea area, uint monsterId, SpawnedMonster monster, double now)
     {
         if (!ExtinguishedMonsters.TryGetValue(monster, out var state)) return;
@@ -84,7 +75,7 @@ public static partial class Game
         {
             if (state.BuffShown)
             {
-                area.Buffs.Clear(monsterId, ExtinguishedBuffRow, state.SourceId);
+                area.Buffs.Clear(monsterId, ExtinguishedBuffRow, monsterId);
                 state.BuffShown = false;
             }
             state.ShownUntil = double.NegativeInfinity;
@@ -97,7 +88,7 @@ public static partial class Game
             double rate = monster.RecipientDebuffRate;
             double remaining = (state.Until - now) * (double.IsFinite(rate) && rate > 0 ? rate : 1.0);
             if (!double.IsFinite(remaining) || remaining <= 0) return;
-            area.Buffs.Set(monsterId, new(ExtinguishedBuffRow, state.SourceId, U68: Buff.Seconds(remaining)));
+            area.Buffs.Set(monsterId, new(ExtinguishedBuffRow, monsterId, U68: Buff.Seconds(remaining)));
             state.BuffShown = true;
             state.ShownUntil = state.Until;
         }
@@ -131,17 +122,10 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats) =>
         ScaledTempestShieldSpellBlockPct(ReservationStat(player, aura, Stat.ShieldSpellBlockPct), playerStats);
 
-    static bool HasPlayerAuraEffect(Player player, string effectId)
-    {
-        foreach (var aura in player.Auras.Values)
-            if (aura.EffectId == effectId) return true;
-        return false;
-    }
-
-    /// <summary>Applies attribute-scaled, fortified, Discipline, and during-flask combat affixes to a mutable stat
-    /// source dictionary (zero-LINQ, lazy flag reads, overflow-safe).</summary>
+    /// <summary>Applies attribute-scaled, fortified, and during-flask combat affixes to a mutable stat source
+    /// dictionary (zero-LINQ, lazy flag reads, overflow-safe).</summary>
     public static void ApplyEldritchCombatSourceBonuses(Dictionary<uint, int> sources, int strength, int dexterity,
-        IReadOnlyDictionary<string, bool> conditionFlags, Player player)
+        IReadOnlyDictionary<string, bool> conditionFlags)
     {
         int clampedStr = Math.Max(0, strength);
         int clampedDex = Math.Max(0, dexterity);
@@ -161,10 +145,6 @@ public static partial class Game
             AddSaturatedEldritch(sources, Stat.BasePhysicalDamageReductionRating, fortDef);
             AddSaturatedEldritch(sources, Stat.BaseEvasionRating, fortDef);
         }
-
-        if (sources.TryGetValue(Stat.EnergyShieldRegenerationRatePerMinutePctWhileAffectedByDiscipline, out int discEsRegen)
-            && discEsRegen != 0 && HasPlayerAuraEffect(player, "Discipline"))
-            AddSaturatedEldritch(sources, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, discEsRegen);
 
         bool hasEsDelay = sources.TryGetValue(Stat.EnergyShieldDelayDuringFlaskEffectMinusPct, out int esDelay) && esDelay != 0;
         bool hasStunRed = sources.TryGetValue(Stat.StunThresholdReductionPlusPctWhileUsingFlask, out int stunRed) && stunRed != 0;
@@ -213,35 +193,4 @@ public static partial class Game
         }
         return damaged;
     }
-
-    /// <summary>Eldritch glove implicit <see cref="Stat.GloveImplicitGainRageOnAttackHitCooldownMs"/>: grants 1 Rage on
-    /// Attack hit subject to its per-player internal cooldown in milliseconds.</summary>
-    public static bool TryGainGloveImplicitRageOnAttackHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
-        bool isAttack, double now)
-    {
-        if (!isAttack || !double.IsFinite(now) || player.PlayerLife == 0 || player.RageRetired
-            || player.Closed || player.LeavingArea)
-            return false;
-        int cooldownMs = playerStats.GetValueOrDefault(Stat.GloveImplicitGainRageOnAttackHitCooldownMs);
-        if (cooldownMs <= 0) return false;
-
-        var state = GloveRageOnHitCooldowns.GetOrCreateValue(player);
-        bool sameLife = ReferenceEquals(state.Area, player.Area) && state.Epoch == player.IncomingHitEpoch;
-        if (sameLife && now < state.ReadyAt) return false;
-
-        var inputs = RageStats.Inputs(player, name => RageStat(playerStats, name));
-        bool gained = player.Rage.Gain(1, now, inputs,
-            soulGainPrevention: RageStat(playerStats, Stat.HasSoulGainPrevention) != 0);
-        if (!gained) return false;
-
-        state.Area = player.Area;
-        state.Epoch = player.IncomingHitEpoch;
-        state.ReadyAt = now + cooldownMs / 1000.0;
-        return true;
-    }
-
-    /// <summary>Global Accuracy more multiplier from <see cref="Stat.AccuracyRatingIsDoubled"/>
-    /// (PoE 3.29: "50% more Global Accuracy Rating", i.e. 1.5x).</summary>
-    public static double GlobalAccuracyMoreMultiplier(IReadOnlyDictionary<uint, int> playerStats) =>
-        playerStats.GetValueOrDefault(Stat.AccuracyRatingIsDoubled) != 0 ? 1.5 : 1.0;
 }

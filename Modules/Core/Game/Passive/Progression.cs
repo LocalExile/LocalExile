@@ -1457,7 +1457,7 @@ public static partial class Game
         AttributeOffenceSources.Apply(sources, Stats,
             finalAttributes.Strength, finalAttributes.Dexterity, finalAttributes.Intelligence);
         AttributeDefenceSources.Apply(sources, Stats, finalAttributes.Strength);
-        ApplyEldritchCombatSourceBonuses(sources, finalAttributes.Strength, finalAttributes.Dexterity, conditionFlags, player);
+        ApplyEldritchCombatSourceBonuses(sources, finalAttributes.Strength, finalAttributes.Dexterity, conditionFlags);
         int damageStrDivisor = sources.GetValueOrDefault(Stat.DamagePlus1PctPerXStrengthWhenInMainHand) != 0
             && equipment.FirstOrDefault(e => e.Row == PlayerInventories.Weapon1
                 && (active is null || active.Any(item => ReferenceEquals(item, e.Item.Item)))).Item is { } mainWeapon
@@ -2237,9 +2237,10 @@ public static partial class Game
         if (RawAccuracy(Stat.ReliquarianAccuracyRatingPlusPctFinalWhileAtMaximumFrenzyCharges) is var maxFrenzyMore and not 0)
             chargeAccuracyMore = (int)Math.Clamp(
                 (100L + chargeAccuracyMore) * Math.Max(0L, 100L + maxFrenzyMore) / 100 - 100, int.MinValue, int.MaxValue);
+        int globalAccuracyMore = sources.GetValueOrDefault(Stat.AccuracyRatingIsDoubled) != 0 ? 50 : 0;
         int ResolveAccuracy(long basis, long increased) => PlayerAccuracyModifiers.Calculate(basis, increased,
             (int)RawAccuracy(PlayerAccuracyModifiers.BootsMore), blindLess: 0, areaMorePct: areaAccuracy,
-            weaponMorePct: weaponAccuracy, chargeMorePct: chargeAccuracyMore);
+            weaponMorePct: weaponAccuracy, chargeMorePct: chargeAccuracyMore, globalMorePct: globalAccuracyMore);
         var pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
         int tribunalReservation = EquipmentInput(Stat.ManaReservationEfficiencyPlusPctPer250TotalAttributes);
         if (tribunalReservation != 0)
@@ -2485,6 +2486,7 @@ public static partial class Game
             AccuracyAreaMorePct = areaAccuracy,
             AccuracyWeaponMorePct = weaponAccuracy,
             AccuracyChargeMorePct = chargeAccuracyMore,
+            AccuracyGlobalMorePct = globalAccuracyMore,
             FortificationRevision = FortificationOf(player).Revision,
             AttackerSlowPct = EquipmentInput(AttackerSlow), EnemyRegenerationOnHitPct = EquipmentInput(EnemyRegenerationOnHit),
             RecentlyHitEnemyEvasionPct = EquipmentInput(Stat.EnemyEvasionPlusPctIfYouHaveHitThemRecently),
