@@ -30,8 +30,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     }
     readonly ConcurrentQueue<ChargeEvent> events = new();
     readonly ChargeGains.Timers timers = new();
-    readonly Charges.Limits[] limits = [Default, Default, Default];
-    readonly int[] applied = new int[3];
+    readonly Charges.Limits[] limits = [Default, Default, Default, Default];
+    readonly int[] applied = new int[Charges.StoredTypes.Length];
     Charges.Shown[] shown => State.Presented;
     Dictionary<uint, int> observed = [];
     double lastStep = double.NaN;
@@ -101,7 +101,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         }
     }
 
-    bool Holds => State.Held(ChargeType.Endurance) > 0 || State.Held(ChargeType.Frenzy) > 0 || State.Held(ChargeType.Power) > 0;
+    bool Holds => State.Held(ChargeType.Endurance) > 0 || State.Held(ChargeType.Frenzy) > 0
+        || State.Held(ChargeType.Power) > 0 || State.Held(ChargeType.Brine) > 0;
 
     // With nothing held the ticker may have left the rate as it last was (TimesCharges): a gain rolled with these stats
     // is timed by their rate. Held charges keep the ticker's, as their deadlines always did.
@@ -127,6 +128,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             Record(Charges.ConversionFlag(type));
             Record(Charges.MinimumConversionFlag(type));
         }
+        limits[(int)ChargeType.Brine] = BrineLimits(Record);
+        Record(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
         foreach (var p in ChargeGains.Periodics) Record(p.Stat);
         foreach (uint name in ChargeTriggers.Observed) Record(name);
         Record(Stat.BowAttacksTurnFrenzyChargesIntoAdditionalArrows);
@@ -136,6 +139,13 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         observed = seen;
     }
 
+    Charges.Limits BrineLimits(Func<uint, int> get)
+    {
+        long increased = (long)get(Stat.ChargeDurationPlusPct) + get(Stat.BaseChargeDurationPlusPct);
+        int duration = ActorScale.Saturate(Math.Max(0, 100 + increased) * Charges.BaseDurationMs / 100);
+        return new(Limits(ChargeType.Endurance).Maximum, 0, duration);
+    }
+
     int Observed(uint name) => observed.GetValueOrDefault(name);
 
     /// <summary>A stat the session observes (<see cref="ChargeTriggers.Observed"/> and the limits'), as last observed.</summary>
@@ -143,7 +153,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
 
     /// <summary>Whether the type's charges are its special type's (Brutal, Affliction, Absorption) as last observed:
     /// the "gain … instead of" flag (<see cref="Charges.ConversionFlag"/>).</summary>
-    public bool Converted(ChargeType type) => Observed(Charges.ConversionFlag(type)) != 0;
+    public bool Converted(ChargeType type) => type != ChargeType.Brine && Observed(Charges.ConversionFlag(type)) != 0;
 
     /// <summary>Whether the type's minimum applies to its special type instead, as last observed
     /// (<see cref="Charges.MinimumConversionFlag"/>).</summary>
@@ -329,6 +339,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         observed[Stat.KeystoneQuietMight] = stats(Stat.KeystoneQuietMight);
         observed[Stat.KeystoneConduit] = stats(Stat.KeystoneConduit);
         observed[Stat.EnduranceOnlyConduit] = stats(Stat.EnduranceOnlyConduit);
+        observed[Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge] = stats(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
         if (e is ChargeEvent.Hit { Critical: true }) Degeneration.CritUntil = now + RecentlySeconds;
         if (e is ChargeEvent.Set set)
@@ -391,7 +402,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     {
         SettleDegeneration(now);
         ExpireCharges(now, log);
-        foreach (var type in Charges.Types)
+        foreach (var type in Charges.StoredTypes)
             if (State.Clamp(type, limits[(int)type])) log.Add($"{Charges.Name(type)} charges down to the maximum {limits[(int)type].Maximum}");
         Settle(now, rng ?? Random.Shared, log);
         bool changed = appliedPreparedFrenzyArrows != PreparedFrenzyArrows;
@@ -463,12 +474,31 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             log.Add($"{gain.Source}: cannot gain {Charges.Name(gain.Type)} charges");
             return;
         }
-        int after = Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
+        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
+        if (gain is { Type: ChargeType.Endurance, Count: > 0 } && !Converted(ChargeType.Endurance)
+            && Observed(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge) is > 0 and var chance)
+        {
+            int rolls = toMaximum ? Math.Max(1, current.Maximum - Effective(ChargeType.Endurance)) : gain.Count;
+            int brine = chance >= 100 ? rolls : 0;
+            if (chance < 100)
+                for (int i = 0; i < rolls; i++)
+                    if (ChargeGains.Rolls(chance, rng)) brine++;
+            if (brine > 0)
+            {
+                ExpireCharges(now, log);
+                var (brineBefore, brineAfter) = State.Gain(ChargeType.Brine, brine, now, Limits(ChargeType.Brine));
+                log.Add($"{gain.Source}: brine charges {brineBefore} -> {brineAfter}/{Limits(ChargeType.Brine).Maximum}");
+                int remaining = rolls - brine;
+                if (remaining == 0) return;
+                gain = gain with { Count = remaining };
+                toMaximum = false;
+            }
+        }
+        int after = (int)Math.Min(current.Maximum, (long)State.Effective(gain.Type, current) + gain.Count);
         // The duration of charges counted per Frenzy Charge (frenzy_charge_duration_+%_per_frenzy_charge) uses the count
         // the gain leaves.
         var l = ChargeMaxima.LimitsOf(gain.Type, Observed, after);
         limits[(int)gain.Type] = l;
-        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
         var (before, now2) = State.Gain(gain.Type, gain.Count, now, l, toMaximum);
         expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
@@ -522,7 +552,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     public List<BuffChange> Presentation(double now, Func<ushort> nextBuff, bool resend = false)
     {
         var changes = new List<BuffChange>();
-        foreach (var type in Charges.Types)
+        foreach (var type in Charges.StoredTypes)
         {
             int i = (int)type;
             if (!resend && PresentationHeld(type, now)) continue;

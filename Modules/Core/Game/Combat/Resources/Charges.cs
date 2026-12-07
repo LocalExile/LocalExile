@@ -332,6 +332,18 @@ public static partial class Game
             ChargeScaling.Rules, t => limits[t].Maximum, includePhysicalReduction: true, CountsAsMax);
         int StandardCount(ChargeType t) => CountsAsMax(t) ? limits[t].Maximum : (converted[t] ? 0 : held[t]);
         var finalAdded = new Dictionary<uint, int>(added);
+        int brine = session.Effective(ChargeType.Brine);
+        if (brine > 0 || Get(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge) > 0)
+        {
+            stats[Stat.CurrentBrineCharges] = brine;
+            stats[Stat.VirtualMaximumBrineCharges] = session.Limits(ChargeType.Brine).Maximum;
+            finalAdded[Stat.PhysicalDamagePctToAddAsCold] = ActorScale.Saturate(
+                (long)finalAdded.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsCold)
+                + (long)Coefficient(Stat.PhysicalDamagePctToAddAsColdPerBrineCharge) * brine);
+            finalAdded[Stat.PhysicalDamagePctToAddAsLightning] = ActorScale.Saturate(
+                (long)finalAdded.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsLightning)
+                + (long)Coefficient(Stat.PhysicalDamagePctToAddAsLightningPerBrineCharge) * brine);
+        }
         int maxFrenzy = limits[ChargeType.Frenzy].Maximum;
         if (maxFrenzy > 0 && StandardCount(ChargeType.Frenzy) >= maxFrenzy
             && Get(Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is int attackPoison && attackPoison != 0)
