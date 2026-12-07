@@ -344,8 +344,15 @@ public static partial class Game
         stats ??= CharacterPlayerStats(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         var reduction = ChargeEffects.Reduction(Get);
+        int elemental = reduction.Elemental;
+        if (Get(Stat.AdditionalElementalDamageReductionAsHalfOfChaosResistance) != 0)
+        {
+            int chaos = DamageModel.Capped(Resistance(player, DamageType.Chaos), MaxResistance(player, DamageType.Chaos));
+            elemental = (int)Math.Clamp((long)Get(Stat.AdditionalElementalDamageReductionPct) + chaos / 2,
+                0, DamageModel.DamageReductionCap);
+        }
         if (Get(Stat.NoPhysicalDamageReduction) != 0)
-            return (0, reduction.Elemental);
+            return (0, elemental);
         int perMinion = Get(Stat.AdditionalPhysicalDamageReductionPctPerMinionUpTo10Pct);
         long minionReduction = perMinion <= 0 ? 0 : Math.Min(10,
             (long)perMinion * player.Minions.All.Count(minion => !minion.Monster.Dead && minion.Monster.Life > 0
@@ -364,7 +371,7 @@ public static partial class Game
         int leechReduction = Get(Stat.KeystoneStrengthOfBlood) != 0
             ? LeechOf(player).StrengthOfBloodReduction(ProjectileWorldTime(player)) : 0;
         return (ActorScale.Saturate((long)reduction.Physical + Get(SiphoningHitReduction)
-            + minionReduction + pantheonPhysical + leechReduction), reduction.Elemental);
+            + minionReduction + pantheonPhysical + leechReduction), elemental);
     }
 
     // A hit's damage taken after the player's mitigation (the dev /hit commands, MonsterSwing's rules): physical through

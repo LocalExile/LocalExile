@@ -298,9 +298,11 @@ public static partial class MapStrongboxes
             var stats = CharacterPlayerStats(player);
             double now = AreaTime(player);
             var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
-            ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, seconds, now, defences, player.IncomingHitRandom));
+            double duration = kind == PlayerElementalAilments.Kind.Ignite
+                ? seconds * LetheShadeAilmentDuration(stats.GetValueOrDefault) : seconds;
+            ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, duration, now, defences, player.IncomingHitRandom));
             double after = player.ElementalAilments.Magnitude(kind, now);
-            Console.WriteLine($"[map-content] strongbox daemon {kind} {magnitude:0.#} for {seconds:0.#} s on {CharacterName(player)}: " +
+            Console.WriteLine($"[map-content] strongbox daemon {kind} {magnitude:0.#} for {duration:0.#} s on {CharacterName(player)}: " +
                 (after > 0 ? $"active ({after:0.#})" : "avoided or immune"));
         }
     }
@@ -494,13 +496,13 @@ public static partial class MapStrongboxes
         rates.Clear();
         foreach (var zone in inside)
         {
-            if (zone.Dps <= 0 || immune.Contains(zone.Type)) continue;
-            double resisted = zone.Type == DamageType.Physical ? zone.Dps
-                : zone.Dps * (1 - Math.Min(MaxResistance(player, zone.Type), DamageTakenResistance(player, zone.Type)) / 100.0);
-            rates[(int)zone.Type] += resisted;
+            if (zone.Dps <= 0 || zone.Type != DamageType.Chaos && immune.Contains(zone.Type)) continue;
+            double rate = zone.Type is DamageType.Physical or DamageType.Chaos ? zone.Dps
+                : DamageModel.Mitigate(zone.Dps, DamageTakenResistance(player, zone.Type), MaxResistance(player, zone.Type));
+            rates[(int)zone.Type] = Math.Max(rates[(int)zone.Type], rate);
         }
         player.Degens.Set(share, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
-            rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
+            rates[(int)DamageType.Lightning], chaos: 0, rawChaos: rates[(int)DamageType.Chaos]);
         share.Dps = player.Degens[share];
         foreach (var zone in inside.Where(z => z.Ailment is not null))
         {

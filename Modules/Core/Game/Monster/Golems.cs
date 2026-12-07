@@ -794,7 +794,9 @@ public static partial class Game
             int oldGuard = GolemStat(g.OwnerBuff, Stat.MeleeDamageRemovedFromStoneGolemBeforeLifeOrEsPct);
             g.OwnerBuff = [];
             if (player.PlayerLife == 0 || g.Definition.Buff == 0) continue;
-            double scale = 1 + GolemCatalog.BuffEffect(g.Definition, n => GolemStat(playerStats, n), n => GolemStat(g.Own, n), alive.Length) / 100.0;
+            double scale = Math.Max(0, 1 + ((long)GolemCatalog.BuffEffect(g.Definition,
+                n => GolemStat(playerStats, n), n => GolemStat(g.Own, n), alive.Length)
+                + GolemStat(playerStats, Stat.BuffEffectOnSelfPlusPct)) / 100d);
             foreach (var (source, target) in g.Definition.BuffStats)
                 GolemAdd(g.OwnerBuff, target, (int)Math.Floor(GolemStat(g.Own, source) * scale));
             if (g.Definition.Buff == 592 && oldGuard != GolemStat(g.OwnerBuff, Stat.MeleeDamageRemovedFromStoneGolemBeforeLifeOrEsPct))

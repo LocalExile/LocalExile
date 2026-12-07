@@ -130,6 +130,10 @@ public sealed class WhispersAndPearlTests
             var ring = items.Add(PlayerInventories.Ring1, 0, 0, Rolled(2));
             Assert.Equal(["SupportConcentratedEffect"], Supports(cleave));
 
+            Assert.Null(Game.Supports.RandomSupportEffect(-1));
+            Assert.Null(Game.Supports.NonActiveSupportEffect(-1));
+            Assert.Equal(Program.Skills.EffectRow("SupportCastOnCriticalStrike"), Game.Supports.NonActiveSupportEffect(111));
+
             // Dual-effect supports (Cast On Critical Strike, index 111) emit both GrantedEffect and GrantedEffect2.
             items.Remove(PlayerInventories.Ring1, ring.Id);
             ring = items.Add(PlayerInventories.Ring1, 0, 0, Rolled(2, 111));
