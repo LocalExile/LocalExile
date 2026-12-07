@@ -271,6 +271,8 @@ public sealed record ProjectileProfile(string Id)
     public bool SkipDeniedReturnContacts { get; init; }
     /// <summary>Skip outbound contacts denied by direct-hit admission before running contact stages.</summary>
     public bool SkipDeniedContacts { get; init; }
+    /// <summary>After the first shot, ignore enemies already touching the projectile at launch.</summary>
+    public bool SkipFollowUpLaunchContacts { get; init; }
     public bool CannotPierce { get; init; }
     public bool CannotFork { get; init; }
     public bool CannotChain { get; init; }

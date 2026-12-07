@@ -1622,6 +1622,8 @@ public static partial class Game
                 var use = CaptureGemProjectile(player, session, placed.Skill, payload, shot, critical, trapHand, (ushort)placed.Id,
                     from: at, capturedSkill: captured, placedMine: placed.Mine);
                 if (spectralTrap) use = use with { ReturnAnchor = null, ReturnPoint = use.Origin };
+                if (!placed.Mine && effect == "SoulrendAltY")
+                    use = use with { Profile = use.Profile with { SkipFollowUpLaunchContacts = true } };
                 if (placed.Mine && placed.Chain > 0)
                 {
                     int group = GolemStat(placed.Own, Stat.DisplayAdditionalProjectilePer2MinesInDetonationSequence) != 0 ? 2

@@ -560,6 +560,11 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 at = endPosition == sweep.From ? TimeAtDistanceFraction(f)
                     : Now + (long)Math.Ceiling((end - Now) * f);
             }
+            if (Now == p.CreatedAt && at == p.CreatedAt && p.VolleyIndex > 0 && p.Profile.SkipFollowUpLaunchContacts)
+            {
+                p.Contacts.Add(actor.Key);
+                return;
+            }
             if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
                 p.Phase, "direct", actor.Key, at, p.CreatedAt, directRule)) return;
             if (hit is null || at < hit.Value.At) { hit = new(at, p, actor, null, default); met = index; }
