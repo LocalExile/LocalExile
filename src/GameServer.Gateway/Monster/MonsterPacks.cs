@@ -79,6 +79,12 @@ public sealed class PackCatalog
         /// <summary>All MonsterVarieties rows listed as WorldAreas.Bosses across any WorldArea (so a cross-area __col8
         /// pack whose Id prefix is a sibling area never spawns that sibling's boss as a roaming mini-boss).</summary>
         public IReadOnlySet<int> AllWorldBosses { get; init; } = new HashSet<int>();
+
+        /// <summary>The instance's scattered packs with a positive range, by their full Id: a room point may name one
+        /// directly, without "%area%-" (Kaom's Stronghold: "kaomwarriorpack"; Wraeclast Pantheon: "pantheon-piety1").
+        /// Only this list counts, so a pack name in another area's room (a hideout's PvP markers) places nothing.</summary>
+        public Dictionary<string, Pack> Direct() =>
+            Scattered.Select(s => s.Pack).Where(p => p.MaxCount > 0).DistinctBy(p => p.Id).ToDictionary(p => p.Id, StringComparer.Ordinal);
     }
 
     /// <summary>The weight of a map's own packs (Maps.dat MonsterPacksKeys), which have none for the area.</summary>
@@ -534,9 +540,11 @@ public static class AreaPopulation
     }
 
     /// <summary>Monster points (mapboss*, %area%-*) and pre-placed Metadata/Monsters/* points directly from a generated
-    /// level's placed .arm rooms, catching rooms not indexed in room_point_areas (e.g. Imperial Gardens open_*_boss.arm).</summary>
+    /// level's placed .arm rooms, catching rooms not indexed in room_point_areas (e.g. Imperial Gardens open_*_boss.arm).
+    /// A section-zero point named by <paramref name="directPack"/> (the area's <see cref="PackCatalog.AreaPacks.Direct"/>)
+    /// is a monster point too.</summary>
     public static (List<RoomPoint> MonsterPoints, List<(string Room, RoomPoint Point)> DirectMonsters) LayoutRoomPoints(
-        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records)
+        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records, Func<string, bool>? directPack = null)
     {
         var monsterPoints = new List<RoomPoint>();
         var direct = new List<(string Room, RoomPoint Point)>();
@@ -550,7 +558,7 @@ public static class AreaPopulation
                 foreach (var p in room.Room.Points)
                 {
                     if (string.IsNullOrEmpty(p.Name)) continue;
-                    bool isBossOrNamed = IsMonsterPoint(p.Name);
+                    bool isBossOrNamed = IsMonsterPoint(p.Name) || p.Section == 0 && directPack?.Invoke(p.Name) == true;
                     bool isDirect = !isBossOrNamed && p.Name.StartsWith("Metadata/Monsters/", StringComparison.Ordinal);
                     if (!isBossOrNamed && !isDirect) continue;
                     var (px, py, angle) = GameServer.Data.Terrain.Generation.AreaObjects.Place(room, p.X, p.Y, p.Angle);
@@ -713,10 +721,16 @@ public static class AreaPopulation
             }
             Bosses((p.X, p.Y), p.Name, mine);
         }
-        foreach (var p in points.Where(p => p.Name.StartsWith("%area%-", StringComparison.Ordinal)))
+        // "%area%-<name>" points take the area's "<area>-<name>" pack; a point naming one of the instance's scattered packs
+        // directly takes that pack (#1169). LayoutRoomPoints keeps only section-zero ones; the captured room_point_* index
+        // carries no such names. Like named points they do not count against the scattered budget (roomPlaced).
+        var directPacks = area.Direct();
+        foreach (var p in points.Where(p => p.Name.StartsWith("%area%-", StringComparison.Ordinal) || directPacks.ContainsKey(p.Name)))
         {
-            string name = p.Name["%area%-".Length..];
-            if (!area.Named.TryGetValue(name, out var pack)) { notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): no pack {area.AreaId}-{name}"); continue; }
+            bool isDirect = !p.Name.StartsWith("%area%-", StringComparison.Ordinal);
+            string name = isDirect ? p.Name : p.Name["%area%-".Length..];
+            var pack = isDirect ? directPacks[name] : area.Named.GetValueOrDefault(name);
+            if (pack is null) { notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): no pack {area.AreaId}-{name}"); continue; }
             bool bossNamed = name == "bosspack" || pack.UniqueBossPack || pack.BossVarieties.Any(area.Bosses.Contains);
             if (!ordinaryPacks && !bossNamed) continue;
             if (!bossNamed && InSafeZone((p.X, p.Y), spawnClearance, transitionClearance)) continue;
@@ -730,7 +744,7 @@ public static class AreaPopulation
                 b => !IsBoss(b) ? pack.UniqueBossPack : Row(b) >= 0 ? true : (bool?)null,
                 packSize: bossNamed ? 1 : scale.SizeOf(pack, scale.Size > 0 ? scale.Size : 1, MonsterRarity.Normal), packId: nextPackId++))
                 if (Row(b) is int r and >= 0) placedRows.Add(r);
-            placedNamedPacks.Add(name);
+            if (!isDirect) placedNamedPacks.Add(name); // keyed by Named suffix (the roaming mini-boss pass reads it)
             centres.Add((p.X, p.Y));
         }
         var rest = Enumerable.Range(0, area.Bosses.Count).Where(i => !placedRows.Contains(i)).ToList();

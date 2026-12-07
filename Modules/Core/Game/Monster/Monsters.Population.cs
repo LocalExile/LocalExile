@@ -194,10 +194,13 @@ public static partial class Game
         var layoutDirectMonsters = new List<(string Room, AreaPopulation.RoomPoint Point)>();
         if (layout.Level?.Records is { Count: > 0 } records)
         {
-            var (extraPoints, directMonsters) = AreaPopulation.LayoutRoomPoints(records);
+            var directPacks = area.Direct();
+            var (extraPoints, directMonsters) = AreaPopulation.LayoutRoomPoints(records, directPacks.ContainsKey);
             foreach (var ep in extraPoints)
             {
-                if (InFeatureArea(ep.X, ep.Y) || ep.Room is { } r && (capturedSet.Contains(r) || trialSet.Contains(r))) continue;
+                // The captured room index has no directly named pack points, so a captured room still gives those.
+                bool captured = ep.Room is { } cr && capturedSet.Contains(cr) && !directPacks.ContainsKey(ep.Name);
+                if (InFeatureArea(ep.X, ep.Y) || captured || ep.Room is { } r && trialSet.Contains(r)) continue;
                 if (!points.Any(existing => existing.Name == ep.Name && Math.Abs(existing.X - ep.X) <= 3 && Math.Abs(existing.Y - ep.Y) <= 3))
                     points.Add(ep);
             }
