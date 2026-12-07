@@ -156,6 +156,7 @@ public static partial class Game
             player.PlayerLife -= fireSacrifice.Life;
         }
         ManaSpentLocked(player, plan.Mana, stats);
+        _ = ApplySacrificialZealLocked(player, plan.Mana, stats);
         ManaCostSelfHitLocked(player, plan.Mana, stats);
         uint adrenaline = Stat.AdrenalineOnVaalSkillUseDurationMs;
         int adrenalineMs = stats.GetValueOrDefault(adrenaline);

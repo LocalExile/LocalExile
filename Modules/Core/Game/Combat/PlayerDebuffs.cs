@@ -259,7 +259,8 @@ public static partial class Game
         double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1,
         bool canReflect = true, bool allowLinkRedirect = true)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || seconds <= 0
+            || row != SacrificialZealBuffRow && InGracePeriod(player)) return;
         double now = AreaTime(player);
         if (row == 207 && DynamicScalingStats.UnaffectedByDesecratedGround(player)) return;
         if (FlaskMovementImmune(player, row, now)
@@ -706,6 +707,8 @@ public static partial class Game
                     var values = set.Active[i].Stats;
                     perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
                         type, player.PlayerMaxLife, player.EnergyShield.Maximum);
+                    if (type == DamageType.Physical)
+                        perMinute += values.GetValueOrDefault(Stat.BasePhysicalDamageTakenPerMinuteUnaffectedByLevelScaling);
                 }
             if (perMinute <= 0) continue;
             double rate = perMinute / 60;
