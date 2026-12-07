@@ -245,7 +245,10 @@ public static partial class Game
         double inc = 1 + (playerStats.GetValueOrDefault(Stat.DamagePlusPct)
             + playerStats.GetValueOrDefault(Stat.PhysicalDamagePlusPct)
             + playerStats.GetValueOrDefault(Stat.AttackDamagePlusPct)) / 100.0;
-        return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc));
+        var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
+        var modifiers = gem.Supports.SelectMany(support => support.Stats).Select(stat => (stat.Key, stat.Value));
+        var (general, typed) = GemSupportDamage.Multipliers(DamageTypeHistory.Physical, modifiers, types);
+        return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc) * general * typed);
     }
 
     internal static void ClearDeepwaterItemSkills(Player player)
