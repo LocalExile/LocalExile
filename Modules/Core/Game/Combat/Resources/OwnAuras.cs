@@ -145,7 +145,19 @@ public static partial class Game
         sources ??= CharacterStatSources(player).Stats;
         AddItemUtilityFlaskRawStats(new PlainStatMap(sources),
             player.UtilityFlaskEffects.Stats().Concat(player.FlaskGrounds.PlayerStats()), Stats);
-        return sources.GetValueOrDefault(Stat.BaseYourAurasAreDisabled) != 0 ? 1 : OwnAuraRestriction.Value(sources);
+        return OwnAuraRestriction.Value(sources);
+    }
+
+    static int OwnAuraRestrictionFromSources(Player player, IReadOnlyDictionary<uint, int> sources)
+    {
+        if (!player.UtilityFlaskEffects.Any && !player.FlaskGrounds.Consecrated) return OwnAuraRestriction.Value(sources);
+
+        // Apply the same running effects as the live check, without writing flask or ground stats into the Sources step.
+        return OwnAuraRestrictionValue(player, new()
+        {
+            [OwnAuraRestriction.BaseDisabled] = sources.GetValueOrDefault(OwnAuraRestriction.BaseDisabled),
+            [OwnAuraRestriction.HeraldOfDoom] = sources.GetValueOrDefault(OwnAuraRestriction.HeraldOfDoom),
+        });
     }
 
     static (string Family, uint Key)[] SublimeRestrictions = default!;

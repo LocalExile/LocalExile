@@ -233,6 +233,7 @@ public sealed class CombatCacheTests
             int testThread = Environment.CurrentManagedThreadId;
             int sourceCalls = 0, inRuleSourceCalls = 0;
             int blindMonk = 0, youAreBlind = 0, cannotBeBlinded = 0, unaffectedByBlind = 0;
+            int baseAuraDisabled = 0;
             using var statHook = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
             {
                 if (!ReferenceEquals(owner, player)) return values;
@@ -247,6 +248,7 @@ public sealed class CombatCacheTests
                 if (youAreBlind != 0) values[Stat.YouAreBlind] = youAreBlind;
                 if (cannotBeBlinded != 0) values[Stat.CannotBeBlinded] = cannotBeBlinded;
                 if (unaffectedByBlind != 0) values[Stat.UnaffectedByBlind] = unaffectedByBlind;
+                if (baseAuraDisabled != 0) values[OwnAuraRestriction.BaseDisabled] = baseAuraDisabled;
                 return values;
             });
 
@@ -364,6 +366,37 @@ public sealed class CombatCacheTests
                 Assert.Equal(baseEva, Game.PlayerStat(player, Stat.EvasionRating));
                 Assert.Equal(0, Game.PlayerStat(player, 973u));
                 Assert.Equal((0, 0d), Game.PlayerBlindInfo(player));
+
+                // A panel hook can hide a raw restriction. Changing the source still updates the restriction this frame.
+                using var panel = GameEvents.Stats.Add("Game", sheet =>
+                {
+                    if (ReferenceEquals(sheet.Player, player)) sheet.Add(OwnAuraRestriction.BaseDisabled, 1);
+                });
+                Game.StepPlayerStats(player);
+                Assert.Equal(1, Game.PlayerStat(player, OwnAuraRestriction.BaseDisabled));
+                Assert.Equal(0, Game.PlayerStat(player, OwnAuraRestriction.Disabled));
+                baseAuraDisabled = -1;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                inRuleSourceCalls = 0;
+                Game.StepPlayerStats(player);
+                Assert.Equal(1, inRuleSourceCalls);
+                Assert.Equal(0, Game.PlayerStat(player, OwnAuraRestriction.BaseDisabled));
+                Assert.Equal(1, Game.PlayerStat(player, OwnAuraRestriction.Disabled));
+
+                // A restriction-only rerun with a paid flask and ground leaves the Sources step's dictionary untouched.
+                var raw = Game.StatSourceValues(player);
+                int ward = raw.GetValueOrDefault(Stat.WardDoesNotBreak);
+                int regen = raw.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct);
+                player.UtilityFlaskEffects.Start(new(1, 0, "test", new(0, 0, "test", [], 10, 1, 10),
+                    1, null, [new("ward", Stat.WardDoesNotBreak, 1)], 0, 10));
+                player.FlaskGrounds.SetConsecrated(true, () => 1);
+                Game.MarkPlayerStats(player, PlayerStatStep.AuraRestriction);
+                inRuleSourceCalls = 0;
+                Game.StepPlayerStats(player);
+                Assert.Equal(0, inRuleSourceCalls);
+                Assert.Equal(1, Game.PlayerStat(player, OwnAuraRestriction.Disabled));
+                Assert.Equal(ward, raw.GetValueOrDefault(Stat.WardDoesNotBreak));
+                Assert.Equal(regen, raw.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct));
             }
             finally
             {

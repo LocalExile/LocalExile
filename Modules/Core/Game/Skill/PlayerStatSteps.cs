@@ -86,6 +86,11 @@ public static partial class Game
             List<ushort> nodes;
             nodes = [.. player.Character.Passives];
             var sources = CharacterStatSources(player, nodes).Stats;
+            // The restriction reads these raw inputs even when a later panel contribution masks their change.
+            if (outputs.Sources is { } previous
+                && (previous.GetValueOrDefault(OwnAuraRestriction.BaseDisabled) != sources.GetValueOrDefault(OwnAuraRestriction.BaseDisabled)
+                    || previous.GetValueOrDefault(OwnAuraRestriction.HeraldOfDoom) != sources.GetValueOrDefault(OwnAuraRestriction.HeraldOfDoom)))
+                MarkLaterStep(player, PlayerStatStep.AuraRestriction);
             outputs.Sources = sources;
             foreach (var (k, v) in sources) stats[k] = v;
             double now = AreaTime(player);
@@ -649,7 +654,8 @@ public static partial class Game
             }, StatSnapshotStage.Critical);
         });
         Step(PlayerStatStep.LeechingDefences, (player, stats, _) => WithLeechingDefences(stats));
-        Step(PlayerStatStep.AuraRestriction, (player, stats, _) => stats[OwnAuraRestriction.Disabled] = OwnAuraRestrictionValue(player));
+        Step(PlayerStatStep.AuraRestriction, (player, stats, outputs) =>
+            stats[OwnAuraRestriction.Disabled] = OwnAuraRestrictionFromSources(player, outputs.Sources!));
         Step(PlayerStatStep.AlwaysHit, (_, stats, _) =>
         {
             if (GetIn(stats, Stat.GlobalAlwaysHit) == 0) return;
