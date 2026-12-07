@@ -172,6 +172,8 @@ public static class BossKits
     public static bool IsUsable(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, bool forSummon = false,
         bool auraAttacks = false)
     {
+        if (variety.Row == 1402 && effect == MonsterSkills.GraviciusFirePayload
+            || variety.Row == 526 && effect == MonsterSkills.BroodLarvaPayload) return false;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || IsUnsafeGenericTarget(effect) || IsMissingContactAnimationPool(catalog, variety, effect)
@@ -990,7 +992,9 @@ public static class BossKits
         }
         if (MonsterDirectedAttacks.Handles(effect))
             return attack with { Projectile = null, Stationary = true,
-                Range = effect == MonsterDirectedAttacks.BeastCleave ? 15 : attack.Range };
+                Range = effect == MonsterDirectedAttacks.BeastCleave ? 15
+                    : effect == MonsterDirectedAttacks.BroodWaterWave ? ActionClasses.SpellActionDistance(effect, Get)
+                    : attack.Range };
         if (attack.Storm is { CascadeCount: > 0 })
             return attack with { Projectile = null, Stationary = true };
         if (IsDelayedBlast(effectId))
