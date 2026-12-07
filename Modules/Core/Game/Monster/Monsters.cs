@@ -3983,7 +3983,16 @@ public static partial class Game
         }
         if (!blocked && meleeHit)
             EnemyFortifyOnHitLocked(player, id, m, a, rolled, player.PlayerMaxLife, MonsterRarity.Normal, now);
-        var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom) : null;
+        if (!blocked && life > 0 && !player.Immune && a.Effect == 2069 && m.Variety?.Id == RyslathaEncounter.Boss)
+        {
+            var infestation = GolemData.Skill(SkillsFor(player), 2069, m.Level).Stats;
+            if (infestation.GetValueOrDefault(Stat.InfestOnHitDurationMs) is > 0 and var duration
+                && GameServer.Core.World.RandomRolls.Chance(infestation.GetValueOrDefault(Stat.InfestOnHitChancePct),
+                    100, player.IncomingHitRandom))
+                a = a with { HitDebuffs = [.. a.HitDebuffs, new(InfestedBuff, InfestedDebuffStats, duration / 1000d)] };
+        }
+        var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom,
+            m.Hostile && StatOf(Stat.EnemiesThatHitYouInflictTemporalChains) != 0) : null;
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         {
             Debuffs = hitDebuffs is { Count: > 0 } ? (id, hitDebuffs) : null,
@@ -4185,7 +4194,11 @@ public static partial class Game
             if (!hit.Blocked) await SendAttackerSlows(player, id);
             await GainFlaskChargesWhenHit(player);
             if (hit.Debuffs is { } debuffs)
-                foreach (var spec in debuffs.Specs) await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
+                foreach (var spec in debuffs.Specs)
+                    if (spec.Row == InfestedBuff)
+                        await ApplyRyslathaInfestation(player, debuffs.Caster, spec.Seconds);
+                    else
+                        await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
         }
 
         if (hit.GlaceNovaSource is { Variety: { } variety } glace && MonsterPresent(player, id, glace))

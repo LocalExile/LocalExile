@@ -225,8 +225,8 @@ internal sealed class RyslathaEncounter : IEncounter
             {
                 if (await CastAction(runner, bossId, boss, 2069, aim, 1.1, now, "[Ryslatha] Parasite Spit") is { } gen)
                 {
-                    hits.Add(new(now + 0.65, bossId, boss, aim, 9.5,
-                        ElementalSpellAttack(boss, DamageType.Chaos, 0.9, 9.5), gen, SpitArt, 1.0f));
+                    var attack = ElementalSpellAttack(boss, DamageType.Chaos, 0.9, 9.5) with { Effect = 2069 };
+                    hits.Add(new(now + 0.65, bossId, boss, aim, 9.5, attack, gen, SpitArt, 1.0f));
                     return;
                 }
             }
@@ -289,5 +289,43 @@ internal sealed class RyslathaEncounter : IEncounter
             await ClearAllEffects(runner, effects);
             Console.WriteLine("[gateway] Ryslatha defeated; eggs and caustic pools cleared");
         }
+    }
+}
+
+public static partial class Game
+{
+    const ushort InfestedBuff = 867;
+    static readonly IReadOnlyDictionary<uint, int> InfestedDebuffStats = new Dictionary<uint, int>();
+
+    static async Task ApplyRyslathaInfestation(Player player, uint caster, double seconds)
+    {
+        bool alreadyInfested = HasPlayerDebuff(player, InfestedBuff);
+        await AddPlayerDebuff(player, InfestedBuff, caster, InfestedDebuffStats, seconds, endsOnDeath: true);
+        if (alreadyInfested) return;
+        var instance = player.Instance;
+        AfterAsPlayer(player, seconds / 2, async victim =>
+        {
+            if (!ReferenceEquals(victim.Instance, instance) || victim.PlayerLife == 0
+                || !HasPlayerDebuff(victim, InfestedBuff)
+                || victim.Area.Monsters.GetValueOrDefault(caster) is not { Dead: false, Life: > 0 } boss)
+                return;
+            await ChangeFlaskBar(victim, inventory =>
+            {
+                if (victim.LeavingArea || !ReferenceEquals(victim.Instance, instance)
+                    || victim.PlayerLife == 0 || !HasPlayerDebuff(victim, InfestedBuff))
+                    return null;
+                var charged = inventory.Items(PlayerInventories.Flask).FirstOrDefault(item => item.Item.Charges > 0
+                    && ItemsFor(victim).ByHash(item.Item.TypeHash) is { } type
+                    && ItemsFor(victim).FlaskChargesOf(type) is not null);
+                if (charged is null) return null;
+                var result = inventory.ChangeUnsaved(PlayerInventories.Flask, charged.Id,
+                    item => item with { Charges = item.Charges - 1 });
+                return result is { } changed ? ([charged.Id], [changed]) : null;
+            }, changed => $"Infested drains one charge from flask {changed[0].X}");
+            if (!victim.LeavingArea && ReferenceEquals(victim.Instance, instance) && victim.PlayerLife > 0
+                && HasPlayerDebuff(victim, InfestedBuff) && !boss.Dead)
+                await SpawnAdd(victim, "Metadata/Monsters/Parasite/ParasitePlatedRyslatha", boss.Level,
+                    victim.Walk.Position(AreaTime(victim)), caster);
+        });
     }
 }
