@@ -54,7 +54,10 @@ static class PerfBenchMain
                 case "pause": await PerfBench.Pause_and_resume(); break;
                 case "rf": await PerfBench.Righteous_fire_toggles(); break;
                 case "charges": ChargeRollsBench.Run(PerfBench.Record); break;
-                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|planner|kits|single|idle|sweep|stats|statflips|pause|rf|charges"); return 2;
+                case "equip-churn": BenchScenarios.EquipChurn(); break;
+                case "save-flush": BenchScenarios.SaveFlush(); break;
+                case "coop-4p": BenchScenarios.CoopFourPlayers(); break;
+                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|planner|kits|single|idle|sweep|stats|skills|statflips|pause|rf|charges|equip-churn|save-flush|coop-4p"); return 2;
             }
         }
         // The run's save database (EnsureSaves), deleted here: a ProcessExit handler ran too late to let go of it.
@@ -68,7 +71,7 @@ static class PerfBench
     static readonly string Label = Environment.GetEnvironmentVariable("Game_PERF_LABEL") ?? "run";
 
     // The results go to the real stdout: the scenarios' own logging goes to a file (ConsoleLog).
-    static readonly TextWriter Out = Console.Out;
+    internal static readonly TextWriter Out = Console.Out;
 
     internal static void Record(string scenario, string metric, double value, string unit)
     {
@@ -183,17 +186,6 @@ static class PerfBench
 
     static Task PopulateArea(Wire wire, Player player) => Game.PopulateArea(player);
 
-    // A copy of world.db (the Gateway holds its own open), then the client tables and the catalogues.
-    public static void LoadWorld()
-    {
-        string world = Path.Combine(Path.GetTempPath(), $"localexile-perf-world-{Guid.NewGuid():N}.db");
-        File.Copy(GameData.DefaultPath, world);
-        GameData.Open(world);
-        GameServer.Core.ClientTables.LoadAll();
-        WorldLoader.Load();
-        GameServer.Modules.Game.GameModule.LoadData();
-    }
-
     // What the area-generated message (0x7d) starts: the world frames (the area's driver, its systems and the monster AI)
     // and the player's updates. The returned task ends a little after the player closes.
     static async Task StartArea(Player player)
@@ -207,7 +199,7 @@ static class PerfBench
 
     // A save database of its own for the run (the characters the scenarios create); Main deletes it.
     static string? _saves;
-    static void EnsureSaves()
+    internal static void EnsureSaves()
     {
         if (_saves != null) return;
         _saves = Path.Combine(Path.GetTempPath(), $"localexile-perf-{Guid.NewGuid():N}.db");
@@ -216,16 +208,41 @@ static class PerfBench
         Saves.Open(_saves);
     }
 
-    public static void DeleteSaves()
+    static string? _world;
+
+    // A copy of world.db (or built from sql/ on a clean checkout), then client tables and catalogues.
+    public static void LoadWorld()
     {
-        if (_saves == null) return;
-        Saves.Db.Dispose();
-        foreach (string f in new[] { _saves, _saves + "-wal", _saves + "-shm" })
-            try { File.Delete(f); }
-            catch (IOException e) { Console.Error.WriteLine($"perfbench: {f} not deleted: {e.Message}"); }
+        GameServer.Storage.SqlUpdater.Update(GameServer.Core.ClientTables.DefaultPath, "client", log: _ => { });
+        _world = Path.Combine(Path.GetTempPath(), $"localexile-perf-world-{Guid.NewGuid():N}.db");
+        if (File.Exists(GameData.DefaultPath)) File.Copy(GameData.DefaultPath, _world);
+        GameData.Open(_world);
+        GameServer.Core.ClientTables.LoadAll();
+        WorldLoader.Load();
+        GameServer.Modules.Game.GameModule.LoadData();
     }
 
-    static long Allocated() => GC.GetTotalAllocatedBytes(precise: false);
+    public static void DeleteSaves()
+    {
+        if (_saves != null)
+        {
+            Saves.Db.Dispose();
+            foreach (string basePath in new[] { _saves, GameServer.Storage.SaveDatabase.AuthPathFor(_saves) })
+                foreach (string f in new[] { basePath, basePath + "-wal", basePath + "-shm" })
+                    try { File.Delete(f); }
+                    catch (IOException e) { Console.Error.WriteLine($"perfbench: {f} not deleted: {e.Message}"); }
+            _saves = null;
+        }
+        if (_world != null)
+        {
+            GameData.Close();
+            foreach (string f in new[] { _world, _world + "-wal", _world + "-shm" })
+                try { File.Delete(f); } catch (IOException) { }
+            _world = null;
+        }
+    }
+
+    internal static long Allocated() => GC.GetTotalAllocatedBytes(precise: false);
 
     static double PrivateMegabytes()
     {
@@ -299,8 +316,14 @@ static class PerfBench
     {
         _ = ConsoleLog.Value;
         string db = Path.Combine(Path.GetTempPath(), $"localexile-perf-{Guid.NewGuid():N}.db");
-        File.Copy(Path.Combine("data", "validation-characters.db"), db);
-        File.Copy(Path.Combine("data", "validation-characters-auth.db"), GameServer.Storage.SaveDatabase.AuthPathFor(db));
+        string validationDb = Path.Combine("data", "validation-characters.db");
+        string validationAuth = Path.Combine("data", "validation-characters-auth.db");
+        if (File.Exists(validationDb) && File.Exists(validationAuth))
+        {
+            File.Copy(validationDb, db);
+            File.Copy(validationAuth, GameServer.Storage.SaveDatabase.AuthPathFor(db));
+        }
+        GameServer.Storage.SqlUpdater.Update(GameServer.Core.ClientTables.DefaultPath, "client", log: _ => { });
         try
         {
             void Snapshot(string phase)
