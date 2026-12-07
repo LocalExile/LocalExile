@@ -669,18 +669,6 @@ public static partial class Game
         if (!session.Active) return false;
 
         bool isFire = effectId == ResentmentCindersEffect;
-        // Tears of Rot is triggered when equipped. Its cooldown does not throttle individual Weeping Black applications.
-        var cooldown = isFire ? CooldownForSkill(player, skillId) : null;
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
 
         var playerStats = CharacterPlayerStats(player);
         double duration = SkillDurationModifiers.Seconds(
