@@ -119,7 +119,17 @@ public static partial class Game
                     movingTotems[totem.Id] = totem;
                 }
         }
-        StepAreaFrames(first, players, state, living, anyCorpses, from, now, Program.FrameMs / 1000d);
+        try
+        {
+            StepAreaFrames(first, players, state, living, anyCorpses, from, now, Program.FrameMs / 1000d);
+        }
+        finally
+        {
+            walks.Clear();
+            movingTotems.Clear();
+            state.Chases.Clear();
+            state.Attacks.Clear();
+        }
     }
 
     static bool ContainsPlayer(Player[] players, Player target)

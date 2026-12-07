@@ -5,22 +5,30 @@
 /// </summary>
 public sealed class AreaTimer
 {
+    Action<AreaTimer>? onTick, onEnd;
+    object? source;
     public long StartFrame { get; internal set; }
     public long EndFrame { get; set; } = long.MaxValue;
     /// <summary>0: no ticks, only the end. Otherwise OnTick runs every Interval frames after the start, before the end.</summary>
     public int Interval { get; init; }
-    public Action<AreaTimer>? OnTick { get; init; }
-    public Action<AreaTimer>? OnEnd { get; init; }
+    public Action<AreaTimer>? OnTick { get => onTick; init => onTick = value; }
+    public Action<AreaTimer>? OnEnd { get => onEnd; init => onEnd = value; }
     /// <summary>The entity it belongs to: when that entity is gone the timer lapses without running.</summary>
     public EntityId? Owner { get; init; }
     /// <summary>What made it (a module): dropped with it (AreaTimers.Drop).</summary>
-    public object? Source { get; init; }
+    public object? Source { get => source; init => source = value; }
     public bool Cancelled { get; private set; }
     /// <summary>The ticks run so far.</summary>
     public long Ticks { get; private set; }
 
     internal long Due;
-    public void Cancel() => Cancelled = true;
+    public void Cancel()
+    {
+        Cancelled = true;
+        onTick = null;
+        onEnd = null;
+        source = null;
+    }
     public long FramesLeft(long frame) => Math.Max(0, EndFrame - frame);
 
     internal long NextDue()
@@ -88,6 +96,13 @@ public sealed class AreaTimers(Entities entities)
             timer.OnTick?.Invoke(timer);
             if (!timer.Cancelled) Enqueue(timer);
         }
+    }
+
+    /// <summary>Cancels every timer owned by <paramref name="owner"/> and releases its callbacks immediately.</summary>
+    public void DropOwner(EntityId owner)
+    {
+        foreach (var (timer, _) in queue.UnorderedItems)
+            if (timer.Owner == owner) timer.Cancel();
     }
 
     /// <summary>Cancels every timer <paramref name="source"/> made (a module unloading).</summary>
