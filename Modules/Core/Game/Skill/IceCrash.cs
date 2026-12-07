@@ -4,7 +4,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     // The IceCrash_ contact fixes the impact cell. Its update advances to the next ring every 0.4 seconds.
-    sealed class IceCrashUse
+    internal sealed class IceCrashUse
     {
         internal const double Interval = .4;
         internal const ushort Action = 0x53d9;

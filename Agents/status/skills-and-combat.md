@@ -681,7 +681,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Invention scales trap and mine area and damage for each whole second before triggering, including placed Contagion.
   High-Impact Mine applies stacking double-damage chance against enemies in range of armed mines.
   Mine throws check reservation before paying or spending a cooldown. Multi-mine throws use the available room and replace the oldest mines only as needed.
-  A sequence starts at the armed mine nearest the targeted point. Each detonation selects the next armed mine in range.
+  A sequence starts at the nearest ready mine (including newly thrown mines mid-air), chains in range, and Skitterbots
+  yield to mines already scheduled for player detonation. Active traps and mines report their live HUD counter.
   Blastchain scales damage by the number of mines already detonated in the same sequence.
   Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.
   Reservation efficiency applies to those mines separately from the cost of throwing them.
@@ -780,6 +781,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Shockwave Totem of Authority centres each nova on its owner's position when the cast releases.
   A lockstep non-spell totem placement's hold takes the client's own Move, as GGG's servers do.
   A Focused Ballista totem fires only when due with an owner attack it has not spent.
+- With `nova_spells_cast_at_target_location` (Astral Projector), Shockwave Totem's nova goes off on the nearest
+  targetable monster in its range instead of around the totem.
 - Searing Bond totems burn enemies along their links, and Searing Bond of Detonation leaves a timed area burn at cap.
 - Artillery Ballista's mortar volleys, including Cross Strafe and Focus Fire (checked offline).
   Docs: [11](../docs/protocol/11-skills.md) §10g.
@@ -794,10 +797,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Energy Shield when the player kills an enemy, Onslaught and basic percentage-based charge gains on kill and their
   shield, dual-wield, frozen-enemy and poison-count variants, item-granted marks on hit and Svalinn's socketed spell on
   block.
-  Recovery rules also cover enemies that were ignited, chilled, shocked or frozen at death.
+  Recovery rules also cover ignited, chilled, shocked, frozen, poisoned, cursed and Withered deaths, pool losses on
+  kill, and on-block recovery, buffs and debuffs with per-actor active rule sets.
   Player and hostile monster skill hits share the Frenzy and Power charge rules.
   The separate Power-on-hit roll is player-only.
   Ice Bite uses the same frozen-kill rule for a player and a supported minion; the killer gains the Frenzy Charge.
+- Skill casts and AoE sweeps run through the decomposed `SkillCastContext` pipeline reusing scoped gem/player stats.
+  Fourteen Harvest alt-quality weapon and armour enchants are wired with per-hand local weapon crit and range.
 - Onslaught on kill and from a Silver Flask. Docs: [13](../docs/protocol/13-items.md) Â§8a.
 - Rampage and Soul Eater from item stats, with Soul Ascension's souls from hits on rare and unique enemies.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.

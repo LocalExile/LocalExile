@@ -3666,14 +3666,16 @@ public static partial class Game
             }
         }
         var packets = new List<byte[]>();
-        if (projectRows is null && !leveled && !gemDiverges && CanEmitIncrementalGemExperience(player, items, catalog))
+        if (!leveled && !gemDiverges && CanEmitIncrementalGemExperience(player, items, catalog))
         {
             // S→C 0x00c3 distributes the exact share across every eligible socketed gem on equipment without resending
             // full 0x00bf item blobs; when any item would diverge (inactive host, de-level stall, bonus stat or level-up),
-            // fall back to full 0x00bf updates below.
+            // fall back to full 0x00bf updates below. Deferred output also keeps the rows, sent instead when
+            // CommittedGemExperienceStillLands no longer holds.
             packets.Add(InstanceItems.GemExperience((uint)share));
-            return (packets, leveled);
+            if (projectRows is null) return (packets, leveled);
         }
+        else if (projectRows is null) items.GemRowsResent();
         foreach (var row in changed.GroupBy(c => c.Row))
         {
             uint[] ids = [.. row.Select(c => c.Item.Id)];
@@ -3684,6 +3686,14 @@ public static partial class Game
         }
         return (packets, leveled);
     }
+
+    // A queued S→C 0x00c3 lands on whichever gems are socketed when it is sent: only while nothing moved or resent them
+    // since it was committed (PlayerInventories.GemLayout) does it reach the gems that earned it. An unchanged layout
+    // also means no item changed since the commit checked the blue-socket mods, so only the player stats are read again.
+    public static bool CommittedGemExperienceStillLands(Player player, long gemLayout) =>
+        ItemsOf(player).GemLayout == gemLayout
+        && PlayerStat(player, Stat.GemExperienceGainPlusPct) == 0
+        && PlayerStat(player, Stat.CorruptedGemExperienceGainPlusPct) == 0;
 
     // S→C 0x00c3 (0x14217a930) scales the sent XP by player stats 0xd6 / 0xbbd and item stat 0x19f8 (blue sockets),
     // checked only after at least one socketed gem gained XP so non-gem kills stay zero-allocation.

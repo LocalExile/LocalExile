@@ -666,6 +666,8 @@ public sealed class MonsterCatalog
     /// <summary>Every MonsterVarieties row (the launcher's suggestions).</summary>
     public IReadOnlyList<Variety> All => CurrentSnapshot().Rows;
 
+    public Variety? Find(int row) => CurrentSnapshot().ByRow.GetValueOrDefault(row);
+
     public Variety? Find(string query)
     {
         var snap = CurrentSnapshot();
