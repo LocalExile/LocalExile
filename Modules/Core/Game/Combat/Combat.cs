@@ -1833,6 +1833,8 @@ public static partial class Game
         {
             player.RecentEvents.Record("cast_spell", acceptedAt);
             if (activated && manualSkill is ushort spellSkill && !SkillsFor(player).IsAttack(effect))
+            {
+                SacrificeManastormManaLocked(player, spellSkill);
                 QueueMaloneySpellCast(player, spellSkill, aim);
             }
         }

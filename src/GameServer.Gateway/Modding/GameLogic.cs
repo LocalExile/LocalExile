@@ -22,6 +22,8 @@ public interface IGameLogic
     /// quality, say), each marked local or not; null when there are none. Unconditional. A rule that remembers its answer
     /// keys it by the item (immutable), the mod catalog and <c>GameEvents.ItemExtraMods.Revision</c>.</summary>
     ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) => null;
+    /// <summary>The global stat fed by an item-local modifier when its game rule activates.</summary>
+    uint? ActivatedItemStat(uint localStat) => null;
     /// <summary>An item's additional spawn tag during affix generation, when a game rule grants one.</summary>
     string? ItemAffixTag(Item item, ModCatalog mods) => null;
     /// <summary>One read's client messages, in order, on the connection's handler task.</summary>

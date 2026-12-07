@@ -107,14 +107,20 @@ public static partial class Game
             || state.Until <= 0 && state.Pending <= 0) return 0;
         RequalifyHerEmbrace(player, new Dictionary<string, bool>());
         double raw = state.Pending; state.Pending = 0;
+        return ApplyUniqueSelfFireDamageLocked(player, now, stats, raw, ref state.TakenCarry, ref state.BypassCarry);
+    }
+
+    static int ApplyUniqueSelfFireDamageLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats,
+        double raw, ref double takenCarry, ref double bypassCarry)
+    {
         if (raw <= 0 || InGracePeriod(player) || InTown(player) || player.Immune || HardcoreProgressBlocked(player)) return 0;
         int Get(uint name) => GolemStat(stats, name);
         if (DamageImmunities.From(Get).Contains(DamageType.Fire)) return 0;
         double resistance = Math.Clamp(Resistance(player, DamageType.Fire), -200, MaxResistance(player, DamageType.Fire));
-        int damage = PlayerTakenOverTime(player, raw * (1 - resistance / 100d), Get, ref state.TakenCarry,
+        int damage = PlayerTakenOverTime(player, raw * (1 - resistance / 100d), Get, ref takenCarry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get),
             typedIncreasedPct: ActorScale.Saturate((long)Get(Stat.FireDamageTakenPlusPct) + Get(Stat.ElementalDamageTakenPlusPct)));
-        int life = DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, now, Get, ref state.BypassCarry);
+        int life = DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, now, Get, ref bypassCarry);
         life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, Get);
         player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
         if (player.PlayerLife == 0) { player.InvalidateIncomingHits(); RecordHardcoreDeath(player); }

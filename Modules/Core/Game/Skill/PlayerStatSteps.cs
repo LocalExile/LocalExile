@@ -74,6 +74,20 @@ public static partial class Game
 
     static void AddTo(StatMap stats, uint key, long value) => stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + value);
 
+    static bool HasGloryOfCommandAlly(Player player, double now)
+    {
+        const int radius = 60;
+        var at = player.Walk.Position(now);
+        bool Near((int X, int Y) position) => Dist(position, at) <= radius;
+        return (player.Instance?.PlayersExcept(player.Id) ?? []).Any(ally =>
+                ally.Area == player.Area && !ally.Closed && !ally.LeavingArea && ally.PlayerLife > 0
+                && Near(ally.Walk.Position(now)))
+            || player.Area.MonstersNear(at, radius).Any(entry =>
+                entry.Value is { Hostile: false, Dead: false, Life: > 0, OwnerId: not null, WorldHidden: false } ally
+                && Near(ally.Walk.Position(now)))
+            || NearbyRallyingTotems(player, at, radius) > 0;
+    }
+
     static Action<Player, StatMap, PlayerStepOutputs>[] BuildPlayerSteps()
     {
         var steps = new Action<Player, StatMap, PlayerStepOutputs>[Enum.GetValues<PlayerStatStep>().Length];
@@ -111,6 +125,38 @@ public static partial class Game
                 AddTo(stats, Stat.AvoidAllElementalStatusPct, 100);
             }
             double now = AreaTime(player);
+            if (ActiveMainHand(player) is { } main && ItemModStats.LocalValue(main.Item,
+                    ItemsFor(player).Mods, Stat.LocalCanOnlyDealDamageWithThisWeapon) != 0
+                || ActiveOffHand(player) is { } off && ItemModStats.LocalValue(off.Item,
+                    ItemsFor(player).Mods, Stat.LocalCanOnlyDealDamageWithThisWeapon) != 0)
+                AddTo(stats, WeaponOnlyDamage, 1);
+            int nearbyAttackArea = GetIn(stats, Stat.AttackAreaOfEffectPlusPctWithAllyNearby);
+            int nearbyAccuracy = GetIn(stats, Stat.AccuracyRatingPlusPctWithAllyNearby);
+            if (nearbyAttackArea != 0 || nearbyAccuracy != 0)
+            {
+                if (HasGloryOfCommandAlly(player, now))
+                {
+                    AddTo(stats, Stat.AttackAreaOfEffectPlusPct, nearbyAttackArea);
+                    AddTo(stats, Stat.AccuracyRatingPlusPct, nearbyAccuracy);
+                }
+                StatsChangeIn(0.25);
+            }
+            if (GetIn(stats, Stat.GainCriticalStrikeChancePctFor2SecondsWhenYouSpend800Mana) is > 0 and var criticalBonus
+                && player.ResourceEffectsState is ResourceEffectsState resources && ResourceEffectsCurrent(player, resources))
+            {
+                double resourceTime = ResourceEffectsTime(player);
+                if (resources.Mana.CriticalRemaining(resourceTime) is > 0 and var criticalTime)
+                {
+                    AddTo(stats, AddedBaseCriticalStrike.Generic, criticalBonus);
+                    StatsChangeAt(resourceTime + criticalTime, () => ResourceEffectsTime(player));
+                }
+            }
+            if (player.ResourceEffectsState is ResourceEffectsState { ManastormMaximumLightning: > 0 } manastorm
+                && ResourceEffectsCurrent(player, manastorm) && ResourceEffectsTime(player) < manastorm.ManastormUntil)
+            {
+                AddTo(stats, Stat.GlobalMaximumAddedLightningDamage, manastorm.ManastormMaximumLightning);
+                StatsChangeAt(manastorm.ManastormUntil, () => ResourceEffectsTime(player));
+            }
             if (ChaoticMightRemaining(player, now) is > 0 and var might)
             {
                 AddTo(stats, Stat.PhysicalDamagePctToAddAsChaos, ChaoticMightPhysicalAsChaos);

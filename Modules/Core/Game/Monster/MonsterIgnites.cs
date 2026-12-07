@@ -83,6 +83,7 @@ public static partial class Game
         {
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
             ApplyPolaricAshOnIgniteLocked(player, m, now);
+            HerBlessingOnIgniteLocked(player, now);
         }
         ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
         return [];
@@ -362,6 +363,7 @@ public static partial class Game
             if (ownIgnite)
             {
                 ApplyPolaricAshOnIgniteLocked(player, target, now);
+                HerBlessingOnIgniteLocked(player, now);
                 int leech = UtilityFlaskStat(player, Stat.LifeLeechExpectedIgniteDamagePermyriad);
                 if (leech > 0 && player.PlayerLife > 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
                     && target.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0)

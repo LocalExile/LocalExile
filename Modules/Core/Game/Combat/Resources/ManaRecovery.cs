@@ -187,6 +187,8 @@ public sealed class ManaRecoupState(UtilityFlasks.Effects? manaRestrictions)
 
     public const double RecoupSeconds = 4;
     int rageRemainder, frenzyRemainder, powerRemainder;
+    int criticalRemainder;
+    double criticalUntil;
     public int SpentRemainder => rageRemainder;
     readonly record struct Grant(double Until, decimal Rate, decimal Remaining);
     readonly List<Grant> recoup = [];
@@ -201,6 +203,24 @@ public sealed class ManaRecoupState(UtilityFlasks.Effects? manaRestrictions)
         if (frenzyPer200 <= 0) frenzyRemainder = 0;
         if (powerPer200 <= 0) powerRemainder = 0;
     }
+
+    public void ObserveCriticalSource(int bonus)
+    {
+        if (bonus <= 0) criticalRemainder = 0;
+    }
+
+    public bool SpendForCritical(uint amount, int bonus, double now)
+    {
+        ObserveCriticalSource(bonus);
+        if (bonus <= 0) return false;
+        long total = criticalRemainder + (long)amount;
+        criticalRemainder = (int)(total % 800);
+        if (total < 800) return false;
+        criticalUntil = now + 2;
+        return true;
+    }
+
+    public double CriticalRemaining(double now) => Math.Max(0, criticalUntil - now);
 
     static long Spend(uint amount, int per200, ref int remainder)
     {
@@ -257,23 +277,36 @@ public sealed class ManaRecoupState(UtilityFlasks.Effects? manaRestrictions)
         Integrate(now); decimal whole = decimal.Truncate(pending); pending -= whole; return (double)whole;
     }
     public void DiscardRecoveryFraction() => pending = 0;
-    public void Clear() { rageRemainder = frenzyRemainder = powerRemainder = 0; recoup.Clear(); at = 0; pending = 0; }
+    public void Clear()
+    {
+        rageRemainder = frenzyRemainder = powerRemainder = criticalRemainder = 0;
+        recoup.Clear(); at = 0; pending = 0; criticalUntil = 0;
+    }
     public sealed record Carried(int Spent, decimal Pending, (double Seconds, decimal Rate, decimal Remaining)[] Recoup)
     {
         public int FrenzySpent { get; init; }
         public int PowerSpent { get; init; }
+        public int CriticalSpent { get; init; }
+        public double CriticalSeconds { get; init; }
     }
     public Carried Capture(double now)
     {
         Integrate(now);
         return new(SpentRemainder, pending, [.. recoup.Select(r => (r.Until - now, r.Rate, r.Remaining))])
-            { FrenzySpent = frenzyRemainder, PowerSpent = powerRemainder };
+        {
+            FrenzySpent = frenzyRemainder, PowerSpent = powerRemainder,
+            CriticalSpent = criticalRemainder, CriticalSeconds = CriticalRemaining(now),
+        };
     }
     public Carried Carry(double now) { var value = Capture(now); Clear(); return value; }
     public void Restore(Carried value, double now)
     {
         Clear(); rageRemainder = value.Spent; frenzyRemainder = value.FrenzySpent; powerRemainder = value.PowerSpent;
+        criticalRemainder = value.CriticalSpent;
+        RestoreCriticalWindow(value, now);
         pending = value.Pending; at = now;
         recoup.AddRange(value.Recoup.Select(r => new Grant(now + r.Seconds, r.Rate, r.Remaining)));
     }
+
+    public void RestoreCriticalWindow(Carried value, double now) => criticalUntil = now + value.CriticalSeconds;
 }

@@ -39,6 +39,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     readonly double[] holdPresentationUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     int pendingLife;
     int pendingSelfColdDamage;
+    bool pendingSelfShock;
     bool enduranceChargeLost;
     int appliedPreparedFrenzyArrows;
 
@@ -157,6 +158,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         Array.Clear(forcePresent);
         Array.Fill(holdPresentationUntil, double.NegativeInfinity);
         pendingSelfColdDamage = 0;
+        pendingSelfShock = false;
         enduranceChargeLost = false;
         PreparedFrenzyArrows = 0;
         return any;
@@ -187,6 +189,13 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         int cold = pendingSelfColdDamage;
         pendingSelfColdDamage = 0;
         return cold;
+    }
+
+    internal bool TakeSelfShock()
+    {
+        bool shock = pendingSelfShock;
+        pendingSelfShock = false;
+        return shock;
     }
 
     /// <summary>What one step did: whether the charges the stats count changed, and lines for the log.</summary>
@@ -483,6 +492,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
                 pendingSelfColdDamage = ActorScale.Saturate((long)pendingSelfColdDamage + selfCold);
                 log.Add($"self_cold_damage_on_reaching_maximum_power_charges: {selfCold} Cold damage on reaching maximum Power Charges");
             }
+            if (gain.Type == ChargeType.Power && Observed(ChargeTriggers.SelfShockOnMaximumPower) > 0)
+                pendingSelfShock = true;
             foreach (var trigger in ChargeTriggers.OnMaximum(gain.Type, Observed)) Apply(trigger, now, rng, log);
         }
     }

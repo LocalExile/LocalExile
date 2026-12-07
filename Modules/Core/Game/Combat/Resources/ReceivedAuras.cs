@@ -22,7 +22,7 @@ public static partial class Game
             {
                 if (ActiveUniqueHelmet(player) is not { } helmet) return;
                 own = [];
-                EmptySocketPools.ApplyItemSocketScaling([helmet], ItemsFor(player).Mods, own);
+                EmptySocketPools.ApplyItemSocketScaling([helmet], ItemsFor(player), own);
                 if (own.Count == 0) return;
             }
             auras[i] = aura with
@@ -42,9 +42,8 @@ public static partial class Game
                 0, 0, 0, 0, CommanderElementalResistancePct: resistance, CommanderDamagePct: damage), AuraCatalog.BaseRadius, 0);
 
         if (ActiveUniqueHelmet(player) is not { } helmet) yield break;
-        var mods = ItemsFor(player).Mods;
         var damageFromSockets = new Dictionary<uint, int>();
-        EmptySocketPools.ApplyItemSocketScaling([helmet], mods, damageFromSockets);
+        EmptySocketPools.ApplyItemSocketScaling([helmet], ItemsFor(player), damageFromSockets);
         if (damageFromSockets.Count > 0)
             yield return new(new(ushort.MaxValue - 1, -1, AuraCatalog.TyrantCrownAlly, "Crown of the Tyrant",
                 0, 0, 0, 0, SkillStats: [.. damageFromSockets.Select(x => (x.Key, x.Value))]), UniqueHelmetAuraRadius, 0);

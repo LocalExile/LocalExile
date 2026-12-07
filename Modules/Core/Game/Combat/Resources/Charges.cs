@@ -644,6 +644,11 @@ public static partial class Game
                 refresh.Pending = held && step.CountsChanged;
                 if (step.CountsChanged)
                 {
+                    if (PlayerStat(player, Stat.GainRampageWhileAtMaximumEnduranceCharges) != 0)
+                    {
+                        MarkPlayerStats(player, PlayerStatStep.Rampage);
+                        ReconcileRampageSource(player, PlayerStatValues(player));
+                    }
                     player.Pools = PoolsFor(player, player.Pools.Level);
                     player.ApplyMovementSpeed();
                 }
@@ -689,6 +694,13 @@ public static partial class Game
         if (selfCold > 0 && player.PlayerLife > 0)
             ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Cold, selfCold, selfCold), now,
                 "death from Replica Tulfall self-damage");
+        if (session.TakeSelfShock() && player.PlayerLife > 0 && !player.Immune)
+        {
+            var stats = PlayerStatValues(player);
+            // This non-hit shock uses the native reminder's base magnitude and duration.
+            ApplyPlayerAilmentsLocked(player, now, ailments =>
+                ailments.Inflict(PlayerElementalAilments.Kind.Shock, 15, 2, now, stats.GetValueOrDefault, player.IncomingHitRandom), stats);
+        }
         if (session.TakeEnduranceChargeLoss()) TriggerEnduranceLossWarcryLocked(player, now);
     }
 
