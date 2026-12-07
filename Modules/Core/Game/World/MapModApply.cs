@@ -83,6 +83,17 @@ public static partial class Game
     static readonly (uint Map, uint Monster)[] AtlasPairs =
         [.. AtlasMoreLife.Concat(AtlasMoreDamage).Select(m => (Stat.Of("map_" + Stats.Name(m)), m))];
 
+    /// <summary>GameEvents.Experience: map_experience_gain_+% on a kill in a map. Its sources that reach MapModsOf are the
+    /// MapIncreasedExperienceGain* mods (legendary maps, Breachstones, Darkshrine), Crucible "Wise" mods and Atlas area
+    /// stats ("of Experience" is a Vaal side-area mod and never gets here). Deepwater charts apply the same stat per cell
+    /// in their own subscriber and their areas are not map areas, so they are not counted twice.</summary>
+    public static void MapExperience(ExperienceGain gain)
+    {
+        int inc = MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0;
+        if (inc == 0 || !MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
+        gain.Experience = (uint)Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
+    }
+
     public static Dictionary<uint, int> MapMonsterEffects(MapMods mods)
     {
         var extra = mods.MonsterEffectStats();
@@ -126,6 +137,7 @@ public static partial class Game
         Gain(Stat.MapMonstersAddPowerChargeOnHitPct, Stat.AddPowerChargeOnSkillHitPct);
         Gain(Stat.MapMonstersAddEnduranceChargeOnHitPct, Stat.AddEnduranceChargeOnSkillHitPct);
         Gain(Stat.MapMonstersAdditionalNumberOfProjecitles, Stat.NumberOfAdditionalProjectiles);
+        Gain(Stat.MapMonsterAddXGraspingVinesOnHit, Stat.AddXGraspingVinesOnHit);
         Gain(Stat.MapKillEnemyOnHitIfUnder20PctLife, Stat.KillEnemyOnHitIfUnder20PctLife);
         Gain(Stat.MapMonsterChanceToGainEnduranceChargeWhenHitPct, Stat.ChanceToGainEnduranceChargeWhenHitPct);
         Gain(Stat.MapMonsterMaximumEnduranceCharges, Stat.MapMonsterMaximumEnduranceCharges);
@@ -164,16 +176,34 @@ public static partial class Game
         Gain(Stat.MapMonsterAllDamageCanIgniteFreezeShock, Stat.AllDamageCanIgnite);
         Gain(Stat.MapMonsterAllDamageCanIgniteFreezeShock, Stat.AllDamageCanFreeze);
         Gain(Stat.MapMonsterAllDamageCanIgniteFreezeShock, Stat.AllDamageCanShock);
+        // Red-map monster buffs; each monster stat is read per hit from the monster's own merged effects.
+        Gain(Stat.MapMonstersAreaOfEffectPlusPct, Stat.BaseSkillAreaOfEffectPlusPct);
+        Gain(Stat.MapMonstersSpellDamagePctSuppressed, Stat.BaseSpellDamagePctSuppressed);
+        Gain(Stat.MapMonstersBaseSpellBlockPct, Stat.BaseSpellBlockPct);
+        Gain(Stat.MapMonstersUnaffectedByCurses, Stat.UnaffectedByCurses);
+        Gain(Stat.MapMonstersReflectCurses, Stat.ReflectCurses);
+        Gain(Stat.MapMonstersAccuracyRatingPlusPct, Stat.AccuracyRatingPlusPct);
+        Gain(Stat.MapMonstersAlwaysIgnite, Stat.AlwaysIgnite);
+        Gain(Stat.MapMonstersAlwaysIgnite, Stat.AllDamageCanIgnite);
+        Gain(Stat.MapMonstersCannotBeTaunted, Stat.CannotBeTaunted);
+        Gain(Stat.MapMonstersWitheredOnHitFor2SecondsPctChance, Stat.WitheredOnHitFor2SecondsPctChance);
+        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.AvoidIgnitePct);
+        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidChillPct);
+        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidFreezePct);
+        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidShockPct);
+        Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidPoisonPct);
+        Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidBleedPct);
+        Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidImpalePct);
+        Gain(Stat.MapMonstersMaimOnHitPctChance, Stat.MaimOnHitPct);
+        Gain(Stat.MapMonstersSpellsChanceToHinderOnHitPctChance, Stat.SpellsChanceToHinderOnHitPct);
         // Unique map modifiers: The Vinktar Square's "Monsters are Unaffected by Shock", Pillars of Arun's "Monsters have
         // 50% chance to avoid Ailments" and Whakawairua Tuahu's "50% reduced Effect of Curses on Monsters".
         if (mods.Get(Stat.MapMonsterUnaffectedByShock) != 0)
             extra[Stat.BaseCannotBeShocked] = 1;
-        foreach (uint avoid in (ReadOnlySpan<uint>)[Stat.BaseAvoidChillPct, Stat.BaseAvoidFreezePct, Stat.BaseAvoidShockPct,
-            Stat.BaseAvoidIgnitePct, Stat.BaseAvoidPoisonPct, Stat.BaseAvoidBleedPct])
+        foreach (uint avoid in (ReadOnlySpan<uint>)[Stat.AvoidIgnitePct, Stat.BaseAvoidChillPct, Stat.BaseAvoidFreezePct,
+            Stat.BaseAvoidShockPct, Stat.AvoidPoisonPct, Stat.AvoidBleedPct])
             Gain(Stat.MapMonstersAvoidAilmentsPct, avoid);
         Gain(Stat.MapMonstersCurseEffectPlusPct, Stat.CurseEffectOnSelfPlusPct);
-        if (mods.Get(Stat.MapMonstersReflectCurses) != 0)
-            extra[Stat.ReflectCurses] = 1;
         return extra;
     }
 

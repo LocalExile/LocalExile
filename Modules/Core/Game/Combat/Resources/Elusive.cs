@@ -129,6 +129,21 @@ public static partial class Game
             ElusivePresentation(player);
     }
 
+    static bool TryGainElusiveOnBlockLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now, Random rng)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
+        var state = ElusiveOf(player);
+        if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch)
+        {
+            state.Clear();
+            state.Rules = CombatLifetime;
+            state.Epoch = player.ProjectileEpoch;
+        }
+        if (state.Effect(now) > 0) return false; // An existing Elusive cannot be refreshed.
+        state.Grant = ElusiveGrantFrom(stats);
+        return StartElusiveLocked(player, state, now, rng, null, fromVaalUse: false);
+    }
+
     static bool StartElusiveLocked(Player player, ElusiveState state, double now, Random rng,
         IReadOnlyDictionary<uint, int>? nightblade, bool fromVaalUse)
     {

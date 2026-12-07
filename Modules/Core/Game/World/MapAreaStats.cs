@@ -155,7 +155,7 @@ public static partial class Game
             stats = ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy);
         }
         else
-            stats = ComposeMapAreaStats(request.Map?.Mods, 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
+            stats = ComposeMapAreaStats(request.Map?.Mods, request.Map?.Area is { TierStats: true } tiered ? tiered.Tier : 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
         // Any map's Synthesis extra mods, as MapAreaDisplayStats shows them, Atlas run or not.
         if (request.Map is { } anyMap) AddSynthesisExtraMods(stats, anyMap.Area.Level, request.Seed);
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
@@ -177,9 +177,27 @@ public static partial class Game
             atlas = loaded.Atlas;
         }
         else atlas = new Dictionary<uint, int>();
-        var display = ComposeMapDisplayStats(map.Mods, atlas);
-        AddSynthesisExtraMods(display, map.Area.Level, request.Seed);
-        return display;
+        var shown = ComposeMapDisplayStats(map.Mods, atlas);
+        // The Synthesis maps' extra mods show as the instance has them (MapAreaStats adds them the same way).
+        if (map.Mods.Get(Stat.MapIsUnidentified) == 0)
+        {
+            AddSynthesisExtraMods(shown, map.Area.Level, request.Seed);
+            return shown;
+        }
+        // An unidentified map hides its explicit modifiers' lines but keeps the totals (quantity, rarity, pack size).
+        var m = map.Mods;
+        // The fragments always include map_is_unidentified here, so the flat Stats fallback is never used.
+        var hidden = ComposeMapDisplayStats(new MapMods(m.Stats, m.Quality)
+        {
+            Implicit = m.Implicit, Fragments = m.Fragments, FragmentCount = m.FragmentCount, ScarabCount = m.ScarabCount,
+            ScarabKinds = m.ScarabKinds, MapRarity = m.MapRarity, Corrupted = m.Corrupted, AtlasFamilies = m.AtlasFamilies,
+            ContentFlags = m.ContentFlags,
+        }, atlas);
+        hidden.Remove(Stat.MapIsUnidentified);
+        foreach (uint key in EffectiveDisplayStats)
+            if (shown.TryGetValue(key, out int total)) hidden[key] = total; else hidden.Remove(key);
+        AddSynthesisExtraMods(hidden, map.Area.Level, request.Seed);
+        return hidden;
     }
 
     static (Dictionary<uint, int> Atlas, HashSet<string> Families, int Preset, IReadOnlyList<AtlasPassives.Node> Nodes) LoadMapAtlas(string? league, string owner,
@@ -422,5 +440,23 @@ public static partial class Game
         foreach (uint always in new[] { Stat.MapItemDropQuantityPlusPct, Stat.MapItemDropRarityPlusPct, Stat.MapPackSizePlusPct })
             stats.TryAdd(always, 0);
         return stats;
+    }
+
+    /// <summary>poewiki "Map" (Unidentified Maps): a non-unique unidentified map gives +30% item quantity.</summary>
+    const int UnidentifiedMapQuantity = 30;
+
+    /// <summary>Marks a non-unique unidentified map key as unidentified and adds its quantity once, when the map opens
+    /// (the per-kill reads then see it in <see cref="MapMods.Quantity"/>). Not applied to unique maps.</summary>
+    internal static MapDevice.Opening ApplyUnidentifiedMap(MapDevice.Opening opening, IReadOnlyList<MapDevice.Slot> slots)
+    {
+        if (!slots.Any(s => s.IsMap && !s.Identified && s.Rarity != ItemRarity.Unique)
+            || opening.Mods.Get(Stat.MapIsUnidentified) != 0) return opening;
+        var mods = opening.Mods.WithFragmentStats(new Dictionary<uint, int>
+        {
+            [Stat.MapIsUnidentified] = 1,
+            [Stat.MapUnscaledItemDropQuantityPlusPct] =
+                opening.Mods.Fragments.GetValueOrDefault(Stat.MapUnscaledItemDropQuantityPlusPct) + UnidentifiedMapQuantity,
+        });
+        return opening with { Mods = mods };
     }
 }

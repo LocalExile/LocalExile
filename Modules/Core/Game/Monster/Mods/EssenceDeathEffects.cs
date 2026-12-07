@@ -45,7 +45,7 @@ public static partial class Game
         internal Player? Claim;
         internal int Created;
     }
-    sealed class EssenceDeathQueue { public readonly List<EssenceDeathSpawn> Pending = []; }
+    sealed class EssenceDeathQueue { public readonly List<EssenceDeathSpawn> Pending = []; public readonly List<(int X, int Y)> Novas = []; }
     static readonly RuleTable<InstanceState, EssenceDeathQueue> EssenceDeathQueues = new();
     static readonly RuleTable<SpawnedMonster, object> EssenceDeathReceipts = new();
     static readonly object DeathSpawnRolled = new();
@@ -98,10 +98,17 @@ public static partial class Game
         // The map modifier gives the probability. The local implementation uses four ordinary copies.
         if (fractureChance > 0 && source.Variety is { } variety && RandomRolls.Chance(fractureChance, 100, AreaRng(player)))
             (definitions ??= []).Add(new(variety.Row, 4) { Fractured = true });
-        if (definitions is null && volatileChance <= 0 && fractureChance <= 0) return false;
+        // "of Decaying" (map_monster_elder_nova_on_death_%_chance, MapStat 20229 of SummonedSpecificMonstersOnDeathStats row 12):
+        // only the Unstable Tentacle Fiends the same mod adds roll it (estimated: no client source says which monsters do).
+        int novaChance = source.Variety?.Id == MapStatMonsters.UnstableTentacleFiend && !MonsterGivesNoRewards(source)
+            ? MapModsOf(player)?.Get(Stat.MapMonsterElderNovaOnDeathPctChance) ?? 0 : 0;
+        if (definitions is null && volatileChance <= 0 && fractureChance <= 0 && novaChance <= 0) return false;
         EssenceDeathReceipts.Add(source, DeathSpawnRolled);
-        if (definitions is null) return false;
         var at = source.Walk.Position(AreaTime(player));
+        // Started from the monster runner's tick (TickEssenceDeathSpawns), not here: this runs inside a locked kill commit.
+        if (novaChance > 0 && RandomRolls.Chance(novaChance, 100, AreaRng(player)))
+            EssenceDeathQueues.GetOrCreateValue(instance).Novas.Add(at);
+        if (definitions is null) return false;
         var queue = EssenceDeathQueues.GetOrCreateValue(instance).Pending;
         foreach (var definition in definitions)
             queue.Add(new(instance, id, source.Level, at, definition));
@@ -139,6 +146,14 @@ public static partial class Game
 
     public static async Task TickEssenceDeathSpawns(Player player)
     {
+        if (CurrentGameWork && !player.Closed && !player.LeavingArea && !player.Paused && IsMonsterRunner(player)
+            && player.Instance is { } novaInstance && EssenceDeathQueues.TryGetValue(novaInstance, out var novaQueue)
+            && novaQueue.Novas.Count > 0)
+        {
+            var novas = novaQueue.Novas.ToArray();
+            novaQueue.Novas.Clear();
+            foreach (var spot in novas) _ = MapStrongboxes.CastElderNova(player, spot);
+        }
         IReadOnlyList<EssenceDeathSpawn> due = ClaimEssenceDeathSpawnsLocked(player);
         foreach (var spawn in due)
         {

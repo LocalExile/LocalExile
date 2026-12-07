@@ -62,7 +62,7 @@ public static class MapScarabPacks
 
     public static void RollFragmentCount(MapOpening request, uint name, Random random)
     {
-        if (request.Opening is not { } opening) return;
+        if (request.Opening is not { Area.UsesAtlas: true } opening) return;
         int count = 0;
         foreach (var slot in request.Slots.Where(s => !s.IsMap))
             foreach (int row in Fragments.FragmentOf(slot.BaseRow)?.ModRows ?? [])

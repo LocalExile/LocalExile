@@ -71,6 +71,7 @@ public static partial class Game
         public int HitLimit { get; } = hitLimit;
         public int Absorb { get; } = absorb;
         public int Hits;
+        public bool ChasingPresented = chaseAt <= created;
         public DamagePacket Absorbed = DamagePacket.Empty;
         public DamageType? Element { get; } = element;
         public Func<bool> Current { get; } = current;
@@ -173,7 +174,11 @@ public static partial class Game
             long now = Runtime.Now;
             if (!Active || !orb.Current() || now >= orb.EndsAt) { RemoveTornado(orb); return; }
             bool chase = now >= orb.ChaseAt;
-            if (now == orb.ChaseAt && orb.HitLimit > 0) PresentTornado(orb, 1);
+            if (chase && !orb.ChasingPresented)
+            {
+                orb.ChasingPresented = true;
+                if (orb.HitLimit > 0) PresentTornado(orb, 1);
+            }
             double seconds = ProjectileWorldTime(Player);
             var position = orb.Position(now);
             var centre = RoundCell(position);
@@ -195,7 +200,8 @@ public static partial class Game
                 double best = orb.Variety.AggroRange;
                 foreach (var (_, monster) in Player.Area.MonstersNear(centre, best))
                 {
-                    if (monster is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }) continue;
+                    if (monster is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
+                        || ArenaHazards.Untargetable(Player, monster)) continue;
                     var target = Vector(monster.Walk.Position(seconds));
                     var direction = target - position;
                     double distance = direction.Length;

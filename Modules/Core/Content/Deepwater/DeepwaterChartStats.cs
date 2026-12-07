@@ -332,20 +332,9 @@ public static class DeepwaterChartStats
             for (int i = 0; i < drops.Count; i++)
             {
                 var d = drops[i];
-                if (d.Item.FracturedCount > 0 || d.Item.Corrupted || d.Item.Mirrored
-                    || d.Item.Influences != ItemInfluence.None || d.Item.Synthesised || !d.Type.CanBeFractured
-                    || !ItemDrops.EquipmentClasses.Contains(d.Type.Class))
-                    continue;
-                if (d.Item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) continue;
-                bool hasExplicit = false;
-                var mods = d.Item.Mods;
-                for (int m = 0; m < mods.Count; m++)
-                {
-                    if (mods[m].Section == ModSection.Explicit) { hasExplicit = true; break; }
-                }
-                if (!hasExplicit) continue;
+                if (!ItemDrops.EquipmentClasses.Contains(d.Type.Class)) continue;
                 if (rules.FracturedChancePct < 100 && rng.Next(100) >= rules.FracturedChancePct) continue;
-                drops[i] = d with { Item = d.Item with { FracturedCount = 1 } };
+                if (ItemRolls.FractureDropped(d.Item, d.Type, rng) is { } fractured) drops[i] = d with { Item = fractured };
             }
         }
 

@@ -18,6 +18,10 @@ public sealed class PublishedGmCommandsTests
     [PublishedGmCommandsFact]
     public async Task Published_mod_sends_position_and_death_screen()
     {
+        GameServer.Storage.SqlUpdater.Update(GameServer.Core.ClientTables.DefaultPath, "client", log: _ => { });
+        GameData.Open(Path.Combine(Path.GetTempPath(), $"localexile-release-check-{Guid.NewGuid():N}.db"));
+        GameServer.Core.ClientTables.LoadAll();
+        WorldLoader.Load();
         using var modules = new ModHost("Modules", Console.WriteLine, modules: true)
         {
             Wanted = () => new HashSet<string>(["Game"])

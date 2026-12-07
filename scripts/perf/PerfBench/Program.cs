@@ -50,6 +50,7 @@ static class PerfBenchMain
                 case "sweep": await PerfBench.Area_sweep(); break;
                 case "stats": PerfBench.Player_stat_builds(); break;
                 case "statflips": PerfBench.Statflips_stat_builds(); break;
+                case "skills": PerfBench.Player_skill_builds(); break;
                 case "pause": await PerfBench.Pause_and_resume(); break;
                 case "rf": await PerfBench.Righteous_fire_toggles(); break;
                 case "charges": ChargeRollsBench.Run(PerfBench.Record); break;
@@ -182,12 +183,15 @@ static class PerfBench
 
     static Task PopulateArea(Wire wire, Player player) => Game.PopulateArea(player);
 
-    // A copy of world.db (the Gateway holds its own open), then the client tables and the catalogues.
+    static string? _world;
+
+    // A copy of world.db (or built from sql/ on a clean checkout), then the client tables and the catalogues.
     public static void LoadWorld()
     {
-        string world = Path.Combine(Path.GetTempPath(), $"localexile-perf-world-{Guid.NewGuid():N}.db");
-        File.Copy(GameData.DefaultPath, world);
-        GameData.Open(world);
+        GameServer.Storage.SqlUpdater.Update(GameServer.Core.ClientTables.DefaultPath, "client", log: _ => { });
+        _world = Path.Combine(Path.GetTempPath(), $"localexile-perf-world-{Guid.NewGuid():N}.db");
+        if (File.Exists(GameData.DefaultPath)) File.Copy(GameData.DefaultPath, _world);
+        GameData.Open(_world);
         GameServer.Core.ClientTables.LoadAll();
         WorldLoader.Load();
         GameServer.Modules.Game.GameModule.LoadData();
@@ -217,11 +221,22 @@ static class PerfBench
 
     public static void DeleteSaves()
     {
-        if (_saves == null) return;
-        Saves.Db.Dispose();
-        foreach (string f in new[] { _saves, _saves + "-wal", _saves + "-shm" })
-            try { File.Delete(f); }
-            catch (IOException e) { Console.Error.WriteLine($"perfbench: {f} not deleted: {e.Message}"); }
+        if (_saves != null)
+        {
+            Saves.Db.Dispose();
+            foreach (string f in new[] { _saves, _saves + "-wal", _saves + "-shm" })
+                try { File.Delete(f); }
+                catch (IOException e) { Console.Error.WriteLine($"perfbench: {f} not deleted: {e.Message}"); }
+            _saves = null;
+        }
+        if (_world != null)
+        {
+            try { GameData.Close(); } catch { }
+            foreach (string f in new[] { _world, _world + "-wal", _world + "-shm" })
+                try { File.Delete(f); }
+                catch (IOException e) { Console.Error.WriteLine($"perfbench: {f} not deleted: {e.Message}"); }
+            _world = null;
+        }
     }
 
     static long Allocated() => GC.GetTotalAllocatedBytes(precise: false);
@@ -874,6 +889,46 @@ static class PerfBench
         while (clock.Elapsed.TotalSeconds < seconds) { Game.CharacterPlayerStats(player); calls++; }
         Record("stats", "CharacterPlayerStats us per call", clock.Elapsed.TotalMilliseconds * 1000 / calls, "us");
         Record("stats", "CharacterPlayerStats KB per call", (Allocated() - a0) / 1024.0 / calls, "KB");
+        player.Closed = true;
+    }
+
+    // One player's skill list (PlayerSkills: every gem's record, as the stats phase asks for it after a change) in two
+    // stages of Game_PERF_SECONDS (default 10) each, after a warm-up: "rebuild" drops the list before every call (a full
+    // build: what a changed stat costs), "life" moves the current life by one Life point between calls at three
+    // quarters of the maximum (what a degeneration, regeneration or leech tick does without crossing full or low life). Each reports the time and allocation per call and the share of calls
+    // that built the list again (a kept list is the cache's hit). Game_PERF_CHARACTER's build is the point: a plain
+    // character has few skills.
+    public static void Player_skill_builds()
+    {
+        _ = ConsoleLog.Value;
+        using var wire = new Wire();
+        var layout = AreaLayouts.For(AreaTransitionCatalog.HashOf("1_1_2")!.Value, 1);
+        var player = Player(layout, 1, wire);
+        for (int i = 0; i < 20; i++) { player.PlayerSkillsCache = null; Game.PlayerSkills(player); }
+        double seconds = double.TryParse(Environment.GetEnvironmentVariable("Game_PERF_SECONDS"), out var s) ? s : 10;
+        Out.WriteLine($"skills: {Game.PlayerSkills(player).Count} skills, looping, pid {Environment.ProcessId}");
+        uint top = Math.Max(2, player.PlayerLife);
+        // Three quarters of the life: clear of low life (50%) and of a full-life threshold mastery (90%).
+        uint below = Math.Max(1, top / 2 + top / 4);
+        foreach (string stage in new[] { "rebuild", "life" })
+        {
+            long a0 = Allocated();
+            int calls = 0, builds = 0;
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed.TotalSeconds < seconds)
+            {
+                if (stage == "rebuild") player.PlayerSkillsCache = null;
+                else player.PlayerLife = calls % 2 == 0 ? below - 1 : below;
+                var before = player.PlayerSkillsCache;
+                Game.PlayerSkills(player);
+                if (!ReferenceEquals(before, player.PlayerSkillsCache)) builds++;
+                calls++;
+            }
+            Record("skills", $"{stage}: PlayerSkills us per call", clock.Elapsed.TotalMilliseconds * 1000 / calls, "us");
+            Record("skills", $"{stage}: PlayerSkills KB per call", (Allocated() - a0) / 1024.0 / calls, "KB");
+            Record("skills", $"{stage}: calls that built the list again", builds * 100.0 / calls, "%");
+        }
+        player.PlayerLife = top;
         player.Closed = true;
     }
 

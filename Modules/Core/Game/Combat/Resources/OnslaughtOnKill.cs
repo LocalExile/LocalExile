@@ -89,13 +89,18 @@ public static partial class Game
     // Read when the player stats are built, not per death: an area hit that kills a pack does not rebuild them per corpse.
     public static void ConfigureKillOnslaught(Player player, Func<uint, int> get)
     {
-        var rolls = ItemEffectRules.Enabled ? ItemEffectRules.Current.OnslaughtRolls(get) : KillOnslaught.From(get);
+        var rules = ItemEffectRules.Enabled ? ItemEffectRules.Current : null;
+        var rolls = rules is not null ? rules.OnslaughtRolls(get) : KillOnslaught.From(get);
         var onslaught = KillOnslaughtOf(player);
         onslaught.Rolls = rolls;
-        onslaught.HitMs = get(Stat.GainOnslaughtOnHitDurationMs);
-        onslaught.TauntedKillMs = get(Stat.OnslaughtBuffDurationOnKillingTauntedEnemyMs);
-        onslaught.EnemyOnslaughtChance = get(Stat.ChanceToGrantNearbyEnemiesOnslaughtOnKillPct);
-        onslaught.EnemyChaoticMightChance = get(Stat.ChanceToGrantNearbyEnemiesOldUnholyMightOnKillPct);
+        onslaught.HitMs = rules is not null ? rules.OnslaughtHitMs(get) : get(Stat.GainOnslaughtOnHitDurationMs);
+        onslaught.TauntedKillMs = rules is not null ? rules.OnslaughtTauntedKillMs(get)
+            : get(Stat.OnslaughtBuffDurationOnKillingTauntedEnemyMs);
+        var (enemyOnslaught, enemyChaotic) = rules is not null ? rules.NearbyEnemyKillBuffChances(get)
+            : (get(Stat.ChanceToGrantNearbyEnemiesOnslaughtOnKillPct),
+                get(Stat.ChanceToGrantNearbyEnemiesOldUnholyMightOnKillPct));
+        onslaught.EnemyOnslaughtChance = enemyOnslaught;
+        onslaught.EnemyChaoticMightChance = enemyChaotic;
     }
 
     const int ExtractorEnemyRadius = 40;
@@ -196,6 +201,16 @@ public static partial class Game
     }
 
     public static bool OnslaughtOnKill(Player player) => OnslaughtOnKill(player, AreaTime(player), taunted: false);
+
+    // The Reliquarian's Vaal Caress: "You gain Onslaught for {0} seconds on using a Vaal Skill"
+    // (onslaught_on_vaal_skill_use_duration_ms), the same timed Onslaught as the kill one.
+    public static bool OnslaughtOnVaalUse(Player player)
+    {
+        if (player.PlayerLife == 0) return false;
+        int ms = CharacterPlayerStats(player).GetValueOrDefault(Stat.OnslaughtOnVaalSkillUseDurationMs);
+        return ms > 0 && KillOnslaughtOf(player).Gain(AreaTime(player), ms / 1000d)
+            && Marked(player, PlayerStatStep.Onslaught);
+    }
 
     static bool OnslaughtOnKill(Player player, double now, bool taunted)
     {

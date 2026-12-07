@@ -9,6 +9,8 @@ public static partial class Game
         public readonly int Epoch = epoch;
         public readonly object? Rules = rules;
         public double Until, NextPulseAt;
+        public double VeteranGuardLostAt = double.NegativeInfinity;
+        public double ExpiryRate = 1;
         public bool Ended;
         public int CooldownVersion = -1;
         public ushort[] PublishedGuardSkills = [];
@@ -82,6 +84,7 @@ public static partial class Game
         guard.LightningDamage = 0;
         guard.LifeRegenPerMinute = 0;
         bool regular = guard.Effect != VaalMoltenShellEffect;
+        if (regular) guard.VeteranGuardLostAt = now;
         var cooldown = player.SingleUseCooldowns.GetValueOrDefault(GuardCooldownKey);
         bool resume = regular && cooldown is not null && cooldown.UseVersion == guard.CooldownVersion;
         if (resume) cooldown!.Resume(now, cooldown.TotalBaseMilliseconds);
@@ -314,7 +317,8 @@ public static partial class Game
             guard.Percent = Math.Clamp(Own(Stat.MoltenShellDamageAbsorbedPct), 0, 100);
             guard.Reflection = Own(Stat.MoltenShellPctOfAbsorbedDamageDealtAsReflectedFire);
         }
-        duration /= RecipientEffectTime.Rate(1, key => GolemStat(playerStats, key));
+        guard.ExpiryRate = RecipientEffectTime.Rate(1, key => GolemStat(playerStats, key));
+        duration /= guard.ExpiryRate;
         guard.Until = now + duration;
         guard.Ended = false;
         if (guard.Effect == "QuickGuard")
@@ -397,6 +401,24 @@ public static partial class Game
         });
     }
 
+    static void RetimeTriggeredGuard(Player player, double now, double rate)
+    {
+        if (!TriggeredGuards.TryGetValue(player, out var guard) || !TriggeredGuardCurrent(player, guard)
+            || guard.Until <= now || guard.ExpiryRate == rate) return;
+        double previousUntil = guard.Until;
+        guard.Until = RecipientEffectTime.RetimedDeadline(guard.Until, now, guard.ExpiryRate, rate);
+        guard.ExpiryRate = rate;
+        if (guard.Effect == "ImmortalCall")
+        {
+            guard.PhysicalDamageWindow = guard.PhysicalDamageWindow with { End = guard.Until };
+            guard.ElementalDamageWindow = guard.ElementalDamageWindow with { End = guard.Until };
+        }
+        if (guard.NextPulseAt >= previousUntil && guard.NextPulseAt < guard.Until)
+            ScheduleGuardPulse(player, guard, now);
+        AfterSeconds(player, guard.Until - now, () => { _ = CurrentTriggeredGuard(player, AreaTime(player)); });
+        PresentTriggeredGuard(player, now);
+    }
+
     // The guard's buff: its countdown and what it has left to absorb (list[0]); a new guard or a hit sets it again.
     public static void PresentTriggeredGuard(Player player, double now)
     {
@@ -418,7 +440,8 @@ public static partial class Game
             if (name is var key) stats[key] = stats.GetValueOrDefault(key) + value;
         }
         Add(Stat.AffectedByGuardSkill, 1);
-        Add(Stat.BasePhysicalDamageReductionRating, guard.Armour);
+        long selfEffect = Math.Max(0L, 100L + stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
+        Add(Stat.BasePhysicalDamageReductionRating, ActorScale.Saturate(guard.Armour * selfEffect / 100));
         if (guard.Effect == "QuickGuard") Add(Stat.ImmuneToBleeding, 1);
         if (guard.LightningDamage > 0)
         {

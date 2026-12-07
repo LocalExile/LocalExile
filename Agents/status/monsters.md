@@ -227,6 +227,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
+  A surviving follower returns when its owner resurrects at a checkpoint in the same instance.
   In combat areas, the owner opens the follower's loadout from its portrait.
   Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
@@ -324,6 +325,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the tables and in `BossKitsTests`; **not yet played against the real client**: which of the remaining list a client
   animates, and how the bosses' official AI weights compare, are unverified.
   Boss kits also cover teleports, movement moves, family summons, barrages, geyser hazards and second-form transitions.
+  Grand Arena Gladiator Trio skills and monster ChargedBlast charging and explosion visuals are verified live.
   Code: `BossKits`, `BossMoves`, `BossSummons`, `BossForms`, `MonsterKitSkill`, `Monsters.PlanMonsterAi`.
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
@@ -340,7 +342,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones
   around the arena middle and curses players inside; the zones' layout follows a live-game screenshot.
 
-- Vaal Oversoul: campaign encounter; AI timing uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
+- Vaal Oversoul's burrow uses the encounter duration. Its native rise completes and it can animate subsequent attacks.
+  Its AI timing is uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
 - Act bosses' own row mods (not yet played against the real client): `ImmuneToKnockback` stops knockback;
   `MonsterNoDropsOrExperience` and `MonsterNoDrops` take a stage's rewards on the player's own melee and area kills,
   not yet on projectile or party-share kills; `StunRepeatImmunity*` sets the repeat-stun immunity (2 s for act
@@ -415,7 +418,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster hits on the player: an attack that is neither evaded nor blocked records the time on the monster
   (`HitPlayerAt`), and the player's death clears it.
   For 4 s after it, the player's `enemies_that_hit_you_with_attack_recently_attack_speed_+%` (Devout of Gruthkul)
-  lengthens the monster's swings, and its attack stats are sent again on its Stats component.
+  lengthens the monster's swings, and its attack or cast speed stats are sent again on its Stats component without
+  marking caster entities non-pathing (verified live on spell-attack bosses).
   Gateway coverage only; whether the client's swing animation follows those stats is not checked with the real client.
   Code: `Modules/Core/Game/Monster/Monsters.cs` (`MonsterSwingSeconds`, `SendAttackerSlows`), `MonsterMods.cs`.
   Docs: [11](../docs/protocol/11-skills.md) §6, [Polytheist](../docs/game/polytheist.md).

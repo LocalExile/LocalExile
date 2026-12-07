@@ -206,6 +206,13 @@ public static class InstanceEntities
     public static (uint Node, bool Expansion, bool Gold) ReadRefundPassive(ReadOnlySpan<byte> m) =>
         ((uint)(m[2] << 24 | m[3] << 16 | m[4] << 8 | m[5]), m[6] != 0, m[7] != 0);
 
+    // The signature compiled mods call, from before grantedNodes.
+    public static byte[] CharacterPassives(byte level, byte classByte, IReadOnlyList<ushort>? nodes, ushort questPoints,
+        ushort refundPoints, ushort ascendancyPoints, IReadOnlyDictionary<ushort, ushort>? masteryEffects,
+        IReadOnlyList<ushort>? clusterNodes, IReadOnlyDictionary<ushort, ushort>? tattoos, byte descendancy, bool freeReset) =>
+        CharacterPassives(level, classByte, nodes, questPoints, refundPoints, ascendancyPoints, masteryEffects, clusterNodes,
+            tattoos, descendancy, freeReset, null);
+
     /// <summary>
     /// S→C 0x33 (dispatcher case 0xf, class 0x1435e7940, read 0x1421a4d60): the character's passive skill tree, at
     /// instance+0xc2d8 (handler 0x141ef8f70). u16 +0x88 → tree +0x270 (probably refund points), u16 +0x8a → +0x274
@@ -213,10 +220,12 @@ public static class InstanceEntities
     /// points_from_level = (level − 1) × points per level, 0x141efa6c0), u8 +0x8f → +0x268 the class byte (Characters.dat
     /// IntegerId plus ClassNo packed by CharacterClassByte: the tree's start), u8 +0x8e → +0x269, u8 flags (bit0 +0x91, bit1 +0x92 = no
     /// lists), then unless bit1: vec16 u16 allocated nodes (PassiveSkills.dat PassiveSkillGraphId, raw little-endian),
-    /// vec16 u16, vec16 u16, vec16 u32 mastery effects (node | effect &lt;&lt; 16), vec16 u32. The client drops nodes not
+    /// vec16 u16 nodes drawn allocated without a path (a Forbidden Flame/Flesh pair's notable: live 2026-12-05, 922 there
+    /// drew Divine Guidance allocated in the Hierophant tree, absent it drew it unallocated; the unspent points stayed),
+    /// vec16 u16, vec16 u32 mastery effects (node | effect &lt;&lt; 16), vec16 u32. The client drops nodes not
     /// connected to its class's start and refuses more nodes than its points allow. A mastery effect is the
     /// PassiveSkillMasteryEffects.dat HASH16 (the value in the client's passive tree data), not the data-table row.
-    /// Both lists are sent sorted by node: the handler diffs them against its own sorted list (+0x180, set difference
+    /// The node lists are sent sorted by node: the handler diffs them against its own sorted list (+0x180, set difference
     /// 0x141f1aea0), and an unsorted list makes kept nodes look newly allocated. Each "allocated" node fires the tree's
     /// allocation event (0x141efd280), which takes Bestel's Respecialisation screen back to the normal tree (0x1409dea10
     /// → 0x1409df890 with 0; traced live 2026-10-19 after Apply refunds).
@@ -224,14 +233,16 @@ public static class InstanceEntities
     public static byte[] CharacterPassives(byte level, byte classByte, IReadOnlyList<ushort>? nodes = null, ushort questPoints = 0,
         ushort refundPoints = 0, ushort ascendancyPoints = 0, IReadOnlyDictionary<ushort, ushort>? masteryEffects = null,
         IReadOnlyList<ushort>? clusterNodes = null, IReadOnlyDictionary<ushort, ushort>? tattoos = null, byte descendancy = 0,
-        bool freeReset = false)
+        bool freeReset = false, IReadOnlyList<ushort>? grantedNodes = null)
     {
         var w = new LoginWriter().U16(CharacterPassivesId).U16(refundPoints).U16(questPoints).U16(ascendancyPoints)
             .U8(level).U8(classByte).U8(descendancy).U8((byte)(freeReset ? PassiveFreeResetFlag : 0)).U16(checked((ushort)(nodes?.Count ?? 0)));
         foreach (ushort n in (nodes ?? []).Order()) w.U8((byte)n).U8((byte)(n >> 8));
-        // The second list stays empty; the cluster jewel nodes of the expansion cells (the client's own small ids,
-        // not PassiveSkillGraphIds) go in the third, which is where the client looks for them.
-        w.U16(0);
+        // The second list: nodes drawn allocated without a path; the cluster jewel nodes of the expansion cells (the
+        // client's own small ids, not PassiveSkillGraphIds) go in the third, which is where the client looks for them.
+        var granted = (grantedNodes ?? []).Order().ToList();
+        w.U16(checked((ushort)granted.Count));
+        foreach (ushort n in granted) w.U8((byte)n).U8((byte)(n >> 8));
         var cluster = (clusterNodes ?? []).Order().ToList();
         w.U16(checked((ushort)cluster.Count));
         foreach (ushort n in cluster) w.U8((byte)n).U8((byte)(n >> 8));
@@ -722,9 +733,10 @@ public static class InstanceEntities
     /// <summary>
     /// S→C 0x01ca <c>MiscObjectSpawn</c> (class <c>0x1435e65e8</c>, reader <c>0x1421afcc0</c>, dispatcher case 0x83
     /// <c>0x1421527eb..0x142152c30</c>): spawns a <c>MiscObjects</c> (flags bit 0 clear) or <c>MiscAnimated</c>
-    /// (flags bit 0 set) visual by HASH16. Bit 1 selects world cell coords (<c>i32 BE x, i32 BE y</c>) instead of an
-    /// attached entity (<c>u32 BE entityId</c> when bit 3 is clear, plus optional <c>i16 BE offsetX, i16 BE offsetY</c>
-    /// when bit 2 is set). Bit 5 adds <c>u32 BE delayMs</c>; bit 6 adds <c>f32 BE rotation</c>.
+    /// (flags bit 0 set) visual by 0-based table row index (<c>FUN_1422549e0</c>). Bit 1 selects world cell coords
+    /// (<c>i32 BE x, i32 BE y</c>) instead of an attached entity (<c>u32 BE entityId</c> when bit 3 is clear, plus
+    /// optional <c>i16 BE offsetX, i16 BE offsetY</c> when bit 2 is set). Bit 5 adds <c>u32 BE delayMs</c>; bit 6 adds
+    /// <c>f32 BE rotation</c>.
     /// </summary>
     public static byte[] MiscObjectSpawn(ushort tableHash16, bool miscAnimated = false, uint? entityId = null,
         (int X, int Y)? coords = null, (short X, short Y)? offset = null, uint? delayMs = null, float? rotation = null,

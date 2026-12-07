@@ -81,7 +81,7 @@ public static partial class Game
             await SendWorldReceipt(player, output);
     }
 
-    static List<PlayerMinions.Output> CommitQuestItem(Player player, string itemId, (int X, int Y) at, string source)
+    public static List<PlayerMinions.Output> CommitQuestItem(Player player, string itemId, (int X, int Y) at, string source)
     {
         string remote = player.Connection.Remote;
         if (ItemsFor(player).Find(itemId) is not { Supported: true } type || type.Id != itemId)
@@ -200,6 +200,9 @@ public static partial class Game
             uint inventoryId = PlayerInventories.InventoryId(row);
             await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
                 $"0x00bf inventory {inventoryId}: {type.Name} used ({flags.Use})");
+            await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+            if (type.Id.StartsWith("Metadata/Items/QuestItems/SkillBooks/", StringComparison.OrdinalIgnoreCase))
+                await SendSkillBookUseEffect(player);
             await SetQuestFlagsHeld(player, [flags.Use!]);
             if (flags.Grant is { } grant) await SetQuestFlagsHeld(player, [grant], on: false);
             return true;
@@ -321,20 +324,43 @@ public static partial class Game
         if (next is not null && Monsters.Find(next) is { Supported: true } form && form.Id == next)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} {m.Label} died: its second form {form.Name} appears");
-            // The new form cannot be hurt while it takes shape, opens with its teleport when it has one, and the body
+            // The new form cannot be hurt while it takes shape, plays its emerge/transform clip when present
+            // (e.g. BossMerveil2's merveil_transformed, 2.666 s), opens with its teleport when it has one, and the body
             // of the form before it leaves when the change is done instead of lying under it (BossForms).
+            double transformSeconds = Math.Max(BossForms.TransformSeconds, Emerges.Seconds(form));
             uint before = player.Area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, m)).Key;
+            uint secondFormId = 0;
             SpawnedMonster? formedRef = null;
-            uint formed = await SpawnMonster(player, form, m.Level, MonsterRarity.Unique, at.X, at.Y,
-                owned: (_, spawned) =>
+            bool finishStarted = false;
+            try
+            {
+                uint formed = await SpawnMonster(player, form, m.Level, MonsterRarity.Unique, at.X, at.Y,
+                    owned: (spawnedId, spawned) =>
+                    {
+                        secondFormId = spawnedId;
+                        formedRef = spawned;
+                        spawned.EntranceGrace = true;
+                        spawned.BusyUntil = AreaTime(player) + transformSeconds;
+                        CampaignBossHelpers.SetInvulnerable(player, spawnedId, spawned, true, BossForms.CannotBeDamagedBuff);
+                        BossKits.OpenWithTeleport(spawned);
+                    });
+                if (formed != 0 && formedRef is not null)
                 {
-                    formedRef = spawned;
-                    spawned.EntranceGrace = true;
-                    spawned.BusyUntil = AreaTime(player) + BossForms.TransformSeconds;
-                    BossKits.OpenWithTeleport(spawned);
-                });
-            if (formed != 0 && formedRef is not null)
-                _ = BossForms.Finish(player, before, m, formed, formedRef);
+                    finishStarted = true;
+                    _ = BossForms.Finish(player, before, m, formed, formedRef, transformSeconds);
+                    if (Emerges.Kind(form, MonsterRarity.Unique) == EmergeKind.None && Emerges.ClipIndex(form) is uint emergeClip)
+                        await SendWorldRecord(player, formed, InstanceProtocol.AnimationUpdate(formed, 0, emergeClip, 1),
+                            $"0x01b2 {form.Name} 0x{formed:x} transform animation (clip {emergeClip}, {transformSeconds:0.###} s)");
+                }
+            }
+            finally
+            {
+                if (!finishStarted && secondFormId != 0 && formedRef is not null)
+                {
+                    formedRef.EntranceGrace = false;
+                    CampaignBossHelpers.ClearInvulnerableOnUnload(player.Area, secondFormId, formedRef, BossForms.CannotBeDamagedBuff);
+                }
+            }
         }
         // A room NPC this death frees (Quests.NpcRule.FreedBy): its last Transitionable state (UpdateQuestNpcs, QuestNpcs.cs).
         bool frees;
@@ -829,18 +855,19 @@ public static partial class Game
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
             return;
         }
-        uint opened = player.TakeObjectId();
-        lock (player.QuestChests) { player.QuestChests.Remove(use.TargetId); player.QuestChests[opened] = (rule, at); }
-        player.RemoveBlocker(use.TargetId);
-        player.SetObjectBlocker(opened, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
+        if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int tSlot and >= 0)
+            await SendWorldRecord(player, use.TargetId, InstanceEntities.TransitionableUpdate(use.TargetId, (byte)tSlot, (byte)info.States), null);
         await HideQuestObjectMinimapIcon(player, use.TargetId, rule.ChestType);
-        await Game.SendWorldRemoval(player, use.TargetId, null);
-        await SendWorldCreate(player, opened, () => InstanceEntities.CreateObject(opened, InstanceEntities.ObjectTypeHash(rule.ChestType), QuestChestBlob(player, rule, at, true)),
-            $"0x02bb opened quest chest 0x{opened:x} (was 0x{use.TargetId:x})", wake: true, awaitBirth: false);
+        await ChestAnimations.Open(player, use.TargetId);
         if (QuestsOf(player).OnUsed(player.Layout.Id, rule.ChestType, f => ClientHasQuestFlag(player, f)) is { Count: > 0 } used) await SetQuestFlags(player, used);
         if (rule.ChestType == "Metadata/Chests/QuestChests/Ossuary/PurityBox")
             await SpawnOssuaryTombAmbush(player, (at.X, at.Y));
-        await DropQuestItem(player, rule.Item, (at.X, at.Y), rule.ChestType.Split('/')[^1]);
+        var outputs = CommitQuestItem(player, rule.Item, (at.X, at.Y), rule.ChestType.Split('/')[^1]);
+        if (outputs.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
+            {
+                foreach (var output in outputs) await SendWorldReceipt(viewer, output);
+            }, personal: true);
         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
     }
 
@@ -1059,7 +1086,7 @@ public static partial class Game
         if (!await SendWorldCreate(player, portalId, () => PietyRetreatPortalCreate(portalId, at),
             $"0x02bb Piety retreat portal 0x{portalId:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
             return;
-        _ = Task.Run(async () =>
+        _ = AreaFrames.Start(async () =>
         {
             try
             {
@@ -1067,7 +1094,7 @@ public static partial class Game
                 if (LiveAreaPlayer(player, instance) is not { } live) return;
                 await SendWorldRemoval(live, portalId, $"0x02bd Piety retreat portal 0x{portalId:x} closed");
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         });
     }
 

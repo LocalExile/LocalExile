@@ -458,6 +458,23 @@ public static class InstanceProtocol
 
     public const ushort AnimationUpdateId = 0x1b2;
 
+    public const ushort ChestUpdateId = 0x1bd;
+    public const int ChestUpdateLength = 19;
+
+    /// <summary>
+    /// S→C 0x1bd (world group, read <c>0x141fe66d0</c>, write <c>0x141fe6630</c>, dispatched by <c>0x14218ddf0</c> case 7
+    /// onto <c>ClientChest</c>): object header (12 B), u8 <paramref name="opened"/> (<c>Chest+0x168</c>), u8
+    /// <paramref name="locked"/> (<c>Chest+0x169</c>), u8 <paramref name="stage"/> (<c>Chest+0x16d</c>), BE u32
+    /// <paramref name="openerId"/> (19 B total). Updates the chest in place without entity removal/recreation:
+    /// transitioning <c>opened</c> 0→1 invokes <c>ClientChest::OnOpen</c> (<c>0x1415d75e0</c> → <c>0x141e17620</c>), which
+    /// plays the directional open clip from frame 0, clears the closed glow, plays <c>ChestEffects</c> <c>*_Open_AOFile</c>,
+    /// and hides nameplate/minimap icon; changing <c>locked</c> invokes vtable +0xf0 (<c>0x1415d8710</c> → <c>0x1415d8720</c>,
+    /// playing a strongbox's trap warning sound while keeping the lid closed and blocking currency/nameplate).
+    /// </summary>
+    public static byte[] ChestUpdate(uint objectId, bool opened, bool locked = false, byte stage = 0, uint openerId = 0) =>
+        new LoginWriter().U16(ChestUpdateId).U32(objectId).U32(0).U16(0)
+            .U8(opened ? (byte)1 : (byte)0).U8(locked ? (byte)1 : (byte)0).U8(stage).U32(openerId).ToArray();
+
     public const ushort ActorAnimationId = 0x1d1;
 
     /// <summary>S→C 0x1d1: object header, BE float duration, Animation.dat row (not a rig clip index), bool.
@@ -603,12 +620,14 @@ public static class InstanceProtocol
     public static class BackendErrorId
     {
         public const ushort PlayerSlain = 198;
-        public const ushort LootAllocationOptionDisabledInHardMode = 590;
+        public const ushort TradeAccepted = 224;
+        public const ushort TradeCancelled = 225;
         public const ushort FullAtlasPassiveSkillRefund = 236;
         public const ushort ReceivedAtlasRespecPoint1 = 549;
         public const ushort ReceivedAtlasRespecPointN = 550;
         public const ushort ReceivedAtlasPassivePoint1 = 551;
         public const ushort ReceivedAtlasPassivePointN = 552;
+        public const ushort LootAllocationOptionDisabledInHardMode = 590;
     }
 
     /// <summary>

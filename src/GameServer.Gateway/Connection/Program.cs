@@ -192,8 +192,9 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 using var instancePruner = Program.Instances.StartIdlePruning(cancellationToken: cts.Token);
 // Keep a persistent reverse control link to Auth so Auth can notify Gateway mods on character creation.
 _ = GatewayControl.RunAsync(cts.Token);
-// Character and stash saves stay in memory during active gameplay and flush to SQLite on area leave, exit, disconnect,
-// or Gateway shutdown (no periodic background SQLite writes during gameplay).
+// Periodically checkpoint dirty pinned character and stash saves to SQLite in the background so a crash loses at most
+// one checkpoint interval instead of the whole map; clean sessions perform zero SQLite writes.
+_ = Program.RunPeriodicSaveCheckpointsAsync(Program.SaveCheckpointInterval, cts.Token);
 AppDomain.CurrentDomain.ProcessExit += (_, _) => SaveUnsavedProgressNow("the Gateway stops");
 
 while (!cts.IsCancellationRequested)
@@ -276,4 +277,10 @@ public sealed partial class Program
     // The server frame length (ms, S→C 0x2b8): a lockstep client's world advances by these frames. Game_FRAME_MS overrides.
     public static readonly byte FrameMs =
         byte.TryParse(Environment.GetEnvironmentVariable("Game_FRAME_MS"), out var fm) && fm > 0 ? fm : (byte)33;
+
+    // Background dirty-save checkpoint cadence in seconds (0 disables periodic checkpoints; default 45 s).
+    public static readonly TimeSpan SaveCheckpointInterval =
+        int.TryParse(Environment.GetEnvironmentVariable("Game_SAVE_CHECKPOINT_SECONDS"), out int checkpointSeconds) && checkpointSeconds >= 0
+            ? TimeSpan.FromSeconds(checkpointSeconds)
+            : TimeSpan.FromSeconds(45);
 }

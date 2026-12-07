@@ -339,6 +339,11 @@ public static class AreaPopulation
     public static int PoolSeed(int populationSeed) => unchecked((int)InstanceEntities.ObjectTypeHash(
         FormattableString.Invariant($"mappool:{populationSeed:x8}")));
 
+    // Kept with its earlier signature for compiled mods.
+    public static PackCatalog.AreaPacks ForInstance(PackCatalog.AreaPacks area, int populationSeed,
+        Func<int, bool>? spawnable = null, List<string>? notes = null) =>
+        ForInstance(area, populationSeed, spawnable, notes, 0);
+
     /// <summary>This instance's packs: the area's own scattered packs (a map's Maps.dat signature packs) plus this
     /// instance's draw of <see cref="MapPoolPacks"/> packs from the shared map pool
     /// (<see cref="PackCatalog.AreaPacks.Pool"/>), by their weights, off <see cref="PoolSeed"/>. Everything that picks
@@ -347,15 +352,17 @@ public static class AreaPopulation
     /// <see cref="PackCatalog.AreaPacks.Scattered"/> of the catalog's answer alone gives one variety on a map whose
     /// signature list is one single-entry pack. <paramref name="spawnable"/> leaves out a pool pack with no variety
     /// this server can write; pass the same predicate everywhere or the draws differ. The answer's Pool is empty, so
-    /// calling this on an answer changes nothing. A pure function of (area, populationSeed).</summary>
+    /// calling this on an answer changes nothing. <paramref name="extraPackKinds"/> is added to <see cref="MapPoolPacks"/>
+    /// (the draw order is the same, so a larger count only appends packs). A pure function of (area, populationSeed, count).</summary>
     public static PackCatalog.AreaPacks ForInstance(PackCatalog.AreaPacks area, int populationSeed,
-        Func<int, bool>? spawnable = null, List<string>? notes = null)
+        Func<int, bool>? spawnable, List<string>? notes, int extraPackKinds)
     {
         if (area.Pool.Count == 0) return area;
         var rng = new Random(PoolSeed(populationSeed));
         var pool = area.Pool.Where(s => spawnable is null || s.Pack.Entries.Any(e => spawnable(e.Variety))).ToList();
         var drawn = new List<(PackCatalog.Pack Pack, int Weight)>();
-        while (drawn.Count < MapPoolPacks && pool.Count > 0)
+        int kinds = MapPoolPacks + Math.Max(0, extraPackKinds);
+        while (drawn.Count < kinds && pool.Count > 0)
         {
             var pick = PickPack(pool, rng);
             int at = pool.FindIndex(s => s.Pack.Row == pick.Row);

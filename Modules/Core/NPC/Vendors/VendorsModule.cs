@@ -17,6 +17,7 @@ public sealed class VendorsModule : IModule
     {
         global::VendorsRules.LoadRulesNpcsData();
         global::Gambling.LoadGameData();
+        KiracTiers.LoadGameData();
         // Every gem stock a league of the normal data set can ask for, with and without the support gem rewards (the
         // HardMode ones are built with that data set: Game.LoadHardModeData).
         foreach (bool supports in new[] { true, false })
@@ -27,6 +28,7 @@ public sealed class VendorsModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        VendorStock.Provide(module.Manifest.Id, KiracStock.Kind, new KiracStock());
         DivinationFeature.Load(module);
         GameEvents.NpcTalk.Add(module.Manifest.Id, async (player, id, npc) =>
         {
@@ -151,6 +153,8 @@ public sealed class VendorsModule : IModule
         });
         GameEvents.Packet(InstanceNpcs.BuyId).Add(module.Manifest.Id, async (player, bytes) =>
         {
+            // No shop or reward window of ours open: another module's window (Atlas, Expedition) gets the packet.
+            if (player.Shop is null && player.NpcRewardOffer is null) return false;
             await BuyFromShop(player, InstanceNpcs.ReadBuy(bytes));
             return true;
         });
@@ -161,6 +165,7 @@ public sealed class VendorsModule : IModule
         });
         GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(module.Manifest.Id, async (player, bytes) =>
         {
+            if (player.Shop is null && player.NpcRewardOffer is null) return false;
             await CtrlBuyFromShop(player, InstanceNpcs.ReadCtrlBuy(bytes));
             return true;
         });

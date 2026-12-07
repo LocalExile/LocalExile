@@ -162,8 +162,8 @@ public static partial class Game
                 if (target is null) continue;
                 var aim = minion?.Monster.Walk.Position(now) ?? target.Walk.Position(now);
                 bool singleTarget = trap.Payload.Effect is int effect && SkillCatalog.ActionTypeId(effect) == "TrapBeartrap";
-                bytes.World(trap.Id, InstanceProtocol.ActionStarted(trap.Id, trap.At.X, trap.At.Y, aim.X, aim.Y,
-                    0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: singleTarget ? minion?.Id ?? target.Id : null));
+                PlacedActionRecords(bytes, trap.Id, trap.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags,
+                    targetObjectId: singleTarget ? minion?.Id ?? target.Id : null);
                 if (trap.Payload.Ground is { ClientDrawn: true } drawn)
                     player.MonsterPlaced.Traps[trap.Id] = trap with { Until = now + drawn.Seconds, Spent = true, Landed = true };
                 else player.MonsterPlaced.Traps.Remove(trap.Id);
@@ -227,7 +227,7 @@ public static partial class Game
         int areaLevel = Packs.For(player.Layout.Id)?.AreaLevel ?? owner.Level;
         byte level = (byte)Math.Clamp(Math.Min(stats.GetValueOrDefault(Stat.DesecrateCorpseLevel), areaLevel), 1, 100);
         var pool = player.Area.Monsters.Values.Where(m => m.Hostile && m.Rarity != MonsterRarity.Unique
-                && m.Variety is { Supported: true } v && v.LifeData.IsUsableAsCorpse(0) && !ItemisedCorpses.Bodies.Contains(v.Row))
+                && m.Variety is { Supported: true } v && v.LifeData.IsUsableAsCorpse(0) && !IsItemisedCorpseBody(v))
             .Select(m => m.Variety!).DistinctBy(v => v.Row).ToArray();
         if (pool.Length == 0 && Monsters.Find("Metadata/Monsters/Zombies/Zombie") is { Supported: true } fallback)
             pool = [fallback];

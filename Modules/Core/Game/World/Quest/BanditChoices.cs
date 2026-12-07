@@ -24,6 +24,10 @@ public static class BanditChoices
     const string Fight = "QuestObjects.BanditFight";
     const int ChoiceRange = 16;
     const string AfterFight = "AfterBanditFight";
+    /// <summary>Radius around a held bandit leader's camp anchor within which camp bandits stay non-hostile
+    /// until the player chooses to fight (covers <c>broken_bridge.arm</c>, <c>intbanditfight.arm</c>, and
+    /// <c>bandit_boss_dune_1a.arm</c>).</summary>
+    public const int CampHoldRadius = 115;
 
     sealed class VoteParticipant(string characterName, Player? player, byte state, bool eligible)
     {
@@ -129,6 +133,8 @@ public static class BanditChoices
             uint inventoryId = PlayerInventories.InventoryId(row);
             await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
                 $"0x00bf inventory {inventoryId}: {type.Name} used ({target.Name})");
+            await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+            await SendSkillBookUseEffect(player);
             // Flags are already persisted atomically above; apply in-memory state and publish once (0x02bc, stats, passives).
             foreach (string flag in cleared) player.Character.QuestFlags.Remove(flag);
             player.Character.QuestFlags.Add(target.Flag);
@@ -161,6 +167,9 @@ public static class BanditChoices
 
     static bool HasActiveVote(InstanceState? instance) =>
         instance is not null && ActiveVotes.TryGetValue(instance, out var session) && !session.Resolved;
+
+    internal static bool IsProtectedLeader(Player player, SpawnedMonster monster) =>
+        monster.EntranceGrace && In(player) is { } bandit && monster.Variety?.Id == bandit.Variety;
 
     public static bool Held(Player player, Bandit bandit)
     {
@@ -651,6 +660,12 @@ public static class BanditChoices
                     {
                         instance.SetState(Fight);
                         leader!.EntranceGrace = false;
+                        // Release any camp bandits held around the leader so the hideout engages together.
+                        var campCenter = leader.SpawnAnchor;
+                        foreach (var campMob in instance.World.Area.Monsters.Values)
+                            if (!ReferenceEquals(campMob, leader) && campMob.Hostile && !campMob.Dead && campMob.Life > 0
+                                && campMob.EntranceGrace && Dist(campMob.SpawnAnchor, campCenter) <= CampHoldRadius)
+                                campMob.EntranceGrace = false;
                         foreach (var recipient in recipients)
                             recipient.Npcs.Remove(leaderId);
                         if (instance.World.MonsterOrigins.TryGetValue(leaderId, out var origin))

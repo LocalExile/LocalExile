@@ -1102,6 +1102,15 @@ public static class GameEvents
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
+    /// <summary>Whether an inventory row keeps the items the server put there (a window's server-filled slot): true
+    /// refuses the transfers out of it that are not a pick, which the row's own pick hook cannot see (Ctrl+click into
+    /// the stash, a vendor sell offer, a trade offer). What may go into a row is <see cref="InventoryRefusal"/>.</summary>
+    public static readonly GameEvent<Func<Player, byte, bool>> RowHoldsItems = new();
+    /// <summary>The quest flags a currency item's use on an item sets (a once-per-character use), by the currency as it
+    /// was (C→S 0x71 / 0x72): saved in the use's own transaction with the spent currency and the changed item, and sent
+    /// after them. Not asked for a Mirror of Kalandra (its copy goes to the cursor) or a currency that destroys its
+    /// target.</summary>
+    public static readonly GameEvent<Func<Player, Item, IEnumerable<string>?>> CurrencyQuestFlags = new();
     /// <summary>Optional <c>Mods</c>-component wire extension for an item (flag-only bits, bit-6 bytes before
     /// <c>RelicStyle</c>, and bit-7 bytes between <c>MagicProperties</c> and <c>MemoryStrands</c>). Filtered by the
     /// active league (<see cref="GameArea.Current"/> / <see cref="Program.ViewOf"/> / <see cref="Program.ActingPlayer"/>;
@@ -1491,6 +1500,32 @@ public static class GameEvents
     {
         foreach (var run in ItemUse.For(player)) if (await run(player, row, item, type)) return true;
         return false;
+    }
+
+    /// <summary>Whether a subscriber of <see cref="RowHoldsItems"/> keeps this row's items in place.</summary>
+    public static bool HoldsItems(Player player, byte row)
+    {
+        if (!RowHoldsItems.Any) return false;
+        foreach (var (owner, run) in RowHoldsItems.Subscribers(player))
+        {
+            bool held = false;
+            GameEventOwners.Guard(owner, nameof(RowHoldsItems), () => held = run(player, row));
+            if (held) return true;
+        }
+        return false;
+    }
+
+    /// <summary>The quest flags the subscribers of <see cref="CurrencyQuestFlags"/> set with this currency's use.</summary>
+    public static List<string> QuestFlagsOfCurrencyUse(Player player, Item currency)
+    {
+        var flags = new List<string>();
+        if (!CurrencyQuestFlags.Any) return flags;
+        foreach (var (owner, run) in CurrencyQuestFlags.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(CurrencyQuestFlags), () =>
+            {
+                if (run(player, currency) is { } more) flags.AddRange(more);
+            });
+        return flags;
     }
 
     public static string? FirstCurrencyRefusal(Player player, Item target, uint currencyTypeHash)

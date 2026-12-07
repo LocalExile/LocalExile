@@ -37,8 +37,7 @@ public static partial class Game
         var owner = CharacterPlayerStats(player);
         int Own(uint stat) => mine.Own.GetValueOrDefault(stat);
         int Owner(uint stat) => owner.GetValueOrDefault(stat);
-        bytes.World(mine.Id, InstanceProtocol.ActionStarted(mine.Id, to.X, to.Y, from.X, from.Y,
-            0x4000, 0xffff, player.MonsterOrderFlags));
+        PlacedActionRecords(bytes, mine.Id, to, from, 0x4000, 0xffff, player.MonsterOrderFlags);
 
         // Walls prevent the teleport, but the detonation still releases smoke at both ends.
         if (from != to && player.PendingTransfer is null && Owner(Stat.YourMovementSkillsAreDisabled) == 0

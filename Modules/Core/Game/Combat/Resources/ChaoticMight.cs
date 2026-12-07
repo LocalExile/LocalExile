@@ -15,8 +15,10 @@ public static partial class Game
 
     static void GainChaoticMightOnKill(Player player, double now)
     {
-        if (player.PlayerLife == 0 || !RandomRolls.Chance(
-            CharacterPlayerStats(player).GetValueOrDefault(Stat.ChanceToGainOldUnholyMightOnKillFor10SecondsPct), 100, AreaRng(player)))
+        if (player.PlayerLife == 0) return;
+        var stats = CharacterPlayerStats(player);
+        TryGrantUnholyMight3SecondsOnKillLocked(player, stats, now);
+        if (!RandomRolls.Chance(stats.GetValueOrDefault(Stat.ChanceToGainOldUnholyMightOnKillFor10SecondsPct), 100, AreaRng(player)))
             return;
         var state = ChaoticMight.GetOrCreateValue(player);
         state.Epoch = player.IncomingHitEpoch;
