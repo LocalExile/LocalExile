@@ -71,6 +71,13 @@ public sealed class SummonAuditTests
         Assert.Equal(actions, player.ActionCount);
         Assert.NotNull(player.Instance.Ground.Get(bow));
         Assert.Empty(player.Summons.Fighters);
+
+        Assert.NotEqual(0u, await f.Summon("AnimateWeapon", player.Id));
+        Assert.Null(player.Instance.Ground.Get(replacement));
+
+        f.Equip(("Animate Guardian", 20));
+        player.Summons.GuardianEquipment[2] = sword;
+        Assert.NotEqual(0u, await f.Summon("AnimateGuardian", player.Id));
     }
 
     sealed class CastClock : IPlayerUpdateSchedule

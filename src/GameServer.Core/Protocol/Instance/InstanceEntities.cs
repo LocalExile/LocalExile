@@ -722,9 +722,10 @@ public static class InstanceEntities
     /// <summary>
     /// S→C 0x01ca <c>MiscObjectSpawn</c> (class <c>0x1435e65e8</c>, reader <c>0x1421afcc0</c>, dispatcher case 0x83
     /// <c>0x1421527eb..0x142152c30</c>): spawns a <c>MiscObjects</c> (flags bit 0 clear) or <c>MiscAnimated</c>
-    /// (flags bit 0 set) visual by HASH16. Bit 1 selects world cell coords (<c>i32 BE x, i32 BE y</c>) instead of an
-    /// attached entity (<c>u32 BE entityId</c> when bit 3 is clear, plus optional <c>i16 BE offsetX, i16 BE offsetY</c>
-    /// when bit 2 is set). Bit 5 adds <c>u32 BE delayMs</c>; bit 6 adds <c>f32 BE rotation</c>.
+    /// (flags bit 0 set) visual by 0-based table row index (<c>FUN_1422549e0</c>). Bit 1 selects world cell coords
+    /// (<c>i32 BE x, i32 BE y</c>) instead of an attached entity (<c>u32 BE entityId</c> when bit 3 is clear, plus
+    /// optional <c>i16 BE offsetX, i16 BE offsetY</c> when bit 2 is set). Bit 5 adds <c>u32 BE delayMs</c>; bit 6 adds
+    /// <c>f32 BE rotation</c>.
     /// </summary>
     public static byte[] MiscObjectSpawn(ushort tableHash16, bool miscAnimated = false, uint? entityId = null,
         (int X, int Y)? coords = null, (short X, short Y)? offset = null, uint? delayMs = null, float? rotation = null,

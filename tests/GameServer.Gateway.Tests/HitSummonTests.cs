@@ -254,6 +254,13 @@ public sealed class HitSummonTests
                 clock.Time++; await Game.SummonsTick(f.Player,clock.Time);
                 Assert.Equal(300,ascended.Own[Stat.VaalUpgradeMinionDamagePlusPctFinal]);
                 if (!absolution)
+                {
+                    int action = f.Player.ActionCount;
+                    f.Player.NextAttackAt = 0;
+                    await Game.OnUseObject(f.Player, new(ascended.Id, vaal.Id, 0x8001, 0x0409), clock.Time);
+                    Assert.Equal(action, f.Player.ActionCount);
+                }
+                if (!absolution)
                     for (uint extra=941;extra<=942;extra++)
                     {
                         var next=Target(f,extra,MonsterRarity.Rare); Mark(f,next,source,clock.Time); Kill(f,extra,next,clock.Time);

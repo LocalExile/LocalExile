@@ -61,13 +61,14 @@ public static partial class Game
         }
         bool supportsBlades = definition.Id is "AnimateWeapon" or "AnimateWeaponAltY" or JorrhastAnimateWeaponEffect;
         bool rangedBlade = definition.Id == "AnimateWeaponAltY";
-        if (target != 0 && supportsBlades
+        bool explicitTarget = target != 0 && target != player.Id;
+        if (explicitTarget && supportsBlades
             && LingeringBladeForAnimate(player, aim, double.PositiveInfinity, rangedBlade, target) is { } targetedBlade)
             return targetedBlade;
-        if (target != 0 && !Visible(target)) return null;
-        var ground = target != 0 ? player.Instance.Ground.Get(target) : null;
-        if (target != 0 && ground is null) return null;
-        uint id = target;
+        if (explicitTarget && !Visible(target)) return null;
+        var ground = explicitTarget ? player.Instance.Ground.Get(target) : null;
+        if (explicitTarget && ground is null) return null;
+        uint id = explicitTarget ? target : 0;
         if (ground is null)
         {
             var found = player.Instance.Ground.Within(aim.X, aim.Y, radius, p => Slot(p.Item) != 0)
