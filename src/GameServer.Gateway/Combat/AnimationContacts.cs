@@ -244,6 +244,17 @@ public sealed class AnimationContacts
     /// its source clip's events inside its span, shifted to its start. Null without data for the class, the action or the
     /// clip.
     /// </summary>
+    static int? FirstEventMs(AnimationClip clip, string eventName, int begin, int stop)
+    {
+        if (clip.Events is null || !clip.Events.TryGetValue(eventName, out var times)) return null;
+        for (int i = 0; i < times.Count; i++)
+        {
+            int t = times[i];
+            if (t >= begin && t < stop) return t - begin;
+        }
+        return null;
+    }
+
     public ActionClip? ActionClip(string animatedObject, WeaponProfile weapon, string action, int step)
     {
         if (!_byAo.TryGetValue(animatedObject, out var actor)
@@ -257,12 +268,31 @@ public sealed class AnimationContacts
         if (!actor.AllClips.TryGetValue(source, out var clip) || clip.Length <= 0) return null;
         int stop = Math.Min(end ?? clip.Length, clip.Length);
         if (begin < 0 || stop <= begin) return null;
-        int? First(string eventName) => clip.Events?.GetValueOrDefault(eventName) is { } times
-            && times.FirstOrDefault(t => t >= begin && t < stop, -1) is var t and >= 0 ? t - begin : null;
-        double? meleeUntil = actor.Act.MeleeWindows.TryGetValue(source, out var windows)
-            && windows.Where(w => w[1] > begin && w[0] < stop).Select(w => Math.Min(w[1], stop) - begin).DefaultIfEmpty(-1).Max()
-                is var m and >= 0 ? m : null;
-        return new ActionClip(name, source, begin, stop - begin, First("contact"), First("lock_cancelling"), meleeUntil,
+        int? contact = FirstEventMs(clip, "contact", begin, stop);
+        int? cancel = FirstEventMs(clip, "lock_cancelling", begin, stop);
+        double? meleeUntil = null;
+        if ((cancel ?? contact) is int free && actor.Act.MeleeWindows.TryGetValue(source, out var windows))
+        {
+            // Native 0x141e093c0 blocks cancel only while clip time is inside a Melee window (+1 client frame),
+            // so walk sorted windows starting at the cancel/contact point and stop at any gap (e.g. Double Strike's
+            // second strike window).
+            const double frameMs = 1000.0 * global::ActionClip.MeleeFrameSeconds;
+            double cursor = free;
+            for (int i = 0; i < windows.Length; i++)
+            {
+                var w = windows[i];
+                if (w[1] <= begin || w[0] >= stop) continue;
+                double wBegin = Math.Max(w[0], begin) - begin;
+                double wEnd = Math.Min(w[1], stop) - begin;
+                if (wBegin > cursor + frameMs) break;
+                if (wEnd >= cursor - frameMs && (meleeUntil is null || wEnd > meleeUntil.Value))
+                {
+                    meleeUntil = wEnd;
+                    cursor = Math.Max(cursor, wEnd + frameMs);
+                }
+            }
+        }
+        return new ActionClip(name, source, begin, stop - begin, contact, cancel, meleeUntil,
             entry.BudgetSeconds);
     }
 
@@ -273,7 +303,9 @@ public sealed class AnimationContacts
         {
             if (!act.Actions.TryGetValue((s, action), out var entries)) continue;
             if (entries is [{ Alias: { } alias }]) return ActPool(act, stance, alias, depth + 1);
-            return entries.Any(e => e.Animation is null) ? null : entries;
+            for (int i = 0; i < entries.Length; i++)
+                if (entries[i].Animation is null) return null;
+            return entries;
         }
         return null;
     }
@@ -444,7 +476,8 @@ public sealed class AnimationContacts
             var melee = new Dictionary<string, double[][]>(StringComparer.OrdinalIgnoreCase);
             foreach (var c in clipsByRig[rig.Index])
             {
-                if (meleeByClip[c.Index].OrderBy(w => w.Int("ord")).Select(w => new[] { w.Real("begin"), w.Real("end") }).ToArray()
+                if (meleeByClip[c.Index].OrderBy(w => w.Real("begin")).ThenBy(w => w.Real("end"))
+                    .Select(w => new[] { w.Real("begin"), w.Real("end") }).ToArray()
                     is { Length: > 0 } windows) melee[c.Text("name")!] = windows;
                 if (c.IsNull("length")) continue;   // a clip listed only for its position, index or cancel
                 var times = framesByClip[c.Index].Where(f => !f.IsNull("ms")).Select(f => f.Int("ms")).ToList();

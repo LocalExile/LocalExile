@@ -6,7 +6,7 @@ public readonly record struct WeaponProfile(bool Shield, bool DualWield, bool St
     bool Axe = false, bool Sword = false, bool Mace = false, bool Claw = false, bool Dagger = false, bool Wand = false,
     int Critical = 0, int LocalAttackSpeedPct = 0, int LocalAccuracy = 0)
 {
-    /// <summary>The .act stance the hands' items select, named as the client names it (0x141e9dd10): the main hand's
+    /// <summary>The .act stance the hands' items select, named as the client names it (0x141e9da30): the main hand's
     /// ItemStances Id, then the off hand's (DaggerOneHandSword, BowQuiver; "" for empty hands). Null when the profile was
     /// not built from the hands (<see cref="AnimationContacts.StanceFor"/> then reads the weapon flags).</summary>
     public string? Stance { get; init; }

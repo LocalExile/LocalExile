@@ -297,7 +297,10 @@ public static partial class Game
             LocalAccuracy: local.GetValueOrDefault(Stat.LocalAccuracyRating))
         {
             // The active set's hands, as the client names their animation stance (main hand, then off hand).
-            Stance = activeSet ? SkillAnimations.StanceName(main1?.Stance ?? 0xff, off1?.Stance ?? 0xff) : null,
+            // Native 0x141e9da30 forces default ("Unarmed") when main hand is empty and off hand is not a Shield.
+            Stance = activeSet
+                ? main1 is null && off1?.Class != "Shield" ? "" : SkillAnimations.StanceName(main1?.Stance ?? 0xff, off1?.Stance ?? 0xff)
+                : null,
         };
     }
 
