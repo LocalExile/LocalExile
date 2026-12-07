@@ -1,12 +1,16 @@
 /// <summary>One authored encounter running in one area instance. The host owns the object, calls <see cref="Bind"/> for
-/// every viewer, then the single <see cref="Step"/> for that area frame. <see cref="Leaving"/> and <see cref="Stop"/> are
-/// the only lifecycle exits: <see cref="Stop"/> runs on module unload/reload and must release whatever the encounter
-/// started, so no task survives the assembly.</summary>
+/// every viewer of an encounter that needs them, then the single <see cref="Step"/> for that area frame.
+/// <see cref="Leaving"/> and <see cref="Stop"/> are the only lifecycle exits: <see cref="Stop"/> runs on module
+/// unload/reload and must release whatever the encounter started, so no task survives the assembly.</summary>
 internal interface IEncounter
 {
-    /// <summary>Per-viewer state (gates, doors, exposures, private actors). Idempotent and must not reset phases,
-    /// timelines or the fight's start time.</summary>
+    /// <summary>Per-viewer state (gates, doors, exposures, private actors); the host binds every viewer only when
+    /// <see cref="NeedsBind"/> is true. Idempotent and must not reset phases, timelines or the fight's start time.</summary>
     Task Bind(Player viewer);
+
+    /// <summary>False when the fight keeps no per-viewer state: the host skips the viewer scan and
+    /// <see cref="Bind"/>.</summary>
+    bool NeedsBind => true;
 
     /// <summary>The one simulation step for the instance, on the area clock.</summary>
     Task Step(Player runner, double now);

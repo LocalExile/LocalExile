@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
@@ -7,7 +8,8 @@ using GameServer.Core.Protocol.Instance;
 /// area frame, by the area instead of once per player by <c>GameEvents.AreaTick</c>. The pass runs as the area's runner,
 /// keeps its task, and skips a frame while it is still running; it is never fired and forgotten.
 /// <para>Each family registers a factory; the host creates one <see cref="IEncounter"/> per
-/// <c>(area instance, registration name)</c>, binds every active viewer, then runs the one step.</para>
+/// <c>(area instance, registration name)</c>, binds every active viewer of an encounter that needs them, then runs the
+/// one step.</para>
 /// </summary>
 public static partial class Game
 {
@@ -15,7 +17,7 @@ public static partial class Game
     internal sealed class AreaEncounterRuntime
     {
         public readonly EncounterPass Pass = new();
-        public readonly Dictionary<string, IEncounter> Live = new(StringComparer.Ordinal);
+        public readonly ConcurrentDictionary<string, IEncounter> Live = new(StringComparer.Ordinal);
     }
 
     /// <summary>Owns the one running encounter pass per area. A pass that is still running makes the next frame skip
@@ -138,22 +140,26 @@ public static partial class Game
             // delegate or a context every frame.
             var encounter = LiveEncounter(runtime, row, area, runner);
 
-            viewers ??= CampaignBossHelpers.ActivePlayers(runner);
+            if (encounter.NeedsBind)
+            {
+                viewers ??= CampaignBossHelpers.ActivePlayers(runner);
+                foreach (var viewer in viewers)
+                    await encounter.Bind(viewer);
+            }
             now ??= AreaTime(runner);
-            foreach (var viewer in viewers)
-                await encounter.Bind(viewer);
             await encounter.Step(runner, now.Value);
         }
     }
 
     /// <summary>The one live object for <paramref name="row"/> in this runtime; a repeated registration does not replace
     /// it. The context is created when the object is, so it never captures a pass's runner or time. A live object is
-    /// returned before this method builds any context or delegate.</summary>
+    /// returned before this method builds any context or delegate. The factory runs outside any host lock; when two
+    /// callers race, the losing instance is stopped and the winner returned.</summary>
     internal static IEncounter LiveEncounter(AreaEncounterRuntime runtime, EncounterRegistration row,
         GameArea area, Player runner)
     {
         if (runtime.Live.TryGetValue(row.Name, out var encounter)) return encounter;
-        encounter = row.Factory(new EncounterContext
+        var created = row.Factory(new EncounterContext
         {
             Area = area,
             Instance = runner.Instance,
@@ -162,8 +168,15 @@ public static partial class Game
             Formulas = new(),
             Combat = new(),
         });
-        runtime.Live[row.Name] = encounter;
-        return encounter;
+        // A failed add means another caller won, unless an unload cleared the entry between the add and the read; in
+        // that case the insert is retried instead of reading a key that a concurrent clear removed.
+        while (!runtime.Live.TryAdd(row.Name, created))
+        {
+            if (!runtime.Live.TryGetValue(row.Name, out var existing)) continue;
+            created.Stop();
+            return existing;
+        }
+        return created;
     }
 
     /// <summary>A module event (a kill hook) reaching the live encounter of an area without a second owner: the hook
@@ -198,7 +211,7 @@ public static partial class Game
     /// emptied, so an encounter's own task or state cannot outlive the assembly.</summary>
     internal static void StopEncounters(AreaEncounterRuntime runtime)
     {
-        foreach (var encounter in runtime.Live.Values)
+        foreach (var encounter in runtime.Live.Values.ToArray())
         {
             try { encounter.Stop(); }
             catch (Exception ex)

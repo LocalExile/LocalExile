@@ -133,7 +133,6 @@ internal sealed class AbberathEncounter : IEncounter
         readonly HashSet<uint> adds = [];
 
         public IEnumerable<ArenaGate> AllGates => p1Gates.Concat(p2Gates);
-        public IReadOnlyList<ArenaMarker> JumpOutMarkers => jumpOutMarkers;
 
         uint p1Id, p2Id;
         (int X, int Y) lastBossPos;

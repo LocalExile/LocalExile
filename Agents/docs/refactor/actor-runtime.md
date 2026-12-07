@@ -1,8 +1,8 @@
 # Actor runtime refactor
 
 Status: done (2026-12-04). Scripted encounters no longer add per-player `AreaTick` rows, per-fight
-`Gate`s or static fight stores. The area runs one encounter pass per frame, binds every viewer, then
-steps each live encounter once. Authored boss behavior is unchanged.
+`Gate`s or static fight stores. The area runs one encounter pass per frame, binds the viewers an
+encounter asks for, then steps each live encounter once. Authored boss behavior is unchanged.
 
 ## Shape
 
@@ -14,7 +14,7 @@ AreaFrames (one driver per area)
         +-- AreaEncounterHost      one encounter pass per area
               +-- registry[(Area, Name)] -> factory
               +-- live[(instance, Name)] -> IEncounter
-              +-- Bind(viewer) for every active viewer
+              +-- Bind(viewer) for every active viewer, when the encounter needs it
               +-- Step(runner, now) once
 
 IntentExecutor (one per area) -> one active action per body
@@ -28,7 +28,7 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 - `EncounterRegistration(Area, Name, Factory)` is the registry row. A repeat registration replaces
   the factory in place and keeps its position. `EncounterRegistration.AllAreas` (`"*"`) runs after an
   area's exact rows; the Atlas family uses it.
-- `IEncounter` is `Bind(viewer)`, `Step(runner, now)`, `Leaving(player)`, `Stop()`.
+- `IEncounter` is `NeedsBind`, `Bind(viewer)`, `Step(runner, now)`, `Leaving(player)`, `Stop()`.
 - `EncounterContext` is created with the live object and carries stable services only. It never
   captures a pass's runner or time.
 - `BossEncounter` is a thin optional base for authored fights that share phase/timeline plumbing; it
@@ -39,8 +39,9 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 ## Invariants
 
 - One area pass, one scheduler and one executor per area.
-- Every active viewer is `Bind`-ed before the single `Step`.
+- Every active viewer of an encounter that needs a bind is `Bind`-ed before the single `Step`.
 - One live encounter per `(area instance, registration name)`; a reload starts a new object.
+- The live registry is a `ConcurrentDictionary`; module cleanup snapshots and stops every live object, then clears it.
 - No per-player `AreaTick`, no per-fight `Gate` and no static fight store for a migrated family.
 - No unobserved fire-and-forget fight start: the encounter pass and executor store their current task; the King
   host observes its fight and rejects a duplicate start.

@@ -958,6 +958,8 @@ internal sealed class AtlasEncounters : IEncounter
 
     public AtlasEncounters(EncounterContext context) { }
 
+    public bool NeedsBind => false;
+
     public Task Bind(Player viewer) => Task.CompletedTask;
 
     public async Task Step(Player runner, double now)
