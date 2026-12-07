@@ -1100,6 +1100,7 @@ public static partial class Game
                 KingPhaseLocked = !friendly && KingInMists.IsBoss2(variety),
                 KingGrace = !friendly && KingInMists.IsBoss(variety),
                 FetishGrace = !friendly && KingInMists.IsFetish(variety),
+                DamageImmune = !friendly && player.Layout.Id == AtlasBosses.UberElderArena && variety.Id == AtlasBosses.ElderUber,
                 // The thresholds the Atlas bosses change phase at (by boss family, AtlasBosses.Phases).
                 LifePhases = !friendly && brine ? new([75, 50, 25]) : !friendly && atlas ? AtlasBosses.Phases(variety) : !friendly && DepravedTrinity.IsBoss(variety) ? new([66, 33]) : !friendly ? (Yugul.Phases(player, variety) ?? Arakaali.Phases(player, variety) ?? (player.Layout.Id == Sirus.Area ? Sirus.Phases(variety) : null) ?? KitavaActFive.Phases(variety) ?? KitavaActTen.Phases(variety)) : null,
                 EntranceGrace = waitingForBanditChoice || !friendly && (brine && player.Layout.Id == "2_6_15" || player.Layout.Id == Sirus.Area && Sirus.IsActor(variety) || KitavaActFive.IsActor(variety) || KitavaActTen.IsActor(variety) || DepravedTrinity.IsBoss(variety) || VaalOversoul.IsBoss(variety) || DoedreSewers.IsBoss(variety)

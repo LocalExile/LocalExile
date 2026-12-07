@@ -19,6 +19,7 @@ static class AtlasBosses
     internal const string ShaperUberElder = "Metadata/Monsters/AtlasBosses/TheShaperBossUberElder";
     internal const string Elder = "Metadata/Monsters/AtlasBosses/TheElder/TheElder";
     internal const string ElderUber = "Metadata/Monsters/AtlasBosses/TheElder/TheElderUber";
+    internal const string UberElderArena = "MapWorldsElderArenaUber";
     internal const string Sirus = "Metadata/Monsters/AtlasExiles/AtlasExile5";
     internal const string SirusThrone = "Metadata/Monsters/AtlasExiles/AtlasExile5Throne";
     internal const string SirusGauntlet = "Metadata/Monsters/AtlasExiles/AtlasExile5Gauntlet";
@@ -892,6 +893,41 @@ static class AtlasBosses
             MavenPunishmentRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow, EaterDrowningRow,
             EaterLivewireRow, EaterLaserRow, DreadTraumaRow, NeglectBeamDebuffRow, FearBeamDebuffRow, FearOrbFireRow })
             player.Area.Buffs.Clear(player.Id, row);
+    }
+
+    internal static bool IsUberElderPair(Player player, SpawnedMonster monster) =>
+        player.Layout.Id == UberElderArena && monster.Variety?.Id is ShaperUberElder or ElderUber;
+
+    internal static void AdvanceUberElderLifeGates(SpawnedMonster shaper, SpawnedMonster elder)
+    {
+        if (shaper.LifePhases is not { } shaperGate || elder.LifePhases is not { } elderGate) return;
+        var active = elder.DamageImmune ? shaper : elder;
+        var gate = elder.DamageImmune ? shaperGate : elderGate;
+        if (gate.Begin(active.Life, active.MaxLife)) gate.Finish();
+
+        int completed = shaperGate.Completed + elderGate.Completed;
+        shaper.DamageImmune = completed < 6 && completed % 2 == 1;
+        elder.DamageImmune = completed < 6 && !shaper.DamageImmune;
+    }
+
+    internal static void UpdateUberElderPair(Player player, IReadOnlyList<(uint Id, SpawnedMonster Monster)> found)
+    {
+        var shaper = found.FirstOrDefault(entry => entry.Monster.Variety?.Id == ShaperUberElder);
+        var elder = found.FirstOrDefault(entry => entry.Monster.Variety?.Id == ElderUber);
+        if (shaper.Monster is null || elder.Monster is null) return;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(shaper.Id), shaper.Monster)
+                || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(elder.Id), elder.Monster)) return;
+            AdvanceUberElderLifeGates(shaper.Monster, elder.Monster);
+            Sync(shaper.Id, shaper.Monster, ShaperImmunityRow);
+            Sync(elder.Id, elder.Monster, ElderImmunityRow);
+        }
+        void Sync(uint id, SpawnedMonster monster, ushort row)
+        {
+            if (monster.DamageImmune) player.Area.Buffs.Keep(id, new(row, id));
+            else if (player.Area.Buffs.Has(id, row, id)) player.Area.Buffs.Clear(id, row, id);
+        }
     }
 
     /// <summary>Clears Atlas effect state only for players currently in <paramref name="area"/>, so stopping one area's

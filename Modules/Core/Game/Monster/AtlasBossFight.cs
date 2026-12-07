@@ -114,7 +114,7 @@ abstract class AtlasBossFight
             }
             return;
         }
-        if (Phases is { } gate)
+        if (!AtlasBosses.IsUberElderPair(player, boss) && Phases is { } gate)
         {
             if (!gate.Active && gate.Begin(boss.Life, boss.MaxLife)) { await Intermission(player, now); return; }
             if (gate.Active) { await Intermission(player, now); return; }
