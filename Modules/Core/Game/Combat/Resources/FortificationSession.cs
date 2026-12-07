@@ -25,7 +25,8 @@ public sealed class FortificationSession
     public Action? Changed;
     void Bump() { Revision++; Changed?.Invoke(); }
     public ushort Buff;
-    double accountedStackSeconds, regenerationPerStack, recovery;
+    double accountedStackSeconds, regenerationPerStack, recovery, expiryRecovery;
+    int lifePerExpiredStack;
     double? snapshotTime;
     public void SetExpiryRate(double now, double rate)
     {
@@ -53,7 +54,8 @@ public sealed class FortificationSession
     {
         now = snapshotTime ?? now;
         var before = Value;
-        Value = State.Read(now, AddedMaximum);
+        Value = State.Read(now, AddedMaximum, retainExpiryFloor: true);
+        expiryRecovery += State.TakeExpiredEffectiveStacks() * (double)lifePerExpiredStack;
         recovery += (State.StackSeconds - accountedStackSeconds) * regenerationPerStack;
         accountedStackSeconds = State.StackSeconds;
         if (before != Value) Bump();
@@ -81,6 +83,20 @@ public sealed class FortificationSession
         Read(now);
         regenerationPerStack = finalRegenerationOverride ? 0
             : maximumLife * (double)RegenPerStack / 6000 * regenerationMultiplier;
+    }
+
+    public void ConfigureExpiryRecovery(double now, int lifePerStack)
+    {
+        Read(now);
+        lifePerExpiredStack = Math.Max(0, lifePerStack);
+    }
+
+    public double TakeExpiryRecovery(double now)
+    {
+        Read(now);
+        double result = expiryRecovery;
+        expiryRecovery = 0;
+        return result;
     }
 
     public double TakeRecovery(double now)
@@ -132,7 +148,7 @@ public sealed class FortificationSession
         bool changed = Value.Uncapped != 0;
         State.Clear();
         Value = new(0, 0, FortificationState.Maximum(AddedMaximum), null);
-        accountedStackSeconds = regenerationPerStack = recovery = 0;
+        accountedStackSeconds = regenerationPerStack = recovery = expiryRecovery = 0;
         if (changed) Bump();
     }
 

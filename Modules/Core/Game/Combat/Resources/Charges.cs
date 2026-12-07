@@ -100,7 +100,7 @@ public static partial class Game
     public static void ChargesOnDeath(Player player)
     {
         ChargesOf(player).Die(); ClearSiphoningOnDeath(player);
-        if (SpiritCharges.TryGetValue(player, out var spirit)) ChangeSpiritCharges(player, spirit, 0, AreaTime(player));
+        ClearSpiritChargesOnDeath(player);
     }
 
     static readonly Store<Player, IReadOnlyDictionary<uint, int>> PendingAcceptedKillSkills = new();

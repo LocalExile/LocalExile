@@ -27,6 +27,8 @@ public sealed class FortificationState
     }
     double lastTime = double.NegativeInfinity, nextHitGain = double.NegativeInfinity;
     int activeMaximum = BaseMaximum;
+    int expiryAdditiveFloor, expiryMinimum;
+    long expiredEffectiveStacks;
     public double StackSeconds { get; private set; }
     readonly record struct Grant(int Count, double ExpiresAt);
     public readonly record struct Carried(int Count, double Remaining);
@@ -44,9 +46,15 @@ public sealed class FortificationState
     public static int Maximum(int addedMaximum) =>
         (int)Math.Clamp((long)BaseMaximum + addedMaximum, 0, int.MaxValue);
 
-    public Value Read(double now, int addedMaximum = 0, int additiveFloor = 0, int minimumOverride = 0)
+    public Value Read(double now, int addedMaximum = 0, int additiveFloor = 0, int minimumOverride = 0,
+        bool retainExpiryFloor = false)
     {
         Advance(now);
+        if (!retainExpiryFloor)
+        {
+            expiryAdditiveFloor = Math.Max(0, additiveFloor);
+            expiryMinimum = minimumOverride;
+        }
         long grantsCount = 0;
         double? nextExpiry = null, latestExpiry = null;
         foreach (var grant in grants)
@@ -113,6 +121,15 @@ public sealed class FortificationState
         lastTime = nextHitGain = double.NegativeInfinity;
         StackSeconds = 0;
         activeMaximum = BaseMaximum;
+        expiryAdditiveFloor = expiryMinimum = 0;
+        expiredEffectiveStacks = 0;
+    }
+
+    internal long TakeExpiredEffectiveStacks()
+    {
+        long count = expiredEffectiveStacks;
+        expiredEffectiveStacks = 0;
+        return count;
     }
 
     public Transfer Carry(double now)
@@ -148,6 +165,21 @@ public sealed class FortificationState
             }
         }
         lastTime = now;
-        grants.RemoveAll(g => g.ExpiresAt <= now);
+        long expired = 0, retained = expiryAdditiveFloor;
+        grants.RemoveAll(grant =>
+        {
+            if (grant.ExpiresAt <= now)
+            {
+                expired += grant.Count;
+                return true;
+            }
+            retained += grant.Count;
+            return false;
+        });
+        if (expired == 0) return;
+
+        long before = Math.Max(Math.Min(retained + expired, activeMaximum), expiryMinimum);
+        long after = Math.Max(Math.Min(retained, activeMaximum), expiryMinimum);
+        expiredEffectiveStacks += before - after;
     }
 }

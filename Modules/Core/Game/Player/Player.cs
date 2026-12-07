@@ -1338,6 +1338,9 @@ public static partial class Game
         if (player.PlayerUpdatesState is PlayerUpdatesState updates) RecoveryRates.GetOrCreateValue(updates).Stale = true;
     }
 
+    internal static double DefenceMasteryLifeRegeneration(int armour, int evasion, int percent) =>
+        (Math.Max(0, (long)armour) + Math.Max(0, (long)evasion)) * (Math.Max(0, percent) / 100d);
+
     // Time inside [4,5), [8,9), ... since the regeneration modifier became active.
     internal static double PeriodicRegenSeconds(double elapsed)
     {
@@ -1555,24 +1558,28 @@ public static partial class Game
                     // The influenced body armour suffix: its id says ten seconds, its text "Every 4 seconds".
                     int periodic = RecoveryStat(Stat.VirtualGainLifeRegenerationPerMinutePctFor1SecondEvery4Seconds)
                         + RecoveryStat(Stat.GuardianGainLifeRegenerationPerMinutePctFor1SecondEvery10Seconds);
-                    periodicRegenStart = periodic > 0 && player.PlayerLife > 0 ? periodicRegenStart ?? now : null;
+                    int defenceMastery = RecoveryStat(Stat.Every4SecondsRegeneratePctOfArmourAndEvasionAsLifeOver1Second);
+                    double defenceLife = defenceMastery > 0 ? DefenceMasteryLifeRegeneration(
+                        player.Pools.ArmourAt(player.Walk.Moving(now)), PlayerEvasion(player, recoveryStats), defenceMastery) : 0;
+                    bool hasPeriodicLifeRegen = periodic > 0 || defenceMastery > 0;
+                    periodicRegenStart = hasPeriodicLifeRegen && player.PlayerLife > 0 ? periodicRegenStart ?? now : null;
                     cleanseAilments = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0
                         || RecoveryStat(Stat.GuardianEvery4SecondsRemoveElementalAilmentsOnYou) > 0;
                     cleanseCurses = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0
                         || RecoveryStat(Stat.GuardianEvery4SecondsRemoveCursesOnYou) > 0;
                     periodicCleanseStart = (cleanseCurses || cleanseAilments) && player.PlayerLife > 0 ? periodicCleanseStart ?? now : null;
-                    if (periodic > 0 && !lifeBlocked)
+                    if (hasPeriodicLifeRegen && !lifeBlocked)
                     {
                         if (zealotsOath)
                         {
                             periodicLifePerSecond = 0;
                             periodicEsPerSecond = convertLifeRegen
-                                ? player.Pools.EnergyShield * (double)periodic / 6000 * EnergyShield.RegenerationMultiplier(RecoveryStat)
+                                ? (player.Pools.EnergyShield * (double)periodic / 6000 + defenceLife) * EnergyShield.RegenerationMultiplier(RecoveryStat)
                                 : 0;
                         }
                         else
                         {
-                            double periodicBeforeRecovery = player.PlayerMaxLife * (double)periodic / 6000
+                            double periodicBeforeRecovery = (player.PlayerMaxLife * (double)periodic / 6000 + defenceLife)
                                 * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100.0) * lifeRegenFactor;
                             periodicLifePerSecond = periodicBeforeRecovery
                                 * Math.Max(0, 1 + RecoveryStat(Stat.LifeRecoveryRatePlusPct) / 100.0)
@@ -1582,7 +1589,8 @@ public static partial class Game
                             {
                                 int sharePct = RecoveryStat(Stat.XPctLifeRegenerationAppliesToEnergyShield);
                                 double shareRate = sharePct > 0
-                                    ? player.Pools.EnergyShield * (periodic * Math.Min(sharePct, 100) / 100.0) / 6000 * EnergyShield.RegenerationMultiplier(RecoveryStat)
+                                    ? (player.Pools.EnergyShield * (double)periodic / 6000 + defenceLife)
+                                        * (Math.Min(sharePct, 100) / 100d) * EnergyShield.RegenerationMultiplier(RecoveryStat)
                                     : 0;
                                 double piousRate = PanelStats.PiousPathActive(RecoveryStat)
                                     ? periodicBeforeRecovery * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0)
@@ -1634,6 +1642,7 @@ public static partial class Game
                     RecoveryStat, manaRestrictions.TracksManaRecoveryRestrictions ? manaRestrictions : null);
                 last = now;
                 lifeBefore = player.PlayerLife; lifeMarkedBefore = player.Frames.Area?.Life.LifeChanged(player) ?? true;
+                lifeUnpredicted |= RecoverFromSpiritChargesLocked(player, now, recoveryStats);
                 manaBefore = player.PlayerMana;
                 manaCap = (uint)UnreservedMana(player);
                 var leech = LeechOf(player);
@@ -1768,6 +1777,7 @@ public static partial class Game
                     AdvanceGhostDanceLocked(player, now, RecoveryStat);
                     AdvanceDefianceLocked(player, now);
                     double divineShieldEs = TakeDivineShieldPreventedLocked(player, recoveryFrom, now, RecoveryStat);
+                    double physicalHitShield = TakePhysicalHitShieldRecoveryLocked(player, recoveryFrom, now, RecoveryStat);
                     double periodicWindow = periodicRegenStart is double start
                         ? PeriodicRegenSeconds(now - start) - PeriodicRegenSeconds(recoveryFrom - start) : 0;
                     if (periodicCleanseStart is double cleanseStart && now - cleanseStart >= 4
@@ -1787,8 +1797,12 @@ public static partial class Game
                             * EnergyShield.RegenerationMultiplier(RecoveryStat) * seconds
                         : piousEsActive ? itemLifeRegen * piousScaledFactor : 0;
                     player.EnergyShield.Gain(leeched.EnergyShield + shieldRecovery + periodicEs + periodicShield
-                        + divineShieldEs + itemEsRegen, esCeiling);
-                    double fortificationLife = FortificationOf(player).TakeRecovery(AreaTime(player));
+                        + divineShieldEs + physicalHitShield + itemEsRegen, esCeiling);
+                    double fortificationNow = AreaTime(player);
+                    var fortification = FortificationOf(player);
+                    double fortificationLife = fortification.TakeRecovery(fortificationNow);
+                    double fortificationExpiryLife = fortification.TakeExpiryRecovery(fortificationNow);
+                    if (LifeRecovery.NonLeechBlocked(RecoveryStat)) fortificationExpiryLife = 0;
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
                     double wardBreakPoolFactor = PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat,
@@ -1812,7 +1826,7 @@ public static partial class Game
                     bool suppressLifeRegen = IsLifeRegenRecoverySuppressed(RecoveryStat);
                     double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
-                        + leeched.Life + recoupLife + lifeRecharge;
+                        + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife;
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
@@ -1833,7 +1847,7 @@ public static partial class Game
                     chaosHealingCarry -= wholeChaosHealing;
                     nonFlaskLife += wholeChaosHealing;
                     // Only the base regeneration rate is known to the client; every other source reaches it by the update.
-                    lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0
+                    lifeUnpredicted |= instantLifeChanged || fortificationExpiryLife > 0 || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0
                         || (!suppressLifeRegen && (periodicLife > 0 || itemLifeRegen > 0 || fortificationLife > 0 || wardBreakLife > 0
                             || unhingedHitLife > 0 || preventedLife > 0));
                     if (manaRestrictions.TracksManaRecoveryRestrictions)
@@ -2023,13 +2037,16 @@ public static partial class Game
     public static void DiscardLoadingRecovery(Player player, double now)
     {
         LeechOf(player).TakeRecovery(now);
-        FortificationOf(player).TakeRecovery(now);
+        var fortification = FortificationOf(player);
+        fortification.TakeRecovery(now);
+        fortification.TakeExpiryRecovery(now);
         player.WardBreak.TakeRecovery(now);
         player.Unhinged.HitRecovery.Take(now);
         player.HitRegenRecovery.Take(now);
         player.LifeRecoup.Take(now);
         if (ShieldRecoup.TryGetValue(player, out var recoup)) recoup.Take(now);
         DiscardDivineShieldLoading(player, now);
+        if (PhysicalHitShieldStates.TryGetValue(player, out var physicalRecovery)) physicalRecovery.Prune(now);
         DiscardGhostDanceLoading(player, now);
         DiscardResourceLoadingRecovery(player, now);
     }
