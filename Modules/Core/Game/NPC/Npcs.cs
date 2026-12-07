@@ -144,7 +144,7 @@ public static partial class Game
         player.NpcRewardOffer = null;
         await CharacterVoiceLines.OnNpcTalked(player, npc.Npc.Id);
         if (await GameEvents.AnyNpcTalk(player, id, npc)) return;
-        if (await ContinueQuestConversation(player, id)) return;
+        if (await ContinueQuestConversation(player, id, onClick: true)) return;
         // Ctrl, Alt or both held on the click (0x24 flags 0x0004, 0x0200): the NPC's option with that shortcut, as if it
         // was picked from the list: Nessa's Sell Items, Purchase Items and Identify Items, Faustus' Currency Exchange.
         // A talk the NPC still has for the player came first, above. An NPC without that shortcut, or an option nothing
@@ -223,21 +223,33 @@ public static partial class Game
         }
     }
 
-    public static async Task<bool> ContinueQuestConversation(Player player, uint id)
+    // The NPC's pending talk (the "!" over it) after a talk.
+    public static Task<bool> ContinueQuestConversation(Player player, uint id) => ContinueQuestConversation(player, id, false);
+
+    // The NPC's pending talk (the "!" over it), on the click itself (onClick: no talk is open yet) or after a talk.
+    public static async Task<bool> ContinueQuestConversation(Player player, uint id, bool onClick)
     {
         SpawnedNpc? npc;
         lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(id);
         if (npc is null || player.TalkingTo != id) return false;
         if (await GameEvents.ResolveNpcQuestConversation(player, id, npc) is bool handled) return handled;
         var flags = Quests.Names(PlayerQuestFlags(player));
-        NpcCatalog.Talk? next;
-        if (GameEvents.UsesNpcLeagueFlags(player, npc.Npc))
-            next = Npcs.NextConversationOf(npc.Npc, flags, player.AutomaticNpcTalkRows, new HashSet<int>(player.Character.LeagueQuestFlags));
-        else next = Npcs.NextConversationOf(npc.Npc, flags, player.AutomaticNpcTalkRows);
+        var leagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc) ? new HashSet<int>(player.Character.LeagueQuestFlags) : null;
+        var next = Npcs.NextConversationOf(npc.Npc, flags, player.AutomaticNpcTalkRows, leagueFlags, player.Pools.Level,
+            item => Carries(player, item));
         if (next is null) return false;
         player.AutomaticNpcTalkRows.Add(next.Row);
-        await ExecuteQuestConversation(player, id, npc, next);
+        await ExecuteQuestConversation(player, id, npc, next, onClick);
         return player.InNpcTalk || player.NpcRewardOffer is not null || player.TalkingTo != id;
+    }
+
+    // An NPCTalk row's BaseItemTypes: the client looks for it in the main and the expanded inventory (0x141e7cf60).
+    static bool Carries(Player player, int itemRow)
+    {
+        if (ItemsFor(player).Row(itemRow) is not { } type) return false;
+        var items = ItemsOf(player);
+        return items.Items(PlayerInventories.MainInventory).Any(i => i.Item.TypeHash == type.Hash)
+            || items.Items(PlayerInventories.ExpandedInventory).Any(i => i.Item.TypeHash == type.Hash);
     }
 
     // C→S 0x82: an option picked in the NPC dialogue window (an NPCTalk row of the NPC talked to).
@@ -255,13 +267,17 @@ public static partial class Game
         await ExecuteQuestConversation(player, id, npc, talk);
     }
 
-    public static async Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk)
+    public static Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk) =>
+        ExecuteQuestConversation(player, id, npc, talk, false);
+
+    public static async Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk,
+        bool onClick)
     {
         if (await BanditChoices.ChooseDialogue(player, id, npc, talk)) return;
         var flags = Quests.Names(PlayerQuestFlags(player));
         bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
         if (usesLeagueFlags ? talk.Available(flags, new HashSet<int>(player.Character.LeagueQuestFlags)) : talk.Available(flags))
-            await RunNpcOption(player, id, npc, talk, usesLeagueFlags);
+            await RunNpcOption(player, id, npc, talk, usesLeagueFlags, onClick);
     }
 
     // An available NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's

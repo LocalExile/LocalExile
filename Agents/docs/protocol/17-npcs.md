@@ -96,7 +96,7 @@ Every hideout also gets Einhar (`EinharHideout`) and Faustus (`VillageFaustusHid
 
 The Allflame NPCs (`Deepwater` module): NPCs 789–795 opt into `NPCTalk` league-flag filtering and auto-conversations via
 `GameEvents.NpcUsesLeagueFlags` (`__col15` set, `__col16` required, `__col18` refused; `__col17` sets one league flag in
-`2..1910` and uses `1` as a manual-only sentinel that prevents auto-open). Valerie's Coast "Ready for Adventure?"
+`2..1910`; a `__col19` of 1 keeps a row off the "!", see below). Valerie's Coast "Ready for Adventure?"
 (NPCTalk 3932) needs QuestFlags 3551 `DeepwaterNPCSeen` and sets `DeepwaterNPCIntroductionSeen` (3552) plus league flag
 1834 `DeepwaterBoatUnlocked`. `hub.arm`'s Valerie lines (x 84–97) lie off the walkable deck; `DeepwaterProgression`
 places the active deck variant on `ValeriePlacerOne/Two/Three` or beside `CorpseBattery`, and below-deck Valerie
@@ -255,14 +255,24 @@ on those clicks. Ordinary clicks and Continue now execute eligible unstarted int
 the shared quest path, after explicit script continuation/termination. Per-interaction visited rows prevent loops;
 saved start flags prevent replay after reconnect. Eligible reward rows use the existing reward handler at the
 same selection point, preserving its class-filtered inventory, prerequisite checks and atomic claim handling.
-Native selector `0x141e7d430` checks availability, start flag `+0x54`, automatic eligibility `+0x160`
-(NPCTalk `__col33`) and greatest priority `+0x161` (`__col34`), keeping the first row on ties.
-The introduction marker is `__col13`; heard introductions are skipped using their start flag.
-Initial clicks and Continue share this selector: introductions have no separate priority override.
-Availability `0x141e7bb90` also checks context selectors `+0x124/+0x138`, class list `+0x128`,
-minimum level `+0x14c`, league lists `+0xbe/+0xd2` and item/special predicates.
-Automatic quest selection conservatively accepts only rows with empty extra lists, null item/flag conditions,
-zero minimum level and native neutral context/league selectors (60 / `0x777`). Other rows retain manual selection.
+Native selector `0x141e7d430` (NPCTalk rows laid out as schema `validFor` 1) runs over the NPC's rows in order:
+available (`0x141e7bb90` returns `0x3e`), the `__col32` flag `+0x150` unset, automatic `+0x160` (`__col33`) when its
+fifth argument is set, and pending: QuestFlag4 `+0x54` unset (`0x14015d7e0` counts none as set), else the `__col19`
+league flag `+0xe2` unset (not 0 or `0x777`), else `__col23` `+0xfb` when its fourth argument is set. The greatest
+`__col34` priority `+0x161` wins, the first row on ties. There is no category test.
+The "!" over an NPC (`0x1415e0a17`, both arguments 1) is drawn for the winner unless its QuestFlag4 is the flag of
+hash `0xb98a9656` (`NEVER_SET`) or its `__col19` is 1. A click plays that row (live 2026-12-04: Isla's Heist
+"Introduction", NPCTalk 2534, a Gossip row whose only marker is `__col19` 763, shows the "!").
+Availability `0x141e7bb90`: area kind `+0x124` (`__col27`, 60 any) must match and `+0x138` (`__col29`) must not,
+character list `+0x128`, level `+0x14c` (`__col31`), QuestFlag1 all set, QuestFlag2 none set, league lists `+0xbe`
+(`__col16`, all set) and `+0xd2` (`__col18`, none set), keys `+0x114`/`+0x13c` against the area, the item `+0xe7`
+(BaseItemTypes) in the main or expanded inventory (`0x141e7cf60`), the reward offer `+0x74` not taken, an inventory
+`+0x16d`, then a test per category.
+`NpcCatalog.NextConversationOf` mirrors the selector and the "!" test for Gossip, Quests and QuestReward rows. Rows
+with area kinds, character lists, `Music1`/`Music2` keys, a `__col32` flag or an inventory stay manual, and so do rows
+with league columns for an NPC whose league flags no module keeps (`GameEvents.NpcUsesLeagueFlags`).
+Rows pending only through `__col23` (Lilly's Set Sail, Helena's Create Hideout, Kirac's and Eagon's actions, reclaimable
+rewards) are left out: a click opens the NPC's list with them as options, and never warps or runs their action.
 The raw evidence and decoded `semantics.json`/`equipment.json` stay under ignored `Tools/re/out/gameplay-captures/`.
 
 Lilly's "Virtue Gems" rows 950/951 use an account context, outside the generic automatic selector.

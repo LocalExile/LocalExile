@@ -5,7 +5,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
-- Live NPC dialogue refreshes (`S→C 0x0084`) order behind queued `0x02bc` quest/league flag updates inside `AreaDelta`, despawning NPCs send `Talk(0)`, Identify All emits `PlaySoundEffect` (`0x01c9` row 704), and Divination MTX wells pass `NPCDivinationWindowVisuals` plus `0x015c` turn-in reveal ([31](../docs/protocol/31-presentation-audio-and-polish.md) §2–3).
+- Live NPC dialogue refreshes (`S→C 0x0084`) order behind queued `0x02bc` quest/league flag updates inside `AreaDelta`
+  and via `WorldOutput` framing outside owned frames for lockstep clients, despawning NPCs send `Talk(0)`, Identify All
+  emits `PlaySoundEffect` (`0x01c9` row 704), and Divination MTX wells pass `NPCDivinationWindowVisuals` plus `0x015c`
+  turn-in reveal ([31](../docs/protocol/31-presentation-audio-and-polish.md) §2–3).
 - Ordinary vendors/Kirac persist stock with retail-sized inventory and level-up refresh; hideout Lilly serves new
   characters; campaign Lilly saves her account shop unlock after her introduction: [17](../docs/protocol/17-npcs.md).
 - Gold gambling at the gamble NPCs (black-market window, 3.29 prices and rolls): [17](../docs/protocol/17-npcs.md) §5.
@@ -120,7 +123,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   See [league modes](../docs/game/league-modes.md).
 - Quest rewards open the native reward inventory for every `QuestRewardOffers` row whose items the server can build,
   and grant the class-filtered choices (level-one gems, normal flasks; unbuildable magic armour rows are skipped).
-  Eligible ordinary quest talks/rewards follow introductions automatically; Nessa, Bestel and Tarkleigh checked live.
+  A click plays the talk the client marks with "!" over the NPC, league NPCs included; Nessa, Bestel, Tarkleigh and
+  Isla (Heist) checked live.
   The item and claimed flag are saved together, with duplicate, prerequisite, full-inventory and save-failure guards.
   Tarkleigh's Freezing Pulse and Nessa's Combustion Support claims were checked live on a disposable character, and
   Tarkleigh's a1q4 Glyph Reward on 2026-10-26.
