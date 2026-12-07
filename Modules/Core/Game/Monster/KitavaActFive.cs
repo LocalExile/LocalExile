@@ -508,7 +508,7 @@ static class KitavaActFive
                 foreach (var g in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
                 {
                     var m = g.Monster;
-                    if (!GolemCurrent(p, g) || m.Dead || m.Invulnerable || m.Life == 0 || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning") continue;
+                    if (!GolemCurrent(p, g) || m.Dead || m.Invulnerable || m.Life == 0 || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning" or "SkitterFire") continue;
                     var ground = stage is 1 or 3 ? patches.FirstOrDefault(h => now >= h.From && Distance(h.At, m.Walk.Position(now)) <= h.Radius) : null;
                     if (ground is null) continue;
                     double rate = Stat(c, ground.Effect, body.Level, global::Stat.BasePhysicalDamageToDealPerMinute) / 60d;
