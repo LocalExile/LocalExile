@@ -134,6 +134,16 @@ public static partial class Game
             // Each Greust spear already rolled its speed at the animation release.
             SpeedVariationPercent = greustBarrage ? 0 : Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
         };
+        if (m.Variety?.Row == 4688 && a.Effect == FelixCausticTrap && a.FromTrapOrMine && a.Ground is { } caustic)
+            profile = profile with
+            {
+                Range = Math.Max(.5, (aim - origin).Length),
+                EndArea = new("Caustic Arrow impact", caustic.Radius * effects.AreaScaleFactor),
+                EndAreaReasons = new HashSet<ProjectileEndReason>
+                {
+                    ProjectileEndReason.Distance, ProjectileEndReason.Enemy, ProjectileEndReason.Terrain,
+                },
+            };
         if (a.Effect == 5572 && a.Summon is not null)
             profile = profile with { DirectDamage = false, EndArea = null };
         if (!profile.Lobbed)

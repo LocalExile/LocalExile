@@ -933,10 +933,8 @@ public static class BossKits
                 AftershockDamageFactor = Math.Max(0, 1 + aftershock / 100d),
             };
         }
-        bool nativeTrap = Get(Stat.IsTrap) != 0;
-        string? effectId = catalog.EffectId(effect);
-        var groundSpec = ActionGround(effectId, kind);
-        bool trapped = nativeTrap || catalog.HasType(effect, "Trapped") || Get(Stat.BaseSkillIsTrapped) != 0;
+        bool nativeTrap = Get(Stat.IsTrap) != 0 || Get(Stat.BaseSkillIsTrapped) != 0;
+        bool trapped = nativeTrap || catalog.HasType(effect, "Trapped");
         if (trapped && !setOff)
         {
             // A trap is thrown at the aim; what it plays when set off is the skill as any other use of it plays.
@@ -953,6 +951,19 @@ public static class BossKits
                 ReleaseEffect = null,
                 AreaRadius = 0,
                 Ground = null,
+            };
+        }
+        if (setOff && variety.Row == 4688 && effect == FelixCausticTrap
+            && catalog.Projectile("Metadata/Projectiles/CausticArrow") is { } causticArrow)
+        {
+            var ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, spell: false);
+            return attack with
+            {
+                Projectile = new(causticArrow.Id, causticArrow.Speed, false, catalog.ProjectileContactCells(causticArrow.Id) ?? 1),
+                ReleaseEffect = effect,
+                Ground = ground,
+                Damage = attack.Damage.Convert(new DamageConversion().AddGain(DamageType.Physical, DamageType.Chaos,
+                    Get(Stat.PhysicalDamagePctToAddAsChaos))),
             };
         }
         var nativeDebuffs = NativeHitDebuffs(catalog, effect, Get);
