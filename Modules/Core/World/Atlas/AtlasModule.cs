@@ -86,10 +86,13 @@ public sealed class AtlasModule : IModule
         await CompleteMapObjective(player, node, monster.Name, monster);
     }
 
-    static Task CompleteMapOnContainerOpened(Player player, string container) =>
-        container == StrongboxCatalog.AtziriVessel && player.Layout.Id == "MapWorldsVaalPyramidUnique"
+    internal static Task CompleteMapOnContainerOpened(Player player, string container) =>
+        !ValdoMaps.InValdoMap(player)
+        && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, container)
         && AtlasProgress.OfArea(player.Layout.Id) is { IsUniqueMap: true } node
-            ? CompleteMapObjective(player, node, "Atziri's Vessel") : Task.CompletedTask;
+        && (player.Instance is null || player.Instance.SetState("Atlas/containerCompleted"))
+            ? CompleteMapObjective(player, node, StrongboxCatalog.FindUnique(container)?.Name ?? container)
+            : Task.CompletedTask;
 
     static async Task CompleteMapObjective(Player player, AtlasProgress.Node node, string description, MonsterInfo? monster = null)
     {
@@ -874,6 +877,7 @@ public static class AtlasFeature
             $"0x00bf inventory {invId}: {type.Name} ({type.Id}) consumed");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, invId, item.Id),
             $"0x0263 {type.Name} used");
+        await global::Game.SendSkillBookUseEffect(player);
         if (player.Connection.PlayerSent)
         {
             await global::Game.SendWorldRecord(player, player.Id,

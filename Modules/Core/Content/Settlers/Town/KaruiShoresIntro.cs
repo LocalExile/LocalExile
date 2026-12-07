@@ -78,6 +78,7 @@ public static class KaruiShoresIntro
         LqfJohanRaulfTalk,
         LqfRaulfIntro,
         LqfRecruitmentEstablished,
+        LqfRecruitHired, // Required client-side by VillageRecruiter.ot (per_player_league_flag_state_visible_1) so Raulf is targetable before the first hire (#1733).
         LqfMiningEstablished,
         LqfSmeltingUnlocked,
         LqfFarmingUnlocked,
@@ -431,8 +432,6 @@ public static class KaruiShoresIntro
         var state = VillageTownService.GetState(player);
         lock (state.Gate)
         {
-            if (state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstRecruitHired))
-                desired.Add(LqfRecruitHired);
             if (state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstGoldDeposited))
             {
                 desired.Add(LqfGoldDeposited);

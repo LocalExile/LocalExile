@@ -133,6 +133,8 @@ public static class BanditChoices
             uint inventoryId = PlayerInventories.InventoryId(row);
             await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
                 $"0x00bf inventory {inventoryId}: {type.Name} used ({target.Name})");
+            await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+            await SendSkillBookUseEffect(player);
             // Flags are already persisted atomically above; apply in-memory state and publish once (0x02bc, stats, passives).
             foreach (string flag in cleared) player.Character.QuestFlags.Remove(flag);
             player.Character.QuestFlags.Add(target.Flag);
