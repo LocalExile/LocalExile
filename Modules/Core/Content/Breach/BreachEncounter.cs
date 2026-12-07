@@ -503,6 +503,10 @@ public sealed class BreachEncounter
         finally { encounter.Gate.Release(); }
     }
 
+    // 3.29.0 patch notes: "Breach monster kill progress is increased by 25%". The per-rarity base scores
+    // in CreditKill come from a 3.27 recording, so the 3.29 change is applied on top as a factor.
+    const double KillProgressFactor329 = 1.25;
+
     async Task CreditKill(Player player, Breach breach, MonsterRarity rarity, (int X, int Y) at, BreachAtlas atlas)
     {
         breach.Kills++;
@@ -514,7 +518,7 @@ public sealed class BreachEncounter
             MonsterRarity.Magic => 18.0,
             _ => 8.5,
         };
-        breach.KillScore += score;
+        breach.KillScore += score * KillProgressFactor329;
 
         // Award Hiveblood on every Breach monster kill (scaled by rarity + Atlas).
         int baseBlood = rarity switch
