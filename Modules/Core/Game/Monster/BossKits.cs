@@ -422,10 +422,17 @@ public static class BossKits
                     continue;
                 }
             }
-            var built = AttackFor(player, variety, level, effect, id);
+            bool talinBlast = PillarsOfArun.IsTalinBlast(variety, effect);
+            bool memoryPhase = DistantMemory.IsPhaseEffect(variety, effect);
+            bool memoryQuicksand = DistantMemory.IsQuicksandEffect(variety, effect);
+            if ((memoryPhase || memoryQuicksand) && DistantMemory.PhaseFor(player.Layout.Id, variety.Row) is null) continue;
+            var built = talinBlast ? PillarsOfArun.BuildBlast(player, variety, level, id)
+                : AttackFor(player, variety, level, effect, id);
+            if (built is null) continue;
             // A unique's default skill that places a totem or a minion is that summon, not the plain hit its default
             // attack makes of it (Vickas Giantbone's Ethereal Knives totem).
-            bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
+            bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !talinBlast && !memoryPhase && !memoryQuicksand
+                && !(unique && built.Summon is not null);
             var attack = (keepsDefault
                 ? defaultAttack! with { SkillId = id } : built) with { Effect = effect };
             var resolvedUse = unique ? MonsterSkills.UseOf(catalog, effect, level) : null;
