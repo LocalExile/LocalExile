@@ -1815,7 +1815,8 @@ public static partial class Game
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
-                    if (!suppressLifeRegen) nonFlaskLife += siphon.Life;
+                    bool continuousLife = !suppressLifeRegen;
+                    if (continuousLife) nonFlaskLife += siphon.Life;
                     nonFlaskLife += masteryRecovery;
                     if (life > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain(life, esCeiling);
                     if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
