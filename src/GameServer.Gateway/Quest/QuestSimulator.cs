@@ -244,9 +244,13 @@ public sealed class QuestSimulator
         Log.Add($"talk {npc}: {talk.Option} (row {talk.Row})");
         if (QuestItems.HandedIn(talk.StartFlag, items.QuestItemTypes.Select(t => t.Quest!), Has) is { } type)
         {
-            string item = items.QuestItemTypes.First(t => t.Quest == type).Id;
-            if (!Carried.Remove(item)) throw new StepFailed($"{talk.Option}: {item} is not carried");
-            if (type.Grant is { } grant) Set([grant], false);
+            var matching = Carried.Where(id => items.Find(id)?.Quest?.Remove == type.Remove).ToList();
+            if (matching.Count == 0) throw new StepFailed($"{talk.Option}: no carried quest item for {type.Remove}");
+            foreach (string item in matching)
+            {
+                Carried.Remove(item);
+                if (items.Find(item)?.Quest?.Grant is { } grant) Set([grant], false);
+            }
         }
         if (Quests.TalkStartFlag(talk) is { } start) Set([start]);
         // The other items the row takes in the same click (QuestFlag3 of required items: Sin's "_take_ingredients_").

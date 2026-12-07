@@ -215,6 +215,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   AreaTransition), and the arena doors are not created at all.
 - In Act 2, solo and party players talk to a bandit leader to open the native Help or Kill vote (S→C 0xbe / C→S 0xbd),
   tracking in-area voters and out-of-area party members (`WaitingToEnterArea`) until all eligible voters answer.
+  Direct and area hits leave the dialogue leader available until the instance starts a fight.
   An allied leader accepts both rivals' amulets for the reward, then offers the Apex; killing all three leads to Eramir.
   Bandit respec uses the Book of Reform recipe (20 Regrets + amulet) and right-click flag, stat and passive swap.
 - Characters whose activated waypoints carry a quest flag as an access flag (a1q1's Hillock for the Coast) skip that
