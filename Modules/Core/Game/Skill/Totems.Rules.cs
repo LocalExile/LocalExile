@@ -970,7 +970,7 @@ public static partial class Game
         bytes.World(player.Id, PlayerStatsOffFrames(player));
     }
 
-    // A dedicated nova starts while a hostile is within the totem's base_totem_range.
+    // A dedicated nova starts while a hostile the spell totems can target (SpellTotemTargetable) is within its base_totem_range.
     // Devouring Totem eats a corpse. An adopted projectile spell totem is ticked by SpellTotems.cs.
     // The nova's contact is scheduled on the projectile runtime, as the Arc totem's release is: a hit can kill, and a kill
     // takes the XP gate, which goes before the area's frame (ProjectileMutationScope). This tick holds only the Monsters
