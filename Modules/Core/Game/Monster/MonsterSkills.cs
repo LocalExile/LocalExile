@@ -45,6 +45,7 @@ public static partial class MonsterSkills
 
     /// <summary>How far a travel skill reaches and the nearest the player must be for it (cells, ours): within the
     /// nearer, the monster walks or swings.</summary>
+    internal const int HydraTeleportShot = 6052;
     public const double TravelReach = 45, TravelMinRange = 14;
 
     /// <summary>The radius a travel's landing hits within, and where it lands short of the player (cells, ours).</summary>

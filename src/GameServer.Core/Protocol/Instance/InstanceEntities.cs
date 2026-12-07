@@ -1229,7 +1229,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public static bool CanSerializeActor(IReadOnlyList<string> components, bool haveStateMachine) =>
         components.Count > 0 && components[0] == "Positioned" && components.Contains("Actor") && components.Contains("Life")
         && components.All(c => BaseComponents.Contains(c) && c is not ("Monster" or "Inventories" or "ObjectMagicProperties")
-            || c is "InteractionAction" or "MinimapIcon" || c == "StateMachine" && haveStateMachine);
+            || c is "InteractionAction" or "MinimapIcon" or "Transitionable" || c == "StateMachine" && haveStateMachine);
 
     public byte[] Blob()
     {
