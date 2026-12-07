@@ -605,6 +605,19 @@ public static partial class Game
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
         movement ??= MonsterMovement.Default;
+        bool syntheteTurret = !friendly && SyntheteMark.IsTurret(player.Layout.Id, variety.Row);
+        if (syntheteTurret)
+        {
+            scripted = true;
+            extraKit = BossKits.WithExtra(extraKit ?? [], [SyntheteMark.TurretSkill(player, variety, level)]);
+        }
+        var modulePlan = !friendly && rarity == MonsterRarity.Unique
+            ? GameEvents.ResolveScriptedMonster(player, variety, level) : null;
+        if (modulePlan is not null)
+        {
+            scripted = true;
+            extraKit = BossKits.WithExtra(modulePlan.Kit, extraKit);
+        }
         // A hostile unique (a Rogue Exile, a kept one too) holds the weapons its variety names, as Izaro's are given.
         if (ownedLooks is null && !friendly && rarity == MonsterRarity.Unique && variety.Weapons.Count > 0) ownedLooks = variety.Weapons;
         uint id;
@@ -962,8 +975,9 @@ public static partial class Game
         var bespokeStates = (player.Layout.Id == Sirus.Area ? Sirus.StartStates(variety) : null)
             ?? DoedreSewers.StartStates(variety) ?? DepravedTrinity.StartStates(variety)
             ?? (player.Layout.Id == "2_6_15" ? BrineKing.StartStates(variety) : brine ? variety.StateMachine?.Set("rock_mode", 1) : null)
-            ?? MavenNucleus.StartStates(variety) ?? MapBeyond.StartStates(variety) ?? AtlasBosses.StartStates(variety) ?? BossKits.StartStates(variety);
-        var states = bespokeStates
+            ?? ReefStartStates(player.Layout.Id, variety) ?? MavenNucleus.StartStates(variety)
+            ?? MapBeyond.StartStates(variety) ?? AtlasBosses.StartStates(variety) ?? BossKits.StartStates(variety);
+        var states = (syntheteTurret ? variety.StateMachine?.Set("active", 0) : null) ?? bespokeStates
             ?? (!scripted && shape is null && MonsterControllers.For(variety) is null
                 ? MonsterStates.DefaultVisibleStates(variety, variety.StateMachine)
                 : variety.StateMachine);

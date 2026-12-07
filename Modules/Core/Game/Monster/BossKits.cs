@@ -403,7 +403,31 @@ public static class BossKits
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
             bool kept = kit.Count == 0 && keepFirst;
-            if (!kept && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
+            if (MonsterCombos.HyseriaProjectilePayload(variety, effect) && boundChildren?.Contains(effect) == true) continue;
+            if (variety.Row == 8446 && effect is 11032 or 11033) continue;
+            if (variety.Row == 9413 && BeidatLeap.IsChild(effect)) continue;
+            if (variety.Row == 9398 && effect is GhorrAttacks.FieldTrigger or GhorrAttacks.FieldSummon or GhorrAttacks.MortarShot)
+                continue;
+            if (variety.Row == 9377 && effect is MonsterDirectedAttacks.KtashFissureImpact or MonsterDirectedAttacks.KtashTeethShot
+                or 10162 or 10164 or 10166)
+                continue;
+            if (variety.Row == 8658 && effect is BossMoves.OshabiTeleportImpact or BossMoves.OshabiTeleportBloom)
+                continue;
+            bool clayborneCyclone = ClayborneCyclone.Handles(variety, effect);
+            if (SyntheteVolatiles.Handles(variety, effect))
+            {
+                if (player.Layout.Id == SyntheteMark.Area)
+                    kit.Add(SyntheteVolatiles.Skill(catalog, variety, effect, (ushort)(0x4000 + kit.Count)));
+                continue;
+            }
+            if (!kept && !clayborneCyclone && !BreachContinuation(variety, effect) && !SareshPhase.Continuation(variety, effect)
+                && !TituciusCharge.IsOrbFollowup(variety, effect) && !IvoryPolearmDash.Handles(variety, effect) && !IvoryFlameWall.Handles(variety, effect) && !SulphurGorgonGaze(variety, effect) && !SiloReflectionSkill(variety, effect) && !OrmudWaterspoutSkill(variety, effect) && !MurgethTree.Skill(variety, effect) && !BasilicaStatues.Skill(variety, effect) && !ArakaaliLasers.MapActivation(variety, effect) && !ReefFloodSkill(variety, effect) && !ShrinePietyContinuation(variety, effect) && !TerraceMirrors.Continuation(variety, effect) && !EstuarySplit.Continuation(variety, effect) && !LithomancerGeyser(variety, effect)
+                && !SareshGroundBeam.Handles(variety, effect) && !SareshPillars.Handles(variety, effect)
+                && !SareshCleaveOrbs.Handles(variety, effect) && !KosisDeathZones.Handles(variety, effect)
+                && !KosisTeleport.Handles(variety, effect) && !KosisLightning.Handles(variety, effect)
+                && !OmniphobiaMelee.Handles(variety, effect) && !OmniphobiaVomit.Handles(variety, effect)
+                && !(variety.Row == 2832 && effect == WurmSpitImpact) && boundChildren is not null && boundChildren.Contains(effect)
+                && !MonsterSkills.IsHostileRaiseZombie(effect)) continue;
             int effectLevel = catalog.MaxLevelAt(effect, level);
             double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
             bool isBarrage = BossMoves.IsBarrage(catalog, effect);
