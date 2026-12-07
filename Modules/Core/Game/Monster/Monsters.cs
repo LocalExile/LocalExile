@@ -3262,7 +3262,7 @@ public static partial class Game
         SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim = null)
     {
         summon = ResolveMonsterSummon(player, m, summon);
-        if (Monsters.Find(summon.Variety.ToString()) is not { Supported: true } variety)
+        if (Monsters.Find(summon.Variety) is not { Supported: true } variety)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons MonsterVarieties row {summon.Variety}: it cannot be created");
             return;
@@ -3303,11 +3303,12 @@ public static partial class Game
                     if (index < group.Count)
                     {
                         int row = group.Varieties[AreaRng(player).Next(group.Varieties.Length)];
-                        member = Monsters.All[row];
+                        member = Monsters.Find(row);
                         break;
                     }
                     index -= group.Count;
                 }
+                if (member is not { Supported: true }) continue;
             }
             var spot = at;
             if (summon.Count > 1 && summon.PlacementRadiusPercent is int radiusPct)
