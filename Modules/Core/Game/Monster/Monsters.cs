@@ -2461,6 +2461,100 @@ public static partial class Game
                 ? SendWorldRecord(player, id, InstanceProtocol.ChannelFinished(id, seq), $"0x01ae monster 0x{id:x} channel 0x{seq:x4} ended")
                 : Task.CompletedTask);
         }
+        if (a.Effect == IvoryPolearmDash.Cast && IvoryPolearmDash.Handles(m.Variety, IvoryPolearmDash.Cast))
+        {
+            await IvoryPolearmDash.Play(player, id, m, a, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (a.Effect == IvoryFlameWall.Cast && IvoryFlameWall.Handles(m.Variety, IvoryFlameWall.Cast))
+        {
+            await IvoryFlameWall.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (a.Effect is int gaze && SulphurGorgonGaze(m.Variety, gaze))
+        {
+            await RunSulphurGorgonGaze(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (a.Effect == SiloReflectionEffect && m.Variety?.Row == 6688 && player.Layout.Id == SiloReflectionArea)
+        {
+            await RunSiloReflection(player, id, m, action, startedAt, seconds);
+            return false;
+        }
+        if (a.Effect == OrmudWaterspoutEffect && m.Variety?.Row == 8983)
+        {
+            await RunOrmudWaterspout(player, id, m, a, action, beamOrigin, startedAt, seconds);
+            return false;
+        }
+        if (a.Effect == HydraDoomArrowEffect && m.Variety?.Row == 5176)
+        {
+            await RunHydraDoomArrow(player, id, m, a, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (a.Effect is int basilica && BasilicaStatues.Skill(m.Variety, basilica))
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                await BasilicaStatues.Resolve(player, id, m, action, basilica);
+            return false;
+        }
+        if (a.Effect == MurgethTree.Windup && MurgethTree.Skill(m.Variety, MurgethTree.Windup))
+        {
+            await MurgethTree.Throw(player, id, m, action, beamOrigin, startedAt, seconds, seq);
+            return false;
+        }
+        if (a.Effect == ThornmaulWallEffect && m.Variety?.Row == 8681)
+        {
+            await RunThornmaulWalls(player, id, m, action, beamOrigin, areaAim, startedAt, seconds);
+            return false;
+        }
+        if (m.Variety is { } kaom && a.Effect is int support && CalderaSupport(kaom, support))
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                await TriggerCalderaSupport(player, id, m, support);
+            return false;
+        }
+        if (a.Effect == GeyserCast && m.Variety?.Row == 7526)
+        {
+            await RunLithomancerGeysers(player, id, m, action, areaAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (a.Effect == 4740 && m.Variety?.Row == 6214
+            && player.Layout.Id is "MapWorldsFactory" or "MapAtlasFactory")
+        {
+            const string effects = "Metadata/Effects/Spells/monsters_effects/general_adus/";
+            double radius = (a.AreaRadius > 0 ? a.AreaRadius : 14) * m.Effects.AreaScaleFactor;
+            double delay = Math.Max(0, startedAt + seconds - AreaTime(player));
+            await PlaceMonsterMarker(player, id, m, a with { AreaRadius = radius, AreaAtSelf = false },
+                new(delay, effects + "generaladusbuffbeam.ao", effects + "generaladusbuffimpact.ao", 1, false),
+                areaAim);
+            return false;
+        }
+        if (a.Effect == PikerivetMinerBeacon && m.Variety?.Row == 4158)
+        {
+            double beat = a.Release?.Fraction ?? StanceContact(player, m, a, seq) ?? .5;
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * beat))
+                await DeployPikerivetBeacons(player, id, m, a, action, areaAim);
+            return false;
+        }
+        if (m.Variety is { } beamCaster && a.Effect is int beam && IsMapDamageBeam(beamCaster, beam))
+        {
+            double nativeDuration = MapDamageBeamSeconds(SkillsFor(player), beam, m.Level);
+            double duration = seconds * nativeDuration / a.Seconds;
+            await RunMapDamageBeam(player, id, m, action, beam, areaAim, startedAt + seconds - duration, duration);
+            return false;
+        }
+        if (a.Effect == MineBatRain && m.Variety?.Row == 4144)
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                ArmMineBatRain(player, id, m, areaAim);
+            return false;
+        }
+        if (a.Effect == ScaldingArachnidDelay && m.Variety?.Row == 5716)
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                ArmScaldingArachnidSpark(player, id, m, areaAim);
+            return false;
+        }
 // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;
