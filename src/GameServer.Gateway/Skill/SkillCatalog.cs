@@ -1608,6 +1608,7 @@ public sealed class SkillCatalog
             return new(specialVariety, count, Get(Stat.SummonSpecificMonstersInFrontOffset),
                 NoRewards: true, CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
             {
+                Limit = Math.Max(0, Get(Stat.BaseNumberOfRagingSpiritsAllowed)),
                 Lifetime = durationMs > 0 ? durationMs / 1000.0 : double.PositiveInfinity,
             };
         }
