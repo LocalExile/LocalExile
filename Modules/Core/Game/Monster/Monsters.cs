@@ -3238,7 +3238,7 @@ public static partial class Game
         for (int i = 0; i < summons.Count; i++)
         {
             var s = summons[i].Monster;
-            if (s.SummonerId == id && s.Variety?.Row == a.Summon.Variety && !s.Dead && s.Life > 0 && ++count >= MaxSummoned) return false;
+            if (s.SummonerId == id && !s.Dead && s.Life > 0 && IsSummonedVariety(s, a.Summon) && ++count >= MaxSummoned) return false;
         }
         return true;
     }
@@ -3292,8 +3292,23 @@ public static partial class Game
         }
         int created = 0;
         double angle = summon.PlacementRadiusPercent.HasValue ? AreaRng(player).NextDouble() * Math.Tau : 0;
+        var member = variety;
         for (int k = 0; k < summon.Count; k++)
         {
+            if (summon.Groups is { } groups)
+            {
+                int index = k;
+                foreach (var group in groups)
+                {
+                    if (index < group.Count)
+                    {
+                        int row = group.Varieties[AreaRng(player).Next(group.Varieties.Length)];
+                        member = Monsters.All[row];
+                        break;
+                    }
+                    index -= group.Count;
+                }
+            }
             var spot = at;
             if (summon.Count > 1 && summon.PlacementRadiusPercent is int radiusPct)
             {
@@ -3305,14 +3320,14 @@ public static partial class Game
                 if (player.Layout.WalkableFor(candidate.Item1, candidate.Item2, 0) && !player.Barrier.Contains(candidate))
                     spot = candidate;
             }
-            if (await SpawnMonster(player, variety, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
+            if (await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
                 placement: summon.Count > 1 && summon.PlacementRadiusPercent.HasValue
                     && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
                     ? MonsterPlacement.Established : MonsterPlacement.Proposed,
                 extraMods: modifiers,
                 ownedSkills: skills,
-                extraKit: summon.Effect >= 0 ? null : BossKits.SummonKit(player, variety, m.Level),
-                ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, variety),
+                extraKit: summon.Effect >= 0 ? null : BossKits.SummonKit(player, member, m.Level),
+                ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (childId, summoned) =>
                 {
                     RegisterMonsterSummonLocked(summoned, id, m, summon);
@@ -3321,7 +3336,8 @@ public static partial class Game
                     if (acts is not null) summoned.Attack = acts;
                 }) != 0) created++;
         }
-        Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons {created}/{summon.Count} {variety.Name} at ({at.X}, {at.Y})");
+        string label = summon.Groups is null ? variety.Name : "army members";
+        Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons {created}/{summon.Count} {label} at ({at.X}, {at.Y})");
         // Doubt's spiders land with their mortar burst; the essence's own landing art for the variety.
         if (created > 0) MapEssences.OnSummonSpawned(player, variety.Id, at);
     }

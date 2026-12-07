@@ -1554,6 +1554,8 @@ public sealed class SkillCatalog
     /// for a build that provides none. Consulted before the tables, so no boss or skill class has to name an essence.</summary>
     public static readonly Dictionary<int, MonsterProjectileInfo> MonsterProjectileOverrides = [];
 
+    public sealed record SummonGroup(int Count, int[] Varieties);
+
     /// <summary>What a monster's summoning skill brings: its stat set's <c>alternate_minion</c> (a SummonedSpecificMonsters
     /// Id, whose MonsterVarietiesKey is the monster), <c>number_of_monsters_to_summon</c>, <c>summon_specific_monsters_in_front_offset</c>
     /// (world units ahead of the summoner) and <c>summoned_monsters_no_drops_or_experience</c>, with the effect's cast time
@@ -1561,6 +1563,9 @@ public sealed class SkillCatalog
     /// units ahead, a 2.17 s cast, 3 s cooldown. Null for any other skill.</summary>
     public sealed record MonsterSummonInfo(int Variety, int Count, double Offset, bool NoRewards, double CastSeconds, double CooldownSeconds)
     {
+        /// <summary>Member counts and alternative bodies for a mixed summon. An ordinary summon uses Variety alone.</summary>
+        public IReadOnlyList<SummonGroup>? Groups { get; init; }
+
         /// <summary>How many of them the summoner keeps (the skill's limit stat); using it past that retires the oldest.
         /// 0 for a skill that names none.</summary>
         public int Limit { get; init; }

@@ -70,14 +70,43 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (Get(Stat.AlternateMinion) != 0 || Monsters.Find(definition.Variety) is not { Supported: true } variety) return null;
         int ms = Get(Stat.BaseSkillEffectDuration);
-        int summonCount = Math.Clamp(SummonCount(definition, Get), 1, 12);
+        var groups = definition.Family == "VaalSkeleton" ? MonsterSkeletonArmy(Get) : null;
+        int summonCount = groups?.Sum(group => group.Count) ?? SummonCount(definition, Get);
+        if (summonCount == 0) return null;
         return new(variety.Row, summonCount, 0, false, catalog.CastTimeMs(effect) / 1000.0,
             catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000.0)
         {
+            Groups = groups,
             Limit = definition.LimitStat == 0 ? 0 : Math.Max(0, Get(definition.LimitStat)),
             Lifetime = definition.Persistent || ms <= 0 ? double.PositiveInfinity : ms / 1000.0,
             AtTarget = true,
         };
+    }
+
+    static List<SkillCatalog.SummonGroup> MonsterSkeletonArmy(Func<uint, int> stat)
+    {
+        List<SkillCatalog.SummonGroup> groups = [];
+        foreach (var (countStat, body, variants) in VaalSkeletonGroups)
+        {
+            int count = Math.Clamp(stat(countStat), 0, 200);
+            if (count == 0) continue;
+            List<int> rows = [];
+            for (int variant = 1; variant <= variants; variant++)
+                if (Monsters.Find(VaalSkeletonVariety(body, variant)) is { Supported: true } variety)
+                    rows.Add(variety.Row);
+            if (rows.Count > 0) groups.Add(new(count, [.. rows]));
+        }
+        return groups;
+    }
+
+    static bool IsSummonedVariety(SpawnedMonster monster, SkillCatalog.MonsterSummonInfo summon)
+    {
+        if (monster.Variety?.Row is not int row) return false;
+        if (row == summon.Variety) return true;
+        if (summon.Groups is { } groups)
+            foreach (var group in groups)
+                if (Array.IndexOf(group.Varieties, row) >= 0) return true;
+        return false;
     }
 
     static SkillCatalog.MonsterSummonInfo? BrutusCloneSummon(SkillCatalog catalog, int effect, byte level)
@@ -205,7 +234,7 @@ public static partial class Game
         for (int i = 0; i < summons.Count; i++)
         {
             var m = summons[i].Monster;
-            if (m.SummonerId == summoner && !m.Dead && m.Life > 0 && m.Variety?.Row == summon.Variety) count++;
+            if (m.SummonerId == summoner && !m.Dead && m.Life > 0 && IsSummonedVariety(m, summon)) count++;
         }
         return count;
     }
@@ -214,7 +243,7 @@ public static partial class Game
     {
         if (summon.Limit <= 0) return [];
         var living = player.Area.Monsters.Where(p => p.Value.SummonerId == summoner && !p.Value.Dead && p.Value.Life > 0
-            && p.Value.Variety?.Row == summon.Variety).Select(p => p.Key).Order().ToList();
+            && IsSummonedVariety(p.Value, summon)).Select(p => p.Key).Order().ToList();
         int surplus = living.Count + Math.Min(incoming, summon.Limit) - summon.Limit;
         return surplus > 0 ? living.GetRange(0, Math.Min(surplus, living.Count)) : [];
     }
