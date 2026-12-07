@@ -6,11 +6,17 @@ class, in grid cells, plus the events that move the player on the client:
 
     python scripts/re/sync_report.py logs/sync-client.jsonl logs/live-gateway.log [--from Q] [--to Q] [--json]
 """
-import argparse
 import json
 import math
 import re
 import sys
+from pathlib import Path
+
+# scripts/re/dis.py shadows stdlib `dis` on Python 3.14 (argparse -> _colorize -> dataclasses -> inspect -> dis).
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+sys.path = [p for p in sys.path if p != _SCRIPT_DIR]
+
+import argparse  # noqa: E402
 
 PLAYER = 0x1000
 SYNC = re.compile(r"\[sync\] qpc=(\d+) peer=(\S+) speed=(\S+) moving=(\d) p=(-?\d+),(-?\d+) m=(\S*)")
@@ -24,8 +30,14 @@ def percentile(values, share):
 
 
 def summary(values):
-    return {"n": len(values), "p50": percentile(values, .5), "p90": percentile(values, .9), "p99": percentile(values, .99),
-            "max": max(values) if values else None}
+    return {
+        "n": len(values),
+        "p50": percentile(values, .5),
+        "p90": percentile(values, .9),
+        "p95": percentile(values, .95),
+        "p99": percentile(values, .99),
+        "max": max(values) if values else None,
+    }
 
 
 def read_server(path, start, end):
@@ -81,6 +93,11 @@ def main():
     parser.add_argument("--from", dest="start", type=int, default=0)
     parser.add_argument("--to", dest="end", type=int, default=0)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--max-player-p95", type=float, default=None, help="fail if player p95 cell error exceeds this")
+    parser.add_argument("--max-player-max", type=float, default=None, help="fail if player max cell error exceeds this")
+    parser.add_argument("--max-monster-p95", type=float, default=None, help="fail if moving monster p95 error exceeds this")
+    parser.add_argument("--max-echoes-over-92", type=int, default=None, help="fail if echoes >= 92 cells exceed this count")
+    parser.add_argument("--max-teleports", type=int, default=None, help="fail if unexpected player teleports exceed this count")
     options = parser.parse_args()
 
     frequency, client, events = read_client(options.client, options.start, options.end)
@@ -134,15 +151,35 @@ def main():
         "player_teleports": len(teleports),
         "teleport_jump": summary([math.hypot(r["tp"][0] - r["client"][0], r["tp"][1] - r["client"][1]) for r in teleports]),
     }
+    violations = []
+    if options.max_player_p95 is not None and result["player"]["p95"] is not None and result["player"]["p95"] > options.max_player_p95:
+        violations.append(f"player.p95 {result['player']['p95']:.2f} > {options.max_player_p95:.2f}")
+    if options.max_player_max is not None and result["player"]["max"] is not None and result["player"]["max"] > options.max_player_max:
+        violations.append(f"player.max {result['player']['max']:.2f} > {options.max_player_max:.2f}")
+    if options.max_monster_p95 is not None and result["monsters_moving"]["p95"] is not None and result["monsters_moving"]["p95"] > options.max_monster_p95:
+        violations.append(f"monsters_moving.p95 {result['monsters_moving']['p95']:.2f} > {options.max_monster_p95:.2f}")
+    if options.max_echoes_over_92 is not None and result["echoes_over_92_cells"] > options.max_echoes_over_92:
+        violations.append(f"echoes_over_92_cells {result['echoes_over_92_cells']} > {options.max_echoes_over_92}")
+    if options.max_teleports is not None and result["player_teleports"] > options.max_teleports:
+        violations.append(f"player_teleports {result['player_teleports']} > {options.max_teleports}")
+    if violations:
+        result["violations"] = violations
+
     if options.json:
         print(json.dumps(result))
+        if violations:
+            sys.exit(1)
         return
     for key, value in result.items():
         if isinstance(value, dict):
             cells = "  ".join(f"{k} {v:.2f}" if isinstance(v, float) else f"{k} {v}" for k, v in value.items())
             print(f"{key:22} {cells}")
+        elif isinstance(value, list):
+            print(f"{key:22} {'; '.join(str(v) for v in value)}")
         else:
             print(f"{key:22} {value:.1f}" if isinstance(value, float) else f"{key:22} {value}")
+    if violations:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
