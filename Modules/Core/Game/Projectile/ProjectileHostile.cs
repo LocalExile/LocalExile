@@ -79,7 +79,8 @@ public static partial class Game
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
         int count = (int)Math.Clamp((long)projectile.Count + effects.AdditionalProjectiles - m.Mods.Effects.AdditionalProjectiles
             + SkillStat(Stat.NumberOfAdditionalArrows), 1, 256);
-        projectile = projectile with { Count = count };
+        bool murgethTrunk = MurgethTree.Skill(m.Variety, grantedEffect ?? -1) && grantedEffect == MurgethTree.Trunk;
+        projectile = projectile with { Count = tulShield || kosisSword is not null || murgethTrunk ? 1 : count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
         bool ballLightning = MonsterBallLightningArt(nativeEffect) is not null;
