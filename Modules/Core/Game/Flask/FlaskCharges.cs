@@ -324,8 +324,8 @@ public static partial class Game
             || (LifeFlaskHitCooldowns.TryGetValue(player, out var cooldown)
                 && cooldown.IsActive(player.Area, now))) return;
         if (ItemsOf(player).Items(PlayerInventories.Flask).Count == 0) return;
-        if ((stats ?? PlayerStatValues(player)).GetValueOrDefault(Stat.LifeFlasksGainAChargeOnHitOncePerSecond) <= 0)
-            return;
+        stats ??= StatsPublishedByFrame(player) ? PlayerStatValues(player) : StatSourceValues(player);
+        if (stats.GetValueOrDefault(Stat.LifeFlasksGainAChargeOnHitOncePerSecond) <= 0) return;
         cooldown ??= LifeFlaskHitCooldowns.GetOrCreateValue(player);
         cooldown.Start(player.Area, now);
         _ = AreaFrames.Start(() => GainLifeFlaskCharges(player, 1, "enemy hit"));

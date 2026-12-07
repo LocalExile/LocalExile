@@ -70,16 +70,15 @@ public static partial class Game
     {
         if (player.PlayerLife == 0 || target is not { Hostile: true, Invulnerable: false }
             || target.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Unique) return;
-        hitSources ??= PlayerStatValues(player);
+        var area = player.Area;
+        if (NonUniqueFlaskChargeTimers.TryGetValue(player, out var state)
+            && ReferenceEquals(state.Area, area) && now < state.ReadyAt) return;
+        if (ItemsOf(player).Items(PlayerInventories.Flask).Count == 0) return;
+        hitSources ??= StatsPublishedByFrame(player) ? PlayerStatValues(player) : StatSourceValues(player);
         int charges = hitSources.GetValueOrDefault(Stat.FlasksGainXChargesOnHitOncePerSecondVsNonUnique);
         if (charges <= 0) return;
-        var state = NonUniqueFlaskChargeTimers.GetOrCreateValue(player);
-        if (!ReferenceEquals(state.Area, player.Area))
-        {
-            state.Area = player.Area;
-            state.ReadyAt = double.NegativeInfinity;
-        }
-        if (now < state.ReadyAt) return;
+        state ??= NonUniqueFlaskChargeTimers.GetOrCreateValue(player);
+        state.Area = area;
         state.ReadyAt = now + 1;
         ProjectilesFor(player).EnqueueLater(() => player.Closed || player.LeavingArea ? Task.CompletedTask
             : GainFlaskCharges(player, (_, _) => charges, "non-unique hit"));
