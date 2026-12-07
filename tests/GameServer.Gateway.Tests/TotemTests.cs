@@ -271,10 +271,7 @@ public sealed class TotemTests
         ushort skillId = Assert.Single(fixture.Equip(("Shockwave Totem", 1)));
         var skill = Game.SupportedSkill(player, skillId);
         var variety = Game.TotemVariety(player, skill.Effect)!;
-        // In totem range (80) but well outside the nova's radius around the totem.
-        var target = new SpawnedMonster("target", new(120, 100, 0), 0, 0, 1000);
-        player.Area.Monsters.Add(901, target);
-        // Closer to the totem but hidden: never the nova's target.
+        // Closer to the totem but hidden: never the nova's target, and alone it starts no cast (with or without the stat).
         player.Area.Monsters.Add(902, new SpawnedMonster("hidden", new(57, 60, 0), 0, 0, 1000) { WorldHidden = true });
         var previous = Game.AreaUpdateContext.Value;
         Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
@@ -282,6 +279,11 @@ public sealed class TotemTests
         {
             Assert.NotNull(await Game.CreateTotem(player, skillId, skill.Effect, skill.Level, variety, (57, 100)));
             var strike = Assert.Single(player.Totems.All).Strike!;
+            Game.TickTotemUses(player);
+            Assert.False(strike.NextCast > clock.At);
+            // In totem range (80) but well outside the nova's radius around the totem.
+            var target = new SpawnedMonster("target", new(120, 100, 0), 0, 0, 1000);
+            player.Area.Monsters.Add(901, target);
             Game.TickTotemUses(player);
             Assert.True(strike.NextCast > clock.At);
             clock.At = strike.NextCast;
