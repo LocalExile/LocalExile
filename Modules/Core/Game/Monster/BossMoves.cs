@@ -56,8 +56,8 @@ public static partial class BossMoves
     static readonly ConcurrentDictionary<int, bool> SequentialBarrages = new();
 
     public static bool IsSequentialBarrage(SkillCatalog catalog, int effect) =>
-        effect == HydraBarrageEffect || (effect >= 0 && SequentialBarrages.GetOrAdd(effect, e =>
-            catalog.EffectStats(e, 1).Any(s => s.Item1 == Stat.ProjectilesBarrage && s.Item2 != 0)));
+        effect == HydraBarrageEffect || (effect >= 0 && SequentialBarrages.GetOrAdd(effect, static (row, skills) =>
+            skills.EffectStats(row, 1).Any(s => s.Item1 == Stat.ProjectilesBarrage && s.Item2 != 0), catalog));
 
     public static bool IsBarrage(SkillCatalog catalog, int effect) =>
         IsSequentialBarrage(catalog, effect) || BarrageOf(catalog, effect) is not null;
