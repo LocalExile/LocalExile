@@ -259,7 +259,7 @@ public static partial class Game
                     PaidChannelSuppressesShock(player));
                 if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
                 damage = PlayerTakenOverTime(player, damage, Get, ref player.NonChaosDotTakenCarry,
-                    IncomingResourceDefences.LessTakenPct(player.Pools, Get));
+                    IncomingResourceDefences.LessTakenPct(player.Pools, Get), finalTakenPct: Get(Stat.DivinityElementalDamageTakenPlusPctFinal));
                 lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + (player.Immune ? 0
                     : DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, until, Get)));
             }
@@ -631,7 +631,7 @@ public static partial class Game
             factor *= Math.Max(0, 1 - Math.Clamp(ChargeEffects.Reduction(get).Physical, 0, 100) / 100.0);
         if (type is DamageType.Physical or DamageType.Chaos)
             factor *= Math.Max(0, 1 + get(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
-        return factor;
+        return factor * DivinityTakenFactor(type, get);
     }
 
     enum DotShares { Ground, ShiftedPhysical, ShiftedChaos, ShiftedPoisonNonChaos }
@@ -764,7 +764,8 @@ public static partial class Game
             int whole = PlayerTakenOverTime(player, part, Get, ref player.NonChaosDotTakenCarry, less,
                 typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud),
                 reductionPct: type == DamageType.Physical ? ChargeEffects.Reduction(Get).Physical : 0,
-                finalTakenPct: type is DamageType.Physical or DamageType.Chaos ? Get(IncomingResourceDefences.UnhingedSaneDamageFinal) : 0);
+                finalTakenPct: DamageTypes.IsElemental(type) ? Get(Stat.DivinityElementalDamageTakenPlusPctFinal)
+                    : Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
             if (whole <= 0) continue;
             totalMitigated += whole;
             if (type == DamageType.Chaos && deferChaosHealing)

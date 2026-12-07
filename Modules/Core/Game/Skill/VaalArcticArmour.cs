@@ -69,6 +69,8 @@ public static partial class Game
         ClearEnergyBlade(player);
         ClearAmbush(player);
         ClearConvergence(player);
+        ClearDivineCharges(player);
+        ClearHerBlessing(player);
         ClearRetributionConflux(player);
         ClearShapersPresence(player);
         ClearSteelworm(player);
@@ -104,6 +106,8 @@ public static partial class Game
                     _ = PublishEnergyBlade(player);
                 }
             foreach (var (player, _) in ConvergenceWindows) ClearConvergence(player);
+            foreach (var (player, _) in DivineCharges) ClearDivineCharges(player);
+            foreach (var (player, _) in HerBlessings) ClearHerBlessing(player);
             foreach (var (player, _) in RetributionConflux) ClearRetributionConflux(player);
             foreach (var (player, _) in ShapersPresenceWindows) ClearShapersPresence(player);
             foreach (var (player, _) in AmbushBuffs) ClearAmbush(player);

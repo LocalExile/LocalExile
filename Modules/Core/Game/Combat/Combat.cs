@@ -3959,6 +3959,7 @@ public static partial class Game
                 AlchemistChargeOnHitLocked(player, m, hitNow);
                 NonUniqueFlaskChargeOnHitLocked(player, m, hitStats, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, hitStats);
+                GainDivineChargeOnHitLocked(player, m, hitNow);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
             PenanceMarkOnHitLocked(player, m, hitNow);

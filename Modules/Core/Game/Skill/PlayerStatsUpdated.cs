@@ -33,6 +33,7 @@ public static partial class Game
         ConfigureSoulEater(player, stats);
         ObserveWardBreak(player, stats);
         ReconcileRampageSource(player, stats);
+        ReconcileDivineChargeLimit(player, Get(Stat.MaximumDivineCharges));
         if (player.RageRetired || player.PlayerLife == 0) player.Rage.Clear();
         if (player.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(player, state))
         {

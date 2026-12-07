@@ -322,6 +322,8 @@ public static partial class Game
         Step(PlayerStatStep.PanelDefaults, (player, stats, _) =>
         {
             ApplyConvergenceStats(player, stats);
+            ApplyDivinityStats(player, stats);
+            ApplyHerBlessingStats(player, stats);
             foreach (var (stat, value) in PanelStatDefaults.Compute(name => GetIn(stats, name)))
                 if (stat is var key) stats[key] = value;
         });
