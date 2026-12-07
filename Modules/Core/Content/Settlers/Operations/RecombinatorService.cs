@@ -671,6 +671,7 @@ public sealed class RecombinatorService(IOperationsHost host)
             Identified = true,
             FracturedCount = (byte)fracturedKept.Count,
             Foreseeing = false,
+            Intangibility = 0,
             ForeseeSeed = 0,
             Note = null,
             SkinTransferSource = null,
