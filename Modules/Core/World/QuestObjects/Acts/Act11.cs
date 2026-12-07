@@ -5,6 +5,7 @@ using static Act11Areas;
 static class Act11Areas
 {
     public const string KaruiShores = "2_11_endgame_town";
+    public const string CaerBlaidd = "MapWorldsUndergroundRiverUnique";
 }
 
 /// <summary>NPCs.dat / .ot Ids of the Epilogue's quest NPCs.</summary>
@@ -12,6 +13,13 @@ static class Act11Objects
 {
     public const string HelenaIntro = "Metadata/NPC/Epilogue/HelenaIntro";
     public const string Kirac = "Metadata/NPC/Epilogue/Kirac";
+    public const string CaerBlaiddColdGate = "Metadata/Terrain/EndGame/MapWolf/Objects/Gate_Boss1";
+    public const string CaerBlaiddLightningGate = "Metadata/Terrain/EndGame/MapWolf/Objects/Gate_Boss2";
+
+    // Both native gate .ot files extend nothing; Render is client-side.
+    internal static IDisposable RegisterCaerBlaiddGate(string owner, string type) =>
+        ObjectTypes.RegisterOverlay(owner, new(type,
+            ["Positioned", "BaseEvents", "Animated", "TriggerableBlockage", "Transitionable"], ObjectSize: 4));
 }
 
 /// <summary>
@@ -31,6 +39,13 @@ sealed class Act11 : Act
             {
                 // HelenaIntro hides once Kirac's introduction has been seen (LQF 1035) or the Map Device is activated.
                 On.Npc(KaruiShores, Act11Objects.HelenaIntro, "MapDeviceActive", goneWithLeagueFlag: 1035),
+            },
+            new Quest("CaerBlaidd")
+            {
+                new PlacedDoorRule(Act11Areas.CaerBlaidd, Act11Objects.CaerBlaiddColdGate,
+                    Monster: "Metadata/Monsters/Lion/LionMapWolfColdBoss"),
+                new PlacedDoorRule(Act11Areas.CaerBlaidd, Act11Objects.CaerBlaiddLightningGate,
+                    Monster: "Metadata/Monsters/Lion/LionMapWolfLightningBoss"),
             },
         ];
 }

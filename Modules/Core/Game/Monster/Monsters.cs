@@ -978,8 +978,10 @@ public static partial class Game
         if (animationSeed == 0) animationSeed = 1;
         bool isAlliedMinion = friendly && !instanceOwned && !scripted && owned is not null;
         if (GameEvents.MonsterName.Any) name = GameEvents.NameMonster(player, variety.Id, rarity, level, friendly, name);
-        var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states, BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits))), team,
-            skills, stats)
+        bool caerBlaiddPack = !friendly && rarity == MonsterRarity.Unique && CaerBlaidd.IsFinalPack(player, variety);
+        byte transitionState = BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits)));
+        var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states,
+            CaerBlaidd.StartState(player, caerBlaiddPack, transitionState), team, skills, stats)
         {
             // An owned object's create names its owner, what it came from and itself, with object flag 0x02 (MonsterObject.BaseData).
             BaseData = ownedBaseData?.Invoke(id) ?? [], ObjectFlags = ownedBaseData is null ? (byte)0 : (byte)0x02,
@@ -1118,6 +1120,8 @@ public static partial class Game
                     if (MapLabyrinthTotems.IsTotem(variety.Row))
                         MapLabyrinthTotems.Register(player.Area, id, added, variety, variety.Row == MapLabyrinthTotems.EndlessHazard
                             ? NativeMonsterSkillStats(SkillsFor(player), MapLabyrinthTotems.MovementEffect, level) : null);
+                    WitchSoulEater.Register(player.Area, id, added);
+                    if (caerBlaiddPack) CaerBlaidd.Register(player, id, added);
                 }
                 if (added.Hostile)
                     RegisterForScheduler(player.Area, id, added, AreaTime(player));
