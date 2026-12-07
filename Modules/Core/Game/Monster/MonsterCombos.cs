@@ -815,6 +815,9 @@ public static class MonsterCombos
             return !raw.Damage.IsZero ? raw with { AreaRadius = Math.Max(raw.AreaRadius, 14) } : null;
         }
 
+        if (childEffect is >= 5077 and <= 5080 && DaressoReaveGeometry(childEffect) is { } reave)
+            return raw with { Range = reave.Radius, AreaRadius = reave.Radius };
+
         // TriggeredAction (GeometryAttack, GeometrySpell, GeometryTrigger, EffectDriven*, TriggerBeam, ExecuteGEAL, Melee)
         if (raw.Damage.IsZero && raw.Projectile is null && raw.Summon is null && raw.Ground is null
             && GeometryTriggerChildEffect(catalog, childEffect) is int geoChild)
@@ -1152,7 +1155,26 @@ public static class MonsterCombos
                         : null)) return;
 
                 var hitCenter = child.AreaAtSelf ? eventOrigin : (customOrigin ?? stepAim);
-                if (child.AreaRadius > 0)
+                if (parentEffect == 5076 && step.ChildEffect is >= 5077 and <= 5080)
+                {
+                    if (DaressoReaveGeometry(step.ChildEffect) is not { } geometry) return;
+                    var direction = GroundSlamWave.Direction(monsterPos, stepAim);
+                    double radius = geometry.Radius * m.Effects.AreaScaleFactor;
+                    double edge = Math.Cos(geometry.Angle * Math.PI / 360);
+                    bool InReaveArc((int X, int Y) point)
+                    {
+                        double x = point.X - monsterPos.X, y = point.Y - monsterPos.Y;
+                        double square = x * x + y * y;
+                        return square <= radius * radius
+                            && x * direction.X + y * direction.Y >= Math.Sqrt(square) * edge;
+                    }
+                    var instance = player.Instance;
+                    await Task.WhenAll(instance.Presence.PlayersExcept(player.Id).Prepend(player)
+                        .Where(target => !target.Closed && !target.LeavingArea && ReferenceEquals(target.Instance, instance))
+                        .Select(target => ArenaHazards.Hit(target, id, m, child, InReaveArc,
+                            () => MonsterActionCurrent(player, id, m, action))));
+                }
+                else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, hitCenter, child.AreaRadius * m.Effects.AreaScaleFactor, seq);
                 else if (child.Projectile is { } trigProj)
                     LaunchMonsterProjectile(player, id, m, child, trigProj, action, orderedAim: stepAim, sequence: seq, releasedFrom: customOrigin);

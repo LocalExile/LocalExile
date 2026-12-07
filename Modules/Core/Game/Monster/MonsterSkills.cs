@@ -593,6 +593,39 @@ public static partial class MonsterSkills
         }
     }
 
+    internal static bool IsDaressoDodge(MonsterCatalog.Variety? variety, int? effect) =>
+        variety?.Row == 4334 && effect is >= 4396 and <= 4398;
+
+    static async Task PlayDaressoDodge(Player player, uint id, SpawnedMonster monster, int action, MonsterAttack attack)
+    {
+        if (attack.Effect is not int effect) return;
+        var stats = GolemData.Skill(SkillsFor(player), effect, monster.Level).Stats;
+        int direction = stats.GetValueOrDefault(Stat.MonsterDodgeDirection);
+        int distance = stats.GetValueOrDefault(Stat.MonsterDodgeDistance);
+        await SendMonsterAction(player, id, monster, action, () =>
+        {
+            double now = AreaTime(player);
+            if (MonsterSwingOrderLocked(player, monster, attack, action, false, attack.Seconds, now) is not { } order)
+                return null;
+            var from = order.From;
+            var facing = monster.Walk.Facing(order.StartedAt);
+            if (facing == default) facing = (0, -1);
+            var destination = from;
+            for (int step = 1; step <= distance; step++)
+            {
+                var cell = NeglectFight.DodgeCell(from, facing, direction, step);
+                if (!player.Layout.WalkableFor(cell.X, cell.Y, 0) || player.Barrier.Contains(cell)) break;
+                destination = cell;
+            }
+            if (destination == from) return null;
+            monster.ClientActionWalkStop = null;
+            monster.Walk.Slide(destination.X, destination.Y, order.Seconds, order.StartedAt);
+            return [.. InstanceProtocol.Orientation(id, MathF.Atan2(facing.X, -facing.Y), locked: false),
+                .. InstanceProtocol.ActionStarted(id, from.X, from.Y, destination.X, destination.Y,
+                    attack.SkillId, order.Sequence, player.MonsterOrderFlags)];
+        }, "Daresso dodges");
+    }
+
     // ---- Playing a kit skill ------------------------------------------------------------------------------------------
 
     /// <summary>Plays a kit skill that is no plain hit: the action, then at its contact what it does.</summary>

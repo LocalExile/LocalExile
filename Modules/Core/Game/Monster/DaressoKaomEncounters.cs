@@ -49,7 +49,6 @@ public static class DaressoKaomEncounters
     const string VolcanoImpactArt = "Metadata/Effects/Spells/monsters_effects/act4/Kaom/volcano/volcanicimpact.ao";
     const string LavaPoolArt = "Metadata/Effects/Spells/monsters_effects/act4/Kaom/volcano/loop_lavapool.ao";
     const string SwordTornadoArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/sword_ground/swordtornado_02/swordtornado.ao";
-    const string DaressoReaveArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/reave/daressoreave.ao";
 
     const string PitGateType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitGate";
     const string PitSpawnerType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitSpawner";
@@ -453,7 +452,7 @@ public static class DaressoKaomEncounters
         uint daressoBossId;
         bool doorsInitialized, trioLocked, daressoInitialized, daressoCleaned, stopped;
         int enrageCount;
-        double enrageEndsAt, nextVortexAt, nextReaveAt;
+        double enrageEndsAt, nextVortexAt;
 
         public IEnumerable<ArenaGate> AllGates => trioDoors.Concat(daressoDoors);
 
@@ -549,7 +548,6 @@ public static class DaressoKaomEncounters
             {
                 daressoInitialized = true;
                 nextVortexAt = now + 5;
-                nextReaveAt = now + 9;
                 Console.WriteLine($"[gateway] Daresso controller active for 0x{bossId:x}");
             }
             foreach (var d in daressoDoors) await SetGateLocked(runner, d, true);
@@ -597,24 +595,6 @@ public static class DaressoKaomEncounters
             }
 
             var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
-
-            if (now >= nextReaveAt)
-            {
-                nextReaveAt = now + (enrageEndsAt > now ? 5.5 : 8.5);
-                var aim = target.Walk.Position(now);
-                await SpawnTimedEffect(runner, effects, aim, DaressoReaveArt, now + 1.1, scale: 1.15f);
-                var atk = PhysicalAttack(boss, enrageEndsAt > now ? 1.45 : 1.15, radius: 14);
-                const int reaveEffect = 5075;
-                int physicalToCold = GolemData.Skill(SkillsFor(runner), reaveEffect, boss.Level)
-                    .Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToCold);
-                atk = atk with
-                {
-                    Effect = reaveEffect,
-                    Damage = atk.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold, physicalToCold)),
-                };
-                foreach (var p in players)
-                    await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, aim) <= 14, () => !stopped && Alive(boss));
-            }
 
             if (vortexes.Count > 0)
             {
