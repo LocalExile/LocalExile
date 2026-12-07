@@ -1265,7 +1265,7 @@ public sealed class BreachHive
                 break;
             case 2: // ChayulaFreezePulseDaemon: Freeze and Hinder the Hiveborn (GSChayulaSkillFreezePulse: 40-60% cold + chaos)
                 await DamageHiveMonstersNear(player, hive, (hive.CentreX, hive.CentreY), 65, AilithSkillHit(FreezePulseEffect, level, atlas), rng,
-                    slowSeconds: 6.0);
+                    freezeSeconds: PulseFreezeSeconds);
                 await PlayerOf(player).Tell("Ailith releases a Chaos Ice Pulse, hindering the Hiveborn!");
                 break;
             case 3: // ChayulaDecoyTotemDaemon: Distract the Hiveborn with a Decoy (its daemon also has GSChayulaSkillFreezePulse)
@@ -1640,6 +1640,11 @@ public sealed class BreachHive
     /// GSChayulaSkillMeteorSmall again and again): one meteor a <see cref="MeteorInterval"/> for
     /// <see cref="BombardSeconds"/>, each on a Hiveborn in range. The length and rate are ESTIMATED.</summary>
     internal const double BombardSeconds = 5.0, MeteorInterval = 0.25;
+
+    /// <summary>How long Ailith's Breach Thread freezes the Hiveborn its Freeze Pulse hits. The wiki gives no duration
+    /// ("temporarily inflicts Freeze and Hinder"): the earlier 3 s stall is kept. ESTIMATED. Hinder is left out: a monster
+    /// has no general timed movement-speed debuff to apply.</summary>
+    const double PulseFreezeSeconds = 3.0;
     const double BombardRange = 75, MeteorRadius = 15;
     const string SmallMeteorArt = "Metadata/Effects/Spells/NPC/League/Chayula/spawnedskill_meteor/150_meteor.ao";
 
@@ -1688,13 +1693,14 @@ public sealed class BreachHive
     /// <summary>Hits the Hive's monsters within <paramref name="radius"/> with <paramref name="hit"/>, rolled for each and
     /// reduced by its resistances (a spell, not critical).</summary>
     static Task DamageHiveMonstersNear(Player runner, HiveState hive, (int X, int Y) centre, double radius, DamagePacket hit,
-        Random rng, double slowSeconds = 0) =>
-        DamageMonstersNear(runner, hive.Monsters, hive.PendingKills, centre, radius, hit, rng, slowSeconds);
+        Random rng, double slowSeconds = 0, double freezeSeconds = 0) =>
+        DamageMonstersNear(runner, hive.Monsters, hive.PendingKills, centre, radius, hit, rng, slowSeconds, freezeSeconds);
 
     /// <summary>As <see cref="DamageHiveMonstersNear(Player, HiveState, (int X, int Y), double, DamagePacket, Random, double)"/>
     /// for any encounter's monsters (the Hive Fortress's too).</summary>
     internal static async Task DamageMonstersNear(Player runner, List<uint> monsters, List<(uint Id, SpawnedMonster Monster)> pending,
-        (int X, int Y) centre, double radius, DamagePacket hit, Random rng, double slowSeconds = 0)
+        (int X, int Y) centre, double radius, DamagePacket hit, Random rng, double slowSeconds = 0,
+        double freezeSeconds = 0)
     {
         double now = AreaTime(runner);
         foreach (uint id in monsters.ToList())
@@ -1703,7 +1709,7 @@ public sealed class BreachHive
             var pos = m.Walk.Position(now);
             if (double.Hypot(pos.X - centre.X, pos.Y - centre.Y) > radius) continue;
             int damage = MonsterDamage(m, hit.Roll(rng), critical: false, attack: false, default).Damage;
-            await DamageMonster(runner, pending, id, m, damage, now, slowSeconds);
+            await DamageMonster(runner, pending, id, m, damage, now, slowSeconds, freezeSeconds);
         }
     }
 
@@ -1722,8 +1728,11 @@ public sealed class BreachHive
     }
 
     static async Task DamageMonster(Player runner, List<(uint Id, SpawnedMonster Monster)> pending, uint id, SpawnedMonster m,
-        int damage, double now, double slowSeconds)
+        int damage, double now, double slowSeconds, double freezeSeconds = 0)
     {
+        // A real freeze (the client shows it and the monster stands still), through the monster's own ailment rules: its
+        // immunity and freeze threshold still apply. Not the player's hit, so no freeze credit goes to the player.
+        if (freezeSeconds > 0) m.Ailments.Freeze(freezeSeconds, now, static _ => 0, name => m.Effects[name]);
         if (slowSeconds > 0) m.BusyUntil = Math.Max(m.BusyUntil, now + slowSeconds * 0.5);
         uint dealt = (uint)Math.Min(m.Life, (uint)Math.Max(1, damage));
         m.Life -= dealt;
