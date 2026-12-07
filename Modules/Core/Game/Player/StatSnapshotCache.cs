@@ -118,7 +118,7 @@ public static partial class Game
     }
 
     // The tail: reads only inputs (and the game data). Changes inputs.Stats in place and returns it.
-    static StatMap ComputeStatSnapshotTail(StatSnapshotTailInputs inputs, StatSnapshotStage stage)
+    static StatMap ComputeStatSnapshotTail(StatSnapshotTailInputs inputs, StatSnapshotStage stage, PlayerStepOutputs? outputs = null)
     {
         var stats = inputs.Stats;
         var pools = inputs.Pools;
@@ -143,7 +143,9 @@ public static partial class Game
 
         if (stage == StatSnapshotStage.Panels)
         {
-            bool projectileAttack = OrdinaryRangedAttack.ProjectileId(Profile()) is not null;
+            var activeWeapon = Profile();
+            if (outputs is not null) outputs.Weapon = activeWeapon;
+            bool projectileAttack = OrdinaryRangedAttack.ProjectileId(activeWeapon) is not null;
             foreach (var (stat, value) in PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
                 playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is not null,
                 offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,

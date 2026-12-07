@@ -611,6 +611,15 @@ public sealed class CombatCacheTests
                 };
                 var items = Game.ItemsOf(player);
                 items.Put(PlayerInventories.Offhand2, new(2, 0, 0, shield));
+                bool inspectContact = false;
+                (bool Shield, int Chance)? duringStep = null;
+                using var inspect = GameEvents.Stats.Add("Game", sheet =>
+                {
+                    if (!inspectContact || !StatGraph.InRule || !ReferenceEquals(sheet.Player, player)) return;
+                    inspectContact = false;
+                    var contact = Game.ChargeInputsAtContact(player);
+                    duringStep = (contact.Weapon.Shield, contact.Values.GetValueOrDefault(Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct));
+                });
                 foreach (bool shieldNowActive in new[] { true, false })
                 {
                     Game.StepPlayerStats(player);
@@ -623,6 +632,14 @@ public sealed class CombatCacheTests
                     int expected = shieldNowActive ? 1 : 0;
                     Assert.Equal((expected, expected), (minion.CombatCharges?.Held(ChargeType.Frenzy) ?? 0,
                         minion.CombatCharges?.Held(ChargeType.Power) ?? 0));
+
+                    // The frame has accepted the swap, but its stat rules are still running and the
+                    // graph still exposes the preceding values. Read both hands and chance at that exact point.
+                    inspectContact = true;
+                    duringStep = null;
+                    Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);
+                    Game.StepPlayerStats(player);
+                    Assert.Equal((shieldNowActive, expected * 100), duringStep);
                 }
             }
             finally

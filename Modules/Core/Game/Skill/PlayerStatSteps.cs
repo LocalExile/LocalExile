@@ -66,6 +66,7 @@ public static partial class Game
     {
         public double BaselineLifePerSecond;
         public double BaselineEnergyShieldFromLifePerSecond;
+        public WeaponProfile Weapon;
         /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them.</summary>
         public IReadOnlyDictionary<uint, int>? Sources;
     }
@@ -623,7 +624,15 @@ public static partial class Game
                 StatsChangeIn(active ? 4 - cycle : 10 - cycle);
             }
         });
-        Step(PlayerStatStep.TailPanels, (player, stats, _) => ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Panels));
+        Step(PlayerStatStep.TailPanels, (player, stats, outputs) =>
+        {
+            ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Panels, outputs);
+            if (outputs.Weapon.Unarmed)
+            {
+                StatGraph.ReadInput((int)StatInput.Passives);
+                if (IsHollowPalmUnencumbered(player)) outputs.Weapon = outputs.Weapon.WithHollowPalm(true);
+            }
+        });
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));
         Step(PlayerStatStep.TailOffence, (player, stats, _) =>
         {
@@ -714,7 +723,13 @@ public static partial class Game
         CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out _, out panelSources, capturePanelSources);
 
     public static Dictionary<uint, int> CharacterPlayerStatsSnapshot(Player player, out double baselineLifePerSecond,
-        out double baselineEnergyShieldFromLifePerSecond, out PanelSourceSnapshot? panelSources, bool capturePanelSources = false)
+        out double baselineEnergyShieldFromLifePerSecond, out PanelSourceSnapshot? panelSources, bool capturePanelSources = false) =>
+        CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond,
+            out panelSources, out _, capturePanelSources);
+
+    static Dictionary<uint, int> CharacterPlayerStatsSnapshot(Player player, out double baselineLifePerSecond,
+        out double baselineEnergyShieldFromLifePerSecond, out PanelSourceSnapshot? panelSources, out WeaponProfile weapon,
+        bool capturePanelSources = false)
     {
         // Snapshots made inside a graph step belong to the outer measurement.
         long statProbe = StatGraph.InRule ? 0 : ConnectionPerformance.ProbeStart();
@@ -729,6 +744,7 @@ public static partial class Game
         }
         baselineLifePerSecond = outputs.BaselineLifePerSecond;
         baselineEnergyShieldFromLifePerSecond = outputs.BaselineEnergyShieldFromLifePerSecond;
+        weapon = outputs.Weapon;
         if (statProbe != 0) player.Connection.Performance.StatBuild(statProbe);
         return stats.Stats;
     }

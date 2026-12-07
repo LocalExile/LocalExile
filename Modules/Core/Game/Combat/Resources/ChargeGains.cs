@@ -224,15 +224,17 @@ public static class ChargeGains
         if (e is not (ChargeEvent.Hit or ChargeEvent.Kill or ChargeEvent.WhenHit or ChargeEvent.Block
             or ChargeEvent.Stun or ChargeEvent.SkillUse)) return PendingRolls.NoAward;
         var rules = RulesFor(e, player);
-        var actor = e.PlayerStats ?? Game.ChargeStatsAtContact(player);
+        // Incoming hit/block rules use the site's stats and have no weapon predicates.
+        var contact = e.PlayerStats is null || e is ChargeEvent.Hit or ChargeEvent.Kill
+            ? Game.ChargeInputsAtContact(player) : default;
+        var actor = e.PlayerStats ?? contact.Values;
         var skill = SkillOf(e);
-        WeaponProfile? weapon = null;
         List<(Rule, int)>? rolls = null;
         for (int i = 0; i < rules.Count; i++)
         {
             var rule = rules[i];
             int chance = Chance(rule, actor.GetValueOrDefault(rule.Stat) + (skill?.Invoke(rule.Stat) ?? 0));
-            if (chance > 0 && Applies(rule, e, weapon ??= Game.WeaponProfileFor(player)))
+            if (chance > 0 && Applies(rule, e, contact.Weapon))
                 (rolls ??= []).Add((rule, chance));
         }
         var extra = SkillGain(e, actor.GetValueOrDefault(Stat.GainXPowerChargesOnCastingASpell));

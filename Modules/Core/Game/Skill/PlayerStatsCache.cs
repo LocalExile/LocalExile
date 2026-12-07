@@ -42,20 +42,23 @@ public static partial class Game
     // The published graph belongs to the last equipment it saw. An in-flight projectile can arrive
     // after a swap and before the next Stats phase. Off-frame probes can repeat at exactly the same
     // game instant: keep their private snapshot until the clock, source, rules or equipment changes.
+    internal readonly record struct ChargeContactInputs(IReadOnlyDictionary<uint, int> Values, WeaponProfile Weapon);
+    sealed record PublishedChargeInputs(PlayerInventories Items, long Changes, ChargeContactInputs Inputs);
     sealed record ChargeContactSnapshot(double At, PlayerInventories Items, long Changes, StatSourcesResult? Sources,
-        GameArea Area, int Rules, long StatsHooks, long SourceHooks, IReadOnlyDictionary<uint, int> Values);
+        GameArea Area, int Rules, long StatsHooks, long SourceHooks, ChargeContactInputs Inputs);
     sealed class ChargeContactCache
     {
         public ChargeContactSnapshot? Last;
     }
 
-    internal static IReadOnlyDictionary<uint, int> ChargeStatsAtContact(Player player)
+    internal static ChargeContactInputs ChargeInputsAtContact(Player player)
     {
         var items = ItemsOf(player);
         long changes = items.Changes;
         var frame = FrameStatsOf.GetValue(player, static _ => new());
-        if (frame.ByFrame && frame.Graph is { } graph && ReferenceEquals(items, frame.Items) && changes == frame.ItemChanges)
-            return graph.Values;
+        if (frame.ByFrame && Volatile.Read(ref frame.PublishedCharges) is { } published
+            && ReferenceEquals(items, published.Items) && changes == published.Changes)
+            return published.Inputs;
 
         var cache = Volatile.Read(ref frame.ChargeContacts);
         if (cache is null)
@@ -70,14 +73,18 @@ public static partial class Game
             && ReferenceEquals(last.Items, items) && changes == last.Changes && ReferenceEquals(last.Area, player.Area)
             && ReferenceEquals(last.Sources, player.StatSourcesCache) && rules == last.Rules
             && statsHooks == last.StatsHooks && sourceHooks == last.SourceHooks)
-            return last.Values;
+            return last.Inputs;
 
         // A scope may still describe the previous weapon set. The private rebuild also leaves the
         // frame's published snapshot untouched for the other participants in that step.
-        var fresh = CharacterPlayerStatsSnapshot(player, out _, out _);
+        using var equipment = LevelUpdatesFor(player).Gate.EnterScope();
+        items = ItemsOf(player);
+        changes = items.Changes;
+        var values = CharacterPlayerStatsSnapshot(player, out _, out _, out _, out WeaponProfile weapon);
+        var inputs = new ChargeContactInputs(values, weapon);
         Volatile.Write(ref cache.Last, new(at, items, changes, player.StatSourcesCache, player.Area,
-            rules, statsHooks, sourceHooks, fresh));
-        return fresh;
+            rules, statsHooks, sourceHooks, inputs));
+        return inputs;
     }
 
     public static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond) =>
@@ -119,6 +126,7 @@ public static partial class Game
         public bool ByFrame;
         public StatGraph? Graph;
         public ChargeContactCache? ChargeContacts;
+        public PublishedChargeInputs? PublishedCharges;
 
         // An in-flight fallback build may still finish. Detach its slot so it cannot republish older inputs.
         public void InvalidateChargeContact()
@@ -432,6 +440,12 @@ public static partial class Game
             if (statProbe != 0 && graph.RuleRuns != previousRuns)
                 player.Connection.Performance.StatBuild(statProbe);
         }
+        // Publish only after Step: frame.Items is already the next equipment while the graph is running.
+        var previous = Volatile.Read(ref frame.PublishedCharges);
+        var values = graph.Values;
+        if (previous is null || !ReferenceEquals(previous.Items, items) || previous.Changes != frame.ItemChanges
+            || !ReferenceEquals(previous.Inputs.Values, values) || previous.Inputs.Weapon != frame.Outputs.Weapon)
+            Volatile.Write(ref frame.PublishedCharges, new(items, frame.ItemChanges, new(values, frame.Outputs.Weapon)));
         if (frame.Conditions < 0 || built) CheckConditions(player, frame, graph);
         if (built || frame.Updated)
         {
