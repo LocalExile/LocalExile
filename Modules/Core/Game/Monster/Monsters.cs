@@ -1441,9 +1441,13 @@ public static partial class Game
                 {
                     if (m.Variety?.Id == bandit.Variety)
                     {
-                        m.EntranceGrace = banditHeld && !m.Aggro
+                        m.EntranceGrace = banditHeld
                             && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
-                        if (m.EntranceGrace) continue;
+                        if (m.EntranceGrace)
+                        {
+                            m.Aggro = false;
+                            continue;
+                        }
                     }
                     else if (banditHeld && banditLeaderAnchor is { } campCenter && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
                     {
