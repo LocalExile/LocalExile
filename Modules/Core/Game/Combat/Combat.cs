@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using System.Net.Sockets;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
@@ -559,9 +560,9 @@ public static partial class Game
         if (ranged) weapon = weapon with { Range = OrdinaryRangedApproachRange(player, weapon) };
         else if (weapon.Melee) weapon = weapon with { Range = MeleeSkillReach(player, weapon, effect: -1) };
         int precision = ranged ? RangedPrecision : 1;
-        double now = AreaTime(player), duration;
-        duration = Math.Max(TickSeconds,
-            DefaultAttackSeconds(player, hand, CharacterPlayerStats(player)) / PlayerActionFactor(player));
+        double now = AreaTime(player);
+        double attackSeconds = DefaultAttackSeconds(player, hand, CharacterPlayerStats(player));
+        double duration = Math.Max(TickSeconds, attackSeconds / PlayerActionFactor(player));
         // The client sends one 0x24 per swing while the button is held; jitter makes the next one arrive a little before a
         // full attack time, so accept it up to a quarter of an attack early.
         if ((ranged && player.Paused) || !AttackReadyAt(player, now, player.NextAttackAt, duration))
@@ -800,7 +801,7 @@ public static partial class Game
                         Poison = RepeatAilment(prehit.Poison, exertedMore)
                     };
                 double contactAt = AreaTime(player);
-                if (m.Effects[Stat.BaseCannotBeDamaged] > 0
+                if (MapDamageCycleBlocksDamage(player) || m.Effects[Stat.BaseCannotBeDamaged] > 0
                     || MapEssences.ProximityShieldBlocksLocked(player, m, null)
                     || MonsterProximityShieldBlocksLocked(player, m, null))
                     return true;
@@ -824,6 +825,8 @@ public static partial class Game
                 if (weapon.Melee)
                     hit = WithMeleeProximityLocked(player, playerStats, ownPenetration, m, hit, contactAt);
                 var hitRolls = HitRollsFor(playerStats);
+                if (attackSeconds > 1)
+                    hitRolls = hitRolls.WithExtraDoubleDamage(playerStats.GetValueOrDefault(Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second));
                 var damageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling(), cryExerted,
                     defaultTotalWarcries, playerStats, ownPenetration).ForWeapon(weapon.LocalSources).Against(m, contactAt);
                 damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, contactAt, playerStats);
@@ -904,13 +907,21 @@ public static partial class Game
                 int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
-                (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage,
-                    Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources), rampageSource, playerStats);
+                var cull = Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources);
+                cull = WithStunCull(player, m, lifeDamage, cull, contactAt, ref stun);
+                (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats);
+                if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)lifeBefore - m.Life);
+                if (m.Hostile && !m.Invulnerable && m.Life > 0)
+                    BossKits.TryCounterattack(player, m, player.Walk.Position(contactAt), contactAt);
+                QueueRaiharaShellLocked(player, m, contactAt);
+                MonsterSkills.RecordGraviciusArmour(player, m, mitigated, takenRules,
+                    (critical ? Math.Max(0, criticalMultiplier) / 100d : 1) * splashDamageMore, at);
                 ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
                     playerStats, ownPenetration);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
                 NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, contactAt);
+                GainDivineChargeOnHitLocked(player, m, contactAt);
                 PenanceMarkOnHitLocked(player, m, contactAt);
                 TryRestoreWardOnHitLocked(player, contactAt, playerStats);
                 if (m.Life == 0)
@@ -1551,9 +1562,8 @@ public static partial class Game
             movedByCast: movedByCast);
     }
 
-    /// <summary>One Dash whose source, resources, cooldown, displacement and recent events committed together. The past
-    /// event is immutable; delayed publication and acknowledgement still require the original owner and source to be
-    /// current. They never move, pay or record again.</summary>
+    /// <summary>One paid Dash with its source, cooldown, and scheduled movement. Delayed work still requires the
+    /// original owner, area, action and skill source, and never pays or records a second use.</summary>
     public sealed record DashUseReceipt(Player Player, GameServer.Modding.IModuleLifetime Lifetime,
         ushort SkillId, int Effect, GemSkillIds.Gem Source, int ActionToken, int ProjectileEpoch, double AcceptedAt,
         (int X, int Y) From, (int X, int Y) To,
@@ -1630,9 +1640,8 @@ public static partial class Game
         return source;
     }
 
-    // Dash admission is its own transaction because unlike the ordinary cooldown ticket its movement is part of the
-    // accepted use. Resolve the exact current source, landing, readiness and cost first; only then spend cooldown and
-    // resources and commit displacement plus its original-time recents in the same Monsters critical section.
+    // Resolve the current source, landing, readiness and cost before debiting cooldown and resources. The accepted use
+    // owns the movement schedule and its original-time recents.
     public static bool TryCommitDashUse(Player player, ushort skillId, int effect, (int X, int Y) aim,
         out DashUseReceipt? receipt, double? requestedAt = null, bool beginAction = true, ushort flags = 0)
     {
@@ -1666,7 +1675,7 @@ public static partial class Game
             var peers = SharedCooldownPeers(player, effect, key, plan, acceptedAt);
             if (!PayMana(player, skillId, out uint manaCost, out uint lifeCost)) return false;
 
-            // Nothing below can refuse: payment, cooldown use, action, displacement and recents are one commit.
+            // Payment, cooldown use, action and recents are one commit.
             state.Refresh(acceptedAt, plan.RecoveryRate);
             state.Capacity(plan.Uses);
             bool cooldownReset = CooldownResetTriggered(player, effect, skillId, AreaRng(player));
@@ -1688,8 +1697,7 @@ public static partial class Game
             if (player.ProjectileRuntime is { Active: true } stormRuntime) stormRuntime.StormOrbOnLightningUse(effect, acceptedAt);
             if (CastingSpell(player, effect) && !SkillsFor(player).IsInstant(effect))
                 RecordNonInstantSpellUseLocked(player, effect, acceptedAt);
-            double dashDuration = SkillsFor(player).CastTimeMs(effect) / 1000.0 / PlayerActionFactor(player);
-            RecordActiveSkillImmunity(player, action, supported.Stats, acceptedAt, dashDuration);
+            RecordActiveSkillImmunity(player, action, effect, supported.Stats, acceptedAt, dashDuration);
             receipt = new(player, CombatLifetime!, skillId, effect, source.Identity, action, player.ProjectileEpoch,
                 acceptedAt, from, to, state, state.UseVersion, manaCost, lifeCost)
             {
@@ -1824,6 +1832,7 @@ public static partial class Game
             player.RecentEvents.Record("cast_spell", acceptedAt);
             if (activated && manualSkill is ushort spellSkill && !SkillsFor(player).IsAttack(effect))
                 QueueMaloneySpellCast(player, spellSkill, aim);
+            }
         }
         if (SkillsFor(player).IsAttack(effect))
         {
@@ -3907,9 +3916,11 @@ public static partial class Game
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
         Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
-        Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null)
+        Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null,
+        Func<Cull, int, Cull>? stunCull = null)
     {
         if (m.Dead || m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return null;
+        if (MapDamageCycleBlocksDamage(player)) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
         // EncounterStats, whether it was there when the shrine spawned or walked in later) takes no hit at all, so every
         // path through this funnel leaves its life alone.
@@ -3935,6 +3946,7 @@ public static partial class Game
         uint before = m.Life;
         var hitStats = cullPlayer ?? playerStats;
         if (allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
+        if (stunCull is not null) cull = stunCull(cull, lifeDamage);
         (m.Life, bool starts) = TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
         if (hitContact && damage >= 0)
         {
@@ -4070,10 +4082,10 @@ public static partial class Game
         && windup.Recovery == player.ActionInterruptionGeneration && windup.Epoch == player.ProjectileEpoch;
 
     sealed record ActiveSkillImmunity(int Action, int Recovery, int Epoch, double Until, double StunUntil, int StunAvoidancePct,
-        bool CannotBeInterrupted, bool CannotBeKnockedBack);
+        bool CannotBeInterrupted, bool CannotBeKnockedBack, bool ChaosSkill);
     static readonly RuleTable<Player, ActiveSkillImmunity> ActiveSkillImmunities = new();
 
-    static void RecordActiveSkillImmunity(Player player, int action, IReadOnlyDictionary<uint, int> skillStats,
+    static void RecordActiveSkillImmunity(Player player, int action, int effect, IReadOnlyDictionary<uint, int> skillStats,
         double now, double durationSeconds, double? contactSeconds = null)
     {
         if (durationSeconds <= 0) return;
@@ -4082,19 +4094,20 @@ public static partial class Game
         int stunAvoidance = Math.Clamp(skillStats.GetValueOrDefault(Stat.AvoidInterruptionWhileUsingThisSkillPct), 0, 100);
         bool noInterrupt = skillStats.GetValueOrDefault(Stat.SkillCannotBeInterrupted) != 0;
         bool noKnockback = skillStats.GetValueOrDefault(Stat.SkillCannotBeKnockedBack) != 0;
-        if (!noStun && !noStunBeforeContact && !noInterrupt && !noKnockback && stunAvoidance == 0) return;
+        bool chaosSkill = SkillsFor(player).HasType(effect, "Chaos");
+        if (!noStun && !noStunBeforeContact && !noInterrupt && !noKnockback && stunAvoidance == 0 && !chaosSkill) return;
         double stunUntil = noStun ? now + durationSeconds
             : noStunBeforeContact ? now + Math.Max(0, contactSeconds ?? durationSeconds)
             : double.NegativeInfinity;
         ActiveSkillImmunities.AddOrUpdate(player, new(action, player.ActionInterruptionGeneration,
-            player.ProjectileEpoch, now + durationSeconds, stunUntil, stunAvoidance, noInterrupt, noKnockback));
+            player.ProjectileEpoch, now + durationSeconds, stunUntil, stunAvoidance, noInterrupt, noKnockback, chaosSkill));
     }
 
     static ActiveSkillImmunity? CurrentActiveSkillImmunity(Player player, double now, bool includeStunAvoidanceRepeats = false) =>
         ActiveSkillImmunities.TryGetValue(player, out var active)
             && active.Action == player.ActionCount
             && active.Recovery == player.ActionInterruptionGeneration && active.Epoch == player.ProjectileEpoch
-            && (now < active.Until || includeStunAvoidanceRepeats && active.StunAvoidancePct != 0
+            && (now < active.Until || includeStunAvoidanceRepeats && (active.StunAvoidancePct != 0 || active.ChaosSkill)
                 && MeleeRepeatUses.TryGetValue(player, out var use) && player.NextAttackAt == use.End && now < use.End)
             ? active : null;
 
@@ -4102,12 +4115,14 @@ public static partial class Game
         player.PaidChannel is { } channel && PaidChannelCurrent(player, channel)
             && SupportedSkill(player, channel.Skill).Stats.GetValueOrDefault(stat) != 0;
 
-    static int ActiveSkillStunAvoidance(Player player, double now)
+    static int ActiveSkillStunAvoidance(Player player, double now, int chaosImmunity)
     {
         var active = CurrentActiveSkillImmunity(player, now, includeStunAvoidanceRepeats: true);
-        if (active is not null && now < active.StunUntil) return 100;
+        if (active is not null && (now < active.StunUntil
+            || chaosImmunity != 0 && active.ChaosSkill)) return 100;
         if (player.PaidChannel is { } channel && PaidChannelCurrent(player, channel))
         {
+            if (chaosImmunity != 0 && SkillsFor(player).HasType(channel.Effect, "Chaos")) return 100;
             var stats = SupportedSkill(player, channel.Skill).Stats;
             return stats.GetValueOrDefault(Stat.SkillCannotBeStunned) != 0 ? 100
                 : Math.Clamp(stats.GetValueOrDefault(Stat.AvoidInterruptionWhileUsingThisSkillPct), 0, 100);
@@ -4116,7 +4131,8 @@ public static partial class Game
     }
 
     /// <summary>Whether the skill currently executing prevents or always avoids stuns.</summary>
-    public static bool ActiveSkillCannotBeStunned(Player player, double now) => ActiveSkillStunAvoidance(player, now) == 100;
+    public static bool ActiveSkillCannotBeStunned(Player player, double now) =>
+        ActiveSkillStunAvoidance(player, now, PlayerStat(player, Stat.CannotBeStunnedWhileUsingChaosSkill)) == 100;
 
     /// <summary>Whether the player is actively executing a skill that cannot be interrupted
     /// (<c>skill_cannot_be_interrupted</c>).</summary>
@@ -4135,6 +4151,12 @@ public static partial class Game
         || SpellWindups.TryGetValue(player, out var windup)
             && now < windup.Until && windup.Action == player.ActionCount
             && windup.Recovery == player.ActionInterruptionGeneration && windup.Epoch == player.ProjectileEpoch;
+
+    static void RecordAcceptedPlayerStun(Player player, double now, bool wasCasting)
+    {
+        player.RecentEvents.Record(StatConditions.BeenStunned, now);
+        if (wasCasting) player.RecentEvents.Record(StatConditions.BeenStunnedWhileCasting, now);
+    }
 
     // Cancellation belongs to the hit boundary; the native animation is a projection of that committed interval.
     public static PlayerRecoveryIntent? CommitPlayerHitRecoveryLocked(Player player, int damage, double now) =>
@@ -4158,7 +4180,7 @@ public static partial class Game
         { Trace("unsupported stat " + Stats.Name(unsupported.Key)); return null; }
         // Only grant skill stun immunity while actively executing a skill carrying skill_cannot_be_stunned
         // (e.g. during Dash's 150 ms cast), never permanently just for having the gem socketed.
-        int skillAvoidance = ActiveSkillStunAvoidance(player, now);
+        int skillAvoidance = ActiveSkillStunAvoidance(player, now, Get(Stat.CannotBeStunnedWhileUsingChaosSkill));
         if (skillAvoidance == 100)
         { Trace("active skill cannot be stunned"); return null; }
         // A freeze already holds the player, and its action factor would stretch the recovery a hundredfold.
@@ -4178,7 +4200,8 @@ public static partial class Game
         double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
-        if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
+        bool wasCasting = chance > 0 && InSpellCast(player, now);
+        if (ignoreWhileCasting > 0 && wasCasting)
             chance *= (100 - Math.Min(ignoreWhileCasting, 100)) / 100d;
         float seconds = PlayerHitRecovery.Duration(Get, PlayerActionFactor(player), melee, stunDurationIncrease);
         if (seconds <= 0 || AreaRng(player).NextDouble() * 100 >= chance
@@ -4186,9 +4209,10 @@ public static partial class Game
         { Trace($"not accepted (chance {chance:0.###}%, duration {seconds:0.###} s)"); return null; }
         Trace($"accepted ({seconds:0.###} s, {Get(WardBreakEffects.StunRecoverySource)}% Life over one second)");
         player.LastStunnedOrBlockedStunAt = now;
-        player.RecentEvents.Record(StatConditions.BeenStunned, now);
+        RecordAcceptedPlayerStun(player, now, wasCasting);
         player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
             Get(WardBreakEffects.StunRecoverySource));
+        TriggerStunMasteryLocked(player, now, Get);
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
         int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);
         bool wasCharging = IsShieldChargeActive(player);

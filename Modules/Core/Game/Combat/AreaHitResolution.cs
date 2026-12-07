@@ -273,6 +273,9 @@ public static partial class Game
                 ?? ailmentSkillStats;
 
         var hitRolls = HitRollsFor(playerStats);
+        if (isAttackSkill && playerStats.GetValueOrDefault(global::Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second) is > 0 and var slowAttackChance
+            && (context.StrikeSeconds ?? SupportedAttackSeconds(player, skillId, state.Hand)) > 1)
+            hitRolls = hitRolls.WithExtraDoubleDamage(slowAttackChance);
         bool finalSpellRepeat = context.Repeat == SpellRepeats(player, skillId, gem.Effect);
         var sweepDamageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling()
             .ForSkill(state.SkillStat, state.Spell, finalRepeat: finalSpellRepeat,
@@ -847,9 +850,11 @@ public static partial class Game
                 if (flameSurgeGroundDps > 0)
                     ProjectilesFor(player).PlaceFlameSurgeGround(m, gem.Effect, combusting: false, at,
                         flameSurgeGroundDps, skillStats, playerStats);
-                if (m.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
-                    && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, at,
-                        snap.SweepAttackGains,
+                if (m.Life > 0 && ((critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
+                        || state.OwnerContact && CanIgniteWithSharedSuffering(player, profile.Ignite, rolled, at))
+                    && IgniteOnHitLocked(player, id, m,
+                        state.OwnerContact ? IgniteFromStunningMeleeHit(player, m, profile.Ignite, at, ref stun) : profile.Ignite,
+                        critical, at, snap.SweepAttackGains,
                         out double igniteDps, playerIgnite: state.OwnerContact, ownIgnite: state.OwnerContact,
                         playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed) is { } packets)
                 {

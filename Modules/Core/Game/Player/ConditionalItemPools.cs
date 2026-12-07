@@ -268,7 +268,7 @@ public static partial class Game
         StatConditions.Crit, StatConditions.BeenHit,
         StatConditions.Blocked, StatConditions.BlockedAttack, StatConditions.BlockedSpell, StatConditions.BlockedStun,
         StatConditions.SuppressedSpell, StatConditions.TakenSavageHit, StatConditions.BeenStunned,
-        StatConditions.BeenFrozen,
+        StatConditions.BeenFrozen, StatConditions.BeenStunnedWhileCasting,
         StatConditions.FrozeEnemy, StatConditions.ChilledEnemy, StatConditions.ShockedEnemy, StatConditions.IgnitedEnemy,
         StatConditions.PlacedTrapOrMine,
         StatConditions.ShatteredEnemy, StatConditions.UsedWarcry, StatConditions.ConsumedCorpse,

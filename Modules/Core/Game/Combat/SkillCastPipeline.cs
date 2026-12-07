@@ -72,13 +72,13 @@ public static partial class Game
                         now + duration));
                 double contact = SpellCastMs.Value / 1000d
                     * Animations.SpellAreaRelease(SkillsFor(Player).ClassFor(Player.Character.ClassRow).AnimatedObject);
-                RecordActiveSkillImmunity(Player, Action, supportedStats, now, duration, contact);
+                RecordActiveSkillImmunity(Player, Action, Gem.Effect, supportedStats, now, duration, contact);
             }
             else if (SkillsFor(Player).IsAttack(Gem.Effect))
             {
                 double attackSeconds = SupportedAttackSeconds(Player, SkillId, Sequence);
                 double contact = GemAttackContactDelay(Player, Gem.Effect, attackSeconds, out _, out _);
-                RecordActiveSkillImmunity(Player, Action, supportedStats, now, attackSeconds, contact);
+                RecordActiveSkillImmunity(Player, Action, Gem.Effect, supportedStats, now, attackSeconds, contact);
             }
         }
     }

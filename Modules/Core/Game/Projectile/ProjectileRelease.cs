@@ -651,6 +651,8 @@ public static partial class Game
             TargetCritical = TargetCriticalBonuses.From(playerStats, own),
             SkeletonWeaponContactSource = weaponAttack && totem is null ? SkeletonWeaponContactSource(player, swingHand, local) : null,
             ProjectileAttack = projectileAttack,
+            SlowAttackDoubleDamageChance = !spell && Get(Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second) is > 0 and var slowAttackChance
+                && SupportedAttackSeconds(player, skillId, swingHand) > 1 ? slowAttackChance : 0,
             SkillResistanceInversionChance = Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
             TinctureKill = weaponAttack && totem is null ? TinctureKillBonusFor(player, playerStats, swingHand) : null,
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own),

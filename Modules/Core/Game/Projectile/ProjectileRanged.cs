@@ -194,7 +194,9 @@ public static partial class Game
             Presentation = (wand ? OrdinaryWandPresentation : OrdinaryArrowPresentation) with { LaunchHeight = release?.HeightSteps },
             // The target's blood and particles on contact, matched to this shot's action (0x1af, kind 3).
             HitPacket = true, ActionSequence = sequence, ClientPredicted = clientDrawn,
-            FiresWandProjectiles = wand && Get(Stat.ProjectilesAreNotFired) == 0
+            FiresWandProjectiles = wand && Get(Stat.ProjectilesAreNotFired) == 0,
+            SlowAttackDoubleDamageChance = Get(Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second) is > 0 and var slowAttackChance
+                && DefaultAttackSeconds(player, hand, character) > 1 ? slowAttackChance : 0,
         };
         var origin = ProjectileSession.Vector(player.Walk.Position(session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond));
         var target = ProjectileSession.Vector(aim);

@@ -2046,7 +2046,8 @@ public static partial class Game
         while (true)
         {
             double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
-            if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || HitReaction.Chance(stun, threshold) <= 0) return;
+            if (stun.ContactRoll == false || stun.ContactRoll is null
+                && (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || HitReaction.Chance(stun, threshold) <= 0)) return;
             if (m.Life == 0 || m.Dead || m.HitAnimations is not { Count: > 0 })
             {
                 if (CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired
@@ -3816,7 +3817,7 @@ public static partial class Game
         if (stats.FirstOrDefault(s => s.Value != 0 && s.Key != Stat.StunThresholdPlusPctPerRage
                 && PlayerHitRecovery.UnsupportedStat(s.Key)) is { Key: > 0 } unsupported)
         { Trace("unsupported stat " + Stats.Name(unsupported.Key)); return null; }
-        int skillAvoidance = ActiveSkillStunAvoidance(player, now);
+        int skillAvoidance = ActiveSkillStunAvoidance(player, now, Get(Stat.CannotBeStunnedWhileUsingChaosSkill));
         if (skillAvoidance == 100)
         { Trace("active skill stun immunity"); return null; }
         // A freeze already holds the player, and its action factor would stretch the recovery a hundredfold.
@@ -3858,9 +3859,10 @@ public static partial class Game
         }
         else
         {
-            player.RecentEvents.Record(StatConditions.BeenStunned, now);
+            RecordAcceptedPlayerStun(player, now, wasCasting);
             player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
                 Get(WardBreakEffects.StunRecoverySource));
+            TriggerStunMasteryLocked(player, now, Get);
         }
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
         int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);

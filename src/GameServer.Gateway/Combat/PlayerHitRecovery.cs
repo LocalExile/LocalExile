@@ -92,7 +92,7 @@ public sealed class PlayerHitRecovery
                 or Stat.CannotBeStunnedWhileLeeching or Stat.CannotBeStunnedWith25Rage
                 or Stat.CannotBeStunnedWhileNoGemsInHelmet
                 or Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds
-                or Stat.CannotBeStunnedWhileAtMaxEnduranceCharges)
+                or Stat.CannotBeStunnedWhileAtMaxEnduranceCharges or Stat.CannotBeStunnedWhileUsingChaosSkill)
         || name.StartsWith("base_cannot_be_stunned_", StringComparison.Ordinal)
         || name.Contains("avoid_stun", StringComparison.Ordinal)
             && id is not (Stat.AvoidStunPct or Stat.BaseAvoidStunPct or Stat.AvoidStun35PctPerActiveHerald)

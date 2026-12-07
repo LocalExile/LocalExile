@@ -290,6 +290,19 @@ public static partial class Game
             playerStats, null, spell: false, "main_hand");
     }
 
+    internal static MonsterIgnites.Settings IgniteFromStunningMeleeHit(Player player, SpawnedMonster target,
+        MonsterIgnites.Settings ignite, double now, ref StunHit stun)
+    {
+        if (stun.StunningMeleeIgniteMorePct == 0 || stun.Damage <= 0 || !ReferenceEquals(stun.Owner, player))
+            return ignite;
+        return HitReaction.ResolveContactStun(target, ref stun, now, AreaRng(player))
+            ? ignite.ScaleDamage(Math.Max(0, 1 + stun.StunningMeleeIgniteMorePct / 100d)) : ignite;
+    }
+
+    static bool CanIgniteWithSharedSuffering(Player player, MonsterIgnites.Settings settings, DamagePacket hit, double now) =>
+        settings.SharedSuffering is not null && player.ElementalAilments.ActiveIgnites(now) > 0
+        && (settings with { AllDamage = true }).CanIgnite(hit);
+
     // Called under the combat lock at an accepted hit that dealt fire damage and left the monster alive: the hit's ignite
     // (MonsterIgnites.TryApply, its duration less by the target's base_self_ignite_duration_-%), and the packets of the
     // monster's ignited buff, or null when it did not ignite.

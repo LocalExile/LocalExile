@@ -38,6 +38,23 @@ public static partial class Game
         }
     }
 
+    internal static Cull WithStunCull(Player player, SpawnedMonster target, int lifeDamage, Cull cull, double at,
+        ref StunHit stun, Random? random = null)
+    {
+        long remaining = (long)target.Life - lifeDamage;
+        if (!stun.Culls || stun.Damage <= 0 || !ReferenceEquals(stun.Owner, player) || !target.Hostile || cull.CannotKill
+            || cull.Threshold >= 10 || target.StageRunning || remaining <= 0 || remaining * 100 > target.MaxLife * 10L
+            || target.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return cull;
+
+        // Preserve the contact's roll for its eventual stun events and recovery.
+        bool accepted = HitReaction.ResolveContactStun(target, ref stun, at, random ?? AreaRng(player));
+        return accepted ? cull with
+        {
+            Threshold = 10,
+            RecoverLifePct = Math.Max(cull.RecoverLifePct, stun.Skill?.GetValueOrDefault(Stat.RecoverPctMaximumLifeOnCull) ?? 0),
+        } : cull;
+    }
+
     static Cull MinionIgniteKillRule(IReadOnlyDictionary<uint, int> owner, SpawnedMonster target, double now) =>
         new(0, 0, CannotKill: owner.GetValueOrDefault(Stat.MinionsHitsCanOnlyKillIgnitedEnemies) != 0
             && !target.Ignites.IgnitedAt(now));

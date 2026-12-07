@@ -431,6 +431,9 @@ public static partial class Game
                 var contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m,
                     !hasRandomElement && addedPhysical.IsZero && addedFire.IsZero ? meleeHit : MeleeHit(addedPhysical, resolvedMain, resolvedOff, addedFire), now);
                 var hitRolls = HitRollsFor(playerStats);
+                if (playerStats.GetValueOrDefault(global::Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second) is > 0 and var slowAttackChance
+                    && SupportedAttackSeconds(player, skillId, hand) > 1)
+                    hitRolls = hitRolls.WithExtraDoubleDamage(slowAttackChance);
                 var damageRoll = WithExertedAttackRollModifiers(
                     hitRolls.WithoutDamageScaling().ForSkill(Stat, spell: false, finalRepeat: repeat == totalRepeats,
                         intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect)),
@@ -497,7 +500,9 @@ public static partial class Game
                 uint shieldBefore = MonsterEnergyShieldOf(m).Current;
                 var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
                     cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: null,
-                    chaosDamage: chaosDamage, critical: critical, onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now));
+                    chaosDamage: chaosDamage, critical: critical,
+                    stunCull: stun.Culls ? (rule, lifeDamage) => WithStunCull(player, m, lifeDamage, rule, now, ref stun) : null,
+                    onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now));
                 if (applied is not { } hit) continue;
                 IntimidateOnRuthlessHitLocked(m, ruthless.HitMore, playerStats, now);
                 if (hit.Life < lifeBefore || MonsterEnergyShieldOf(m).Current < shieldBefore)
@@ -550,7 +555,9 @@ public static partial class Game
                     ? RepeatAilment(SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased,
                         capturedInputs: resolvedMain), ailmentMore)
                     : ignite;
-                if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
+                if (m.Life > 0 && (hitIgnite.CanIgnite(rolled) || CanIgniteWithSharedSuffering(player, hitIgnite, rolled, now))
+                    && IgniteOnHitLocked(player, id, m, IgniteFromStunningMeleeHit(player, m, hitIgnite, now, ref stun),
+                        critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;
                 if (m.Life > 0 && (physicalHit || CanAggravateBleed(bleed, m, now)

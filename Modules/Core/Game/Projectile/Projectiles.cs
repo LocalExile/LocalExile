@@ -1300,6 +1300,8 @@ public static partial class Game
             bool outsideWeapon = damageContext.OutsideWeapon;
             var packet = damageContext.HitBeforeWeaponRestriction(baseHit).Scale(more * chainsMore);
             var hitRolls = HitRollsFor(player);
+            if (shot.SlowAttackDoubleDamageChance > 0)
+                hitRolls = hitRolls.WithExtraDoubleDamage(shot.SlowAttackDoubleDamageChance);
             var damageRoll = WithExertedAttackRollModifiers((hitRolls.WithoutDamageScaling())
                 .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
                     finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
@@ -1408,12 +1410,17 @@ public static partial class Game
             }
             uint lifeBefore = target.Life;
             uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
+            var projStun = OwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats, lifeBefore,
+                localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),
                 cull: outsideWeapon ? new Cull(0, 0, CannotKill: true)
                     : Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal),
                 cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
+                stunCull: ownHit && projStun.Culls
+                    ? (rule, lifeDamage) => WithStunCull(Player, target, lifeDamage, rule, at, ref projStun,
+                        contact.Projectile.ReactionRandomSource) : null,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at));
             if (hit is null) return ProjectileHitResult.Miss;
             ApplyFlameWallBurn(contact, target, Player.Area);
@@ -1563,8 +1570,6 @@ public static partial class Game
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine
                 && shot.Trauma is { Gained: false } trauma && shot.TraumaSource is { } traumaSource)
                 TryGainTraumaLocked(Player, this, traumaSource, trauma, at, "Trauma");
-            var projStun = OwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats, lifeBefore,
-                localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
             if (ownHit)
             {
                 var priorStun = projStun.OnStunDuration;

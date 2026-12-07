@@ -149,7 +149,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         (long)caster.GetValueOrDefault(Stat.CriticalStrikePctChanceToDealDoubleDamage)
             + (skill?.GetValueOrDefault(Stat.CriticalStrikePctChanceToDealDoubleDamage) ?? 0);
 
-    HitRollModifiers WithExtraDoubleDamage(long chance) => this with
+    internal HitRollModifiers WithExtraDoubleDamage(long chance) => this with
     {
         DoubleDamageChance = ActorScale.Saturate(DoubleDamageChance + chance),
     };
@@ -218,7 +218,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     internal DamagePacket WithPerHitChances(DamagePacket hit, Random random)
     {
         double areaMore = RollAreaMoreFactor(random);
-        hit = WithRolledChaosGain(hit, random);
+        hit = WithRolledGains(hit, random);
         return areaMore == 1 ? hit : hit.Scale(areaMore);
     }
 
@@ -227,8 +227,9 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     // Harness the Void: each chance rolls on its own and the hit gains the sum of the rolled percentages, before the
     // damage roll. PlayerHitDamage.Resolve put the modified chaos of a 100% gain on the packet (zero when prohibited).
-    DamagePacket WithRolledChaosGain(DamagePacket hit, Random random)
+    DamagePacket WithRolledGains(DamagePacket hit, Random random)
     {
+        hit = hit.RollRandomElementGain(random);
         if (ExtraChaos25Chance <= 0 && ExtraChaos50Chance <= 0 && ExtraChaos100Chance <= 0 || hit.PendingChaosGain.IsZero)
             return hit;
         int extraPct = 0;
