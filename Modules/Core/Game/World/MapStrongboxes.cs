@@ -886,6 +886,7 @@ public static partial class MapStrongboxes
         box = ReleaseWaves(box with { Phase = 1, Pending = [], DropAtTicks = dropAt, Waves = [.. arrivals.Concat(waves).OrderBy(w => w.AtTicks)] }, now);
         area.Boxes![box.Index] = box;
         Keep(player, area);
+        await GameEvents.RunContainerOpened(player, box.Type);
         await AdvanceAchievementCounter(player, "DeepwaterAdditionalLeagues1_2");
         // Lock the box in place while its ambush guards spawn and fight; OpenPresentation runs in Tick once all guards
         // are defeated so the lid does not open prematurely while enemies are still spawning in.

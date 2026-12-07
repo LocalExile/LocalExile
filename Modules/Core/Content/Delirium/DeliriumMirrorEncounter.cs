@@ -26,6 +26,7 @@ public sealed class DeliriumMirrorEncounter
     const int ReachWindowRadius = 120;
     const float WaveStart = -1.8f;
     const float OutOfFogGraceSeconds = 5f;
+    const double StrongboxFogPauseSeconds = 5;
     const int MaxActiveMonsters = 28;
     const int MaxPodActiveHeadroom = 24;
     const int MaxSpawnTotal = 160;
@@ -93,6 +94,7 @@ public sealed class DeliriumMirrorEncounter
         [System.Text.Json.Serialization.JsonIgnore] public byte[]? LastTiles;
         [System.Text.Json.Serialization.JsonIgnore] public bool TilesDirty;
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning;
+        [System.Text.Json.Serialization.JsonIgnore] public double StrongboxPauseUntil;
 
         public void EnsureRewardArrays()
         {
@@ -695,6 +697,19 @@ public sealed class DeliriumMirrorEncounter
         await SpawnPack(player, state);
     }
 
+    public Task OnContainerOpened(Player player, string container)
+    {
+        if (container == StrongboxCatalog.AtziriVessel || !Current(player) || Existing(player) is not { } state)
+            return Task.CompletedTask;
+        lock (state)
+        {
+            if (state.Stage != MirrorStage.Active || state.IsDeliriousMap) return Task.CompletedTask;
+            state.StrongboxPauseUntil = Math.Max(state.StrongboxPauseUntil, AreaTime(player) + StrongboxFogPauseSeconds);
+        }
+        OnPauseChanged(player, player.Paused);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Emits <c>AfflictionRuleset.EncounterPause</c> immediately when Escape-menu pause toggles so the client
     /// pauses or resumes its fog clock in lockstep with the server.</summary>
     public void OnPauseChanged(Player player, bool paused)
@@ -706,7 +721,7 @@ public sealed class DeliriumMirrorEncounter
         lock (state)
         {
             if (state.Stage != MirrorStage.Active) return;
-            pausedNow = paused || IsDeliriumEncounterPaused(player);
+            pausedNow = paused || AreaTime(player) < state.StrongboxPauseUntil || IsDeliriumEncounterPaused(player);
             if (pausedNow == state.FogPaused) return;
             state.FogPaused = pausedNow;
             if (pausedNow && state.LastTimerSeconds != 0)
@@ -793,6 +808,7 @@ public sealed class DeliriumMirrorEncounter
             {
                 if (state.Stage != MirrorStage.Active) return;
                 isDelirious = state.IsDeliriousMap;
+                pausedNow |= nowTime < state.StrongboxPauseUntil;
                 ApplyMapCompletionRewardsLocked(player, state);
                 state.LastTickAt = nowTime;
                 bool pauseChanged = pausedNow != state.FogPaused;
@@ -1265,7 +1281,7 @@ public sealed class DeliriumMirrorEncounter
             allowBosses: false, isPod: true, podSpec: spec);
     }
 
-    static string? NextEligibleBossLocked(MirrorState state, IReadOnlyDictionary<uint, int> stats, Random rng)
+    public static string? NextEligibleBossLocked(MirrorState state, IReadOnlyDictionary<uint, int> stats, Random rng)
     {
         if (stats.GetValueOrDefault(Stat.MapAfflictionContainsBosses) > 0)
             return BossVarieties.FirstOrDefault(b => !state.SpawnedBosses.Contains(b));
@@ -1277,14 +1293,13 @@ public sealed class DeliriumMirrorEncounter
                 return SimulacrumRules.Kosis;
             return null;
         }
+        if (state.DepthPercent < 40 || state.Spawned < 4 || state.SpawnedBosses.Count >= BossVarieties.Length)
+            return null;
         int bossChancePct = stats.GetValueOrDefault(Stat.MapAfflictionEncounterBossChancePlusPct);
-        if (bossChancePct > 0 && state.DepthPercent >= 40 && state.Spawned >= 4)
-        {
-            double chance = 0.08 * Math.Max(0, 100 + bossChancePct) / 100.0;
-            if (rng.NextDouble() < chance)
-                return BossVarieties.FirstOrDefault(b => !state.SpawnedBosses.Contains(b));
-        }
-        return null;
+        const double baseBossChance = 0.08;
+        double chance = Math.Clamp(baseBossChance * (1 + bossChancePct / 100d), 0, 1);
+        return chance > 0 && rng.NextDouble() < chance
+            ? BossVarieties.FirstOrDefault(b => !state.SpawnedBosses.Contains(b)) : null;
     }
 
     static string[] PodMonsterIds(int alternateMinion) => alternateMinion switch
@@ -1295,6 +1310,17 @@ public sealed class DeliriumMirrorEncounter
         483 => ["AfflictionMinion5_", "AfflictionMinion6_", "AfflictionMinion4"],
         _ => DeliriumMonsterIds,
     };
+
+    // AfflictionRandomModCategories: Special, DebuffOnHit, OnDeath and SkillDaemon.
+    static readonly int[][] NormalMagicPackModRows =
+    [
+        [22738, 22739, 22740],
+        [22734, 22735, 22736, 22737],
+        [22732, 22733, 22741, 22742, 22743, 22744, 22745, 22746, 22747],
+        [22727, 22728, 22729, 22730, 22731],
+    ];
+    // The client data identifies categories and mods but does not give the pack roll chance.
+    const int NormalMagicPackModChancePercent = 10;
 
     async Task SpawnDeliriumMonsters(Player player, MirrorState state, IReadOnlyDictionary<uint, int> stats,
         byte level, int packSize, int angleSeedBase, double delirious, (int X, int Y) centre,
@@ -1315,6 +1341,13 @@ public sealed class DeliriumMirrorEncounter
         if (pool.Length == 0) return;
 
         var rng = AreaRng(player);
+        ModCatalog.Mod? packMod = null;
+        if (!state.IsDeliriousMap && rng.Next(100) < NormalMagicPackModChancePercent)
+        {
+            var rows = NormalMagicPackModRows[rng.Next(NormalMagicPackModRows.Length)];
+            packMod = ItemsFor(player).Mods.Row(rows[rng.Next(rows.Length)]);
+        }
+        var sharedAffix = packMod?.Roll(ModSection.Explicit, rng);
         bool spawnedAny = false;
         double podRadiusScale = podSpec is not null ? Math.Clamp((100.0 + podSpec.RadiusPct) / 100.0, 0.25, 2.0) : 1.0;
 
@@ -1332,6 +1365,13 @@ public sealed class DeliriumMirrorEncounter
                 : podSpec is not null ? podSpec.Rarity
                 : roll < 8 ? MonsterRarity.Rare : roll < 30 ? MonsterRarity.Magic : MonsterRarity.Normal;
             var rolledMods = MonsterModsFor(player, variety, level, rarity, null, true);
+            if (sharedAffix is not null && rarity is (MonsterRarity.Normal or MonsterRarity.Magic))
+            {
+                var effects = rolledMods.Effects;
+                for (int j = 0; j < packMod!.Stats.Count && j < sharedAffix.Values.Count; j++)
+                    effects = effects.Plus(packMod.Stats[j].Id, sharedAffix.Values[j]);
+                rolledMods = rolledMods with { Mods = [.. rolledMods.Mods, sharedAffix], Effects = effects };
+            }
             var extraStats = new Dictionary<uint, int>
             {
                 [Stat.MaximumLifePlusPct] = (int)Math.Round(120 * delirious),
