@@ -91,6 +91,8 @@ public static partial class Game
         if (randomGain > 0 && hit[DamageType.Physical].Max > 0)
             conversion.AddGain(DamageType.Physical, RandomElement(), randomGain);
         var result = DamagePacket.Empty;
+        double spellMore = spell ? Math.Max(0, 1 + Get(Stat.SpellDamageAuraSpellDamagePlusPctFinal) / 100d) : 1;
+        double lightningSpellMore = spell ? Math.Max(0, 1 + Get(Stat.WrathAuraSpellLightningDamagePlusPctFinal) / 100d) : 1;
         foreach (var path in conversion.Trace(hit))
         {
             int increased = Get(Stat.DamagePlusPct);
@@ -102,7 +104,9 @@ public static partial class Game
                         DamageType.Cold => Stat.ColdDamagePlusPct, DamageType.Lightning => Stat.LightningDamagePlusPct,
                         _ => Stat.ChaosDamagePlusPct,
                     });
-            result = result.Add(path.Type, path.Range.Scale(Math.Max(0, 1 + increased / 100d)));
+            double more = spellMore;
+            if ((path.History & DamageTypeHistory.Lightning) != 0) more *= lightningSpellMore;
+            result = result.Add(path.Type, path.Range.Scale(Math.Max(0, 1 + increased / 100d) * more));
         }
         return result.Round();
     }
