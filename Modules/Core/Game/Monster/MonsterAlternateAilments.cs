@@ -173,11 +173,11 @@ public static partial class Game
     /// </summary>
     public static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHit(RuleAilments store,
         DamagePacket damage, bool critical, double threshold, double now, Func<uint, int> attacker, Func<uint, int> target,
-        Random random) => AlternateAilmentsOnHit(store, damage, critical, threshold, now, attacker, target, random, attack: false);
+        Random random, uint source = 0) => AlternateAilmentsOnHit(store, damage, critical, threshold, now, attacker, target, random, attack: false, source: source);
 
     static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHit(RuleAilments store,
         DamagePacket damage, bool critical, double threshold, double now, Func<uint, int> attacker, Func<uint, int> target,
-        Random random, bool attack)
+        Random random, bool attack, uint source = 0)
     {
         var added = new List<(AlternateAilment, RuleAilments.Instance)>();
         if (threshold <= 0) return added;
@@ -209,7 +209,7 @@ public static partial class Game
             double scaled = threshold * (a.Threshold is uint stat ? Math.Max(0, 1 + target(stat) / 100.0) : 1);
             int magnitude = AlternateMagnitude(a, inflicting * asThough, scaled, AlternateEffectModifier(a, attacker, target));
             bool extraScorch = scorch && attacker(Stat.CanApplyAdditionalScorch) != 0;
-            if (store.Add((int)a.Kind, now, AlternateSeconds(a, attacker), magnitude, extraScorch) is { } instance)
+            if (store.Add((int)a.Kind, now, AlternateSeconds(a, attacker), magnitude, extraScorch, source) is { } instance)
                 added.Add((a, instance));
         }
         return added;
@@ -218,24 +218,24 @@ public static partial class Game
     /// <summary>The Scorch, Brittle and Sap a player's hit inflicts on a monster (<see cref="AlternateAilmentsOnHit"/>),
     /// none during an encounter's grace (SpawnedMonster.EntranceGrace). Under the Monsters lock.</summary>
     public static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHitLocked(SpawnedMonster m,
-        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random) =>
-        AlternateAilmentsOnHitLocked(m, damage, critical, now, attacker, random, attack: false);
+        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, uint source = 0) =>
+        AlternateAilmentsOnHitLocked(m, damage, critical, now, attacker, random, attack: false, source: source);
 
     static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHitLocked(SpawnedMonster m,
-        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, bool attack) =>
+        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, bool attack, uint source = 0) =>
         m.EntranceGrace ? [] : AlternateAilmentsOnHit(m.RuleAilments, damage, critical, AilmentThresholdOf(m), now,
-            attacker, name => m.Effects[name], random, attack);
+            attacker, name => m.Effects[name], random, attack, source);
 
     /// <summary>A Scorch, Brittle or Sap from a source that is no hit ("Scorch Enemies when you Block their Damage"):
     /// the ailment's set effect (10%, +2%, 6%) through the effect modifiers, up to its cap, for 4 s.</summary>
     public static RuleAilments.Instance? AlternateAilmentWithoutHit(RuleAilments store, AlternateKind kind, double now,
-        Func<uint, int> attacker, Func<uint, int> target)
+        Func<uint, int> attacker, Func<uint, int> target, uint source = 0)
     {
         var a = AlternateAilmentOf(kind);
         if (CannotInflictAlternate(a, attacker) || AlternateImmune(a, target)) return null;
         int magnitude = (int)Math.Min(a.Cap, Math.Floor(a.WithoutHit * AlternateEffectModifier(a, attacker, target)));
         return store.Add((int)kind, now, AlternateSeconds(a, attacker), magnitude,
-            kind == AlternateKind.Scorch && attacker(Stat.CanApplyAdditionalScorch) != 0);
+            kind == AlternateKind.Scorch && attacker(Stat.CanApplyAdditionalScorch) != 0, source);
     }
 
     /// <summary>The player's "X% chance to Scorch Enemies when you Block their Damage" (and Brittle's, Sap's) on the
@@ -244,7 +244,7 @@ public static partial class Game
     {
         foreach (var a in AlternateAilments)
             if (RandomRolls.Chance(stats(a.OnBlock), 100, Random.Shared) && !m.EntranceGrace
-                && AlternateAilmentWithoutHit(m.RuleAilments, a.Kind, now, stats, name => m.Effects[name]) is not null)
+                && AlternateAilmentWithoutHit(m.RuleAilments, a.Kind, now, stats, name => m.Effects[name], player.Id) is not null)
                 GainHeraldHivePressureLocked(player);
     }
 
@@ -301,7 +301,7 @@ public static partial class Game
         double now, IReadOnlyDictionary<uint, int> stats, PlayerElementalAilments.HitSettings settings, bool critical = false)
     {
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
-            || player.PlayerMaxLife == 0) return;
+            || player.Pools.LifeBasedHitThreshold == 0) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int critAvoid = critical ? Math.Max(0, Get(Stat.AvoidAilmentsPctFromCrit)) : 0;
         foreach (var a in AlternateAilments)
@@ -311,7 +311,7 @@ public static partial class Game
                 + m.Effects[a.Chance] + (a.WhenHit is uint whenHit ? Get(whenHit) : 0);
             double damage = a.TakenCan is uint can && Get(can) != 0 ? taken.MinTotal : taken[a.Element].Min;
             if (chance <= 0 || damage <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
-            int magnitude = AlternateMagnitude(a, damage, player.PlayerMaxLife, AlternateEffectOnSelf(a, Get));
+            int magnitude = AlternateMagnitude(a, damage, player.Pools.LifeBasedHitThreshold, AlternateEffectOnSelf(a, Get));
             AlternateOnPlayerLocked(player, a, magnitude, now, Get, player.IncomingHitRandom, critAvoid);
         }
     }

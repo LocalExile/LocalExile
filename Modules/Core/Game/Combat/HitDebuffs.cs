@@ -79,8 +79,10 @@ public static partial class Game
     public static bool ApplyPolaricAshOnIgniteLocked(Player player, SpawnedMonster m, double now)
     {
         if (m.Dead || m.Life == 0 || !m.Hostile) return false;
-        int seconds = PolaricRingDebuffSeconds(player, PlayerInventories.Ring1,
-            Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy);
+        // The ring's slot-bound line, or the non-local stat (the Reliquarian's Polaric Devastation): the longer one.
+        int seconds = Math.Max(PolaricRingDebuffSeconds(player, PlayerInventories.Ring1,
+            Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy),
+            CharacterPlayerStats(player).GetValueOrDefault(Stat.CoverInAshForXSecondsWhenIgnitingEnemy));
         if (seconds <= 0) return false;
         m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds / m.RecipientDebuffRate);
         m.PresentationChanged?.Invoke();
@@ -90,8 +92,9 @@ public static partial class Game
     public static bool ApplyPolaricFrostOnFreezeLocked(Player player, SpawnedMonster m, double now)
     {
         if (m.Dead || m.Life == 0 || !m.Hostile) return false;
-        int seconds = PolaricRingDebuffSeconds(player, PlayerInventories.Ring2,
-            Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy);
+        int seconds = Math.Max(PolaricRingDebuffSeconds(player, PlayerInventories.Ring2,
+            Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy),
+            CharacterPlayerStats(player).GetValueOrDefault(Stat.CoverInFrostForXSecondsWhenFreezingEnemy));
         if (seconds <= 0) return false;
         m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + seconds / m.RecipientDebuffRate);
         m.PresentationChanged?.Invoke();
@@ -304,13 +307,17 @@ public static partial class Game
         Random random) => HitDebuffsOnHitLocked(m, get, spell, critical, now, random, targetWasFullLife: false);
 
     public static void HitDebuffsOnHitLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife)
+        Random random, bool targetWasFullLife) =>
+        HitDebuffsOnHitLocked(m, get, spell, critical, now, random, targetWasFullLife, minionAttack: false);
+
+    internal static void HitDebuffsOnHitLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
+        Random random, bool targetWasFullLife, bool minionAttack)
     {
-        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife);
+        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife, minionAttack);
     }
 
     static void ApplyContactDebuffsLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife = false)
+        Random random, bool targetWasFullLife = false, bool minionAttack = false)
     {
         if (m.Dead || m.Life == 0) return;
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
@@ -335,7 +342,8 @@ public static partial class Game
             { m.CrushedUntil = Math.Max(m.CrushedUntil, now + CrushSeconds); m.PresentationChanged?.Invoke(); }
         int maim = !spell && (get(Stat.LocalMaimOnHit) != 0 || critical && get(Stat.CauseMaimOnCriticalStrikeAttack) != 0) ? 100
             : ActorScale.Saturate((long)get(Stat.MaimOnHitPct)
-                + (spell ? 0 : (long)get(Stat.LocalMaimOnHitPct) + (critical ? get(Stat.MaimOnCritPctWithAttacks) : 0)
+                + (spell ? 0 : (long)get(Stat.LocalMaimOnHitPct) + (minionAttack ? get(Stat.MinionMaimOnHitPct) : 0)
+                    + (critical ? get(Stat.MaimOnCritPctWithAttacks) : 0)
                     + (m.Poisons.Stacks(now) > 0 ? get(Stat.MaimOnHitPctVsPoisonedEnemies) : 0)));
         TryApplyMaimLocked(m, maim, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)),
             now, random, get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));

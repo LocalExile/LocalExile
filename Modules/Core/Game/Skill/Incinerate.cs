@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -7,6 +8,38 @@ public static partial class Game
     const int IncinerateBaseLength = 25;
     const double IncinerateBaseHalfAngle = 15;
     const double IncinerateFirstStageFraction = .5825;
+    internal const int TempleScholarIncinerate = 2510;
+    internal const int TempleIncinerateStageCount = 4;
+
+    static void ScheduleTempleIncinerate(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, (int X, int Y) aim, ushort sequence, double started, double duration)
+    {
+        var session = ProjectilesFor(player);
+        if (!session.Active || duration <= 0) return;
+        double interval = duration / TempleIncinerateStageCount;
+        var skills = SkillsFor(player);
+        var stats = NativeMonsterSkillStats(skills, TempleScholarIncinerate, monster.Level);
+        int stageMore = NativeMonsterStat(stats, Stat.FlamethrowerDamagePlusPctPerStageFinal);
+        var facing = ProjectileSession.Vector(aim) - ProjectileSession.Vector(monster.Walk.Position(started));
+        for (int stage = 0; stage < TempleIncinerateStageCount; stage++)
+        {
+            string metadata = $"Metadata/Projectiles/Flamethrower{stage + 1}";
+            if (skills.Projectile(metadata) is not { } art) continue;
+            var flame = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, false, skills.ProjectileContactCells(art.Id) ?? 1);
+            double reach = attack.Range * (.7 + stage * .1);
+            var payload = attack with { Damage = attack.Damage.Scale(Math.Max(0, 1 + stageMore * stage / 100d)) };
+            long at = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(started + (stage + .5) * interval));
+            session.Schedule(at, () => session.Active && MonsterActionCurrent(player, id, monster, action), () =>
+            {
+                var from = monster.Walk.Position(AreaTime(player));
+                var direction = facing.Length > 0 ? facing.Unit : new ProjectileVector(0, -1);
+                var target = ProjectileSession.Vector(from) + direction * reach;
+                var use = MonsterProjectileUse(session, id, monster, payload with { Projectile = flame }, flame, action,
+                    orderedAim: ((int)Math.Round(target.X), (int)Math.Round(target.Y)), sequence: sequence);
+                return use with { Profile = use.Profile with { Range = reach, Pierce = -1 } };
+            });
+        }
+    }
 
     internal sealed class IncinerateChannel(SupportedGem source, int action, int epoch, int interruption, int maximum,
         int initialStages, double started)
@@ -19,6 +52,19 @@ public static partial class Game
     }
 
     readonly record struct IncinerateWave(double Speed, double IgniteMore, bool AlwaysIgnites);
+
+    static (double HitMore, IncinerateWave Wave, double LengthScale)? IncinerateReleaseProfile(
+        string? effect, IReadOnlyDictionary<uint, int> stats)
+    {
+        bool ignites = stats.GetValueOrDefault(Stat.ExpandingFireConeFinalWaveAlwaysIgnite) != 0;
+        int hitMore = stats.GetValueOrDefault(Stat.ExpandingFireConeReleaseHitDamagePlusPctFinal);
+        int igniteMore = stats.GetValueOrDefault(Stat.ExpandingFireConeReleaseIgniteDamagePlusPctFinal,
+            stats.GetValueOrDefault(Stat.GrantExpandingFireConeReleaseIgniteDamagePlusPctFinal));
+        if (!ignites && hitMore == 0 && igniteMore == 0) return null;
+        bool expanse = effect == "IncinerateAltX";
+        return (Math.Max(0, 1 + hitMore / 100d), new(expanse ? 60 : 220, Math.Max(0, 1 + igniteMore / 100d), ignites),
+            expanse ? 2 : 1.4);
+    }
 
     static bool IsIncinerate(string? effect) => effect is "Incinerate" or "IncinerateAltX" or "IncinerateAltY" or "IncinerateRoyale";
 
@@ -118,23 +164,19 @@ public static partial class Game
         if (cast.Action != player.ActionCount || cast.Interruption != player.ActionInterruptionGeneration
             || PlayerActionBlocked(player, now, now)) return;
         if (cast.Epoch != player.ProjectileEpoch) return;
-        var stats = cast.Source.Stats;
-        bool ignites = stats.GetValueOrDefault(Stat.ExpandingFireConeFinalWaveAlwaysIgnite) != 0;
-        int hitMore = stats.GetValueOrDefault(Stat.ExpandingFireConeReleaseHitDamagePlusPctFinal);
-        int igniteMore = stats.GetValueOrDefault(Stat.ExpandingFireConeReleaseIgniteDamagePlusPctFinal,
-            stats.GetValueOrDefault(Stat.GrantExpandingFireConeReleaseIgniteDamagePlusPctFinal));
-        if (!ignites && hitMore == 0 && igniteMore == 0) return;
+        if (IncinerateReleaseProfile(SkillsFor(player).EffectId(cast.Source.Effect), cast.Source.Stats)
+            is not { } release) return;
 
         var origin = player.Walk.Position(now);
         var direction = NormalizedIncinerateDirection(channel, origin);
         ushort sequence = player.ChannelSkillSequence;
         double pact = lycia?.Generation == channel.Generation ? lycia.Pact.DamageMore : 1;
-        _ = SendIncinerateWave(player, channel.Skill, cast, stage, origin, direction, sequence, now, pact, hitMore, igniteMore, ignites);
+        _ = SendIncinerateWave(player, channel.Skill, cast, stage, origin, direction, sequence, now, pact, release);
     }
 
     static async Task SendIncinerateWave(Player player, ushort skill, IncinerateChannel cast, int stage,
         (int X, int Y) origin, (double X, double Y) direction, ushort sequence, double now, double pact,
-        int hitMore, int igniteMore, bool ignites)
+        (double HitMore, IncinerateWave Wave, double LengthScale) release)
     {
         bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
             && player.ProjectileEpoch == cast.Epoch;
@@ -146,15 +188,13 @@ public static partial class Game
             if (gem.Name is null || gem.Effect != cast.Source.Effect
                 || GemSkillInstanceDisabled(player, gem.Effect, skill) is not null
                 || !SameTriggerSource(cast.Source, SupportedSkill(player, skill))) return;
-            bool expanse = SkillsFor(player).EffectId(gem.Effect) == "IncinerateAltX";
-            int length = IncinerateLength(player, cast.Source, stage, expanse ? 2 : 1.4);
-            var wave = new IncinerateWave(expanse ? 60 : 220, Math.Max(0, 1 + igniteMore / 100d), ignites);
+            int length = IncinerateLength(player, cast.Source, stage, release.LengthScale);
 
             await AreaSkillHitForUse(null, player, skill, gem, origin, origin, immediate: true, sequence: sequence,
                 triggeredCurrent: Current, radiusOverride: length, nearbyOnly: true,
-                hitAndAilmentMore: IncinerateMore(cast, stage, now, pact), spellMore: Math.Max(0, 1 + hitMore / 100d),
+                hitAndAilmentMore: IncinerateMore(cast, stage, now, pact), spellMore: release.HitMore,
                 targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, 90, length),
-                incinerateWave: wave);
+                incinerateWave: release.Wave);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }

@@ -170,6 +170,9 @@ public static partial class Game
             plan = plan with { BaseMilliseconds = plan.BaseMilliseconds
                 + MadnessSkillValue(player, Stat.EmbraceMadnessAmountOfCooldownToGainMs) };
         long extraUses = trapUses + (frozenLegion ? Bonus(Stat.FrozenLegionAddedCooldownCount) : 0);
+        // The ordinary support gets the right-ring modifier. The shared plan already counts Shockwave's global stat.
+        if (skills.EffectId(effect) == ShockwaveEffect)
+            extraUses += playerStats.GetValueOrDefault(Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount);
         if (extraUses != 0)
             plan = plan with { Uses = (int)Math.Clamp(plan.Uses + extraUses, 1, 255) };
         int? shared = skills.CooldownGroup(effect, supported.Level) switch
@@ -427,6 +430,15 @@ public static partial class Game
             // the use: a later failure (mana spent in between, a cast stopped before its effect) cannot leave the use spent
             // and unpaid, and an accepted use is never refunded. A bypass charge is committed with the quoted cost,
             // since losing the charge may itself change that cost.
+            (double Main, double Off)? preBypassAttackSeconds = null;
+            if (bypass == ChargeType.Frenzy && skillId is ushort bypassSkill && SkillsFor(player).IsAttack(effect))
+            {
+                double main = SupportedAttackSeconds(player, bypassSkill, AttackHand.Main);
+                double off = OffhandWeaponFor(player) is not null
+                    ? SupportedAttackSeconds(player, bypassSkill, AttackHand.Off)
+                    : main;
+                preBypassAttackSeconds = (main, off);
+            }
             (uint Mana, uint Life)? paid = null;
             if (payer is ushort accepted && (plan is not null || attack is not null))
             {
@@ -434,6 +446,11 @@ public static partial class Game
                 paid = (mana, life);
             }
             else if (reserve && bypass is { } unpaidBypass && !ChargesOf(player).Spend(unpaidBypass)) return false;
+            // Defer charge buff/stat presentation until the action's 0x01ab reaches the wire (SendNativeCooldownRefresh
+            // or cancellation releases it; the 0.15 s deadline is a safety cap). Otherwise 0x01c2/0x01c1 can arrive before
+            // 0x01ab, causing the client's 0x141ea4290 to decrement the charge buff a second time or fail on the last charge.
+            if (reserve && bypass is { } spentBypass)
+                ChargesOf(player).HoldPresentation(spentBypass, AreaTime(player) + 0.15);
             if (reserve && opportunity is { } spent)
             {
                 if (!retainRetaliationUse) SpendRetaliationWindow(player, spent);
@@ -459,6 +476,7 @@ public static partial class Game
                 instant, reserve, bypass is null ? state : null, bypass is null ? state?.UseVersion ?? 0 : 0, stance)
             {
                 SharedUses = sharedUses, Paid = paid, Attack = attack, TotemPlacements = totemPlacements,
+                PreBypassAttackSeconds = preBypassAttackSeconds,
                 FrozenLegionUses = frozenLegionUses,
                 CooldownReset = cooldownReset, ResetBaseMilliseconds = resetBaseMilliseconds
             };
@@ -571,8 +589,21 @@ public static partial class Game
         return bytes;
     }
 
+    // A predictive client's cooldown-bypass action (0x141ea4290) decrements its local charge buff before the server
+    // receives the request. When the server ignores or refuses that use without spending a charge, re-publish the
+    // charge buff so the client does not drain to 0 and lock out chaining until the cooldown expires.
+    internal static void ResyncPredictiveBypassCharge(Player player, ushort skillId, int effect)
+    {
+        if (player.Connection.LockstepClient) return;
+        if (SingleUseState(player, effect, skillId) is not { Ready: false }) return;
+        if (CooldownBypassCharge(player, effect, skillId) is not { } charge) return;
+        var charges = ChargesOf(player);
+        if (charges.CanSpend(charge)) charges.ResyncPresentation(charge);
+    }
+
     public static Task SendNativeCooldownRefresh(Player player)
     {
+        if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
         if (player.SingleUseCooldowns.Count == 0) return Task.CompletedTask;
         bool dirty = false;
         foreach (var s in player.SingleUseCooldowns.Values)

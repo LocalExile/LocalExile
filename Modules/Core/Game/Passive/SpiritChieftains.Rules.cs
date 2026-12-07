@@ -126,9 +126,11 @@ public static partial class Game
     public static void LoyaltyCritVsMarkedUniqueLocked(Player player, SpawnedMonster m,
         IReadOnlyDictionary<uint, int> stats)
     {
-        if (!CurrentGameWork || player.PlayerLife == 0 || m.Rarity != MonsterRarity.Unique) return;
-        if (m.Curses.All.Values.Any(c => c.Caster == player.Id && c.Mark))
-            TriggerSpiritChieftainLocked(player, CritVsMarkedUniqueTrigger, stats);
+        if (!CurrentGameWork || player.PlayerLife == 0
+            || !m.Hostile || m.Rarity != MonsterRarity.Unique
+            || !m.HasCurses || !m.Curses.HasMark(player.Id, AreaTime(player))) return;
+        if (TriggerSpiritChieftainLocked(player, CritVsMarkedUniqueTrigger, stats))
+            PresentStats(player);
     }
 
     /// <summary>
@@ -143,7 +145,9 @@ public static partial class Game
         if (!CurrentGameWork || player.PlayerLife == 0) return false;
         if (blocked && TriggerSpiritChieftainLocked(player, BlockFromUniqueTrigger, stats)) return true;
         return critical && TriggerSpiritChieftainLocked(player, CritByUniqueTrigger, stats)
-            || lifeLost * 100 >= (long)player.PlayerMaxLife * 15 && TriggerSpiritChieftainLocked(player, SavageHitFromUniqueTrigger, stats);
+            || player.PlayerMaxLife > 0 && lifeLost > 0
+                && lifeLost * 100 >= (long)player.PlayerMaxLife * 15
+                && TriggerSpiritChieftainLocked(player, SavageHitFromUniqueTrigger, stats);
     }
 
     // The allocated Spirit skill with this trigger, if its shared cooldown is ready: its Leadership for its duration
@@ -212,6 +216,7 @@ public static partial class Game
         var own = SkillsFor(player).EffectStats(effect, level).ToDictionary(s => s.Item1, s => s.Item2);
         if (SpiritChieftains.LeadershipOf(own) is not { } leadership
             || SingleUseCooldown.ForSkill(SkillsFor(player), Stats, effect, level, stats, own) is not { } plan) return false;
+        if (leadership.Minion is not null && !CanHaveMinion(stats, OwnedMinionFamily.Other)) return false;
         int Player(uint key) => stats.GetValueOrDefault(key);
         int Own(uint key) => own.GetValueOrDefault(key);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own, minion: true);
@@ -235,9 +240,11 @@ public static partial class Game
     {
         if (player.PlayerLife > 0 && player.SpiritChieftains.Active(AreaTime(player)) is { } buff)
         {
+            if (!CanHaveMinion(stats, OwnedMinionFamily.Other)) return;
             StatsChangeIn(buff.Until - AreaTime(player));
+            int effect = stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
             foreach (var (key, value) in buff.Stats)
-                stats[key] = (int)Math.Clamp((long)stats.GetValueOrDefault(key) + value, int.MinValue, int.MaxValue);
+                stats[key] = ActorScale.Add(key, stats.GetValueOrDefault(key), ScaleReceivedBuff(value, effect));
         }
     }
 
@@ -248,7 +255,7 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
         var spirits = player.SpiritChieftains;
         double now = AreaTime(player);
-        var active = player.PlayerLife > 0 ? spirits.Active(now) : null;
+        var active = player.PlayerLife > 0 && CanHaveOtherMinions(player) ? spirits.Active(now) : null;
         if (ReferenceEquals(active, spirits.Sent)) return null;
         var bytes = new List<byte>();
         if (spirits.Sent is { } old) player.Area.Buffs.Clear(player.Id, old.Row, player.Id);

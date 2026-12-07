@@ -230,6 +230,14 @@ public static partial class Game
         }
         // A ranged attack's repeats (RangedAttackRepeats, Fatal Flourish) restart the paid action a full attack time
         // apart, each releasing at its contact with the use's critical roll; the last takes the final-repeat more.
+        // Vaal Ice Shot's paid release is checked against its Vaal use, as the other Vaal projectile skills are.
+        VaalUseReservation? paidIceShot = null;
+        if (effect == VaalIceShotEffect)
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            paidIceShot = paid;
+        }
         int repeats = attack ? RangedAttackRepeats(player, skillId) : SpellRepeats(player, skillId, gem.Effect);
         double repeatSeconds = attack ? attackSeconds : cast.Value / 1000d;
         var intensity = CastingIntensity(player, skillId);
@@ -247,26 +255,37 @@ public static partial class Game
             firstCompleted += SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
         for (int release = 0; release <= repeats + seals; release++)
         {
+            bool firstRelease = release == 0;
             int ordinal = Math.Max(0, release - seals);
             int left = repeats - ordinal;
-            double more = release > 0 && release <= seals ? reoccurrenceMore : 1;
+            double more = (release > 0 && release <= seals ? reoccurrenceMore : 1) * (paidIceShot?.PactDamageMore ?? 1);
             double releaseMore = (beidat?.More ?? 1) * (attack ? RangedRepeatDamageMore(player, ordinal, repeats) : 1);
             double castOffset = ordinal + Math.Min(release, seals) * .1;
             // A new action ends an attack's remaining repeats, as it ends the client's (the melee repeats' rule), though
             // the paid first release survives a Move.
             Func<bool> current = attack && ordinal > 0 ? () => PlayerActionCurrent(player, action) && Valid() : Valid;
+            if (firstRelease && paidIceShot is { } paidUse)
+            {
+                var valid = current;
+                current = () => valid() && VaalAdmissionCurrent(player, paidUse);
+            }
             session.Schedule(ProjectileRuntime.Time(acceptedAt + castOffset * repeatSeconds + delay), current,
                 () =>
                 {
                     using var scope = intensity is null ? null : new IntensityScope(intensity);
                     using var pact = ghorr is null ? null : new GhorrCastScope(ghorr);
                     using var beidatScope = beidat is null ? null : new BeidatCastScope(beidat);
-                    return ClientDrawnVolley(player, session, skillId, gem,
+                    // Vaal Ice Shot's paid release summons its Mirage Sharpshooters; the player's Ice Shot makes them fire.
+                    if (firstRelease && effect == VaalIceShotEffect) session.SummonSharpshooters(skillId, aim);
+                    else if (firstRelease && TriggersSharpshooters(effect)) session.SharpshootersFire(aim);
+                    var use = ClientDrawnVolley(player, session, skillId, gem,
                         CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence, (uint)left, delay,
                             cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal, reoccurrenceMore: more,
                             hitAndAilmentMore: releaseMore, rallyingDamage: rallyingDamage, allowDisgorge: gluttony, playerAction: true),
                         sequence, (uint)left);
-                }, release == 0 ? firstCompleted : completed);
+                    if (firstRelease && !attack) session.SuspendProjectileSpell(use, aim);
+                    return use;
+                }, firstRelease ? firstCompleted : completed);
         }
         return Task.CompletedTask;
     }
@@ -436,7 +455,7 @@ public static partial class Game
         TotemState.Totem? totem = null, bool cryExerted = false, int repeat = 0, SacrificeUse? sacrifice = null, double reoccurrenceMore = 1,
         (int X, int Y)? from = null, SupportedGem? capturedSkill = null, double hitAndAilmentMore = 1, int otherWarcryExertions = 0,
         int? rallyingDamage = null, bool fromMirage = false, bool seismicExerted = false, bool ancestralExerted = false,
-        bool allowDisgorge = false, bool playerAction = false)
+        bool allowDisgorge = false, bool playerAction = false, bool? placedMine = null)
     {
         // from: where a placed trap or mine stands, when it and not the player releases the skill.
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
@@ -444,6 +463,7 @@ public static partial class Game
         // equipment/requirements/support walk for every field while holding the combat lock.
         using var snapshot = new PlayerStatScope(player, fresh: true);
         var playerStats = CharacterPlayerStats(player);
+        var actualCaster = totem is not null || placedMine.HasValue ? TotemCasterStats(playerStats) : null;
         var admittedGem = capturedSkill ?? SupportedSkill(player, skillId);
         bool projectileDamage = admittedGem.WildStrikeFollowupElement is null or DamageType.Cold;
         var own = admittedGem.Stats;
@@ -515,6 +535,7 @@ public static partial class Game
         var target = ProjectileSession.Vector(aim);
         var direction = (target - origin).Unit;
         bool spell = !SkillsFor(player).IsAttack(gem.Effect);
+        bool projectileAttack = projectileDamage && !spell && SkillsFor(player).IsProjectile(gem.Effect);
         // Arrow Nova fires one payload arrow to the aim, then the skill's arrows in a circle from there.
         bool rain = SkillsFor(player).IsAttack(gem.Effect)
             && (Get(Stat.ProjectilesRain) != 0 || Get(Stat.SkillIsRainSkill) != 0);
@@ -600,12 +621,21 @@ public static partial class Game
         var criticalImpale = spell && (Player(Stat.SpellImpaleOnCritPctChance) != 0 || Own(Stat.SpellImpaleOnCritPctChance) != 0)
             ? WeaponImpaleSettings(playerStats, Stats, attack: false, own, attackSource, critical: true)
             : impale.Base;
+        int arrowDistanceCrit = projectileAttack && ArrowsFor(player, gem.Effect)
+            ? Get(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases) : 0;
+        ArrowDistanceCritical? distanceCritical = null;
+        int chance = arrowDistanceCrit <= 0
+            ? SupportedCriticalChanceFor(player, skillId, release: true, extraIncrease: 0,
+                weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit)
+            : SupportedCriticalChanceFor(player, SupportedSkill(player, skillId), release: true, extraIncrease: 0,
+                weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit, caster: null,
+                captureAttackChance: roll => distanceCritical = CaptureArrowDistanceCritical(player, arrowDistanceCrit,
+                    player.Pools.VsBlindedCriticalPct, roll));
         var shot = new ProjectileOffense(
             hitInputs is null ? DamagePacket.Empty : SupportedHitFrom(hitInputs, suppress: false, additionalIncreased: exertedIncreased),
-            spell, rating,
-            SupportedCriticalChanceFor(player, skillId, release: true, extraIncrease: 0, weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit),
-            criticalMultiplier, gem.Name)
+            spell, rating, chance, criticalMultiplier, gem.Name)
         {
+            DistanceCritical = distanceCritical,
             WeaponAttack = weaponAttack,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
             FreezingBowTrigger = weaponAttack && totem is null && swingHand == AttackHand.Main && attackSource?.Bow == true
@@ -613,16 +643,16 @@ public static partial class Game
             OffHandWeapon = swingHand == AttackHand.Off,
             TargetCritical = TargetCriticalBonuses.From(playerStats, own),
             SkeletonWeaponContactSource = weaponAttack && totem is null ? SkeletonWeaponContactSource(player, swingHand, local) : null,
-            ProjectileAttack = projectileDamage && !spell && SkillsFor(player).IsProjectile(gem.Effect),
+            ProjectileAttack = projectileAttack,
             SkillResistanceInversionChance = Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
             TinctureKill = weaponAttack && totem is null ? TinctureKillBonusFor(player, playerStats, swingHand) : null,
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own),
             // Child stages and release specialization can introduce areas after this root is resolved.
             AreaHit = areaHitInputs is null ? DamagePacket.Empty : SupportedHitFrom(areaHitInputs, suppress: false, additionalIncreased: exertedIncreased),
             VsBlindedCriticalChance = SupportedCriticalChanceVsBlinded(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit),
-            VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: 0,
-                extraBaseCrit: exertedBaseCrit, stats: playerStats),
-            ActualCaster = totem is null ? null : TotemCasterStats(playerStats), FromTotem = totem is not null,
+            VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit, stats: playerStats),
+            ActualCaster = actualCaster,
+            FromTotem = totem is not null, FromTrapOrMine = placedMine.HasValue, FromMine = placedMine == true,
             Effect = gem.Effect, Level = gem.Level, Quality = gem.Quality, SourceSkill = skillId, Gem = gem.Gem,
             HitPacket = true, ActionSequence = sequence, PlayerAction = playerAction,
             VoidstormDriver = Own(VoidstormTrigger) > 0 && !spell && totem is null && from is null && !fromMirage
@@ -652,7 +682,7 @@ public static partial class Game
             WeaponHitTriggers = weaponAttack && hitInputs is { Attack: true, Secondary: false }
                 && attackSource is not null && totem is null && !fromMirage
                 ? CaptureWeaponHitTriggers(player, skillId, swingHand, attackSource,
-                    swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null, allowUnarmedCritical: false) : null,
+                    swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null, allowUnarmedCritical: false, meleeHit: false) : null,
             BowKillTrigger = weaponAttack && hitInputs is { Attack: true, Secondary: false }
                 && totem is null && from is null && !fromMirage
                 ? CaptureBowKillTrigger(player, attackSource, playerStats) : null,
@@ -671,10 +701,11 @@ public static partial class Game
                 projectileAttack: projectileDamage && !spell,
                 applyTriggeredSpellPoison: hitInputs?.ApplyTriggeredSpellPoison == true, player: player)),
             PoisonSkill = hitInputs is null ? default : SkillPoisonStats.Of(hitInputs.ActiveSkill, Get),
-            EssenceDrain = EssenceDrainCast(player, skillId, gem.Effect),
+            EssenceDrain = EssenceDrainCast(player, skillId, gem.Effect, admittedGem, actualCaster ?? playerStats, placedMine,
+                fromTotem: totem is not null),
             GhorrDotMore = GhorrDotMore(player, skillId),
             Bleed = spell ? MonsterIgnites.Settings.None : WithOverheat(player, skillId, BleedSettings(ailmentRows, "main_hand", Get, local, melee: false,
-                bow: WeaponProfileFor(player, activeSet: true).Bow, projectileAttack: projectileDamage, player: player)),
+                bow: WeaponProfileFor(player, activeSet: true).Bow, projectileAttack: projectileAttack, player: player)),
             VsBlinded = blindedRows is null || hitInputs is null ? null : new(
                 SupportedHitFrom(hitInputs, suppress: false, additionalIncreased: exertedIncreased + additionalBlindedIncreased),
                 areaHitInputs is null ? DamagePacket.Empty
@@ -685,7 +716,7 @@ public static partial class Game
                     playerStats, own, spell, hand))),
                 spell ? MonsterIgnites.Settings.None
                     : WithOverheat(player, skillId, BleedSettings(blindedRows, "main_hand", Get, local, melee: false,
-                        bow: WeaponProfileFor(player, activeSet: true).Bow, projectileAttack: projectileDamage, player: player)),
+                        bow: WeaponProfileFor(player, activeSet: true).Bow, projectileAttack: projectileAttack, player: player)),
                 WithOverheat(player, skillId, PoisonSettingsFrom(blindedRows, poisonHand, Get, local,
                     projectileAttack: projectileDamage && !spell,
                     applyTriggeredSpellPoison: hitInputs.ApplyTriggeredSpellPoison, player: player))),
@@ -769,13 +800,17 @@ public static partial class Game
             double more = GreaterEchoHitMore(repeat, Own);
             shot = shot with { Hit = shot.Hit.Scale(more), AreaHit = shot.AreaHit?.Scale(more), HitProfileMore = more };
         }
-        if (totem is not null || reoccurrenceMore != 1)
+        if (reoccurrenceMore != 1)
+            shot = shot.ScaleDamage(reoccurrenceMore);
+        if (totem is not null)
         {
-            double totemMore = reoccurrenceMore * (totem is null ? 1 : Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d));
-            shot = shot.ScaleDamage(totemMore) with
+            double totemDotMore = Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+            shot = shot with
             {
+                DotProfileMore = shot.DotProfileMore * totemDotMore,
+                Soulrend = shot.Soulrend is { } sr ? sr with { DamagePerSecond = sr.DamagePerSecond * totemDotMore } : null,
                 // Pending casts still require their source; released projectiles live with the area session.
-                Leech = totem is null ? shot.Leech : new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
+                Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
             };
         }
         if (hitAndAilmentMore != 1) shot = shot.ScaleHitAndAilmentDamage(hitAndAilmentMore);

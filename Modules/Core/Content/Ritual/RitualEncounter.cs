@@ -211,7 +211,7 @@ public sealed class RitualEncounter
     /// <see cref="MapRunCatalog.Of"/>), and forwards captured monsters to the map run.</summary>
     public void OnMapOpening(MapOpening request)
     {
-        if (request.Opening is not { } opening || request.Campaign) return;
+        if (request.Opening is not { Area.UsesAtlas: true } opening || request.Campaign) return;
         var vessels = new List<RitualEncounterData>();
         bool hasRitualScarab = false;
         foreach (var slot in request.Slots)
@@ -287,7 +287,8 @@ public sealed class RitualEncounter
             return (0, 0, $"area row not read ({e.GetType().Name})");
         }
         var byId = stats.ToDictionary(s => (int)s.Key, s => s.Value);
-        return (ExtraTerrainFeatures.LeagueCount(info with { Stats = byId }, new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false),
+        return (ExtraTerrainFeatures.LeagueCount(info with { Stats = byId, HardMode = LeagueFor(player).HardMode },
+            new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false),
             LeagueChances.Ritual), 0, "the area's roll");
     }
 

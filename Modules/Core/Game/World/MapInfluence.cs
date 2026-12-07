@@ -7,7 +7,7 @@ using GameServer.Modding;
 public static class MapInfluence
 {
     public const string Shaper = "Influence.Shaper", Elder = "Influence.Elder";
-    internal const string ElevatedVoidstoneQuadrant = "Atlas.VoidstoneQuadrant";
+    public const string ElevatedVoidstoneQuadrant = "Atlas.VoidstoneQuadrant";
     public const string CeremonialVoidstoneRewards = "Atlas.CeremonialVoidstone";
     public const string OriginatorVoidstoneRewards = "Atlas.OriginatorVoidstone";
     // Density is server calibration; the client describes packs and sizes, but does not publish a total.
@@ -153,12 +153,14 @@ public static class MapInfluence
             Item Roll(ItemInfluence influence)
             {
                 var (sockets, links) = Program.Items.DropSockets(drop.Type, drop.Item.ItemLevel, rng);
-                return Program.Rolls.Roll(ItemCatalog.Create(drop.Type, sockets, links, random: rng) with
-                {
-                    ItemLevel = drop.Item.ItemLevel, Influences = influence, Identified = drop.Item.Identified,
-                }, drop.Item.Rarity, rng);
+                return InfluencedItems.WithInfluencedAffix(Program.Rolls, drop.Type, Program.Rolls.Roll(
+                    ItemCatalog.Create(drop.Type, sockets, links, random: rng) with
+                    {
+                        ItemLevel = drop.Item.ItemLevel, Influences = influence, Identified = drop.Item.Identified,
+                    }, drop.Item.Rarity, rng), rng);
             }
-            var item = species ? Program.Rolls.Roll(drop.Item with { Influences = source.Influence }, drop.Item.Rarity, rng) : drop.Item;
+            var item = species ? InfluencedItems.WithInfluencedAffix(Program.Rolls, drop.Type,
+                Program.Rolls.Roll(drop.Item with { Influences = source.Influence }, drop.Item.Rarity, rng), rng) : drop.Item;
             var result = new List<ItemDrops.Drop> { drop with { Item = item } };
             int more = item.Rarity != ItemRarity.Rare ? 0 : item.Influences.HasFlag(ItemInfluence.Shaper) ? shaper : item.Influences.HasFlag(ItemInfluence.Elder) ? elder : 0;
             int extra = more / 100 + (rng.Next(100) < more % 100 ? 1 : 0);

@@ -18,9 +18,11 @@ public static partial class Game
     public static bool SpellTotemEffect(Player player, int effect) => SkillsFor(player).IsSpell(effect)
         && !SkillsFor(player).IsAttack(effect) && (!SkillsFor(player).IsTravel(effect)
             || SkillsFor(player).EffectId(effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect)
-        && (SkillsFor(player).EffectId(effect) == WitherEffect || IsWinterOrb(effect) || Supports.Of(effect)?.Types.Contains(47) != true)
+        && (SkillsFor(player).EffectId(effect) == WitherEffect || IsWinterOrb(effect)
+            || IsChannelledSpellTotemEffect(player, effect) || IsStormbind(player, effect) || Supports.Of(effect)?.Types.Contains(47) != true)
         && (TotemSummon(player, effect) is not null || GolemData.Find(SkillsFor(player).EffectId(effect)) is not null
             || SkillsFor(player).EffectId(effect) is BloodOfferingEffect or CorpseBodyswapEffect or BodyswapSacrificeEffect or WitherEffect or ForceWallEffect or FlameWallEffect
+            || IsChannelledSpellTotemEffect(player, effect) || VolatileDeadEffect(SkillsFor(player).EffectId(effect)) || IsStormbind(player, effect)
             || CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
             || (ArcProxyEffect(SkillsFor(player).EffectId(effect)) || IsAbsolutionHitSpell(player, effect) || SpellTotemNova(player, effect)
                 || ShockNovaEffect(SkillsFor(player).EffectId(effect)) || GlacialCascadeEffect(SkillsFor(player).EffectId(effect))
@@ -72,8 +74,6 @@ public static partial class Game
             Stat.RecoverPctMaximumLifeWhenCursingNonCursedEnemy, Stat.RecoverPctMaximumManaWhenCursingNonCursedEnemy,
         })
             caster.Remove(name);
-        // Arcane Surge is a buff on the owner, not on his totems: its more Spell Damage stays his.
-        if (ArcaneSurgeSpellMore is var arcane) caster.Remove(arcane);
         // "Gain Arcane Surge when you deal a Critical Strike": the owner's critical strikes, not his totems'.
         caster.Remove(Stat.GainArcaneSurgeOnCritPctChance);
         // "Curse Enemies with <Hex> on Hit" is the owner's hits too.
@@ -89,10 +89,9 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         // is_totem describes the placement skill. The proxy casts the underlying spell with its support penalty.
         int Read(uint name) => name == Stat.IsTotem ? 0 : Get(name);
-        // The owner's Arcane Surge cast speed is his buff's, not the totem's.
         var owner = CharacterPlayerStats(player);
         int speed = FinalCastSpeedPct(Read, player,
-            CastSpeedPct(owner) - GolemStat(owner, Stat.ArcaneSurgeCastSpeedPlusPct)
+            CastSpeedPct(owner)
             + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct) + Get(Stat.TotemSkillCastSpeedPlusPct)
             + TaggedCastSpeedBonusPct(player, gem.Effect, owner.GetValueOrDefault, gem.Stats.GetValueOrDefault));
         return SpellCastTiming.ForSkill(SkillsFor(player), gem.Effect, speed)?.DurationMilliseconds is int ms
@@ -322,7 +321,9 @@ public static partial class Game
             }
             bool daggerDetonation = effect == BladeBlastDaggerDetonation;
             bool warchief = effect == VaalAncestralWarchiefEffect;
+            bool earthbreaker = GolemStat(SupportedSkill(player, totem.SkillId).Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0;
             if (warchief && !VaalWarchiefInRange(player, totem, now)) continue;
+            if (earthbreaker && !EarthbreakerInRange(player, totem, now)) continue;
             var summon = TotemSummon(player, gem.Effect);
             var golem = GolemData.Find(effect);
             bool nova = SpellTotemNova(player, gem.Effect);
@@ -422,6 +423,15 @@ public static partial class Game
                 {
                     if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem))
                         ReleaseVaalWarchiefSlam(player, session, totem, aim, sequence);
+                });
+                continue;
+            }
+            if (earthbreaker)
+            {
+                session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>
+                {
+                    if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem))
+                        ReleaseEarthbreakerSlam(player, session, totem, aim, sequence);
                 });
                 continue;
             }
@@ -588,6 +598,35 @@ public static partial class Game
                     WitherPulseLocked(player, SupportedSkill(player, totem.SkillId), ReleaseAim(), ProjectileWorldTime(player), totem: true));
                 continue;
             }
+            if (IsChannelledSpellTotemEffect(player, gem.Effect))
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                    ReleaseChannelledSpellTotemTickLocked(player, session, totem, gem.Effect, effect, ReleaseAim(), sequence,
+                        ProjectileWorldTime(player)));
+                continue;
+            }
+            if (VolatileDeadEffect(effect))
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                {
+                    var own = SupportedSkill(player, totem.SkillId).Stats;
+                    double more = Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+                    // The corpse explosion uses this multiplier. The orb's spell hit already gets it from TotemNovaLocked.
+                    session.ReleaseVolatileDead(totem.SkillId, ReleaseAim(), ProjectileWorldTime(player), Current,
+                        (centre, radius, _) => TotemNovaLocked(player, session, totem, centre, radius, sequence),
+                        more: more, totem: true);
+                });
+                continue;
+            }
+            if (IsStormbind(player, gem.Effect))
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                    session.TickTotemStormbind(totem, gem, ReleaseAim(), sequence, ProjectileWorldTime(player)));
+                continue;
+            }
             if (effect == IcestormEffect)
             {
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
@@ -699,7 +738,7 @@ public static partial class Game
                         double more = Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
                         var centre = IsVortex(effect) ? SpellCentre(player, gem.Effect, totem.At, at) : at;
                         int radius = SkillRadius(player, spell.Stats, spell: true, gem.Effect);
-                        TotemNovaLocked(player, session, totem, centre, radius, sequence, damageMore: more);
+                        TotemNovaLocked(player, session, totem, centre, radius, sequence);
                         if (IsVortex(effect))
                             session.PlaceVortexTotemGround(gem.Effect, spell.Stats, caster, centre, more);
                         else
@@ -714,37 +753,31 @@ public static partial class Game
                     else if (OrbOfStormsEffect(effect))
                     {
                         var own = SupportedSkill(player, totem.SkillId).Stats;
-                        double more = Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
                         session.ReleaseStormOrb(totem.Id, gem.Effect, totem.SkillId, own,
                             at, Current, (centre, reach, ids, struck) => TotemNovaLocked(player, session, totem, centre, reach,
-                                sequence, damageMore: more, targetFilter: (id, _) => ids.Contains(id), onHit: struck,
-                                ailmentDamageMore: more));
+                                sequence, targetFilter: (id, _) => ids.Contains(id), onHit: struck, ailmentDamageMore: 1));
                     }
                     else if (VoidSphereEffect(effect))
                     {
                         var own = SupportedSkill(player, totem.SkillId).Stats;
-                        double more = Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
                         session.ReleaseVoidSphere(totem.Id, gem.Effect, own, at, Current,
-                            (centre, radius, _) => TotemNovaLocked(player, session, totem, centre, radius, sequence,
-                                damageMore: more));
+                            (centre, radius, _) => TotemNovaLocked(player, session, totem, centre, radius, sequence));
                     }
                     else if (HydrosphereEffect(effect))
                     {
                         var source = SupportedSkill(player, totem.SkillId);
-                        double more = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
                         session.ReleaseHydrosphere(totem.Id, gem.Effect, source.Stats, at, Current,
                             (centre, radius, drenched, cold, lightning) => TotemNovaLocked(player, session, totem, centre, radius,
-                                sequence, damageMore: more, targetFilter: drenched, capturedGem: HydroDamageSource(source, cold, lightning)));
+                                sequence, targetFilter: drenched, capturedGem: HydroDamageSource(source, cold, lightning)));
                     }
                     else if (TornadoEffect(effect))
                     {
                         var source = SupportedSkill(player, totem.SkillId);
                         var element = TornadoElement(player, source);
                         var damage = TornadoDamageSource(source, element);
-                        double more = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
                         session.ReleaseTornado(gem.Effect, source.Level, source, element, totem.At, at, Current,
                             (centre, radius) => TotemNovaLocked(player, session, totem, centre, radius, sequence,
-                                damageMore: more, capturedGem: damage));
+                                capturedGem: damage));
                     }
                     else if (IsPurifyingFlame(effect))
                         SchedulePurifyingFlame(player, session, gem.Effect, SupportedSkill(player, totem.SkillId).Stats,

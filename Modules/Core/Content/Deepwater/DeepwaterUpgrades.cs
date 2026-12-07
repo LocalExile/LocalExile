@@ -336,44 +336,36 @@ public static class DeepwaterUpgrades
         int durationMs = FinalLanternAdrenalineMs(player);
         if (durationMs <= 0) return;
         double durationSeconds = durationMs / 1000.0;
+        var instance = player.Instance;
 
         foreach (var member in DeepwaterLoot.Members(player))
         {
-            if (member.Closed || member.LeavingArea || member.PlayerLife == 0) continue;
-            double now = AreaTime(member);
-            if (member.WardBreak.Adrenaline(now)) continue;
-
-            var state = AdrenalineHolders.GetValue(member, _ => new AdrenalineState());
-            bool alreadyActive;
-            lock (state) alreadyActive = state.BuffId != 0 && now < state.Until;
-            if (alreadyActive) continue; // already active; Adrenaline cannot be extended
-
-            ushort nextBuffId = member.NextBuff++;
-
-            ushort buffId;
-            ushort expiredOld = 0;
-            lock (state)
+            bool granted = false;
+            await global::Game.SendWorldRecords(member, member.Id, () =>
             {
-                if (state.BuffId != 0 && now < state.Until) continue;
-                if (state.BuffId != 0)
+                if (member.Closed || member.LeavingArea || member.PlayerLife == 0
+                    || !ReferenceEquals(member.Instance, instance)) return null;
+                double now = AreaTime(member);
+                var stats = global::Game.CharacterPlayerStats(member);
+                if (global::Game.AlreadyHasAdrenaline(member, now, stats)) return null;
+                var state = AdrenalineHolders.GetValue(member, _ => new AdrenalineState());
+                ushort expired, buffId;
+                lock (state)
                 {
-                    expiredOld = state.BuffId;
-                    Interlocked.Decrement(ref _adrenalineHeld);
+                    if (state.BuffId != 0 && now < state.Until) return null;
+                    expired = state.BuffId;
+                    if (expired == 0) Interlocked.Increment(ref _adrenalineHeld);
+                    state.BuffId = buffId = member.NextBuff++;
+                    state.Until = now + durationSeconds;
                 }
-                buffId = nextBuffId;
-                state.BuffId = buffId;
-                state.Until = now + durationSeconds;
-                Interlocked.Increment(ref _adrenalineHeld);
-            }
-
-            var modMember = PlayerOf(member);
-            if (expiredOld != 0)
-                await global::Game.SendWorldRecord(modMember, member.Id, InstanceEntities.RemoveBuff(member.Id, expiredOld),
-                    "0x01c2 Allflame Adrenaline expired before refresh");
-            await global::Game.SendWorldRecord(modMember, member.Id,
-                InstanceEntities.AddBuff(member.Id, buffId, AdrenalineBuff, member.Id,
-                    u68: BitConverter.SingleToUInt32Bits((float)durationSeconds)),
-                $"0x01c1 Allflame final-lantern Adrenaline ({durationSeconds:0.#}s)");
+                global::Game.OnAdrenalineGainedLocked(member, now, stats);
+                global::Game.MarkPlayerStats(member, PlayerStatStep.Sources);
+                granted = true;
+                var added = InstanceEntities.AddBuff(member.Id, buffId, AdrenalineBuff, member.Id,
+                    u68: BitConverter.SingleToUInt32Bits((float)durationSeconds));
+                return expired == 0 ? [added] : [InstanceEntities.RemoveBuff(member.Id, expired), added];
+            }, $"0x01c1 Allflame final-lantern Adrenaline ({durationSeconds:0.#}s)");
+            if (!granted) continue;
             await SendAdrenalineStats(member, "final lantern placed");
             module.Log($"{CharacterName(member)}: final-lantern Adrenaline granted for {durationSeconds:0.#}s");
         }

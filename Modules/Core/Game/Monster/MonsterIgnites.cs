@@ -74,6 +74,7 @@ public static partial class Game
                 malediction: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                     || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0)) return null;
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
+        m.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
         if (m.Hostile)
         {
@@ -333,6 +334,8 @@ public static partial class Game
                 player, malediction: maledictionIgnite)) return null;
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
+        if (playerIgnite)
+            target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds);
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (playerIgnite && target.Hostile)
@@ -340,7 +343,16 @@ public static partial class Game
             if (settings.PreventsWitherExpiry) ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds);
             AlchemistGroundOnAilmentLocked(player, target, DamageType.Fire, now);
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
-            if (ownIgnite) ApplyPolaricAshOnIgniteLocked(player, target, now);
+            if (ownIgnite)
+            {
+                ApplyPolaricAshOnIgniteLocked(player, target, now);
+                int leech = UtilityFlaskStat(player, Stat.LifeLeechExpectedIgniteDamagePermyriad);
+                if (leech > 0 && player.PlayerLife > 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
+                    && target.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0)
+                    LeechFromOwnedDamageLocked(player, target,
+                        igniteDps * settings.Seconds * leech / (target.Ignites.ExpiryRate * 10_000d), now);
+            }
+            if (maledictionIgnite) PresentMaledictionLocked(player, id, target, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
             HerEmbraceOnIgniteLocked(player, now);
             if (ownIgnite) RecordUnboundFuryIgniteLocked(player, now);

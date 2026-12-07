@@ -1160,6 +1160,9 @@ public sealed class SkillCatalog
         ["EtherealKnivesAltX"] = "Metadata/Projectiles/EtherealKnivesProjectile",
         ["EtherealKnivesAltY"] = "Metadata/Projectiles/EtherealKnivesProjectile",
         ["IceShot"] = "Metadata/Projectiles/IceArrow",
+        // Vaal Ice Shot (GrantedEffects 12350) has no row of its own in 3.29 Projectiles.dat; it fires Ice Shot's arrow.
+        // Without it every use was refused as having no projectile (live 2026-12-05).
+        ["VaalIceShot"] = "Metadata/Projectiles/IceArrow",
         ["RampageDaemonStunNova"] = "Metadata/Projectiles/RampageProjectile",
         ["RampageDaemonBlindNova"] = "Metadata/Projectiles/RampageProjectile",
         ["RampageDaemonSuperRepeatNova"] = "Metadata/Projectiles/RampageProjectile",
@@ -1566,6 +1569,7 @@ public sealed class SkillCatalog
         /// <summary>Brought where the skill aims (the player), as the player's own minion skills place theirs, rather
         /// than <see cref="Offset"/> ahead of the summoner.</summary>
         public bool AtTarget { get; init; }
+        public int? PlacementRadiusPercent { get; init; }
         /// <summary>The GrantedEffects row the summoned body acts with (a totem's totemified skill); -1 for a minion that
         /// fights with its own.</summary>
         public int Effect { get; init; } = -1;
@@ -1614,6 +1618,7 @@ public sealed class SkillCatalog
             Get(Stat.SummonedMonstersNoDropsOrExperience) != 0 || Get(Stat.MonsterNoDropsOrExperience) != 0,
             CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
         {
+            PlacementRadiusPercent = Get(Stat.SummonSpecificMonstersRadiusPlusPct) is int radius and not 0 ? radius : null,
             DiesWithParent = Get(Stat.MinionDiesWhenParentDies) != 0,
             AtTarget = ActionTypeId(effectRow) == "SummonSpecificMonstersOnTarget",
             DiesWhenParentDeleted = Get(Stat.MinionDiesWhenParentDeleted) != 0,
@@ -1791,7 +1796,7 @@ public sealed class SkillCatalog
         var active = ClientTables.Table("ActiveSkills");
         var mortarSkills = active.Select((r, i) => (r, i))
             .Where(a => a.r.TextOrNull("Id") is { } name
-                && name.StartsWith("monster_mortar", StringComparison.Ordinal))
+                && (name.StartsWith("monster_mortar", StringComparison.Ordinal) || name == "mortar_with_ground_effects"))
             .ToDictionary(a => a.i, a => a.r.Text("Id") == "monster_mortar_attack");
         var spellProjectileSkills = active.Select((r, i) => (r, i))
             .Where(a => a.r.TextOrNull("Id") is "monster_projectile_spell" or "monster_projectile_spell_self"

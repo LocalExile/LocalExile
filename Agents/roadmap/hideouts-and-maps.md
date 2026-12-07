@@ -35,9 +35,12 @@ bench.
   [game/maps.md](../docs/game/maps.md).
   Generic `MapKeyTierN` items, `MapKeys.dat` tiers, Atlas saved progress (`0x01a3`/`0x01a4`), 4-slot Voidstones, Maven
   witnessing/Crucible, Eldritch influence/Altars/28-map trackers, Zana/Eagon Memory Tears, Astrolabes/Shaped Regions,
-  Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
-- **Start:** live client verification of Act 11 Atlas endgame storylines;
+  Memory Vaults, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
+- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
+  content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of the Atlas anomalies are done (see Status).
+- **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
   the map stash tab's layout (18 A5); unique map client acceptance; official drop pools.
+- **Open:** Nightmare Runes of the Searing Exarch, Shaper-Touched rares and Labyrinth Hazards' shield twins.
 - **Done when:** maps drop, are stored and run the 3.29 way, and the Atlas shows and saves progress live.
 
 ### Idols: what the side panel leaves out
@@ -64,6 +67,7 @@ bench.
   Its decoration (`data/hideouts.json`) lists every doodad with its type and model.
   Moving/rotating installed furniture and NPCs now saves per character/template through C→S 0x5b.
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
+  Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).
   Other installed objects use the same handler; their individual editor interactions need manual verification.
   Device edits rebuild native walkability through 0x161 and replace the server footprint at the saved position.
   Small-device underfoot escape and walking across its former position are verified in the real client.

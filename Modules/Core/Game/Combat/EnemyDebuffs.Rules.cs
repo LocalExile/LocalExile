@@ -49,7 +49,11 @@ public static partial class Game
         ClearWarcryTaunted(target);
         target.TauntedUntil = now + seconds / target.RecipientDebuffRate;
         target.TauntingPlayerId = player.Id;
-        target.TakenFromPlayer = target.TakenFromPlayer with { All = player.EnemyDebuffs.TauntedDamageTakenPct };
+        target.TakenFromPlayer = target.TakenFromPlayer with
+        {
+            All = ActorScale.Saturate((long)player.EnemyDebuffs.TauntedDamageTakenPct
+                + ConsecratedEnemyDamageTaken(player, target.ObjectId))
+        };
         target.PresentationChanged?.Invoke();
         int chance = StatSourceValues(player).GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenYouTauntEnemyPct);
         if (RandomRolls.Chance(chance, 100, AreaRng(player)))
@@ -121,6 +125,12 @@ public static partial class Game
             RemovePhysicalEnemyAuras(m, player);
             ForgetMalignantMadnessSource(player, m, now);
             RemovePassiveEnemyAuraStats(m, player.Id);
+            if (SetPlayerTakenDebuffs(m, player.Id, 0, 0, out int maxElem, out int maxCons))
+            {
+                int tauntAll = m.TauntingPlayerId is uint taunterId && m.TauntedUntil > now
+                    && TauntingPlayer(player, taunterId) is { } taunter ? taunter.EnemyDebuffs.TauntedDamageTakenPct : 0;
+                m.TakenFromPlayer = (tauntAll + maxCons, maxElem, m.TakenFromPlayer.Physical);
+            }
             if (SetNearbyAsh(m, player.Id, false)) PresentCoveredInAshLocked(player.Area, m.ObjectId, m, now);
             if (m.TauntingPlayerId == player.Id)
             {
@@ -131,6 +141,13 @@ public static partial class Game
             for (int i = 0; i < ExposureTypes.Length; i++)
                 if (SetNearbyExposure(m, i, player.Id, 0, out _))
                     PresentElementExposureLocked(player.Area, m.ObjectId, m, i, now);
+            if (m is { Hostile: true, Dead: false, Life: > 0 })
+            {
+                int tauntedTaken = m.TauntingPlayerId is uint taunterId && m.TauntedUntil > now
+                    && TauntingPlayer(player, taunterId) is { } taunter ? taunter.EnemyDebuffs.TauntedDamageTakenPct : 0;
+                m.TakenFromPlayer.All = ActorScale.Saturate((long)tauntedTaken
+                    + ConsecratedEnemyDamageTaken(player, m.ObjectId, excluding: player));
+            }
         }
     }
 
@@ -236,6 +253,8 @@ public static partial class Game
         FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D;
     static readonly uint[] NearbyExposureZones = [NearbyFireExposureZone, NearbyColdExposureZone, NearbyLightningExposureZone];
     const int OriginalSinAuraTemplate = 280, OriginalSinAuraRadius = 60;
+    const uint TyrantCrownZone = 0x1000E;
+    const string TyrantCrownResistance = "tyrant_crown_resistance";
     const string OriginalSinZeroChaosResistance = "original_sin_zero_chaos_resistance";
     const string FortifyPhysicalTaken = "nearby_enemies_physical_damage_taken_+%_per_2fortification_on_you";
     const string SurveillanceDamageTaken = "near_live_totem_damage_taken";
@@ -376,6 +395,49 @@ public static partial class Game
     }
     static readonly RuleTable<SpawnedMonster, PassiveAuraMonsterState> PassiveAuraStatsOf = new();
 
+    sealed class PlayerTakenDebuffState
+    {
+        public readonly Dictionary<uint, (int Elemental, int Consecrated)> BySource = [];
+    }
+    static readonly RuleTable<SpawnedMonster, PlayerTakenDebuffState> PlayerTakenDebuffsOf = new();
+
+    static bool SetPlayerTakenDebuffs(SpawnedMonster target, uint source, int elemental, int consecrated,
+        out int maxElemental, out int maxConsecrated)
+    {
+        if (!PlayerTakenDebuffsOf.TryGetValue(target, out var state))
+        {
+            if (elemental == 0 && consecrated == 0)
+            {
+                maxElemental = 0;
+                maxConsecrated = 0;
+                return false;
+            }
+            state = PlayerTakenDebuffsOf.GetOrCreateValue(target);
+        }
+        bool changed;
+        if (elemental == 0 && consecrated == 0)
+            changed = state.BySource.Remove(source);
+        else
+        {
+            var next = (elemental, consecrated);
+            changed = !state.BySource.TryGetValue(source, out var prev) || prev != next;
+            if (changed) state.BySource[source] = next;
+        }
+        maxElemental = 0;
+        maxConsecrated = 0;
+        if (state.BySource.Count == 0)
+        {
+            PlayerTakenDebuffsOf.Remove(target);
+            return changed;
+        }
+        foreach (var entry in state.BySource.Values)
+        {
+            if (entry.Elemental > maxElemental) maxElemental = entry.Elemental;
+            if (entry.Consecrated > maxConsecrated) maxConsecrated = entry.Consecrated;
+        }
+        return changed;
+    }
+
     static void SetPassiveEnemyAuraStats(SpawnedMonster target, uint source, Dictionary<uint, int>? stats)
     {
         if (stats is null || stats.Count == 0)
@@ -456,7 +518,8 @@ public static partial class Game
         int PerAilmentType, CurseAura[] Curses, IReadOnlyDictionary<uint, int>? CurseStats, uint[] CursedCorpses, bool MarkBlind,
         IReadOnlyDictionary<ushort, double>? Impurities, IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius,
         (int Fire, int Cold, int Lightning) NearbyExposures,
-        int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence, int Hash);
+        int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence,
+        int TyrantResistance, int Hash);
 
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         ushort[] currentNodes, bool hardMode, DebuffSteps steps)
@@ -472,8 +535,11 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         // The influenced blind and unique intimidate BuffTemplates use 35 and 25 cells respectively;
         // Rage Mastery's nearby_enemies_are_intimidated_while_you_have_rage uses 60 cells (6 metres).
-        if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0)
+        if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0
+            || LocalBlindWeapon(ActiveMainHand(player)) || LocalBlindWeapon(ActiveOffHand(player)))
             blindRadius = Math.Max(blindRadius ?? 0, 35);
+        bool LocalBlindWeapon((Item Item, ItemCatalog.BaseType? Type)? hand) => hand is { Item.Rarity: ItemRarity.Unique } held
+            && ItemModStats.ModifierStatValue(held.Item, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAreBlinded) > 0;
         int intimidateRadius = StatOf(playerStats, Stat.VirtualNearbyEnemiesAreIntimidated) > 0 ? 25 : 0;
         if (StatOf(playerStats, Stat.NearbyEnemiesAreIntimidatedWhileYouHaveRage) > 0
             && StatOf(playerStats, Stat.CurrentRage) > 0)
@@ -490,6 +556,8 @@ public static partial class Game
             || playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesAreChilled) != 0;
         int chillRadius = Math.Max(statNearbyChill ? 30 : 0, passiveChillRadius);
         bool nearbyChill = alive && chillRadius > 0;
+        int tyrantResistance = alive && ActiveUniqueHelmet(player) is { } helmet
+            ? ItemModStats.ModifierStatValue(helmet, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAllResistancesPct) : 0;
         bool masterOfFire = playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesHaveFireExposure) != 0;
         bool heraldryFire = playerStats.GetValueOrDefault(Stat.NearbyEnemiesHaveFireExposureWhileYouAreAffectedByHeraldOfAsh) != 0
             && ReservationAura(player, "HeraldOfAsh") is { AffectsSelf: true };
@@ -529,25 +597,30 @@ public static partial class Game
         }
         var here = player.Walk.Position(now);
         // A synthetic enemy aura carries Pride's buff. Each affected monster keeps an independent ramp per source.
-        AuraCatalog.Aura? pride = player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "Pride");
+        bool enemyAurasAllowed = playerStats.GetValueOrDefault(Stat.NonCurseAurasOnlyApplyToYouAndLinkedTargets) == 0;
+        int enemyEffect = ActorScale.Saturate((long)player.Pools.AuraEffectPct
+            - playerStats.GetValueOrDefault(Stat.AuraEffectOnSelfFromYourSkillsPlusPct)
+            + playerStats.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPctVsEnemies));
+        var pride = enemyAurasAllowed ? player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "Pride") : null;
         (int Min, int Max) prideValues = default;
         if (pride is not null)
         {
             var skills = SkillsFor(player);
             int prideRadius = AuraRadius.Of(pride, player.Pools.AuraAreaPct, skills, Stats);
-            prideValues = AuraCatalog.PridePhysicalDamageTaken(pride, player.Pools.AuraEffectPct, skills, Stats);
+            prideValues = AuraCatalog.PridePhysicalDamageTaken(pride, enemyEffect, skills, Stats);
             auras.Add(new PassiveBuffAuras.Aura(0, "Pride", AuraCatalog.PrideBuffRow, prideRadius, [3], []));
         }
         // Flesh and Stone's Blood Stance affects physical hits, with distance falloff (worked out when a hit reads it).
         // Sand Stance's hit reduction belongs to the incoming-hit executor, not the blind aura.
-        AuraCatalog.Aura? flesh = player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "FleshAndStone");
+        var flesh = enemyAurasAllowed
+            ? player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "FleshAndStone") : null;
         int fleshRadius = 0, fleshPhysical = 0;
         if (flesh is not null)
         {
             var skills = SkillsFor(player);
             fleshRadius = FleshAndStoneRadius(player, flesh, playerStats.GetValueOrDefault(Stat.FleshAndStoneAreaOfEffectPlusPct));
             if (flesh.Stance != "Sand")
-                fleshPhysical = AuraCatalog.FleshAndStonePhysicalTaken(flesh, player.Pools.AuraEffectPct, skills, Stats);
+                fleshPhysical = AuraCatalog.FleshAndStonePhysicalTaken(flesh, enemyEffect, skills, Stats);
         }
         var impurities = AddImpurityEnemyAuras(player, now, auras);
         var curses = CurseAuras(player, out var curseStats);
@@ -558,11 +631,11 @@ public static partial class Game
                 Resistance(player, GameServer.Core.World.DamageType.Lightning),
                 MaxResistance(player, GameServer.Core.World.DamageType.Lightning))
             : null;
-        var cursedCorpses = alive && StatOf(playerStats, CursedCorpseBlast) > 0 ? OwnCursedCorpses(player, now).ToArray() : [];
-        if (cursedCorpses.Length > 0 || steps.HadCursedCorpses)
+        var cursedCorpses = alive ? OwnCursedCorpses(player, now, StatOf(playerStats, CursedCorpseBlast)) : [];
+        if (cursedCorpses.Count > 0 || steps.HadCursedCorpses)
             SyncZones(player, player.Id, ZoneKind.CursedCorpses, cursedCorpses.Select(c => (c.Id, KillExplosionRadius, c.At)),
                 new(ReachesHostileMonsters(player, body: false), Changed: id => MonsterDebuffsChanged(player, id.Value)));
-        steps.HadCursedCorpses = cursedCorpses.Length > 0;
+        steps.HadCursedCorpses = cursedCorpses.Count > 0;
         var aegis = PhysicalAegisStatus(player, now);
         int aegisReach = alive && aegis.Active && PhysicalAegisHasBlind(player, aegis) ? PhysicalAegisRadius(player, aegis) : 0;
         bool trackPresence = alive
@@ -584,6 +657,7 @@ public static partial class Game
             : [.. auras.Select(a => ((uint)a.Definition, a.Radius, here)),
                 .. flesh is not null ? [(FleshZone, fleshRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyChill ? [(NearbyChillZone, chillRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
+                .. tyrantResistance < 0 ? [(TyrantCrownZone, UniqueHelmetAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. lightningEquals is not null ? [(DoryaniZone, DoryaniAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. zeroChaosResistance ? [(OriginalSinZone, OriginalSinAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. ramakoFireDotResist is not null ? [(RamakoZone, RamakoRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
@@ -610,6 +684,7 @@ public static partial class Game
         }
         hash.Add(nearbyChill); hash.Add(chillRadius);
         hash.Add(nearbyExposures);
+        hash.Add(tyrantResistance);
         hash.Add(ramakoFireDotResist); hash.Add(settlingAsh); hash.Add(championTauntRadius);
         hash.Add(totemDamageTaken);
         hash.Add(fortifyDamageTaken);
@@ -630,7 +705,7 @@ public static partial class Game
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
             impurities, nearbyChill ? playerStats : null, chillRadius, nearbyExposures,
-            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, hash.ToHashCode());
+            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, tyrantResistance, hash.ToHashCode());
     }
 
     public static async Task EnemyDebuffsTick(Player player, double now)
@@ -876,16 +951,31 @@ public static partial class Game
         // takes the chest off (a hash change re-steps everyone). Offset keeps 0% distinct from SetSourceValue's removal.
         m.SetSourceValue(player.Id, LightningResistEqualsYours,
             living && scope.LightningEquals is int ownResist && In(DoryaniZone) ? ownResist + DoryaniResistOffset : 0);
+        m.SetSourceValue(player.Id, TyrantCrownResistance, living && In(TyrantCrownZone) ? scope.TyrantResistance : 0);
         m.SetSourceValue(player.Id, OriginalSinZeroChaosResistance, living && scope.ZeroChaosResistance && In(OriginalSinZone) ? 1 : 0);
         // Ramako, Sun's Light: while stationary, nearby enemies' Fire Resistance against DoT is -20% (0% Hardmode).
         m.SetSourceValue(player.Id, RamakoFireDotResistKey,
             living && scope.RamakoFireDotResist is int ramako && In(RamakoZone) ? ramako + RamakoResistOffset : 0);
-        // Bottled Faith: consecrated ground created during its effect makes the enemies on it take more damage.
+        // Bottled Faith & passive enemy auras: track per-source so another player stepping the monster never wipes them.
         int consecrated = living ? ConsecratedEnemyDamageTaken(player, id) : 0;
-        m.TakenFromPlayer = (tauntedTaken + consecrated, elemental, m.TakenFromPlayer.Physical);
+        if (!living)
+        {
+            PlayerTakenDebuffsOf.Remove(m);
+            m.TakenFromPlayer = (0, 0, m.TakenFromPlayer.Physical);
+        }
+        else
+        {
+            SetPlayerTakenDebuffs(m, player.Id, elemental, consecrated, out int maxElemental, out int maxConsecrated);
+            m.TakenFromPlayer = (tauntedTaken + maxConsecrated, maxElemental, m.TakenFromPlayer.Physical);
+        }
         m.StepPresence(player.Id, now, scope.TrackPresence && living
             && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone));
         KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);
+        // Ground coverage belongs to the area. An unrelated player refreshing their own debuffs cannot remove it.
+        if (!living && m is { Hostile: true, Dead: false, Life: > 0 })
+            consecrated = ConsecratedEnemyDamageTaken(player, id);
+        m.TakenFromPlayer.All = ActorScale.Saturate((long)tauntedTaken + consecrated);
+
         int nearbyTotems = 0;
         if (living)
             foreach (var totem in scope.SurveillanceTotems)

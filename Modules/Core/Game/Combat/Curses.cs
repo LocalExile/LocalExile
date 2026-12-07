@@ -177,10 +177,19 @@ public static partial class Game
             if (monster.HasCurses && monster.Curses.All.GetValueOrDefault((caster, effect)) is { } current
                 && (current.Aura || current.Until >= until)) return false;
         }
-        var stats = RecipientStats(amplified ? amplify : 0);
+        IReadOnlyDictionary<uint, int> stats = RecipientStats(amplified ? amplify : 0);
+        var baseStats = stats.Keys.ToDictionary(key => key, key => curseStats[key]);
+        var magnitude = new MonsterCurses.Magnitude(baseStats, increased, more, amplify);
+        int received = DyingBreathCurseEffect(monster);
+        monster.Curses.SetReceivedCurseEffect(received);
+        if (received != 0) stats = magnitude.Scale(received, amplified);
+        bool preventsRegeneration = definition.Mark && Get(Stat.MarkedEnemiesCannotRegenerateLife) != 0;
         if (aura && monster.Curses.All.GetValueOrDefault((caster, effect)) is { Aura: true } existing
             && existing.Skill == skill && existing.ExpandedCapacity == expandedCapacity && existing.CursedDamageTaken == damageTaken
             && existing.PreventsCriticalStrikes == preventsCritical && existing.IgnoresLimit == ignoresLimit
+            && existing.PreventsLifeRegeneration == preventsRegeneration
+            && existing.EffectMagnitude is { } old && old.Increased == increased && old.More == more
+            && old.BaseStats.Count == baseStats.Count && old.BaseStats.All(p => baseStats.GetValueOrDefault(p.Key) == p.Value)
             && existing.Stats.Count == stats.Count && existing.Stats.All(p => stats.GetValueOrDefault(p.Key) == p.Value)) return true;
         bool newlyCursed = !monster.HasCurses || !monster.Curses.HasActive(now);
         var transfer = transferred?.Transfer;
@@ -209,6 +218,7 @@ public static partial class Game
             IgnoresLimit = ignoresLimit,
             CursedDamageTaken = damageTaken,
             PreventsCriticalStrikes = preventsCritical,
+            PreventsLifeRegeneration = preventsRegeneration,
             TransferChance = definition.Mark ? Get(Stat.YourMarksTransferToNearbyEnemiesOnDeathPctChance) : 0,
             Transfer = transfer,
             Rate = rate,
@@ -216,7 +226,9 @@ public static partial class Game
             FixedExpiryRate = pacify,
             Delayed = later,
             AmplifiesAt = amplified ? double.PositiveInfinity : amplifiesAt,
-            AmplifiedStats = amplify == 0 || amplified ? null : RecipientStats(amplify),
+            EffectMagnitude = magnitude,
+            HasAmplified = amplified,
+            AmplifiedStats = amplify == 0 || amplified ? null : magnitude.Scale(monster.Curses.ReceivedCurseEffect, true),
             SkillEffectSeconds = effect == PenanceMarkEffect
                 ? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), n => GolemStat(playerStats, n), Own) : 0,
             MaledictionAt = maledictionAt,
@@ -371,7 +383,7 @@ public static partial class Game
         if (lifePct > 0)
             player.PlayerLife = PetrifiedBlood.RecoverLife(player, life,
                 (long)player.PlayerMaxLife * lifePct / 100, ref session.LifeInstantCarry, minimum: 1);
-        if (manaPct > 0)
+        if (manaPct > 0 && !ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
             player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player),
                 (long)player.Pools.Mana * manaPct / 100, ref session.ManaInstantCarry);
         session.InstantLifeChanged |= life != player.PlayerLife;
@@ -428,7 +440,8 @@ public static partial class Game
                 .Select(m => (Monster: m, Distance: Dist(at, m.Walk.Position(now))))
                 .Where(candidate => candidate.Distance <= radius).OrderBy(candidate => candidate.Distance))
             {
-                var transferred = mark with { Applied = now, Buff = owner.NextBuff++ };
+                target.Monster.Curses.SetReceivedCurseEffect(DyingBreathCurseEffect(target.Monster));
+                var transferred = target.Monster.Curses.WithReceivedEffect(mark with { Applied = now, Buff = owner.NextBuff++ });
                 target.Monster.Curses.Put(transferred, limit);
                 if (!ReferenceEquals(target.Monster.Curses.All.GetValueOrDefault((mark.Caster, mark.Effect)), transferred)) continue;
                 dead.Curses.Remove(mark.Caster, mark.Effect);
@@ -452,10 +465,11 @@ public static partial class Game
 
     static void CursesOnHitLocked(Player player, SpawnedMonster target, ushort sourceSkill, bool spell, double now,
         IReadOnlyDictionary<uint, int>? sourceStats, IReadOnlyDictionary<uint, int> hitStats,
-        bool playerHit, bool ownHit, Random random, bool meleeStrike)
+        bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false)
     {
-        if (target.Dead || target.Life == 0 || player.Reservations.Secondary) return;
-        if (playerHit)
+        bool secondary = player.Reservations.Secondary;
+        if (target.Dead || target.Life == 0 || secondary && !allowSecondaryHextouch) return;
+        if (!secondary && playerHit)
         {
             TemporalChainsOnSuccessfulHitLocked(player, target, now, hitStats,
                 hitStats.GetValueOrDefault(Stat.CurseOnHitPctTemporalChains), random);
@@ -466,7 +480,7 @@ public static partial class Game
                     now, hitStats, ignoresLimit: true);
         }
         if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random);
-        bool markOnHit = ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
+        bool markOnHit = !secondary && ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
         bool mayHextouch = sourceSkill != 0
             && (sourceStats is null || GolemStat(sourceStats, Stat.ApplyLinkedCursesOnHitPct) > 0);
         if (!mayHextouch && !markOnHit) return;
@@ -573,10 +587,11 @@ public static partial class Game
         if (TryPlaceCursedGroundLocked(player, skill, gem, aim, now, playerStats)) return;
         var doomBlast = DoomBlastForCastLocked(player, gem);
         int radius = CurseRadius(player, skill, false, gem, playerStats);
-        var centres = cascadeFrom is { } from ? SpellCascadeAreas(player, gem.Effect, gem.Stats, from, aim, radius) : [];
-        centres.Insert(0, aim);
+        var cascadeAreas = cascadeFrom is { } from ? SpellCascadeAreas(player, gem.Effect, gem.Stats, from, aim, radius) : [];
         if (extraAreas > 0 && cascadeFrom is { } origin)
         {
+            var centres = new List<(int X, int Y)>(cascadeAreas.Count + extraAreas + 1) { aim };
+            centres.AddRange(cascadeAreas);
             AppendBeidatAreas(origin, aim, radius, extraAreas, centres);
             var applied = new HashSet<uint>();
             foreach (var centre in centres)
@@ -586,18 +601,51 @@ public static partial class Game
             return;
         }
 
-        // A boss can teleport before the movement phase updates the grid. Ordinary hexes use its current position.
-        foreach (var monster in player.Area.Monsters.Values)
+        void ApplyWave(IReadOnlyList<(int X, int Y)> centres, double at)
         {
-            if (monster.Dead || monster.Life == 0 || !monster.Hostile) continue;
-            var position = monster.Walk.Position(now);
-            foreach (var centre in centres)
-                if (Dist(position, centre) <= radius)
-                {
-                    ApplyCurseLocked(player, monster, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement, endTrigger: doomBlast);
-                    break;
-                }
+            // A boss can teleport before the movement phase updates the grid. Ordinary hexes use its current position.
+            foreach (var monster in player.Area.Monsters.Values)
+            {
+                if (monster.Dead || monster.Life == 0 || !monster.Hostile) continue;
+                var position = monster.Walk.Position(at);
+                foreach (var centre in centres)
+                    if (Dist(position, centre) <= radius)
+                    {
+                        ApplyCurseLocked(player, monster, skill, at, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement, endTrigger: doomBlast);
+                        break;
+                    }
+            }
         }
+
+        ApplyWave([aim], now);
+        if (cascadeAreas.Count == 0) return;
+        // Spell Cascade applies its flanking areas in staggered waves (0.10 s for forward/backward, 0.20 s for sideways)
+        // so enemies in overlapping cascade zones receive each sequential wave (e.g. Vixen's Entrapment + manual curse).
+        var session = player.ProjectileRuntime;
+        if (session is not { Active: true })
+        {
+            ApplyWave(cascadeAreas, now);
+            return;
+        }
+        var lifetime = CombatLifetime;
+        int epoch = player.ProjectileEpoch;
+        bool WaveCurrent() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && session.Active
+            && player.ProjectileActive(epoch) && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
+        var primaryWave = cascadeAreas.Take(2).ToArray();
+        var sidewaysWave = cascadeAreas.Count > 2 ? cascadeAreas.Skip(2).ToArray() : [];
+        long baseTime = GameServer.Core.Projectiles.ProjectileRuntime.Time(now);
+        void ScheduleWave((int X, int Y)[] wave, double delaySeconds)
+        {
+            if (wave.Length == 0) return;
+            session.ScheduleContact(baseTime + GameServer.Core.Projectiles.ProjectileRuntime.Time(delaySeconds), WaveCurrent, () =>
+            {
+                double waveAt = ProjectileWorldTime(player);
+                ApplyWave(wave, waveAt);
+                session.Enqueue(() => EnemyDebuffsTick(player, waveAt));
+            });
+        }
+        ScheduleWave(primaryWave, 0.10);
+        ScheduleWave(sidewaysWave, 0.20);
     }
 
     static bool IsHexblastEffect(string? effect) => effect is "Hexblast" or "HexblastAltX" or "HexblastAltY";
@@ -614,10 +662,24 @@ public static partial class Game
     static void TryConsumeHexblastHex(Player player, uint id, SpawnedMonster monster, MonsterCurses.Curse curse, int keep)
     {
         if (keep >= 100 || keep > 0 && GameServer.Core.World.RandomRolls.Chance(keep, 100, AreaRng(player))) return;
+        RemovePresentedCurse(player, id, monster, curse);
+        if (curse.TriggerOnEnd is not null) monster.PresentationChanged?.Invoke();
+    }
+
+    static void RemovePresentedCurse(Player player, uint id, SpawnedMonster monster, MonsterCurses.Curse curse)
+    {
         monster.Curses.Remove(curse.Caster, curse.Effect);
         if (monster.Curses.Presented.Remove((curse.Caster, curse.Effect), out var presented))
             player.Area.Buffs.Clear(id, presented.Row, presented.BuffCaster, tag: presented.Buff);
-        if (curse.TriggerOnEnd is not null) monster.PresentationChanged?.Invoke();
+    }
+
+    static int RemoveMonsterCursesForNova(Player player, SpawnedMonster monster, double now)
+    {
+        if (!monster.HasCurses) return 0;
+        var active = monster.Curses.All.Values.Where(c => c.Until > now).ToArray();
+        foreach (var curse in active) RemovePresentedCurse(player, monster.ObjectId, monster, curse);
+        if (active.Length > 0) monster.PresentationChanged?.Invoke();
+        return active.Select(c => c.Effect).Distinct(StringComparer.Ordinal).Count();
     }
 
     static bool WitchbaneImmunityActive(Player player, double now) =>
@@ -733,6 +795,15 @@ public static partial class Game
 
     // One monster's curses: a mark ends with its monster or caster, a curse aura's with its zone (inAura), and what
     // changed is shown.
+    static void PresentMaledictionLocked(Player player, uint id, SpawnedMonster monster, double now)
+    {
+        const ushort row = 1091;
+        if (!monster.Dead && monster.Life > 0 && MaledictionPct(monster, now) != 0)
+            player.Area.Buffs.Keep(id, new(row, id));
+        else if (player.Area.Buffs.Has(id, row, id))
+            player.Area.Buffs.Clear(id, row, id);
+    }
+
     static void StepCursesLocked(Player player, CurseAura[] auras, IReadOnlyDictionary<uint, int>? playerStats, uint id, SpawnedMonster m,
         double now, Func<ushort, bool> inAura)
     {
@@ -785,14 +856,7 @@ public static partial class Game
                 ReleaseEndedDoomBlastsLocked(player, m, now);
             }
         }
-        const ushort maledictionRow = 1091;
-        if (m.HasCurses || player.Area.Buffs.Has(id, maledictionRow, id) || m.Ignites.HasMalediction(now))
-        {
-            if (!m.Dead && m.Life > 0 && ((m.HasCurses && m.Curses.Malediction(now)) || m.Ignites.HasMalediction(now)))
-                player.Area.Buffs.Keep(id, new(maledictionRow, id));
-            else if (player.Area.Buffs.Has(id, maledictionRow, id))
-                player.Area.Buffs.Clear(id, maledictionRow, id);
-        }
+        PresentMaledictionLocked(player, id, m, now);
         bool anyActiveCurse = m.HasCurses && m.Curses.All.Count > 0;
         double slow = !anyActiveCurse ? 0
             : m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
@@ -800,13 +864,15 @@ public static partial class Game
         if (!ExternalTemporalChains(player, "TemporalChains"))
         {
             double oldRate = m.RecipientDebuffRate;
+            int shapersPresence = m.Hostile ? 0 : ShapersPresenceForAlly(player.Area, id);
             double rate;
-            if (!anyActiveCurse && m.EncounterStats is null && m.BuffStats is null && m.TemporaryStats.Count == 0 && ReferenceEquals(m.Mods, MonsterModSet.None))
+            if (shapersPresence == 0 && !anyActiveCurse && m.EncounterStats is null && m.BuffStats is null
+                && m.TemporaryStats.Count == 0 && ReferenceEquals(m.Mods, MonsterModSet.None))
                 rate = 1;
             else
             {
                 var effects = m.Effects;
-                rate = RecipientEffectTime.Rate(2, n => effects[n]);
+                rate = RecipientEffectTime.Rate(2, n => effects[n] + (n == Stat.BuffTimePassedPlusPct ? shapersPresence : 0));
             }
             if (rate != oldRate)
             {

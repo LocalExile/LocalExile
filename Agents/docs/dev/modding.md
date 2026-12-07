@@ -64,11 +64,11 @@ Mods/Binaries/<id>/
 
 ## Scripts
 
-Loose `.cs` files directly in `Mods/Binaries/<id>/` are compiled with Roslyn, in memory, when the mod loads, so saving one
+Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn, in memory, when the mod loads, so saving one
 reloads it under the rules of [Reloading](#reloading) (about 0.4 s, plus a second or two for the first compile).
 
 ```csharp
-// Mods/Binaries/ping/ping.cs
+// Mods/Binaries/ping/Server/ping.cs
 public sealed class Ping : IMod
 {
     public void Load(IModContext mod) => GameEvents.Command(mod.Manifest.Id, "ping", "/ping", (conn, args) => conn.Commands!.Reply("pong"));
@@ -78,7 +78,8 @@ public sealed class Ping : IMod
 - A script's folder needs no `mod.json`: without one its kind is `script`, its version `0`. With one, `depends` and `enabled`
   work as for any mod, and a `.dll` beside the scripts loads as well.
 - Every file has the usings of `System`, `System.Collections.Generic`, `System.IO`, `System.Linq`, `System.Threading`,
-  `System.Threading.Tasks` and `GameServer.Modding`, and nullable checks on. All the folder's `.cs` files are one assembly.
+  `System.Threading.Tasks` and `GameServer.Modding`, and nullable checks on. All `.cs` files in the mod root (shared) and
+  `Server/` are compiled as one assembly (`Client/` is excluded).
 - They compile against the framework, `GameServer.Modding`, the Gateway (whose types, `GameEvents` among them, are in the
   global namespace), `GameServer.Core`, the `.dll` files in the folder and the assemblies of the mods in `depends`.
 - A compile error is the mod's reason in `/mod`, in the log and in chat (`file.cs(line,column): CS0000 text`, the first five).
@@ -89,7 +90,7 @@ public sealed class Ping : IMod
 The official mods live in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (its `AGENTS.md` has the
 layout and the rules); Waypoint's Browse panel installs them. A project mod's source goes in `Mods/Source/<id>/` (Waypoint
 puts it there when the mod has no release); `src/GameServer.Modding/Mod.props`, which the root `Directory.Build.props`
-imports for a project under `Mods/Source/`, builds `<Name>.csproj` into `Mods/Binaries/<id>/` as `<id>.dll`, with the
+imports for a project under `Mods/Source/`, builds `Server/<Name>.csproj` (or legacy `<Name>.csproj`) into `Mods/Binaries/<id>/` as `<id>.dll`, with the
 `mod.json` and `settings.json` beside it, and compiles against `GameServer.Modding` without copying it. `Mods/` is
 gitignored: what is in it is the user's.
 To make a new one, copy a small mod of LocalExile-Mods (`itemquantity`: a `.csproj`, one class, `mod.json` and

@@ -202,7 +202,11 @@ public static partial class Game
             session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
                 $"killing-blow impale reflection on monster 0x{id:x} for {damage}");
             if (hit.StageStarts) CommitProjectileBossStage(session, id, enemy, at);
-            if (hit.Life != 0) continue;
+            if (hit.Life != 0)
+            {
+                if (hit.Life == 1 && !playerKill) OwnedKillLocked(enemy, 1);
+                continue;
+            }
             if (!playerKill) OwnedKillLocked(enemy, 0);
             CommitProjectileKill(session, id, enemy, at, AreaRng(player), playerKill);
         }

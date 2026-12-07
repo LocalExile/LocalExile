@@ -23,11 +23,6 @@ internal static class DeepwaterLanterns
 
     static StateMachineData? States;
 
-    /// <summary>When a dropped lantern lights: GhostFlameStaff.ao's <c>light</c> StandardEvent at 0.8497 of every drop
-    /// clip (rig.amd: drop_01-03, 1000 ms each); its light state turns on at about 0.54. Its light task, its packs and its
-    /// Sulphur wait for it.</summary>
-    public const double LightDelay = 0.85;
-
     public static void LoadGameData() => States = ObjectTypes.All().Where(t => t.Type == DeepwaterConstants.Lantern)
         .Select(t => ObjectTypes.StateMachine(t.Row, ObjectTypes.SharedStates())).FirstOrDefault();
 
@@ -165,11 +160,11 @@ internal static class DeepwaterLanterns
     {
         double now = AreaTime(player);
         lantern = lantern.Restated(now);
-        bool shrinking, extinguished, collected, unlit;
+        bool shrinking, extinguished, collected;
         lock (run.Gate)
         {
             var shrink = run.Shrinks.GetValueOrDefault(lantern.Id);
-            (shrinking, extinguished, collected, unlit) = (shrink?.Started == true, shrink?.Out == true, run.Flared.Contains(lantern.Id), run.Unlit.Contains(lantern.Id));
+            (shrinking, extinguished, collected) = (shrink?.Started == true, shrink?.Out == true, run.Flared.Contains(lantern.Id));
         }
         var modPlayer = PlayerOf(player);
         if (QuestObjectTypes.Find(DeepwaterConstants.Lantern) is not { } info || States is not { } states
@@ -182,11 +177,11 @@ internal static class DeepwaterLanterns
         {
             StateMachine = states.Set("drop", dropping ? lantern.Drop : 0).Set("dropped", dropping ? 0 : lantern.Drop).Set("collected_resource", collected ? 1 : 0)
                 .Set("shrinking", shrinking ? 1 : 0).Set("extinguished", extinguished ? 1 : 0),
-            Tasks = extinguished || unlit ? [] : [(DeepwaterConstants.LanternTask, lantern.TaskData())],
+            Tasks = extinguished ? [] : [(DeepwaterConstants.LanternTask, lantern.TaskData())],
         }.Blob();
         if (!await global::Game.SendWorldCreate(modPlayer, lantern.Id, InstanceEntities.CreateObject(lantern.Id, InstanceEntities.ObjectTypeHash(DeepwaterConstants.Lantern), blob),
             $"0x02bb Allflame lantern {lantern.Order} 0x{lantern.Id:x} at ({lantern.X}, {lantern.Y}){(dropping ? $", drop {lantern.Drop}" : "")}, "
-            + (extinguished ? "out" : unlit ? "not lit yet" : $"task (a {lantern.A}, {lantern.RateA}/s, b {lantern.B}, {lantern.RateB}/s)")))
+            + (extinguished ? "out" : $"task (a {lantern.A}, {lantern.RateA}/s, b {lantern.B}, {lantern.RateB}/s)")))
             return false;
         await global::Game.SendWorldRecord(modPlayer, lantern.Id, InstanceProtocol.EnterWakeZone(lantern.Id));
         return true;
@@ -220,11 +215,6 @@ internal static class DeepwaterLanterns
             $"0x02bc Allflame lantern {lantern.Order} 0x{lantern.Id:x} {why}");
     }
 
-    /// <summary>S→C 0x2c2: the lantern's light task as it stands now, at its drop clip's <c>light</c> event.</summary>
-    public static Task Light(Player player, DeepwaterRun.Lantern lantern, double now) =>
-        global::Game.SendWorldRecord(PlayerOf(player), lantern.Id, InstanceEntities.AddTask(lantern.Id, DeepwaterConstants.LanternTask, lantern.Restated(now).TaskData()),
-            $"0x02c2 Allflame lantern {lantern.Order} 0x{lantern.Id:x} lights (the drop clip's light event)");
-
     /// <summary>S→C 0x2c3: the lantern's light task restarts from its new data (a, rate_a, b, rate_b).</summary>
     public static Task SendTask(Player player, DeepwaterRun.Lantern lantern, string why) =>
         global::Game.SendWorldRecord(PlayerOf(player), lantern.Id, InstanceEntities.UpdateTask(lantern.Id, DeepwaterConstants.LanternTask, lantern.TaskData()),
@@ -245,9 +235,8 @@ internal static class DeepwaterLanterns
 
     /// <summary>Atomically adds a new lantern of the run at (x, y) under <c>run.Gate</c>, returning null if
     /// <paramref name="counts"/> is true and the run is no longer exploring or has no lanterns left (prevents concurrent
-    /// manual + Auto-Lanterns races). Lit at full radius for good (task (1, 0, 1, 0)) from its drop clip's <c>light</c>
-    /// event (<see cref="LightDelay"/>; it stays in <c>run.Unlit</c> until the caller lights it), random drop animation
-    /// 1-3 (G).</summary>
+    /// manual + Auto-Lanterns races). Lit immediately at full radius (task (1, 0, 1, 0)) so the water barrier goes up
+    /// as soon as the beacon is placed, with random drop animation 1-3 (G).</summary>
     public static DeepwaterRun.Lantern? TryAdd(Player player, DeepwaterRun run, int x, int y, bool counts, out int placed, out int total)
     {
         bool consume = counts && DeepwaterChartStats.ConsumesLantern(run.CellRules, run.CellIndex(x, y));
@@ -259,10 +248,9 @@ internal static class DeepwaterLanterns
                 return null;
             }
             double now = AreaTime(player);
-            var lantern = new DeepwaterRun.Lantern(player.TakeObjectId(), x, y, 1, 0, 1, 0, now + LightDelay,
-                AreaRng(player).Next(1, 4), run.Lanterns.Count) { LitAt = now + LightDelay };
+            var lantern = new DeepwaterRun.Lantern(player.TakeObjectId(), x, y, 1, 0, 1, 0, now,
+                AreaRng(player).Next(1, 4), run.Lanterns.Count) { LitAt = now };
             run.Lanterns.Add(lantern);
-            run.Unlit.Add(lantern.Id);
             if (consume) run.Placed++;
             (placed, total) = (run.Placed, run.Total);
             return lantern;

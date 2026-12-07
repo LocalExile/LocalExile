@@ -32,21 +32,26 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
             get(Stat.RecoverPctMaximumManaOnKill) + get(Stat.MaximumManaPctGainedOnKill),
             shield ? get(Stat.BaseEnergyShieldGainedOnEnemyDeath) + get(Stat.EnergyShieldGainedOnEnemyDeathPerLevel) * level : 0,
             shield ? get(Stat.RecoverEnergyShieldPctOnKill) : 0);
-        var elemental = rules != null ? rules.ElementalRecoveryOnKill(get, life, shield) : new Ailing(
-            life ? get(Stat.LifeGainedOnKillingIgnitedEnemies) : 0, life ? get(Stat.RecoverPctMaximumLifeOnKillingChilledEnemy) : 0,
-            shield ? get(Stat.GainXEnergyShieldOnKillingShockedEnemy) : 0, get(Stat.RecoverXManaOnKillingFrozenEnemy));
+        var (when, lifeLoss, esLoss) = rules is { HasConditionalKillRecovery: true }
+            ? rules.ConditionalRecoveryOnKill(get, life, shield)
+            : (new Ailing(life ? get(Stat.LifeGainedOnKillingIgnitedEnemies) : 0,
+                    life ? get(Stat.RecoverPctMaximumLifeOnKillingChilledEnemy) : 0,
+                    shield ? get(Stat.GainXEnergyShieldOnKillingShockedEnemy) : 0,
+                    get(Stat.RecoverXManaOnKillingFrozenEnemy))
+                {
+                    PoisonedLifePct = life ? get(Stat.RecoverPctMaximumLifeOnKillingPoisonedEnemy) : 0,
+                    LifePermyriadPerPoison = life ? get(Stat.RecoverPermyriadMaximumLifePerPoisonOnEnemyOnKill) : 0,
+                    CursedLifePct = life ? get(Stat.RecoverPctMaximumLifeOnKillingCursedEnemy) : 0,
+                    CursedEnergyShieldPct = shield ? get(Stat.RecoverPctMaximumEnergyShieldOnKillingCursedEnemy) : 0,
+                    LifePctPerWither = life ? get(Stat.LifeGainedOnKillPerWitherStackOnSlainEnemyPct) : 0,
+                },
+                Math.Max(0, get(Stat.MaximumLifePctLostOnKill)),
+                Math.Max(0, get(Stat.MaximumEnergyShieldPctLostOnKill)));
         return new(life ? flatLife : Math.Min(0, flatLife), lifePct, mana, manaPct, es, esPct)
         {
-            When = elemental with
-            {
-                PoisonedLifePct = life ? get(Stat.RecoverPctMaximumLifeOnKillingPoisonedEnemy) : 0,
-                LifePermyriadPerPoison = life ? get(Stat.RecoverPermyriadMaximumLifePerPoisonOnEnemyOnKill) : 0,
-                CursedLifePct = life ? get(Stat.RecoverPctMaximumLifeOnKillingCursedEnemy) : 0,
-                CursedEnergyShieldPct = shield ? get(Stat.RecoverPctMaximumEnergyShieldOnKillingCursedEnemy) : 0,
-                LifePctPerWither = life ? get(Stat.LifeGainedOnKillPerWitherStackOnSlainEnemyPct) : 0,
-            },
-            LifeLossPct = Math.Max(0, get(Stat.MaximumLifePctLostOnKill)),
-            EnergyShieldLossPct = Math.Max(0, get(Stat.MaximumEnergyShieldPctLostOnKill)),
+            When = when,
+            LifeLossPct = lifeLoss,
+            EnergyShieldLossPct = esLoss,
         };
     }
 
@@ -119,8 +124,9 @@ public static partial class Game
             RecordHardcoreDeath(player);
             return player.IncomingHitEpoch;
         }
-        player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Math.Max(0, Amount(k.Mana, k.ManaPct, player.Pools.Mana)),
-            ref session.ManaInstantCarry);
+        if (!ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
+            player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Math.Max(0, Amount(k.Mana, k.ManaPct, player.Pools.Mana)),
+                ref session.ManaInstantCarry);
         player.EnergyShield.Gain(Math.Max(0, Amount(k.EnergyShield, k.EnergyShieldPct, player.EnergyShield.Maximum)));
         session.InstantManaChanged |= mana != player.PlayerMana;
         return null;

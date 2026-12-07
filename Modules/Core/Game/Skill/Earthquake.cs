@@ -9,6 +9,7 @@ public static partial class Game
         GroundCritical CriticalVsGround, double HitMore, double AilmentMore, string Phase)
     {
         internal (uint Id, (int X, int Y) At)? ProxyActor { get; init; }
+        internal bool MirageProxy { get; init; }
         internal bool AmbushExerted { get; init; }
         internal WeaponHitTrigger[]? WeaponHitTriggers { get; init; }
     }
@@ -27,7 +28,8 @@ public static partial class Game
         {
             WeaponHitTriggers = CaptureWeaponHitTriggers(player, skillId, hand, weapon,
                 hand == AttackHand.Both ? OffhandWeaponFor(player) : null,
-                allowUnarmedCritical: ShieldWeapon(player, skillId) is null && SkillsFor(player).IsMelee(gem.Effect)),
+                allowUnarmedCritical: ShieldWeapon(player, skillId) is null && SkillsFor(player).IsMelee(gem.Effect),
+                meleeHit: SkillsFor(player).IsMelee(gem.Effect)),
         };
     }
 
@@ -61,13 +63,8 @@ public static partial class Game
         }
     }
 
-    static void ScheduleEarthquakeAftershockLocked(Player player, ushort skillId,
-        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
-        (int X, int Y) centre, ushort sequence, AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical,
-        SkillCriticalRoll critical, double now, double radiusMore, double damageMore, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted, int? rallyingDamage)
+    static (double Seconds, int Radius, double HitMore, double AilmentMore) EarthquakeAftershock(Player player, SupportedGem admitted)
     {
-        var session = ProjectilesFor(player);
-        if (session.EarthquakePending) return;
         var stats = CharacterPlayerStats(player);
         int PlayerStat(uint key) => stats.GetValueOrDefault(key);
         int Own(uint key) => admitted.Stats.GetValueOrDefault(key);
@@ -76,17 +73,35 @@ public static partial class Game
         int commonMore = Own(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal);
         double More(uint key) => Math.Max(0, 1 + (commonMore + Own(key) * (double)steps) / 100);
         double areaMore = Math.Max(0, 1 + Own(Stat.EarthquakeSkillAftershockAreaOfEffectPlusPctFinalPer100msDuration) * (double)steps / 100);
-        var area = SkillAreaStats(player, admitted.Stats, gem.Effect, stats);
+        var area = SkillAreaStats(player, admitted.Stats, admitted.Effect, stats);
         int radius = SkillArea.Radius(28, key => area.GetValueOrDefault(key), spell: false, areaMore);
+        return (seconds, radius, More(Stat.EarthquakeSkillAftershockHitDamagePlusPctFinalPer100msDuration),
+            More(Stat.EarthquakeSkillAftershockAilmentDamagePlusPctFinalPer100msDuration));
+    }
+
+    static void ScheduleEarthquakeAftershockLocked(Player player, ushort skillId,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
+        (int X, int Y) centre, ushort sequence, AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical,
+        SkillCriticalRoll critical, double now, double radiusMore, double damageMore, RuthlessUse ruthlessUse, bool cryExerted,
+        bool seismicExerted, int? rallyingDamage, (uint Id, (int X, int Y) At)? mirage = null)
+    {
+        var session = ProjectilesFor(player);
+        if (mirage is null && session.EarthquakePending) return;
+        var (seconds, radius, hitMore, ailmentMore) = EarthquakeAftershock(player, admitted);
         var source = CaptureExertedAreaAttack(player, skillId, admitted, hand, weapon, offCritical,
-            More(Stat.EarthquakeSkillAftershockHitDamagePlusPctFinalPer100msDuration) * damageMore,
-            More(Stat.EarthquakeSkillAftershockAilmentDamagePlusPctFinalPer100msDuration) * damageMore, "aftershock",
+            hitMore * damageMore, ailmentMore * damageMore, "aftershock",
             cryExerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
+        if (mirage is not null)
+            source = source with { ProxyActor = mirage, MirageProxy = true };
 
         long at = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now + seconds));
         bool Current() => session.Active && player.PlayerLife != 0;
-        session.ScheduleEarthquake(at, () =>
+        if (mirage is null) session.ScheduleEarthquake(at, Erupt);
+        else session.Runtime.Schedule(at, Erupt);
+
+        void Erupt()
         {
+            if (!Current()) return;
             var hit = AreaSkillHitStrike(player, skillId, gem, centre, centre, immediate: true, sequence,
                 actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0, critical,
                 channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: radius, once: null, repeatDelay: 0,
@@ -96,6 +111,6 @@ public static partial class Game
                 baseChaos: 0, hammer: null, retainedAttack: source, seismicExerted: seismicExerted, rallyingDamage: rallyingDamage);
             if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Earthquake aftershock must not yield.");
             hit.GetAwaiter().GetResult();
-        });
+        }
     }
 }

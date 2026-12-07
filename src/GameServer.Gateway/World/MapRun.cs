@@ -25,6 +25,9 @@ public sealed class MapMods
     /// the fragments' MapFragmentMods stats; how many explicit mods, fragments and scarabs, the scarabs by kind
     /// ("divination", "harvest", …), the map's rarity and corruption. <see cref="Stats"/> is their flat sum.</summary>
     public IReadOnlyList<IReadOnlyDictionary<uint, int>> ExplicitMods { get; init; } = [];
+    /// <summary>Parallel to <see cref="ExplicitMods"/>: <c>Mods.GenerationType</c> (1 = Prefix, 2 = Suffix) so map
+    /// prefix/suffix-only modifiers (Scarab of the Sinistral / Dextral) scale or suppress each side accurately.</summary>
+    public IReadOnlyList<int> ExplicitModKinds { get; init; } = [];
     public IReadOnlyDictionary<uint, int> Implicit { get; init; } = new Dictionary<uint, int>();
     public IReadOnlyDictionary<uint, int> Fragments { get; init; } = new Dictionary<uint, int>();
     public int FragmentCount { get; init; }
@@ -60,7 +63,7 @@ public sealed class MapMods
 
     MapMods Copy(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> fragments, IReadOnlySet<string> flags) => new(stats, Quality)
     {
-        ExplicitMods = ExplicitMods, Implicit = Implicit, Fragments = fragments,
+        ExplicitMods = ExplicitMods, ExplicitModKinds = ExplicitModKinds, Implicit = Implicit, Fragments = fragments,
         FragmentCount = FragmentCount, ScarabCount = ScarabCount, ScarabKinds = ScarabKinds,
         MapRarity = MapRarity, Corrupted = Corrupted, AtlasFamilies = AtlasFamilies, ContentFlags = flags,
     };
@@ -96,9 +99,13 @@ public sealed class MapMods
 
     public double QuantityFactor => Math.Max(0, 100 + Quantity) / 100.0;
     public double PackSizeFactor => Math.Max(0, 100 + PackSize) / 100.0;
+    public double MagicPackSizeFactor => Math.Max(0, 100 + Get(Stat.MapMagicPackSizePlusPct)) / 100.0;
 
     public AreaPopulation.PackScale Packs =>
-        new(PackSizeFactor, ExtraNormalPacks, ExtraMagicPacks, ExtraRarePacks, RarePackIncrease, MagicPackIncrease);
+        new(PackSizeFactor, ExtraNormalPacks, ExtraMagicPacks, ExtraRarePacks, RarePackIncrease, MagicPackIncrease)
+        {
+            MagicPackSize = MagicPackSizeFactor,
+        };
 
     /// <summary>Folded into a spawned monster's life and hit (maximum_life_+% / damage_+%).</summary>
     public Dictionary<uint, int> MonsterEffectStats()
@@ -138,6 +145,7 @@ public sealed class MapRunCatalog
     readonly List<Recipe> _recipes;
     readonly Dictionary<int, ushort> _portalByArea = [];
     readonly Dictionary<int, (int Scale, IReadOnlyList<uint> Stats)> _qualityTypes;
+    readonly Dictionary<int, string> _scarabKindByBaseRow;
     readonly int? _defaultQualityType;
 
     public MapRunCatalog(IReadOnlyDictionary<int, Fragment> fragments, IReadOnlyList<Recipe> recipes,
@@ -148,9 +156,34 @@ public sealed class MapRunCatalog
         foreach (var r in _recipes)
             if (r.PortalVariation != 0) _portalByArea.TryAdd(r.WorldArea, r.PortalVariation);
         _qualityTypes = qualityTypes is null ? [] : new(qualityTypes);
+        _scarabKindByBaseRow = LoadScarabKinds();
         _defaultQualityType = _qualityTypes
             .Where(kv => kv.Value.Stats.Any(s => Program.Stats.Name(s).Contains("item_drop_quantity", StringComparison.OrdinalIgnoreCase)))
             .Select(kv => (int?)kv.Key).FirstOrDefault();
+    }
+
+    static Dictionary<int, string> LoadScarabKinds()
+    {
+        var map = new Dictionary<int, string>();
+        if (!ClientTables.Has("Scarabs") || !ClientTables.Has("ScarabTypes")) return map;
+        var types = ClientTables.Table("ScarabTypes").ToArray();
+        foreach (var row in ClientTables.Table("Scarabs"))
+        {
+            if (row.IntOrNull("Type") is not int t || t < 0 || t >= types.Length) continue;
+            string raw = (types[t].Text("Id") ?? "").Trim();
+            if (raw.Length == 0) continue;
+            // Canonical map_*_scarab_count stat stem (matches client.db Stats.dat 28/28).
+            string kind = raw switch
+            {
+                "Maps" => "map",
+                "Uniques" => "unique",
+                "DivinationCards" => "divination",
+                _ => raw.ToLowerInvariant(),
+            };
+            foreach (int baseRow in row.Ints("Items"))
+                map.TryAdd(baseRow, kind);
+        }
+        return map;
     }
 
     public static MapRunCatalog Load(string folder)
@@ -243,6 +276,7 @@ public sealed class MapRunCatalog
     public MapMods Of(IReadOnlyList<MapDevice.Slot> slots, ModCatalog mods)
     {
         var explicitMods = new List<IReadOnlyDictionary<uint, int>>();
+        var explicitModKinds = new List<int>();
         var implicitStats = new Dictionary<uint, int>();
         var fragmentStats = new Dictionary<uint, int>();
         var scarabKinds = new Dictionary<string, int>();
@@ -256,11 +290,22 @@ public sealed class MapRunCatalog
                 quality = slot.Quality;
                 rarity = slot.Rarity;
                 corrupted = slot.Corrupted;
+                // The map item's own local_explicit_mod_effect_+% (the corruption implicit) raises each of its explicit
+                // values first, rounded down as on any other item; the Atlas map-mod effect then applies on top
+                // (estimated: the order is not in the client data). The local stat is not an area stat.
+                int ownEffect = ItemModStats.LocalValue(new Item(0, [], 0) { Mods = slot.Mods }, mods,
+                    Stat.LocalExplicitModEffectPlusPct);
                 foreach (var mod in slot.Mods.Where(m => m.Section == ModSection.Explicit))
                 {
                     var own = new Dictionary<uint, int>();
                     AddItemMods(own, [mod], mods);
+                    // Only stats the client marks scalable (Stats.IsScalable): rule ids, flags and counts keep their value.
+                    if (ownEffect != 0 && mods.ByHash(mod.Hash) is { } row)
+                        foreach (var stat in row.Stats)
+                            if (stat.Scalable && own.TryGetValue(stat.Id, out int value))
+                                own[stat.Id] = ItemModStats.Scale(value, ownEffect);
                     explicitMods.Add(own);
+                    explicitModKinds.Add(mods.ByHash(mod.Hash)?.GenerationType ?? 0);
                 }
                 AddItemMods(implicitStats, [.. slot.Mods.Where(m => m.Section != ModSection.Explicit)], mods);
                 AddQuality(implicitStats, slot.Quality, slot.AlternateQualityType);
@@ -269,12 +314,15 @@ public sealed class MapRunCatalog
             {
                 fragmentCount++;
                 AddModRows(fragmentStats, fragment.ModRows, mods);
-                // A scarab's BaseItemTypes Id (Metadata/Items/MapFragments/ScarabDivination2 …) names its kind.
                 string leaf = slot.BaseId.Split('/')[^1];
                 if (leaf.StartsWith("Scarab", StringComparison.Ordinal))
                 {
                     scarabCount++;
-                    if (System.Text.RegularExpressions.Regex.Match(leaf, @"^Scarab([A-Za-z]+?)\d") is { Success: true } kind)
+                    if (_scarabKindByBaseRow.TryGetValue(slot.BaseRow, out string? canonicalKind))
+                    {
+                        scarabKinds[canonicalKind] = scarabKinds.GetValueOrDefault(canonicalKind) + 1;
+                    }
+                    else if (System.Text.RegularExpressions.Regex.Match(leaf, @"^Scarab([A-Za-z]+?)\d") is { Success: true } kind)
                     {
                         string name = kind.Groups[1].Value.ToLowerInvariant();
                         if (name.EndsWith("new", StringComparison.Ordinal) && name.Length > 3) name = name[..^3];
@@ -288,7 +336,7 @@ public sealed class MapRunCatalog
             foreach (var (id, value) in part) sum[id] = sum.GetValueOrDefault(id) + value;
         return new MapMods(sum, quality)
         {
-            ExplicitMods = explicitMods, Implicit = implicitStats, Fragments = fragmentStats, FragmentCount = fragmentCount,
+            ExplicitMods = explicitMods, ExplicitModKinds = explicitModKinds, Implicit = implicitStats, Fragments = fragmentStats, FragmentCount = fragmentCount,
             ScarabCount = scarabCount, ScarabKinds = scarabKinds, MapRarity = rarity, Corrupted = corrupted,
         };
     }

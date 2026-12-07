@@ -55,7 +55,23 @@ public static partial class Game
         if (duration <= 0) return null;
         var (loop, impact) = StormCallArt(Get(Stat.SkillArtVariation));
         return new(SkillDurationModifiers.Seconds(duration, _ => 0, Get), loop, impact,
-            StormCallImpactArtSeconds, StrikesTogether: true);
+            StormCallImpactArtSeconds, StrikesTogether: Get(Stat.MonsterStormcallIndividuallyTrigger) == 0);
+    }
+
+    internal static MonsterDelayedStrike? ExileVaalStormCallStrikeOf(Func<uint, int> get)
+    {
+        int baseDuration = get(Stat.BaseSkillEffectDuration);
+        int baseDelay = get(Stat.VaalStormCallBaseDelayMs);
+        if (baseDuration <= 0 || baseDelay <= 0) return null;
+        double seconds = SkillDurationModifiers.Seconds(baseDuration, _ => 0,
+            stat => get(stat) + (stat == Stat.SkillEffectDurationPlusPct ? get(Stat.StormCallDurationPlusPct) : 0));
+        var (loop, impact) = StormCallArt(get(Stat.SkillArtVariation));
+        return new(seconds, loop, impact, StormCallImpactArtSeconds, StrikesTogether: false)
+        {
+            PulseSeconds = seconds * baseDelay / baseDuration,
+            PulseRadius = SkillArea.Radius(20, get, spell: true),
+            TargetRadius = SkillArea.Radius(46, get, spell: true),
+        };
     }
 
     sealed record StormCallUse(SkillCriticalRoll? Critical, SacrificeUse Sacrifice, double DamageMore, IntensityCast? Intensity,
@@ -65,7 +81,7 @@ public static partial class Game
     public static async Task PlaceStormCall(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) at,
         int repeat, int? actionToken, CooldownUseTicket? cooldownUse, SkillCriticalRoll? criticalRoll, SacrificeUse sacrifice,
-        double sealDelay = 0, double damageMore = 1)
+        double sealDelay = 0, double damageMore = 1, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null)
     {
         int? castMs = CastMs(player, gem.Effect, skillId);
         if (castMs is null) return;
@@ -74,7 +90,8 @@ public static partial class Game
         delay = sealDelay + castMs.Value / 1000.0 * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
         await AreaDelay(player, Math.Max(0.05, delay));
         await WhilePaused(player);
-        await PlaceStormCallMarker(player, skillId, gem, at, repeat, criticalRoll, sacrifice, damageMore, TokenCurrent);
+        await PlaceStormCallMarker(player, skillId, gem, at, repeat, criticalRoll, sacrifice, damageMore, TokenCurrent,
+            suspendExtraAreas: suspendExtraAreas);
     }
 
     static async Task TriggerStormCall(Player player, ushort skillId,
@@ -91,26 +108,37 @@ public static partial class Game
 
     static async Task PlaceStormCallMarker(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) at, int repeat,
-        SkillCriticalRoll? criticalRoll, SacrificeUse sacrifice, double damageMore, Func<bool> current, bool allowDead = false)
+        SkillCriticalRoll? criticalRoll, SacrificeUse sacrifice, double damageMore, Func<bool> current,
+        bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null)
     {
         if (player.Closed || player.LeavingArea || (!allowDead && player.PlayerLife == 0) || !current()) return;
-        var own = SupportedSkill(player, skillId).Stats;
+        var spell = SupportedSkill(player, skillId);
+        var own = spell.Stats;
         var playerStats = CharacterPlayerStats(player);
         int Own(uint k) => own.GetValueOrDefault(k);
         int Player(uint k) => playerStats.GetValueOrDefault(k);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
         int radius = SkillRadius(player, own, spell: true, gem.Effect);
-        var (loop, _, variation) = StormCallArt(player, gem.Gem);
-        StormCallMarkers.Marker marker;
+        var (loop, impact, variation) = StormCallArt(player, gem.Gem);
         if (!current() || !sacrifice.Current) return;
         double now = AreaTime(player);
         var intensity = CastingIntensity(player, skillId);
         var distiller = CastingMasterDistiller(player, skillId);
-        marker = new(player.TakeObjectId(), skillId, at, now + duration, repeat, player.ProjectileEpoch,
-            sacrifice.AddedChaos(), new StormCallUse(criticalRoll, sacrifice, damageMore, intensity, GhorrDotMore(player, skillId),
-                CastingBeidatSpell(player, skillId)?.More ?? 1, distiller, allowDead));
+        var addedChaos = sacrifice.AddedChaos();
+        var use = new StormCallUse(criticalRoll, sacrifice, damageMore, intensity, GhorrDotMore(player, skillId),
+            CastingBeidatSpell(player, skillId)?.More ?? 1, distiller, allowDead);
+        var marker = new StormCallMarkers.Marker(player.TakeObjectId(), skillId, at, now + duration, repeat,
+            player.ProjectileEpoch, addedChaos, use);
         var markers = player.StormCall;
         lock (markers) markers.Place(marker);
+        if (suspendExtraAreas is not null && !sacrifice.Triggered
+            && playerStats.GetValueOrDefault(Stat.CreateSandMirageOnContactForDamagingNonChannelSpells) > 0)
+        {
+            using var mutation = ProjectileMutation(player, advance: false);
+            if (current() && sacrifice.Current)
+                ProjectilesFor(player).SuspendStormCall(gem, spell, player.Walk.Position(now), at, suspendExtraAreas,
+                    addedChaos, duration, radius, loop, impact, use.DamageMore, use.DotMore, use.BeidatMore);
+        }
         intensity?.Complete();
         Console.WriteLine($"[gateway] {player.Connection.Remote} storm call marker 0x{marker.Object:x} at ({at.X}, {at.Y}), repeat {repeat}, "
             + $"strikes in {duration:0.00}s, radius {radius}; skin variation {variation}: art {loop ?? "none"}");
@@ -225,6 +253,47 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
+        internal void SuspendStormCall((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem spell,
+            (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas,
+            int addedChaos, double duration, int radius, string? loop, string? impact,
+            double damageMore, double dotMore, double beidatMore)
+        {
+            if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
+                || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos) is not { } snapshot)
+                return;
+
+            int chanceOnCast = spell.Stats.GetValueOrDefault(Stat.StormCallChanceToStrikeOnCastPct);
+            bool leavesBlood = SkillsFor(Player).EffectId(gem.Effect) == "StormCallAltX";
+            QueueSuspendedMirage(suspension, gem.Effect, gem.Level, spell.Stats, from, aim, (id, body) =>
+            {
+                bool Current() => Active && Player.PlayerLife > 0
+                    && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
+                var saved = snapshot with { Actor = id, Origin = from };
+                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls);
+                long delay = ProjectileRuntime.Time(duration);
+                long end = Runtime.Now + delay;
+                foreach (var at in extraAreas.Prepend(aim))
+                {
+                    if (loop is not null && delay > 0) Effect(at.X, at.Y, loop, delay,
+                        positionedFlags0: EffectObject.FixedRotation);
+                    if (chanceOnCast > 0 && AreaRng(Player).Next(100) < chanceOnCast) Strike(at);
+                    ScheduleContact(end, Current, () => Strike(at));
+                }
+                return Task.FromResult(end);
+
+                void Strike((int X, int Y) at)
+                {
+                    if (impact is not null) Effect(at.X, at.Y, impact, ProjectileRuntime.Time(StormCallImpactArtSeconds),
+                        radius, positionedFlags0: EffectObject.FixedRotation, artRadius: 250);
+                    ReplayDelayedMirageHit(gem, saved, at, radius, critical, Current,
+                        damageMore, beidatMore * suspension.More);
+                    if (leavesBlood)
+                        PlaceStormCallBlood(at, radius, spell.Stats, saved.HitInputs.Caster,
+                            damageMore * dotMore * suspension.More);
+                }
+            });
+        }
+
         internal void SchedulePlacedStormCall(
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, PlacedAreaHit placement, Func<bool> current)
         {
@@ -302,13 +371,17 @@ public static partial class Game
             if (mine is { } isMine)
                 increased += Get(isMine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
             double more = StormCallGroundMore.Aggregate(damageMore, (m, key) => m * Math.Max(0, 1 + Own(key) / 100d));
+            if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+                more *= PlayerHitDamage.SpellDamageMore(Caster, DamageTypeHistory.Physical);
+            more *= LifetapDamageOverTimeMore(Player, ProjectileWorldTime(Player), Own);
             double multiplier = Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
             double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d
                 * Math.Max(0, 1 + increased / 100d) * more * multiplier
                 * DamageStats.SkillDotMore(DamageType.Physical, key => ActorScale.Saturate(Get(key)));
             var damage = new SkillDamageContext(SkillHitKind.Spell, caster)
                 .OverTime(new DamageOverTime(DamageType.Physical, dps, duration));
-            PlaceDamageGround(Vector(at), radius, duration, DamageType.Physical, damage.DamagePerSecond, Runtime.Now, TrarthusBloodArt);
+            PlaceDamageGround(Vector(at), radius, duration, DamageType.Physical, damage.DamagePerSecond, Runtime.Now, TrarthusBloodArt,
+                loot: KillLootSupport.Read(own));
         }
     }
 }

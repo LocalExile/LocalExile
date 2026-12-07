@@ -18,6 +18,7 @@ public sealed class PlayerElementalAilments
         public bool AllDamageCanFreeze { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
         public bool AllDamageCanShock { get; init; }
+        public int IgniteDamageIncreasedPct { get; init; }
         /// <summary>The source skill's own stats, for the rules that read more of them than the fields above.</summary>
         public Func<uint, int>? SourceStats { get; init; }
     }
@@ -34,6 +35,7 @@ public sealed class PlayerElementalAilments
     // Lethe Shade: when an ignite was last applied, the onset of the player's damaging-ailment DoT (with the bleed and
     // poison starts in IncomingDamagingAilments). NegativeInfinity while none has landed.
     double latestIgniteStart = double.NegativeInfinity;
+    double latestShockStart = double.NegativeInfinity;
     public double LatestIgniteStart { get { lock (effects) return latestIgniteStart; } }
     public long AddedCount(Kind kind) { lock (effects) return addedCounts[(int)kind]; }
     public void SetExpiryRate(double now, double rate)
@@ -109,6 +111,7 @@ public sealed class PlayerElementalAilments
             Array.Fill(protectedUntil, double.NegativeInfinity);
             carry = 0;
             latestIgniteStart = double.NegativeInfinity;
+            latestShockStart = double.NegativeInfinity;
         }
         if (had) Changed?.Invoke();
     }
@@ -265,7 +268,8 @@ public sealed class PlayerElementalAilments
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
                 Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
-                    * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * SourceFactor(Stat.BurnDamagePlusPct),
+                    * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
+                        + (long)settings.IgniteDamageIncreasedPct) / 100d),
                     4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal));
             }
             if (maxLife == 0) return;
@@ -298,7 +302,9 @@ public sealed class PlayerElementalAilments
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null)
     {
-        if (now < protectedUntil[(int)kind]) return;
+        if (now < protectedUntil[(int)kind]
+            || kind == Kind.Shock && now < latestShockStart + RecentEvents.WindowSeconds
+                && get(Stat.CannotBeShockedIfYouHaveBeenShockedRecently) != 0) return;
         if (canInflict is not null && !canInflict(kind)) return;
         if (AdmissionGate is { } gate && !gate(kind)) return;
         int reducedPct = get(KindStats[(int)kind].SelfDuration);
@@ -311,6 +317,7 @@ public sealed class PlayerElementalAilments
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
         addedCounts[(int)kind]++;
         if (kind == Kind.Ignite) latestIgniteStart = now;
+        else if (kind == Kind.Shock) latestShockStart = now;
         Changed?.Invoke();
     }
 

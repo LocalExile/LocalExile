@@ -68,6 +68,12 @@ public sealed class SocialModule : IModule
             await FriendsFeature.SetStatus(player, InstanceSocial.ReadSocialStatus(bytes));
             return true;
         });
+        GameEvents.Packet(InstanceSocial.PartyOptionsId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            var (leader, mode, scaling) = InstanceSocial.ReadPartyOptions(bytes);
+            await PartyRoster.SetPartyOptions(player, leader, mode, scaling);
+            return true;
+        });
         GameEvents.Packet(InstanceSocial.PublicPartyId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             var (desc, flag) = InstanceSocial.ReadPublicParty(bytes);
@@ -235,6 +241,8 @@ public sealed class SocialModule : IModule
         });
         GameEvents.Packet(InstanceSocial.PartyKickId).Add(module.Manifest.Id, (player, bytes) =>
             PartyRoster.Kick(player, InstanceSocial.ReadPartyKick(bytes)));
+        GameEvents.Packet(InstanceSocial.PartyPromoteId).Add(module.Manifest.Id, (player, bytes) =>
+            PartyRoster.Promote(player, InstanceSocial.ReadPartyPromote(bytes)));
         GameEvents.Packet(InstanceSocial.PartyLeaveId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             return await PartyRoster.LeaveHuman(player, InstanceSocial.ReadPartyAccept(bytes));
@@ -244,8 +252,7 @@ public sealed class SocialModule : IModule
             PartyTravel.Travel(player, InstanceSocial.ReadPartyTravel(bytes)));
         // A "%…" line: only this module knows the party, so it carries the line to the members.
         GameEvents.PartyChat.Add(module.Manifest.Id, PartyChat.Deliver);
-        // Supply out-of-area party members for Act 2 Bandit party votes (WaitingToEnterArea).
-        module.Lifetime.Own(BanditChoices.RegisterPartyMembers(player =>
+        module.Lifetime.Own(global::Game.RegisterPartyMembers(player =>
         {
             uint party = PartyRoster.PartyOf(player);
             return party == 0 ? [] : PartyRoster.Players(party);
@@ -426,6 +433,10 @@ static class SocialFeature
         byte? row = PlayerInventories.Row(inventory);
         var it = row is byte r ? items.Items(r).FirstOrDefault(i => i.Id == itemId) : null;
         if (it is null || ShapeOf(it.Item) is not { } shape) { Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer: item {itemId} not in inventory {inventory}"); return; }
+        // A socketed passive jewel leaves only through the pick-up or a swap (Items.cs: PickUpItem, HeldOntoItem,
+        // PlaceItem), which check the tree it holds up.
+        if (row == PlayerInventories.PassiveJewels) { Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer refused: item {itemId} is socketed in the passive tree"); return; }
+        if (row is byte heldRow && GameEvents.HoldsItems(player, heldRow)) { Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer refused: row {heldRow} keeps item {itemId}"); return; }
         (byte X, byte Y)? cell = x is byte cx && y is byte cy && cx != 0xff ? (cx, cy) : null;
         if (cell is null)
         {
@@ -628,5 +639,9 @@ lock (trade.Lock)
         c.Trade = null;
         c.TradeRequestTo = 0;
         await SendTo(c, InstanceNpcs.TradeClose(other.Id, accepted), $"0x00b9 trade with {CharacterName(other)} {(accepted ? "completed" : "closed")}");
+        if (!c.Closed && !c.LeavingArea)
+            await SendTo(c, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                accepted ? InstanceProtocol.BackendErrorId.TradeAccepted : InstanceProtocol.BackendErrorId.TradeCancelled),
+                $"0x0018 player trade {(accepted ? "accepted" : "cancelled")}");
     }
 }

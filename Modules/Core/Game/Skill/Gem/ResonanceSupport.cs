@@ -42,6 +42,7 @@ public static partial class Game
         public readonly int Epoch = owner.ProjectileEpoch;
         public readonly ResonanceCounter[] Counters = new ResonanceCounter[3];
         public readonly bool[] BuffActive = new bool[3];
+        public readonly int[] Shown = new int[3];
     }
 
     sealed class ResonanceRule(uint gain, uint lowest, ResonanceType[] types)
@@ -72,8 +73,7 @@ public static partial class Game
 
                 state.Counters[i] = new(previous.AmountAt(now), now, now + ResonanceGainSeconds);
                 changed = true;
-                state.BuffActive[i] = true;
-                player.Area.Buffs.Set(player.Id, new(types[i].Buff, player.Id));
+                Show(player, state, i, state.Counters[i].WholeAt(now));
             }
             return changed;
         }
@@ -86,7 +86,11 @@ public static partial class Game
             {
                 var counter = state.Counters[i];
                 int value = counter.WholeAt(now);
-                if (value > 0) stats[types[i].Stat] = value;
+                if (value > 0)
+                {
+                    stats[types[i].Stat] = value;
+                    Show(player, state, i, value);
+                }
                 else if (now >= counter.GainUntil && state.BuffActive[i])
                 {
                     state.BuffActive[i] = false;
@@ -96,6 +100,17 @@ public static partial class Game
             }
             if (Lowest(state, now) is > 0 and var minimum) stats[lowest] = minimum;
             if (double.IsFinite(next)) StatsChangeAt(next + 1e-7, () => ProjectileWorldTime(player));
+        }
+
+        // The Resonance ring reads each element's amount from its buff's stack count (0x1c1 stacks); a buff without one
+        // stays empty however far the counter climbs (live 2026-12-05). The instance keeps its place as the count moves.
+        void Show(Player player, ResonanceState state, int i, int value)
+        {
+            if (state.BuffActive[i] && state.Shown[i] == value) return;
+            state.BuffActive[i] = true;
+            state.Shown[i] = value;
+            player.Area.Buffs.Set(player.Id, new(types[i].Buff, player.Id,
+                Stacks: (ushort)Math.Clamp(value, 0, MaximumResonance), KeepInstance: true));
         }
 
         public bool Clear(Player player)

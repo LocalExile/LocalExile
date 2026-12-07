@@ -140,6 +140,15 @@ public sealed partial class MercenaryModule
 
     // ---- Spawning & Despawning ------------------------------------------------------------------------------------------------
 
+    Task OnPlayerResurrected(Player player)
+    {
+        // A resurrection that changes areas will spawn the follower on entry to the new area.
+        if (player.Closed || player.LeavingArea || player.Companion is not null || IsTownOrHideout(player))
+            return Task.CompletedTask;
+
+        return SpawnActiveCompanionIfEligible(player, LoadRoster(player));
+    }
+
     async Task SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null)
     {
         if (IsTownOrHideout(player)) return;
@@ -174,9 +183,7 @@ public sealed partial class MercenaryModule
                 Team = MercenaryWire.AlliedTeam,
                 StateMachine = hired,
                 MercenaryBuild = build.Hash16,
-                HasDialogue = true,
                 NpcFlags = 0,
-                InteractionFlags = 1,
             });
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var monster)) return;
 
@@ -185,7 +192,6 @@ public sealed partial class MercenaryModule
         monster.IsAlliedCompanion = true;
         monster.IsPermanentCompanion = merc.IsPermanent;
         monster.Aggro = true;
-        RegisterLoadoutNpc(player, id, key, kind, at);
         RecordEntitySync(player, id, looks, computed.ClientStats, monster.Life);
         RecordPlayerSnapshot(player);
 
@@ -244,10 +250,7 @@ public sealed partial class MercenaryModule
             ClearCompanionSelfBuffs(player, comp);
             if (player.Companion?.EntityId == entityId)
                 player.Companion = null;
-            if (loadoutNpcs.TryGetValue(player, out var map))
-                lock (map) map.Remove(entityId);
             RemoveEntitySync(player, entityId);
-            lock (player.Npcs) player.Npcs.Remove(entityId);
             player.Area.Monsters.Remove(entityId);
             player.Instance?.World.Area.Monsters.Remove(entityId);
             player.MinionOrigins.TryRemove(entityId, out _);
@@ -302,7 +305,6 @@ public sealed partial class MercenaryModule
                 player.Area.Monsters.Remove(comp.EntityId);
                 player.Instance?.World.Area.Monsters.Remove(comp.EntityId);
                 player.MinionOrigins.TryRemove(comp.EntityId, out _);
-                lock (player.Npcs) player.Npcs.Remove(comp.EntityId);
             }
             if (loadoutNpcs.TryGetValue(player, out var map))
             {
@@ -1737,10 +1739,21 @@ public sealed partial class MercenaryModule
         comp.PendingAttack = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
             travelLanding, sequence);
 
-        player.Minions.OutputQueue.Add(new(
-            InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
-                attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: actionTargetId),
-            null, comp.EntityId, m, WorldId: comp.EntityId));
+        // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
+        // ordered: 0x1ab followed by the same tick's 0x1ac, as MinionAttacks.MinionSwing and Monsters.PlanMonsterAi
+        // send it. Without the 0x1ac the client keeps the action in its walk-to-target state (the aim is the target's
+        // cell, not the actor's) and never plays the swing, while the server's contact still lands on its own clock:
+        // the Mercenary walked into packs and they died with no attack animation.
+        // A melee strike counts even when the tables flag it RangedAttack (Frost Blades: MonsterAttack.InPlace is true,
+        // yet the client's IceStrike action still walks to the target), so the test is IsMelee, not !InPlace.
+        bool walksToTarget = attack.Use is null && actionTargetId is not null
+            && (SkillsFor(player).IsMelee(skill.Effect) || !attack.InPlace);
+        var action = walksToTarget
+            ? InstanceProtocol.ActionStartedNow(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
+                attack.SkillId, sequence, player.MonsterOrderFlags, actionTargetId!.Value)
+            : InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
+                attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: actionTargetId);
+        player.Minions.OutputQueue.Add(new(action, null, comp.EntityId, m, WorldId: comp.EntityId));
     }
 
     bool CommitCompanionSkillLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now,
@@ -1775,6 +1788,14 @@ public sealed partial class MercenaryModule
                 ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, landAt, radius, now, pending.UseOffHand,
                     sequence: pending.Sequence);
             }
+            return false;
+        }
+
+        // 3b. Blink Arrow / Mirror Arrow clones (Mercenary bow builds: Manyshot, Sniper, Toxicologist, etc.)
+        if (SkillsFor(player).EffectId(effect) is var arrowCloneId
+            && arrowCloneId is "BlinkArrowMercenary" or "MirrorArrowMercenary")
+        {
+            ExecuteCompanionArrowCloneLocked(player, comp, pending, arrowCloneId == "BlinkArrowMercenary", now);
             return false;
         }
 
@@ -2067,6 +2088,40 @@ public sealed partial class MercenaryModule
             if (durMs > 0) lifetime = Math.Clamp(durMs / 1000.0, 3.0, 20.0);
         }
         comp.ActiveSummons.Add(new CompanionSummon(effect, bodyAttack, placeAt, now + lifetime, now + 0.3));
+    }
+
+    static void ExecuteCompanionArrowCloneLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        bool isBlink, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var m = comp.Monster;
+        var here = m.Walk.Position(now);
+        var aim = !pending.Target.Dead && MinionMayTarget(pending.Target)
+            ? pending.Target.Walk.Position(now) : pending.Aim;
+        var cloneAt = isBlink ? pending.From : aim;
+        if (isBlink && pending.TravelLanding is null
+            && CompanionTravelLanding(player, m, here, aim) is { } landing)
+        {
+            m.Walk.Teleport(landing.X, landing.Y, now);
+            player.Minions.OutputQueue.Add(new(
+                InstanceProtocol.Teleport(comp.EntityId, landing.X, landing.Y),
+                null, comp.EntityId, m, WorldId: comp.EntityId));
+        }
+        var bowBase = comp.BaseKit.FirstOrDefault(k => k.Effect != effect && k.Attack.Ranged && !k.Attack.Damage.IsZero)?.Attack
+            ?? UnscaledBaseAttack(comp, effect, pending.Skill.Attack) with { Summon = null, Use = null, Ranged = true, Range = 60 };
+        var cloneAttack = bowBase with { Summon = null, Use = null, Trap = null, Strike = null, ComboSteps = null };
+        const int cloneLimit = 3;
+        while (comp.ActiveSummons.Count(s => s.SourceEffect == effect) >= cloneLimit)
+        {
+            int idx = comp.ActiveSummons.FindIndex(s => s.SourceEffect == effect);
+            if (idx >= 0) comp.ActiveSummons.RemoveAt(idx);
+            else break;
+        }
+        double lifetime = 3.0;
+        var native = GolemData.TrySkill(SkillsFor(player), effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : null;
+        if (native is not null && native.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var durMs)
+            lifetime = Math.Clamp(durMs / 1000.0, 2.0, 20.0);
+        comp.ActiveSummons.Add(new CompanionSummon(effect, cloneAttack, cloneAt, now + lifetime, now + 0.35));
     }
 
     static void ExecuteCompanionTrapThrowLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
@@ -2503,9 +2558,6 @@ public sealed partial class MercenaryModule
 
         if (player.Companion?.EntityId == comp.EntityId)
             player.Companion = null;
-        if (loadoutNpcs.TryGetValue(player, out var map))
-            lock (map) map.Remove(comp.EntityId);
-        lock (player.Npcs) player.Npcs.Remove(comp.EntityId);
 
         byte key = comp.Mercenary.Key;
         MutateRoster(player, r =>

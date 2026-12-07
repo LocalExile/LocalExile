@@ -47,7 +47,8 @@ public sealed class BenchCrafting
         if (Find(row) is not { } recipe || catalog.ByHash(item.TypeHash) is not { } type ||
             !recipe.Classes.Contains(type.ClassRow) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods")) return null;
         bool socketCraft = recipe.Sockets > 0 || recipe.Links > 0 || recipe.Colours.Length > 0;
-        if (item.Corrupted && !socketCraft) return null;
+        bool lockedByCorruption = ItemModStats.IsLockedByCorruption(item, catalog.Mods);
+        if (lockedByCorruption && !socketCraft) return null;
         if (!item.Identified && !socketCraft) return null;
         var costs = recipe.Costs.ToList();
         Item? result = null;
@@ -85,7 +86,8 @@ public sealed class BenchCrafting
                 // 3.29 replaced the single-colour crafts with "At Least N Non-White Sockets" ("NN"/"NNN"/"NNNN" in
                 // CraftingBenchOptions SocketColours): the colours are rerolled and the result keeps at least N coloured.
                 int need = recipe.Colours.Length;
-                var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => item.Sockets[i].Colour != SocketColour.Abyss).ToArray();
+                bool CanRecolour(ItemSocket socket) => socket.Colour == SocketColour.White || SocketColours.IsColoured(socket.Colour);
+                var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => CanRecolour(item.Sockets[i])).ToArray();
                 if (need == 0 || ordinary.Length < need || capacity == 0) return null;
                 var sockets = item.Sockets.ToArray();
                 for (int attempt = 0; attempt < 25 && (attempt == 0 || sockets.Count(s => SocketColours.IsColoured(s.Colour)) < need); attempt++)
@@ -102,7 +104,7 @@ public sealed class BenchCrafting
                 }
                 result = item with { Sockets = sockets };
             }
-            if (item.Corrupted)
+            if (lockedByCorruption)
             {
                 if (catalog.Find(CurrencyEffects.VaalOrb) is not { } vaal) return null;
                 costs.Add((vaal.Hash, recipe.Costs.Sum(c => c.Amount)));

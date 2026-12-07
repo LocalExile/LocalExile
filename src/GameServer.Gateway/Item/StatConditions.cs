@@ -46,7 +46,8 @@ public static class StatConditions
         NotModelled,
     }
 
-    /// <summary>Whether a state means the stat's value counts.</summary>
+    /// <summary>Whether a state means the stat's value counts (existing callers and tests rely on
+    /// <see cref="State.NotModelled"/> counting when no live subject or dedicated consumer decides the condition).</summary>
     public static bool Counts(State state) => state is State.None or State.Holds or State.NotModelled;
 
     /// <summary>The weapon/shield condition of <see cref="Of"/>, as a suffix in the stat id.</summary>
@@ -91,6 +92,7 @@ public static class StatConditions
         "spell_block_while_dual_wielding_%",
         FullShieldSuppression,
         // PanelStats.WhileMoving consumes these live from player.Walk.Moving(now).
+        "life_regeneration_per_minute_while_moving",
         "life_regeneration_rate_per_minute_%_while_moving",
         "life_regeneration_rate_per_minute_%_while_stationary",
         "mana_regeneration_rate_+%_while_moving",
@@ -138,9 +140,21 @@ public static class StatConditions
         "wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%",
         "damage_+1%_per_X_strength_when_in_main_hand",
         "physical_damage_reduction_rating_+1%_per_X_strength_when_in_off_hand",
+        // Focus-gated stats with custom or irregular effects evaluated directly by Focus/Fortification/Ailment logic.
+        "immune_to_status_ailments_while_focused",
+        "evasion_rating_%_as_life_regeneration_per_minute_during_focus",
+        "max_fortification_while_focused_+1_per_5",
+        "enemy_life_leech_from_any_damage_permyriad_while_focused",
+        "enemy_mana_leech_from_any_damage_permyriad_while_focused",
+        // Foulborn elemental luck: HitRollModifiers reads these ids; the lightning one's plain name is a stat of this
+        // build, and folding onto it would leave the roll with nothing.
+        "extra_damage_rolls_with_fire_damage_if_have_blocked_attack_recently",
+        "extra_damage_rolls_with_cold_damage_if_have_suppressed_spell_damage_recently",
+        "extra_damage_rolls_with_lightning_damage_if_have_blocked_spell_recently",
     };
 
     const string FullShieldSuppression = "spell_damage_%_suppressed_while_on_full_energy_shield";
+    const string StaffCastSpeed = "cast_speed_+%_while_holding_staff";
     public const string DuringAnyFlaskEffect = "_during_any_flask_effect";
 
     static readonly string[] StateSuffixes =
@@ -184,6 +198,9 @@ public static class StatConditions
         // The item mods spell the same life/mana states with "when" rather than "while" (Lioneye's Paws, Daresso's
         // Salute, Infernal Mantle); ConditionalItemPools publishes both keys for the same state.
         "_when_on_full_life", "_when_on_low_life", "_when_not_on_low_life", "_when_on_full_mana", "_when_on_low_mana",
+        "_while_you_have_energy_shield", "_while_you_have_arcane_surge", "_while_at_max_rage",
+        "_while_tincture_active", "_while_unencumbered", "_while_wielding_two_different_weapon_types",
+        "_while_focused", "_during_focus",
     ];
 
     const string MagicRingCondition = "_if_magic_ring_equipped";
@@ -214,8 +231,11 @@ public static class StatConditions
             or "extra_damage_taken_from_crit_while_no_power_charges_+%"
             or "no_extra_bleed_damage_while_moving";
 
-    static string? StateSuffix(string statId) =>
-        IsRecipientRule(statId) ? null : StateSuffixes.FirstOrDefault(s => EndsWithCondition(statId, s));
+    static string? StateSuffix(string statId) => statId switch
+    {
+        "damage_+%_on_consecrated_ground" => "_on_consecrated_ground",
+        _ => IsRecipientRule(statId) ? null : StateSuffixes.FirstOrDefault(s => EndsWithCondition(statId, s)),
+    };
 
     /// <summary>The plain stat a conditional id names: <c>spell_damage_+%_while_dual_wielding</c> →
     /// <c>spell_damage_+%</c>, and <c>damage_+%_if_you_have_frozen_enemy_recently</c> → <c>damage_+%</c>. Null when the
@@ -258,11 +278,18 @@ public static class StatConditions
 
     static string? ParsePlainName(string statId)
     {
+        if (statId == StaffCastSpeed) return "cast_speed_+%";
         if (PrideStat(statId) is { } pride) return pride;
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
         {
             string prefix = statId[..property.Index];
+            return PlainOf(prefix) ?? prefix;
+        }
+        var socketColor = SocketColorConditionId.Match(statId);
+        if (socketColor.Success)
+        {
+            string prefix = statId[..socketColor.Index];
             return PlainOf(prefix) ?? prefix;
         }
         var ring = RingConditionId.Match(statId);
@@ -367,6 +394,10 @@ public static class StatConditions
         if (DedicatedConsumers.Contains(statId) || Program.Stats.Key(statId) is uint id
             && (ChargeEffects.Expands(id) || IncomingAilmentEffects.Expands(id))) return null;
         if (candidate is not { } plain) return null;
+        if (statId == "additional_physical_damage_reduction_%_while_affected_by_determination")
+            plain = "base_additional_physical_damage_reduction_%";
+        if (statId == "physical_damage_while_dual_wielding_+%")
+            plain = "physical_attack_damage_+%";
         // Table spellings shared by several conditional rolls, mapped to the existing unconditional consumer.
         plain = plain switch
         {
@@ -449,6 +480,7 @@ public static class StatConditions
             "burning_damage_+%" => "burn_damage_+%",
             "attacks_bleed_on_hit" => "global_bleed_on_hit",
             "gain_crimson_dance" => "keystone_crimson_dance",
+            "gain_vaal_pact" => "keystone_vaal_pact",
             "gain_iron_reflexes" => "keystone_iron_reflexes",
             "you_have_zealots_oath" => "keystone_zealots_oath",
             "life_leech_from_fire_damage_permyriad" => "base_life_leech_from_fire_damage_permyriad",
@@ -457,6 +489,8 @@ public static class StatConditions
             "unaffected_by_bleeding" or "unaffected_by_bleed" => "base_unaffected_by_bleeding",
             "unaffected_by_poison" => "base_unaffected_by_poison",
             "damage_removed_from_mana_before_life_%" => "base_damage_removed_from_mana_before_life_%",
+            "skills_cost_no_mana" => "no_mana_cost",
+            "status_ailments_you_inflict_duration_+%" => "base_all_ailment_duration_+%",
             "physical_damage_reduction_%" or "additional_physical_damage_reduction_%" => "base_additional_physical_damage_reduction_%",
             "minimum_added_cold_damage" => "global_minimum_added_cold_damage",
             "maximum_added_cold_damage" => "global_maximum_added_cold_damage",
@@ -505,6 +539,9 @@ public static class StatConditions
             "unaffected_by_enfeeble" => "virtual_unaffected_by_enfeeble",
             "unaffected_by_flammability" => "virtual_unaffected_by_flammability",
             "unaffected_by_frostbite" => "virtual_unaffected_by_frostbite",
+            "damage_over_time_taken_+%" => "degen_effect_+%",
+            "maximum_total_life_recovery_per_second_from_leech_+%" => "maximum_life_leech_rate_+%",
+            "regenerate_x_mana_per_minute" => "base_mana_regeneration_rate_per_minute",
             _ => plain,
         };
         return exists(plain) ? plain : null;
@@ -551,6 +588,8 @@ public static class StatConditions
             return [.. new[] { "unaffected_by_ignite", "unaffected_by_shock" }.Where(exists)];
         if (plainName == "immune_to_freeze_and_chill")
             return [.. new[] { "base_immune_to_freeze", "base_immune_to_chill" }.Where(exists)];
+        if (plainName == "immune_to_elemental_ailments")
+            return [.. new[] { "base_immune_to_freeze", "base_immune_to_chill", "base_immune_to_ignite", "base_immune_to_shock" }.Where(exists)];
         if (plainName == "cannot_be_chilled_or_frozen")
             return [.. new[] { "base_cannot_be_chilled", "base_cannot_be_frozen" }.Where(exists)];
         if (plainName == "cannot_be_shocked_or_ignited")
@@ -636,7 +675,8 @@ public static class StatConditions
         ("dealt_non_crit", NonCrit, false), ("dealt_non_critical_strike", NonCrit, false),
         ("taunted_an_enemy", TauntedEnemy, false), ("detonated_mines", DetonatedMine, false),
         ("detonated_mine", DetonatedMine, false),
-        ("frozen_enemy", FrozeEnemy, false), ("shocked", ShockedEnemy, false), ("ignited_an_enemy", IgnitedEnemy, false),
+        ("frozen_enemy", FrozeEnemy, false), ("enemy_frozen", FrozeEnemy, false),
+        ("shocked", ShockedEnemy, false), ("ignited_an_enemy", IgnitedEnemy, false),
         ("enemy_chilled", ChilledEnemy, false), ("enemy_shocked", ShockedEnemy, false), ("enemy_ignited", IgnitedEnemy, false),
         ("placed_trap_or_mine", PlacedTrapOrMine, false),
         ("gained_frenzy_charge", GainedFrenzyCharge, false), ("gained_power_charge", GainedPowerCharge, false),
@@ -752,7 +792,8 @@ public static class StatConditions
         if (statId == FullShieldSuppression || IsRecipientRule(statId)) return static _ => State.None;
         // PanelStats.WhileMoving evaluates these live against player.Walk.Moving(now); keep them intact on their own ids.
         // TotemSummonedLocked reads Sleepless Sentries on pre-summon playerStats before SummonedTotem is recorded.
-        if (statId is "life_regeneration_rate_per_minute_%_while_moving"
+        if (statId is "life_regeneration_per_minute_while_moving"
+            or "life_regeneration_rate_per_minute_%_while_moving"
             or "life_regeneration_rate_per_minute_%_while_stationary"
             or "mana_regeneration_rate_+%_while_moving"
             or "has_onslaught_if_totem_summoned_recently"
@@ -766,10 +807,20 @@ public static class StatConditions
             return subject => And(Of(prefix, subject), valid && subject.Value?.Invoke(propertyKey) is int actual
                 ? actual >= minimum ? State.Holds : State.Fails : State.NotModelled);
         }
+        var socketColor = SocketColorConditionId.Match(statId);
+        if (socketColor.Success)
+        {
+            string prefix = statId[..socketColor.Index];
+            string socketKey = $"socket_{socketColor.Groups["slot"].Value}_{socketColor.Groups["c1"].Value}_and_{socketColor.Groups["c2"].Value}";
+            return subject => And(Of(prefix, subject), subject.Value?.Invoke(socketKey) is int matched
+                ? matched != 0 ? State.Holds : State.Fails
+                : subject.Flags is { } sFlags && sFlags.TryGetValue(socketColor.Value, out bool flagActive)
+                    ? flagActive ? State.Holds : State.Fails : State.NotModelled);
+        }
         var ring = RingConditionId.Match(statId);
         if (ring.Success)
         {
-            string ringKey = ring.Value[4..]; // Drop _if_; the source-aware value reader owns slot relationships.
+            string ringKey = ring.Value.StartsWith("_while_", StringComparison.Ordinal) ? ring.Value[7..] : ring.Value[4..];
             string prefix = statId[..ring.Index];
             return subject => And(Of(prefix, subject), subject.Value?.Invoke(ringKey) is int value
                 ? value != 0 ? State.Holds : State.Fails : State.NotModelled);
@@ -901,8 +952,11 @@ public static class StatConditions
             return static subject => subject.OneHanded is bool o ? (o ? State.Holds : State.Fails) : State.NotModelled;
 
         if (StateSuffix(statId) is { } stateSuffix)
-            return subject => subject.Flags is { } stateFlags && stateFlags.TryGetValue(stateSuffix, out bool stateActive)
+        {
+            string flag = stateSuffix == "_on_consecrated_ground" ? "_while_on_consecrated_ground" : stateSuffix;
+            return subject => subject.Flags is { } stateFlags && stateFlags.TryGetValue(flag, out bool stateActive)
                 ? stateActive ? State.Holds : State.Fails : State.NotModelled;
+        }
 
         // "while affected by X": X is a buff the character may carry. Only an ordinary aura the server already runs can
         // be answered; a shrine or a league buff is a subject it does not model yet, so those stats keep their
@@ -989,8 +1043,11 @@ public static class StatConditions
     static readonly System.Text.RegularExpressions.Regex AttributeComparisonId =
         new(@"_if_(?<left>strength|dexterity|intelligence)_(?<op>higher|lower|equal)_than_(?<right>strength|dexterity|intelligence)$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
+    static readonly System.Text.RegularExpressions.Regex SocketColorConditionId =
+        new(@"_if_(?<c1>red|green|blue|white)_and_(?<c2>red|green|blue|white)_socket_on_(?<slot>staff|main_hand_weapon|off_hand_weapon|body_armour|helmet|gloves|boots)$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     static readonly System.Text.RegularExpressions.Regex RingConditionId =
-        new(@"_if_(?:other_ring_is_(?:shaper|elder)_item|(?:left|right)_ring_is_magic_item)$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"(?:_if_(?:other_ring_is_(?:shaper|elder)_item|(?:left|right)_ring_is_magic_item|in_(?:left|right)_ring_slot)|_while_in_(?:left|right)_ring_slot)$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     // These table-local values describe a relationship to the source, then project onto the recipient's stats.
     public static bool SourceLocalCondition(string id) => id is "spell_chance_to_shock_frozen_enemies_%"
@@ -1098,7 +1155,7 @@ public static class StatConditions
     }
 
     static readonly System.Text.RegularExpressions.Regex ThresholdId =
-        new(@"_(?:if_you_have|while(?:_you_have)?)_at_least_(?<n>\d+)_(?<attr>maximum_energy_shield|strength|dexterity|intelligence|rage|mana|life)(?=$|_final$|_\+%$|_%$)", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_(?:if_you_have|while(?:_you_have)?)_at_least_(?<n>\d+)_(?<attr>maximum_energy_shield|maximum_life|maximum_mana|strength|dexterity|intelligence|fortification|rage|mana|life)(?=$|_final$|_\+%$|_%$)", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     static readonly System.Text.RegularExpressions.Regex ResourceDifferenceId =
         new(@"_while_max_(?<left>life|mana|energy_shield)_(?<right>life|mana|energy_shield)_within_(?<n>\d+)$", System.Text.RegularExpressions.RegexOptions.Compiled);
@@ -1115,7 +1172,8 @@ public static class StatConditions
         attribute = m.Groups["attr"].Value switch
         {
             "strength" => "strength", "dexterity" => "dexterity", "intelligence" => "intelligence",
-            "rage" => "rage", "mana" => "mana", "life" => "life",
+            "fortification" => "fortification",
+            "rage" => "rage", "mana" or "maximum_mana" => "mana", "life" or "maximum_life" => "life",
             "maximum_energy_shield" => "energy_shield",
             _ => "",
         };

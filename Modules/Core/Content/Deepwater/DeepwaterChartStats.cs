@@ -92,6 +92,7 @@ public static class DeepwaterChartStats
     // Cached droppable uniques per jewellery class for chart_{ring,amulet,belt}_to_unique_*_%_chance.
     sealed record JewelleryUniques(
         IReadOnlyList<UniqueCatalog.Definition> Source,
+        ItemCatalog Catalog,
         (UniqueCatalog.Definition Def, int DropLevel)[] Rings,
         (UniqueCatalog.Definition Def, int DropLevel)[] Amulets,
         (UniqueCatalog.Definition Def, int DropLevel)[] Belts);
@@ -331,33 +332,22 @@ public static class DeepwaterChartStats
             for (int i = 0; i < drops.Count; i++)
             {
                 var d = drops[i];
-                if (d.Item.FracturedCount > 0 || d.Item.Corrupted || d.Item.Mirrored
-                    || d.Item.Influences != ItemInfluence.None || d.Item.Synthesised || !d.Type.CanBeFractured
-                    || !ItemDrops.EquipmentClasses.Contains(d.Type.Class))
-                    continue;
-                if (d.Item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) continue;
-                bool hasExplicit = false;
-                var mods = d.Item.Mods;
-                for (int m = 0; m < mods.Count; m++)
-                {
-                    if (mods[m].Section == ModSection.Explicit) { hasExplicit = true; break; }
-                }
-                if (!hasExplicit) continue;
+                if (!ItemDrops.EquipmentClasses.Contains(d.Type.Class)) continue;
                 if (rules.FracturedChancePct < 100 && rng.Next(100) >= rules.FracturedChancePct) continue;
-                drops[i] = d with { Item = d.Item with { FracturedCount = 1 } };
+                if (ItemRolls.FractureDropped(d.Item, d.Type, rng) is { } fractured) drops[i] = d with { Item = fractured };
             }
         }
 
         // 7. Items drop corrupted (uses Core/Game's shared CorruptDrops rule).
         if (rules.DropCorrupted)
-            global::Game.CorruptDrops(drops);
+            global::Game.CorruptDrops(drops, rng);
     }
 
     static ItemDrops.Drop? RollUniqueJewellery(ItemCatalog catalog, UniqueCatalog uniques, string itemClass, int itemLevel, Random rng, Func<string, double>? uniqueWeight)
     {
         var all = uniques.All;
         var index = _jewelleryUniques;
-        if (index is null || !ReferenceEquals(index.Source, all))
+        if (index is null || !ReferenceEquals(index.Source, all) || !ReferenceEquals(index.Catalog, catalog))
         {
             var rings = new List<(UniqueCatalog.Definition Def, int DropLevel)>();
             var amulets = new List<(UniqueCatalog.Definition Def, int DropLevel)>();
@@ -370,7 +360,7 @@ public static class DeepwaterChartStats
                 else if (baseType.Class == "Amulet") amulets.Add((def, baseType.DropLevel));
                 else if (baseType.Class == "Belt") belts.Add((def, baseType.DropLevel));
             }
-            _jewelleryUniques = index = new(all, [.. rings], [.. amulets], [.. belts]);
+            _jewelleryUniques = index = new(all, catalog, [.. rings], [.. amulets], [.. belts]);
         }
         var pool = itemClass switch
         {

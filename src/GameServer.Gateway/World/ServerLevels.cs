@@ -106,7 +106,8 @@ public static class ServerLevels
     // The area level an (area, seed) is played at when 0x1d sends one (an opened map's item level): the client generates
     // at it, and the topology and room picks depend on it (MapWorldsChateau seed 1174023763 is chateau_1.dgr at its
     // WorldAreas level 71, chateau_2.dgr at a tier-16 map's 83). Lookups without a level (monster packs, heights,
-    // projectiles) get that generation. Never trimmed: one entry per map instance opened.
+    // projectiles) get that generation. Bounded by MaxPlayed LRU while always preserving active instances.
+    const int MaxPlayed = 256;
     static readonly ConcurrentDictionary<(string Area, uint Seed), int> PlayedLevels = new();
     // The area stats an (area, seed) is played with (0x1d's first list, 1-based Stats ids; InstanceEvents.AreaStats): the
     // generator's extra terrain feature roll reads them as the client's does, so the level is generated with the same list.
@@ -120,25 +121,110 @@ public static class ServerLevels
     // The terrain plugin states an (area, seed) is played with (0x1d extra data, InstanceEvents.TerrainPluginStates): the
     // client's plugin builds its part of the level from them. Part of the cache key (StatsKey).
     static readonly ConcurrentDictionary<(string Area, uint Seed), IReadOnlyDictionary<ushort, byte[]>> PlayedPluginStates = new();
+    // The (area, seed)s played in a HardMode (Ruthless) league, whose 0x1d sets world +0xd7: the client's extra terrain
+    // feature roll then reads the HardMode WorldAreaLeagueChances row (ExtraTerrainFeatures). Part of the cache key
+    // (StatsKey); only recorded for an area whose generation reads it (ReadsHardMode).
+    static readonly ConcurrentDictionary<(string Area, uint Seed), bool> PlayedHardMode = new();
+    static readonly ConcurrentDictionary<string, bool> HardModeAreas = new(StringComparer.Ordinal);
     static readonly ConcurrentDictionary<(string Area, uint Seed), string> PlayedStatsKeys = new();
-    static readonly Dictionary<(string Area, uint Seed), (int Level, string Stats, int Category, string States)> PlayedContexts = new();
+    static readonly Dictionary<(string Area, uint Seed), (int Level, string Stats, int Category, string States, bool HardMode)> PlayedContexts = new();
+    static readonly ConcurrentDictionary<(string Area, uint Seed), long> PlayedUsedAt = new();
     static readonly ConcurrentDictionary<uint, byte[]> DelveTerrains = new();
 
     public static byte[]? DelveTerrain(uint seed) => DelveTerrains.GetValueOrDefault(seed);
     public static Level? PrepareDelve(uint seed, byte level, byte[] terrain)
     {
         if (!DelveTerrains.TryAdd(seed, (byte[])terrain.Clone())) return null;
-        PlayedLevels[("Delve_Main", seed)] = level;
+        lock (Gate)
+        {
+            PlayedLevels[("Delve_Main", seed)] = level;
+            PlayedUsedAt[("Delve_Main", seed)] = Stopwatch.GetTimestamp();
+            TrimPlayedLocked(("Delve_Main", seed));
+        }
         var generated = For("Delve_Main", seed, level);
         if (generated is null) ForgetDelve(seed);
         return generated;
     }
     public static void ForgetDelve(uint seed)
     {
-        DelveTerrains.TryRemove(seed, out _);
-        PlayedLevels.TryRemove(("Delve_Main", seed), out _);
-        foreach (var key in Generated.Keys.Where(k => k.Area == "Delve_Main" && k.Seed == seed))
-        { Generated.TryRemove(key, out _); Live.TryRemove(key, out _); Errors.TryRemove(key, out _); }
+        lock (Gate)
+        {
+            DelveTerrains.TryRemove(seed, out _);
+            EvictPlayedLocked(("Delve_Main", seed));
+            foreach (var key in Generated.Keys.Where(k => k.Area == "Delve_Main" && k.Seed == seed).ToList())
+            { Generated.TryRemove(key, out _); Live.TryRemove(key, out _); Errors.TryRemove(key, out _); }
+        }
+    }
+
+    static string BaseAreaId(string cacheArea)
+    {
+        int cut = cacheArea.IndexOfAny(['@', '#', '~']);
+        return cut < 0 ? cacheArea : cacheArea[..cut];
+    }
+
+    static void TouchPlayed(string areaId, uint seed)
+    {
+        var key = (areaId, seed);
+        if (PlayedUsedAt.ContainsKey(key)) PlayedUsedAt[key] = Stopwatch.GetTimestamp();
+    }
+
+    // Under Gate.
+    static void EvictPlayedLocked((string Area, uint Seed) key)
+    {
+        PlayedContexts.Remove(key);
+        PlayedLevels.TryRemove(key, out _);
+        PlayedStats.TryRemove(key, out _);
+        PlayedCategories.TryRemove(key, out _);
+        PlayedPluginStates.TryRemove(key, out _);
+        PlayedStatsKeys.TryRemove(key, out _);
+        PlayedUsedAt.TryRemove(key, out _);
+    }
+
+    // Under Gate: evicts the least-recently-used inactive entries once any Played* table grows past MaxPlayed,
+    // while preserving every entry held by Generated, Live, active players, live instances (including idle instances
+    // within their lifetime), or active Delve terrains.
+    static void TrimPlayedLocked((string Area, uint Seed)? protect = null)
+    {
+        if (PlayedContexts.Count <= MaxPlayed && PlayedLevels.Count <= MaxPlayed
+            && PlayedStats.Count <= MaxPlayed && PlayedCategories.Count <= MaxPlayed
+            && PlayedPluginStates.Count <= MaxPlayed && PlayedStatsKeys.Count <= MaxPlayed
+            && PlayedUsedAt.Count <= MaxPlayed)
+            return;
+
+        var allKeys = new HashSet<(string Area, uint Seed)>(PlayedContexts.Keys);
+        foreach (var k in PlayedLevels.Keys) allKeys.Add(k);
+        foreach (var k in PlayedStats.Keys) allKeys.Add(k);
+        foreach (var k in PlayedCategories.Keys) allKeys.Add(k);
+        foreach (var k in PlayedPluginStates.Keys) allKeys.Add(k);
+        foreach (var k in PlayedStatsKeys.Keys) allKeys.Add(k);
+        foreach (var k in PlayedUsedAt.Keys) allKeys.Add(k);
+        int excess = allKeys.Count - MaxPlayed;
+        if (excess <= 0) return;
+
+        var protectedKeys = new HashSet<(string Area, uint Seed)>();
+        if (protect is { } p) protectedKeys.Add(p);
+        foreach (var k in Generated.Keys) protectedKeys.Add((BaseAreaId(k.Area), k.Seed));
+        foreach (var (k, weak) in Live)
+            if (weak.TryGetTarget(out _)) protectedKeys.Add((BaseAreaId(k.Area), k.Seed));
+        foreach (var player in Program.InGame.Keys)
+            if (!player.Closed) protectedKeys.Add((player.Layout.Id, player.Seed));
+        foreach (var delveSeed in DelveTerrains.Keys) protectedKeys.Add(("Delve_Main", delveSeed));
+
+        var activeInstanceSeeds = new HashSet<uint>();
+        foreach (var instance in Program.Instances.Snapshot())
+            if (instance.World.Frames.Area is { Seed: > 0 } area)
+                activeInstanceSeeds.Add((uint)area.Seed);
+
+        var evictable = new List<((string Area, uint Seed) Key, long UsedAt)>();
+        foreach (var key in allKeys)
+            if (!protectedKeys.Contains(key) && !activeInstanceSeeds.Contains(key.Seed))
+                evictable.Add((key, PlayedUsedAt.GetValueOrDefault(key)));
+
+        if (evictable.Count == 0) return;
+        evictable.Sort(static (a, b) => a.UsedAt.CompareTo(b.UsedAt));
+        int toEvict = Math.Min(excess, evictable.Count);
+        for (int i = 0; i < toEvict; i++)
+            EvictPlayedLocked(evictable[i].Key);
     }
 
     /// <summary>The exception of a failed generation of (area, seed), while it is among the last ones asked for.</summary>
@@ -149,15 +235,16 @@ public static class ServerLevels
     /// (LabyrinthDay), so the day's seed is part of it and a new day generates the room again.</summary>
     static string CacheArea(string areaId, LabyrinthNodeKey? node) => node is null ? areaId : $"{areaId}@lab{node.Seed}";
 
-    /// <summary>The cache key's part for the area stats, league category and terrain plugin states (area, seed) is
-    /// played with: precomputed when the seed is reserved or updated so <see cref="For(string, uint, int)"/> does not
-    /// re-sort stats or re-hash plugin states on every lookup.</summary>
+    /// <summary>The cache key's part for the area stats, league category, terrain plugin states and HardMode flag (area,
+    /// seed) is played with: precomputed when the seed is reserved or updated so <see cref="For(string, uint, int)"/> does
+    /// not re-sort stats or re-hash plugin states on every lookup.</summary>
     static string StatsKey(string areaId, uint seed) => PlayedStatsKeys.GetValueOrDefault((areaId, seed), "");
 
-    static string FormatStatsKey(string statsKey, int category, string statesKey) =>
+    static string FormatStatsKey(string statsKey, int category, string statesKey, bool hardMode) =>
         (statsKey.Length > 0 ? "#" + statsKey : "")
         + (category != LeagueCategory.None ? $"@c{category}" : "")
-        + (statesKey.Length > 0 ? "~p" + statesKey : "");
+        + (statesKey.Length > 0 ? "~p" + statesKey : "")
+        + (hardMode ? "!hm" : "");
 
     static void StoreStatsKey(string areaId, uint seed, string fullKey)
     {
@@ -184,7 +271,8 @@ public static class ServerLevels
             if (PlayedContexts.TryGetValue((areaId, seed), out var played))
             {
                 PlayedContexts[(areaId, seed)] = played with { States = "" };
-                StoreStatsKey(areaId, seed, FormatStatsKey(played.Stats, played.Category, ""));
+                StoreStatsKey(areaId, seed, FormatStatsKey(played.Stats, played.Category, "", played.HardMode));
+                PlayedUsedAt[(areaId, seed)] = Stopwatch.GetTimestamp();
             }
             else PlayedStatsKeys.TryRemove((areaId, seed), out _);
         }
@@ -198,12 +286,23 @@ public static class ServerLevels
         lock (Gate)
         {
             PlayedLevels[(areaId, seed)] = areaLevel;
+            PlayedUsedAt[(areaId, seed)] = Stopwatch.GetTimestamp();
             if (PlayedContexts.TryGetValue((areaId, seed), out var played))
                 PlayedContexts[(areaId, seed)] = played with { Level = areaLevel };
+            TrimPlayedLocked((areaId, seed));
         }
     }
 
     static int CategoryOf(string areaId, uint seed) => PlayedCategories.GetValueOrDefault((areaId, seed), LeagueCategory.None);
+
+    /// <summary>Whether the generation of the area reads the HardMode flag: its extra terrain feature roll runs
+    /// (<see cref="ExtraTerrainFeatures.RollsFeatures"/>). Towns, hideouts and areas the Gateway does not generate keep one
+    /// context for every league, so a Ruthless player's town is the same seed as a Standard player's.</summary>
+    static bool ReadsHardMode(string areaId) => IsSupported(areaId) && HardModeAreas.GetOrAdd(areaId, static id =>
+    {
+        try { return ExtraTerrainFeatures.RollsFeatures(AreaInfo.Load(Read, id, 1)); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or KeyNotFoundException) { return true; }
+    });
 
     /// <summary>The area level (area, seed) is generated at: <paramref name="areaLevel"/> when given (above 0), else the
     /// one it was played at (<see cref="PlayedLevels"/>), else its WorldAreas level (what the client takes for a 0x1d
@@ -302,13 +401,14 @@ public static class ServerLevels
         int at = LevelOf(areaId, seed, areaLevel);
         var node = LabyrinthDay.NodeFor(areaId, seed);
         var key = (CacheArea(areaId, node) + StatsKey(areaId, seed), seed, at);
-        if (Known(key, out var known)) return known;
+        if (Known(key, out var known)) { TouchPlayed(areaId, seed); return known; }
         lock (Gate)
         {
-            if (Known(key, out known)) return known;
+            if (Known(key, out known)) { TouchPlayed(areaId, seed); return known; }
             var level = Generate(areaId, seed, at, node);
             Generated[key] = new(level);
             if (level is not null) Live[key] = new(level);
+            TouchPlayed(areaId, seed);
             Trim(key);
             return level;
         }
@@ -347,8 +447,9 @@ public static class ServerLevels
             {
                 Live.TryRemove(key, out _);
                 if (key.Area == "Delve_Main" && !Generated.ContainsKey(key))
-                { DelveTerrains.TryRemove(key.Seed, out _); PlayedLevels.TryRemove(("Delve_Main", key.Seed), out _); }
+                { DelveTerrains.TryRemove(key.Seed, out _); EvictPlayedLocked(("Delve_Main", key.Seed)); }
             }
+        TrimPlayedLocked((BaseAreaId(newest.Area), newest.Seed));
     }
 
     /// <summary>The seed an instance is played at (sent in 0x1d). Seed 1 of an area whose seed-1 load the client fails
@@ -382,11 +483,19 @@ public static class ServerLevels
     /// <param name="pluginStates">The terrain plugin states 0x1d's extra data sends (TerrainPlugins <c>__col1</c>, bytes),
     /// which the area's plugin builds its part of the level from.</param>
     public static uint PlayableSeed(string areaId, uint seed, int areaLevel, IReadOnlyDictionary<uint, int>? stats, int category,
-        IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates)
+        IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates) =>
+        PlayableSeed(areaId, seed, areaLevel, stats, category, pluginStates, false);
+
+    /// <inheritdoc cref="PlayableSeed(string, uint, int, IReadOnlyDictionary{uint, int}?, int, IReadOnlyList{ValueTuple{ushort, byte[]}}?)"/>
+    /// <param name="hardMode">The instance is played in a HardMode (Ruthless) league, whose 0x1d sets world +0xd7: the
+    /// extra terrain feature roll reads the HardMode league chances.</param>
+    public static uint PlayableSeed(string areaId, uint seed, int areaLevel, IReadOnlyDictionary<uint, int>? stats, int category,
+        IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates, bool hardMode)
     {
         category = LeagueCategory.Clamp(category);
         var states = (pluginStates ?? []).ToDictionary(p => p.Plugin, p => p.State);
         string statesKey = StatesKey(states);
+        hardMode = hardMode && ReadsHardMode(areaId);
         lock (Gate)
         {
             var snapshot = stats is null ? new Dictionary<uint, int>()
@@ -397,25 +506,34 @@ public static class ServerLevels
             if (!exact && seed == 1 && SeedInPlaceOfOne(areaId) is { } seedOneReplacement) seed = seedOneReplacement;
             uint Reserve(uint candidate)
             {
-                while (PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey))
+                while (PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
                     candidate = Replacements(candidate).First();
-                PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey);
+                PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey, hardMode);
                 PlayedPluginStates[(areaId, candidate)] = states;
                 PlayedCategories[(areaId, candidate)] = category;
+                if (hardMode) PlayedHardMode[(areaId, candidate)] = true;
+                else PlayedHardMode.TryRemove((areaId, candidate), out _);
                 PlayedLevels[(areaId, candidate)] = level;
                 PlayedStats[(areaId, candidate)] = snapshot;
-                StoreStatsKey(areaId, candidate, FormatStatsKey(statsKey, category, statesKey));
+                StoreStatsKey(areaId, candidate, FormatStatsKey(statsKey, category, statesKey, hardMode));
+                PlayedUsedAt[(areaId, candidate)] = Stopwatch.GetTimestamp();
                 return candidate;
             }
             seed = Reserve(seed);
-            if (exact || !IsSupported(areaId) || For(areaId, seed, level) is not null) return seed;
+            if (exact || !IsSupported(areaId) || For(areaId, seed, level) is not null)
+            {
+                TrimPlayedLocked((areaId, seed));
+                return seed;
+            }
             foreach (uint replacement in Replacements(seed))
             {
                 uint other = Reserve(replacement);
                 if (For(areaId, other, level) is null) continue;
                 Console.WriteLine($"[gateway] server levels: {areaId} seed {seed} not generated; played at seed {other}");
+                TrimPlayedLocked((areaId, other));
                 return other;
             }
+            TrimPlayedLocked((areaId, seed));
             return seed;
         }
     }
@@ -445,6 +563,7 @@ public static class ServerLevels
             var area = AreaInfo.Load(Read, areaId, areaLevel) with { PluginName = AreaTerrainPlugins.NameOf };
             if (PlayedStats.TryGetValue((areaId, seed), out var played) && played.Count > 0)
                 area = area with { Stats = played.ToDictionary(s => (int)s.Key, s => s.Value) };
+            if (PlayedHardMode.ContainsKey((areaId, seed))) area = area with { HardMode = true };
             int category = CategoryOf(areaId, seed);
             var pluginStates = PluginStatesOf(areaId, seed);
             var result = LevelGenerator.Generate(files, area, seed, topologyVariant: category, labyrinthNode: node,
@@ -461,7 +580,7 @@ public static class ServerLevels
             // A room's waypoint line when no tile places one (The Ledge).
             if (!objects.Any(o => o.Type == GameServer.Core.Protocol.Instance.WaypointObject.MetadataPath)) objects.AddRange(AreaObjects.RoomWaypoints(result));
             var start = AreaObjects.Start(result);
-            Console.WriteLine($"[gateway] server levels: generated {areaId} seed {seed} level {areaLevel}{(node is null ? "" : $" labyrinth node {node.Row} of day {node.Seed}")}{(area.Stats is { Count: > 0 } s ? $" with {s.Count} area stat(s)" : "")}{(category == LeagueCategory.None ? "" : $" league category {category}")}{(pluginStates is null ? "" : $" with {pluginStates.Count} terrain plugin state(s)")} ({walk.Width}x{walk.Height} cells, " +
+            Console.WriteLine($"[gateway] server levels: generated {areaId} seed {seed} level {areaLevel}{(node is null ? "" : $" labyrinth node {node.Row} of day {node.Seed}")}{(area.Stats is { Count: > 0 } s ? $" with {s.Count} area stat(s)" : "")}{(category == LeagueCategory.None ? "" : $" league category {category}")}{(pluginStates is null ? "" : $" with {pluginStates.Count} terrain plugin state(s)")}{(area.HardMode ? " in HardMode" : "")} ({walk.Width}x{walk.Height} cells, " +
                 $"{objects.Count} tile object(s), {doodads.Placed.Count} doodads){(start is { } st ? $", start ({st.X}, {st.Y})" : "")}, tile hash {result.Grid.Hash()}, in {clock.ElapsedMilliseconds} ms");
             ConnectionPerformance.Server("LevelGen", clock.Elapsed, areaId);
             var roomLinks = new List<PlacedLink>();
@@ -539,7 +658,8 @@ public static class ServerLevels
             && !type.Contains("/QuestChests/", StringComparison.OrdinalIgnoreCase)
             && !type.Contains("/StrongBoxes/", StringComparison.OrdinalIgnoreCase)
             && !type.Contains("/Labyrinth/", StringComparison.OrdinalIgnoreCase)
-            && !type.Contains("/League", StringComparison.OrdinalIgnoreCase));
+            && !type.Contains("/League", StringComparison.OrdinalIgnoreCase)
+            && !type.Contains("TrickChest", StringComparison.OrdinalIgnoreCase));
 
     static bool WithinReach(byte[] cells, int w, int h, int x, int y, int r)
     {
@@ -552,29 +672,34 @@ public static class ServerLevels
         return false;
     }
 
-    // Opened on the first generation and kept.
+    // Opened on the first generation and kept; only used inside Generate under Gate.
     static TerrainCache Files() => _files ??= new TerrainCache(Read);
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DoodadHull?> ModelHulls = new(StringComparer.OrdinalIgnoreCase);
+
+    // Read via GamePack directly (internally locked) so live door/quest hull lookups never race on _files.
+    static DoodadHull? LoadModelHull(string model) => ModelHulls.GetOrAdd(model, static m => DoodadHull.Load(ReadText, m));
+
+    static string? ReadText(string path) => Read(path) is { } data ? GameServer.Data.Terrain.TerrainText.Decode(data) : null;
 
     /// <summary>The cells a model's Hull (its .ao, or the .ao it extends) closes to the player where the object stands, as
     /// the client stamps it (a static object's at its creation, a TriggerableBlockage's when it blocks): the stamped cells
     /// and the ring a stamp gives a value under the player's 2 (<see cref="Walkability.ClosedTo"/>); empty when the model
     /// has none.</summary>
     public static HashSet<(int X, int Y)> ModelWalkCells(string model, int x, int y, float angle, float scale = 1, bool mirrored = false) =>
-        ModelHulls.GetOrAdd(model, m => DoodadHull.Load(Files().Text, m)) is { IsEmpty: false } hull
+        LoadModelHull(model) is { IsEmpty: false } hull
             ? Walkability.ClosedTo(Walkability.WalkCells(hull, new PlacedDoodad(model, x, y, angle, scale, mirrored))) : [];
 
     /// <summary>Whether the model carries a non-empty Hull in its .ao (so walk-only vs projectile-blocking doors can be
     /// distinguished from models that fall back to rectangular door hulls).</summary>
     public static bool HasModelHull(string model) =>
-        !string.IsNullOrEmpty(model) && ModelHulls.GetOrAdd(model, m => DoodadHull.Load(Files().Text, m)) is { IsEmpty: false };
+        !string.IsNullOrEmpty(model) && LoadModelHull(model) is { IsEmpty: false };
 
     /// <summary>The cells a model's Hull closes on the client's projectile/sight layer (layer 1, <c>proj_tri</c> /
     /// <c>proj_circle</c> only, matching <c>0x141d8ad70</c>). Walk-only grate doors return an empty set so blink/dash
     /// travel skills can cross them while walking stays blocked.</summary>
     public static HashSet<(int X, int Y)> ModelSightCells(string model, int x, int y, float angle, float scale = 1, bool mirrored = false) =>
-        ModelHulls.GetOrAdd(model, m => DoodadHull.Load(Files().Text, m)) is { IsEmpty: false } hull
+        LoadModelHull(model) is { IsEmpty: false } hull
             ? Walkability.SightCells(hull, new PlacedDoodad(model, x, y, angle, scale, mirrored)) : [];
 
     static byte[]? Read(string path) => GamePack.Default.TryRead(path);

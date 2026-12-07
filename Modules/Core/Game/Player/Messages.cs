@@ -296,6 +296,7 @@ public static partial class Game
                 bool leapSkill = attack && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
                 if (attack && !leapSkill && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double attackSeconds, use.Slot))
                 {
+                    ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: ignored, the previous attack is still running (attack time {attackSeconds:0.00} s) (t={AreaTime(player):0.000})");
                     continue;
                 }
@@ -365,9 +366,10 @@ public static partial class Game
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
-                    // there at its own speed instead (ShieldCharge.cs).
+                    // there at its own speed instead (ShieldCharge.cs). Flicker Strike commits its server teleport atomically
+                    // with its 0x01ab/0x01b7 send gate below so an unacknowledged use never desyncs player.Walk.
                     if (leap is not null) { CommitLeapSlam(player, leap); movedByCast = leap.Landing != leap.From; }
-                    else if (flicker && flickerTo is { } to) { player.Walk.Teleport(to.Landing.X, to.Landing.Y, at); movedByCast = to.Landing != (px, py); }
+                    else if (flicker && flickerTo is { } to) { movedByCast = to.Landing != (px, py); }
                     else if (resolvedTravel && travelTo is { } fd)
                     {
                         player.Walk.Teleport(fd.X, fd.Y, at);
@@ -387,10 +389,16 @@ public static partial class Game
                 }
                 // With no monster in range, Flicker Strike is not used: no cost, cooldown use or charge.
                 bool noFlickerTarget = false;
+                (int X, int Y)? flickerFrom = null;
                 bool FlickerAdmit()
                 {
-                    double t = Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
-                    flickerTo = FlickerDestination(player, gem.Effect, use.SkillId, player.Walk.Position(t), (use.X, use.Y), 0, t);
+                    double t = ProjectileWorldTime(player);
+                    // Predictive PlayerWalk runs on ClockAt (Move / ApplyMovementSpeed); match that clock for the
+                    // player's cell while querying monster positions on AreaTime (swingAt stays clamped to AreaTime).
+                    double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
+                    var playerAt = player.Walk.Position(walkAt);
+                    flickerFrom = playerAt;
+                    flickerTo = FlickerDestination(player, gem.Effect, use.SkillId, playerAt, (use.X, use.Y), 0, t);
                     noFlickerTarget = flickerTo is null;
                     return !noFlickerTarget;
                 }
@@ -430,7 +438,8 @@ public static partial class Game
                                 (use.X, use.Y)) is not null
                             : null))
                     {
-                        if (noFlickerTarget) await FlickerRefused(player, gem.Name);
+                        ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
+                        if (noFlickerTarget) await FlickerRefused(player, gem.Name, flickerFrom);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
                         else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
                         else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
@@ -456,7 +465,10 @@ public static partial class Game
                 }
                 Mark("begin");
                 bool projectileRuntime = cast && gem.Name is not null && (UsesProjectileRuntime(gem.Effect) || leapSkill || chargeBonus != 0);
-                double? swingAt = attack || player.Connection.LockstepClient ? LockstepScheduledAt(player, at) : null;
+                // Clamp predictive ground-attack swingAt to AreaTime so wall-clock ClockAt ahead of lagged area frames
+                // never schedules hits or NextAttackAt into the future (stalling follow-up attacks).
+                double? swingAt = attack || player.Connection.LockstepClient
+                    ? LockstepScheduledAt(player, leap?.At ?? Math.Min(at, AreaTime(player))) : null;
                 Action? startCharge = null;
                 Task<bool>? castTask = projectileRuntime ? CastGemSkillWithAdmission(player,
                     chargeBonus != 0 ? start => startCharge = start : null, use.SkillId,
@@ -492,12 +504,28 @@ public static partial class Game
                             var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
                                 SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
                             var started = InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
+                            if (flicker && flickerTo is { } to)
+                            {
+                                using (ProjectileMutation(player, phase: "send"))
+                                {
+                                    double t = ProjectileWorldTime(player);
+                                    double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
+                                    player.Walk.Teleport(to.Landing.X, to.Landing.Y, walkAt);
+                                    player.Walk.Face(to.Landing, to.At);
+                                }
+                                return [started, InstanceProtocol.ActionEnded(player.Id),
+                                    InstanceProtocol.Teleport(player.Id, to.Landing.X, to.Landing.Y)];
+                            }
                             return cast ? [started, InstanceProtocol.ActionEnded(player.Id)] : [started];
                         }, echoLog, still: EchoStill);
                     if (acknowledged) await SendNativeCooldownRefresh(player);
-                    else if (ServerTrace.Latency)
-                        Console.WriteLine($"[gateway] {player.Connection.Remote} action echo refused 0x{use.SkillId:x4}:"
-                            + $" ActionCount={player.ActionCount} action={action} life={player.PlayerLife} closed={player.Closed}");
+                    else
+                    {
+                        if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
+                        if (ServerTrace.Latency)
+                            Console.WriteLine($"[gateway] {player.Connection.Remote} action echo refused 0x{use.SkillId:x4}:"
+                                + $" ActionCount={player.ActionCount} action={action} life={player.PlayerLife} closed={player.Closed}");
+                    }
                 };
                 // The action acknowledgement is sent here and not queued behind the projectile presentation: it is a
                 // state reply that the client needs within this use, and the queue's own records (creates, moves, bursts)
@@ -513,12 +541,7 @@ public static partial class Game
                     await CloseInteractionsIfMovingAway(player, (use.X, use.Y), at);
                 if (cooldownUse?.Current(player) == false) continue;
                 if (flickerTo is { } flickerDestination)
-                {
                     await FlickerArt(player, gem.Gem, (px, py), flickerDestination.Landing);
-                    await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, flickerDestination.Landing.X, flickerDestination.Landing.Y),
-                        $"0x01b7 {gem.Name} to ({flickerDestination.Landing.X}, {flickerDestination.Landing.Y}) for monster 0x{flickerDestination.Id:x} "
-                        + $"at ({flickerDestination.At.X}, {flickerDestination.At.Y}) (t={at:0.000})");
-                }
                 if (flicker) await GrantFlickerSpeed(player, use.SkillId);
                 if (flameDash && movedByCast)
                 {
@@ -653,7 +676,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0036 refund passive {node} ({(node <= ushort.MaxValue ? PassivesFor(player).Find((ushort)node)?.Name : null) ?? "unknown"})" +
                     $"{(expansion ? ", expansion node" : "")}, {(gold ? "gold respec" : "refund points")}: {Convert.ToHexString(bytes)}");
                 if (expansion && node <= ushort.MaxValue)
-                    await ChangeClusterPassive(player, (ushort)node, allocate: false);
+                    await ChangeClusterPassive(player, (ushort)node, allocate: false, goldRespec: gold);
                 else if (!expansion && node <= ushort.MaxValue)
                 {
                     if (gold)
@@ -749,6 +772,8 @@ public static partial class Game
                 await UseFlask(player, InstanceItems.ReadUseFlask(bytes));
             else if (id == InstanceItems.UseItemOnId)
                 await UseItemOn(player, InstanceItems.ReadUseItemOn(bytes), Convert.ToHexString(bytes));
+            else if (id == InstanceItems.UseItemOnTwoId)
+                await UseItemOnTwo(player, InstanceItems.ReadUseItemOnTwo(bytes), Convert.ToHexString(bytes));
             else if (id == InstanceItems.UseItemTypeOnId)
             {
                 // Shift held: empty the most recently added matching stack in the inventory before moving to another.
@@ -1277,6 +1302,8 @@ public static partial class Game
         else
             raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
                 : CurrencyResult(player, target.Item, currency.Item.TypeHash, random);
+        // A destruction (a double corruption) has no item to preview.
+        if (ReferenceEquals(raw, VaalCorruption.Destroyed)) return null;
         if (raw is not null && currencyId != CurrencyEffects.HinekorasLock)
             raw = GameEvents.ResolveCurrencyCrafted(player, target.Item, raw, currency.Item.TypeHash, random, currency.Item, preview: true);
         return raw is null ? null : ItemRolls.ClearForesee(raw);

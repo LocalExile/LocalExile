@@ -243,22 +243,38 @@ public sealed class HeistCacheEncounter
             if (box.Stage != "closed") return false;
             box.Stage = "open";
             Save(player, state);
-            await SendWorldRemoval(player, box.Id);
-            await Present(player, box);
+            await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, 6), null);
+            await ChestAnimations.Open(player, box.Id);
         }
         finally { state.Gate.Release(); }
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
             await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
-        await DropLoot(player, box);
-        await ChestAnimations.PlayOpen(player, box.Id, 0);
+        var placed = await PlaceLoot(player, box);
+        if (placed.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
+            {
+                foreach (var (id, ground, log) in placed)
+                    await SendGroundItem(viewer, id, ground, log, justDropped: true);
+            });
         return true;
     }
 
-    static async Task DropLoot(Player player, Box box)
+    // Smuggler's Cache numbers live in world.db loot_constants (heist.cache.*); the literals are the logged fallbacks.
+    static readonly LootConstant MarkersHighBase = new("heist.cache.markers.high.base", 120), MarkersHighPerLevel = new("heist.cache.markers.high.per_level", 10),
+        MarkersHighMin = new("heist.cache.markers.high.random_min", 40), MarkersHighMax = new("heist.cache.markers.high.random_max", 140),
+        MarkersLowBase = new("heist.cache.markers.low.base", 45), MarkersLowPerLevel = new("heist.cache.markers.low.per_level", 3),
+        MarkersLowMin = new("heist.cache.markers.low.random_min", 15), MarkersLowMax = new("heist.cache.markers.low.random_max", 55),
+        MarkersFirstCache = new("heist.cache.markers.first_cache_min", 120),
+        ContractDoubleChance = new("heist.cache.contract_double_chance_pct", 50),
+        BlueprintChanceWithContracts = new("heist.cache.blueprint_chance_pct.with_contracts", 15),
+        BlueprintChanceNoContracts = new("heist.cache.blueprint_chance_pct.no_contracts", 35),
+        RareChance = new("heist.cache.item_rare_chance_pct", 10), MagicChance = new("heist.cache.item_magic_chance_pct", 25);
+
+    static async Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceLoot(Player player, Box box)
     {
-        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
         var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
-        if (stats.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) > 0) return;
+        if (stats.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) > 0) return [];
 
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
@@ -272,25 +288,29 @@ public sealed class HeistCacheEncounter
         if (catalog.Find(HeistCoinId) is { Supported: true } coinType)
         {
             int count = level >= 68
-                ? 120 + (level - 68) * 10 + rng.Next(40, 141)
-                : 45 + Math.Max(0, level - 45) * 3 + rng.Next(15, 56);
+                ? (int)MarkersHighBase.Value + (level - 68) * (int)MarkersHighPerLevel.Value + rng.Next((int)MarkersHighMin.Value, (int)MarkersHighMax.Value + 1)
+                : (int)MarkersLowBase.Value + Math.Max(0, level - 45) * (int)MarkersLowPerLevel.Value + rng.Next((int)MarkersLowMin.Value, (int)MarkersLowMax.Value + 1);
             // First Smuggler's Cache opened in Acts 6-10 guarantees enough Rogue's Markers to introduce Rogue Harbour.
             if (isCampaign && !player.Character.QuestFlags.Contains(UsedHeistCoinFlag))
-                count = Math.Max(count, 120);
+                count = Math.Max(count, (int)MarkersFirstCache.Value);
             int doublePct = stats.GetValueOrDefault(Stat.HeistCoinsFromWorldChestsDoublePct);
             if (doublePct > 0 && rng.Next(100) < doublePct) count *= 2;
             ushort stack = (ushort)Math.Clamp(count, 1, Math.Max(1, (int)coinType.MaxStack));
             drops.Add(new(ItemCatalog.Create(coinType) with { StackSize = stack }, coinType));
         }
 
-        // 2. Contracts (DropLevel <= areaLevel, L48-60+; filtered by Supported so wire serialization never throws).
+        // 2. Contracts (DropLevel <= areaLevel, L48-60+; scaled by Atlas map_heist_contract_item_drop_chance_+% and league rules).
+        double leagueScale = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
         var contracts = catalog.All
             .Where(t => t.Class == "HeistContract" && t.Supported && t.DropLevel <= level
                 && !t.Id.Contains("/QuestContracts/", StringComparison.OrdinalIgnoreCase))
             .ToArray();
         if (contracts.Length > 0)
         {
-            int contractCount = rng.Next(100) < 50 ? 2 : 1;
+            double contractScale = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100.0 * leagueScale;
+            double expected = (rng.Next(100) < ContractDoubleChance.Value ? 2.0 : 1.0) * contractScale;
+            // No fractional draw at scale 1, so the later rolls keep the same sequence as before the scale existed.
+            int contractCount = (int)Math.Floor(expected) + (contractScale != 1.0 && rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
             for (int i = 0; i < contractCount; i++)
             {
                 var cType = contracts[rng.Next(contracts.Length)];
@@ -300,13 +320,14 @@ public sealed class HeistCacheEncounter
             }
         }
 
-        // 3. Blueprints (DropLevel <= areaLevel, L50+; fully wire-supported via HeistBlueprintState).
+        // 3. Blueprints (DropLevel <= areaLevel, L50+; scaled by Atlas map_heist_blueprint_drop_chance_+% and league rules).
         if (level >= 50)
         {
-            int bpChance = contracts.Length > 0 ? 15 : 35;
+            int bpChance = (int)(contracts.Length > 0 ? BlueprintChanceWithContracts.Value : BlueprintChanceNoContracts.Value);
             int increasedChance = isCampaign ? 0 : stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct);
-            int chancePermyriad = (int)Math.Clamp(bpChance * (100L + increasedChance), 0, 10_000);
-            bool dropsBlueprint = increasedChance == 0 ? rng.Next(100) < bpChance
+            int chancePermyriad = (int)Math.Clamp(Math.Round(bpChance * (100.0 + increasedChance) * leagueScale), 0, 10_000);
+            bool dropsBlueprint = increasedChance == 0 && Math.Abs(leagueScale - 1.0) < 1e-9
+                ? rng.Next(100) < bpChance
                 : RandomRolls.Chance(chancePermyriad, 10_000, rng);
             if (dropsBlueprint)
             {
@@ -332,20 +353,23 @@ public sealed class HeistCacheEncounter
             && !player.Character.QuestFlags.Contains(RampartsCacheFlag))
             await SetQuestFlags(player, [RampartsCacheFlag]);
 
+        var placed = new List<(uint Id, WorldItemObject Ground, string Log)>();
         foreach (var drop in ItemDrops.Stacked(drops))
         {
             var at = player.Layout.Near((box.Cell.X + rng.Next(-4, 5), box.Cell.Y + rng.Next(-4, 5)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"Smuggler's Cache drops {drop.Type.Name}", justDropped: true);
+            placed.Add((id, ground, $"Smuggler's Cache drops {drop.Type.Name}"));
         }
+        return placed;
     }
 
     static Item RollHeistItemRarity(Item item, ItemRolls rolls, Random rng)
     {
         int roll = rng.Next(100);
-        if (roll < 10) return rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
-        if (roll < 35) return rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
+        double rare = RareChance.Value;
+        if (roll < rare) return rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
+        if (roll < rare + MagicChance.Value) return rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
         return item;
     }
 

@@ -408,7 +408,7 @@ public sealed partial class UniqueCatalog
     }
 
     public static Item WithUniqueSockets(Item item, ItemCatalog.BaseType type, ItemCatalog items, Random random,
-        bool fixedOnly = false)
+        bool fixedOnly = false, bool naturalDropSockets = false)
     {
         if (item.Rarity == ItemRarity.Unique && type.Id == "Metadata/Items/Armours/BodyArmours/BodyInt1"
             && !item.Mods.Any(m => m.Section == ModSection.Explicit))
@@ -457,20 +457,20 @@ public sealed partial class UniqueCatalog
             int count = Math.Clamp(fixedSockets, 0, SocketLayout.MaximumSockets);
             var requirements = items.Requirements(type);
             var fixedList = new List<ItemSocket>(count);
-            var fixedLinks = new List<byte> { 1 };
             for (int i = 0; i < count; i++)
-            {
                 fixedList.Add(new(allWhite ? SocketColour.White
                     : SocketColours.Roll(requirements, item.ItemLevel, item.Quality, random, noWhite: noWhite)));
-                if (i == 0) continue;
-                if (random.Next(2) == 0) fixedLinks[^1]++;
-                else fixedLinks.Add(1);
-            }
-            return item with { Sockets = fixedList, Links = count > 0 ? fixedLinks : null };
+            var fixedLinks = count > 0 ? ItemCatalog.RollSocketLinks(count, random) : null;
+            return item with { Sockets = fixedList, Links = fixedLinks };
         }
         if (local.Keys.Any(id => id is Stat.LocalHasXSockets or Stat.LocalAllSocketsAreWhite
             or Stat.LocalHasXAbyssSockets or Stat.LocalCannotHaveNonAbyssalSockets)) return item;
         if (fixedOnly) return item;
+        if (naturalDropSockets)
+        {
+            var (natSockets, natLinks) = items.DropSockets(type, item.ItemLevel, random, item.Quality, noWhite);
+            return item with { Sockets = natSockets, Links = natLinks };
+        }
         var (sockets, links) = items.DefaultSockets(type, item.ItemLevel, item.Quality, random, noWhite);
         return item with { Sockets = sockets, Links = links };
     }
@@ -489,20 +489,26 @@ public sealed partial class UniqueCatalog
 
     /// <summary>The rolls of the unique an item is, for currency that rerolls its values; null for any other item.</summary>
     public StatRoll? RollsOf(Item item) =>
-        item.Rarity == ItemRarity.Unique && All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } baseType && baseType.Hash == item.TypeHash
-            && Identity(d, baseType) is { } id && item.NameWords.Contains(id.Word)) is { } definition
-            ? (mod, section, stat) => RollOf(definition, mod, section, stat) : null;
+        DefinitionOf(item) is { } definition ? (mod, section, stat) => RollOf(definition, mod, section, stat) : null;
+
+    /// <summary>The definition a unique item was made from (its base type and name word), or null.</summary>
+    public Definition? DefinitionOf(Item item) =>
+        item.Rarity == ItemRarity.Unique ? All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } baseType
+            && baseType.Hash == item.TypeHash && Identity(d, baseType) is { } id && item.NameWords.Contains(id.Word)) : null;
 
     /// <summary>Ancient Orb ("Reforges a unique equipment as another of the same item class"): another unique of the class,
     /// by <paramref name="weight"/> (ItemDrops.UniqueWeight: a Mageblood stays rare), keeping the item's level, quality,
     /// sockets, links and identified state. Corrupted and mirrored items are refused, and corrupted and Replica uniques are
-    /// not results. Our own limit: only uniques of the same inventory size, which can hold its sockets, so the item fits
+    /// not results. A Foulborn unique reforges too, into an ordinary (non-Foulborn) unique (poewiki "Foulborn unique
+    /// item"). Our own limit: only uniques of the same inventory size, which can hold its sockets, so the item fits
     /// where it lies and no socketed gem is lost.</summary>
     public Item? Reforge(Item item, Func<string, double> weight, Random random)
     {
-        if (item.Rarity != ItemRarity.Unique || item.Corrupted || item.Mirrored || item.Vestigial || item.Foulborn || items.ByHash(item.TypeHash) is not { } current
+        if (item.Rarity != ItemRarity.Unique || item.Corrupted || item.Mirrored || item.Vestigial || items.ByHash(item.TypeHash) is not { } current
             || !ItemDrops.EquipmentClasses.Contains(current.Class)) return null;
         var candidates = new List<(Definition Definition, double Weight)>();
+        var dropLevels = DropDataProvider.Default.Current.UniqueDropLevelsOrEmpty;
+        int ilvl = item.ItemLevel > 0 ? item.ItemLevel : 1;
         foreach (var definition in All)
         {
             if (definition.EncounterOnly || definition.Corrupted || definition.Name.StartsWith("Replica ", StringComparison.Ordinal)
@@ -510,6 +516,10 @@ public sealed partial class UniqueCatalog
                 || type.Class != current.Class || type.Width != current.Width || type.Height != current.Height
                 || Identity(definition, type) is not { } name || item.NameWords.Contains(name.Word)
                 || item.Sockets.Count > CurrencyEffects.SocketCapacity(item, type)) continue;
+            // Retail Ancient Orb enforces unique drop-level requirements against the item's item level.
+            int minLevel = Math.Max(type.DropLevel, definition.MinDropLevel ?? 0);
+            if (dropLevels.TryGetValue(definition.Name, out var dlRow)) minLevel = Math.Max(minLevel, dlRow.MinDropLevel);
+            if (minLevel > ilvl) continue;
             candidates.Add((definition, chance));
         }
         if (candidates.Count == 0) return null;
@@ -523,7 +533,7 @@ public sealed partial class UniqueCatalog
         return Create(chosen, random) is { } created ? created with
         {
             ItemLevel = item.ItemLevel, Quality = item.Quality, Sockets = item.Sockets, Links = item.Links, Identified = item.Identified,
-            SkinTransferSource = item.SkinTransferSource,
+            SkinTransferSource = item.SkinTransferSource, Foulborn = false,
         } : null;
     }
 

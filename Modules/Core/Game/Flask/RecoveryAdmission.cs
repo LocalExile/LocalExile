@@ -50,6 +50,8 @@ public static partial class Game
         if (use.LifePerUse > 0)
         {
             player.RecentEvents.Record(StatConditions.UsedLifeFlask, now);
+            if (character(Stat.RemoveBleedOnLifeFlaskUse) != 0)
+                player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         }
         ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
         // Sample the payer at accepted use, including a hybrid flask whose life recovery goes to a minion.
@@ -66,6 +68,7 @@ public static partial class Game
         // Liveness and the exact source/generation were admitted by 'still' before the charge deduction.
         var (life, mana) = FlaskRecovery.Instant(recovery, lifeBefore, manaBefore, player.PlayerMaxLife,
             LifeCap(player), UnreservedMana(player))!.Value;
+        if (ManaRecoveryBlocked(player, now)) mana = Math.Min(manaBefore, mana);
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRemovesPctMaximumLife) is > 0 and var removeLife)
         {
             uint removed = (uint)Math.Min(life, ((long)player.PlayerMaxLife * removeLife + 99) / 100);

@@ -458,6 +458,23 @@ public static class InstanceProtocol
 
     public const ushort AnimationUpdateId = 0x1b2;
 
+    public const ushort ChestUpdateId = 0x1bd;
+    public const int ChestUpdateLength = 19;
+
+    /// <summary>
+    /// S→C 0x1bd (world group, read <c>0x141fe66d0</c>, write <c>0x141fe6630</c>, dispatched by <c>0x14218ddf0</c> case 7
+    /// onto <c>ClientChest</c>): object header (12 B), u8 <paramref name="opened"/> (<c>Chest+0x168</c>), u8
+    /// <paramref name="locked"/> (<c>Chest+0x169</c>), u8 <paramref name="stage"/> (<c>Chest+0x16d</c>), BE u32
+    /// <paramref name="openerId"/> (19 B total). Updates the chest in place without entity removal/recreation:
+    /// transitioning <c>opened</c> 0→1 invokes <c>ClientChest::OnOpen</c> (<c>0x1415d75e0</c> → <c>0x141e17620</c>), which
+    /// plays the directional open clip from frame 0, clears the closed glow, plays <c>ChestEffects</c> <c>*_Open_AOFile</c>,
+    /// and hides nameplate/minimap icon; changing <c>locked</c> invokes vtable +0xf0 (<c>0x1415d8710</c> → <c>0x1415d8720</c>,
+    /// playing a strongbox's trap warning sound while keeping the lid closed and blocking currency/nameplate).
+    /// </summary>
+    public static byte[] ChestUpdate(uint objectId, bool opened, bool locked = false, byte stage = 0, uint openerId = 0) =>
+        new LoginWriter().U16(ChestUpdateId).U32(objectId).U32(0).U16(0)
+            .U8(opened ? (byte)1 : (byte)0).U8(locked ? (byte)1 : (byte)0).U8(stage).U32(openerId).ToArray();
+
     public const ushort ActorAnimationId = 0x1d1;
 
     /// <summary>S→C 0x1d1: object header, BE float duration, Animation.dat row (not a rig clip index), bool.
@@ -603,11 +620,14 @@ public static class InstanceProtocol
     public static class BackendErrorId
     {
         public const ushort PlayerSlain = 198;
+        public const ushort TradeAccepted = 224;
+        public const ushort TradeCancelled = 225;
         public const ushort FullAtlasPassiveSkillRefund = 236;
         public const ushort ReceivedAtlasRespecPoint1 = 549;
         public const ushort ReceivedAtlasRespecPointN = 550;
         public const ushort ReceivedAtlasPassivePoint1 = 551;
         public const ushort ReceivedAtlasPassivePointN = 552;
+        public const ushort LootAllocationOptionDisabledInHardMode = 590;
     }
 
     /// <summary>
@@ -928,7 +948,7 @@ public static class InstanceProtocol
             case InstanceSocial.FriendAddId: return InstanceSocial.MeasureFriendAddLength(data, out length);
             // 2 + WStr (writer 0x141f98140).
             case InstanceSocial.PartyInviteId or InstanceSocial.PartyKickId or InstanceSocial.PartyTravelId
-                or 0x0097 or InstanceSocial.SocialStatusId
+                or InstanceSocial.PartyPromoteId or InstanceSocial.SocialStatusId
                 or InstanceGuilds.CreateId or InstanceGuilds.InviteId or InstanceGuilds.RemoveMemberId
                 or InstanceGuilds.SetStatusId or InstanceGuilds.RenameId or InstanceGuilds.SetTagId
                 or InstanceSocial.DuelChallengeId:
@@ -1238,6 +1258,9 @@ public static class InstanceProtocol
 /// bytes, AreaState +0xda via 0x142149670): the hideout is the guild's (0x1421719c0). There the Decorations panel and the
 /// editor read the guild's owned list (0x1f4 flags 3, session +0xd630; 0x1408dc0c0, 0x140204fc6) instead of the
 /// account's (flags 1, +0xd618), so a personal hideout leaves it clear; 0x21's own-hideout bit marks that one.
+/// HardMode sets flag 0x22.6 (bit 14, 0x40; no extra wire bytes): the handler (0x142151044) stores it at world +0xd7
+/// (0x142149600), the client's Ruthless switch: the level generator's league rolls read the WorldAreaLeagueChances
+/// HardMode row, the party panel shows PartyQuantityBonusPerAdditionalPlayerHardMode, NPCs use their ShopRuthless set.
 /// Defaults follow the constructor (0x1421a42b0).
 /// B28 is the league category (world +0xd0, <see cref="GameServer.Core.World.LeagueCategory"/>), 60 for none.
 /// </summary>
@@ -1246,7 +1269,7 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
     IReadOnlyDictionary<uint, int>? LeagueStats = null, byte[]? TerrainData = null,
     IReadOnlyList<byte>? AchievementSets = null, bool GuildHideout = false, ushort? ReturnAreaHash = null,
     IReadOnlyDictionary<uint, int>? DisplayStats = null, IReadOnlyList<byte>? Rulesets = null,
-    IReadOnlyList<byte>? PreloadGroups = null)
+    IReadOnlyList<byte>? PreloadGroups = null, bool HardMode = false)
 {
     /// <summary>B20 of a hideout that is not the player's own. The dispatcher (case 6, 0x1421510e4) copies B20 to session
     /// +0xcf38; the HUD (0x140dba5d0) shows "Leave Hideout" (ClientStrings2 HUDLeaveUnownedHideoutButtonLabel,
@@ -1264,7 +1287,7 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
             .U8(B1e).U8(B20).U8(B1f).U8(B24)
             .Bytes([
                 (byte)((hasStats ? 0x40 : 0) | (hasReturnArea ? 0x08 : 0)),
-                (byte)((hasRulesets ? 1 : 0) | (TerrainData is null ? 0 : 4) | (GuildHideout ? 0x80 : 0)),
+                (byte)((hasRulesets ? 1 : 0) | (TerrainData is null ? 0 : 4) | (HardMode ? 0x40 : 0) | (GuildHideout ? 0x80 : 0)),
                 0,
             ])
             .U8(Level).U8(B1d).U8(B28);

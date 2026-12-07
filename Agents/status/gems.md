@@ -9,10 +9,11 @@ Nothing yet.
 
 ## Partly working
 
-- Socketed gem kills emit incremental `0x00c3` XP when exact client math matches, falling back to `0x00bf` otherwise.
-- Icicle Mine variants release their radial or aimed volleys and scale with the detonation chain. Pyroclast
-  variants apply armed mine Fire Exposure, then release a nova and mortars. Stormblast Mine applies its enemy
-  damage-taken aura while armed. The Icicle critical aura is open.
+- Socketed gem kills (the player's own, and minion and brand kills) emit incremental `0x00c3` XP when exact client
+  math matches, falling back to `0x00bf` otherwise.
+- Icicle Mine variants release their radial or aimed volleys, scale with the detonation chain, and apply their
+  armed-mine enemy critical strike chance aura. Pyroclast variants apply armed mine Fire Exposure, then release a
+  nova and mortars. Stormblast Mine applies its enemy damage-taken aura while armed.
 - Trap and mine payloads support Arc chains, Contagion, corpse Offerings, Hexes and Marks, damage brands,
   Storm Call, Firestorm, Frost Bomb and Vortex. Offline checks exercise the paid placement and timed effects.
   Chain Reaction queues nearby armed traps from the same owner on an accepted trigger.
@@ -98,7 +99,8 @@ Nothing yet.
   for gems in their source item, independently of links; automated tests cover their addition and removal.
   Every third Ruthless-supported use is a Ruthless Blow ([25](../docs/protocol/25-gem-supports.md)).
   Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, with damage and resistance
-  bonuses from the lowest counter ([25](../docs/protocol/25-gem-supports.md)).
+  bonuses from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each counter's buff carries its amount,
+  which fills the Resonance ring.
   Local socketed level/quality bonuses apply to physical gems, including support gems, without raising requirements.
   Cast when Damage Taken checks its level cap against an equipment-granted skill's level; Varunastra fits one-hand
   melee skill and support restrictions.
@@ -192,6 +194,9 @@ Nothing yet.
   to grant a timed aura that removes mana costs for the caster and nearby allies while preserving other skill costs.
   Rejuvenation Totem regenerates life for nearby players and minions; the Vaal version also redirects part of allies'
   hit damage into the totem's life.
+  Vaal Ice Shot fires Ice Shot's arrow and summons its Mirage Sharpshooters for the skill duration; each of the
+  player's Ice Shot uses makes them fire Vaal Ice Shot at the target from where they stand, without projectile-count
+  modifiers. Their shooting animation is not played (as with Mirage Archer).
   Offline regressions cover Vaal Heavy Strike contact and knockback, Vaal Arctic Armour mitigation, Blazing Salvo
   impacts and the three Spectral Shield Throw variants.
   Unsupported Vaal casts remain refused even with souls; see [27](../docs/protocol/27-vaal-souls.md).
@@ -226,8 +231,9 @@ Nothing yet.
 - **Gem experience from kills (one gem in the first weapon set checked with the real client).** Every gem socketed in
   an equipped item, in either weapon set, gains 10% of a kill's experience **before the character's level penalty**
   (support gems included; inactive items, gems at their last level and corrupted gems over their cap nothing;
-  quest levels and `/add_xp` give the gems nothing), sent with the kill as 0x00bf item changes, each item once, so the
-  XP bars follow, and saved with the character (`GainGemExperience`, `PlayerInventories.ChangeSocketedGems`;
+  quest levels and `/add_xp` give the gems nothing), sent with the kill as one 0x00c3 share (0x00bf item changes,
+  each item once, when an item would diverge), so the XP bars follow, and saved with the character
+  (`GainGemExperience`, `PlayerInventories.ChangeSocketedGems`;
   [19](../docs/protocol/19-gems.md) §1).
   A kill's share stops one point below the next threshold, where the client shows the "+": it does not level a gem by
   itself (checked live 2026-10-23; rechecked 2026-11-09: a level-4 Fireball stopped at 8598 and levelled only when the

@@ -28,6 +28,10 @@ public static partial class Game
             if (stun != 0)
                 stats[Stat.StunThresholdPlusPct] = ActorScale.Saturate(
                     (long)RageStat(stats, Stat.StunThresholdPlusPct) + (long)stun * value.Effective);
+            if (inputs.Maximum > 0 && value.Effective >= inputs.Maximum
+                && RageStat(stats, Stat.MaximumTotalLifeRecoveryPerSecondFromLeechPlusPctWhileAtMaxRage) is int maxRageLeech and not 0)
+                stats[Stat.MaximumLifeLeechRatePlusPct] = ActorScale.Saturate(
+                    (long)RageStat(stats, Stat.MaximumLifeLeechRatePlusPct) + maxRageLeech);
         }
         int speedPerRage = RageStat(stats, Stat.AttackSpeedPlusPctPerRage);
         long rageAttackSpeed = (long)speedPerRage * value.Effective;
@@ -51,8 +55,9 @@ public static partial class Game
                 (long)RageStat(stats, Stat.MainHandAttackSpeedPlusPct)
                 + pools.AttackSpeedWithIncrease(increased) - pools.AttackSpeedPct);
         }
-        foreach (var (name, amount) in RageStats.Display(value, inputs))
-            if (name is var key) stats[key] = amount;
+        bool grantsSpellDamage = RageStat(stats, Stat.RageGrantsSpellDamageInstead) != 0;
+        foreach (var (key, amount) in RageStats.Display(value, inputs))
+            stats[key] = grantsSpellDamage && key == Stat.AttackDamagePlusPctFinalFromRage ? 0 : amount;
     }
 
     // Only accepted contacts call these, in the same Monsters critical section as life mutation, before any await.
@@ -222,10 +227,24 @@ public static partial class Game
         SkillSnapshotInputs? Inputs = null);
 
     // A Rage value alone cannot identify a skill list: gems, equipment, conditional stats, pools, art and client mode also matter.
+    // A match reads life as the states a build reads (LifeStatus: none, low, full), not the amount (Life, which keeps
+    // its place in the constructor compiled mods call): the skill records read the current life only through those
+    // (low life: a life cost or crit modifier, Blood Price; none: Cast on Death), and their threshold stats are in
+    // Stats. Petrified Blood's own threshold is read when a use pays, not by the records. A degeneration, regeneration
+    // or leech tick that moves the amount within a state keeps the list (2026-12-05: a Blood Rage Slayer built all its
+    // skills again on every tick, 18 ms and 9.9 MB a build in PerfBench skills).
+    public readonly record struct LifeState(bool None, bool Low, bool Full)
+    {
+        public static LifeState Of(Player player, IReadOnlyDictionary<uint, int> stats) => new(player.PlayerLife == 0,
+            CriticalOnLowLife(player.PlayerLife, player.PlayerMaxLife, stats),
+            CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats));
+    }
+
     public sealed record SkillSnapshotInputs(Dictionary<uint, int> Stats,
         InventoryItem[] Equipment, Dictionary<string, CharacterSaves.SavedCosmetic> Cosmetics,
         CharacterStats.Pools Pools, uint Life, bool LockstepClient)
     {
+        public LifeState LifeStatus { get; init; }
         public string Stance { get; init; } = StanceCatalog.BloodSelection;
         public bool RecoveryWaivesManaCost { get; init; }
         public long ItemExtraModsRevision { get; init; }
@@ -235,13 +254,13 @@ public static partial class Game
         public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats) =>
             new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
                 new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
-            { Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
+            { LifeStatus = LifeState.Of(player, stats), Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
               SkillHooksRevision = GameHooks.SkillHooksRevision, SeismicSlamArea = Game.SeismicSlamArea(player) };
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
         {
             if (LockstepClient != player.Connection.LockstepClient || Stance != player.Stance || Pools != player.Pools
-                || Life != player.PlayerLife || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
+                || LifeStatus != LifeState.Of(player, stats) || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
                 || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SkillHooksRevision != GameHooks.SkillHooksRevision
                 || SeismicSlamArea != Game.SeismicSlamArea(player)
                 || Stats.Count != stats.Count

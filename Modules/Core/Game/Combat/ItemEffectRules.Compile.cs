@@ -18,7 +18,7 @@ sealed partial class ItemEffectRules
             if (row.Do.Count > 1 && !row.Do.All(d => (d.Action, d.Target) == ("charge", "self")))
                 throw new FormatException("only charge rules may have several actions");
             foreach (var d in row.Do)
-                if (!Matches(d.TargetArgs, "{}") || d.Action != "recover" && !Matches(d.Value, "{}"))
+                if (!Matches(d.TargetArgs, "{}") || d.Action is not ("recover" or "remove") && !Matches(d.Value, "{}"))
                     throw new FormatException("unsupported target or value arguments");
             var actors = new List<Actor>();
             foreach (var (eventName, eventArgs) in row.When)
@@ -26,6 +26,7 @@ sealed partial class ItemEffectRules
                 if (eventName != trigger) throw new FormatException("expected one event kind per rule");
                 Actor? actor = Matches(eventArgs, "{}") ? Actor.Player
                     : chargeRule && Matches(eventArgs, """{"who":"minion"}""") && trigger is "kill" or "hit" ? Actor.Minion
+                    : chargeRule && Matches(eventArgs, """{"who":"totem"}""") && trigger is "kill" or "hit" or "when_hit" ? Actor.Totem
                     : chargeRule && Matches(eventArgs, """{"who":"monster"}""") && trigger is "hit" or "when_hit" ? Actor.Monster
                     : null;
                 if (actor is not { } who || actors.Contains(who))
@@ -47,17 +48,46 @@ sealed partial class ItemEffectRules
             switch (trigger, action, target)
             {
                 case ("kill", "recover", "self") when Matches(timers, "[]"):
-                    string? condition = row.If.Count == 0 ? null : row.If[0].Condition;
-                    if (condition != null) Take(condition, "{}");
-                    CompileKillRecovery(args, value, Sources("stat"), condition);
+                    CompileKillRecovery(args, value, conditions, Sources("stat"));
+                    break;
+                case ("kill", "remove", "self") when Matches(timers, "[]"):
+                    CompileKillLoss(args, value, Sources("stat"));
+                    break;
+                case ("block", "recover", "self") when Matches(timers, "[]"):
+                    CompileBlockRecovery(args, value, conditions, Take("chance", """{"percent":{"from":"roll"}}"""), Sources("stat"));
+                    break;
+                case ("block", "buff", "self"):
+                    CompileBlockBuff(args, timers, conditions, Take("chance", """{"percent":{"from":"roll"}}"""), Sources("stat"));
+                    break;
+                case ("block", "debuff", "attacker"):
+                    CompileBlockDebuff(args, timers, conditions, Take("chance", """{"percent":{"from":"roll"}}"""), Sources("stat"));
                     break;
                 case ("kill", "buff", "self") when Matches(args, """{"buff":"onslaught"}"""):
                     var stats = Sources("stat");
+                    bool taunted = Take("enemy_taunted", "{}");
                     bool roll = Take("chance", """{"percent":{"from":"roll"}}""");
                     var (seconds, durationStat, fromRoll) = Duration(timers);
-                    if (stats.Length > 1 && (roll || !fromRoll))
-                        throw new FormatException("multiple duration sources require a guaranteed gain from their strongest roll");
-                    onKill.Add(new(stats, roll, seconds, durationStat, fromRoll));
+                    if (taunted)
+                    {
+                        if (roll || !fromRoll)
+                            throw new FormatException("taunted-kill Onslaught requires a guaranteed duration from the roll");
+                        onTauntedKillOnslaughtMs.AddRange(stats);
+                    }
+                    else
+                    {
+                        if (stats.Length > 1 && (roll || !fromRoll))
+                            throw new FormatException("multiple duration sources require a guaranteed gain from their strongest roll");
+                        onKill.Add(new(stats, roll, seconds, durationStat, fromRoll));
+                    }
+                    break;
+                case ("hit", "buff", "self") when Matches(args, """{"buff":"onslaught"}"""):
+                    var hitStats = Sources("stat");
+                    var (_, _, hitFromRoll) = Duration(timers);
+                    if (!hitFromRoll) throw new FormatException("on-hit Onslaught requires duration from the roll");
+                    onHitOnslaughtMs.AddRange(hitStats);
+                    break;
+                case ("kill", "buff", "nearby_enemies"):
+                    CompileNearbyEnemyKillBuff(args, timers, Take("chance", """{"percent":{"from":"roll"}}"""), Sources("stat"));
                     break;
                 case (_, "charge", "self") when ChargeEvents.Contains(trigger):
                     CompileCharges(row, trigger, actors, conditions, Take("chance", """{"percent":{"from":"roll"}}"""),
@@ -87,41 +117,185 @@ sealed partial class ItemEffectRules
 
     static readonly HashSet<string> ChargeEvents = ["kill", "hit", "when_hit", "block", "stun", "skill_use"];
 
-    void CompileKillRecovery(string args, string value, uint[] sources, string? condition)
+    void CompileKillRecovery(string args, string value,
+        Dictionary<string, (int Group, string Condition, bool Negate, string Args)> conditions, uint[] sources)
     {
         if (JsonNode.Parse(args) is not JsonObject recovery) throw new FormatException("expected a recovery pool");
-        string? name = (string?)recovery["pool"];
-        var pool = name switch
+        var poolKind = (string?)recovery["pool"] switch
         {
-            "life" => lifeOnKill,
-            "mana" => manaOnKill,
-            "energy shield" => shieldOnKill,
+            "life" => RecoveryPoolKind.Life,
+            "mana" => RecoveryPoolKind.Mana,
+            "energy shield" => RecoveryPoolKind.EnergyShield,
             _ => throw new FormatException("unknown recovery pool"),
         };
-        var amounts = recovery.Count switch
+        var pool = poolKind switch
         {
-            1 when Matches(value, """{"from":"roll"}""") => pool.Flat,
-            1 when Matches(value, """{"from":"roll","per":"level"}""") => pool.PerLevel,
-            2 when (string?)recovery["of"] == "maximum" && Matches(value, """{"from":"roll"}""") => pool.Percent,
-            _ => throw new FormatException("expected flat, per-level or percent-of-maximum recovery from the roll"),
+            RecoveryPoolKind.Life => lifeOnKill,
+            RecoveryPoolKind.Mana => manaOnKill,
+            _ => shieldOnKill,
         };
-        if (condition != null)
+        if (conditions.Count == 0 && !Matches(value, """{"from":"roll","per":"poison","scale":0.01}""")
+            && !Matches(value, """{"from":"roll","per":"wither"}"""))
         {
-            amounts = (condition, name) switch
+            var amounts = recovery.Count switch
             {
-                ("enemy_ignited_at_death", "life") when amounts == pool.Flat => ignitedLife,
-                ("enemy_chilled_at_death", "life") when amounts == pool.Percent => chilledLifePct,
-                ("enemy_shocked_at_death", "energy shield") when amounts == pool.Flat => shockedShield,
-                ("enemy_frozen_at_death", "mana") when amounts == pool.Flat => frozenMana,
-                _ => throw new FormatException($"unsupported {condition} condition for this recovery amount"),
+                1 when Matches(value, """{"from":"roll"}""") => pool.Flat,
+                1 when Matches(value, """{"from":"roll","per":"level"}""") => pool.PerLevel,
+                2 when (string?)recovery["of"] == "maximum" && Matches(value, """{"from":"roll"}""") => pool.Percent,
+                _ => throw new FormatException("expected flat, per-level or percent-of-maximum recovery from the roll"),
             };
+            foreach (uint stat in sources)
+            {
+                if (!pool.Sources.Add(stat))
+                    throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
+                amounts.Add(stat);
+            }
+            return;
         }
+        bool percent = recovery.Count == 2 && (string?)recovery["of"] == "maximum";
+        if (!percent && recovery.Count != 1)
+            throw new FormatException("expected flat or percent-of-maximum conditional recovery");
+        if (conditions.Count == 0)
+        {
+            if (!percent || poolKind != RecoveryPoolKind.Life)
+                throw new FormatException("per-stack kill recovery supports percent of maximum life");
+            KillCondition perStack = Matches(value, """{"from":"roll","per":"poison","scale":0.01}""")
+                ? KillCondition.PerPoisonPermyriad
+                : Matches(value, """{"from":"roll","per":"wither"}""") ? KillCondition.PerWitherPct
+                : throw new FormatException("unsupported per-stack kill recovery value");
+            foreach (uint stat in sources)
+            {
+                if (!pool.Sources.Add(stat))
+                    throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
+                conditionalKillRecovery.Add(new(stat, poolKind, perStack, Percent: true));
+            }
+            return;
+        }
+        if (conditions.Count != 1 || !Matches(value, """{"from":"roll"}"""))
+            throw new FormatException("conditional kill recovery expects one enemy death condition and value from roll");
+        var entry = conditions.First();
+        if (entry.Value.Group != 0 || entry.Value.Negate || !Matches(entry.Value.Args, "{}"))
+            throw new FormatException($"unsupported {entry.Key} condition");
+        KillCondition cond = (entry.Key, poolKind, percent) switch
+        {
+            ("enemy_ignited_at_death", RecoveryPoolKind.Life, false) => KillCondition.Ignited,
+            ("enemy_chilled_at_death", RecoveryPoolKind.Life, true) => KillCondition.Chilled,
+            ("enemy_shocked_at_death", RecoveryPoolKind.EnergyShield, false) => KillCondition.Shocked,
+            ("enemy_frozen_at_death", RecoveryPoolKind.Mana, false) => KillCondition.Frozen,
+            ("enemy_poisoned_at_death", RecoveryPoolKind.Life, true) => KillCondition.Poisoned,
+            ("enemy_cursed_at_death", RecoveryPoolKind.Life, true) => KillCondition.Cursed,
+            ("enemy_cursed_at_death", RecoveryPoolKind.EnergyShield, true) => KillCondition.Cursed,
+            _ => throw new FormatException($"unsupported {entry.Key} condition for this recovery amount"),
+        };
+        conditions.Remove(entry.Key);
         foreach (uint stat in sources)
         {
             if (!pool.Sources.Add(stat))
                 throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
-            amounts.Add(stat);
+            conditionalKillRecovery.Add(new(stat, poolKind, cond, percent));
         }
+    }
+
+    void CompileKillLoss(string args, string value, uint[] sources)
+    {
+        if (JsonNode.Parse(args) is not JsonObject loss || loss.Count != 2 || (string?)loss["of"] != "maximum"
+            || !Matches(value, """{"from":"roll"}"""))
+            throw new FormatException("kill pool loss requires percent of maximum from roll");
+        var pool = (string?)loss["pool"] switch
+        {
+            "life" => RecoveryPoolKind.Life,
+            "energy shield" => RecoveryPoolKind.EnergyShield,
+            _ => throw new FormatException("unknown loss pool"),
+        };
+        foreach (uint stat in sources) lossOnKill.Add(new(stat, pool));
+    }
+
+    void CompileBlockRecovery(string args, string value,
+        Dictionary<string, (int Group, string Condition, bool Negate, string Args)> conditions, bool chance, uint[] sources)
+    {
+        if (JsonNode.Parse(args) is not JsonObject recovery) throw new FormatException("expected a block recovery object");
+        bool? requiresAttack = null;
+        if (conditions.Remove("skill_type", out var st))
+        {
+            if (st.Group != 0 || st.Negate) throw new FormatException("unsupported skill_type condition");
+            requiresAttack = Matches(st.Args, """{"is":"attack"}""") ? true
+                : Matches(st.Args, """{"is":"spell"}""") ? false
+                : throw new FormatException("unsupported skill_type condition for block");
+        }
+        bool requiresStaff = false;
+        if (conditions.Remove("equipment", out var eq))
+        {
+            if (eq.Group != 0 || eq.Negate || !Matches(eq.Args, """{"is":"staff"}"""))
+                throw new FormatException("unsupported equipment condition for block recovery");
+            requiresStaff = true;
+        }
+        BlockRecoveryKind kind = ((string?)recovery["pool"], (string?)recovery["of"], (string?)recovery["does"]) switch
+        {
+            ("life", "maximum", null) when recovery.Count == 2 && !chance && Matches(value, """{"from":"roll"}""") => BlockRecoveryKind.LifePct,
+            ("mana", "maximum", null) when recovery.Count == 2 && !chance && Matches(value, """{"from":"roll"}""") => BlockRecoveryKind.ManaPct,
+            ("energy shield", "maximum", null) when recovery.Count == 2 && !chance && Matches(value, """{"from":"roll"}""") => BlockRecoveryKind.EnergyShieldPct,
+            ("energy shield", "armour", null) when recovery.Count == 2 && !chance && Matches(value, """{"from":"roll"}""") => BlockRecoveryKind.EnergyShieldPctOfArmour,
+            ("energy shield", null, "start_recharge") when recovery.Count == 2 && chance && Matches(value, "{}") => BlockRecoveryKind.StartEsRecharge,
+            ("ward", null, "restore") when recovery.Count == 2 && chance && Matches(value, "{}") => BlockRecoveryKind.RestoreWard,
+            _ => throw new FormatException($"unsupported block recovery args {args}"),
+        };
+        foreach (uint stat in sources) blockRecovery.Add(new(stat, kind, requiresAttack, requiresStaff, chance));
+    }
+
+    void CompileBlockBuff(string args, string timers,
+        Dictionary<string, (int Group, string Condition, bool Negate, string Args)> conditions, bool chance, uint[] sources)
+    {
+        if (JsonNode.Parse(args) is not JsonObject buffObj || buffObj.Count != 1)
+            throw new FormatException("expected a block buff name");
+        var kind = (string?)buffObj["buff"] switch
+        {
+            "unholy_might" => BlockBuffKind.UnholyMight,
+            "elusive" => BlockBuffKind.Elusive,
+            _ => throw new FormatException("unsupported block buff"),
+        };
+        bool requiresDualWield = false;
+        if (conditions.Remove("equipment", out var eq))
+        {
+            if (eq.Group != 0 || eq.Negate || !Matches(eq.Args, """{"is":"dual_wielding"}"""))
+                throw new FormatException("unsupported equipment condition for block buff");
+            requiresDualWield = true;
+        }
+        double seconds = 0;
+        uint? durationStat = null;
+        if (kind == BlockBuffKind.UnholyMight)
+        {
+            var (s, ds, _) = Duration(timers);
+            seconds = s;
+            durationStat = ds;
+        }
+        else if (!Matches(timers, "[]"))
+            throw new FormatException("elusive uses its own buff duration");
+        foreach (uint stat in sources) blockBuffs.Add(new(stat, kind, chance, seconds, durationStat, requiresDualWield));
+    }
+
+    void CompileBlockDebuff(string args, string timers,
+        Dictionary<string, (int Group, string Condition, bool Negate, string Args)> conditions, bool chance, uint[] sources)
+    {
+        if (JsonNode.Parse(args) is not JsonObject obj || obj.Count != 1 || (string?)obj["debuff"] is not { Length: > 0 } debuff)
+            throw new FormatException("expected a block debuff name");
+        bool requiresShield = false;
+        if (conditions.Remove("equipment", out var eq))
+        {
+            if (eq.Group != 0 || eq.Negate || !Matches(eq.Args, """{"is":"holding_shield"}"""))
+                throw new FormatException("unsupported equipment condition for block debuff");
+            requiresShield = true;
+        }
+        var (seconds, _, _) = Duration(timers);
+        foreach (uint stat in sources) blockDebuffs.Add(new(stat, debuff, chance, seconds, requiresShield));
+    }
+
+    void CompileNearbyEnemyKillBuff(string args, string timers, bool chance, uint[] sources)
+    {
+        if (!chance || JsonNode.Parse(args) is not JsonObject obj || obj.Count != 1
+            || (string?)obj["buff"] is not ("onslaught" or "chaotic_might") and var buff)
+            throw new FormatException("unsupported nearby-enemy kill buff");
+        var (seconds, _, _) = Duration(timers);
+        foreach (uint stat in sources) nearbyEnemyKillBuffs.Add(new(stat, (string)obj["buff"]!, seconds));
     }
 
     // A charge rule: one rule per source stat and action, at the rule's position in its event for each actor. Without a
@@ -239,8 +413,13 @@ sealed partial class ItemEffectRules
                 _ => null,
             },
             ("hit", "enemy_frozen") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Frozen: true },
+            ("hit", "enemy_ignited") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Ignited: true },
+            ("hit", "enemy_chilled") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Chilled: true },
+            ("hit", "enemy_shocked") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Shocked: true },
+            ("hit", "enemy_cursed") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Cursed: true },
             ("hit", "enemy_bleeding") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Bleeding: true },
             ("hit", "enemy_no_armour") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { NoArmour: true },
+            ("hit", "enemy_no_evasion") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { NoEvasion: true },
             ("hit", "enemy_marked") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Marked: true },
             ("hit", "enemy_killed") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Killed: true },
             ("hit", "self_bleeding") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { SelfBleeding: true },
@@ -251,6 +430,10 @@ sealed partial class ItemEffectRules
             ("stun", "used_skill") when !negate && UsedSkills(args) is { } stunSkills =>
                 (e, _) => e is ChargeEvent.Stun { SkillEffect: { } skill } && stunSkills(skill),
             ("kill", "enemy_frozen_at_death") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Kill { Frozen: true },
+            ("kill", "enemy_ignited_at_death") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Kill { Ignited: true },
+            ("kill", "enemy_chilled_at_death") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Kill { Chilled: true },
+            ("kill", "enemy_shocked_at_death") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Kill { Shocked: true },
+            ("kill", "enemy_cursed_at_death") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Kill { Cursed: true },
             ("kill", "enemy_poison_count_at_death") when args.Count == 1 && args["at_least"] is JsonValue bound
                 && bound.TryGetValue<int>(out int threshold) && threshold >= 0 =>
                 (e, _) => e is ChargeEvent.Kill kill && kill.Poisons >= threshold,
@@ -282,6 +465,8 @@ sealed partial class ItemEffectRules
             throw new FormatException("expected one duration timer in seconds");
         if (seconds.Count == 1 && seconds["fixed"] is JsonValue fixedValue)
             return (PositiveSeconds(fixedValue), null, false);
+        if (seconds.Count == 1 && (string?)seconds["from"] == "roll")
+            return (0, null, true);
         if ((double?)seconds["scale"] == 0.001)
         {
             if (seconds.Count == 2 && (string?)seconds["from"] == "roll") return (0, null, true);

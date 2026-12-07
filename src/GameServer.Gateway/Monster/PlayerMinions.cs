@@ -50,12 +50,15 @@ public sealed class PlayerMinions
     /// within the radius (cells).</summary>
     public sealed record Explosion(DamageType Type, int LifePct, int Radius);
 
+    public sealed record MeleeSequence(MonsterAttack Attack, double StartsAt, double Seconds, int Index, int Remaining);
+
     // A reserved contact is host-owned data, so the replacement area owner can finish the same
     // attack at its accepted deadline without keeping an old Game callback alive.
     public sealed record Attack(uint Id, SpawnedMonster Monster, (int X, int Y) From, uint TargetId,
         SpawnedMonster Target, (int X, int Y) To, double ContactAt)
     {
         public bool Started;
+        public MeleeSequence? Repeats { get; init; }
         public double? TemporaryAllyUntil { get; init; }
     }
     public readonly Dictionary<uint, Attack> Attacks = [];
@@ -65,7 +68,7 @@ public sealed class PlayerMinions
     public sealed record RighteousFireRingReceipt(RighteousFireState State, uint Ring);
     public sealed record Output(byte[] Packet, string? Log, uint? TargetId = null, SpawnedMonster? Target = null,
         OutputKind Kind = OutputKind.Packet, double Until = 0, int Action = 0,
-        AreaTransitionObject? Transition = null, MonsterInfo? Kill = null, IReadOnlyList<AcceptedCharges>? Charges = null, byte? InventoryRow = null, IReadOnlyList<uint>? ItemIds = null, (int X, int Y)? At = null, (ushort Row, byte Level)? MonsterType = null,
+        AreaTransitionObject? Transition = null, MonsterInfo? Kill = null, IReadOnlyList<AcceptedCharges>? Charges = null, IReadOnlyList<(byte Row, uint[] Items)>? GemRows = null, long GemLayout = 0, (int X, int Y)? At = null, (ushort Row, byte Level)? MonsterType = null,
         RighteousFireRingReceipt? RighteousFireRing = null, uint? WorldId = null, bool CreatesObject = false, bool RemovesObject = false, byte DeathKind = 0);
     public sealed record AcceptedCharges(bool KillEvent, bool Critical, MonsterRarity Rarity, string? Effect,
         IReadOnlyDictionary<uint, int>? Skill, bool Primary, double At, bool Killed = false, bool Frozen = false,

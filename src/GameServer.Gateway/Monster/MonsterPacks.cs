@@ -318,6 +318,11 @@ public static class AreaPopulation
     public static int PoolSeed(int populationSeed) => unchecked((int)InstanceEntities.ObjectTypeHash(
         FormattableString.Invariant($"mappool:{populationSeed:x8}")));
 
+    // Kept with its earlier signature for compiled mods.
+    public static PackCatalog.AreaPacks ForInstance(PackCatalog.AreaPacks area, int populationSeed,
+        Func<int, bool>? spawnable = null, List<string>? notes = null) =>
+        ForInstance(area, populationSeed, spawnable, notes, 0);
+
     /// <summary>This instance's packs: the area's own scattered packs (a map's Maps.dat signature packs) plus this
     /// instance's draw of <see cref="MapPoolPacks"/> packs from the shared map pool
     /// (<see cref="PackCatalog.AreaPacks.Pool"/>), by their weights, off <see cref="PoolSeed"/>. Everything that picks
@@ -326,15 +331,17 @@ public static class AreaPopulation
     /// <see cref="PackCatalog.AreaPacks.Scattered"/> of the catalog's answer alone gives one variety on a map whose
     /// signature list is one single-entry pack. <paramref name="spawnable"/> leaves out a pool pack with no variety
     /// this server can write; pass the same predicate everywhere or the draws differ. The answer's Pool is empty, so
-    /// calling this on an answer changes nothing. A pure function of (area, populationSeed).</summary>
+    /// calling this on an answer changes nothing. <paramref name="extraPackKinds"/> is added to <see cref="MapPoolPacks"/>
+    /// (the draw order is the same, so a larger count only appends packs). A pure function of (area, populationSeed, count).</summary>
     public static PackCatalog.AreaPacks ForInstance(PackCatalog.AreaPacks area, int populationSeed,
-        Func<int, bool>? spawnable = null, List<string>? notes = null)
+        Func<int, bool>? spawnable, List<string>? notes, int extraPackKinds)
     {
         if (area.Pool.Count == 0) return area;
         var rng = new Random(PoolSeed(populationSeed));
         var pool = area.Pool.Where(s => spawnable is null || s.Pack.Entries.Any(e => spawnable(e.Variety))).ToList();
         var drawn = new List<(PackCatalog.Pack Pack, int Weight)>();
-        while (drawn.Count < MapPoolPacks && pool.Count > 0)
+        int kinds = MapPoolPacks + Math.Max(0, extraPackKinds);
+        while (drawn.Count < kinds && pool.Count > 0)
         {
             var pick = PickPack(pool, rng);
             int at = pool.FindIndex(s => s.Pack.Row == pick.Row);
@@ -548,9 +555,17 @@ public static class AreaPopulation
         int RareIncrease = 0, int MagicIncrease = 0)
     {
         public Func<PackCatalog.Pack, double>? AdditionalSize { get; init; }
+        /// <summary>Additional pack-size factor for Magic packs (e.g. Scarab of Monstrous Lineage, 1.4 = +40%).</summary>
+        public double MagicPackSize { get; init; } = 1;
 
         public double SizeOf(PackCatalog.Pack pack, double basis) =>
             Math.Max(.01, (basis > 0 ? basis : 1) + (AdditionalSize?.Invoke(pack) ?? 0));
+
+        public double SizeOf(PackCatalog.Pack pack, double basis, MonsterRarity rarity)
+        {
+            double s = SizeOf(pack, basis);
+            return rarity == MonsterRarity.Magic && MagicPackSize > 0 && MagicPackSize != 1 ? Math.Max(.01, s * MagicPackSize) : s;
+        }
     }
 
     /// <param name="roomPacks">Points of rooms whose "normal", "magic" and "rare" points place one of the area's scattered
@@ -678,7 +693,7 @@ public static class AreaPopulation
                 : (x, y) => walkable(x, y) && !InSafeZone((x, y), memberSpawnClearance, memberTransitionClearance);
             foreach (int b in AddPack(spawns, taken, namedWalkable, (p.X, p.Y), pack, MonsterRarity.Normal, true, rng, spawnable,
                 b => !IsBoss(b) ? pack.UniqueBossPack : Row(b) >= 0 ? true : (bool?)null,
-                packSize: bossNamed ? 1 : scale.SizeOf(pack, 1), packId: nextPackId++))
+                packSize: bossNamed ? 1 : scale.SizeOf(pack, scale.Size > 0 ? scale.Size : 1, MonsterRarity.Normal), packId: nextPackId++))
                 if (Row(b) is int r and >= 0) placedRows.Add(r);
             placedNamedPacks.Add(name);
             centres.Add((p.X, p.Y));
@@ -790,7 +805,7 @@ public static class AreaPopulation
                 var pack = PickPack(groundMatching.Count > 0 ? groundMatching : packs, rng);
                 int before = spawns.Count;
                 AddPack(spawns, taken, (x, y) => walkable(x, y) && !InSafeZone((x, y), memberSpawnClearance, memberTransitionClearance),
-                    (p.X, p.Y), pack, rarity, true, rng, spawnable, packSize: scale.SizeOf(pack, 1), packId: nextPackId++);
+                    (p.X, p.Y), pack, rarity, true, rng, spawnable, packSize: scale.SizeOf(pack, scale.Size > 0 ? scale.Size : 1, rarity), packId: nextPackId++);
                 if (spawns.Count > before) roomPlaced++;
                 centres.Add((p.X, p.Y));
                 notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): {pack.Id}");
@@ -961,7 +976,7 @@ public static class AreaPopulation
         for (int i = 0; i < plans.Count && spawns.Count - scatteredStart < memberBudget; i++)
         {
             AddPack(spawns, taken, ReachableMember, plans[i].At, plans[i].Pack, rarities[i], true, rng, spawnable,
-                packSize: scale.SizeOf(plans[i].Pack, size), memberLimit: memberBudget - (spawns.Count - scatteredStart), packId: nextPackId++);
+                packSize: scale.SizeOf(plans[i].Pack, size, rarities[i]), memberLimit: memberBudget - (spawns.Count - scatteredStart), packId: nextPackId++);
             placedPacks++;
         }
         notes.Add($"{placedPacks} scattered packs ({rarities.Take(placedPacks).Count(r => r == MonsterRarity.Magic)} magic, {rarities.Take(placedPacks).Count(r => r == MonsterRarity.Rare)} with a rare) " +
@@ -1006,15 +1021,10 @@ public static class AreaPopulation
         bool rollRandom = pack.FixedEntries.Count == 0 || (pack.RandomEntries.Count > 0 && pack.MaxCount > 0);
         if (rollRandom)
         {
+            // MinCount..MaxCount is the variable part only: the client's pack size adds the fixed members (__col1) on
+            // top, e.g. Act8-ThugTorch's 2-4 Arsonists + 1 Smuggler + the Firestarter boss shows as 4-6 (#1175).
             int minRoll = pack.MinCount;
             int maxRoll = Math.Max(minRoll, pack.MaxCount);
-            // In mixed fixed + random packs where MinCount already includes the fixed slots (MinCount >= FixedCount),
-            // subtract the fixed count so random rolls don't double-count the fixed members.
-            if (fixedAdded > 0 && pack.FixedCount > 0 && minRoll >= pack.FixedCount)
-            {
-                minRoll = Math.Max(0, minRoll - fixedAdded);
-                maxRoll = Math.Max(minRoll, maxRoll - fixedAdded);
-            }
             int rolled = rng.Next(minRoll, maxRoll + 1);
             int minMembers = fixedAdded > 0 ? 0 : 1;
             int count = Math.Max(minMembers, (int)Math.Round(rolled * SystemSettings.Default.MonsterPackSizeMultiplier * (packSize > 0 ? packSize : 1)));

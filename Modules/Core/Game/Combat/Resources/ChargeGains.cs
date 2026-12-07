@@ -17,12 +17,26 @@ public abstract record ChargeEvent
     {
         public bool NoArmour { get; init; }
         public bool NoEvasion { get; init; }
+        public bool Ignited { get; init; }
+        public bool Chilled { get; init; }
+        public bool Shocked { get; init; }
+        public bool Cursed { get; init; }
+        public int WitherStacks { get; init; }
+        public bool Taunted { get; init; }
     }
 
     /// <summary>The player killed a hostile monster; <paramref name="Frozen"/>: it was frozen when it died, shattered
     /// included (MonsterElementalAilments.FrozenAtDeath); <paramref name="Poisons"/>: the poisons on it when it died;
     /// <paramref name="Skill"/>: the killing skill's own stats (its supports' included).</summary>
-    public sealed record Kill(MonsterRarity Rarity, bool Frozen = false, int Poisons = 0, Func<uint, int>? Skill = null) : ChargeEvent;
+    public sealed record Kill(MonsterRarity Rarity, bool Frozen = false, int Poisons = 0, Func<uint, int>? Skill = null) : ChargeEvent
+    {
+        public bool Ignited { get; init; }
+        public bool Chilled { get; init; }
+        public bool Shocked { get; init; }
+        public bool Cursed { get; init; }
+        public int WitherStacks { get; init; }
+        public bool Taunted { get; init; }
+    }
 
     /// <summary>A monster's hit reached the player: it landed or was blocked, not evaded (blocking keeps the defender's
     /// when-hit effects, wiki Blocking). <paramref name="Critical"/>: the monster's hit was a critical strike.</summary>
@@ -42,7 +56,10 @@ public abstract record ChargeEvent
     public sealed record Block(bool Spell) : ChargeEvent;
 
     /// <summary>Charges a skill grants outright (Enduring Cry) or the /charges command adds.</summary>
-    public sealed record Grant(ChargeType Type, int Count, string Why) : ChargeEvent;
+    public sealed record Grant(ChargeType Type, int Count, string Why) : ChargeEvent
+    {
+        internal bool Shared { get; init; }
+    }
 
     /// <summary>The /charges command sets a type's count; null type with 0 clears all.</summary>
     public sealed record Set(ChargeType? Type, int Count) : ChargeEvent;
@@ -198,6 +215,7 @@ public static class ChargeGains
     public readonly record struct Gain(ChargeType Type, int Count, string Source, bool ToMaximum = false)
     {
         public const int All = -int.MaxValue;
+        internal bool Shared { get; init; }
     }
 
     /// <summary>Whether a chance (percent) succeeds: never at 0 or below, always at 100 or above, otherwise one
@@ -227,35 +245,35 @@ public static class ChargeGains
     internal static List<Gain> Roll(ChargeEvent e, Func<uint, int> get, WeaponProfile weapon, Random rng, IReadOnlyList<Rule> rules)
     {
         var gains = new List<Gain>();
+        RollInto(e, get, weapon, rng, rules, gains);
+        return gains;
+    }
+
+    internal static void RollInto(ChargeEvent e, Func<uint, int> get, WeaponProfile weapon, Random rng,
+        IReadOnlyList<Rule> rules, List<Gain> gains)
+    {
         switch (e)
         {
             case ChargeEvent.Grant g:
-                if (g.Count > 0) gains.Add(new(g.Type, g.Count, g.Why));
-                return gains;
+                if (g.Count > 0) gains.Add(new(g.Type, g.Count, g.Why) { Shared = g.Shared });
+                return;
             case ChargeEvent.Set:
-                return gains;
+                return;
             case ChargeEvent.Spend spend:
                 if (spend.Count > 0) gains.Add(new(spend.Type, -spend.Count, spend.Why));
-                return gains;
+                return;
         }
         var skill = e switch { ChargeEvent.Hit h => h.Skill, ChargeEvent.Kill k => k.Skill, ChargeEvent.Stun s => s.Skill, _ => null };
-        foreach (var rule in rules)
+        if (rules is Rule[] array)
         {
-            if (!rule.When(e, weapon)) continue;
-            // Once-per-skill-use cap for add_frenzy_charge_on_skill_hit_% across both world fx_rules and legacy rules.
-            if (e is ChargeEvent.Hit { Primary: false } && rule.Stat == Stat.AddFrenzyChargeOnSkillHitPct) continue;
-            int value = get(rule.Stat) + (skill?.Invoke(rule.Stat) ?? 0);
-            int chance = rule.Flag ? (value != 0 ? 100 : 0) : value;
-            if (!Rolls(chance, rng)) continue;
-            var type = rule.Type ?? Charges.Types[rng.Next(Charges.Types.Length)];
-            string label = Stats.Name(rule.Stat);
-            gains.Add(rule.Does switch
-            {
-                Outcome.LoseAll => new(type, Gain.All, label),
-                Outcome.LoseOne => new(type, -1, label),
-                Outcome.ToMaximum => new(type, 1, label, ToMaximum: true),
-                _ => new(type, 1, label),
-            });
+            for (int i = 0; i < array.Length; i++)
+                ApplyRule(array[i], e, get, skill, weapon, rng, gains);
+        }
+        else
+        {
+            int count = rules.Count;
+            for (int i = 0; i < count; i++)
+                ApplyRule(rules[i], e, get, skill, weapon, rng, gains);
         }
         if (e is ChargeEvent.Hit hit)
         {
@@ -267,7 +285,26 @@ public static class ChargeGains
         {
             gains.Add(new(ChargeType.Power, spellPower, Stats.Name(Stat.GainXPowerChargesOnCastingASpell)));
         }
-        return gains;
+    }
+
+    static void ApplyRule(Rule rule, ChargeEvent e, Func<uint, int> get, Func<uint, int>? skill,
+        WeaponProfile weapon, Random rng, List<Gain> gains)
+    {
+        if (!rule.When(e, weapon)) return;
+        // Once-per-skill-use cap for add_frenzy_charge_on_skill_hit_% across both world fx_rules and legacy rules.
+        if (e is ChargeEvent.Hit { Primary: false } && rule.Stat == Stat.AddFrenzyChargeOnSkillHitPct) return;
+        int value = get(rule.Stat) + (skill?.Invoke(rule.Stat) ?? 0);
+        int chance = rule.Flag ? (value != 0 ? 100 : 0) : value;
+        if (!Rolls(chance, rng)) return;
+        var type = rule.Type ?? Charges.Types[rng.Next(Charges.Types.Length)];
+        string label = Stats.Name(rule.Stat);
+        gains.Add(rule.Does switch
+        {
+            Outcome.LoseAll => new(type, Gain.All, label),
+            Outcome.LoseOne => new(type, -1, label),
+            Outcome.ToMaximum => new(type, 1, label, ToMaximum: true),
+            _ => new(type, 1, label),
+        });
     }
 
     /// <summary>"% chance that if you would gain … Charges, you instead gain up to maximum … Charges".</summary>

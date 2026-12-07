@@ -60,6 +60,9 @@ public static class CharacterStats
     {
         // Identifies the transient source snapshot used by this immutable pool calculation, including with-clones.
         public long FortificationRevision { get; init; }
+        public int? ArmourWhileMoving { get; init; }
+        public int SpellBlockEnergyShieldIncrease { get; init; }
+        public int ArmourAt(bool moving) => moving ? ArmourWhileMoving ?? Armour : Armour;
         // Calculated zero attributes are valid; legacy partial pool records may still need class defaults.
         public bool AttributesResolved { get; init; }
         public bool IgnoreAttributeRequirements { get; init; }
@@ -95,6 +98,8 @@ public static class CharacterStats
         public int BaseSpellDodgeChance { get; init; }
         // Real pool builds retain the signed base before the one final floor; legacy partial pools use their rating.
         public long AccuracyBase { get; init; } = Accuracy;
+        public uint? LifeBeforeChaosInoculation { get; init; }
+        public uint LifeBasedHitThreshold => LifeBeforeChaosInoculation ?? Life;
         public int AccuracyAreaMorePct { get; init; }
         public int AccuracyWeaponMorePct { get; init; }
         // Deadeye's Avidity: "5% more Accuracy Rating per Frenzy Charge" (Stats row 20753, PassiveSkills
@@ -166,6 +171,7 @@ public static class CharacterStats
     {
         public bool ConvertSuppressionToSpellDodge { get; init; }
         public int BaseSpellDodgeChance { get; init; }
+        public int MeleeDamageBonusAttributesFromJewels { get; init; }
         public bool NoEnergyShield { get; init; }
         public bool NoEnergyShieldFromIntelligence { get; init; }
         public bool EnergyShieldAdditiveModifiersInsteadApplyToWard { get; init; }
@@ -272,8 +278,9 @@ public static class CharacterStats
             + LifeManaPoolSources.AdditionalMana(level, intel, b);
         int lifeConversion = Math.Clamp(b.LifeToEnergyShieldPct, 0, 100);
         decimal lifeMore = Math.Max(0m, 100m + b.LifeMorePct) / 100m;
-        uint life = b.ChaosInoculation ? 1 : (uint)Math.Clamp(decimal.Floor(flatLife
+        uint ordinaryLife = (uint)Math.Clamp(decimal.Floor(flatLife
             * (100m + b.LifePct) / 100m * lifeMore * (100 - lifeConversion) / 100m), 1m, int.MaxValue);
+        uint life = b.ChaosInoculation ? 1u : ordinaryLife;
         int manaPct = ActorScale.Saturate((long)b.ManaPct + (b.ManaStrengthDivisor > 0 ? str / b.ManaStrengthDivisor : 0));
         uint mana = b.ManaPerFourStrength == 0
             ? (uint)Math.Clamp(decimal.Floor(flatMana * (100m + manaPct) / 100m), 0m, int.MaxValue)
@@ -333,7 +340,7 @@ public static class CharacterStats
             (long)b.ShieldEvasionPct + b.SharedShieldDefencesPct, b.BodyEvasionPct,
             slot: b.HelmetBootsEvasion, slotIncrease: b.HelmetBootsEvasionPct), b.EvasionMorePct), b.ExtraDefenceMorePct);
         // "Increased evasion while moving" joins the same increased bucket while the condition holds (PoB Condition Moving).
-        // shortcut: Iron Reflexes' converted armour does not get it; upgrade when armour reads a moving condition.
+        int? armourWhileMoving = null;
         int? evasionWhileMoving = b.EvasionWhileMovingPct == 0 || b.IronReflexes ? null
             : Rating(More(More(Increased(evasionBase, b.ShieldEvasion, b.BodyEvasion, totalEvasionPct + b.EvasionWhileMovingPct,
                 (long)b.ShieldEvasionPct + b.SharedShieldDefencesPct, b.BodyEvasionPct,
@@ -345,12 +352,18 @@ public static class CharacterStats
             long convertedPct = armourPct + ordinaryEvasionPct - b.SharedDefencesPct;
             // Native 0x14273862b also doubles converted body EV, or suppresses it with the no-body-AR flag.
             // Converted evasion keeps its slot's armour and evasion increases (PoB CalcDefence per slot).
-            decimal converted = More(More(More(Increased(evasionBase, b.ShieldEvasion, b.BodyEvasion, convertedPct,
-                (long)b.ShieldArmourPct + b.ShieldEvasionPct + b.SharedShieldDefencesPct,
-                (long)b.BodyArmourPct + b.BodyEvasionPct, bodyAsArmour: true,
-                b.GlovesBootsEvasion, b.GlovesBootsArmourPct,
-                b.HelmetBootsEvasion, b.HelmetBootsEvasionPct, b.BootsEvasion), b.EvasionMorePct), b.ArmourMorePct), b.ExtraDefenceMorePct);
-            armourValue = armourValue > decimal.MaxValue - converted ? decimal.MaxValue : armourValue + converted;
+            decimal WithConvertedEvasion(long pct)
+            {
+                decimal converted = More(More(More(Increased(evasionBase, b.ShieldEvasion, b.BodyEvasion, pct,
+                    (long)b.ShieldArmourPct + b.ShieldEvasionPct + b.SharedShieldDefencesPct,
+                    (long)b.BodyArmourPct + b.BodyEvasionPct, bodyAsArmour: true,
+                    b.GlovesBootsEvasion, b.GlovesBootsArmourPct,
+                    b.HelmetBootsEvasion, b.HelmetBootsEvasionPct, b.BootsEvasion), b.EvasionMorePct), b.ArmourMorePct), b.ExtraDefenceMorePct);
+                return armourValue > decimal.MaxValue - converted ? decimal.MaxValue : armourValue + converted;
+            }
+            if (b.EvasionWhileMovingPct != 0)
+                armourWhileMoving = Rating(WithConvertedEvasion(convertedPct + b.EvasionWhileMovingPct));
+            armourValue = WithConvertedEvasion(convertedPct);
             evasionPct = (int)Math.Clamp(ordinaryEvasionPct, int.MinValue, int.MaxValue);
             evasionValue = 0;
         }
@@ -361,6 +374,7 @@ public static class CharacterStats
                 + LifeManaPoolSources.AdditionalMana(level, intel, b) + StrengthMana.Flat(str, b.ManaPerFourStrength))
                 + (b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 0 : intel), long.MinValue, long.MaxValue);
             (mana, armour) = PowerOfPurpose.Pools(rawFlatManaTwice, b with { ManaPct = manaPct }, intel);
+            armourWhileMoving = null;
         }
         if (b.NoMana) mana = 0;
         // Native ClientStrings IntelligenceDescription: 10 Intelligence grants 1% increased ES.
@@ -414,14 +428,14 @@ public static class CharacterStats
         // PoB CalcOffence: rate = base rate * (1 + increased / 100) * more. The client takes one integer
         // main_hand_attack_speed_+%, so send the equivalent increased value (93 for 75% increased and 10% more).
         // attack_speed_+%_per_200_accuracy_rating is per 150 in its own text and in the client: floor(accuracy / 150) x value
-        // joins increased (0x1427088d0). shortcut: the off hand uses this accuracy and a gem's own accuracy does not count,
-        // until a weapon's local accuracy feeds the pools per hand.
+        // joins increased (0x1427088d0). This is the character's accuracy; a skill's own accuracy and the off hand's local
+        // accuracy add their extra complete 150s where the skill and the hand are known (the Game module).
         int attackSpeedIncreased = b.AttackSpeedPct + accuracy / 150 * b.AttackSpeedPer150Accuracy;
         int attackSpeedPct = ResolveAttackSpeed(attackSpeedIncreased, b.AttackSpeedMorePct);
         return new(level, life, mana, accuracy, ExperienceFor(level),
             Armour: armour, ArmourPct: armourPct, Evasion: evasion, EvasionPct: evasionPct,
             EnergyShieldPct: energyShieldPct, EnergyShield: energyShield,
-            MeleePhysicalDamagePct: (int)Math.Clamp((b.NoStrengthBonuses ? 0L : str / 5L)
+            MeleePhysicalDamagePct: (int)Math.Clamp((b.NoStrengthBonuses ? 0L : (str + (long)b.MeleeDamageBonusAttributesFromJewels) / 5)
                 + b.MeleePhysicalDamagePct, int.MinValue, int.MaxValue),
             Strength: str, Dexterity: dex, Intelligence: intel,
             FireResistance: BaseResistance + b.FireResistance, ColdResistance: BaseResistance + b.ColdResistance,
@@ -463,7 +477,9 @@ public static class CharacterStats
             Ward: ward,
             EvasionWhileMoving: evasionWhileMoving)
             {
+                ArmourWhileMoving = armourWhileMoving,
                 AttributesResolved = true, AccuracyBase = accuracyBase,
+                LifeBeforeChaosInoculation = b.ChaosInoculation ? ordinaryLife : null,
                 AttackSpeedIncreasedPct = attackSpeedIncreased, AttackSpeedMorePct = b.AttackSpeedMorePct,
                 ConvertSuppressionToSpellDodge = b.ConvertSuppressionToSpellDodge, BaseSpellDodgeChance = b.BaseSpellDodgeChance,
             };

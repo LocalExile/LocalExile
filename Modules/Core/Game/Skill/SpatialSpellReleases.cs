@@ -153,6 +153,8 @@ public static partial class Game
                 else if (effect == ArcSurgingEffect)
                 {
                     int distance = Own(Stat.ArcChainDistance);
+                    int splitDistance = ArcChainRange(distance,
+                        (long)Own(Stat.ChainingRangePlusPct) + caster.GetValueOrDefault(Stat.ChainingRangePlusPct));
                     int splits = ArcSplitCount(source.Stats, caster);
                     if (distance > 0)
                         Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(Math.Max(0, Own(Stat.ArcAdditionalDelayMs)) / 1000d), () =>
@@ -171,9 +173,9 @@ public static partial class Game
                                     .Select(p => (p.Key, At: p.Value.Walk.Position(now))).Where(p => Dist(p.At, from) <= distance)
                                     .OrderBy(p => Dist(p.At, aim)).ThenBy(p => p.Key).FirstOrDefault();
                             if (primary.Key == 0) return;
-                            var selected = ArcSplitTargets(Player, primary.Key, primary.At, now, distance, splits).ToHashSet();
+                            var selected = ArcSplitTargets(Player, primary.Key, primary.At, now, splitDistance, splits).ToHashSet();
                             selected.Add(primary.Key);
-                            Hit(primary.At, distance, targetFilter: (id, _) => selected.Contains(id));
+                            Hit(primary.At, Math.Max(1, splitDistance), targetFilter: (id, _) => selected.Contains(id));
                         });
                 }
                 else if (effect is "FlameSurge" or "FlameSurgeAltX")

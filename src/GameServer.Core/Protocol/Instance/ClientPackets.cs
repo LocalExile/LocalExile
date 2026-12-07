@@ -56,6 +56,7 @@ public static class ClientPackets
         V(InstanceWaypoints.VisitMenagerieId, InstanceWaypoints.VisitHideoutLength),
         V(InstanceSocial.PartyInviteId, InstanceSocial.PartyInviteLength),
         V(InstanceSocial.PartyKickId, InstanceSocial.PartyInviteLength),
+        V(InstanceSocial.PartyPromoteId, InstanceSocial.PartyInviteLength),
         V(InstanceSocial.PartyTravelId, InstanceSocial.PartyInviteLength),
         V(InstanceTransfer.LeaveAreaAckId, InstanceTransfer.LeaveAreaAckLength),
         V(InstanceSocial.FriendAddId, InstanceSocial.FriendAddLength),
@@ -83,11 +84,11 @@ public static class ClientPackets
         P(InstanceProtocol.TickId, 7),
         P(InstanceProtocol.AreaGeneratedId, 10),
         P(InstanceProtocol.UseSkillAtLocationId, 16, Predictive),
-        // 0x015a and 0x01ef are id only; 0x0099 is two u8 (class 0x1435cac90, write 0x141f9bc30, meaning unknown),
+        // 0x015a and 0x01ef are id only; 0x0099 is the party options (allocation mode, level scaling: InstanceSocial.PartyOptionsId),
         // sent on entering an area with the chat channel joins (live captures 2026-10-16).
         P(0x015a, 2),
         P(0x01ef, 2),
-        P(0x0099, 4),
+        P(InstanceSocial.PartyOptionsId, InstanceSocial.PartyOptionsLength),
         P(InstanceEntities.AtlasWindowRequestId, 2),
         P(InstanceChat.LinkItemId, InstanceChat.LinkItemLength),
         P(InstanceChat.LinkOtherId, InstanceChat.LinkOtherLength),
@@ -129,6 +130,7 @@ public static class ClientPackets
         P(InstanceItems.MercenaryQuickMoveId, InstanceItems.MercenaryQuickMoveLength),
         P(InstanceItems.UseItemId, InstanceItems.UseItemLength),
         P(InstanceItems.UseItemOnId, InstanceItems.UseItemOnLength),
+        P(InstanceItems.UseItemOnTwoId, InstanceItems.UseItemOnTwoLength),
         P(InstanceItems.UseItemOnObjectId, InstanceItems.UseItemOnObjectLength),
         P(InstanceItems.UseItemOnPassiveId, InstanceItems.UseItemOnPassiveLength),
         P(InstanceItems.UseItemTypeOnPassiveId, InstanceItems.UseItemTypeOnPassiveLength),
@@ -297,7 +299,7 @@ public static class ClientPackets
         .. new ushort[] { 0x00f7, 0x00fe, 0x0101, 0x0110 }.Select(id => P(id, 12, name: $"0x{id:x4}")),
         P(0x002c, 13),
         .. new ushort[] { 0x0283, 0x0294, 0x0299 }.Select(id => P(id, 18, name: $"0x{id:x4}")),
-        .. new ushort[] { 0x0073, 0x0116 }.Select(id => P(id, 26, name: $"0x{id:x4}")),
+        .. new ushort[] { 0x0116 }.Select(id => P(id, 26, name: $"0x{id:x4}")),
     ];
 
     static readonly Dictionary<ushort, ClientPacket> ById = Index();

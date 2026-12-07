@@ -21,7 +21,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Dialogue quest flags and the class gem choices in reward offers 0 and 8 are implemented and live-checked.
 - **Start:** the remaining quest reward offers and offer 8's magic-armour choices.
   NPCDialogueWindow's option handler is `0x1407253a0` / `0x140720d10`.
-  Ordinary shops now persist generated assortments and partial rotation; map Kirac's native refresh button.
+  Ordinary shops persist assortments and partial rotation; open: Kirac's refresh button, special and influenced maps.
   Measure generation weights and progression transitions against the documented local assumptions.
   Common vendor recipes and transactional quoted settlement are implemented.
   Verify quote/acceptance in the real client; complete special league/unique recipes and audit all affix sale prices.
