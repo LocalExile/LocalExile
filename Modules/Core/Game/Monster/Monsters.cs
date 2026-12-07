@@ -2793,7 +2793,10 @@ public static partial class Game
             if (ServerTrace.Ai) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) swings at the player from its walk-up, begun {AreaTime(player) - begun:0.000} s ago, attack time {begunSeconds:0.00} s");
             // A weapon-stanced monster's swing lands on its stance clip's contact, ahead of the native melee clock.
             double? begunStance = StanceContact(player, m, a, begunSeq, "Melee");
-            if (AreaSetup.Runs(player))
+            ushort? begunType = a.Effect is int begunEffect ? SkillsFor(player).ActionHash(begunEffect) : null;
+            bool areaContact = begunType is IceCrashUse.Action or VaalGroundSlamAction or VaalGlacialHammerAction;
+            var aimAtStart = areaContact ? (a.AreaAtSelf ? m.Walk : player.Walk).Position(begun) : default;
+            if (AreaSetup.Runs(player) && !areaContact)
             {
                 bool useClock = nativeClock && begunStance is null;
                 double contactAt = useClock ? 0 : begun + begunSeconds * (begunStance
@@ -2811,7 +2814,10 @@ public static partial class Game
                     ?? (m.Variety is { } v ? SkillsFor(player).MonsterContact(v.Id, "Melee", begunSeq)?.ContactFraction : null) ?? 0.5;
                 if (!await WaitMonsterActionTime(player, id, m, action, begun + begunSeconds * begunContact)) return false;
             }
-            await MonsterContact(player, id, m, action, begunSeq, a);
+            if (areaContact)
+                await MonsterSlamOrHammerContact(player, id, m, a, action, begunType, aimAtStart, begunSeq);
+            else
+                await MonsterContact(player, id, m, action, begunSeq, a);
             return false;
         }
         // Its attack time now: a chill slows it by its action speed, Soul of Gruthkul's upgrade by the player's attacker slow.
@@ -3103,9 +3109,9 @@ public static partial class Game
             if (MonsterKits.PrepareDischargeContactLocked(player, id, m, a) is not { } charged) return false;
             a = charged;
         }
-        if (actionType == IceCrashUse.Action && a.Effect is int iceEffect)
+        if (actionType is IceCrashUse.Action or VaalGroundSlamAction or VaalGlacialHammerAction)
         {
-            await RunMonsterIceCrash(player, id, m, a, iceEffect, areaAim, seq);
+            await MonsterSlamOrHammerContact(player, id, m, a, action, actionType, areaAim, seq);
             return false;
         }
         if (a.AreaRadius > 0 && !area)
@@ -3138,8 +3144,6 @@ public static partial class Game
         }
         if (area) { await MonsterAreaContact(player, id, m, a, action, areaRadius, seq); return false; }
         await MonsterContact(player, id, m, action, seq, a);
-        if (actionType == VaalGlacialHammerAction && a.Effect is int vghEffect && MonsterActionCurrent(player, id, m, action))
-            SpawnVaalGlacialHammerRing(player, id, m, vghEffect, areaAim);
         if (a.Summon is { KeepsAttack: true } attackSummon && MonsterActionCurrent(player, id, m, action))
             await MonsterSummon(player, id, m, attackSummon, summonAim);
         // A multi-strike skill's later hits land on the clip's later contact frames, within the same action.
@@ -3538,7 +3542,15 @@ public static partial class Game
             ground.Radius, ground.Seconds);
     }
 
-    const ushort ChargedBlastAction = 0x20af, VaalGlacialHammerAction = 0xc665;
+    const ushort ChargedBlastAction = 0x20af, VaalGroundSlamAction = 0x2aa3, VaalGlacialHammerAction = 0xc665;
+
+    static Task MonsterSlamOrHammerContact(Player player, uint id, SpawnedMonster m, MonsterAttack a, int action,
+        ushort? type, (int X, int Y) aim, ushort sequence) => type switch
+    {
+        IceCrashUse.Action => RunMonsterIceCrash(player, id, m, a, a.Effect!.Value, aim, sequence),
+        VaalGroundSlamAction => MonsterAreaHit(player, id, m, a, action, aim, a.AreaRadius * m.Effects.AreaScaleFactor, sequence),
+        _ => MonsterContact(player, id, m, action, sequence, a, hammerAim: aim),
+    };
     const string MonsterFlameblastTargetArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_target.ao";
     const string MonsterFlameblastExplodeSmallArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_explode_small.ao";
     const string MonsterFlameblastExplodeMediumArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_explode_medium.ao";
@@ -3768,8 +3780,12 @@ public static partial class Game
     // A melee contact at the clip's keyframe: committed at the actual send gate under the monster's action, so a
     // flinch accepted while it was queued suppresses both the packet and the life mutation. A ranged monster's shot commits
     // the same pipeline when its flight reaches the player instead (Program.ProjectileHostile.cs).
-    public static async Task MonsterContact(Player player,
-        uint id, SpawnedMonster m, int action, ushort sequence = MonsterActionSequence, MonsterAttack? use = null)
+    public static Task MonsterContact(Player player,
+        uint id, SpawnedMonster m, int action, ushort sequence = MonsterActionSequence, MonsterAttack? use = null) =>
+        MonsterContact(player, id, m, action, sequence, use, hammerAim: null);
+
+    static async Task MonsterContact(Player player, uint id, SpawnedMonster m, int action, ushort sequence,
+        MonsterAttack? use, (int X, int Y)? hammerAim)
     {
         if ((use ?? m.Attack) is not { } a) return;
         MonsterHitOutcome? outcome = null;
@@ -3788,6 +3804,8 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) frozen: its swing is cancelled");
                 return null;
             }
+            if (hammerAim is { } centre && a.Effect is int hammer)
+                SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
             outcome = CommitMonsterHitLocked(player, id, m, a, now, player.Walk.Position(now), m.Walk.Position(now), checkRange: true, sequence: sequence);
             return outcome?.HitPacket;
         }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null)) return;
