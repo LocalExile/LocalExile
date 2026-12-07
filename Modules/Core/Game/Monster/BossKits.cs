@@ -133,7 +133,8 @@ public static class BossKits
         if (variety.GrantedEffects is not { Count: > 0 } effects) return [];
         List<int> usable = [];
         foreach (int effect in effects)
-            if (IsUsable(catalog, variety, effect, forSummon) && !usable.Contains(effect)) usable.Add(effect);
+            if ((SareshCleaveOrbs.Handles(variety, effect) || IsUsable(catalog, variety, effect, forSummon))
+                && !usable.Contains(effect)) usable.Add(effect);
         return usable;
     }
 

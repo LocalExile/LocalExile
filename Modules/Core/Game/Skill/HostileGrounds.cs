@@ -66,7 +66,7 @@ public static partial class Game
     /// object: the skill's own action draws that ground.</summary>
     public static async Task PlaceHostileGround(Player player, uint owner, GroundKind kind,
         IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds,
-        (int X, int Y)? trailEnd = null)
+        (int X, int Y)? trailEnd = null, int triggerId = 0)
     {
         if (radius <= 0 || seconds <= 0) return;
         int count = 0;
@@ -93,7 +93,7 @@ public static partial class Game
                 uint ground = player.TakeObjectId();
                 if (count == 0) first = ground;
                 HostileGrounds.GetOrCreateValue(player.Area)[ground] = new(ground, owner, kind.BuffRow, stats, point,
-                    radius, now + seconds, drawn, kind.UseEffectObject);
+                    radius, now + seconds, drawn, kind.UseEffectObject, triggerId);
                 count++;
                 if (!drawn) continue;
                 if (kind.UseEffectObject)

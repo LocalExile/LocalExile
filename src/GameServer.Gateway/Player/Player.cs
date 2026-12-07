@@ -133,7 +133,7 @@ public sealed class MonsterPlacedObjects
     /// keeps on the player standing in it with that buff's stats, where it lies, how far it reaches (cells), when it ends
     /// (area time), and whether the skill or a separate object draws it.</summary>
     public sealed record Ground(uint Id, uint Owner, ushort BuffRow, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At,
-        double Radius, double Until, bool Drawn, bool UsesEffectObject = false);
+        double Radius, double Until, bool Drawn, bool UsesEffectObject = false, int TriggerId = 0);
 }
 
 /// <summary>What a kit skill does beyond a hit (BossKits, MonsterSkills.cs).</summary>

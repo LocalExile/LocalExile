@@ -366,6 +366,28 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::DoedreCurseZones.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DoedreCurseZones.Leaving(player));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::BrineKing.Area, global::BrineKing.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::SareshPhase.Area, global::SareshPhase.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::EstuarySplit.Area, global::EstuarySplit.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::TerraceMirrors.Area, global::TerraceMirrors.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.ReefFloodArea, global::Game.TickReefFlood));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.HydraTurretArea, global::Game.TickHydraTurrets));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.ChimeraArea, global::Game.TickChimeraSmoke));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.PhoenixArea, global::Game.TickPhoenixSpawners));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.MinotaurArea, global::Game.TickMinotaurArcTraps));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.MinotaurArea, global::Game.TickMinotaurRockfalls));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.SiegeTahsinArea, global::Game.TickSiegeTahsin));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(TowerPair.Area, TowerPair.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(Rules.ShrinePietyArea, Rules.TickShrinePiety));
+        // The Palace encounter creates and links its passive totems; the duplicate generic cast has no link target.
+        module.Lifetime.Own(MonsterKitHooks.AddEffectFilter((variety, effect, _) => !Rules.UsesPalaceChillingBond(variety, effect)));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea("MapWorldsPalace", Rules.TickPalaceChillingBond));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea("MapAtlasPalace", Rules.TickPalaceChillingBond));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(Rules.HybridWidowArea, Rules.TickHybridWidow));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(Rules.LyciusArea, Rules.TickLyciusWolfForm));
+        GameEvents.MonsterKilled.Add(id, global::SareshAltar.OnMonsterKilled);
+        GameEvents.PlayerEntered.Add(id, global::SareshAltar.OnPlayerEntered);
+        GameEvents.ObjectUse.Add(id, global::SareshAltar.Use);
+        GameEvents.ObjectUse.Add(id, global::ShaperFight.UseReturnPortal);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VaalOversoul.Area, global::VaalOversoul.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DepravedTrinity.Area, global::DepravedTrinity.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Arakaali.Area, global::Arakaali.Tick));
