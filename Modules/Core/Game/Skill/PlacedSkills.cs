@@ -1312,6 +1312,8 @@ public static partial class Game
             if (locusAim) aim = ownerAt;
             else if (placed.Mine && effect != ScourgeMenaceEffect
                 && GolemStat(placed.Own, Stat.ProjectilesRain) != 0) aim = placed.At;
+            else if (!placed.Mine && effect is ("TornadoShot" or "TornadoShotAltX" or "TornadoShotAltY"))
+                aim = PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value?.Walk.Position(now) ?? placed.At;
             else if (LightningTrapEffect(effect) && triggeringEnemy.Value is { } enemy)
                 aim = PlacedProjectileAim(placed.At, ownerAt, [enemy.Walk.Position(now)], AreaRng(player));
             else
