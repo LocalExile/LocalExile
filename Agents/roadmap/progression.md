@@ -74,6 +74,12 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Known:** Forest Tracking derives attack damage from complete groups of final evasion (#243).
   It composes with Steel Willed; allocation/refund/reload, Iron Reflexes and supported damage have automated coverage.
   Other Daughter of Oshabi mechanics and Phrecia client admission remain separate work.
+- **Next:** Bloodline notables still without a consumer ([ascendancies](../docs/game/ascendancies.md) "Bloodlines").
+  Chaos: Corruption's Embrace (keystones by corrupted count; Sacrifice of Blood is Blood Barrier) and the Priests of
+  Yaomac, Kopec and Kamasa with Vaal souls per minute, which wait for the Vaal soul and keystone work of PR #1918.
+  Velka: barnacles, the Brine Rot aura and the crab-arm graft. Farrul: beast-spectre presences and random modifiers.
+  Saresh: Bound Flesh (Blood Phylactery) and Bitter Lash (Cruelty). Olroth: Volatile Runes.
+  Delirious: the insanity effects. Cryogenesis still misses target-state added damage and warcry global base damage.
 - **Known:** family gem levels for Herald, Vaal, Link and Raise Zombie reach the common effective skill level.
   Connected allocation/refund/reload has automated coverage (#244).
   Family-specific execution engines and Phrecia client admission remain separate work.

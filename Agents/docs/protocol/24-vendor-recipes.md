@@ -52,6 +52,10 @@ all original items. Socketed equipment cannot enter the sale until its gems have
 - Three flask bases -> next flask base and life + mana + Fusing -> hybrid flask.
 - Loreweave from 60 unique rings, Kingmaker from Soul Taker, Heartbreaker and one Orb of Fusing, and The Taming from
   Berek's Grip, Berek's Pass and Berek's Respite. Kingmaker and The Taming carry uniform Shaper or Elder influence.
+  Kingmaker and the five-matching-bases recipe refuse corrupted inputs; Breach Rings, Thief's Trinkets, Talismans
+  and corrupted maps stay allowed, as their bases are corrupted by nature.
+- A set of influenced rares pays one Exalted Orb (two when all are unidentified), as since 3.28.0.
+- The flask upgrade chain stops at Sanctified; Divine and Eternal flasks cannot be combined.
 - Three ordinary scarabs yield one eligible scarab of a different type.
 - Ordinary single-item fallback prices: unidentified magic/rare Transmutation shards, identified affix prices,
   six-explicit rare Augmentation and two-explicit rare Scouring, then Scroll Fragment.
