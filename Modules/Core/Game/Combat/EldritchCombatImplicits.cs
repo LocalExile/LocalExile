@@ -195,7 +195,7 @@ public static partial class Game
                 || m.Effects[Stat.ImmuneToReflectedDamage] > 0)
                 continue;
             if (Dist(m.Walk.Position(now), here) > RetaliationFireAoeRadius) continue;
-            ApplyMeleeThornsDamageLocked(player, id, m, packet, now);
+            ApplyReflectedDamageToMonsterLocked(player, id, m, packet, now);
             damaged++;
         }
         return damaged;

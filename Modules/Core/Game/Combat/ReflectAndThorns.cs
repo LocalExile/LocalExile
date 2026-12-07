@@ -14,16 +14,23 @@ public static partial class Game
         (DamageType.Chaos, Stat.ChaosDamageToReturnToMeleeAttacker, Stat.MinimumChaosDamageToReturnToMeleeAttacker, Stat.MaximumChaosDamageToReturnToMeleeAttacker),
     ];
 
+    static readonly (DamageType Type, uint Flat, uint Min, uint Max)[] BlockReflectionStats =
+    [
+        (DamageType.Physical, 0, Stat.MinimumPhysicalDamageToReturnOnBlock, Stat.MaximumPhysicalDamageToReturnOnBlock),
+        (DamageType.Lightning, 0, Stat.MinimumLightningDamageToReturnOnBlock, Stat.MaximumLightningDamageToReturnOnBlock),
+    ];
+
     /// <summary>Panel-resolved snapshots already contain flat thorns in both endpoints.</summary>
     public static DamagePacket BuildMeleeThornsPacket(IReadOnlyDictionary<uint, int> stats, Func<Random> rngFactory,
-        bool panelResolved = false) => BuildMeleeThornsPacket(stats, panelResolved, null, rngFactory);
+        bool panelResolved = false) => BuildReflectedDamagePacket(MeleeThornsStats, stats, panelResolved, null, rngFactory);
 
-    static DamagePacket BuildMeleeThornsPacket(IReadOnlyDictionary<uint, int> stats, bool panelResolved,
+    static DamagePacket BuildReflectedDamagePacket((DamageType Type, uint Flat, uint Min, uint Max)[] rows,
+        IReadOnlyDictionary<uint, int> stats, bool panelResolved,
         Player? player, Func<Random>? rngFactory)
     {
         var raw = DamagePacket.Empty;
         Random? rng = null;
-        foreach (var (type, flatStat, minStat, maxStat) in MeleeThornsStats)
+        foreach (var (type, flatStat, minStat, maxStat) in rows)
         {
             int lo = Math.Max(0, stats.GetValueOrDefault(minStat));
             int hi = Math.Max(lo, stats.GetValueOrDefault(maxStat));
@@ -33,25 +40,31 @@ public static partial class Game
                 rng ??= player is null ? rngFactory!() : AreaRng(player);
                 rolled = hi - lo == int.MaxValue ? (int)rng.NextInt64(0, (long)hi + 1) : lo + rng.Next(hi - lo + 1);
             }
-            int flat = panelResolved ? 0 : Math.Max(0, stats.GetValueOrDefault(flatStat));
+            int flat = panelResolved || flatStat == 0 ? 0 : Math.Max(0, stats.GetValueOrDefault(flatStat));
             int damage = ActorScale.Saturate((long)flat + rolled);
             if (damage > 0) raw = raw.Add(type, new(damage, damage));
         }
         return raw;
     }
 
-    static void ApplyMeleeThornsToMonsterLocked(Player player, uint id, SpawnedMonster m,
-        IReadOnlyDictionary<uint, int> stats, double now)
+    static void ApplyReturnedDamageToMonsterLocked(Player player, uint id, SpawnedMonster m,
+        IReadOnlyDictionary<uint, int> stats, double now, bool blocked, bool melee)
     {
         if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
-            || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
-            return;
-        var raw = BuildMeleeThornsPacket(stats, panelResolved: true, player, null);
-        if (!ReferenceEquals(raw, DamagePacket.Empty)) ApplyMeleeThornsDamageLocked(player, id, m, raw, now);
+            || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0) return;
+        if (blocked) Apply(BlockReflectionStats);
+        if (melee && !m.Dead) Apply(MeleeThornsStats);
+
+        void Apply((DamageType Type, uint Flat, uint Min, uint Max)[] rows)
+        {
+            var raw = BuildReflectedDamagePacket(rows, stats, panelResolved: true, player, null);
+            if (!ReferenceEquals(raw, DamagePacket.Empty)) ApplyReflectedDamageToMonsterLocked(player, id, m, raw, now);
+        }
     }
 
-    static void ApplyMeleeThornsDamageLocked(Player player, uint id, SpawnedMonster m, DamagePacket raw, double now)
+    static void ApplyReflectedDamageToMonsterLocked(Player player, uint id, SpawnedMonster m, DamagePacket raw, double now)
     {
+        if (MapDamageCycleBlocksDamage(player)) return;
         bool physImmune = m.Effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
             || m.Effects[Stat.VirtualCannotTakeReflectedPhysicalDamage] != 0;
         bool elemImmune = m.Effects[Stat.CannotTakeReflectedElementalDamage] != 0

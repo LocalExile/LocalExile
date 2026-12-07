@@ -3740,15 +3740,14 @@ public static partial class Game
             TriggerItemElementalWhenHitLocked(player, now, id);
             if (blocked) TriggerShieldShatterOnBlockLocked(player, now);
         }
-        // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
-        // including blocked hits; mitigated by monster PDR/resistances; cannot crit/leech/inflict ailments/re-reflect.
-        if (attackHit && !a.Ranged && !projectile)
-            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
+        // Melee thorns apply on a melee hit. Block reflection applies to the attacker of any actual block.
+        bool meleeHit = attackHit && !a.Ranged && !projectile;
+        if (blocked || meleeHit)
+            ApplyReturnedDamageToMonsterLocked(player, id, m, stats, now, blocked, meleeHit);
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
         PlayerRecoveryIntent? recovery = null;
         bool alwaysStun = a.AlwaysStuns || m.Effects[Stat.AlwaysStun] > 0;
-        bool meleeHit = attackHit && !a.Ranged && !projectile;
         int stunDamage = blocked ? unblockedDamage : damage;
         int stunPhysical = blocked ? unblockedPhysical : physicalDamage;
         if (player.PlayerLife > 0 && (stunDamage > 0 || alwaysStun))
