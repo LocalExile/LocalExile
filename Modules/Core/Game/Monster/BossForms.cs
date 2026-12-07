@@ -60,8 +60,13 @@ public static class BossForms
     }
 
     /// <summary>Ends the change: the new form can be hurt, the old form's body leaves.</summary>
+    public static Task Finish(Player player, uint beforeId, SpawnedMonster before, uint formedId, SpawnedMonster formed) =>
+        Finish(player, beforeId, before, formedId, formed, transformSeconds: null);
+
+    /// <summary>Ends the change after <paramref name="transformSeconds"/> (or <see cref="TransformSeconds"/> when null):
+    /// the new form can be hurt, the old form's body leaves.</summary>
     public static async Task Finish(Player player, uint beforeId, SpawnedMonster before, uint formedId, SpawnedMonster formed,
-        double? transformSeconds = null)
+        double? transformSeconds)
     {
         var area = player.Area;
         var frames = player.Frames;

@@ -109,6 +109,7 @@ public static partial class Game
         monster.BusyUntil = recoveryAt / (double)ProjectileRuntime.QuantaPerSecond;
         monster.StageEffectAt = effectAt / (double)ProjectileRuntime.QuantaPerSecond;
         monster.StageActionStarted = true;
+        CampaignBossHelpers.SetInvulnerable(session.Player, id, monster, true, BossForms.CannotBeDamagedBuff);
         if (!session.Player.Connection.LockstepClient) monster.Walk.Order(pos.X, pos.Y, now);
         ushort stageSeq = monster.NextSequence();
         session.World(id, () =>

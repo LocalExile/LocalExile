@@ -147,11 +147,6 @@ static partial class QuestobjectsRules
         { if (!player.Closed) Console.WriteLine($"[gateway] a1q4 objects: {ServerLog.Describe(ex)}"); }
     }
 
-    // A nest's glyph on the instance's ground, unless the character no longer needs it (QuestItems.Drops: the glyphs are
-    // placed, or a copy is carried or on this instance's ground): a glyph lost another way drops again.
-    internal static Task DropGlyph(Player player, GlyphQuest.Nest nest) =>
-        DropQuestItem(player, GlyphQuest.Glyphs[nest.Glyph], (nest.At.X, nest.At.Y), $"the Rhoa Nest at ({nest.At.X}, {nest.At.Y})");
-
     internal static async Task PlaceGlyphs(Player player)
     {
         var items = ItemsOf(player);
