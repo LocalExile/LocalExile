@@ -55,27 +55,25 @@ fallback for areas that do not run the Game systems.
 - The `/ai` (or `/ai_debug`) chat command is a `gm-commands` follow-up in
   LocalExile-Mods; the Core query API above is the durable part.
 
-## Tests
+## Verification
 
-Fast set (125 tests):
-
-```powershell
-dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiPlannerBehaviorTests|FullyQualifiedName~MonsterAiDeterminismTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterAiDebugTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
-```
-
-Stage gate:
+Framework suites and mod ABI check:
 
 ```powershell
-dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-  --filter "FullyQualifiedName!~ScarabEncounterTests.Scarab_encounters_use_generated_shrines"
+dotnet build GameServer.slnx -c Release
+dotnet test tests\GameServer.Data.Tests -c Release --no-build
+dotnet test tests\GameServer.Core.Tests -c Release --no-build
+dotnet test tests\GameServer.Gateway.Tests -c Release --no-build
+dotnet run --project scripts/dev/mod-compat -c Release
 ```
 
 Performance:
 
 ```powershell
+dotnet run -c Release --project scripts/perf/PerfBench -- idle
 dotnet run -c Release --project scripts/perf/PerfBench -- planner
 dotnet run -c Release --project scripts/perf/PerfBench -- busy
+dotnet run -c Release --project scripts/perf/PerfBench -- boss
 ```
 
 ## Evidence

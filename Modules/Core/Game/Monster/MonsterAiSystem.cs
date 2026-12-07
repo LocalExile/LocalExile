@@ -102,9 +102,26 @@ public static partial class Game
         area.Systems.Add("monster scheduler", AreaPhase.Ai, a =>
         {
             var scheduler = SchedulerFor(a);
-            var players = frames.Players();
-            scheduler.Tick(a.Time, (brain, now) =>
-                brain.NextThinkAt = now + MonsterAiThink.Interval(brain, NearestPlayerCells(scheduler, brain, players, now), timing));
+            if (scheduler.Count > 0)
+            {
+                if (scheduler.HasDue(a.Time))
+                {
+                    if (!timing.LevelOfDetail)
+                        scheduler.Tick(a.Time, static (brain, now) => brain.NextThinkAt = now + MonsterAiCadence.StepSeconds);
+                    else
+                    {
+                        var players = frames.Players();
+                        scheduler.Tick(a.Time, (brain, now) =>
+                            brain.NextThinkAt = now + (brain.Aggro || brain.State is not MonsterState.Idle
+                                ? MonsterAiCadence.StepSeconds
+                                : MonsterAiThink.Interval(brain, NearestPlayerCells(scheduler, brain, players, now), timing)));
+                    }
+                }
+                else
+                {
+                    scheduler.ClearDue();
+                }
+            }
             if (a.Frame % 600 == 0) TraceOwnership(a);
         }, order: -1, source: source);
         area.Systems.Add("monster ai", AreaPhase.Ai, a => AreaMonsterAiNext(a, frames), source: source);
@@ -324,9 +341,11 @@ public static partial class Game
     // What the pass starts besides its orders: boss bars, swings (each waits for its contact on the player's frames).
     static async Task<bool> MonsterAiActions(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
     {
+        var actions = MonsterIntents.ActionsFromPlan(plan);
+        if (actions.Length == 0) return true;
         var executor = ExecutorFor(player.Area);
         bool checkedAfterBossBars = false;
-        foreach (var intent in MonsterIntents.ActionsFromPlan(plan))
+        foreach (var intent in actions)
         {
             if (intent.Kind != MonsterActionIntentKind.BossBar && !checkedAfterBossBars)
             {

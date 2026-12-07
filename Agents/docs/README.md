@@ -75,6 +75,7 @@ Its citations of `Agents/docs/re/client-*.md` at fixed commits, and 11-skills' `
 | [dev/debugging.md](dev/debugging.md) | log timestamps and archives, error stack traces, the packet history and dumps, `Game_TRACE`, client crashes, `bugreport.ps1` |
 | [dev/performance.md](dev/performance.md) | hot paths: the rule and the guard for code that runs per hit or per stat lookup, and how to measure it; measuring a stack's startup, memory, area creation and busy-instance CPU (`scripts/perf/startup.ps1`, `scripts/perf/PerfBench`), results and the remaining costs |
 | [refactor/actor-runtime.md](refactor/actor-runtime.md) | the actor-runtime refactor: one area encounter host/contract for scripted bosses, invariants, exceptions, rollback and validation evidence |
+| [refactor/monster-ai.md](refactor/monster-ai.md) | the monster AI pipeline refactor: `AreaAiScheduler`, `AreaMonsterAiNext`, intents, `IntentExecutor`, invariants and verification |
 | [dev/databases.md](dev/databases.md) | the SQLite databases (`auth`, `characters`, `client`, `world`) built from `sql/`: adding an update, the updater, `client-sql.ps1` and the generated files in `client.db`, the SQL checks and owners |
 | [dev/editable-game-data.md](dev/editable-game-data.md) | what game data can become editable in SQLite, the client-compatibility boundary, the snapshot/cache design and the phased plan |
 | [dev/combat-effect-rules.md](dev/combat-effect-rules.md) | supported combat rules in `world.db`, the shared Frenzy roll and how to verify a rule edit |

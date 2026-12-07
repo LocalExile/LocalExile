@@ -180,7 +180,11 @@ public sealed class GameModule : IModule, IDisposable
         // The game's systems in each area's own world (GameArea).
         AreaSetup.Load(module);
         module.Lifetime.Own(Rules.CleanupEncounters());
+        module.Lifetime.Own(global::CampaignBossHelpers.CleanupOnUnload());
+        module.Lifetime.Own(global::AtlasBosses.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.EncounterLeaving(player));
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::MonsterAiTrace.Clear(player); return Task.CompletedTask; });
+        GameEvents.TransientClosing.Add(module.Manifest.Id, global::MonsterAiTrace.Clear);
         global::Game.LoadStats(module);
         module.Lifetime.Own(Rules.CleanupTemporaryAuras());
         module.Lifetime.Own(Rules.CleanupEssenceAuras());
@@ -424,10 +428,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, Rules.PlayerDebuffStats);
         module.Lifetime.Own(global::BrineKing.CleanupOnUnload());
         Rules.RegisterEncounter(new(EncounterRegistration.AllAreas, nameof(AtlasEncounters),
-            ctx => new AtlasEncounters(ctx)));
+            ctx => new AtlasEncounters(ctx), CanRun: static area => area.Monsters.Count > 0));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::AtlasBosses.PlayerStats);
         GameEvents.Drops.Add(module.Manifest.Id, global::AtlasBosses.Drops);
-        GameEvents.PlayerLeaving.Add(id, (player, _) => global::AtlasBosses.Leaving(player));
         GameEvents.Kill.Add(module.Manifest.Id, Rules.ReservationKill);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.GrantRetributionConflux);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.GrantShapersPresence);

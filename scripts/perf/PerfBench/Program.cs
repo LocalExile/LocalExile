@@ -599,7 +599,7 @@ static class PerfBench
         // The Gateway's GameModule.Load registers the Atlas area encounter; this process loads only the systems its
         // scenarios ask for, so register the one row this scene steps. Registering twice is a replace at the same index.
         Game.RegisterEncounter(new(EncounterRegistration.AllAreas, nameof(AtlasEncounters),
-            ctx => new AtlasEncounters(ctx)));
+            ctx => new AtlasEncounters(ctx), CanRun: static area => area.Monsters.Count > 0));
 
         const string id = "MapWorldsShapersRealm";   // The Shaper's arena
         if (AreaTransitionCatalog.HashOf(id) is not ushort hash) throw new InvalidOperationException($"no area {id}");

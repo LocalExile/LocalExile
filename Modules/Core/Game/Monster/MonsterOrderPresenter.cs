@@ -10,10 +10,11 @@ public static partial class Game
         public static List<(uint Id, SpawnedMonster M, int Action, Func<byte[]?> Packet, string? Log)> Orders(
             Player player, MonsterAiPlan plan, IReadOnlyList<MonsterOrderIntent> intents)
         {
-            var orders = new List<(uint Id, SpawnedMonster M, int Action, Func<byte[]?> Packet, string? Log)>();
+            var orders = new List<(uint Id, SpawnedMonster M, int Action, Func<byte[]?> Packet, string? Log)>(intents.Count);
             const ushort Move = 0x2909;
-            foreach (var intent in intents)
+            for (int i = 0; i < intents.Count; i++)
             {
+                var intent = intents[i];
                 var (id, m, action) = (intent.Id, intent.Monster, intent.Action);
                 var (from, to) = (intent.From, intent.To);
                 switch (intent.Kind)

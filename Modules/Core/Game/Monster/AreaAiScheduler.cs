@@ -66,7 +66,15 @@ sealed class AreaAiScheduler(GameArea? area = null)
     {
         versions.Remove(brain);
         bodies.Remove(brain);
+        dueNow.Remove(brain);
     }
+
+    /// <summary>Whether any queued entry is due at <paramref name="now"/> (fast check before allocating a frame's player
+    /// snapshot).</summary>
+    public bool HasDue(double now) => due.TryPeek(out _, out double at) && MonsterAiCadence.Due(now, at);
+
+    /// <summary>Clears the previous frame's due set when no brain is due on this frame.</summary>
+    public void ClearDue() => dueNow.Clear();
 
     /// <summary>Plans every brain whose deadline has arrived, then schedules it again at the deadline the plan chose.
     /// A dead brain is removed without planning again. The brains it planned are the frame's due set

@@ -43,8 +43,8 @@ public static partial class Game
             bool playerMoving = player.Walk.Moving(now);
             var bandit = BanditChoices.In(player);
             bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
-            // Camp guards wait with the bandit leader until the kill/help decision; the leader's own entrance grace is
-            // applied in MonsterPlanEligible. Once the choice is made, release the guards the pass held.
+            // Camp guards and the bandit leader wait until the kill/help decision; both are evaluated before the think
+            // filter so Budgeted LOD cannot leave either unheld on a skipped frame. Once decided, release held guards.
             (int X, int Y)? banditLeaderAnchor = null;
             if (bandit is not null)
             {
@@ -64,21 +64,28 @@ public static partial class Game
                 }
             }
             var frame = new Frame(player, plan, cadence, now, runner, protectedEntry, hasRampageWeapons, crowdedPack,
-                playerMoving, bandit, banditHeld, (px, py));
+                playerMoving, (px, py));
             // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
             // gets no order, and one that targets another player acts on that player's pass. The query is a Euclid
             // radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
             foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
             {
-                // The camp's other hostiles wait with the leader inside the hold radius; the leader is handled by
-                // MonsterPlanEligible, which applies its own dialogue entrance grace.
-                if (bandit is not null && banditHeld && banditLeaderAnchor is { } campCenter && m.Hostile
-                    && m.Variety?.Id != bandit.Variety && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
+                if (bandit is not null && m.Hostile)
                 {
-                    m.EntranceGrace = true;
-                    m.Aggro = false;
-                    HeldBanditGuards.GetOrCreateValue(player.Area).Add(m);
-                    continue;
+                    if (m.Variety?.Id == bandit.Variety)
+                    {
+                        m.EntranceGrace = banditHeld && !m.Aggro
+                            && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
+                        if (m.EntranceGrace) continue;
+                    }
+                    else if (banditHeld && banditLeaderAnchor is { } campCenter
+                        && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
+                    {
+                        m.EntranceGrace = true;
+                        MonsterBrains.SetAggro(m, false);
+                        HeldBanditGuards.GetOrCreateValue(player.Area).Add(m);
+                        continue;
+                    }
                 }
                 if (think is not null && !think(id, m)) continue;
                 frame.PlanOne(id, m);
@@ -100,8 +107,6 @@ public static partial class Game
             readonly bool hasRampageWeapons;
             readonly bool crowdedPack;
             readonly bool playerMoving;
-            readonly BanditChoices.Bandit? bandit;
-            readonly bool banditHeld;
             readonly (int X, int Y) playerAt;
             double noticeFactor;
             public List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? Askers;
@@ -113,7 +118,7 @@ public static partial class Game
 
             public Frame(Player player, MonsterAiPlan plan, MonsterAiCadence cadence, double now, bool runner,
                 bool protectedEntry, bool hasRampageWeapons, bool crowdedPack, bool playerMoving,
-                BanditChoices.Bandit? bandit, bool banditHeld, (int X, int Y) playerAt)
+                (int X, int Y) playerAt)
             {
                 this.player = player;
                 this.plan = plan;
@@ -124,8 +129,6 @@ public static partial class Game
                 this.hasRampageWeapons = hasRampageWeapons;
                 this.crowdedPack = crowdedPack;
                 this.playerMoving = playerMoving;
-                this.bandit = bandit;
-                this.banditHeld = banditHeld;
                 this.playerAt = playerAt;
                 noticeFactor = double.NaN;
                 Askers = null;
@@ -134,7 +137,7 @@ public static partial class Game
 
             public void PlanOne(uint id, SpawnedMonster m)
             {
-                if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0)), bandit, banditHeld, protectedEntry)) return;
+                if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0)), protectedEntry)) return;
                 var (mx, my) = m.Walk.Position(now);
                 if ((m.Target is null ? runner : ReferenceEquals(m.Target, player))
                     && MonsterSkills.SampleArcticTrail(m, (mx, my), now) is > 0 and var trailSeconds)
@@ -162,7 +165,7 @@ public static partial class Game
                 {
                     m.BusyUntil = now;
                     m.ActionGeneration++;
-                    CancelMonsterAction(player.Area, m);
+                    CancelMonsterAction(player.Area, m, cadence);
                 }
                 if (player.Minions.Attacks.TryGetValue(id, out var pendingMinion))
                 {

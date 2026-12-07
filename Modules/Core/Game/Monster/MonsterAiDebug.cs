@@ -13,30 +13,6 @@ public sealed record MonsterAiSnapshot(
     IReadOnlyDictionary<int, double> Cooldowns,
     IReadOnlyList<string> NextEvents);
 
-/// <summary>The encounter timelines the debug view can describe. A controller registers its timeline when it binds; an
-/// ordinary monster has none. Kept in a RuleTable so a module reload drops it.</summary>
-static class MonsterAiTimelines
-{
-    sealed class Entry(EncounterTimeline timeline, double startedAt, PhaseController? phases)
-    {
-        public EncounterTimeline Timeline { get; } = timeline;
-        public double StartedAt { get; } = startedAt;
-        public PhaseController? Phases { get; } = phases;
-    }
-
-    static readonly RuleTable<SpawnedMonster, Entry> Timelines = new();
-
-    public static void Register(SpawnedMonster monster, EncounterTimeline timeline, double startedAt,
-        PhaseController? phases = null) =>
-        Timelines.AddOrUpdate(monster, new Entry(timeline, startedAt, phases));
-
-    public static IReadOnlyList<string> Next(SpawnedMonster monster, double now, int count) =>
-        Timelines.TryGetValue(monster, out var entry) ? entry.Timeline.DescribeNext(now - entry.StartedAt, count) : [];
-
-    public static int PhaseOf(SpawnedMonster monster) =>
-        Timelines.TryGetValue(monster, out var entry) && entry.Phases is { } phases ? phases.Index : 0;
-}
-
 /// <summary>Scope for a per-monster trace. Disposing removes the ring and, when the last one goes, the player's registry.
 /// </summary>
 public static class MonsterAiTrace
@@ -81,6 +57,16 @@ public static class MonsterAiTrace
         public bool Remove(uint monsterId)
         {
             lock (rings) return rings.Remove(monsterId);
+        }
+
+        public int ClearAll()
+        {
+            lock (rings)
+            {
+                int removed = rings.Count;
+                rings.Clear();
+                return removed;
+            }
         }
 
         public bool Empty
@@ -152,6 +138,16 @@ public static class MonsterAiTrace
         if (!Registries.TryGetValue(player, out var registry)) return;
         registry.Record(monsterId, new Event(now, monsterId, kind, detail));
     }
+
+    /// <summary>Drops any undisposed trace rings owned by a leaving or closing player so <see cref="Enabled"/> never
+    /// stays latched after a disconnect or dropped subscription.</summary>
+    internal static void Clear(Player player)
+    {
+        if (!Registries.TryGetValue(player, out var registry)) return;
+        int removed = registry.ClearAll();
+        Registries.Remove(player);
+        if (removed > 0) Interlocked.Add(ref active, -removed);
+    }
 }
 
 public static partial class Game
@@ -181,11 +177,11 @@ public static partial class Game
             state,
             monster.Target?.Id,
             reason,
-            MonsterAiTimelines.PhaseOf(monster),
+            monster.LifePhases?.Completed ?? 0,
             monster.Attack is { } attack ? $"0x{attack.SkillId:x4}" : null,
             null, // the brain action seam was removed; the live action fields are reported above
             brain?.NextThinkAt ?? 0,
             brain is { Cooldowns.Count: > 0 } ? new Dictionary<int, double>(brain.Cooldowns) : new Dictionary<int, double>(),
-            MonsterAiTimelines.Next(monster, now, 3));
+            []);
     }
 }

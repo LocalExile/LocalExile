@@ -87,8 +87,19 @@ public static partial class Game
         if (!CurrentGameWork) return;
         if (frames.View is not { } runner) return;
         if (!AreaAiPlayerCurrent(runner, out var updates) || !IsMonsterRunner(runner)) return;
+        var rows = RegistrationsFor(runner.Layout.Id);
+        var everyArea = RegistrationsFor(EncounterRegistration.AllAreas);
+        if (!HasRunnable(rows, area) && !HasRunnable(everyArea, area)) return;
         var runtime = HostFor(area);
-        runtime.Pass.TryStart(() => RunEncounters(area, runner, updates));
+        runtime.Pass.TryStart(() => RunEncounters(area, runner, updates, rows, everyArea));
+    }
+
+    static bool HasRunnable(IReadOnlyList<EncounterRegistration> rows, GameArea area)
+    {
+        for (int i = 0; i < rows.Count; i++)
+            if (rows[i].CanRun is not { } canRun || canRun(area))
+                return true;
+        return false;
     }
 
     // Module-static on purpose: the keys are interned area-id strings and the delegates point into this assembly, so
@@ -114,17 +125,17 @@ public static partial class Game
 
     /// <summary>Runs the area's encounters as the runner, as the old per-player tick did: <c>AsPlayer</c> sets the frame
     /// values the sends and the area waits read.</summary>
-    static Task RunEncounters(GameArea area, Player runner, PlayerUpdatesState updates) =>
-        AsPlayer(runner, updates, () => StepEncounters(area, runner));
+    static Task RunEncounters(GameArea area, Player runner, PlayerUpdatesState updates,
+        IReadOnlyList<EncounterRegistration> rows, IReadOnlyList<EncounterRegistration> everyArea) =>
+        AsPlayer(runner, updates, () => StepEncounters(area, runner, rows, everyArea));
 
     // Bind first: only genuinely per-player state (blockers, exposures, private entities) belongs there; a record about
     // a shared monster or scene is area-routed by AreaDelta, so it stays in Step. Exact-area rows run first; the
     // all-area rows (the Atlas family) run last, as the old trailing `AtlasBosses.Tick` did.
-    static async Task StepEncounters(GameArea area, Player runner)
+    static async Task StepEncounters(GameArea area, Player runner,
+        IReadOnlyList<EncounterRegistration> rows, IReadOnlyList<EncounterRegistration> everyArea)
     {
-        var rows = RegistrationsFor(runner.Layout.Id);
         if (rows.Count > 0) await StepRows(area, runner, rows);
-        var everyArea = RegistrationsFor(EncounterRegistration.AllAreas);
         if (everyArea.Count > 0) await StepRows(area, runner, everyArea);
     }
 
@@ -134,8 +145,10 @@ public static partial class Game
         var runtime = HostFor(area);
         Player[]? viewers = null;
         double? now = null;
-        foreach (var row in rows)
+        for (int i = 0; i < rows.Count; i++)
         {
+            var row = rows[i];
+            if (row.CanRun is { } canRun && !canRun(area)) continue;
             // The context is created only when this row has no live object; a live encounter does not allocate a
             // delegate or a context every frame.
             var encounter = LiveEncounter(runtime, row, area, runner);

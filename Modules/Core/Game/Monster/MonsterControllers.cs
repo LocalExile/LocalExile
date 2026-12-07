@@ -10,8 +10,7 @@ readonly record struct MonsterControllerContext(
     GrantedSkill? Skill);
 
 /// <summary>One scripted monster/encounter controller. This stage only requires <see cref="Matches"/>; <see cref="Bind"/>
-/// starts a fight and <see cref="Tick"/> is the <see cref="BossEncounter"/> seam later stages replace. Defaults are no-ops so
-/// a descriptor can be added before its controller is migrated.</summary>
+/// starts a fight on spawn. Defaults are no-ops so a descriptor can be added before its controller is migrated.</summary>
 interface IMonsterController
 {
     string Name { get; }

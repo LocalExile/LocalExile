@@ -854,11 +854,6 @@ static class AtlasBosses
         });
     }
 
-    internal static Task Leaving(Player player)
-    {
-        ClearPlayerEffects(player);
-        return Task.CompletedTask;
-    }
     internal static void ClearPlayerEffects(Player player)
     {
         if (!PlayerEffects.TryGetValue(player, out var state)) return;
@@ -879,11 +874,26 @@ static class AtlasBosses
             player.Area.Buffs.Clear(player.Id, row);
     }
 
-    /// <summary>Clears every player's Atlas effect state (module unload or the encounter's stop); the per-player store
-    /// itself is emptied by <see cref="RuleTables.Empty"/> afterwards.</summary>
+    /// <summary>Clears Atlas effect state only for players currently in <paramref name="area"/>, so stopping one area's
+    /// encounter never strips debuffs or shields from unrelated active areas.</summary>
+    internal static void ClearAreaPlayerEffects(GameArea area)
+    {
+        foreach (var pair in PlayerEffects)
+            if (ReferenceEquals(pair.Key.Area, area)) ClearPlayerEffects(pair.Key);
+    }
+
+    /// <summary>Clears every player's Atlas effect state on module unload; the per-player store itself is emptied by
+    /// <see cref="RuleTables.Empty"/> afterwards.</summary>
     internal static void ClearAllPlayerEffects()
     {
         foreach (var pair in PlayerEffects) ClearPlayerEffects(pair.Key);
+    }
+
+    internal static IDisposable CleanupOnUnload() => new UnloadCleanup();
+
+    sealed class UnloadCleanup : IDisposable
+    {
+        public void Dispose() => ClearAllPlayerEffects();
     }
 
     internal static AtlasBossFight CreateFight(uint id, SpawnedMonster monster, Player player, MonsterCatalog.Variety variety) =>
@@ -954,9 +964,10 @@ static class AtlasBosses
 /// instead of a per-instance static store.</summary>
 internal sealed class AtlasEncounters : IEncounter
 {
+    readonly EncounterContext context;
     readonly Dictionary<uint, AtlasBossFight> fights = [];
 
-    public AtlasEncounters(EncounterContext context) { }
+    public AtlasEncounters(EncounterContext context) => this.context = context;
 
     public bool NeedsBind => false;
 
@@ -996,7 +1007,7 @@ internal sealed class AtlasEncounters : IEncounter
     {
         foreach (var fight in fights.Values) fight.Stop();
         fights.Clear();
-        AtlasBosses.ClearAllPlayerEffects();
+        AtlasBosses.ClearAreaPlayerEffects(context.Area);
     }
 
     async Task TickFight(Player player, uint id, SpawnedMonster monster, double now, Player[]? viewers = null)

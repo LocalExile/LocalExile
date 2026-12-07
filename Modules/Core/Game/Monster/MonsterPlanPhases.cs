@@ -269,18 +269,11 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         return new(false, inReach, blockedShot);
     }
 
-    /// <summary>Whether this monster takes part in the pass at all: bandit entrance, dead/owned/staged/hidden/scripted,
+    /// <summary>Whether this monster takes part in the pass at all: dead/owned/staged/hidden/scripted,
     /// asleep for this client, a boss controller, or entry protection. Returns false when the caller must skip it.</summary>
-    static bool MonsterPlanEligible(in MonsterPlanStep step, BanditChoices.Bandit? bandit, bool banditHeld,
-        bool protectedEntry)
+    static bool MonsterPlanEligible(in MonsterPlanStep step, bool protectedEntry)
     {
         var (player, id, m, plan, _, now, _) = step;
-        if (bandit is not null && m.Variety?.Id == bandit.Variety && m.Hostile)
-        {
-            m.EntranceGrace = banditHeld && !m.Aggro
-                && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
-            if (m.EntranceGrace) return false;
-        }
         // Out of the wake zone the client's copy stands frozen (07 §3); the server's stands too (KeepWakeZone ended its
         // walk) and gets no order until it is back. A lockstep client's monster takes no order before the frame after the
         // one its hit recovery ends in (TakeHitPacket).
@@ -563,6 +556,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 // freeze is not traced).
                 if (player.Connection.LockstepClient) NextPlannedAction(m);
                 else plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is frozen"));
+                CancelMonsterAction(player.Area, m, cadence);
             }
             m.ClientSwingAt = null;
             m.LastTarget = null;
@@ -586,6 +580,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                     m.Walk.Teleport(mx, my, now);
                     m.KnockbackPending = (mx, my);
                 }
+                CancelMonsterAction(player.Area, m, cadence);
             }
             m.ClientSwingAt = null;
             m.LastTarget = null;

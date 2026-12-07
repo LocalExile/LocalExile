@@ -139,9 +139,12 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
 
     public void Stop()
     {
-        state?.StopAndClear();
-        state = null;
-        ReleaseAllGatesOnUnload();
+        if (state is not null)
+        {
+            state.StopAndClear();
+            ReleaseGatesForArea(context.Area, state.Gates);
+            state = null;
+        }
     }
 
     bool Current(Player player) =>
@@ -729,7 +732,8 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
         public void RequestMummyEvent() => System.Threading.Interlocked.Exchange(ref beginMummyEventRequested, 1);
 
         public async Task EnsureMummyChest(Player player)
-        {            if (ChestId != 0 || chestPlacement is not { } cp) return;
+        {
+            if (ChestId != 0 || chestPlacement is not { } cp) return;
             if (QuestObjectTypes.Find(MummyEventChestType) is not { } info) return;
             int smIdx = info.Components.ToList().IndexOf("StateMachine");
             if (smIdx < 0 || !QuestObject.CanSerialize(info.Components, haveStateMachine: true)) return;

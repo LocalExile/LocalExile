@@ -1761,6 +1761,7 @@ public static partial class Game
     /// pass instead of once per monster (saving ~1,000 blocker builds/sec under 1,000-monster crowds).</summary>
     public static async Task SendMonsterAiOrders(Player player, MonsterAiPlan plan)
     {
+        if (plan.Moves.Count == 0 && plan.Chases.Count == 0 && plan.Legs.Count == 0 && plan.MoveLegs.Count == 0) return;
         var orders = MonsterAiOrders(player, plan);
         if (orders.Count == 0) return;
         if (!player.Connection.LockstepClient && !InAreaFrame(player))

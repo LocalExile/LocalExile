@@ -1435,7 +1435,7 @@ public static class BossKits
     static bool IsBlockedRanged(MonsterAttack atk, bool rangedBlocked) =>
         rangedBlocked && atk.Ranged && atk.Summon is null && atk.Projectile?.Lobbed != true;
 
-    internal static bool IsArakaaliPhase(SpawnedMonster monster) =>        Arakaali.IsBoss(monster.Variety) && monster.LifePhases is not null;
+    internal static bool IsArakaaliPhase(SpawnedMonster monster) => Arakaali.IsBoss(monster.Variety) && monster.LifePhases is not null;
 
     internal static bool SkillUsable(in MonsterAbilityContext context, MonsterAttack attack) =>
         IsSkillUsable(context.Player, context.MonsterId, context.Monster, attack, context.Now,

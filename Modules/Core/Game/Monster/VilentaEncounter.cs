@@ -125,9 +125,12 @@ internal sealed class VilentaEncounter : IEncounter
 
     public void Stop()
     {
-        fight?.StopAndClear();
-        fight = null;
-        ReleaseAllGatesOnUnload();
+        if (fight is not null)
+        {
+            fight.StopAndClear();
+            ReleaseGatesForArea(context.Area, fight.Gates);
+            fight = null;
+        }
     }
 
     static bool Current(Player player) =>

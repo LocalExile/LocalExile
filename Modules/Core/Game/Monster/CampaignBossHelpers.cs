@@ -417,6 +417,24 @@ internal static class CampaignBossHelpers
         }
     }
 
+    public static void ReleaseGatesForArea(GameArea area, IEnumerable<ArenaGate> gates)
+    {
+        var gateList = gates as IReadOnlyCollection<ArenaGate> ?? [.. gates];
+        if (gateList.Count == 0) return;
+        foreach (var pair in SyncedGateStates)
+        {
+            if (ReferenceEquals(pair.Key.Area, area))
+                ReleaseGatesForPlayer(pair.Key, gateList);
+        }
+    }
+
+    public static IDisposable CleanupOnUnload() => new UnloadCleanup();
+
+    sealed class UnloadCleanup : IDisposable
+    {
+        public void Dispose() => ReleaseAllGatesOnUnload();
+    }
+
     public static void ReleaseAllGatesOnUnload()
     {
         foreach (var pair in SyncedGateStates)

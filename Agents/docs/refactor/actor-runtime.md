@@ -31,8 +31,6 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 - `IEncounter` is `NeedsBind`, `Bind(viewer)`, `Step(runner, now)`, `Leaving(player)`, `Stop()`.
 - `EncounterContext` is created with the live object and carries stable services only. It never
   captures a pass's runner or time.
-- `BossEncounter` is a thin optional base for authored fights that share phase/timeline plumbing; it
-  is not a second runtime.
 - Act 6-10 families register exact-area rows. The Atlas wildcard covers map and pinnacle arenas.
   `GameModule.Load` owns `CleanupEncounters` and the single `EncounterLeaving` player-leaving route.
 

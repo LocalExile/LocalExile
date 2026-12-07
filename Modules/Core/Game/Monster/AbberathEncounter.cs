@@ -83,11 +83,14 @@ internal sealed class AbberathEncounter : IEncounter
 
     public void Stop()
     {
-        fight?.StopAndClear();
-        fight = null;
+        if (fight is not null)
+        {
+            fight.StopAndClear();
+            ReleaseGatesForArea(context.Area, fight.AllGates);
+            fight = null;
+        }
         foreach (var exposure in burnExposures.Values) exposure.Last = double.NaN;
         burnExposures.Clear();
-        ReleaseAllGatesOnUnload();
     }
 
     static bool Current(Player player) =>

@@ -10,7 +10,7 @@ enum MonsterOrderKind
 
 /// <summary>One movement intent from an AI pass. It carries only game data: the presenter turns it into a packet at the
 /// send gate, where lockstep frame placement and sequence numbers belong.</summary>
-sealed record MonsterOrderIntent(
+readonly record struct MonsterOrderIntent(
     uint Id,
     SpawnedMonster Monster,
     int Action,
@@ -34,7 +34,7 @@ enum MonsterActionIntentKind
 
 /// <summary>One action intent. The nullable fields are the union of the current plan lists; the kind says which are
 /// meaningful.</summary>
-sealed record MonsterActionIntent(
+readonly record struct MonsterActionIntent(
     MonsterActionIntentKind Kind,
     uint Id = 0,
     SpawnedMonster? Monster = null,
@@ -51,47 +51,57 @@ sealed record MonsterActionIntent(
 /// of truth in this slice; later slices make the planner produce intents directly.</summary>
 static class MonsterIntents
 {
-    public static List<MonsterOrderIntent> FromPlan(Game.MonsterAiPlan plan)
+    public static MonsterOrderIntent[] FromPlan(Game.MonsterAiPlan plan)
     {
-        List<MonsterOrderIntent> intents = [];
+        int total = plan.Moves.Count + plan.Chases.Count + plan.Legs.Count + plan.MoveLegs.Count;
+        if (total == 0) return [];
+        var intents = new MonsterOrderIntent[total];
+        int i = 0;
         foreach (var (id, monster, action, from, to, why) in plan.Moves)
-            intents.Add(new(id, monster, action, MonsterOrderKind.Move, from, to, why));
+            intents[i++] = new(id, monster, action, MonsterOrderKind.Move, from, to, why);
         foreach (var (id, monster, action, from, to) in plan.Chases)
-            intents.Add(new(id, monster, action, MonsterOrderKind.Chase, from, to));
+            intents[i++] = new(id, monster, action, MonsterOrderKind.Chase, from, to);
         foreach (var (id, monster, action, from, to) in plan.Legs)
-            intents.Add(new(id, monster, action, MonsterOrderKind.Leg, from, to));
+            intents[i++] = new(id, monster, action, MonsterOrderKind.Leg, from, to);
         foreach (var (id, monster, action, from, to) in plan.MoveLegs)
-            intents.Add(new(id, monster, action, MonsterOrderKind.MoveLeg, from, to));
+            intents[i++] = new(id, monster, action, MonsterOrderKind.MoveLeg, from, to);
         return intents;
     }
 
     /// <summary>The records sent before the movement orders: ailment changes and ended actions.</summary>
-    public static List<MonsterActionIntent> PreludeFromPlan(Game.MonsterAiPlan plan)
+    public static MonsterActionIntent[] PreludeFromPlan(Game.MonsterAiPlan plan)
     {
-        List<MonsterActionIntent> intents = [];
+        int total = plan.Ailments.Count + plan.EndedActions.Count;
+        if (total == 0) return [];
+        var intents = new MonsterActionIntent[total];
+        int i = 0;
         foreach (var (packet, log) in plan.Ailments)
-            intents.Add(new(MonsterActionIntentKind.Ailment, Packet: packet, Log: log));
+            intents[i++] = new(MonsterActionIntentKind.Ailment, Packet: packet, Log: log);
         foreach (uint id in plan.EndedActions)
-            intents.Add(new(MonsterActionIntentKind.EndAction, id));
+            intents[i++] = new(MonsterActionIntentKind.EndAction, id);
         return intents;
     }
 
     /// <summary>The plan's non-movement actions, in the order <c>MonsterAiActions</c> started them.</summary>
-    public static List<MonsterActionIntent> ActionsFromPlan(Game.MonsterAiPlan plan)
+    public static MonsterActionIntent[] ActionsFromPlan(Game.MonsterAiPlan plan)
     {
-        List<MonsterActionIntent> intents = [];
+        int total = plan.BossBars.Count + plan.Swings.Count + plan.ArrivedSwings.Count
+            + plan.MinionSwings.Count + plan.WeaponSwings.Count + plan.DecoySwings.Count;
+        if (total == 0) return [];
+        var intents = new MonsterActionIntent[total];
+        int i = 0;
         foreach (var (id, monster) in plan.BossBars)
-            intents.Add(new(MonsterActionIntentKind.BossBar, id, monster));
+            intents[i++] = new(MonsterActionIntentKind.BossBar, id, monster);
         foreach (var (id, monster, action) in plan.Swings)
-            intents.Add(new(MonsterActionIntentKind.Swing, id, monster, action));
+            intents[i++] = new(MonsterActionIntentKind.Swing, id, monster, action);
         foreach (var (id, monster, action, begun) in plan.ArrivedSwings)
-            intents.Add(new(MonsterActionIntentKind.ArrivedSwing, id, monster, action, begun));
+            intents[i++] = new(MonsterActionIntentKind.ArrivedSwing, id, monster, action, begun);
         foreach (var attack in plan.MinionSwings)
-            intents.Add(new(MonsterActionIntentKind.MinionSwing, Minion: attack));
+            intents[i++] = new(MonsterActionIntentKind.MinionSwing, Minion: attack);
         foreach (var (id, monster, action, target, weapon) in plan.WeaponSwings)
-            intents.Add(new(MonsterActionIntentKind.WeaponSwing, id, monster, action, Target: target, Weapon: weapon));
+            intents[i++] = new(MonsterActionIntentKind.WeaponSwing, id, monster, action, Target: target, Weapon: weapon);
         foreach (var (id, monster, action, totem) in plan.DecoySwings)
-            intents.Add(new(MonsterActionIntentKind.DecoySwing, id, monster, action, Totem: totem));
+            intents[i++] = new(MonsterActionIntentKind.DecoySwing, id, monster, action, Totem: totem);
         return intents;
     }
 }

@@ -47,27 +47,6 @@ internal sealed class GruthkulEncounter : IEncounter
     const string RoomPulseArt = "Metadata/Effects/Spells/monsters_effects/act7/gruthkul/room_pulse/roompulse.ao";
     const string RoarArt = "Metadata/Effects/Spells/monsters_effects/act7/gruthkul/roar/roar.ao";
 
-    /// <summary>The fight's phase order as a fresh, per-fight controller: every fight starts in phase 0 and the
-    /// life gate opens phase 1 at the threshold.</summary>
-    internal static class GruthkulPhases
-    {
-        public static PhaseController New() => new(
-        [
-            new PhaseDefinition(0, "gruthkul", new(TriggerKind.LifePercent, 100)),
-            new PhaseDefinition(1, "enraged", new(TriggerKind.LifePercent, PhaseThresholds[0])),
-        ]);
-    }
-
-    /// <summary>The authored markers for debug. No event executes in this stage: the fight keeps its repeating
-    /// cadence in <see cref="Fight.Step"/>, and the timeline only describes the fight's start.</summary>
-    internal static class GruthkulTimeline
-    {
-        public static EncounterTimeline New() => new(
-        [
-            new TimelineEvent(0, null, TargetSelectorKind.Self, EncounterAction.SetState("gruthkul.started", 1)),
-        ]);
-    }
-
     // Per-instance fight and per-player hazard state: the host owns one encounter object for the area instance.
     readonly EncounterContext context;
     readonly Dictionary<Player, ArenaHazards.Exposure> fissureExposures = [];
@@ -155,9 +134,7 @@ internal sealed class GruthkulEncounter : IEncounter
         }
     }
 
-    // Dispatch only through HostStep (AreaEncounterHost): the inherited Bind/Tick/SkillsFor are the
-    // BossEncounter seam, not this fight's call path, and this type must not enter MonsterControllers.
-    sealed class Fight : BossEncounter
+    sealed class Fight
     {
         readonly GruthkulEncounter encounter;
         readonly GameArea area;
@@ -175,10 +152,10 @@ internal sealed class GruthkulEncounter : IEncounter
 
         uint bossId;
         bool initialized, enraged, cleaned, stopped;
-        double startedAt, nextChaseAt, nextWaveAt, nextUpheavalAt, nextQuakeAt;
+        double nextChaseAt, nextWaveAt, nextUpheavalAt, nextQuakeAt;
         int waveCursor;
 
-        public Fight(GruthkulEncounter encounter, Player owner) : base(GruthkulPhases.New(), GruthkulTimeline.New())
+        public Fight(GruthkulEncounter encounter, Player owner)
         {
             this.encounter = encounter;
             area = owner.Area;
@@ -187,10 +164,6 @@ internal sealed class GruthkulEncounter : IEncounter
                 .Concat(placed.Of("Metadata/Monsters/DespairBear/BearCrackInert"))
                 .Select(p => (p.X, p.Y))];
         }
-
-        public override string Name => "gruthkul";
-
-        public override bool Matches(MonsterCatalog.Variety variety) => variety.Id == Boss;
 
         public void StopAndClear()
         {
@@ -245,20 +218,10 @@ internal sealed class GruthkulEncounter : IEncounter
             {
                 initialized = true;
                 boss.Aggro = true;
-                // Both the fight's start and the timeline's start read the same area clock in the same
-                // synchronous block, so the debug snapshot and the model cannot drift a frame apart.
-                startedAt = now;
                 MarkStarted(runner.Instance, PhaseKey);
-                // The base registers this fight's timeline and phase controller for the debug snapshot; the
-                // fight itself is not a registry controller. A second bind would reset the timeline's start.
-                await Bind(runner, bossId, boss);
                 await BindEffects(runner, bossId, boss, BossEffects);
                 await EnsureBossBar(runner, bossId, boss);
-                if (boss.LifePhases!.Completed > 0)
-                {
-                    Phases.Seek(1);
-                    ApplyEnrage(runner, boss);
-                }
+                if (boss.LifePhases!.Completed > 0) ApplyEnrage(runner, boss);
                 nextWaveAt = now + 4.5;
                 nextUpheavalAt = now + 3.5;
                 nextQuakeAt = now + 7.5;
@@ -272,12 +235,8 @@ internal sealed class GruthkulEncounter : IEncounter
 
             // Sub-50% HP enrage
             var phases = boss.LifePhases!;
-            var phaseContext = new TriggerContext(now - startedAt,
-                boss.MaxLife == 0 ? 0 : boss.Life * 100.0 / boss.MaxLife);
-            if (!enraged && phases.Completed < 1 && Phases.CanAdvance(phaseContext)
-                && phases.Begin(boss.Life, boss.MaxLife))
+            if (!enraged && phases.Completed < 1 && phases.Begin(boss.Life, boss.MaxLife))
             {
-                Phases.TryAdvance(phaseContext, out _);
                 ApplyEnrage(runner, boss);
                 MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
                 phases.Finish();
