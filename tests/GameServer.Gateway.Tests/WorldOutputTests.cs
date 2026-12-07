@@ -398,4 +398,55 @@ public class WorldOutputTests : IDisposable
             await session.OutputCompleted;
         }
     }
+
+    [Fact]
+    public async Task Non_zero_NpcTalk_outside_owned_frame_orders_behind_flags_and_honors_supersede()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var writer = new TcpClient();
+        var accepting = listener.AcceptTcpClientAsync();
+        await writer.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var reader = await accepting;
+        var ciphers = new ConnectionCiphers(new byte[64], isClient: false);
+        var receiver = new ConnectionCiphers(new byte[64], isClient: true);
+        var player = new Player(new(1, "npc-talk-order", 300, 300, 100, 100, null, []), 1, 1)
+        {
+            Connection = { LockstepClient = true, Session = new("npc-talk-order", writer.GetStream(), ciphers) }
+        };
+        try
+        {
+            await Program.BeginWorldFrames(player, .033);
+            async Task Read(params byte[][] packets)
+            {
+                byte[] expected = [.. packets.SelectMany(p => p)];
+                byte[] actual = new byte[expected.Length];
+                await reader.GetStream().ReadExactlyAsync(actual);
+                receiver.Receive.Process(actual);
+                Assert.Equal(expected, actual);
+            }
+
+            const uint npcId = 0x04000042;
+            var flagsUpdate = InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, [1841]);
+            var talkOpen = InstanceNpcs.Talk(npcId);
+            await Game.SendWorldRecord(player, player.Id, flagsUpdate, null);
+            await Program.Send(player, talkOpen, null);
+            Assert.Empty(Program.HistoryFor(ciphers).Lines());
+            await Program.EndWorldFrame(player, (.033, .066));
+            await Read(flagsUpdate, talkOpen, InstanceProtocol.FrameEnd());
+
+            // A direct Talk(0) supersedes a queued non-zero Talk even when flushed via EndPausedFrame.
+            player.Clock.Stop();
+            await Program.Send(player, talkOpen, null);
+            var talkClose = InstanceNpcs.Talk(0);
+            await Program.Send(player, talkClose, null);
+            await Read(talkClose);
+            await Program.EndPausedFrame(player);
+            // Nothing else should be flushed for the superseded Talk; verify by ending an unpaused frame cleanly.
+            player.Clock.Start();
+            await Program.EndWorldFrame(player, (.066, .099));
+            await Read(InstanceProtocol.FrameEnd());
+        }
+        finally { player.Closed = true; }
+    }
 }

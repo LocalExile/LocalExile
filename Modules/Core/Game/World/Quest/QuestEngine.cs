@@ -200,6 +200,9 @@ public static partial class Game
             uint inventoryId = PlayerInventories.InventoryId(row);
             await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
                 $"0x00bf inventory {inventoryId}: {type.Name} used ({flags.Use})");
+            await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+            if (type.Id.StartsWith("Metadata/Items/QuestItems/SkillBooks/", StringComparison.OrdinalIgnoreCase))
+                await SendSkillBookUseEffect(player);
             await SetQuestFlagsHeld(player, [flags.Use!]);
             if (flags.Grant is { } grant) await SetQuestFlagsHeld(player, [grant], on: false);
             return true;

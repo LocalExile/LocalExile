@@ -1425,6 +1425,24 @@ public sealed partial class AccountStash
         return null;
     }
 
+    /// <summary>First empty crafting/any-item slot (e.g. Currency/Essence <c>CraftingSlot</c>, Blight <c>CraftingItem</c>,
+    /// Delve/Ultimatum <c>GenericSlot*</c>) in <paramref name="tab"/> for a direct Ctrl-click of a non-quest item that the
+    /// tab does not otherwise hold, or null when the tab has no empty crafting slot.</summary>
+    public (byte X, byte Y)? FreeAnySlot(int tab, Item item)
+    {
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            if (item.Components.Contains("Quest") || _rules.IsQuestItem(item.TypeHash)) return null;
+            var t = _tabs[tab];
+            if (t.Saved.UniqueCategory != 0) return null;
+            foreach (int slot in _rules.AnySlots(t.Saved.Type))
+                if (!t.Items.Any(i => i.X == slot && i.Y == 0))
+                    return ((byte)slot, (byte)0);
+            return null;
+        }
+    }
+
     /// <summary>Where Ctrl + click puts an item that doesn't stack: its slot in a slotted tab when the slot is empty, else
     /// the first free cell; null when there is none or the tab doesn't hold it.</summary>
     public (byte X, byte Y)? CellFor(int tab, Item item, Func<Item, PlayerInventories.Shape?> shapeOf)

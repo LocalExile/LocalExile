@@ -603,12 +603,14 @@ public static class InstanceProtocol
     public static class BackendErrorId
     {
         public const ushort PlayerSlain = 198;
-        public const ushort LootAllocationOptionDisabledInHardMode = 590;
+        public const ushort TradeAccepted = 224;
+        public const ushort TradeCancelled = 225;
         public const ushort FullAtlasPassiveSkillRefund = 236;
         public const ushort ReceivedAtlasRespecPoint1 = 549;
         public const ushort ReceivedAtlasRespecPointN = 550;
         public const ushort ReceivedAtlasPassivePoint1 = 551;
         public const ushort ReceivedAtlasPassivePointN = 552;
+        public const ushort LootAllocationOptionDisabledInHardMode = 590;
     }
 
     /// <summary>
