@@ -243,6 +243,8 @@ static partial class Game
             Add(Stat.CriticalStrikeChancePlusPct, Stat.SpiritOfferingCriticalStrikeChancePlusPct);
             Add(Stat.BaseCriticalStrikeMultiplierPlus, Stat.SpiritOfferingCriticalStrikeMultiplierPlus);
         }
+        // An offering that ran out this frame still kills (Death Offering) before the recast clears its buff.
+        KillMinionsOfExpiredOfferingsLocked(player, now);
         foreach (var fighter in UtilityFighters(player))
             if (fighter.UtilityBuffs.Remove(buff, out _)) player.Area.Buffs.Clear(fighter.Id, buff, player.Id);
         var all = player.Summons.Offerings;
@@ -267,11 +269,33 @@ static partial class Game
         return stats;
     }
 
+    // Catarina bloodline (Death Offering): when an Offering runs out of time, the minions it still buffs die. Only natural
+    // expiry counts (a recast, the offering limit or the owner's death remove offerings elsewhere). The stat is read only
+    // once an offering has actually expired, so there is no per-tick cost otherwise.
+    static void KillMinionsOfExpiredOfferingsLocked(Player player, double now)
+    {
+        var offerings = player.Summons.Offerings;
+        if (player.PlayerLife == 0 || offerings.Count == 0) return;
+        List<ushort>? buffs = null;
+        foreach (var o in offerings)
+            if (now >= o.Until) (buffs ??= []).Add(o.Buff);
+        if (buffs is null || GolemStat(CharacterPlayerStats(player), Stat.OfferingsKillAffectedDamagableTargetsWhenOfferingDurationExpires) == 0) return;
+        foreach (var fighter in UtilityFighters(player).ToArray())
+            if (buffs.Any(fighter.UtilityBuffs.ContainsKey) && !fighter.Monster.Dead && !GolemCannotBeDamaged(fighter))
+                GolemDieLocked(player, fighter, now);
+    }
+
+    /// <summary>A minion that takes no damage: undamageable by kind (Agony Crawler, Skitterbots), flagged "cannot be
+    /// damaged", or damage immune (item Harbingers, spectre ground hexes).</summary>
+    internal static bool GolemCannotBeDamaged(GolemState.Golem g) =>
+        GolemUndamageableKind(g) || g.Monster.Effects[Stat.BaseCannotBeDamaged] > 0 || g.Monster.DamageImmune;
+
     internal static void MinionUtilityTick(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
         MinionTacticsTick(player, now);
         if (player.PlayerLife == 0) player.Summons.Offerings.Clear();
+        KillMinionsOfExpiredOfferingsLocked(player, now);
         player.Summons.Offerings.RemoveAll(o => now >= o.Until);
         // Read only when an offering or a fighter needs it: a full stat build each tick (~66 a second) was most of an idle
         // player's stat builds and allocation (live 2026-11-20).
