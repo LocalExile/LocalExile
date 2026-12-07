@@ -4766,8 +4766,9 @@ public static partial class Game
             : RollModifiedMonsterHit(hitDamage, player.IncomingHitRandom, hitRolls,
                 ActorScale.Saturate(lightningRolls), unlucky);
         int baseCritPermyriad = MonsterAttackCriticalBase(player, m, a);
-        long enemyCritAgainstSelf = (long)StatOf(Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf)
+        long increasedMonsterCrit = (long)StatOf(Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf)
             + 20L * StatOf(Stat.EnemyCriticalStrikeChancePlusPctAgainstSelf20TimesValue);
+        if (spellHit) increasedMonsterCrit += m.Effects[Stat.SpellCriticalStrikeChancePlusPct];
         var rolledBeforeModHit = rolled;
         bool cannotCrit = MonsterAttackCannotCrit(player, m, a)
             // Stun Mastery: "Hits against you Cannot be Critical Strikes if you've been Stunned Recently" folds
@@ -4777,7 +4778,7 @@ public static partial class Game
             || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.HasPoisonFrom(player, now));
         int additionalCritical = ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
             + (a.Secondary ? 0 : StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf)));
-        int increasedCritical = ActorScale.Saturate(enemyCritAgainstSelf + a.ProjectileFormCriticalIncreasePct
+        int increasedCritical = ActorScale.Saturate(increasedMonsterCrit + a.ProjectileFormCriticalIncreasePct
             + BlindedEnemyModifier(player, m, now, Stat.EnemiesYouBlindHaveCriticalStrikeChancePlusPct, reduction: true));
         bool forceCritical = !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0;
         rolled = MonsterModHitAgainstTarget(m, rolledBeforeModHit, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
