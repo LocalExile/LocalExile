@@ -93,11 +93,16 @@ public sealed class ItemRolls
     public IReadOnlyList<Word> Words => _words;
     private readonly Dictionary<(int Class, int Influence), string> _influenceTags;
 
+    // Kept with its earlier signature for compiled mods.
+    public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> CorruptedImplicitPool(
+        ItemCatalog.BaseType type, int itemLevel, int? domainOverride = null) =>
+        CorruptedImplicitPool(type, itemLevel, domainOverride, null);
+
     /// <summary>The GenerationType 5 (corrupted implicit) mods that can roll on <paramref name="type"/> at
     /// <paramref name="itemLevel"/>, filtered by domain, level bounds (<c>Level &lt;= itemLevel &lt;= MaxLevel</c>)
     /// and positive spawn weight for the base's tags.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> CorruptedImplicitPool(
-        ItemCatalog.BaseType type, int itemLevel, int? domainOverride = null, Item? item = null)
+        ItemCatalog.BaseType type, int itemLevel, int? domainOverride, Item? item)
     {
         int domain = domainOverride ?? type.ModDomain;
         if (!CurrentTables().CorruptedImplicitsByDomain.TryGetValue(domain, out var domainMods)) return [];
@@ -122,7 +127,11 @@ public sealed class ItemRolls
         return result;
     }
 
-    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride = null, Item? item = null)
+    // Kept with its earlier signature for compiled mods.
+    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride = null) =>
+        RollCorruptedImplicit(type, itemLevel, random, domainOverride, null);
+
+    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride, Item? item)
     {
         var pool = CorruptedImplicitPool(type, itemLevel, domainOverride, item);
         if (pool.Count == 0) return null;
@@ -325,10 +334,13 @@ public sealed class ItemRolls
         return AddAffixCore(item, MaxAffixesPerSide(type, item), random, respectMetamods: true, requiredTag: null, favorHigherTiers: true);
     }
 
+    // Kept with its earlier signature for compiled mods.
+    public Item? Chaos(Item item, Random random) => Chaos(item, random, false);
+
     /// <summary>Chaos Orb's validated rare reroll: every unprotected explicit affix is replaced by 4-6 new weighted
     /// ones, a new rare name is drawn, and metamod-protected affixes stay. Flasks and tinctures are magic-only and cannot be
     /// rare.</summary>
-    public Item? Chaos(Item item, Random random, bool ignoreUnmodifiable = false)
+    public Item? Chaos(Item item, Random random, bool ignoreUnmodifiable)
     {
         if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) ||
             !(ignoreUnmodifiable ? TryModifiableBase(item, out var type) : TryModifiable(item, out type)) ||

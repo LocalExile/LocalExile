@@ -221,8 +221,8 @@ public class VaalCorruptionTests
         // An infected_map implicit (Blighted map) keeps the weight-0 corruption mods out of the pool.
         var infectedMod = items.Mods.ById("InfectedMap")!;
         var blighted = rareT10 with { Mods = [.. rareT10.Mods, infectedMod.Roll(ModSection.Implicit, new Random(3))] };
-        var plainPool = rolls.CorruptedImplicitPool(t10Type, 77, item: rareT10);
-        var blightedPool = rolls.CorruptedImplicitPool(t10Type, 77, item: blighted);
+        var plainPool = rolls.CorruptedImplicitPool(t10Type, 77, null, rareT10);
+        var blightedPool = rolls.CorruptedImplicitPool(t10Type, 77, null, blighted);
         Assert.NotEmpty(blightedPool);
         Assert.True(blightedPool.Count < plainPool.Count);
 

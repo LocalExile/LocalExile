@@ -156,14 +156,21 @@ public static partial class MapStrongboxes
         return StrongboxCatalog.Roll(level, hardMode, mods, random);
     }
 
+    // Both kept with their earlier signatures for compiled mods.
+    public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count) =>
+        Positions(layout, seed, count, preferAmbushPoints: true, null);
+
+    public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count, bool preferAmbushPoints) =>
+        Positions(layout, seed, count, preferAmbushPoints, null);
+
     public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count,
-        IReadOnlyList<(int X, int Y)>? avoid = null) =>
+        IReadOnlyList<(int X, int Y)>? avoid) =>
         Positions(layout, seed, count, preferAmbushPoints: true, avoid);
 
     /// <param name="avoid">Cells already taken (planned boxes): a new cell keeps the same 30-cell spacing from them as from
     /// its own picks. Empty or null leaves the positions unchanged.</param>
     public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count, bool preferAmbushPoints,
-        IReadOnlyList<(int X, int Y)>? avoid = null)
+        IReadOnlyList<(int X, int Y)>? avoid)
     {
         if (count <= 0 || layout.Walkable is not { } walk) return [];
         var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walk, (layout.SpawnX, layout.SpawnY));

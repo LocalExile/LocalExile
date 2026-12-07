@@ -318,6 +318,11 @@ public static class AreaPopulation
     public static int PoolSeed(int populationSeed) => unchecked((int)InstanceEntities.ObjectTypeHash(
         FormattableString.Invariant($"mappool:{populationSeed:x8}")));
 
+    // Kept with its earlier signature for compiled mods.
+    public static PackCatalog.AreaPacks ForInstance(PackCatalog.AreaPacks area, int populationSeed,
+        Func<int, bool>? spawnable = null, List<string>? notes = null) =>
+        ForInstance(area, populationSeed, spawnable, notes, 0);
+
     /// <summary>This instance's packs: the area's own scattered packs (a map's Maps.dat signature packs) plus this
     /// instance's draw of <see cref="MapPoolPacks"/> packs from the shared map pool
     /// (<see cref="PackCatalog.AreaPacks.Pool"/>), by their weights, off <see cref="PoolSeed"/>. Everything that picks
@@ -329,7 +334,7 @@ public static class AreaPopulation
     /// calling this on an answer changes nothing. <paramref name="extraPackKinds"/> is added to <see cref="MapPoolPacks"/>
     /// (the draw order is the same, so a larger count only appends packs). A pure function of (area, populationSeed, count).</summary>
     public static PackCatalog.AreaPacks ForInstance(PackCatalog.AreaPacks area, int populationSeed,
-        Func<int, bool>? spawnable = null, List<string>? notes = null, int extraPackKinds = 0)
+        Func<int, bool>? spawnable, List<string>? notes, int extraPackKinds)
     {
         if (area.Pool.Count == 0) return area;
         var rng = new Random(PoolSeed(populationSeed));

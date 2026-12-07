@@ -31,13 +31,18 @@ public static class VaalCorruption
         "The Adorned",
     };
 
+    // Kept with its earlier signature for compiled mods.
+    public static Item? Apply(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
+        MapDevice? maps, Func<string, double>? uniqueWeight, Item item, Random random) =>
+        Apply(catalog, rolls, uniques, maps, uniqueWeight, item, random, false);
+
     /// <summary>
     /// Applies a Vaal Orb to <paramref name="item"/> using <paramref name="random"/> (deterministic under Hinekora's Lock
     /// foresight). Returns <c>null</c> when the target is refused before spending the orb. <paramref name="ignoreUnmodifiable"/>
     /// lets a caller that has decided a flagged base takes the orb anyway skip the base's Unmodifiable refusal.
     /// </summary>
     public static Item? Apply(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
-        MapDevice? maps, Func<string, double>? uniqueWeight, Item item, Random random, bool ignoreUnmodifiable = false)
+        MapDevice? maps, Func<string, double>? uniqueWeight, Item item, Random random, bool ignoreUnmodifiable)
     {
         if (item.Corrupted || item.Mirrored || item.Vestigial) return null;
         if (catalog.ByHash(item.TypeHash) is not { Supported: true } type) return null;
@@ -294,7 +299,7 @@ public static class VaalCorruption
 
             case 1:
             {
-                if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random, item: item) is not { } corruption)
+                if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random, null, item) is not { } corruption)
                     return item with { Corrupted = true };
                 var mods = item.Mods.ToList();
                 int at = mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1;

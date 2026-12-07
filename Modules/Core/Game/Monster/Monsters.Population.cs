@@ -30,11 +30,15 @@ public static partial class Game
         return packs;
     }
 
+    // Kept with its earlier signature for compiled mods.
+    public static PackCatalog.AreaPacks? InstancePacks(string areaId, ushort areaHash, uint areaSeed) =>
+        InstancePacks(areaId, areaHash, areaSeed, 0);
+
     /// <summary>The packs of an instance by its area, hash and seed (<see cref="InstancePacks(Player)"/>, uncached).</summary>
-    public static PackCatalog.AreaPacks? InstancePacks(string areaId, ushort areaHash, uint areaSeed, int extraPackKinds = 0) =>
+    public static PackCatalog.AreaPacks? InstancePacks(string areaId, ushort areaHash, uint areaSeed, int extraPackKinds) =>
         Packs.For(areaId) is not { } area ? null
-            : AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(areaHash, areaSeed), PoolSpawnable,
-                extraPackKinds: extraPackKinds);
+            : AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(areaHash, areaSeed), PoolSpawnable, null,
+                extraPackKinds);
 
     /// <summary>How many more pack kinds than usual this map's area draws: <c>map_additional_number_of_packs_to_choose</c>
     /// (Multifarious, "Area has increased monster variety", +3). Part of the instance pack cache key.</summary>
