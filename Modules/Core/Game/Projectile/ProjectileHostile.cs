@@ -241,6 +241,28 @@ public static partial class Game
                 },
             };
         }
+        if (m.Variety?.Row == 4189 && nativeEffect == 2905
+            && SkillStat(Stat.ProjectilesDropGroundFire) != 0
+            && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var fireMs
+            && GroundKindOf("Fire", SkillStat(Stat.GroundFireArtVariation)) is { ArtCells: > 0 } fire)
+        {
+            int fireDamage = SkillStat(Stat.ProjectileSkillDotGroundFireAreaDamagePerMinute);
+            if (fireDamage <= 0) fireDamage = SkillStat(Stat.BaseProjectileSkillDotGroundFireAreaDamagePerMinute);
+            if (fireDamage <= 0) fireDamage = (int)Math.Clamp(30 * a.Damage.MaxTotal, 1, int.MaxValue);
+            var groundStats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = fireDamage };
+            var marker = new ProjectileProfile(projectile.Metadata)
+                { HideVisual = true, DirectDamage = false, Speed = 1, Range = .01 };
+            profile = profile with
+            {
+                TravelEmission = new(marker, Interval: Math.Max(1, ProjectileRuntime.Time(fire.ArtCells / speed)))
+                {
+                    ChildPayload = parent => parent is HostileProjectileOffense source
+                        ? source with { OnEnd = at => PlaceHostileGround(player, id, fire, groundStats,
+                            at, fire.ArtCells, fireMs / 1000d) }
+                        : parent,
+                },
+            };
+        }
         int secondFormCritical = SkillStat(Stat.IceSpearSecondFormCriticalStrikeChancePlusPct);
         if (secondFormCritical != 0)
             profile = IceSpearForms("IceSpear", profile, SkillStat);
