@@ -142,7 +142,8 @@ sealed partial class VendorRecipes
             var source = list[0].Type;
             var next = _types.Where(t => t.Supported && t.Class == source.Class && t.DropLevel > source.DropLevel)
                 .OrderBy(t => t.DropLevel).FirstOrDefault();
-            if (next is null) continue;
+            // The upgrade chain ends at Sanctified: Divine and Eternal flasks cannot be made by combining.
+            if (next is null || next.Name.StartsWith("Divine ", StringComparison.Ordinal) || next.Name.StartsWith("Eternal ", StringComparison.Ordinal)) continue;
             while (list.Count >= 3)
             {
                 var used = list.Take(3).ToArray();
