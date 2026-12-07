@@ -5,7 +5,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
-- Eldritch pinnacle-presence implicits on player equipment apply within 80 cells of a living hostile pinnacle boss.
+- Eldritch pinnacle-presence and unique-enemy-presence implicits on player equipment apply within 80 cells of a
+  living hostile pinnacle boss or unique enemy; combat flask affixes cover fifth-slot lockout, shock/burning cleanse,
+  low-life/low-mana instant recovery, life recovery on mana flask use, kill-charge multipliers, and Life Flask
+  Onslaught.
 - Ground items belong to the area instance and stay across logouts, disconnects and crashes; drops play native audio.
   Docs: [13](../docs/protocol/13-items.md) §5.
 - Life and mana flasks: recovery over time, flask mods, queueing, full-pool refusal and the drinking sound.

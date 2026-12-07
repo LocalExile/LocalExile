@@ -137,9 +137,12 @@ public static partial class Game
         // key, so a pinnacle boss entering or leaving presence recomputes the sources.
         if (WornHasCelestialPresenceMod(player, activeItems))
             flags[StatConditions.CelestialBossInPresence] = alive && CelestialBossInPresenceLocked(player, now);
+        if (WornHasUniquePresenceMod(player, activeItems))
+            flags[StatConditions.UniqueEnemyInPresence] = alive && UniqueInPresenceLocked(player, now);
         flags["_while_onslaught_is_active"] = onslaught;
         flags["_while_have_onslaught"] = onslaught;
         flags["_during_onslaught"] = onslaught;
+        flags["_during_life_flask_effect"] = player.FlaskEffects.AnyLife;
         // ChannelSkill also hands ordinary casts and placements to the action dispatcher.
         // The payment check here reads combat state only. Skill qualification itself builds item stats.
         bool channelling = player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now);
@@ -354,6 +357,16 @@ public static partial class Game
         return false;
     }
 
+    static bool WornHasUniquePresenceMod(Player player, IEnumerable<Item>? activeItems)
+    {
+        if (activeItems is null) return false;
+        var mods = ItemsFor(player).Mods;
+        foreach (var item in activeItems)
+            if (ItemModStats.LocalValue(item, mods, Stat.LocalInfluenceModRequiresUniqueMonsterPresence) != 0)
+                return true;
+        return false;
+    }
+
     static bool IsConditionalPoolStat(uint id, string name) =>
         StatConditions.Of(name, default) != StatConditions.State.None
         || StatConditions.IsActiveNonVaalSkillMinionCoefficient(name)
@@ -508,7 +521,9 @@ public static partial class Game
                 state.HasConditionalPools = current.HasConditionalPassives
                     || state.HasConditionalWorn
                     || current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
-                    || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0;
+                    || current.Key.Flags?.ContainsKey(StatConditions.UniqueEnemyInPresence) == true
+                    || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0
+                    || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringLifeFlaskEffect) != 0;
             }
             else if (HasAnyBeastCompanionState(player))
                 state.HasBeastCompanions = true;

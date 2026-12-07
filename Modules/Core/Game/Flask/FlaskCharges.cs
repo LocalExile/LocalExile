@@ -104,6 +104,8 @@ public static partial class Game
             int spentCharges = 0;
             if (MagebloodBlocksFlaskUse(player, flask.Item, key => CharacterPlayerStats(player).GetValueOrDefault(key)))
                 return null;
+            if (IsFlaskSlotBlockedByAffix(slot, key => CharacterPlayerStats(player).GetValueOrDefault(key)))
+                return null;
             var done = items.Change(PlayerInventories.Flask, flask.Id, i =>
             {
                 if (i.Charges < charges.ChargesPerUse) return i;
@@ -253,7 +255,8 @@ public static partial class Game
             if (killGain is double computed) return computed;
             var stats = PlayerStatValues(player);
             long finalPct = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique));
-            double gain = FlaskCharges.KillCharges(rarity, ItemsFor(player).Mods, grantedPct) * finalPct / 100d;
+            double gain = FlaskCharges.KillCharges(rarity, ItemsFor(player).Mods, grantedPct) * finalPct / 100d
+                * KillFlaskChargesMoreMultiplier(stats);
             killGain = gain;
             return gain;
         }, why, killIncrease);
