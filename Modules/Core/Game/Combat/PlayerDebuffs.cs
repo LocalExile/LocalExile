@@ -488,10 +488,13 @@ public static partial class Game
             }
         }
         bool selfCursesChanged = StepSelfCurseAuras(player, set, now, selfCurseAura && !gluttonyImmune);
+        bool rageRemovedCurses = set.Active.Any(debuff => IsPlayerCurseRow(debuff.Row))
+            && RageCurseImmunity(player, PlayerStatValues(player).GetValueOrDefault)
+            && set.Active.RemoveAll(debuff => IsPlayerCurseRow(debuff.Row)) > 0;
         bool scaledCursesChanged = StepScaledPlayerCurses(player, set);
         // The resistances the degeneration is less of can change with anything else the player has.
         RefreshDebuffDegenerationLocked(player, set);
-        if (gone is null && !areaChanged && !selfCursesChanged && !scaledCursesChanged) return;
+        if (gone is null && !areaChanged && !selfCursesChanged && !rageRemovedCurses && !scaledCursesChanged) return;
         await EndPlayerDebuffs(player, set, gone ?? (IReadOnlyList<PlayerDebuff>)[]);
     }
 
@@ -588,6 +591,19 @@ public static partial class Game
         if (player.Closed) return;
         var set = DebuffsOf.GetValue(player, _ => new());
         double now = AreaTime(player);
+        if (player.PlayerLife > 0 && !player.LeavingArea && !player.RageRetired
+            && ReferenceEquals(set.Area, player.Layout) && set.ActiveCurses.ContainsKey(TemporalChainsPlayerBuffRow)
+            && StrongestPlayerCurse(set, TemporalChainsPlayerBuffRow, now) is null)
+        {
+            var rageStats = PlayerStatValues(player);
+            int Get(uint key) => rageStats.GetValueOrDefault(key);
+            if (Get(Stat.GainMaxRageOnLosingTemporalChainsDebuff) != 0)
+            {
+                var inputs = RageStats.Inputs(player, Get);
+                player.Rage.Gain(inputs.Maximum, ProjectileWorldTime(player), inputs, Get(Stat.HasSoulGainPrevention) != 0);
+                if (RageCurseImmunity(player, Get)) set.Active.RemoveAll(debuff => IsPlayerCurseRow(debuff.Row));
+            }
+        }
         ReconcilePlayerHinders(player, set, now);
         ReconcileActivePlayerCurses(player, set, now);
         player.Pools = PoolsFor(player, player.Pools.Level);
