@@ -11,6 +11,12 @@ public sealed partial class UltimatumModule
 
     static readonly ConditionalWeakTable<ItemCatalog, GemRewards> GemPools = new();
 
+    // Scarabs retired in 3.29 (Rusted/Polished/Gilded/Winged) are not in the client Scarabs table; no table (synthetic tests) means no filter.
+    static HashSet<int>? liveScarabs;
+
+    static void LoadScarabs() =>
+        liveScarabs = ClientTables.Has("Scarabs") ? ClientTables.Table("Scarabs").SelectMany(r => r.Ints("Items")).ToHashSet() : null;
+
     sealed class GemRewards
     {
         (long Items, long Sources) revision = (-1, -1);
@@ -38,19 +44,23 @@ public sealed partial class UltimatumModule
     {
         var items = ItemsFor(p);
         if (category == "gem") return GemPools.GetOrCreateValue(items).AtLevel(items, level);
+        var live = liveScarabs;
         IEnumerable<ItemCatalog.BaseType> candidates = category switch
         {
             "currency_items" => ItemDrops.Currency.Select(c => items.Find(c.Id)).OfType<ItemCatalog.BaseType>(),
             "catalyst" => ClientTables.TableOrEmpty("AlternateQualityTypes").Where(row => row.Bool("IsCatalyst"))
                 .Select(row => items.Row(row.Int("Item"))).OfType<ItemCatalog.BaseType>(),
-            _ => items.All.Where(t => category switch
+            _ => items.All.Where(t => !(live is not null && t.Id.StartsWith("Metadata/Items/Scarabs/", StringComparison.Ordinal)
+                    && !live.Contains(t.Row)) && category switch
             {
                 "divination_cards" => t.Class == "DivinationCard",
                 "jewellery" => t.Class is "Ring" or "Amulet" or "Belt" && ItemDrops.Droppable(t),
                 "maps" => t.Class == "Map" && ItemDrops.Droppable(t),
                 "breach" => t.Id.Contains("Breach", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
                 "essence" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal),
-                "fragments" => t.Class == "MapFragment" && t.Id.StartsWith("Metadata/Items/MapFragments/", StringComparison.Ordinal),
+                // Unrelenting Timeless Emblems (...Uber) were removed in 3.29.0.
+                "fragments" => t.Class == "MapFragment" && t.Id.StartsWith("Metadata/Items/MapFragments/", StringComparison.Ordinal)
+                    && !(t.Id.Contains("CurrencyLegionFragment", StringComparison.Ordinal) && t.Id.EndsWith("Uber", StringComparison.Ordinal)),
                 "fossils" => t.Id.Contains("DelveCrafting", StringComparison.Ordinal) || t.Id.Contains("DelveFossil", StringComparison.Ordinal),
                 // 3.29.0: Timeless Splinters (Legion encounters only), Unrelenting emblems (removed) and Enshrouding Crystals
                 // (Generals in maps only) do not drop here.

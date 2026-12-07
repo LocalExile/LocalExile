@@ -84,6 +84,7 @@ public sealed partial class UltimatumModule : IModule
     public void Load(IModuleContext module)
     {
         UltimatumTables.LoadData();
+        LoadScarabs();
         LoadObjectives();
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(() =>
