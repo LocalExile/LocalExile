@@ -556,7 +556,7 @@ public static partial class Game
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
             auraEffects, recentEvents, recentExpiry, maximumPools,
-            conditionFlags, recentAmounts, poisonStacks, ItemsFor(player));
+            conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: RingSlotIds(equipment));
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
@@ -1401,23 +1401,34 @@ public static partial class Game
             && !inactive.Contains(lootArmour.Id) && active.Contains(lootArmour.Item)
             && ItemModStats.LocalValue(lootArmour.Item, catalog.Mods, Stat.MagicItemsDropIdentified) != 0)
             sources[Stat.MagicItemsDropIdentified] = 1;
-        // Stats.dat exposes these slot-specific modifiers as global. Replace its unqualified sum with the valid slot.
-        if (sources.Remove(Stat.LocalLeftRingSlotSupportAnticipationRapidFireCount)
-            | sources.Remove(Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount))
+        // Ring-slot stats apply only from the ring in their slot. Stats.dat marks some global (their unqualified sum
+        // reached the sources) and the others local (they never did): replace both with the valid slot's values.
+        bool globalRingSlotStats = false;
+        foreach (var (_, scoped, _) in ItemStatAliases.RingSlotStats) globalRingSlotStats |= sources.Remove(scoped);
+        foreach (var (row, equipped) in equipment)
         {
-            foreach (var (row, equipped) in equipment)
+            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)
+                || inactive.Contains(equipped.Id) || !active.Contains(equipped.Item)) continue;
+            var source = equipped.Item;
+            if (ReflectsOtherRing(source, catalog.Mods))
             {
-                (uint scoped, uint output) = row switch
-                {
-                    PlayerInventories.Ring1 => (Stat.LocalLeftRingSlotSupportAnticipationRapidFireCount, Stat.SupportAnticipationRapidFireCount),
-                    PlayerInventories.Ring2 => (Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount, Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount),
-                    _ => (0u, 0u),
-                };
-                if (scoped == 0 || inactive.Contains(equipped.Id) || !active.Contains(equipped.Item)) continue;
-                foreach (var (id, value) in ItemModStats.Values(equipped.Item, catalog.Mods, subject: conditionSubject, statExists: Stats.Has))
-                    if (id == scoped && value != 0)
-                        sources[output] = ActorScale.Saturate((long)sources.GetValueOrDefault(output) + value);
+                // Kalandra's Touch: this slot's stats of the ring it reflects, as HitDebuffs.PolaricRingDebuffSeconds.
+                byte otherRow = row == PlayerInventories.Ring1 ? PlayerInventories.Ring2 : PlayerInventories.Ring1;
+                if (equipment.FirstOrDefault(e => e.Row == otherRow).Item is not { } other || inactive.Contains(other.Id)
+                    || !active.Contains(other.Item) || ReflectsOtherRing(other.Item, catalog.Mods)) continue;
+                source = other.Item;
             }
+            Dictionary<uint, long>? global = null;
+            if (globalRingSlotStats)
+            {
+                global = [];
+                foreach (var (id, value) in ItemModStats.Values(source, catalog.Mods, subject: conditionSubject, statExists: Stats.Has))
+                    global[id] = global.GetValueOrDefault(id) + value;
+            }
+            foreach (var (slot, scoped, output) in ItemStatAliases.RingSlotStats)
+                if (slot == row && ItemModStats.LocalValue(source, catalog.Mods, scoped)
+                        + (global?.GetValueOrDefault(scoped) ?? 0) is var value and not 0)
+                    sources[output] = ActorScale.Saturate((long)sources.GetValueOrDefault(output) + value);
         }
         foreach (uint key in ItemStatAliases.RingFinalStats)
         {
@@ -1648,13 +1659,27 @@ public static partial class Game
         return result;
     }
 
+    static (uint Left, uint Right) RingSlotIds(IReadOnlyList<(byte Row, InventoryItem Item)> equipment)
+    {
+        (uint left, uint right) = (0, 0);
+        for (int i = 0; i < equipment.Count; i++)
+        {
+            var (row, item) = equipment[i];
+            // First per slot: the physical ring comes before any mod-added ring layer.
+            if (row == PlayerInventories.Ring1 && left == 0) left = item.Id;
+            else if (row == PlayerInventories.Ring2 && right == 0) right = item.Id;
+        }
+        return (left, right);
+    }
+
     public sealed record StatSourcesKey(ushort[] Nodes, IReadOnlyDictionary<ushort, ushort> Masteries,
         GameServer.Core.Protocol.Instance.InventoryItem[] Worn, int ClassRow, bool God, int Level,
         IReadOnlySet<uint>? Before, ushort[] ClusterPassives, int TattooRevision, uint[] RunItems,
         IReadOnlySet<string> Auras, IReadOnlySet<string> Recent, double? RecentExpiry,
         ReadPools MaximumPools,
         IReadOnlyDictionary<string, bool>? Flags = null, ReadAmounts? Amounts = null,
-        int PoisonStacks = 0, ItemCatalog? Catalog = null, int QualifiedItemLifeReservationPercent = 0)
+        int PoisonStacks = 0, ItemCatalog? Catalog = null, int QualifiedItemLifeReservationPercent = 0,
+        (uint Left, uint Right) RingIds = default)
     {
         public bool Matches(StatSourcesKey o) =>
             ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
@@ -1664,6 +1689,8 @@ public static partial class Game
             && Worn.Length == o.Worn.Length && Worn.Zip(o.Worn).All(p => p.First.Id == p.Second.Id
                 && p.First.X == p.Second.X && (ReferenceEquals(p.First.Item, p.Second.Item)
                     || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog)))
+            // The slot matters too (ring-slot stats): an item moved Ring1 -> Ring2 keeps its id and X.
+            && RingIds == o.RingIds
             && (Before ?? new HashSet<uint>()).SetEquals(o.Before ?? new HashSet<uint>())
             && RunItems.AsSpan().SequenceEqual(o.RunItems)
             // A refreshed deadline does not change the resolver's boolean "recently" inputs. Snapshot(now) above
@@ -1686,7 +1713,8 @@ public static partial class Game
             : !Nodes.AsSpan().SequenceEqual(o.Nodes) ? "passives"
             : !ClusterPassives.AsSpan().SequenceEqual(o.ClusterPassives) ? "cluster passives"
             : Worn.Length != o.Worn.Length || !Worn.Zip(o.Worn).All(p => p.First.Id == p.Second.Id && p.First.X == p.Second.X
-                && (ReferenceEquals(p.First.Item, p.Second.Item) || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog))) ? "worn items"
+                && (ReferenceEquals(p.First.Item, p.Second.Item) || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog)))
+                || RingIds != o.RingIds ? "worn items"
             : !(Before ?? new HashSet<uint>()).SetEquals(o.Before ?? new HashSet<uint>()) ? "inactive items"
             : !RunItems.AsSpan().SequenceEqual(o.RunItems) ? "exempt items"
             : !Auras.SetEquals(o.Auras) ? "auras"

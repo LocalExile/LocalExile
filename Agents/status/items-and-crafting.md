@@ -99,6 +99,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   awaiting real-client verification.
 - Sacred Orb rerolls: fresh checks of the merged branch, and Ward's character calculations.
   Docs: [13](../docs/protocol/13-items.md), "Sacred Orb".
+- Left/right ring slot stats (#1965): Shavronne's Revelation (and its mutated armour/evasion rolls), Anticipation and
+  Shockwave rings apply only their worn slot's stats (Ring1 left, Ring2 right; not in the third ring slot; a
+  Kalandra's Touch gives its own slot's stats of the ring it reflects). Kalandra ring implicits and spell fork/chain
+  ring-slot stats are still unread.
+  Docs: [13](../docs/protocol/13-items.md), "Left and right ring slot stats".
 - Special defence rules and local requirement percentages. Docs: [13](../docs/protocol/13-items.md) §2-§2d.
 - Yriel and Beacon creation variants use world-data modifier bundles; their gameplay remains partial.
 - Unique items, Mageblood, Headhunter and Replica Headhunter, Bino's Kitchen Knife, The Squire, abyss jewels,
