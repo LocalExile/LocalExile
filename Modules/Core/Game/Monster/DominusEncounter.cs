@@ -24,6 +24,24 @@ public static class DominusEncounter
     public const string DominusP1 = "Metadata/Monsters/Pope/Pope";
     public const string DominusP2 = "Metadata/Monsters/Dominusdemon/Dominusdemon";
     public const string ChillingBondTotem = "Metadata/Monsters/Totems/ChillingBondTotem";
+    internal static Task<uint> SpawnChillingBondTotem(Player player, byte level, (int X, int Y) at,
+        uint summoner, HashSet<uint>? track = null, Func<bool>? ownedCurrent = null)
+    {
+        if (Monsters.Find(ChillingBondTotem) is not { Supported: true, Id: ChillingBondTotem } variety)
+            return Task.FromResult(0u);
+
+        var spot = WalkableNear(player, at);
+        // The encounter connects the totems itself. A bond skill on the actor can try to link to a missing entity.
+        return SpawnMonster(player, variety, level, MonsterRarity.Normal, spot.X, spot.Y,
+            scripted: true, instanceOwned: true, ownedSkills: [],
+            owned: (id, monster) =>
+            {
+                monster.NoRewards = true;
+                monster.SummonerId = summoner;
+                track?.Add(id);
+            }, ownedCurrent: ownedCurrent);
+    }
+
     public const string MiscreationLoop = "Metadata/Monsters/DemonModular/DemonModularTowerLoop";
 
     public const string ScionNpcType = "Metadata/NPC/Act3/Scion";
@@ -275,7 +293,7 @@ public static class DominusEncounter
                 {
                     var rng = AreaRng(runner);
                     var spot = RingSpot(runner, target.Walk.Position(now), rng.NextDouble() * Math.Tau, 14);
-                    await SpawnAdd(runner, ChillingBondTotem, boss.Level, spot, bossId, totems,
+                    await SpawnChillingBondTotem(runner, boss.Level, spot, bossId, totems,
                         ownedCurrent: () => !stopped && !p1Cleaned);
                 }
             }
