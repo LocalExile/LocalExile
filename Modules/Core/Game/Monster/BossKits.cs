@@ -476,7 +476,27 @@ public static class BossKits
                         ? Math.Max(attack.Range, Math.Min(variety.AggroRange, ActionClasses.SpellActionDistance(effect, UseStat)))
                         : Math.Max(variety.AggroRange, attack.Range);
                 attack = attack with { Use = use, Range = reach };
-                cooldown = isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
+                if (variety.Row == 1092 && effect == MonsterSkills.PoporoLightningPulse)
+                    attack = attack with { Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty };
+                if (variety.Row == 2606 && effect == MonsterSkills.HybridWidowWeb
+                    || variety.Row == 4907 && effect == MonsterSkills.LyciusWolfCast)
+                    attack = attack with { Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty };
+                if (oshabiSlam)
+                {
+                    var impact = AttackFor(player, variety, level, BossMoves.OshabiTeleportImpact, id);
+                    var geometry = ClientTables.TableOrNull("GeometryAttack")?.Row(518);
+                    attack = attack with
+                    {
+                        Seconds = Math.Max(.25, catalog.CastTimeMs(effect) / 1000d),
+                        Damage = impact.Damage,
+                        AreaRadius = geometry?.Int("__col6") is > 0 and var radius ? radius : 24,
+                        AreaHitsAllPlayers = true,
+                        CannotBeStunnedDuringAction = true,
+                    };
+                }
+                cooldown = variety.Row == 2606 && effect == MonsterSkills.HybridWidowWeb ? Math.Max(cooldown, 9)
+                    : trialmasterTether && cooldown > 0 ? cooldown
+                    : isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
                     : SkillCatalog.ActionTypeId(effect) == "Cyclone" ? Math.Max(cooldown, 5.0)
                     : BossMoves.IsMove(catalog, effect) ? (cooldown > 0 ? Math.Max(cooldown, 3) : BossMoves.MoveCooldown)
                     : use.Shape == MonsterSkillShape.Travel ? Math.Max(cooldown, 3)

@@ -1596,6 +1596,41 @@ public sealed record BeamEffectObject(int StartGridX, int StartGridY, uint Start
     }
 }
 
+/// <summary>Esh's placed mine, with the Animated rig supplied by its native object type.</summary>
+public sealed record EshSpiderMineObject(int X, int Y)
+{
+    public const string TypePath = "Metadata/Monsters/BreachBossHandMage/SpiderMines";
+
+    public byte[] Blob()
+    {
+        var w = new BlobWriter();
+        w.U8(0).U8(0);
+        w.Positioned(X, Y, 0, 0);
+        w.U8(0); // Animated
+        w.U8(0); // Tasks
+        return w.ToArray();
+    }
+}
+
+/// <summary>The native Harvest root beam with its shared Oshabi colour and bloom states.</summary>
+public sealed record OshabiRootPathObject(BeamEffectObject Beam, StateMachineData States)
+{
+    public const string TypePath = "Metadata/MiscellaneousObjects/Harvest/RootPath/RootPathOshabi";
+    public const byte StateMachineComponentIndex = 4;
+
+    public byte[] Blob()
+    {
+        var w = new BlobWriter();
+        w.U8(0).U8(0);
+        w.Positioned(Beam.StartGridX, Beam.StartGridY, 0, 0);
+        w.U8(0); // Animated: the root path's own model.
+        Beam.WriteBeamComponent(w);
+        States.Write(w);
+        w.U8(0);
+        return w.ToArray();
+    }
+}
+
 /// <summary>
 /// The Crux of Nothingness's central shrine (<c>Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/RitualPillar2</c>):
 /// Positioned, BaseEvents, Animated, StateMachine, Stats, the type's read order (Positioned first, then the .ot's

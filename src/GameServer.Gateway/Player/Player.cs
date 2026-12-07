@@ -57,7 +57,10 @@ public sealed record MonsterComboStep(
     int ChildEffect,
     MonsterAttack ChildAttack,
     MonsterComboDispatch Dispatch,
-    ContactPoint? Point = null);
+    ContactPoint? Point = null)
+{
+    public IReadOnlyDictionary<int, MonsterAttack>? PhaseProjectiles { get; init; }
+}
 
 /// <summary>Engine facing/motion control event parsed from a parent combo clip (<c>StartFaceEventType</c>,
 /// <c>EndFaceEventType</c>, <c>MoveEventType</c>, or <c>face</c>).</summary>
@@ -147,6 +150,8 @@ public enum MonsterSkillShape
     Corpse,
     /// <summary>A non-curse debuff delivered to the action's player target at contact.</summary>
     TargetDebuff,
+    /// <summary>A mine cast at a ground point, whose detonation is separate from the cast.</summary>
+    Mine,
 }
 
 /// <summary>A kit skill's use: its shape, the BuffDefinitions row that draws it (0: none), how long it lasts, the stats
@@ -204,6 +209,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
     public PlayerElementalAilments.HitSettings Ailments { get; init; }
     public int SkillPhysicalToCold { get; init; }
+    public int HinderChance { get; init; }
     public int DamageMoreVsBurning { get; init; }
     public int DamageMoreAtAreaCentre { get; init; }
     public int ProjectileFormCriticalIncreasePct { get; init; }

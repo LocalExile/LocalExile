@@ -3437,7 +3437,22 @@ public static partial class Game
             physical = UnluckyDamageRolls(physical);
             lightning = UnluckyDamageRolls(lightning);
         }
-        return hit.Roll(random, normal, physical, lightning);
+        return hit.Roll(random, rolls.LuckRolls(rolls.CriticalDamageRolls(normal, critical)),
+            rolls.LuckRolls(rolls.CriticalDamageRolls(physical, critical)),
+            rolls.LuckRolls(rolls.CriticalDamageRolls(lightning, critical)));
+    }
+
+    internal static int OshabiSkillDamageTaken(SkillCatalog catalog, int? effect, byte level, Func<uint, int> get)
+    {
+        int primal = get(Stat.DamageTakenPlusPctFromOshabiPrimalSkills);
+        int vivid = get(Stat.DamageTakenPlusPctFromOshabiVividSkills);
+        int wild = get(Stat.DamageTakenPlusPctFromOshabiWildSkills);
+        if (effect is not int row || (primal | vivid | wild) == 0) return 0;
+        var skill = NativeMonsterSkillStats(catalog, row, level);
+        return ActorScale.Saturate(
+            (NativeMonsterStat(skill, Stat.IsOshabiPrimalSkill) != 0 ? (long)primal : 0)
+            + (NativeMonsterStat(skill, Stat.IsOshabiVividSkill) != 0 ? vivid : 0)
+            + (NativeMonsterStat(skill, Stat.IsOshabiWildSkill) != 0 ? wild : 0));
     }
 
     /// <summary>What a monster's hit on the player did (CommitMonsterHitLocked), for the packets that present it.</summary>
@@ -4065,6 +4080,7 @@ public static partial class Game
     {
         var baseDebuffs = attack.Debuffs;
         var hitDebuffs = attack.HitDebuffs;
+        bool hinder = GameServer.Core.World.RandomRolls.Chance(attack.HinderChance, 100, random);
         bool crush = e[Stat.ChanceToCrushOnHitPct] is int cc and > 0
             && GameServer.Core.World.RandomRolls.Chance(cc, 100, random);
         int fireExp = e[Stat.FireExposureOnHitMagnitude];
@@ -4079,13 +4095,15 @@ public static partial class Game
         hinder |= attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.SpellsChanceToHinderOnHitPct], 100, random);
         bool temporalChains = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctTemporalChains], 100, random);
         bool vulnerability = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctVulnerability], 100, random);
-        if (!crush && !wither && !maim && !hinder && !vulnerability && !temporalChains && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
+        if (!maim && !hinder && !crush && !wither && !vulnerability && !temporalChains && !appliesTemporalChains
+            && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
         {
             if (hitDebuffs.Count == 0) return baseDebuffs.Count > 0 ? baseDebuffs : null;
             if (baseDebuffs.Count == 0) return hitDebuffs;
         }
         List<MonsterDebuffSpec> list = [.. baseDebuffs, .. hitDebuffs];
         if (vulnerability) list.Add(MonsterVulnerabilityOnHit);
+        if (hinder) list.Add(new(HinderedBuffRow, HinderAuraPlayerStats, HinderSeconds));
         if (crush) list.Add(new(CrushedBuffRow, PlayerCrushedDebuffStats, CrushSeconds));
         if (wither) list.Add(new(WitheredBuffRow, new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = 6 }, 2));
         if (maim) list.Add(new(MaimedBuffRow, MonsterHitMaimStats, MaimSeconds));

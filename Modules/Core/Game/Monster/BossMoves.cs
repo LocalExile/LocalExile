@@ -11,6 +11,9 @@ using System.Text.RegularExpressions;
 public static partial class BossMoves
 {
     internal const int HydraBarrageEffect = 6039;
+    public const int OshabiTeleportSlam = 11387;
+    public const int OshabiTeleportImpact = 11388;
+    public const int OshabiTeleportBloom = 11389;
     // Steps of a scripted encounter, not something to do in a fight (a teleport of the player, a trip to the arena's
     // centre, a start or portal-in, a hide), and the ids BossKits.Effects leaves out for what they drive.
     static readonly string[] Scripted =
