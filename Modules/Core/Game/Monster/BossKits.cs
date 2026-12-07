@@ -1174,7 +1174,9 @@ public static class BossKits
     /// speed and collision radius; null for a class that names none.</summary>
     static (string Id, int Speed, int CollisionRadius)? ClassProjectile(SkillCatalog catalog, int effect, Func<uint, int> get)
     {
-        if (ActionClasses.OfEffect(effect)?.Projectile is not { } pick || catalog.Projectile(pick(get)) is not { } row) return null;
+        // skill_art_variation is the effect's own column (SkillCatalog.ArtVariation), not one of its stats.
+        int Art(uint key) => key == Stat.SkillArtVariation && get(key) == 0 ? catalog.ArtVariation(effect) : get(key);
+        if (ActionClasses.OfEffect(effect)?.Projectile is not { } pick || catalog.Projectile(pick(Art)) is not { } row) return null;
         int radius = ClientTables.TableOrEmpty("Projectiles").FirstOrDefault(p => p.Text("Id") == row.Id).IntOrNull("CollisionRadius") ?? 1;
         return (row.Id, row.Speed, radius);
     }

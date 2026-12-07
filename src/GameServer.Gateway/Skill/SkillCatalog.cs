@@ -1522,6 +1522,14 @@ public sealed class SkillCatalog
     /// <c>number_of_additional_projectiles</c> (the side-area Spitter's 3, the Elder Guardian's strafe 5).</summary>
     public MonsterProjectileInfo? MonsterProjectile(int effectRow) => MonsterProjectile(effectRow, includeWeaponAttacks: false);
 
+    /// <summary>The projectile of <c>mortar_with_ground_effects</c> by its <c>monster_projectile_variation</c> (0 without),
+    /// as the client's own table lists them (3.29.3 arm64: 11 entries at 0x10444a8a8, read at 0x10096be7c).</summary>
+    static readonly string[] GroundMortarProjectiles = [.. new[]
+    {
+        "MalachaiMortar", "MalachaiMortar", "TarMortar", "MalachaiMortar", "MalachaiMortar", "NetMortar", "WebMortar",
+        "CausticMortar", "BloodMortar", "ElderGuardianCausticMortar", "WebMortar",
+    }.Select(name => "Metadata/Projectiles/" + name)];
+
     /// <summary>Also reads weapon projectile metadata when the caller explicitly enables those attacks.</summary>
     public MonsterProjectileInfo? MonsterProjectile(int effectRow, bool includeWeaponAttacks)
     {
@@ -1808,6 +1816,8 @@ public sealed class SkillCatalog
             .Where(a => a.r.TextOrNull("Id") is { } name
                 && (name.StartsWith("monster_mortar", StringComparison.Ordinal) || name == "mortar_with_ground_effects"))
             .ToDictionary(a => a.i, a => a.r.Text("Id") == "monster_mortar_attack");
+        int groundMortarSkill = active.Select((r, i) => (r, i))
+            .Where(a => a.r.TextOrNull("Id") == "mortar_with_ground_effects").Select(a => (int?)a.i).FirstOrDefault() ?? -1;
         var spellProjectileSkills = active.Select((r, i) => (r, i))
             .Where(a => a.r.TextOrNull("Id") is "monster_projectile_spell" or "monster_projectile_spell_self"
                 or "monster_projectile_spell_lightning" or "monster_projectile_spell_ally")
@@ -1846,6 +1856,16 @@ public sealed class SkillCatalog
                     || !mortarRows.TryGetValue(skill, out var mortar)) continue;
                 (projectileRow, classAnimationKey, lobbed) = (mortar.Projectile, mortar.AnimationKey ?? (attackForm ? "Melee" : "SpellProjectile"), true);
                 variation = attackForm ? skill : 0;
+                // The ground-effect mortars name their projectile in the client's code, not in MonsterMortar.
+                if (activeRow == groundMortarSkill && variationKey is uint groundKey)
+                {
+                    int ground = EffectStats(row, 1).Where(s => s.Item1 == groundKey).Select(s => s.Item2).FirstOrDefault();
+                    if (ground >= 0 && ground < GroundMortarProjectiles.Length)
+                    {
+                        int own = rows.FindIndex(p => p.Id == GroundMortarProjectiles[ground]);
+                        if (own >= 0) projectileRow = own;
+                    }
+                }
             }
             else if (spellProjectileSkills.Contains(activeRow))
             {

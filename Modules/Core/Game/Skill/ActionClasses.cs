@@ -56,6 +56,18 @@ public static class ActionClasses
         public Func<SkillCatalog, int, string>? SelfBuff { get; init; }
     }
 
+    static readonly string[] DeceleratingProjectiles =
+    [
+        "DeceleratingProjectilesKitava", "ZanaRoseSpectralThrow", "ToraDeceleratingArrow",
+        "BetrayalBlackguardDeceleratingProjectile", "BetrayalRinDeceleratingProjectile", "LegionTemplarDeceleratingShield",
+        "LegionTemplarDeceleratingShieldEpic", "LegionKaruiHyrriSplitting", "LegionKaruiHyrriSplittingSmall",
+        "LegionKaruiHyrriSplittingSmall2", "LegionKaruiHyrriSplittingSmall3", "LegionMarakethSergeantDecelerating",
+        "AtlasExilesBlackguardDeceleratingProjectile", "AfflictionMinionDeceleratingProjectile",
+        "MavenBrainDeceleratingProjectile", "MavenBrainDeceleratingProjectile2", "MavenBrainDeceleratingProjectile3",
+        "UltimatumGuardDeceleratingProjectile", "UltimatumGuardDeceleratingProjectileRuin",
+        "AzmeriCasterDemonDeceleratingProjectile", "MercDeceleratingArrow",
+    ];
+
     // The classes on the projectile spell base (their +0x160 is FUN_141ba6f90).
     static readonly string[] ProjectileSpellClasses =
         ["BallLightning", "Fireball", "FrostBolt", "IceSpear", "LightningProjectileTrap", "Spark"];
@@ -99,6 +111,12 @@ public static class ActionClasses
             Ground = new("CausticCloud", Stat.GroundCausticArtVariation, GroundAt.ProjectileEnd),
         },
         new("Desecrate") { Ground = new("Desecration", null, GroundAt.Landing) },
+        // 3.29.3 arm64 (0x1008d8304): skill_art_variation 1-21 index the client's table, anything else the default.
+        new("DeceleratingProjectile")
+        {
+            Projectile = get => "Metadata/Projectiles/" + (get(Stat.SkillArtVariation) is >= 1 and <= 21 and var art
+                ? DeceleratingProjectiles[art - 1] : "DeceleratingProjectilesTriggerNova"),
+        },
         new("TetheringArrow")
         {
             Projectile = get => get(Stat.SkillArtVariation) switch
