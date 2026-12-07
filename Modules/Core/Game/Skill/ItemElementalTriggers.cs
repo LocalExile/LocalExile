@@ -477,7 +477,9 @@ public static partial class Game
                 spell: false, area: false, projectile: true, supportModifiers: modifiers, skillTypes: types);
             if (!packet.IsZero)
             {
-                int projCount = Math.Clamp(1 + combined.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles), 1, 24);
+                int baseCount = effectId == TriggeredStarfallEffect
+                    ? Math.Max(1, gem.Stats.GetValueOrDefault(Stat.BaseNumberOfProjectiles)) : 1;
+                int projCount = Math.Clamp(baseCount + combined.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles), 1, 24);
                 const double range = 55;
                 const double rayWidth = 6;
                 var rng = AreaRng(player);
