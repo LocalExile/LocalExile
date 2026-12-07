@@ -183,7 +183,9 @@ public static partial class Game
             bool Owner() => ReferenceEquals(target.Area, player.Area)
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster);
             ushort sequence = target.NextActionSequence();
-            if (singleTarget)
+            if (trap.Payload.Effect == JeineiCloneArrows.Trap && Owner())
+                await JeineiCloneArrows.Summon(target, trap.Owner, trap.Monster, JeineiCloneArrows.Trap, trap.At);
+            else if (singleTarget)
                 await MonsterTrapContact(target, trap, minion, sequence, Owner);
             else if (trap.Payload.Projectile is { } projectile)
                 LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, trap.Payload, projectile,
