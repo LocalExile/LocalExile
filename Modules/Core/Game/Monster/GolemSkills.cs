@@ -404,6 +404,8 @@ public static partial class Game
                     AddStat(Stat.BaseChaosDamageResistancePct, zombieResistance);
                 }
             }
+            MinionAndThresholdMechanics.ApplyMinionExtraStatsInto(Get, golem.Definition.Kind, isGolem: false,
+                k => values.GetValueOrDefault(k), (k, v) => values[k] = v);
             values.Remove(Stat.LifeRegenerationRatePerMinutePct);
             return golem.InheritedMods with { Effects = new(values) };
         }
@@ -419,6 +421,8 @@ public static partial class Game
         values[Stat.AttackSpeedPlusPct] = values.GetValueOrDefault(Stat.AttackSpeedPlusPct) + values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct);
         values[Stat.BaseMovementVelocityPlusPct] = values.GetValueOrDefault(Stat.Of("movement_speed_+%")) + values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + Get(Stat.GolemMovementSpeedPlusPct);
         values[Stat.BaseResistAllElementsPct] = values.GetValueOrDefault(Stat.BaseResistAllElementsPct) + Get(Stat.Of(family + "_golem_elemental_resistances_%"));
+        MinionAndThresholdMechanics.ApplyMinionExtraStatsInto(Get, golem.Definition.Kind, isGolem: true,
+            k => values.GetValueOrDefault(k), (k, v) => values[k] = v);
         // Recovery is stepped once by the owner controller, not again by RegenerateMonstersLocked.
         values.Remove(Stat.LifeRegenerationRatePerMinutePct);
         return golem.InheritedMods with { Effects = new(values) };
@@ -629,6 +633,15 @@ public static partial class Game
                 conversion.AddGain(DamageType.Physical, type, mods[gain] + (brined ? BrineAllyStats.GetValueOrDefault(gain) : 0));
             }
             conversion.AddGlobal(DamageType.Fire, DamageType.Chaos, mods[Stat.BaseFireDamagePctToConvertToChaos]);
+            conversion.AddGlobal(DamageType.Cold, DamageType.Chaos, mods[Stat.BaseColdDamagePctToConvertToChaos]);
+            conversion.AddGlobal(DamageType.Lightning, DamageType.Chaos, mods[Stat.BaseLightningDamagePctToConvertToChaos]);
+            int eleAsChaos = mods[Stat.ElementalDamagePctToAddAsChaos];
+            if (eleAsChaos != 0)
+            {
+                conversion.AddGain(DamageType.Fire, DamageType.Chaos, eleAsChaos);
+                conversion.AddGain(DamageType.Cold, DamageType.Chaos, eleAsChaos);
+                conversion.AddGain(DamageType.Lightning, DamageType.Chaos, eleAsChaos);
+            }
             int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage);
             if (physicalAsChaos != 0) conversion.AddGain(DamageType.Physical, DamageType.Chaos, physicalAsChaos);
             if (avatarOfFire)
@@ -672,6 +685,7 @@ public static partial class Game
             if (projectileSkill) types.Add(2);
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
+            bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited)
             {
                 var modified = DamagePacket.Empty;
@@ -683,7 +697,8 @@ public static partial class Game
                         || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
                     double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage
                         + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct])
-                        + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0);
+                        + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
+                        + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
                     if (projectileSkill && IsBeastCompanionKind(golem.Definition.Kind))
                         increase += mods[Stat.ProjectileDamagePlusPct] + Raw(Stat.ProjectileDamagePlusPct);
                     foreach (var type in DamageTypes.ConversionOrder)
@@ -725,7 +740,6 @@ public static partial class Game
             double radius = Raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
                 : id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
-            bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
             if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
             radius *= (1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100.0)

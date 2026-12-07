@@ -1016,8 +1016,9 @@ public static partial class Game
         if (!a.Attack.Spell && !a.Attack.Secondary)
             TryConsumeHallowingFlameLocked(player, target, ref rolled, now, isMinion: true);
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
-        bool ignoreElemental = g.Shield > 0
-            && g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0;
+        bool ignoreElemental = MinionAndThresholdMechanics.MinionHitsIgnoreEnemyElementalResistances(
+                k => GolemStat(g.Player, k), (int)g.Shield)
+            || (g.Shield > 0 && g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0);
         var resistanceMods = new HitResistances.Mods(
             CriticalIgnoreElemental: 0,
             AttackCriticalIgnoreElemental: 0,
