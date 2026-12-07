@@ -54,6 +54,8 @@ static class VendorsFeature
         {
             if (PlayerInventories.Row(buy.InventoryId) is byte rewardRow)
                 await ClaimNpcReward(player, buy.ItemId, rewardRow, buy.X, buy.Y);
+            else if (IsGoldNpcReward(player, buy.ItemId))
+                await ClaimNpcReward(player, buy.ItemId);
             return;
         }
         if (PlayerInventories.Row(buy.InventoryId) is byte row)
@@ -407,8 +409,13 @@ static class VendorsFeature
         }
         lock (player.Npcs) if (player.Sale == sale) player.Sale = null;
         await Send(player, InstanceNpcs.TradeClose(0, accepted), $"0x00b9 sell window closed ({(accepted ? "accepted" : "cancelled")})");
+        if (sale is not null && !player.Closed && !player.LeavingArea)
+            await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                accepted ? InstanceProtocol.BackendErrorId.TradeAccepted : InstanceProtocol.BackendErrorId.TradeCancelled),
+                $"0x0018 vendor trade {(accepted ? "accepted" : "cancelled")}");
         // The client is still talking to the NPC (session +0xd7c0 = 2, +0xd7c4 = the NPC, live 2026-10-19) and the player cannot
-        // move until 0x84 with object 0 ends the talk. Cancel sends 0x85 for it, Accept sends nothing, so end it here.
+        // move until 0x84 with object 0 ends the talk (which also plays the NPC's NPCAudios2 farewell, FUN_142150700).
+        // Cancel sends 0x85 for it, Accept sends nothing, so end it here.
         player.TalkingTo = 0;
         player.InNpcTalk = false;
         await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (sale over)");
