@@ -9,6 +9,7 @@ public static partial class Game
         public PlayerMinions.Aura[] Auras = [];
         public double Until;
         public double RadiusScale;
+        public int EnemyCurseEffect, EnemyCurseRadius;
     }
     static readonly RuleTable<GameArea, Dictionary<uint, MinionAuraEmitter>> SharedMinionAuraEmitters = new();
 
@@ -162,6 +163,7 @@ public static partial class Game
     {
         if (owner.Frames.Area is not { } area || !SharedMinionAuraEmitters.TryGetValue(area, out var emitters)
             || !emitters.Remove(source, out var emitter)) return;
+        if (emitter.EnemyCurseEffect != 0) SyncGuardianCurseAura(emitter, 0, AreaTime(owner));
         emitter.Source.OwnerBuff = 0;
         var recipients = new HashSet<EntityId>();
         foreach (var aura in emitter.Auras)

@@ -129,7 +129,8 @@ public sealed class QuestObjectsModule : IModule
         });
         GameEvents.Packet(InstanceLabyrinth.CraftApplyId).Add(module.Manifest.Id, async (player, bytes) =>
         {
-            if (bytes.Length < InstanceLabyrinth.CraftApplyLength) return false;
+            // Jun's Unveiling panel sends the same id (InstanceUnveiling.ChooseId): leave it when no font is open.
+            if (bytes.Length < InstanceLabyrinth.CraftApplyLength || !QuestobjectsRules.HasDivineFontSession(player)) return false;
             await QuestobjectsRules.UseDivineFontIndex(player, InstanceLabyrinth.ReadCraftApply(bytes));
             return true;
         });

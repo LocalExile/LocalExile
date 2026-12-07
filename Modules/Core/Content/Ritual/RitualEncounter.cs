@@ -287,7 +287,8 @@ public sealed class RitualEncounter
             return (0, 0, $"area row not read ({e.GetType().Name})");
         }
         var byId = stats.ToDictionary(s => (int)s.Key, s => s.Value);
-        return (ExtraTerrainFeatures.LeagueCount(info with { Stats = byId }, new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false),
+        return (ExtraTerrainFeatures.LeagueCount(info with { Stats = byId, HardMode = LeagueFor(player).HardMode },
+            new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false),
             LeagueChances.Ritual), 0, "the area's roll");
     }
 
@@ -357,6 +358,8 @@ public sealed class RitualEncounter
         if (cells.Count == 0) return "no open ground for an altar";
 
         string owner = instance.Map?.Owner is { Length: > 0 } mapOwner ? mapOwner : CharacterName(player);
+        bool immutableDogma = S(Stat.AtlasKeystoneImmutableDogma) != 0;
+        bool arbitraryTenets = S(Stat.AtlasKeystoneArbitraryTenets) != 0;
         var state = new State
         {
             Owner = owner,
@@ -364,13 +367,13 @@ public sealed class RitualEncounter
             Level = level,
             ModSet = RitualTables.RuneModSet(rune, level),
             TributePct = S(Stat.MapRitualTributePlusPct),
-            TributeMorePct = S(Stat.MapRitualTributePlusPctFinalFromAtlasKeystone),
+            TributeMorePct = S(Stat.MapRitualTributePlusPctFinalFromAtlasKeystone) + (immutableDogma ? 100 : 0),
             UniqueTributeMorePct = S(Stat.MapUniqueMonsterTributeMultiplierFinalPlusPct),
             AdditionalRerolls = S(Stat.MapRitualAdditionalRewardRerolls),
             FreeRerolls = S(Stat.MapRitualNumberOfFreeRerolls),
             RerollCostPctFinal = S(Stat.MapRitualRewardsRerollCostPlusPctFinal),
-            CannotReroll = S(Stat.MapRitualCannotRerollRewards) != 0,
-            VariableCosts = S(Stat.MapRitualOfferedRewardsHaveAdditionalVariableCost) != 0,
+            CannotReroll = S(Stat.MapRitualCannotRerollRewards) != 0 || immutableDogma,
+            VariableCosts = S(Stat.MapRitualOfferedRewardsHaveAdditionalVariableCost) != 0 || arbitraryTenets,
             AllRewardsRevealed = S(Stat.MapRitualAllRewardsRevealed) != 0,
             DeferCostPct = S(Stat.MapRitualDeferRewardTributeCostPlusPct),
             DeferSoonerPct = S(Stat.MapRitualDeferredRewardsAreOfferedAgainPlusPctSooner),

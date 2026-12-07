@@ -20,10 +20,11 @@ public static partial class Game
     }
     static readonly Store<Player, MeleeRepeatUse> MeleeRepeatUses = new();
 
-    // The first swing has already reserved NextAttackAt. Repeats cost nothing and hold the same use's cadence.
+    // The first swing has already reserved NextAttackAt. Repeats cost nothing and hold the same use's cadence; a ranged
+    // attack's repeats (RangedAttackRepeats) restart the same action as a melee one's do.
     public static void ReserveMeleeRepeats(Player player, ushort skill, double seconds)
     {
-        int repeats = MeleeAttackRepeats(player, skill);
+        int repeats = AttackRepeats(player, skill);
         if (repeats == 0) return;
         double start = player.NextAttackAt - seconds;
         player.NextAttackAt += repeats * seconds;

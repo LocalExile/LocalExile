@@ -2,12 +2,15 @@
 /// and Overheat's per-use ailment more. Owned by the area's frame.</summary>
 public sealed class SupportGemState
 {
-    /// <summary>When the Arcane Surge buff ends (Clock seconds); 0 means it is not running.</summary>
-    public double ArcaneSurgeUntil;
+    public readonly record struct ArcaneSurgeInstance(int CastSpeedPct, int ManaRegenPct, double Until);
 
-    /// <summary>The support's cast speed and mana regeneration values captured when the buff started.</summary>
-    public int ArcaneSurgeCastSpeedPct;
-    public int ArcaneSurgeManaRegenPct;
+    readonly Dictionary<(int CastSpeedPct, int ManaRegenPct), double> arcaneSurges = [];
+    double arcaneSurgeExpiryRate = 1;
+    ArcaneSurgeInstance effectiveArcaneSurge;
+
+    public double ArcaneSurgeUntil => effectiveArcaneSurge.Until;
+    public int ArcaneSurgeCastSpeedPct => effectiveArcaneSurge.CastSpeedPct;
+    public int ArcaneSurgeManaRegenPct => effectiveArcaneSurge.ManaRegenPct;
 
     /// <summary>The deadline the client's Arcane Surge buff was last shown with.</summary>
     public double ArcaneSurgeShownUntil;
@@ -40,7 +43,57 @@ public sealed class SupportGemState
     public int PresentedInspirationCharges;
     public bool ArcaneSurgeRefresh, PresentedArcaneSurgeFromFlask, InspirationRefresh, PendingStats;
 
-    public bool ArcaneSurgeActiveAt(double now) => ArcaneSurgeUntil > now;
+    public ArcaneSurgeInstance ArcaneSurgeAt(double now)
+    {
+        ArcaneSurgeInstance best = default;
+        foreach (var (strength, until) in arcaneSurges)
+            if (until > now && (best.Until == 0 || strength.ManaRegenPct > best.ManaRegenPct
+                || strength.ManaRegenPct == best.ManaRegenPct && strength.CastSpeedPct > best.CastSpeedPct))
+                best = new(strength.CastSpeedPct, strength.ManaRegenPct, until);
+        return best;
+    }
+
+    public bool ArcaneSurgeActiveAt(double now) => ArcaneSurgeAt(now).Until > now;
+
+    public bool GainArcaneSurge(double now, int durationMs, int castSpeedPct, int manaRegenPct)
+    {
+        var strength = (castSpeedPct, manaRegenPct);
+        double until = now + durationMs / (1000.0 * arcaneSurgeExpiryRate);
+        if (until <= now || arcaneSurges.GetValueOrDefault(strength) >= until) return false;
+        arcaneSurges[strength] = until;
+        return true;
+    }
+
+    public bool SetArcaneSurgeExpiryRate(double now, double rate)
+    {
+        if (arcaneSurgeExpiryRate == rate) return false;
+        foreach (var (strength, deadline) in arcaneSurges.ToArray())
+            arcaneSurges[strength] = RecipientEffectTime.RetimedDeadline(deadline, now, arcaneSurgeExpiryRate, rate);
+        arcaneSurgeExpiryRate = rate;
+        return RefreshArcaneSurge(now);
+    }
+
+    public bool RefreshArcaneSurge(double now)
+    {
+        foreach (var (strength, deadline) in arcaneSurges)
+            if (deadline <= now) arcaneSurges.Remove(strength);
+        var previous = effectiveArcaneSurge;
+        effectiveArcaneSurge = ArcaneSurgeAt(now);
+        if (previous.CastSpeedPct != ArcaneSurgeCastSpeedPct || previous.ManaRegenPct != ArcaneSurgeManaRegenPct
+            || (previous.Until == 0) != (ArcaneSurgeUntil == 0))
+        {
+            PendingStats = true;
+            ArcaneSurgeRefresh = true;
+        }
+        return previous != effectiveArcaneSurge;
+    }
+
+    public void ClearArcaneSurge()
+    {
+        arcaneSurges.Clear();
+        effectiveArcaneSurge = default;
+        ArcaneSurgeShownUntil = 0;
+    }
 
     /// <summary>The strongest running Cruelty instance and when it ends; (0, 0) when none is running.</summary>
     public (int Pct, double Until) CrueltyActiveAt(double now)

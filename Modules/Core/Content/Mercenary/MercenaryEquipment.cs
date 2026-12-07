@@ -52,6 +52,7 @@ public static class MercenaryEquipment
     // [ESTIMATE] The wiki (Mercenary, 2026-11) says gear is "always at least magic rarity, typically moderately to
     // well-crafted", sometimes unique (Mercenary-exclusive uniques among them), and an Infamous Mercenary's is better rolled
     // with at least one unique. Retail's chances are server-side; these are this server's.
+    // They are loot_constants rows (mercenary.gear.*); these literals are the fallbacks.
     const int UniqueChancePct = 3, MagicChancePct = 20, ExclusiveUniqueWeight = 10;
     static readonly HashSet<string> ExclusiveUniques = new(StringComparer.Ordinal)
         { "Azadi Crest", "Binds of Bloody Vengeance", "The Ghastly Theatre", "Hand of Heresy", "Howlcrack", "Scornflux" };
@@ -59,6 +60,9 @@ public static class MercenaryEquipment
     public static List<Worn> Roll(MercenaryTables.Class kind, MercenaryTables.Build build, int level, Random rng,
         bool allUnique, UniqueCatalog uniques, int uniqueChancePlusPct = 0)
     {
+        int uniqueChancePct = (int)LootConstants.Get("mercenary.gear.unique_chance_pct", UniqueChancePct);
+        int magicChancePct = (int)LootConstants.Get("mercenary.gear.magic_chance_pct", MagicChancePct);
+        int exclusiveWeight = (int)LootConstants.Get("mercenary.gear.exclusive_unique_weight", ExclusiveUniqueWeight);
         var result = new List<Worn>();
         var looks = MercenaryGear.Of(kind, build, level, rng);
         ushort? arrow = Program.Items.Visual("DefaultArrow");
@@ -105,15 +109,15 @@ public static class MercenaryEquipment
             Item? item = null;
             bool forceThis = look.Slot == forcedUnique || (needInfamousUnique && !rolledUnique && forcedUnique is null && look.Slot != MercenaryGear.Body);
             bool wantUnique = allUnique || forceThis
-                || look.Slot != MercenaryGear.Body && rng.Next(10000) < (long)UniqueChancePct * Math.Max(0L, 100L + uniqueChancePlusPct);
+                || look.Slot != MercenaryGear.Body && rng.Next(10000) < (long)uniqueChancePct * Math.Max(0L, 100L + uniqueChancePlusPct);
             if (wantUnique)
             {
                 var candidates = UniqueCandidates(pool, row);
                 while (candidates.Count > 0 && item is null)
                 {
                     // The Mercenary-exclusive uniques drop only from Mercenaries, so they are weighted up among the rest.
-                    int roll = rng.Next(candidates.Sum(d => ExclusiveUniques.Contains(d.Name) ? ExclusiveUniqueWeight : 1));
-                    int pick = candidates.FindIndex(d => (roll -= ExclusiveUniques.Contains(d.Name) ? ExclusiveUniqueWeight : 1) < 0);
+                    int roll = rng.Next(candidates.Sum(d => ExclusiveUniques.Contains(d.Name) ? exclusiveWeight : 1));
+                    int pick = candidates.FindIndex(d => (roll -= ExclusiveUniques.Contains(d.Name) ? exclusiveWeight : 1) < 0);
                     item = uniques.Create(candidates[pick], rng);
                     candidates.RemoveAt(pick);
                     // Retail: the Mercenary must be within 70% of the item's level requirement, as in CanEquip.
@@ -124,7 +128,7 @@ public static class MercenaryEquipment
                 if (item is null && allUnique) throw new InvalidOperationException($"No mercenary unique for equipment class {row}");
             }
             item ??= Program.Rolls.Roll(ItemCatalog.Create(pool[rng.Next(pool.Length)]) with { ItemLevel = (byte)level },
-                !build.Infamous && rng.Next(100) < MagicChancePct ? ItemRarity.Magic : ItemRarity.Rare, rng);
+                !build.Infamous && rng.Next(100) < magicChancePct ? ItemRarity.Magic : ItemRarity.Rare, rng);
             var wornLook = look with { VisualIdentity = item.VisualIdentity };
             result.Add(new(look.Slot, item with { ItemLevel = (byte)level }, wornLook));
         }

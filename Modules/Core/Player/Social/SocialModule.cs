@@ -68,6 +68,12 @@ public sealed class SocialModule : IModule
             await FriendsFeature.SetStatus(player, InstanceSocial.ReadSocialStatus(bytes));
             return true;
         });
+        GameEvents.Packet(InstanceSocial.PartyOptionsId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            var (leader, mode, scaling) = InstanceSocial.ReadPartyOptions(bytes);
+            await PartyRoster.SetPartyOptions(player, leader, mode, scaling);
+            return true;
+        });
         GameEvents.Packet(InstanceSocial.PublicPartyId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             var (desc, flag) = InstanceSocial.ReadPublicParty(bytes);
@@ -235,6 +241,8 @@ public sealed class SocialModule : IModule
         });
         GameEvents.Packet(InstanceSocial.PartyKickId).Add(module.Manifest.Id, (player, bytes) =>
             PartyRoster.Kick(player, InstanceSocial.ReadPartyKick(bytes)));
+        GameEvents.Packet(InstanceSocial.PartyPromoteId).Add(module.Manifest.Id, (player, bytes) =>
+            PartyRoster.Promote(player, InstanceSocial.ReadPartyPromote(bytes)));
         GameEvents.Packet(InstanceSocial.PartyLeaveId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             return await PartyRoster.LeaveHuman(player, InstanceSocial.ReadPartyAccept(bytes));
@@ -244,8 +252,7 @@ public sealed class SocialModule : IModule
             PartyTravel.Travel(player, InstanceSocial.ReadPartyTravel(bytes)));
         // A "%…" line: only this module knows the party, so it carries the line to the members.
         GameEvents.PartyChat.Add(module.Manifest.Id, PartyChat.Deliver);
-        // Supply out-of-area party members for Act 2 Bandit party votes (WaitingToEnterArea).
-        module.Lifetime.Own(BanditChoices.RegisterPartyMembers(player =>
+        module.Lifetime.Own(global::Game.RegisterPartyMembers(player =>
         {
             uint party = PartyRoster.PartyOf(player);
             return party == 0 ? [] : PartyRoster.Players(party);

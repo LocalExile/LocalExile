@@ -688,6 +688,22 @@ public static class OperationsSubsystem
         GameEvents.Packet(InstanceVillage.RecombinatorQuickMoveId).Add(id, Recombinator.HandleQuickMoveAsync);
         GameEvents.Packet(InstanceVillage.RecombinateId).Add(id, Recombinator.HandleRecombinateAsync);
 
+        // Ctrl + click quick-move into/out of shared rows 87 (C→S 0x0109) and 88 (C→S 0x010a).
+        GameEvents.Packet(InstanceItems.KalguurDisenchantingMoveId).Add(id, (player, bytes) =>
+        {
+            if (bytes.Length < InstanceItems.LeagueWindowMoveLength) return Task.FromResult(false);
+            var move = InstanceItems.ReadLeagueWindowMove(bytes);
+            return VillageSharedInventories.HandleQuickMoveAsync(player, PlayerInventories.KalguurDisenchanting,
+                move.ItemId, move.FromExpanded, move.Into, 0, Host, Mapping, Disenchanting);
+        });
+        GameEvents.Packet(InstanceItems.KalguurMappingMoveId).Add(id, (player, bytes) =>
+        {
+            if (bytes.Length < InstanceItems.KalguurMappingMoveLength) return Task.FromResult(false);
+            var move = InstanceItems.ReadKalguurMappingMove(bytes);
+            return VillageSharedInventories.HandleQuickMoveAsync(player, PlayerInventories.KalguurMapping,
+                move.ItemId, move.FromExpanded, move.Into, move.Device, Host, Mapping, Disenchanting);
+        });
+
         // Account+league shared rows 87 (KalguurDisenchanting) & 88 (KalguurMapping):
         // migrate any legacy per-character items before 0x00c0 AddInventory, then populate via 0x00bf on enter.
         GameEvents.InventorySlot.Add(id, (player, slot) =>
