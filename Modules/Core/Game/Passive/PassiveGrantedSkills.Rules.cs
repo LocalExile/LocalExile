@@ -295,7 +295,7 @@ public static partial class Game
     {
         ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
-        return [.. catalog.For(nodes)
+        List<PassiveGrantedSkills.Grant> grants = [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
                 || IsPassiveGrantedActiveSkill(g.EffectId) || g.EffectId is "SummonHarbingerOfDirectionsUber" or TriggeredMoltenStrikeEffect
                 || CurseCatalog.All.ContainsKey(g.EffectId)
@@ -304,6 +304,37 @@ public static partial class Game
                 .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or PenanceMarkEffect
                     or PacifyEffect or DarkEffigyEffect or AfflictionEffect or RavenousEffect or BrineTorrentEffect
                     || IsPassiveSpectralCompanion(g.EffectId))];
+        if (BuiltInDetonateMines(player) is { } detonate) grants.Add(detonate);
+        return grants;
+    }
+
+    // The built-in Detonate Mines (GrantedEffects DetonateMines, the skill bar's D slot), apart from the gem's
+    // GemDetonateMines: live 3.30 offers it to a player with a mine skill and no Detonate Mines gem. Character.ot has no
+    // such basic_action, so the client needs it in the skill list. It joins the granted skills on a synthetic node (above
+    // every PassiveSkillGraphId, 65528 in 3.29) so its id stays stable, and runs the gem's detonation path
+    // (IsMineDetonation already names DetonateMines).
+    const ushort BuiltInDetonateMinesNode = 0xFFFF;
+    const string BuiltInDetonateMinesEffect = "DetonateMines";
+    const int MineSkillType = 35;
+
+    static PassiveGrantedSkills.Grant? BuiltInDetonateMines(Player player)
+    {
+        if (!ThrowsMines(player)) return null;
+        var skills = SkillsFor(player);
+        int effect = skills.EffectRow(BuiltInDetonateMinesEffect);
+        if (effect < 0 || skills.Find(0, BuiltInDetonateMinesEffect, 1) is not { } level) return null;
+        return new(BuiltInDetonateMinesNode, (int)level.EffectsPerLevelRow, effect, BuiltInDetonateMinesEffect, 1);
+    }
+
+    /// <summary>A socketed gem throws mines: a mine active skill, or a support that makes its skill a mine.</summary>
+    static bool ThrowsMines(Player player)
+    {
+        var items = ItemsFor(player);
+        foreach (var place in GemRequirementSnapshot.PlacesIn(ItemsOf(player).EquipmentSnapshot()))
+            foreach (int effect in items.GemEffects(place.Gem))
+                if (Supports.Of(effect) is { } gem && (gem.Support ? gem.Added : gem.Types).Contains(MineSkillType))
+                    return true;
+        return false;
     }
 
     static bool IsPassiveGrantedActiveSkill(string effectId) =>
