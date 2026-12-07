@@ -58,6 +58,7 @@ public static partial class MapTorment
         /// <summary>Where it was at the last tick: it touches what its path since passed (it walks ~35 cells a second).</summary>
         [System.Text.Json.Serialization.JsonIgnore] public (int X, int Y)? PreviousAt;
         [System.Text.Json.Serialization.JsonIgnore] public int Taper = int.MinValue;
+        [System.Text.Json.Serialization.JsonIgnore] public HashSet<uint>? TouchedPlayers;
     }
 
     /// <summary>A touched or possessed monster: what every client is shown of it, and what its death drops. Kept with
@@ -319,6 +320,8 @@ public static partial class MapTorment
         try
         {
             if (area.Spirits is null || player.Closed || player.LeavingArea) return;
+            if (PlayerTouchesBySpirit.TryGetValue(player, out _) && !CanBeTouched(player))
+                await SetPlayerTouch(player, null);
             await PayOut(player, area);
             await Present(player, area);
             if (IsMonsterRunner(player))
@@ -401,6 +404,16 @@ public static partial class MapTorment
             {
                 // What it passes through: a rare or unique it goes into, else the normal and magic monsters it touches.
                 // Speaker of the Dead: it goes into a player it reaches, and into no monster.
+                foreach (var member in Members(player))
+                {
+                    if (!member.Connection.PlayerSent || member.LeavingArea || member.PlayerLife == 0
+                        || Passed(from, at, member.Walk.Position(AreaTime(member))) > ContactRange) continue;
+                    if (s.TouchedPlayers?.Contains(member.Id) != true && CanBeTouched(member))
+                    {
+                        (s.TouchedPlayers ??= []).Add(member.Id);
+                        await SetPlayerTouch(member, spirit);
+                    }
+                }
                 if (speaker) targetPlayer = PlayerContact(player, spirit, at);
                 foreach (var (id, other) in player.Area.Monsters)
                 {
@@ -818,5 +831,10 @@ public static partial class MapTorment
     }
 
     // A possession ends with the area (its buff goes with the area too).
-    public static void Leave(Player player) { Presented.Remove(player); Possessed.Remove(player); }
+    public static void Leave(Player player)
+    {
+        Presented.Remove(player);
+        Possessed.Remove(player);
+        PlayerTouchesBySpirit.Remove(player);
+    }
 }
