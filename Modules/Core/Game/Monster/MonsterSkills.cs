@@ -592,6 +592,97 @@ public static partial class MonsterSkills
     {
         // The skill goes on its cooldown here too: its order may come from a walk-up the kit's choice did not consume.
         BossKits.Consume(m, a, AreaTime(player));
+        if (m.Variety?.Row == TituciusCharge.MapVariety && TituciusCharge.IsCharge(a.Effect))
+        {
+            await PlayTituciusCharge(player, id, m, action, a, use);
+            return;
+        }
+        if (IsCarnagePillarBlight(m.Variety, a.Effect))
+        {
+            await PlayCarnagePillarBlight(player, id, m, action, a, use.Stats);
+            return;
+        }
+        if (ExperimenterEnrage.Handles(m.Variety, a.Effect))
+        {
+            await ExperimenterEnrage.Play(player, id, m, action, a);
+            return;
+        }
+        if (IsIncineratorExplosion(m.Variety, a.Effect))
+        {
+            await PlayIncineratorExplosion(player, id, m, action, a);
+            return;
+        }
+        if (BloodChieftainThrow.Handles(m.Variety, a.Effect))
+        {
+            await BloodChieftainThrow.Play(player, id, m, action, a);
+            return;
+        }
+        if (SentinelCascade.Handles(m.Variety, a.Effect))
+        {
+            await SentinelCascade.Play(player, id, m, action, a, use.Stats);
+            return;
+        }
+        if (GorulisSlide(m.Variety, a.Effect))
+        {
+            await PlayGorulisSlide(player, id, m, action, a, use.Seconds);
+            return;
+        }
+        if (TowerProjectiles(m.Variety, a.Effect))
+        {
+            await PlayTowerProjectiles(player, id, m, action, a, use.Seconds);
+            return;
+        }
+        if (TowerLevitation(m.Variety, a.Effect))
+        {
+            await PlayTowerLevitation(player, id, m, action, a);
+            return;
+        }
+        if (TowerWallHook(m.Variety, a.Effect))
+        {
+            await PlayTowerWallHook(player, id, m, action, a);
+            return;
+        }
+        if (TowerPair.EmpowerSkill(m.Variety, a.Effect))
+        {
+            await TowerPair.Play(player, id, m, action, a, use.Seconds);
+            return;
+        }
+        if (StrandBladeFlurry(m.Variety, a.Effect))
+        {
+            await PlayStrandBladeFlurry(player, id, m, action, a, use.Stats);
+            return;
+        }
+        if (JeineiCloneArrows.Handles(m.Variety, a.Effect))
+        {
+            await JeineiCloneArrows.Play(player, id, m, action, a);
+            return;
+        }
+        if (IsDaressoDodge(m.Variety, a.Effect))
+        {
+            await PlayDaressoDodge(player, id, m, action, a);
+            return;
+        }
+        if (ClayborneCyclone.IsIceSpin(m.Variety, a.Effect))
+        {
+            await ClayborneCyclone.PlaySpin(player, id, m, action, a, Math.Clamp(a.Seconds, .55, 2), channelled: false);
+            return;
+        }
+        if (a.Effect == ClayborneCyclone.Begin && ClayborneCyclone.Handles(m.Variety, a.Effect))
+        {
+            await ClayborneCyclone.Play(player, id, m, action, a);
+            return;
+        }
+        if (a.Effect == KosisDeathZones.Detonate && KosisDeathZones.Handles(m.Variety, a.Effect.Value))
+        {
+            await KosisDeathZones.Explode(player, id, m, action, a);
+            return;
+        }
+        bool trialmasterTether = TrialmasterTether.Handles(m.Variety, a.Effect);
+        if (trialmasterTether)
+        {
+            await SetMonsterStateAsync(player, id, m, "npctransform", 1);
+            await SetMonsterStateAsync(player, id, m, "castermode", 1);
+        }
         bool corpseWarp = a.Effect == ExileCorpseWarp;
         if (use.OnCorpse && (await OnCorpse(player, id, m, action, a, use) || !corpseWarp)) return;
         int chargePct = use.Shape == MonsterSkillShape.Travel ? use.Stats.GetValueOrDefault(ChargeStat) : 0;
@@ -770,7 +861,18 @@ public static partial class MonsterSkills
                 double contactAt = AreaTime(player);
                 if (player.PlayerLife > 0 && !InGracePeriod(player)
                     && Dist(player.Walk.Position(contactAt), m.Walk.Position(contactAt)) <= a.Range)
-                    await AddPlayerDebuff(player, use.BuffRow, id, use.Stats, use.Seconds);
+                {
+                    if (trialmasterTether)
+                    {
+                        await TrialmasterTether.Start(player, id, m, action, a, use);
+                        if (MonsterActionCurrent(player, id, m, action))
+                            await SetMonsterStateAsync(player, id, m, "castermode", 0);
+                    }
+                    else if (SyntheteMark.Handles(m.Variety, a.Effect))
+                        await SyntheteMark.Start(player, id, m, action, use);
+                    else
+                        await AddPlayerDebuff(player, use.BuffRow, id, use.Stats, use.Seconds);
+                }
                 break;
         }
     }

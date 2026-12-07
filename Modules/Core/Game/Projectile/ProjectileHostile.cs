@@ -257,6 +257,15 @@ public static partial class Game
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
         var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(projectile.Metadata), flightCells / profile.Speed);
         if (release?.Point is { } launch) presentation = (presentation ?? new ProjectilePresentation()) with { LaunchHeight = launch.HeightSteps };
+        string? groundImpactArt = wurmImpact is null ? projectile.LandingArt
+            : "Metadata/Effects/Spells/discharge_03/discharge_core.ao";
+        if (groundImpactArt is { } landingArt)
+            presentation = (presentation ?? new ProjectilePresentation()) with
+            {
+                EventEffect = value => value.Kind == ProjectileEventKind.Area ? landingArt : null,
+                EffectAnimatedFlags = 8,
+                EffectLifetime = ProjectileRuntime.Time(1.4),
+            };
         Console.WriteLine($"[gateway] {session.Player.Connection.Remote} monster 0x{id:x} ({m.Label}) releases {projectile.Metadata} from {origin}"
             + $" ({ahead:0.0} cells toward the aim, {(release?.Point is { } up ? up.HeightSteps.ToString() : "default")} steps up"
             + $"{(release is null ? "" : $", clip {release.Clip} at {release.Fraction:0.000} of the attack{(release.FacesAway ? ", facing away" : "")}")})"

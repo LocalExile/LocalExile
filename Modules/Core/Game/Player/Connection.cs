@@ -130,7 +130,8 @@ public static partial class Game
                 if (paused) world.Clock.Stop(); else world.Clock.Start();
             }
         }
-        foreach (var peer in peers.Where(p => p.HasClient && p.Connection.PlayerSent))
-            await SendPausedWorldPacket(peer, InstancePause.State(paused), $"module clock hold {owner}: {(paused ? "paused" : "resumed")}");
+        await Task.WhenAll(peers.Where(p => p.HasClient && p.Connection.PlayerSent)
+            .Select(peer => SendPausedWorldPacket(peer, InstancePause.State(paused),
+                $"module clock hold {owner}: {(paused ? "paused" : "resumed")}")));
     }
 }
