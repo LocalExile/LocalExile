@@ -3117,7 +3117,7 @@ public static partial class Game
             && Blinded(player, id, now))
             enemyCritAgainstSelf += blindEnemyCrit;
         rolled = MonsterModHitAgainstTarget(m, rolled, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
-            () => SelfCriticalReduction(player),
+            () => SelfCriticalReduction(player, m, now),
             now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a)
                 || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
             additionalCritical: ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
@@ -3209,6 +3209,8 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(halfAreaChance, 100, player.IncomingHitRandom);
         double reservationFactor = ReservationHitTakenFactor(player, m, now, StatOf) * RavenousTakenFactor(player, m);
         double windDancer = WindDancerHitFactor(player, attackHit, now, stats) * InfusedChannellingHitFactor(player, now);
+        int beastPhysicalTaken = StatOf(Stat.PhysicalDamageTakenPlusVsBeasts) is int beastFlat and not 0
+            && m.Variety is { } beast && MonsterModRolls.HasVarietyTag(beast.Row, "beast") ? beastFlat : 0;
         double spellTakenFinal = spellHit && StatOf(Stat.RareMonsterModSpellDamageTakenPlusPctFinal) is int spellFinal and not 0
             ? Math.Max(0, 1.0 + spellFinal / 100.0) : 1.0;
         foreach (var (type, range) in mitigated.Components)
@@ -3223,7 +3225,8 @@ public static partial class Game
             // unless ranged.
             if (!immune.Contains(type))
             {
-                value = Math.Max(0, value + PlayerDamageTaken.Flat(type, attack: attackHit, StatOf));
+                value = Math.Max(0, ActorScale.Saturate((long)value + PlayerDamageTaken.Flat(type, attack: attackHit, StatOf)
+                    + (type == DamageType.Physical ? beastPhysicalTaken : 0)));
                 if (spellHit && StatOf(Stat.SpellDamageTakenPlusPerBarkskinStack) is int perBark and not 0
                     && StatOf(Stat.CurrentBarkskinStacks) is int barkStacks and > 0)
                     value = Math.Max(0, value + perBark * barkStacks);
@@ -3326,7 +3329,8 @@ public static partial class Game
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
             out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
-        if (damage > 0 && player.PlayerLife > 0) LeechOnHitTakenLocked(player, damage, now, stats);
+        if (player.PlayerLife > 0 && report.LifeLeech > 0)
+            ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
         // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
         if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
@@ -3492,7 +3496,7 @@ public static partial class Game
         { Trace("brine king stun immunity"); return null; }
         if (Get(Stat.CannotBeStunnedWith25Rage) != 0
             && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Get)).Effective >= 25) return null;
-        double chance = PlayerHitRecovery.Chance(stunDamage, player.PlayerMaxLife, Get, hit);
+        double chance = PlayerHitRecovery.Chance(stunDamage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))

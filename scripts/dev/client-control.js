@@ -88,8 +88,14 @@ let lastLoginResult = null, lastCreateResult = null, lastDeleteResult = null;
 // The party id from the last S->C 0xa9 invitation (a9 +0x68, +0x6d != 0); 0xab clears it.
 let pendingPartyInvite = 0;
 // The bridge's own create is waiting for its 0x13 result (createSent), then for the Play its successful create needs
-// (createdAwaitingPlay): only that loading state is the one after a create.
-let createSent = false, createdAwaitingPlay = false;
+// (createdAwaitingPlay): only that loading state is the one after a create. playSent: this script's Play went out (that
+// loading state stays [7, 11] until the instance connection starts), so a second one is refused.
+let createSent = false, createdAwaitingPlay = false, playSent = false;
+// The loading state a create leaves: it replaces selection ([7, 11] live 2026-12-05), where a Play's own loading sits
+// over selection ([.., 9, 11]) and an area load over the game state (4). A later bridge process, whose script never saw
+// the create, still recognises it.
+const createdLoading = s => s.screen === 'loading' && s.loginState === 3 && s.instanceState === 0
+  && !s.states.includes(9) && !s.states.includes(4);
 let credentials = null, loginSubmitted = false;
 let life = null, resourceProbe = false;
 const resourceUpdates = [];
@@ -229,9 +235,10 @@ function execute(request) {
     }
     case 'play': {
       // A successful create leaves the client on the loading state (11), waiting for the Play its create screen sends
-      // (01-login.md s.7): Play from there, without pushing the loading state again.
-      const afterCreate = createdAwaitingPlay && current.screen === 'loading' && current.loginState === 3
-        && current.instanceState === 0;
+      // (01-login.md s.7): Play from there, without pushing the loading state again (createdLoading, once).
+      // This script's own create needs no stack test (a create from the creation screen may keep 9 under it).
+      const afterCreate = current.screen === 'loading' && current.loginState === 3 && current.instanceState === 0
+        && (createdAwaitingPlay || createdLoading(current) && !playSent);
       if ((current.screen !== 'characters' && !afterCreate) || current.loginState !== 3) throw new Error('Play requires character selection');
       const chosen = characters().find(c => c.name === request.name);
       if (!chosen) throw new Error('Character not found in the client list');
@@ -240,7 +247,7 @@ function execute(request) {
       // The Play callback sets the class on state 4, but pushes state 11 (the loading state), not state 4.
       // Loading installs the instance-assignment listener before it enters the in-game state.
       stack().add(0x88).readPointer().add(0xa48).writeU32(chosen.classId);
-      createdAwaitingPlay = false;
+      createdAwaitingPlay = false; playSent = true;
       play(loginObject(), view, chosen.index); if (!afterCreate) state(11);
       return {submitted: true, character: chosen.name};
     }
@@ -251,7 +258,7 @@ function execute(request) {
         throw new Error('Create requires character selection or creation');
       const name = loginText(request.name, 'character name'), league = loginText(request.league, 'league');
       const startState = loginText(request.startState, 'start state');
-      loginSocket(); lastCreateResult = null; createdAwaitingPlay = false; createSent = true;
+      loginSocket(); lastCreateResult = null; createdAwaitingPlay = playSent = false; createSent = true;
       // Empty password view: the sender writes 32 zero bytes instead of the private league's SHA-256.
       createCharacter(loginObject(), view(name, keep), view(league, keep), 0, view('', keep), view(startState, keep));
       return {submitted: true};
@@ -271,7 +278,7 @@ function execute(request) {
     case 'select':
       if (current.screen === 'characters') return {alreadySelected: true};
       if (current.screen !== 'game' || current.instanceState !== 3) throw new Error('Not playing a character');
-      sendPacket([0x01,0x53], 'instance'); return {submitted: true};
+      playSent = false; sendPacket([0x01,0x53], 'instance'); return {submitted: true};
     case 'party:accept': {
       // C->S 0x95 (6 bytes): opcode + u32 BE party id. Explicit id for a known invite, else the captured 0xa9.
       const id = Number(request.party) || pendingPartyInvite;
@@ -282,7 +289,10 @@ function execute(request) {
     }
     case 'logout':
       if (current.screen === 'game') throw new Error('Return to character selection before logging out');
-      createdAwaitingPlay = createSent = false;
+      // Logging out under the loading state a create left keeps the client on that screen, connecting forever (live
+      // 2026-12-05).
+      if (createdLoading(current)) throw new Error('The client waits for the created character: character:play it first');
+      createdAwaitingPlay = createSent = playSent = false;
       logout(stack().add(0xb8).readPointer()); return {submitted: true};
     case 'chat':
       if (current.screen !== 'game' || current.instanceState !== 3) throw new Error('Chat requires an active area');

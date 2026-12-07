@@ -173,7 +173,8 @@ public class VaalCorruptionTests
             Assert.Null(Game.CurrencyResult(player, gem, djinnVaal.Hash, new OutcomeRandom(0)));
         var incursionCorrupt = items.Find("Metadata/Items/Currency/CurrencyIncursionCorrupt1");
         if (incursionCorrupt is not null)
-            Assert.Null(Game.CurrencyResult(player, gem, incursionCorrupt.Hash, new OutcomeRandom(0)));
+            // The Vaal Ruins Corruption Altar's Corrupt follows the Vaal Orb's rules, gems included.
+            Assert.True(Game.CurrencyResult(player, gem, incursionCorrupt.Hash, new OutcomeRandom(0))?.Corrupted);
 
         // 4. Hinekora's Lock determinism: preview and commit produce byte-identical payloads for Vaal Orb.
         var lockedRare = rolls.ApplyLock(rolls.Roll(body, ItemRarity.Rare, new Random(5)), new Random(9))!;
