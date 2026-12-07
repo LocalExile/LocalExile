@@ -236,6 +236,9 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// this radius (cells, its own stats) of the point its action aims at, rather than on the player wherever they went.
     /// 0: a plain hit.</summary>
     public double AreaRadius { get; init; }
+    public double AreaInnerRadius { get; init; }
+    public MonsterAreaCone? AreaCone { get; init; }
+    public (int InnerRadius, int OuterRadius, double DamageFactor)? ShockNovaRing { get; init; }
     /// <summary>The area is around the user (a nova: ActiveSkillTypes Nova), not where the action aims.</summary>
     public bool AreaAtSelf { get; init; }
     public bool AreaHitsAllPlayers { get; init; }

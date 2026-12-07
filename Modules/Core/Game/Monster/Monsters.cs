@@ -2679,8 +2679,27 @@ public static partial class Game
                 await DwellerGroundSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
                 return false;
             }
-            await MonsterAreaHit(player, id, m, a, action, areaAim, a.AreaRadius * m.Effects.AreaScaleFactor, seq,
-                reaveFrom: null);
+            for (int replay = 0; replay <= spellRepeats; replay++)
+            {
+                if (replay > 0 && !await WaitMonsterActionTime(player, id, m, action,
+                        startedAt + contactDelay + replay * repeatPeriod)) return false;
+                if (a.ShockNovaRing is { } ring)
+                {
+                    double scale = m.Effects.AreaScaleFactor;
+                    var pulse = a with
+                    {
+                        AreaInnerRadius = ring.InnerRadius * scale,
+                        Damage = a.Damage.Scale(ring.DamageFactor),
+                    };
+                    await MonsterAreaHit(player, id, m, pulse, action, areaAim, ring.OuterRadius * scale, seq);
+                    if (!await WaitMonsterActionTime(player, id, m, action,
+                            startedAt + contactDelay + replay * repeatPeriod + .045)) return false;
+                }
+                await MonsterAreaHit(player, id, m, a, action, areaAim, a.AreaRadius * m.Effects.AreaScaleFactor, seq,
+                    reaveFrom: null);
+            }
+            if (a.Effect == MonsterDirectedAttacks.KtashSiphon && m.Variety?.Row == 9377)
+                await MonsterDirectedAttacks.KtashVomit(player, id, m, action, startedAt, seconds, beamAim, seq);
             if (a.Effect == FleshrendDesecrate)
                 await DesecrateMonsterCorpses(player, m, FleshrendDesecrate, areaAim,
                     () => MonsterActionCurrent(player, id, m, action));
@@ -3297,7 +3316,9 @@ public static partial class Game
         bool Inside((int X, int Y) at, (double X, double Y) centre)
         {
             double px = at.X - centre.X, py = at.Y - centre.Y;
-            return px * px + py * py <= radiusSquared;
+            double distanceSquared = px * px + py * py;
+            return distanceSquared <= radiusSquared && distanceSquared >= a.AreaInnerRadius * a.AreaInnerRadius
+                && (a.AreaCone is not { } cone || cone.Covers(aim, at));
         }
         bool Touches(SpawnedMonster target)
         {
