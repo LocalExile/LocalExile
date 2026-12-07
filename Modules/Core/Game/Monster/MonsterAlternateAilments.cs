@@ -301,7 +301,7 @@ public static partial class Game
         double now, IReadOnlyDictionary<uint, int> stats, PlayerElementalAilments.HitSettings settings, bool critical = false)
     {
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
-            || player.PlayerMaxLife == 0) return;
+            || player.Pools.LifeBasedHitThreshold == 0) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int critAvoid = critical ? Math.Max(0, Get(Stat.AvoidAilmentsPctFromCrit)) : 0;
         foreach (var a in AlternateAilments)
@@ -311,7 +311,7 @@ public static partial class Game
                 + m.Effects[a.Chance] + (a.WhenHit is uint whenHit ? Get(whenHit) : 0);
             double damage = a.TakenCan is uint can && Get(can) != 0 ? taken.MinTotal : taken[a.Element].Min;
             if (chance <= 0 || damage <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
-            int magnitude = AlternateMagnitude(a, damage, player.PlayerMaxLife, AlternateEffectOnSelf(a, Get));
+            int magnitude = AlternateMagnitude(a, damage, player.Pools.LifeBasedHitThreshold, AlternateEffectOnSelf(a, Get));
             AlternateOnPlayerLocked(player, a, magnitude, now, Get, player.IncomingHitRandom, critAvoid);
         }
     }

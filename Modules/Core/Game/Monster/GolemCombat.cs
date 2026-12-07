@@ -1006,7 +1006,8 @@ public static partial class Game
         int roll = a.RepeatCriticalRoll ?? (effects[Stat.Of("cannot_crit")] == 0 && effects[Stat.AlwaysCrit] == 0 ? AreaRng(player).Next(10_000) : 0);
         bool critical = target.Effects[Stat.NeverTakeCriticalStrike] == 0
             && GolemCriticalStrike(a, g.Monster.Mods, roll,
-            prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0,
+            (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0)
+                + IcicleMineCriticalChance(target, now),
             target.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(target, now));
         if (critical && !target.Effects.NoExtraCriticalDamage)
         {

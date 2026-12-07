@@ -129,6 +129,9 @@ public static class AuraCatalog
 
     /// <summary>Every aura's base radius in cells (Path of Building; the data has none).</summary>
     public const int BaseRadius = 40;
+    public const string CommanderProximity = "CommanderOfDarknessProximity";
+    public const string TyrantCrownAlly = "TyrantCrownAlly";
+    public const string TribunalAlly = "TribunalAlly";
 
     public static string Family(string effectId) => effectId switch
     {
@@ -440,6 +443,12 @@ public static class AuraCatalog
                 }
                 switch (Family(aura.EffectId))
                 {
+                    case TyrantCrownAlly:
+                    case TribunalAlly:
+                        if (aura.SkillStats is { } itemStats)
+                            foreach (var (key, value) in itemStats)
+                                family[key] = Math.Max(value, family.GetValueOrDefault(key));
+                        break;
                     case "AvianMightShared":
                         Add(Stat.ChanceToDealDoubleDamagePct); Add(Stat.MinionChanceToDealDoubleDamagePct);
                         if (Stat.HasAviansMight is var might) family[might] = 1;
@@ -567,7 +576,8 @@ public static class AuraCatalog
     /// that affects you and allies, excluding enemy-affecting auras (<c>AuraAffectsEnemies</c>: Pride, Flesh and Stone,
     /// Summon Skitterbots, mines) and hexes. Heralds and Aspects are not aura skills.</summary>
     public static bool CommanderEligible(Aura aura, SkillCatalog skills) =>
-        skills.IsAura(aura.Effect) && !skills.HasType(aura.Effect, "AuraAffectsEnemies") && !CurseCatalog.Hex(aura.EffectId);
+        aura.EffectId == CommanderProximity
+        || skills.IsAura(aura.Effect) && !skills.HasType(aura.Effect, "AuraAffectsEnemies") && !CurseCatalog.Hex(aura.EffectId);
 
     /// <summary>One aura's Commander of Darkness speed grant: the caster's stamped value, scaled by that aura's
     /// own effect (its ExternalEffectPct, else the caller's aura effect plus the aura's support effect, plus its

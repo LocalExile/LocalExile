@@ -5,7 +5,15 @@ public static partial class Game
 {
     sealed class AlchemistMarkCooldowns
     {
-        public double FlaskReady, FireReady, ChaosReady;
+        public GameArea? Area;
+        public double FlaskReady = double.NegativeInfinity, FireReady = double.NegativeInfinity, ChaosReady = double.NegativeInfinity;
+
+        public void SyncArea(GameArea area)
+        {
+            if (ReferenceEquals(Area, area)) return;
+            Area = area;
+            FlaskReady = FireReady = ChaosReady = double.NegativeInfinity;
+        }
     }
 
     static readonly RuleTable<Player, AlchemistMarkCooldowns> AlchemistMarkTimers = new();
@@ -54,6 +62,7 @@ public static partial class Game
         const uint stat = Stat.AlchemistsMarkGrantAttackerXFlaskChargesWhenHitOncePer3s;
         if (target is not { Hostile: true, Invulnerable: false } || AlchemistMarkAt(target, stat, now) is not { } mark) return;
         var timers = AlchemistMarkTimers.GetOrCreateValue(player);
+        timers.SyncArea(player.Area);
         if (now < timers.FlaskReady) return;
         timers.FlaskReady = now + 3;
         int charges = mark.Stats.GetValueOrDefault(stat);
@@ -92,6 +101,7 @@ public static partial class Game
         if (target is not { Hostile: true, Invulnerable: false } || AlchemistMarkAt(target, stat, now) is not { } mark
             || mark.AlchemistGround is not { Radius: > 0, Seconds: > 0 } ground) return;
         var timers = AlchemistMarkTimers.GetOrCreateValue(player);
+        timers.SyncArea(player.Area);
         ref double ready = ref (fire ? ref timers.FireReady : ref timers.ChaosReady);
         if (now < ready) return;
         double strongest = fire ? target.Ignites.StrongestDamagePerSecond(now)
@@ -101,6 +111,6 @@ public static partial class Game
         var at = target.Walk.Position(now);
         ProjectilesFor(player).PlaceDamageGround(new(at.X, at.Y), ground.Radius, ground.Seconds, type,
             strongest * mark.Stats.GetValueOrDefault(stat) / 100d, ProjectileRuntime.Time(now),
-            fire ? ground.FireArt : ground.CausticArt);
+            fire ? ground.FireArt : ground.CausticArt, loot: KillLootSupport.Read(mark.Stats));
     }
 }

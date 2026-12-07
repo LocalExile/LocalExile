@@ -70,7 +70,8 @@ public sealed class FortificationSession
         State.Read(snapshotTime ?? now, addedMaximum, additiveFloor, minimumOverride);
 
     internal static int AddedMaximumFrom(Func<uint, int> get) =>
-        ActorScale.Saturate((long)get(FortificationState.MaximumStat) + get(Stat.MaxFortificationPlus1Per5) / 5);
+        ActorScale.Saturate((long)get(FortificationState.MaximumStat) + get(Stat.MaxFortificationPlus1Per5) / 5
+            + (get(Stat.HasFocus) != 0 ? get(Stat.MaxFortificationWhileFocusedPlus1Per5) / 5 : 0));
 
     public FortificationState.Value Observe(double now, Func<uint, int> get)
     {

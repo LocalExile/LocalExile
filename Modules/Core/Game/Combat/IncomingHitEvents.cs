@@ -174,12 +174,11 @@ public static partial class Game
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Block);
             if (enemy) TryQueueManaStaffWave(player, now);
             if (ItemEffectRules.Enabled) CastSocketedSpellOnBlock(player, now, attacker);
-            ApplyOnBlockEffectsLocked(player, PlayerStatValues(player), attacker, now);
         }
         if (suppressed)
         {
             player.RecentEvents.RecordAmount(StatConditions.SuppressedSpell, now);
-            if (player.PlayerLife > 0)
+            if (player.PlayerLife > 0 && !player.Closed && !player.LeavingArea)
             {
                 var recoveryStats = PlayerStatValues(player);
                 if (recoveryStats.GetValueOrDefault(Stat.LifeFlasksGainXChargesOnSuppressingSpell) is > 0 and var charges)

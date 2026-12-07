@@ -11,9 +11,15 @@ public static partial class Game
 
         public static IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> PlacesIn(
             IReadOnlyList<(byte Row, InventoryItem Item)> equipment) =>
-            [.. equipment.OrderBy(e => e.Row).SelectMany(e => e.Item.Item.Sockets.Select((s, socket) =>
-                (e.Row, e.Item.Id, Socket: socket, s.Colour, s.Gem)).Where(g => g.Colour != SocketColour.Abyss && g.Gem is not null)
-                .Select(g => (g.Row, g.Id, g.Socket, g.Gem!)))];
+            [.. equipment.OrderBy(e => e.Row).SelectMany(e =>
+            {
+                var host = e.Item.Item;
+                bool requiresCorrupted = host.Sockets.Count > 0 && RequiresCorruptedSocketedGems(host);
+                return host.Sockets.Select((socket, index) => (Socket: socket, Index: index))
+                    .Where(s => s.Socket.Colour != SocketColour.Abyss && s.Socket.Gem is { } gem
+                        && (!requiresCorrupted || gem.Corrupted))
+                    .Select(s => (e.Row, e.Item.Id, s.Index, s.Socket.Gem!));
+            })];
     }
 
     // Same supported attribute calculation as pool construction, from a single current equipment read.

@@ -141,7 +141,7 @@ public static partial class Game
                 poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: 0);
             critical = t.Effects[Stat.NeverTakeCriticalStrike] == 0
                 && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
-                additionalIncrease: MinionPowerChargeCritIncrease * powerCharges,
+                additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now),
                 additionalChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(t, now));
             double crit = critical && !t.Effects.NoExtraCriticalDamage ? 1.3
                 + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]

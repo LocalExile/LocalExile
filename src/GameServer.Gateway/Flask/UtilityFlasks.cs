@@ -128,6 +128,7 @@ public static class UtilityFlasks
         (Stat.LocalFlaskRecoverPctMaximumManaOnKillDuringFlaskEffect, Stat.RecoverPctMaximumManaOnKill, 1, false),
         (Stat.LocalFlaskRecoverPctMaximumEnergyShieldOnKillDuringFlaskEffect, Stat.RecoverEnergyShieldPctOnKill, 1, false),
         (Stat.LocalFlaskEnemiesIgnitedDuringFlaskEffectDamageTakenPlusPct, IgnitedDuringEffectTakenStat, 1, false),
+        (Stat.LocalFlaskLifeLeechExpectedIgniteDamagePermyriadDuringEffect, Stat.LifeLeechExpectedIgniteDamagePermyriad, 1, false),
         (Stat.LocalFlaskLifeRegenerationPerMinutePctDuringFlaskEffect, Stat.LifeRegenerationRatePerMinutePct, 1, false),
         (Stat.LocalFlaskNumberOfAdditionalCursesAllowedDuringEffect, Stat.NumberOfAdditionalCursesAllowed, 1, false),
         (Stat.LocalFlaskPhysicalDamageCanIgniteDuringEffect, Stat.BasePhysicalDamageCanIgnite, 1, true),
@@ -210,6 +211,7 @@ public static class UtilityFlasks
         FlaskGrounds.VsConsecratedCriticalStat, FlaskGrounds.EnemyDamageTakenStat,   // Bottled Faith
         Stat.RecoverPctMaximumLifeOnKill, Stat.RecoverPctMaximumManaOnKill, Stat.RecoverEnergyShieldPctOnKill,
         IgnitedDuringEffectTakenStat,   // Cinderswallow Urn
+        Stat.LifeLeechExpectedIgniteDamagePermyriad,
         Stat.LifeRegenerationRatePerMinutePct, Stat.NumberOfAdditionalCursesAllowed,
         Stat.BasePhysicalDamageCanIgnite, IgnitedDuringEffectMaledictionStat,
         Stat.LifeLeechOnDamageTakenPctPermyriad,   // Betrayal veiled flask crafts

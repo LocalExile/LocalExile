@@ -742,7 +742,7 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
 
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when standalone).</summary>
     public int PackId { get; init; }
-    public bool DropsAreaCard { get; init; }
+    public bool? DropsAreaCard { get; init; }
     public bool Scripted { get; init; }
     public bool NoRewards { get; init; }
     [System.Text.Json.Serialization.JsonConverter(typeof(StateMachineSnapshotConverter))]

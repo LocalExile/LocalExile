@@ -1,6 +1,5 @@
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
-using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
@@ -95,21 +94,6 @@ public sealed class AtlasModule : IModule
             ? CompleteMapObjective(player, node, StrongboxCatalog.FindUnique(container)?.Name ?? container)
             : Task.CompletedTask;
 
-    static IEnumerable<AtlasProgress.Node> StandardCatchUpNodes(Player player, AtlasProgress.Node node)
-    {
-        yield return node;
-        // 221 and 222 only track the two Eldritch bosses; their shared Voidstone unlock is 708.
-        if (!string.Equals(player.Character.League, LeagueCatalog.Standard, StringComparison.OrdinalIgnoreCase)
-            || !PersonalStashOf(player).LeagueQuestFlags.Any(flag => flag is 219 or 220 or 708 or 709)
-            || global::Game.MapDevices?.Atlas is not { } atlas
-            || atlas.Layouts.FirstOrDefault(layout => layout.Id == node.Id) is not { Tier: > 0 } completedLayout) yield break;
-
-        foreach (var other in AtlasProgress.Maps)
-            if (other.Id != node.Id && AtlasProgress.OnAtlasRows.Contains(other.Row)
-                && atlas.Layouts.FirstOrDefault(entry => entry.Id == other.Id) is { Tier: > 0 } layout && layout.Tier <= completedLayout.Tier)
-                yield return other;
-    }
-
     static async Task CompleteMapObjective(Player player, AtlasProgress.Node node, string description, MonsterInfo? monster = null)
     {
         var peers = InstanceClients(player).ToList();
@@ -122,7 +106,8 @@ public sealed class AtlasModule : IModule
                 var modPeer = PlayerOf(peer);
                 var data = WorldOf(modPeer).AccountData;
                 var mapRun = global::Game.MapRunOf(peer);
-                bool completed = AtlasProgress.Complete(data, StandardCatchUpNodes(peer, node));
+                bool completed = AtlasProgress.Complete(data, [node]);
+                bool caughtUp = StandardCatchUp.Apply(peer, data, node);
                 EldritchInfluence.SyncKiracProgress(peer, data, mapRun?.Area.Tier);
                 bool bonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node)
                     && AtlasProgress.CompleteBonus(data, [node]);
@@ -139,7 +124,7 @@ public sealed class AtlasModule : IModule
                     await AtlasFeature.Refresh(peer);
                     if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
                 }
-                else if (bonus)
+                else if (bonus || caughtUp)
                     await AtlasFeature.Refresh(peer);
                 if (bonus) await PublishBonusPoints(peer, modPeer, earned, "Atlas bonus objective completed");
                 else if (completed) await AtlasFeature.SyncTreeFlags(peer);
@@ -148,8 +133,10 @@ public sealed class AtlasModule : IModule
                 await GameEvents.RunMapCompleted(peer);
                 if (AtlasFeature.IsKiracMissionRun(mapRun))
                     await AtlasFeature.OnKiracMissionCompleted(peer);
-                if (node.IsNormalMap && !node.RequiresSpecificItem)
-                    await AtlasAnomalies.TryDiscoverOnMapCompletion(peer);
+                // The normal Atlas nodes (the 100 maps, the Guardians, the Vaal Temple and the T17 nodes), not the recipe nodes
+                // (AtlasNode 140-181: Memory bosses, the Anomalies themselves) and not a Valdo's map.
+                if (node.IsNormalMap && !ValdoMaps.InValdoMap(peer))
+                    await AtlasAnomalies.TryDiscoverOnMapCompletion(peer, node.Region, mapRun?.Area.Tier ?? 0);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
@@ -200,12 +187,15 @@ public sealed class AtlasModule : IModule
             bossFights.DeferMavenHubSpawn = true;
             module.Lifetime.Own(new DeferCrucibleScope());
         }
+        // First, so the gate sees the area the player's map was meant for, before Twist of Fate swaps it.
+        GameEvents.MapOpening.Add(module.Manifest.Id, MapTierGate.Check);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnMapOpening);
         MemoryTears.Register(module.Manifest.Id);
         module.Lifetime.Own(MemoryTears.CleanupOnUnload());
         AstrolabesAndVaults.Register(module.Manifest.Id);
         AtlasAnomalies.Register(module.Manifest.Id);
         ValdoMaps.Register(module.Manifest.Id);
+        NightmareMaps.Register(module.Manifest.Id);
         module.Lifetime.Own(new FoilRewardTables());
         VoidbornReliquary.Register(module.Manifest.Id);
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
@@ -1229,7 +1219,16 @@ public static class AtlasFeature
     internal static async Task UseItemOnNode(Player player, InstanceMapDevice.UseItemOnAtlasNode req, uint? requiredType = null)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0
-            || AtlasProgress.FindByHash16(req.NodeHash16) is not { IsNormalMap: true } node) return;
+            || AtlasProgress.FindByHash16(req.NodeHash16) is not { } node) return;
+        if (!node.IsNormalMap)
+        {
+            // Scrying and Scouring Orbs only work on normal maps, silently; Astrolabes and Memory Threads say why.
+            var (_, held) = global::Game.Locate(ItemsOf(player), global::Game.StashOf(player), req.InventoryId, req.ItemId);
+            if (held is not null && (requiredType is null || held.Item.TypeHash == requiredType)
+                && AstrolabesAndVaults.RefusalFor(node, ItemsFor(player).ByHash(held.Item.TypeHash)?.Id ?? "") is { } why)
+                await PlayerOf(player).Tell($"Failed to apply item: {why}");
+            return;
+        }
         var items = ItemsOf(player);
         var stash = global::Game.StashOf(player);
         var data = WorldOf(PlayerOf(player)).AccountData;
@@ -1280,7 +1279,11 @@ public static class AtlasFeature
             uint revision = spot.Tab is int t ? stash.NextRevision(t) : items.NextRevision(spot.Row);
             return InstanceItems.InventoryChange(req.InventoryId, revision, [used.Id], remaining is null ? [] : [remaining]);
         });
-        if (inventoryUpdate is null) return;
+        if (inventoryUpdate is null)
+        {
+            if (applyOutcome.Label is { Length: > 0 }) await PlayerOf(player).Tell($"Failed to apply item: {applyOutcome.Label}");
+            return;
+        }
         await Send(player, inventoryUpdate, $"0x00bf consume Atlas currency on {node.Name}");
         if (applyOutcome.Kind != AstrolabesAndVaults.NodeApplyKind.None)
             await AstrolabesAndVaults.NotifyApplied(player, applyOutcome);
@@ -1611,7 +1614,11 @@ public static class AtlasFeature
                     MapBossFights.UpdateCachedVoidstoneMask(stash, shared, catalog);
                     return (true, true);
                 });
-                if (mutated) MapBossFights.Current.SetSocketed(stash, stone.Slot, true, charName);
+                if (mutated)
+                {
+                    MapBossFights.Current.SetSocketed(stash, stone.Slot, true, charName);
+                    StandardCatchUp.Latch(player);
+                }
             }
             else
             {

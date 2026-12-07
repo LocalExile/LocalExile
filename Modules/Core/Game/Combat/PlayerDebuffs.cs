@@ -263,7 +263,9 @@ public static partial class Game
         double now = AreaTime(player);
         if (row == 207 && DynamicScalingStats.UnaffectedByDesecratedGround(player)) return;
         if (FlaskMovementImmune(player, row, now)
-            || row == MaimedBuffRow && PlayerAvoidsMaim(PlayerStatValues(player).GetValueOrDefault, AreaRng(player)))
+            || row == MaimedBuffRow && PlayerAvoidsMaim(PlayerStatValues(player).GetValueOrDefault, AreaRng(player))
+            || row == HinderedBuffRow && PlayerStatValues(player) is var own
+                && (own.GetValueOrDefault(Stat.YouCannotBeHindered) != 0 || own.GetValueOrDefault(Stat.ImmuneToHinder) != 0))
             return;
         bool curse = PlayerCurseRows.TryGetValue(row, out var definition);
         bool isCurse = curse || row == SilencePlayerBuffRow;
@@ -303,6 +305,11 @@ public static partial class Game
             long scale = Math.Max(0L, 100L + exposureEffect);
             stats = stats.ToDictionary(pair => pair.Key,
                 pair => ActorScale.Saturate((long)pair.Value * scale / 100));
+        }
+        if (isCurse && holder is null && defence is not null)
+        {
+            seconds *= Math.Max(0, 1 + defence.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
+            if (seconds <= 0) return;
         }
         // Curses on the player (both hexes and marks) take the player's own CurseEffectOnSelfPlusPct (+Final), additive
         // with any caster curse effect (e.g. Shackles of the Wretched reflection). Boolean curse flag stats stay intact so
@@ -603,6 +610,9 @@ public static partial class Game
         ReconcilePlayerHinders(player, set, now);
         ReconcileActivePlayerCurses(player, set, now);
         player.Pools = PoolsFor(player, player.Pools.Level);
+        var stats = PlayerStatValues(player);
+        RetimeTriggeredGuard(player, now, RecipientEffectTime.Rate(1, stats.GetValueOrDefault));
+        player.IncomingAilments.SetExpiryRate(now, stats.GetValueOrDefault);
         RefreshDebuffDegenerationLocked(player, set);
         if (!PublishByFrame(player, PlayerStatChange.Sources))
         {
@@ -705,9 +715,7 @@ public static partial class Game
     {
         if (!ReferenceEquals(set.Area, player.Layout)) { player.Degens[set] = 0; return; }
         double now = AreaTime(player);
-        Span<double> rates = stackalloc double[5];
-        rates.Clear();
-        HashSet<DamageType>? immune = null;
+        var damage = DamagePacket.Empty;
         for (int s = 0; s < DebuffDegenStats.Length; s++)
         {
             var (type, stat) = DebuffDegenStats[s];
@@ -720,16 +728,32 @@ public static partial class Game
                         type, player.PlayerMaxLife, player.EnergyShield.Maximum);
                 }
             if (perMinute <= 0) continue;
-            immune ??= PlayerImmunities(player);
+            double rate = perMinute / 60;
+            damage = damage.Add(type, new(rate, rate));
+        }
+        if (damage.IsZero) { player.Degens[set] = 0; return; }
+
+        // The recovery loop receives mitigated rates. Shift while the original damage types and rates are still available.
+        var stats = CharacterPlayerStats(player);
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        var shifted = PlayerDamageTaken.ShiftOverTime(damage, Get);
+        var immune = PlayerImmunities(player, stats);
+        Span<double> rates = stackalloc double[5];
+        rates.Clear();
+        foreach (var (type, range) in shifted.Components)
+        {
             if (immune.Contains(type)) continue;
-            int extraRes = type == DamageType.Chaos ? PlayerStat(player, Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0;
-            double resisted = type == DamageType.Physical ? 0 : Math.Min(MaxResistance(player, type), DamageTakenResistance(player, type) + extraRes);
-            double rate = perMinute / 60 * (1 - resisted / 100.0);
+            double rate = range.Min;
+            if (type != DamageType.Physical)
+            {
+                int extraRes = type == DamageType.Chaos ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0;
+                rate = DamageModel.Mitigate(rate, DamageTakenResistance(player, type) + extraRes, MaxResistance(player, type));
+            }
             if (type == DamageType.Chaos && player.InCausticCloud)
-                rate *= Math.Max(0, 1 + PlayerStat(player, Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) / 100.0);
+                rate *= Math.Max(0, 1 + Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) / 100.0);
             else if (type == DamageType.Physical && player.Walk.Moving(now))
-                rate *= Math.Max(0, 1 + PlayerStat(player, Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) / 100.0);
-            rates[(int)type] += rate;
+                rate *= Math.Max(0, 1 + Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) / 100.0);
+            rates[(int)type] = rate;
         }
         player.Degens.Set(set, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
             rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);

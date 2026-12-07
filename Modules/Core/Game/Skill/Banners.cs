@@ -91,6 +91,7 @@ public static partial class Game
             : Enumerable.Empty<(PlacedBanner Banner, double Until)>();
         if (player.PlayerLife > 0 && Banners.TryGetValue(player, out var state))
             auras = auras.Concat(state.Lingering.Values.Where(entry => now < entry.Until));
+        int receivedEffect = stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
         foreach (var group in auras.GroupBy(a => a.Banner.Row))
         {
             double earliest = double.PositiveInfinity;
@@ -107,7 +108,7 @@ public static partial class Game
             }
             if (double.IsFinite(earliest)) StatsChangeIn(earliest - now);
             foreach (var (id, value) in strongest)
-                stats[id] = ActorScale.Add(id, stats.GetValueOrDefault(id), value);
+                stats[id] = ActorScale.Add(id, stats.GetValueOrDefault(id), ScaleReceivedBuff(value, receivedEffect));
         }
     }
 

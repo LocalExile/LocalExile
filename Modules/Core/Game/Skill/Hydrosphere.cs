@@ -310,8 +310,15 @@ public static partial class Game
                 else if (ailment.Kind == AlternateKind.Sap)
                     sphere.SappedUntil = Math.Max(sphere.SappedUntil, ProjectileRuntime.Time(instance.Until));
             }
+            bool cold = sphere.Cold(at), lightning = sphere.Lightning(at);
+            if (cold != sphere.ColdVisual || lightning != sphere.LightningVisual)
+            {
+                sphere.ColdVisual = cold;
+                sphere.LightningVisual = lightning;
+                PresentHydroState(sphere);
+            }
             if (ServerTrace.Projectiles)
-                Console.WriteLine($"[hydrosphere-hit] actor={sphere.Id:x} at={now:F3} cold={sphere.Cold(at)} lightning={sphere.Lightning(at)}");
+                Console.WriteLine($"[hydrosphere-hit] actor={sphere.Id:x} at={now:F3} cold={cold} lightning={lightning}");
         }
 
         void ClearHydrosphere()

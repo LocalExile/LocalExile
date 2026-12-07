@@ -297,7 +297,7 @@ public static partial class Game
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
         return [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
-                || IsPassiveGrantedActiveSkill(g.EffectId) || g.EffectId == "SummonHarbingerOfDirectionsUber"
+                || IsPassiveGrantedActiveSkill(g.EffectId) || g.EffectId is "SummonHarbingerOfDirectionsUber" or TriggeredMoltenStrikeEffect
                 || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)
@@ -427,17 +427,25 @@ public static partial class Game
     sealed class FootstepTimer { public bool Has, Running; public double Last = double.NaN; }
     static readonly RuleTable<PlayerUpdatesState, FootstepTimer> FootstepTimers = new();
 
+    static IEnumerable<PassiveGrantedSkills.Grant> FootstepGrantsOf(Player player)
+    {
+        List<ushort> nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. ForbiddenPassives.GrantedArrayFor(player)];
+        foreach (var g in (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes))
+            if (PassiveGrantedSkills.IsFootstepSkill(g.EffectId)) yield return g;
+        var seenItemEffects = new HashSet<(int Effect, int Level)>();
+        foreach (var g in WornGrantedSkillsOf(player))
+            if (PassiveGrantedSkills.IsFootstepSkill(g.EffectId) && !IsInactive(player, g.Host)
+                && seenItemEffects.Add((g.Effect, g.Level)))
+                yield return new(0, 0, g.Effect, g.EffectId, g.Level);
+    }
+
     // The player's footstep skills (Abberath's Fury): every frame of the area moves the run animation's clock and
-    // triggers each skill once per footstep it passed, while the character has a footstep skill. Passive or equipment
-    // changes can start the clock again. A pause stops the area's frames, so the clock stands still.
+    // triggers each skill once per footstep it passed, while the character has a footstep skill. A stats update (the
+    // passives or equipment changed) starts it again (WakeFootsteps). A pause stops the area's frames, so the clock stands still.
     static void WakeFootsteps(Player player)
     {
         if (player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;
-        List<ushort> nodes;
-        nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. ForbiddenPassives.GrantedArrayFor(player)];
-        bool has = (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
-            .Any(s => PassiveGrantedSkills.IsFootstepSkill(s.EffectId))
-            || AllWornGrantedSkillsOf(player).Any(IsWornFootstepSkill);
+        bool has = FootstepGrantsOf(player).Any();
         var timer = FootstepTimers.GetOrCreateValue(updates);
         lock (timer)
         {
@@ -465,36 +473,7 @@ public static partial class Game
             foreach (var skill in FootstepSkills(player, now))
                 for (int i = 0; i < steps && PlayerUpdatesCurrent(player, updates); i++)
                     await TriggerFootstepSkill(player, skill);
-            if (!PlayerUpdatesCurrent(player, updates) || !CanTriggerWornFootsteps(player, now)) return;
-            foreach (var grant in AllWornGrantedSkillsOf(player).Where(IsWornFootstepSkill))
-                for (int i = 0; i < steps && PlayerUpdatesCurrent(player, updates); i++)
-                    await TriggerWornFootstepSkill(player, grant);
         });
-    }
-
-    static bool IsWornFootstepSkill(WornGrantedSkills.Grant grant) =>
-        !grant.Support && PassiveGrantedSkills.IsFootstepSkill(grant.EffectId);
-
-    static bool CanTriggerWornFootsteps(Player player, double now) =>
-        CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !player.Paused
-        && !PlayerActionBlocked(player, now, now) && !InTown(player) && !InGracePeriod(player);
-
-    static Task TriggerWornFootstepSkill(Player player, WornGrantedSkills.Grant grant)
-    {
-        var equipment = ItemsOf(player).EquipmentSnapshot();
-        if (!CanTriggerWornFootsteps(player, ProjectileWorldTime(player))
-            || IsInactive(player, grant.Host) || !AllWornGrantedSkillsOf(player, equipment).Contains(grant)
-            || ActorSkillDisabledCore(player, grant.Effect, null) is not null) return Task.CompletedTask;
-        var gem = WornSupportedSkill(player, grant, equipment, requirements: null);
-        if (!gem.RequirementsMet) return Task.CompletedTask;
-
-        var rules = CombatLifetime;
-        int epoch = player.ProjectileEpoch;
-        bool CurrentSource() => CurrentGameWork && ReferenceEquals(CombatLifetime, rules) && player.ProjectileEpoch == epoch;
-        bool CurrentGrant() => CanTriggerWornFootsteps(player, ProjectileWorldTime(player))
-            && !IsInactive(player, grant.Host) && AllWornGrantedSkillsOf(player).Contains(grant)
-            && ActorSkillDisabledCore(player, grant.Effect, null) is null;
-        return ExecuteFootstepSkill(player, grant.Effect, grant.Level, grant.EffectId, gem.Stats, rules, CurrentSource, CurrentGrant);
     }
 
     // One poll of the run animation's clock, from → now, and the footsteps it passed. The clock runs while the player walks
@@ -506,7 +485,13 @@ public static partial class Game
     {
         double before = run, until = Math.Min(now, player.Walk.ArrivesAt);
         if (until > from) run += (until - from) * player.Walk.Speed / WalkSpeed;
-        int steps = PassiveGrantedSkills.Footsteps(before, run);
+        if (run <= before)
+        {
+            if (now >= player.Walk.ArrivesAt) run = 0;
+            return 0;
+        }
+        var rig = SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        int steps = PassiveGrantedSkills.Footsteps(before, run, Animations.RunClip(rig, AnimationWeaponProfileFor(player)));
         if (now >= player.Walk.ArrivesAt) run = 0;
         return steps;
     }
@@ -516,10 +501,8 @@ public static partial class Game
     // Fury).
     public static IReadOnlyList<PassiveGrantedSkills.Grant> FootstepSkills(Player player, double now)
     {
-        List<ushort> nodes;
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0 || PlayerActionBlocked(player, now, now)) return [];
-        nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. ForbiddenPassives.GrantedArrayFor(player)];
-        var skills = (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes).Where(s => PassiveGrantedSkills.IsFootstepSkill(s.EffectId)).ToList();
+        var skills = FootstepGrantsOf(player).ToList();
         if (skills.Count == 0 || InTown(player) || InGracePeriod(player)) return [];
         return [.. skills.Where(s => ActorSkillDisabledCore(player, s.Effect, null) is null)];
     }
@@ -548,27 +531,38 @@ public static partial class Game
 
     // One footstep's skill (Abberath's Fury): its explosion art where the player stands, and a spell hit on every living
     // hostile monster within its radius (FootstepExplosionRadius grown by area of effect, SkillArea) of the player, as an
-    // area spell's sweep (AreaSkillHit): no cost, no cast time, crits and rolls per monster, every hit before
-    // the sweep's deaths. A landed hit can ignite a surviving monster (IgniteFromHit).
-    public static Task TriggerFootstepSkill(Player player,
+    // area spell's sweep (AreaSkillHit) without a gem: no cost, no cast time, crits and rolls per monster, every hit before
+    // the sweep's deaths. A landed hit ignites a surviving monster with its 25% chance or a critical strike (IgniteFromHit).
+    public static async Task TriggerFootstepSkill(Player player,
         PassiveGrantedSkills.Grant skill)
     {
         var rules = CombatLifetime; var source = AscendancyPolicies.SourceOwner(player);
         bool CurrentSource() => CurrentGameWork && ReferenceEquals(CombatLifetime, rules) && source?.IsActive != false
             && ReferenceEquals(AscendancyPolicies.SourceOwner(player), source);
-        if (!CurrentSource() || player.Closed || player.LeavingArea || player.PlayerLife == 0
-            || !player.Character.Passives.Contains(skill.Node) && !player.Character.MainAscendancy.Allocated.Contains(skill.Node)
-            && ForbiddenPassives.GrantedFor(player) != skill.Node)
-            return Task.CompletedTask;
-        var own = SkillsFor(player).EffectStats(skill.Effect, skill.Level).ToDictionary(v => v.Item1, v => v.Item2);
-        return ExecuteFootstepSkill(player, skill.Effect, skill.Level, skill.EffectId, own, rules, CurrentSource,
-            () => FootstepSkills(player, ProjectileWorldTime(player)).Contains(skill));
-    }
-
-    static async Task ExecuteFootstepSkill(Player player, int effect, int level, string effectId,
-        IReadOnlyDictionary<uint, int> own, GameServer.Modding.IModuleLifetime? rules, Func<bool> currentSource, Func<bool> currentGrant)
-    {
-        var area = SkillAreaStats(player, own, effect);
+        if (!CurrentSource() || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        IReadOnlyDictionary<uint, int> own;
+        (uint, int)[]? supportModifiers = null;
+        if (skill.Node != 0)
+        {
+            if (!player.Character.Passives.Contains(skill.Node) && !player.Character.MainAscendancy.Allocated.Contains(skill.Node)
+                && ForbiddenPassives.GrantedFor(player) != skill.Node) return;
+            own = SkillsFor(player).EffectStats(skill.Effect, skill.Level).ToDictionary(v => v.Item1, v => v.Item2);
+        }
+        else
+        {
+            var wornSource = PlayerSkillSourcesLocked(player).FirstOrDefault(s => s.Active
+                && s.WornGrant is { } w && w.Effect == skill.Effect && w.Level == skill.Level && !IsInactive(player, w.Host));
+            if (wornSource is not null)
+            {
+                var supported = SupportedSkill(player, wornSource.Id);
+                own = supported.Stats;
+                supportModifiers = [.. supported.Supports.SelectMany(support => support.Stats).Select(stat => (stat.Key, stat.Value))];
+            }
+            else if (WornGrantedSkillsOf(player).Any(g => g.Effect == skill.Effect && g.Level == skill.Level && !IsInactive(player, g.Host)))
+                own = SkillsFor(player).EffectStats(skill.Effect, skill.Level).ToDictionary(v => v.Item1, v => v.Item2);
+            else return;
+        }
+        var area = SkillAreaStats(player, own, skill.Effect);
         int radius = SkillArea.Radius(PassiveGrantedSkills.FootstepExplosionRadius,
             name => name is var k ? area.GetValueOrDefault(k) : 0, spell: true);
         string? art = Art.Animated(PassiveGrantedSkills.ExplosionArtVariation, 0);
@@ -577,7 +571,7 @@ public static partial class Game
         List<(uint Id, SpawnedMonster M)> targets;
         using (ProjectileMutation(player))
         {
-            if (!currentSource() || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Paused) return;
+            if (!CurrentSource() || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Paused) return;
             double now = ProjectileWorldTime(player);
             at = player.Walk.Position(now);
             targets = [.. player.Area.MonstersNear(at, radius).Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0 }
@@ -587,33 +581,33 @@ public static partial class Game
         if (effectObject is uint obj)
             await SendWorldCreate(player, obj, () =>
             {
-                if (!currentSource() || player.Closed || player.LeavingArea || player.PlayerLife == 0) return null;
+                if (!CurrentSource() || player.Closed || player.LeavingArea || player.PlayerLife == 0) return null;
                 AddTemporarySkillEffect(player, obj, PassiveGrantedSkills.ExplosionArtMs / 1000.0);
                 return InstanceEntities.CreateObject(obj, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                     new EffectObject(at.X, at.Y, art!).Blob());
             }, wake: true);
-        if (!currentSource() || targets.Count == 0) return;
+        if (!CurrentSource() || targets.Count == 0) return;
 
         using (ProjectileMutation(player))
         {
             // Revalidate the actual grant after visual output. A refunded/retired source cannot admit a stale plan.
-            if (!currentSource() || player.Closed || player.LeavingArea
-                || player.RageRetired || player.PlayerLife == 0 || player.Paused || !currentGrant()) return;
+            if (!CurrentSource() || player.Closed || player.LeavingArea
+                || player.RageRetired || player.PlayerLife == 0 || player.Paused || !FootstepSkills(player, ProjectileWorldTime(player)).Contains(skill)) return;
             using var statScope = new PlayerStatScope(player, fresh: true);
             var playerStats = FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
             int Player(uint k) => playerStats.GetValueOrDefault(k);
             int Own(uint k) => own.GetValueOrDefault(k);
             var merged = MergeSkillStats(playerStats, own);
             // Elemental Overload's per-skill window for this granted spell (see WithElementalOverload).
-            AddElementalOverload(player, effectId, merged);
+            AddElementalOverload(player, skill.EffectId, merged);
             int Merged(uint k) => merged.GetValueOrDefault(k);
-            var plan = SkillHitPlan.ForSkill(SkillsFor(player), effect, level);
+            var plan = SkillHitPlan.ForSkill(SkillsFor(player), skill.Effect, skill.Level);
             if (!plan.CanHit) return;
             var context = new SkillDamageContext(plan.Kind, playerStats);
-            double effectiveness = AddedEffectiveness(player, effect, level);
+            double effectiveness = AddedEffectiveness(player, skill.Effect, skill.Level);
             var raw = DamageStats.RawAdded(plan.SpellBase, Merged, spell: true, effectiveness);
             var conversion = DamageStats.Conversion(merged, Stats, attack: false);
-            var types = Supports.Of(effect)?.Types.ToHashSet();
+            var types = Supports.Of(skill.Effect)?.Types.ToHashSet();
             long additionalIncreased = PlayerHitDamage.VsBlindedDamageStat is var damageKey
                 ? (long)playerStats.GetValueOrDefault(damageKey) + own.GetValueOrDefault(damageKey) : 0;
             int staffSpell = Merged(Stat.SpellStaffDamagePlusPct) is int staff and not 0
@@ -624,7 +618,8 @@ public static partial class Game
                 var woven = SpiderRawDamage(raw, Merged, webs, effectiveness);
                 var hit = context.Hit(PlayerHitDamage.Resolve(woven.Add(DamageType.Physical, addedPhysical.Scale(effectiveness)),
                     Merged, conversion, spell: true,
-                    area: Merged(Stat.IsAreaDamage) != 0, skillTypes: types, additionalIncreased: increased + staffSpell));
+                    area: Merged(Stat.IsAreaDamage) != 0, supportModifiers: supportModifiers, skillTypes: types,
+                    additionalIncreased: increased + staffSpell));
                 var rows = AilmentPanelStats.Compute(new("spell", Spell: true), woven, conversion, Merged, increased);
                 var ignite = IgniteSettingsFrom(rows, "spell", Merged, player);
                 var poison = PoisonSettingsFrom(rows, "spell", Merged, player: player);
@@ -641,7 +636,7 @@ public static partial class Game
             var blindedProfile = additionalIncreased == 0 ? normalProfile : Profile(additionalIncreased);
             var pen = Penetration.Of(playerStats, Stats, attack: false, own);
             var mods = HitResistMods(playerStats, own);
-            int baseChance = (SkillsFor(player).SpellCritChance(effect, level) ?? 0) + Own(Stat.AdditionalBaseCriticalStrikeChance);
+            int baseChance = (SkillsFor(player).SpellCritChance(skill.Effect, skill.Level) ?? 0) + Own(Stat.AdditionalBaseCriticalStrikeChance);
             int chance = SpellCriticalStrike.Chance(baseChance, Player, Own, player.Pools.SpellCriticalStrikeChancePct);
             int? vsBlinded = Player(VsBlindedCriticalStat) is not 0 and var extra
                 ? SpellCriticalStrike.Chance(baseChance, Player, Own, player.Pools.SpellCriticalStrikeChancePct + (long)extra) : null;
@@ -652,7 +647,7 @@ public static partial class Game
                 + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, own);
             var hitRolls = HitRollsFor(playerStats);
             var damageRoll = hitRolls.WithoutDamageScaling().ForSkill(Own, spell: true,
-                elementalSkill: IsElementalSkill(player, effect), area: true);
+                elementalSkill: IsElementalSkill(player, skill.Effect), area: true);
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, own);
             bool rageGranted = false;
             var deaths = new List<(uint Id, SpawnedMonster M)>();
@@ -661,7 +656,7 @@ public static partial class Game
             foreach (var (id, m) in targets)
             {
                 // Retirement stops new contacts, while the transaction still completes its accepted hits/deaths below.
-                if (!currentSource() || player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused) break;
+                if (!CurrentSource() || player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused) break;
                 if (!player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)
                     || !m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable || m.Asleep
                     || MonsterAsleep(player, id)) continue;
@@ -685,7 +680,7 @@ public static partial class Game
                 if (critical) damage = DamageModel.CriticalDamage(damage,
                     BifurcatedCriticalMultiplier(CriticalMultiplierOn(m, multiplier, hitAt, playerStats, own), twiceCritical));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, hitAt, damage, takenRules);
-                var stun = OwnerStun(player, effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
+                var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
                 var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical);
                 if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage,
                     critical, hitAt, playerStats, own, takenRules, spell: true);
@@ -696,27 +691,27 @@ public static partial class Game
                 }
                 if (applied is not null)
                     AilmentsOnHitLocked(player, id, m, mitigated, spell: true, critical, multiplier, playerStats, own, hitAt,
-                        AreaRng(player), sourceEffect: effect, reflected: reflected, poison: profile.Poison,
+                        AreaRng(player), sourceEffect: skill.Effect, reflected: reflected, poison: profile.Poison,
                         blind: BlindHitInput.Capture(playerStats, own));
                 if (applied is not null && !rageGranted) rageGranted = RageOnHitLocked(player, attack: false, melee: false, critical, own);
                 if (applied is not null && m.Life > 0 && rolled[DamageType.Fire].Max > 0)
                     foreach (var packet in IgniteOnHitLocked(player, id, m, profile.Ignite, critical, hitAt) ?? [])
-                        player.Minions.OutputQueue.Add(new(packet, $"0x01c1/0x01c2 monster 0x{id:x} ignited by {effectId}", id, m));
+                        player.Minions.OutputQueue.Add(new(packet, $"0x01c1/0x01c2 monster 0x{id:x} ignited by {skill.EffectId}", id, m));
 
                 if (applied is not { } landed) continue;
                 player.RecentEvents.RecordCriticalOutcome(hitAt, critical);
                 if (critical && HasElementalOverload(playerStats))
-                    player.RecentEvents.RecordSkillCrit(effectId, AreaTime(player), true);
+                    player.RecentEvents.RecordSkillCrit(skill.EffectId, AreaTime(player), true);
                 if (critical)
                 {
                     CommitAcceptedCritFlasksLocked(player, playerStats, AreaTime(player));
                     MaybeCreateProfaneGroundLocked(player, m.Walk.Position(hitAt), playerStats);
                 }
                 CommitAcceptedHitLocked(player, id, m, landed, damage, hitAt,
-                    $"{effectId} (footstep){(critical ? " (critical)" : "")}", playerKill: true, deferKill: true, stun: stun);
+                    $"{skill.EffectId} (footstep){(critical ? " (critical)" : "")}", playerKill: true, deferKill: true, stun: stun);
                 if (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique) QueueFlaskTrigger(player, FlaskEnchantments.Trigger.RareHit);
                 var facts = ChargeHitFacts(player, m, hitAt);
-                charges.Add(new(false, critical, m.Rarity, effectId, own, id == targets[0].Id, hitAt, landed.Life == 0,
+                charges.Add(new(false, critical, m.Rarity, skill.EffectId, own, id == targets[0].Id, hitAt, landed.Life == 0,
                     facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked, SelfBleeding: facts.SelfBleeding,
                     SelfPoisoned: facts.SelfPoisoned) { NoArmour = facts.NoArmour });
                 if (landed.Life == 0) deaths.Add((id, m));

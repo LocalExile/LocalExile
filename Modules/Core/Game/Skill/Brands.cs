@@ -421,7 +421,9 @@ public static partial class Game
         double more = Math.Max(0.05, 1 + BrandStat(own, "support_rapid_activation_brand_activation_rate_+%_final") / 100.0);
         if (attachedFraction <= 0.2)
             more *= Math.Max(0.05, 1 + BrandStat(playerStats, "brand_activation_rate_+%_final_during_first_20%_of_active_duration") / 100.0);
-        if (attachedFraction >= 0.8)
+        // Sign of Purpose: despite the stat's name, the 3.29 client text is "Brands have {0}% more Activation Frequency if
+        // 75% of Attached Duration expired".
+        if (attachedFraction >= 0.75)
             more *= Math.Max(0.05, 1 + BrandStat(playerStats, "brand_activation_rate_+%_final_during_last_20%_of_active_duration") / 100.0);
         if (attachedFraction >= 0.75)
             more *= Math.Max(0.05, 1 + (BrandStat(playerStats, "combined_brand_activation_rate_+%_final_if_75%_attached_duration_expired")

@@ -72,7 +72,7 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
 - **Next:** implement remaining trigger payloads beyond CWDT projectile spells, attack repeats (Multistrike), Ice Nova's
   repeated rings and Spell Echo's final-repeat stats (Greater and Awakened Spell Echo), projectile branching,
   remaining totem payloads (beams, channels and pulses; monsters do not attack totems;
-  [11](../docs/protocol/11-skills.md) §10g), mine payloads and Icicle Mine's critical aura, minions, leech and
+  [11](../docs/protocol/11-skills.md) §10g), mine payloads, minions, leech and
   conditional effects. Verify Stormblast Mine's armed damage-taken aura and the remaining payloads with the real client.
   Check Barrage's client animation and per-arrow contacts against its ordered server release.
   Cyclone's item-granted badge letters/colours and supported panel values were checked with the real client.
@@ -91,7 +91,7 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
   Remaining: a live check of Lilly and Siosa once Act 6 and The Library are reachable (the towns have no walk-map
   capture yet).
 - **Corruption and Vaal skills:** Vaal Orb outcomes on gems (one level over the cap, quality up to 23%, the Vaal
-  variant), the Lapidary Lens's double corruption, and supported Vaal skill executors.
+  variant) and supported Vaal skill executors (the Temple's gem corruption has its rules: 13-items.md).
   Soul collection/budget payloads are implemented; native acceptance remains in skills-and-combat.
   Goes with item corruption (#60).
 - **Bonus levels:** local all-gem, active/support and GemTags family level/quality bonuses now feed the effective gem

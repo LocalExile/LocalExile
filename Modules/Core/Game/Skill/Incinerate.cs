@@ -54,6 +54,19 @@ public static partial class Game
 
     readonly record struct IncinerateWave(double Speed, double IgniteMore, bool AlwaysIgnites);
 
+    static (double HitMore, IncinerateWave Wave, double LengthScale)? IncinerateReleaseProfile(
+        string? effect, IReadOnlyDictionary<uint, int> stats)
+    {
+        bool ignites = stats.GetValueOrDefault(Stat.ExpandingFireConeFinalWaveAlwaysIgnite) != 0;
+        int hitMore = stats.GetValueOrDefault(Stat.ExpandingFireConeReleaseHitDamagePlusPctFinal);
+        int igniteMore = stats.GetValueOrDefault(Stat.ExpandingFireConeReleaseIgniteDamagePlusPctFinal,
+            stats.GetValueOrDefault(Stat.GrantExpandingFireConeReleaseIgniteDamagePlusPctFinal));
+        if (!ignites && hitMore == 0 && igniteMore == 0) return null;
+        bool expanse = effect == "IncinerateAltX";
+        return (Math.Max(0, 1 + hitMore / 100d), new(expanse ? 60 : 220, Math.Max(0, 1 + igniteMore / 100d), ignites),
+            expanse ? 2 : 1.4);
+    }
+
     static bool IsIncinerate(string? effect) => effect is "Incinerate" or "IncinerateAltX" or "IncinerateAltY" or "IncinerateRoyale";
 
     static IncinerateChannel BeginIncinerate(Player player, SupportedGem source, int action)
@@ -158,23 +171,19 @@ public static partial class Game
         if (cast.Action != player.ActionCount || cast.Interruption != player.ActionInterruptionGeneration
             || PlayerActionBlocked(player, now, now)) return;
         if (cast.Epoch != player.ProjectileEpoch) return;
-        var stats = cast.Source.Stats;
-        bool ignites = stats.GetValueOrDefault(Stat.ExpandingFireConeFinalWaveAlwaysIgnite) != 0;
-        int hitMore = stats.GetValueOrDefault(Stat.ExpandingFireConeReleaseHitDamagePlusPctFinal);
-        int igniteMore = stats.GetValueOrDefault(Stat.ExpandingFireConeReleaseIgniteDamagePlusPctFinal,
-            stats.GetValueOrDefault(Stat.GrantExpandingFireConeReleaseIgniteDamagePlusPctFinal));
-        if (!ignites && hitMore == 0 && igniteMore == 0) return;
+        if (IncinerateReleaseProfile(SkillsFor(player).EffectId(cast.Source.Effect), cast.Source.Stats)
+            is not { } release) return;
 
         var origin = player.Walk.Position(now);
         var direction = NormalizedIncinerateDirection(channel, origin);
         ushort sequence = player.ChannelSkillSequence;
         double pact = lycia?.Generation == channel.Generation ? lycia.Pact.DamageMore : 1;
-        _ = SendIncinerateWave(player, channel.Skill, cast, stage, origin, direction, sequence, now, pact, hitMore, igniteMore, ignites);
+        _ = SendIncinerateWave(player, channel.Skill, cast, stage, origin, direction, sequence, now, pact, release);
     }
 
     static async Task SendIncinerateWave(Player player, ushort skill, IncinerateChannel cast, int stage,
         (int X, int Y) origin, (double X, double Y) direction, ushort sequence, double now, double pact,
-        int hitMore, int igniteMore, bool ignites)
+        (double HitMore, IncinerateWave Wave, double LengthScale) release)
     {
         bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
             && player.ProjectileEpoch == cast.Epoch;
@@ -186,16 +195,13 @@ public static partial class Game
             if (gem.Name is null || gem.Effect != cast.Source.Effect
                 || GemSkillInstanceDisabled(player, gem.Effect, skill) is not null
                 || !SameTriggerSource(cast.Source, SupportedSkill(player, skill))) return;
-            bool expanse = SkillsFor(player).EffectId(gem.Effect) == "IncinerateAltX";
-            int length = IncinerateLength(player, cast.Source, stage, expanse ? 2 : 1.4);
-            var wave = new IncinerateWave(expanse ? 60 : 220, Math.Max(0, 1 + igniteMore / 100d), ignites);
+            int length = IncinerateLength(player, cast.Source, stage, release.LengthScale);
 
             await AreaSkillHitForUse(null, player, skill, gem, origin, origin, immediate: true, sequence: sequence,
                 triggeredCurrent: Current, radiusOverride: length, nearbyOnly: true,
-                hitAndAilmentMore: pact * IncinerateMore(cast.Source.Stats, stage, now - cast.Started),
-                spellMore: Math.Max(0, 1 + hitMore / 100d),
+                hitAndAilmentMore: pact * IncinerateMore(cast.Source.Stats, stage, now - cast.Started), spellMore: release.HitMore,
                 targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, 90, length),
-                incinerateWave: wave);
+                incinerateWave: release.Wave);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }

@@ -178,10 +178,17 @@ public static partial class Game
                 || SkillsFor(player).HasType(effect, TotemSkillType) && !NativeProjectileTotem(player, effect)
                     && GolemStat(supported.Stats, Stat.IsRangedAttackTotem) == 0
                     && (TotemDoesSomething(player, effect) || IsSearingBond(player, effect))
-                || SpellTotemEffect(player, effect) && (IsRighteousFireTotem(SkillsFor(player).EffectId(effect))
-                    || TotemCastSeconds(player, skill) is not null)
-                || IsEarthbreakerGroundSlam(player, supported)
-                || BallistaPathAvailable(player, skill));
+                || SpellTotemEffect(player, effect) && TotemCastSeconds(player, skill) is not null
+                || BallistaPathAvailable(player, skill)
+                || EarthbreakerPathAvailable(player, skill));
+    }
+
+    public static bool EarthbreakerPathAvailable(Player player, ushort skill)
+    {
+        var gem = SupportedSkill(player, skill);
+        return GolemStat(gem.Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0
+            && SkillsFor(player).IsAttack(gem.Effect)
+            && WeaponRestricted(player, gem.Effect) is null;
     }
 
     static bool IsEarthbreakerGroundSlam(Player player, SupportedGem skill) =>
@@ -424,8 +431,8 @@ public static partial class Game
         int? SharedOrdinaryLimit() => SingleTotem() ? null : OrdinaryTotemLimit(playerStats);
         int? perEffectLimit = playerStats.GetValueOrDefault(Stat.Maximum2OfSameTotem) != 0 ? 2 : null;
         bool ballista = BallistaEffect(player, effect) && GolemStat(own, Stat.IsRangedAttackTotem) != 0;
-        bool spellTotem = (SpellTotemEffect(player, effect) || ballista || NativeProjectileTotem(player, effect)
-            || IsEarthbreakerGroundSlam(player, placedSkill)
+        bool earthbreaker = EarthbreakerPathAvailable(player, skillId);
+        bool spellTotem = (SpellTotemEffect(player, effect) || ballista || earthbreaker || NativeProjectileTotem(player, effect)
             || SkillsFor(player).EffectId(effect) == VaalAncestralWarchiefEffect) && IsTotemSkill(player, skillId);
         var sourceGem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId).Gem;
         var proxy = spellTotem ? TotemProxy(player, skillId) : null;
@@ -984,7 +991,7 @@ public static partial class Game
         bytes.World(player.Id, PlayerStatsOffFrames(player));
     }
 
-    // A dedicated nova starts while a hostile is within the totem's base_totem_range.
+    // A dedicated nova starts while a hostile the spell totems can target (SpellTotemTargetable) is within its base_totem_range.
     // Devouring Totem eats a corpse. An adopted projectile spell totem is ticked by SpellTotems.cs.
     // The nova's contact is scheduled on the projectile runtime, as the Arc totem's release is: a hit can kill, and a kill
     // takes the XP gate, which goes before the area's frame (ProjectileMutationScope). This tick holds only the Monsters
@@ -1002,11 +1009,17 @@ public static partial class Game
         }
         if (totem.Strike is not { } strike || now < strike.NextCast) return;
         double range = TotemTargetRange(player, totem.SkillId);
-        if (!player.Area.Monsters.Values.Any(m => TotemTargetable(m) && Dist(m.Walk.Position(now), totem.At) <= range)) return;
+        var target = PickSpellTotemTarget(player, totem, range, now, preferSight: false);
+        if (target.Monster is null) return;
         if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
         var session = ProjectilesFor(player);
         bool ownerCentred = SkillsFor(player).EffectId(totem.EffectRow) == "ShockwaveTotemAltX";
-        var aim = ownerCentred ? player.Walk.Position(now) : totem.At;
+        // nova_spells_cast_at_target_location (Astral Projector): the nova goes off on the nearest hostile in range, as a
+        // placed nova does (PlacedSkills.cs); the proxy already carries the client's target-location stat (TotemProxy).
+        bool projected = !ownerCentred && SkillsFor(player).IsNova(totem.EffectRow)
+            && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0;
+        var targetAt = projected ? target.Pos : totem.At;
+        var aim = ownerCentred ? player.Walk.Position(now) : targetAt;
         ushort sequence = ++totem.Sequence;
         strike.NextCast = now + seconds;
         bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, aim.X, aim.Y,
@@ -1018,7 +1031,7 @@ public static partial class Game
             if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && !player.Closed && totem.Alive(at))
             {
                 using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
-                var centre = ownerCentred ? player.Walk.Position(at) : totem.At;
+                var centre = ownerCentred ? player.Walk.Position(at) : targetAt;
                 TotemNovaLocked(player, session, totem, centre, strike.Radius, sequence);
             }
         });
@@ -1084,8 +1097,8 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         SupportedGem? capturedGem = null,
         uint hexblastTarget = 0, double? ailmentDamageMore = null,
-        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, bool forceCritical = false, bool forceIgnite = false,
-        bool groundSlamWave = false)
+        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, IncinerateWave? incinerateWave = null,
+        bool forceCritical = false, bool forceIgnite = false)
     {
         using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
@@ -1164,9 +1177,6 @@ public static partial class Game
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
                 GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit, AreaRng(player), 0)), now);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
-            if (groundSlamWave)
-                rolled = rolled.Scale(GroundSlamWave.CloseHitMultiplier(Dist(targetAt, centre), radius,
-                    skill.Stats.GetValueOrDefault(Stat.GroundslamDamageToCloseTargetsPlusPctFinal)));
             var hex = hexblast ? HexblastHex(m, now) : null;
             if (hex is not null)
                 rolled = rolled.Scale(Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
@@ -1229,13 +1239,13 @@ public static partial class Game
                 var hitIgnite = !ReferenceEquals(hitInputs, inputs)
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
                     : ignite;
-                if (forceIgnite) hitIgnite = hitIgnite with { Chance = 100 };
+                if (forceIgnite || incinerateWave is { AlwaysIgnites: true }) hitIgnite = hitIgnite with { Chance = 100 };
                 if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
-                    && IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite, ailmentMore),
+                    && IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite,
+                        ailmentMore * (incinerateWave?.IgniteMore ?? 1)),
                         crit, now, default, out double igniteDps, playerIgnite: false) is { } packets)
                 {
-                    foreach (var packet in packets)
-                        session.World(id, packet);
+                    foreach (var packet in packets) session.World(id, packet);
                     if (flameSurgeNewIgnite > 0)
                         session.PlaceFlameSurgeGround(m, skill.Effect, combusting: true, now,
                             igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
@@ -1244,9 +1254,9 @@ public static partial class Game
                     foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
                         session.World(id, packet);
             }
-            if (hex is not null)
+            if (hex is not null && id == hexblastTarget)
             {
-                if (id == hexblastTarget) splash = true;
+                splash = true;
                 TryConsumeHexblastHex(player, id, m, hex, skill.Stats.GetValueOrDefault(Stat.HexblastPctChanceToNotConsumeHex));
             }
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
@@ -1275,15 +1285,13 @@ public static partial class Game
         foreach (var (id, target) in selected ?? player.Area.MonstersNear(centre, radius).ToArray())
         {
             if (id == hexblastTarget) continue;
-            if (!groundSlamWave && ringArt is null) { Contact(id, target); continue; }
+            if (ringArt is not int variation) { Contact(id, target); continue; }
             double distance = Dist(target.Walk.Position(releasedAt), centre);
             if (!TotemTargetable(target) || distance > radius) continue;
-            double travel = groundSlamWave ? GroundSlamWave.AdvanceSeconds(distance)
-                : IceNovaRing.Reach(distance, (int)Math.Round(radius), ringArt.GetValueOrDefault());
+            double travel = IceNovaRing.Reach(distance, (int)Math.Round(radius), variation);
             session.Runtime.Schedule(release + ProjectileRuntime.Time(travel), () =>
             {
                 if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && player.PlayerLife != 0
-                    && (!groundSlamWave || SpellTotemCurrent(player, totem))
                     && player.Area.Monsters.GetValueOrDefault(id) == target)
                     Contact(id, target);
             });

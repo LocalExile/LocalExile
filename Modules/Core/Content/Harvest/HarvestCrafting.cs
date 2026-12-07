@@ -214,7 +214,7 @@ public sealed class HarvestCrafting
     /// (such as swapping a fossil stack larger than the smallest MaxStack in the set), or null otherwise.</summary>
     public string? RefusalHint(ushort hash, Item? item)
     {
-        if (item is null || item.Corrupted || item.Mirrored || item.StackSize < 1) return null;
+        if (item is null || ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || item.StackSize < 1) return null;
         if (ByHash(hash) is not { Supported: true } recipe || !recipe.InMode(_hardMode)) return null;
         int? maxAllowed = recipe.Operation switch
         {
@@ -233,7 +233,7 @@ public sealed class HarvestCrafting
 
     Item? ApplyItemCraft(Recipe recipe, Item item, Random rng)
     {
-        if (item.Corrupted || item.Mirrored || !item.Identified || item.Rarity == ItemRarity.Unique ||
+        if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || !item.Identified || item.Rarity == ItemRarity.Unique ||
             HasSocketedGems(item) || !_items.Modifiable(item)
             || recipe.Operation != Operation.ReforgeTag && _items.HasExplicitStat(item, Metamods))
             return null;
@@ -266,7 +266,7 @@ public sealed class HarvestCrafting
     // Unique weapons and body armours are permitted (client validator does not restrict rarity or socketed gems).
     Item? ApplyEnchant(Recipe recipe, Item item, Random rng)
     {
-        if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified || !item.Components.Contains("Mods") ||
+        if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || item.Vestigial || !item.Identified || !item.Components.Contains("Mods") ||
             recipe.EnchantModId is null) return null;
         var catalog = _catalog;
         if (catalog.ByHash(item.TypeHash) is not { Supported: true, Unmodifiable: false } type ||
@@ -286,7 +286,7 @@ public sealed class HarvestCrafting
     // the eligible target pool rather than using retail server-only drop weights.
     Item? ApplyEssenceExchange(Item item, Random rng)
     {
-        if (item.Corrupted || item.Mirrored || item.StackSize < 1 ||
+        if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || item.StackSize < 1 ||
             !_data.EssenceTiers.TryGetValue(item.TypeHash, out var tier) || tier.Count < 2)
             return null;
         if (item.StackSize > MinMaxStack(tier)) return null;
@@ -301,7 +301,7 @@ public sealed class HarvestCrafting
     // 3.29.3c 0x141d5ca00: exchange an item for a different item in the same set.
     Item? ApplySetExchange(Recipe recipe, Item item, Random rng)
     {
-        if (item.Corrupted || item.Mirrored || item.StackSize < 1) return null;
+        if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || item.StackSize < 1) return null;
         var set = ExchangeSetFor(recipe, item.TypeHash);
         if (set is null || item.StackSize > MinMaxStack(set)) return null;
         var target = PickOther(set, item.TypeHash, rng);
@@ -337,7 +337,7 @@ public sealed class HarvestCrafting
     // 3.29.3c 0x141d5d810: single Divination Card swapped to a different drop-enabled Divination Card.
     Item? ApplyRerollDivinationCard(Item item, Random rng)
     {
-        if (item.Corrupted || item.Mirrored || item.StackSize != 1 ||
+        if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || item.StackSize != 1 ||
             _catalog.ByHash(item.TypeHash) is not { Class: "DivinationCard" })
             return null;
         var pool = _data.DivinationCards;
@@ -350,7 +350,7 @@ public sealed class HarvestCrafting
     // Uniformly returns 0..2*StackSize cards of the same card (0 destroys the item in the slot).
     HarvestOutcome? ApplyDivinationCardGamble(Item item, Random rng, IReadOnlyList<(uint Currency, int Amount)> costs)
     {
-        if (item.Corrupted || item.Mirrored ||
+        if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored ||
             _catalog.ByHash(item.TypeHash) is not { Class: "DivinationCard" } type ||
             type.MaxStack <= 1)
             return null;
@@ -368,7 +368,7 @@ public sealed class HarvestCrafting
     {
         var catalog = _catalog;
         var rolls = _rolls;
-        if (item.Corrupted || item.Mirrored || !item.Identified || item.Rarity == ItemRarity.Unique ||
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || !item.Identified || item.Rarity == ItemRarity.Unique ||
             item.Synthesised || item.FracturedCount > 0 || HasSocketedGems(item) ||
             (item.Influences & ~AllClassicInfluences) != ItemInfluence.None ||
             !_items.Modifiable(item) || _items.HasExplicitStat(item, Metamods) || rolls.HasEldritchImplicit(item) ||
@@ -391,7 +391,7 @@ public sealed class HarvestCrafting
     {
         var catalog = _catalog;
         var rolls = _rolls;
-        if (item.Corrupted || item.Mirrored || !item.Identified || item.Rarity != ItemRarity.Rare ||
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || !item.Identified || item.Rarity != ItemRarity.Rare ||
             item.ItemLevel < 68 || (item.Influences & AllClassicInfluences) == ItemInfluence.None ||
             HasSocketedGems(item) || !_items.Modifiable(item) || _items.HasExplicitStat(item, Metamods) ||
             catalog.ByHash(item.TypeHash) is not { } type)

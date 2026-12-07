@@ -70,20 +70,23 @@ public static class AttackHands
     /// bow/non-melee/wand stats, the supports' weapon-family stats, then the ActiveSkills restriction list unless
     /// <c>ignore_skill_weapon_restrictions</c>. A shield or quiver is never a weapon here (the caller passes weapons only).
     /// </summary>
-    public static bool Fits(string itemClass, int classRow, IReadOnlySet<int> allowed, Func<string, int> skill)
+    public static bool Fits(string itemClass, int classRow, IReadOnlySet<int> allowed, Func<string, int> skill) =>
+        Fits(itemClass, classRow, allowed, skill, allOneHandMelee: false);
+
+    internal static bool Fits(string itemClass, int classRow, IReadOnlySet<int> allowed, Func<string, int> skill, bool allOneHandMelee)
     {
         if (skill("skill_can_only_use_non_melee_weapons") != 0 && itemClass is not ("Wand" or "Bow")) return false;
         if (skill("skill_can_only_use_bow") != 0 && itemClass != "Bow") return false;
         if (skill("supported_skill_can_only_use_wand") != 0 && itemClass != "Wand") return false;
-        if (skill("supported_skill_can_only_use_axe_and_sword") != 0 && itemClass is not ("One Hand Sword"
+        if (!allOneHandMelee && skill("supported_skill_can_only_use_axe_and_sword") != 0 && itemClass is not ("One Hand Sword"
             or "Thrusting One Hand Sword" or "One Hand Axe" or "Two Hand Sword" or "Two Hand Axe")) return false;
-        if (skill("supported_skill_can_only_use_dagger_and_claw") != 0 && itemClass is not ("Claw" or "Dagger" or "Rune Dagger"))
+        if (!allOneHandMelee && skill("supported_skill_can_only_use_dagger_and_claw") != 0 && itemClass is not ("Claw" or "Dagger" or "Rune Dagger"))
             return false;
-        if (skill("supported_skill_can_only_use_mace_and_staff") != 0 && itemClass is not ("One Hand Mace" or "Staff"
+        if (!allOneHandMelee && skill("supported_skill_can_only_use_mace_and_staff") != 0 && itemClass is not ("One Hand Mace" or "Staff"
             or "Two Hand Mace" or "Sceptre" or "Warstaff")) return false;
-        if (skill("supported_skill_can_only_use_axe_mace_and_staff") != 0 && itemClass is not ("One Hand Axe" or "One Hand Mace"
+        if (!allOneHandMelee && skill("supported_skill_can_only_use_axe_mace_and_staff") != 0 && itemClass is not ("One Hand Axe" or "One Hand Mace"
             or "Staff" or "Two Hand Axe" or "Two Hand Mace" or "Sceptre" or "Warstaff")) return false;
-        return allowed.Count == 0 || skill("ignore_skill_weapon_restrictions") != 0 || allowed.Contains(classRow);
+        return skill("ignore_skill_weapon_restrictions") != 0 || WeaponIdentity.Allows(allowed, classRow, allOneHandMelee);
     }
 
     /// <summary>The hand a use swings from which hands fit: both fit → <see cref="Alternate"/>, or
@@ -148,9 +151,12 @@ public static partial class Game
         var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
         int Own(string name) => Stats.Key(name) is uint key ? skillStats.GetValueOrDefault(key) : 0;
         var allowed = SkillsFor(player).WeaponRestrictions(effect);
-        bool mainFits = AttackHands.Fits(mainType.Class, mainType.ClassRow, allowed, Own);
+        var mods = ItemsFor(player).Mods;
+        bool mainFits = AttackHands.Fits(mainType.Class, mainType.ClassRow, allowed, Own,
+            WeaponIdentity.AllOneHandMelee(main.Value.Item, mods));
         bool offFits = off?.Type is { } offType && SkillsFor(player).WeaponBase(offType.Row) is not null
-            && AttackHands.Fits(offType.Class, offType.ClassRow, allowed, Own);
+            && AttackHands.Fits(offType.Class, offType.ClassRow, allowed, Own,
+                WeaponIdentity.AllOneHandMelee(off.Value.Item, mods));
         return (mainFits, offFits);
     }
 
@@ -238,26 +244,16 @@ public static partial class Game
     /// off-hand-only increased attack speed scaled by the inherent dual-wield more multiplier. Neither hand strips
     /// <c>local_attack_speed_+%</c>, because <c>main_hand_attack_speed_+%</c> does not carry it.</summary>
     internal static int DefaultOffHandAttackSpeedPct(CharacterStats.Pools pools, WeaponProfile weapons,
-        IReadOnlyDictionary<uint, int> stats, int mainHandSpeedPct, long localAccuracyDifference)
+        IReadOnlyDictionary<uint, int> stats, int mainHandSpeedPct, int accuracySpeedDelta = 0)
     {
-        long bonus = OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault);
-        int per150 = stats.GetValueOrDefault(Stat.AttackSpeedPlusPctPer200AccuracyRating);
-        if (per150 != 0 && localAccuracyDifference != 0)
-        {
-            int offAccuracy = PlayerAccuracyModifiers.Selected(pools, weapons, static _ => 0,
-                stats.GetValueOrDefault(PlayerAccuracyModifiers.BootsMore), localAccuracyDifference, blindLess: 0);
-            bonus += (long)per150 * (Math.Max(0, offAccuracy) / 150 - Math.Max(0, pools.Accuracy) / 150);
-        }
+        // accuracySpeedDelta: Undeniable's increase from the off hand's own accuracy (AccuracyAttackSpeedDelta).
+        int bonus = ActorScale.Saturate((long)OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault) + accuracySpeedDelta);
         if (bonus == 0) return mainHandSpeedPct;
         long delta = pools.AttackSpeedIncreasedPct is not null
             ? (long)pools.AttackSpeedWithIncrease(bonus) - pools.AttackSpeedPct
             : (long)Math.Round(bonus * (1 + InherentAttackSpeedMore(weapons, stats.GetValueOrDefault) / 100d));
         return ActorScale.Saturate((long)mainHandSpeedPct + delta);
     }
-
-    static long HandLocalAccuracyDifference(SkillCatalog.Unarmed main, SkillCatalog.Unarmed off) =>
-        (off.LocalSources?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0L)
-        - (main.LocalSources?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
 
     /// <summary>The default attack's attack time with the swinging hand, before the action factor: the off hand's own
     /// duration at the off-hand increased speed, as its panel row.</summary>
@@ -270,7 +266,7 @@ public static partial class Game
             return Math.Max(TickSeconds, main.AttackMs / 1000d / Math.Max(0.01, 1 + speed / 100d));
         }
         int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-            playerStats, main.IncreasedAttackSpeed(playerStats), HandLocalAccuracyDifference(main, off));
+            playerStats, main.IncreasedAttackSpeed(playerStats), AccuracyAttackSpeedDelta(player, playerStats, off, null, effect: -1));
         return DualWieldPanel.OffHandSeconds(off, offSpeed);
     }
 
@@ -291,6 +287,8 @@ public static partial class Game
     internal static int DefaultMainHandAttackSpeed(CharacterStats.Pools pools, SkillCatalog.Unarmed weapon,
         IReadOnlyDictionary<uint, int> stats, int speed)
     {
+        int handMore = stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPctFinal);
+        if (handMore != 0) speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + handMore / 100d));
         if (weapon is not { ItemClass: null, Melee: true }) return speed;
         speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
         double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault);

@@ -151,10 +151,9 @@ public static partial class MapEssences
     {
         if (spell.Dps <= 0 || conn.Immune || InGracePeriod(conn)) return;
         double seconds = Math.Max(1, spell.Duration);
-        double dps = spell.Dps;
         var effects = Effects.GetOrCreateValue(conn);
         lock (effects)
-            for (int i = 0; i < stacks; i++) effects.MiseryStacks.Add((dps, AreaTime(conn) + seconds));
+            for (int i = 0; i < stacks; i++) effects.MiseryStacks.Add((spell.Dps, AreaTime(conn) + seconds));
         RefreshMisery(conn, effects);
     }
 

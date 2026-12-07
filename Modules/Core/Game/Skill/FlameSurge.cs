@@ -34,9 +34,8 @@ public static partial class Game
             if (duration <= 0 || radius <= 0) return;
             int cooldown = combusting ? 1000 : own.GetValueOrDefault(Stat.FlameSurgeBurningGroundCreationCooldownMs);
             ready = contact + ProjectileRuntime.Time(Math.Max(0, cooldown) / 1000d);
-            var centre = Vector(target.Walk.Position(now));
-            var visual = PresentDamageGround(centre, radius, duration, GroundKindOf("Fire", 0));
-            AddDamageGround(centre, radius, duration, DamageType.Fire, dps, contact, visual, totem: totem);
+            PlaceTotemDamageGround(Vector(target.Walk.Position(now)), radius, duration, DamageType.Fire, dps, contact, totem,
+                loot: KillLootSupport.Read(own));
         }
     }
 }

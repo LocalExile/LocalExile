@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    const string VaalBlightEffect = "VaalBlight";
+    public const string VaalBlightEffect = "VaalBlight";
 
     public sealed partial class ProjectileSession
     {
@@ -15,6 +15,7 @@ public static partial class Game
         {
             if (!Active || !current()) return false;
             int epoch = Player.ProjectileEpoch;
+            var lifetime = CombatLifetime;
             long release = Math.Max(Runtime.Now, ProjectileRuntime.Time(releaseAt));
             ScheduleContact(release, () => Active && current()
                 && SameTriggerSource(source, SupportedSkill(Player, skill)), () =>
@@ -35,10 +36,13 @@ public static partial class Game
                 int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
                 int chaosTaken = Own(Stat.HinderEnemyChaosDamageTakenPlusPct)
                     + Own(Stat.BlightHinderEnemyChaosDamageTakenPlusPct) + Caster(Stat.BlightHinderEnemyChaosDamageTakenPlusPct);
+                int regeneration = Own(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct)
+                    + Caster(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
                 var origin = Player.Walk.Position(ProjectileWorldTime(Player));
                 var hindered = new HashSet<SpawnedMonster>();
                 long first = Runtime.Now;
-                bool WavesCurrent() => Active && Player.ProjectileEpoch == epoch && Player.PlayerLife > 0;
+                bool WavesCurrent() => Active && CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime)
+                    && Player.ProjectileActive(epoch) && Player.PlayerLife > 0;
                 for (int wave = 0; wave < VaalBlightWaveRadii.Length; wave++)
                 {
                     int radius = SkillRadius(Player, VaalBlightWaveRadii[wave], own, spell: true, source.Effect, caster);
@@ -49,14 +53,14 @@ public static partial class Game
                     var cast = new BlightCast(Player, dps, maximum, Spreads: false);
                     long due = first + ProjectileRuntime.Time(wave * VaalBlightWaveGap);
                     ScheduleContact(due, WavesCurrent,
-                        () => ReleaseVaalBlightWave(origin, waveRadius, cast, duration, hinder, slow, chaosTaken, hindered));
+                        () => ReleaseVaalBlightWave(origin, waveRadius, cast, duration, hinder, slow, chaosTaken, regeneration, hindered));
                 }
             });
             return true;
         }
 
         void ReleaseVaalBlightWave((int X, int Y) origin, int radius, BlightCast cast, double duration,
-            double hinder, int slow, int chaosTaken, HashSet<SpawnedMonster> hindered)
+            double hinder, int slow, int chaosTaken, int regeneration, HashSet<SpawnedMonster> hindered)
         {
             double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             Effect(origin.X, origin.Y, VaalBlightWaveArt, ProjectileRuntime.Time(.63), radius);
@@ -80,6 +84,7 @@ public static partial class Game
                         state.VaalSlow = inflicted;
                         state.VaalChaosTaken = chaosTaken;
                         state.VaalHinderUntil = now + hinder / rate;
+                        ApplyBlightHinderLocked(monster, state, slow, hinder / rate, regeneration, 0, now);
                         monster.PresentationChanged?.Invoke();
                     }
                 }

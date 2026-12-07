@@ -65,7 +65,14 @@ public static partial class Game
         PlayerElementalAilments.HitSettings settings, uint? source = null)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
-        if (Get(Stat.AllDamageTakenCanIgnite) != 0) settings = settings with { AllDamageCanIgnite = true };
+        int extraChance = Get(Stat.ChanceToBeFrozenShockedIgnitedPct);
+        settings = settings with
+        {
+            IgniteChance = ActorScale.Saturate((long)settings.IgniteChance + extraChance + Get(Stat.ChanceToBeIgnitedPct)),
+            FreezeChance = ActorScale.Saturate((long)settings.FreezeChance + extraChance + Get(Stat.ChanceToBeFrozenPct)),
+            ShockChance = ActorScale.Saturate((long)settings.ShockChance + extraChance + Get(Stat.ChanceToBeShockedPct)),
+            AllDamageCanIgnite = settings.AllDamageCanIgnite || Get(Stat.AllDamageTakenCanIgnite) != 0,
+        };
         // Changing Seasons lets any hit chill (all_damage_taken_can_chill), so a physical one is not skipped, and so does
         // physical damage taken as an element (PlayerDamageTaken.Shift).
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
@@ -103,7 +110,7 @@ public static partial class Game
         long freezeBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Freeze) : 0;
         long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
-            ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
+            ailments.Apply(ailmentBase, taken, critical, player.Pools.LifeBasedHitThreshold, now, defences, player.IncomingHitRandom, settings, source,
                 durationFactor), stats);
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
@@ -127,8 +134,12 @@ public static partial class Game
                 && RandomRolls.Chance(reflectChance, 100, rng))
             {
                 int mag = (int)Math.Round(player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now));
-                InflictedLocked(player, reflectTarget, reflectTarget.Ailments.WithoutDamage(
-                    MonsterElementalAilments.Kind.Shock, 2, now, Get, k => reflectTarget.Effects[k], stated: Math.Max(5, mag)));
+                if (reflectTarget.Ailments.WithoutDamage(
+                    MonsterElementalAilments.Kind.Shock, 2, now, Get, k => reflectTarget.Effects[k], stated: Math.Max(5, mag)) is { } reflectedShock)
+                {
+                    InflictedLocked(player, reflectTarget, reflectedShock);
+                    player.ProjectileRuntime?.GalvanicOnShock(reflectTarget, now);
+                }
             }
         }
     }

@@ -38,7 +38,9 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
                     ? ActorScale.Saturate((long)Raw(key) + Raw(Stat.ChanceToDealDoubleDamagePctWhileAtLeast200Strength))
                     : Raw(key);
         return new(
-            Read(Stat.BaseExtraDamageRolls), Read(Stat.BaseEnemyExtraDamageRolls),
+            Read(Stat.BaseExtraDamageRolls), ActorScale.Saturate((long)Read(Stat.BaseEnemyExtraDamageRolls)
+                + (Read(Stat.CursedByVulnerability) != 0 || Read(Stat.YouAreCursedWithVulnerability) != 0
+                    ? Read(Stat.EnemyExtraDamageRollsWhileAffectedByVulnerability) : 0)),
             Read(Stat.BaseChanceToDealTripleDamagePct), Read(Stat.MarauderHiddenAscendancyDamagePlusPctFinal),
             Read(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
             Read(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct),
@@ -58,10 +60,16 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             ExtraChaos25Chance = Read(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage),
             ExtraChaos50Chance = Read(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage),
             ExtraChaos100Chance = Read(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage),
+            FireExtraRolls = Read(Stat.ExtraDamageRollsWithFireDamageIfHaveBlockedAttackRecently),
+            ColdExtraRolls = Read(Stat.ExtraDamageRollsWithColdDamageIfHaveSuppressedSpellDamageRecently),
+            LightningExtraRolls = Read(Stat.ExtraDamageRollsWithLightningDamageIfHaveBlockedSpellRecently),
             ElementalExtraRolls = Read(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && Read(Stat.IsShocked) != 0 ? 1 : 0,
         };
     }
 
+    public int FireExtraRolls { get; init; }
+    public int ColdExtraRolls { get; init; }
+    public int LightningExtraRolls { get; init; }
     public int DebilitateDamagePct { get; init; }
     public int SappedDamagePct { get; init; }
 
@@ -153,6 +161,25 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         DoubleDamageChance = ActorScale.Saturate(DoubleDamageChance + chance),
     };
 
+    /// <summary>Lucky or unlucky rolls per damage type. Elemental luck while shocked does not stack with global luck
+    /// (the larger count wins, or it cancels one unlucky roll); the per-element luck after a recent block or suppress
+    /// adds on top of the elemental count, and each count is absolute (0 is neither lucky nor unlucky).</summary>
+    internal DamagePacket RollHitPacket(DamagePacket packet, Random random)
+    {
+        int nonElemental = DamageExtraRolls;
+        int elemental = ElementalExtraRolls == 0 ? nonElemental
+            : nonElemental < 0 ? nonElemental + ElementalExtraRolls
+            : Math.Max(nonElemental, ElementalExtraRolls);
+        if (FireExtraRolls == 0 && ColdExtraRolls == 0 && LightningExtraRolls == 0)
+            return elemental == nonElemental ? packet.Roll(random, nonElemental)
+                : packet.RollElemental(random, nonElemental, elemental);
+        return packet.RollPerType(random, nonElemental,
+            ActorScale.Saturate((long)elemental + LightningExtraRolls),
+            ActorScale.Saturate((long)elemental + ColdExtraRolls),
+            ActorScale.Saturate((long)elemental + FireExtraRolls),
+            nonElemental);
+    }
+
     // Ordinary hits keep their existing draw order. A critical-only chance defers the one multiplier roll
     // until the hit has confirmed its critical strike.
     internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage)
@@ -182,12 +209,14 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         return RollHitPacket(factor == 1 ? hit : hit.Scale(factor), random);
     }
 
-    /// <summary>A hit whose double/triple damage multiplier is applied once its critical strike is known (Brands and their
-    /// placed area hits, reservation skill hits): the per-hit chances that change the packet itself still apply here,
-    /// before each type is rolled.</summary>
+    /// <summary>A hit rolled without the double/triple damage multiplier: Brands and their placed area hits, reservation
+    /// skill hits and placed/Arc skills (with their own luck through <see cref="WithSkillLuck"/>) apply it once their
+    /// critical strike is known; item triggers do not apply it yet. The per-hit chances that change the packet itself
+    /// still apply here, and each type is rolled with its own lucky count.</summary>
     internal DamagePacket RollBeforeDamageMultiplier(DamagePacket hit, Random random) =>
         RollHitPacket(WithPerHitChances(hit, random), random);
 
+    /// <summary>A hit rolled with a fixed extra-roll count for every type (0 for hits that are never lucky).</summary>
     internal DamagePacket RollWithExtraRolls(DamagePacket hit, Random random, int extraRolls) =>
         WithPerHitChances(hit, random).Roll(random, extraRolls);
 
@@ -214,16 +243,6 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         if (ExtraChaos50Chance > 0 && RandomRolls.Chance(ExtraChaos50Chance, 100, random)) extraPct += 50;
         if (ExtraChaos100Chance > 0 && RandomRolls.Chance(ExtraChaos100Chance, 100, random)) extraPct += 100;
         return hit.WithPendingChaosGained(extraPct);
-    }
-
-    internal DamagePacket RollHitPacket(DamagePacket packet, Random random)
-    {
-        if (ElementalExtraRolls == 0) return packet.Roll(random, DamageExtraRolls);
-        int nonElemRolls = DamageExtraRolls;
-        int elemRolls = nonElemRolls < 0
-            ? nonElemRolls + ElementalExtraRolls
-            : Math.Max(nonElemRolls, ElementalExtraRolls);
-        return packet.RollElemental(random, nonElemRolls, elemRolls);
     }
 
     // Triple damage overrides double, so double only rolls when triple misses.

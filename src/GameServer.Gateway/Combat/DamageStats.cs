@@ -284,6 +284,8 @@ public static class DamageStats
             if (type == DamageType.Chaos)
             {
                 double added = WardAddedChaos(get);
+                if (spell)
+                    added += (double)get(Stat.MaximumLife) * get(Stat.AdditionalChaosDamageToSpellsEqualToPctMaximumLife) / 100;
                 if (added > 0) range = range.Add(new DamageRange(added, added));
             }
             hit = hit.Add(type, range.Scale(effectiveness));
@@ -375,6 +377,8 @@ public static class DamageStats
                 if (DamageTypes.IsElemental(type)) conversion.AddGain(type, DamageType.Chaos, elementalChaos);
         int randEleGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement);
         if (randEleGain > 0) conversion.AddPhysicalRandomElementGain(randEleGain);
+        int randEleConvert = Get(Stat.BaseConvertPctPhysicalDamageToRandomElement);
+        if (randEleConvert > 0) conversion.AddPhysicalRandomElementConvert(randEleConvert);
 
         return conversion;
     }

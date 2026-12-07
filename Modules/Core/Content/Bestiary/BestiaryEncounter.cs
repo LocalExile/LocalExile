@@ -175,7 +175,9 @@ public sealed partial class BestiaryEncounter
         bool isMap = MapDevices.IsMapArea(layout.Hash);
         bool hardMode = LeagueFor(player).HardMode;
         int? forced = ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"));
-        bool guaranteedIntro = !isMap && layout.Id == "1_2_2"
+        // Retail Act 2 Einhar intro is in The Riverways (1_2_7; QuestStates 1074/1076/1079); also cover The Old Fields
+        // (1_2_2) so players taking either exit from The Forest Encampment trigger the intro until EinharMissionComplete.
+        bool guaranteedIntro = !isMap && layout.Id is "1_2_7" or "1_2_2"
             && !player.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionComplete);
         bool campaignRoll = !isMap && !IsNonCombatHub(player) && BestiaryTables.LeagueRow >= 0
             && LeagueChances.Current.ChanceOf(layout.Id, BestiaryTables.LeagueRow, alternate: hardMode).Chance is > 0 and var campChance
@@ -240,6 +242,7 @@ public sealed partial class BestiaryEncounter
                     await Spawn(BestiaryTables.Draw(plan.YellowPool, rng), MonsterRarity.Rare, at, red: false);
             }
         if (run.Total == 0) return;
+        if (guaranteedIntro) run.TryArrive();
         if (stopped) return;
         lives.AddOrUpdate(instance, live);
         Keep(instance, live);
@@ -295,7 +298,15 @@ public sealed partial class BestiaryEncounter
         }
         double now = AreaTime(player);
         if (run.Received && live.Einhar == 0 && !live.EinharArriving)
-            await ArriveEinhar(player, live, player.Walk.Position(now));
+        {
+            var playerPos = player.Walk.Position(now);
+            var toward = run.Beasts
+                .Where(b => !b.Captured && player.Area.Monsters.TryGetValue(b.Id, out var bm) && !bm.Dead && bm.Life > 0)
+                .Select(b => player.Area.Monsters[b.Id].Walk.Position(now))
+                .DefaultIfEmpty(playerPos)
+                .MinBy(p => Distance(playerPos, p));
+            await ArriveEinhar(player, live, toward);
+        }
         // A real death whose kill output has not run yet can still be captured; despawns never award beasts.
         bool lostBeast = false;
         foreach (var beast in run.Beasts)

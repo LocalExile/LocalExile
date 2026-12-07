@@ -118,19 +118,23 @@ public static class Tinctures
         return def.BuffRow;
     }
 
-    /// <summary>Tincture effect multiplier: 1 + (quality + local effect + character effect) / 100.</summary>
+    /// <summary>Tincture effect multiplier: (1 + (local effect + character effect) / 100) * (1 + quality / 100), rounded
+    /// down to two decimals. Quality is a separate "more" multiplier: a 20% quality Horticultural (22% increased effect)
+    /// Prismatic Tincture shows its 100% implicit as 146%. Path of Building computes it the same way (CalcPerform
+    /// calcTinctureMods).</summary>
     public static double EffectMultiplier(Item item, IReadOnlyDictionary<uint, int> local, Func<uint, int> character,
         int emptyFlaskSlots = 0, bool highToxicity = false, bool usedLifeFlaskRecently = false, bool usingFlask = false)
     {
-        long percent = 100L + item.Quality
-            + local.GetValueOrDefault(Stat.LocalTinctureModEffectPlusPct)
+        long increased = (long)local.GetValueOrDefault(Stat.LocalTinctureModEffectPlusPct)
             + character(Stat.BaseTinctureModEffectPlusPct)
             + character(Stat.TinctureModEffectPlusPct)
             + (long)Math.Max(0, emptyFlaskSlots) * character(Stat.TinctureModEffectPlusPctPerEmptyFlaskSlot)
             + (highToxicity ? character(Stat.TinctureEffectPlusPctAtHighToxicity) : 0)
             + (usedLifeFlaskRecently ? character(Stat.TinctureEffectPlusPctIfUsedLifeFlaskRecently) : 0)
             + (!usingFlask ? character(Stat.TinctureEffectPlusPctWhileNotUsingFlask) : 0);
-        return Math.Max(0, percent) / 100.0;
+        // Whole percent of the product: integer division rounds it down, with no floating-point remainder.
+        long percent = Math.Max(0, 100 + increased) * (100L + item.Quality) / 100;
+        return percent / 100.0;
     }
 
     /// <summary>All non-local stats of a tincture item, scaled by its tincture effect multiplier (flag stats stay unscaled).</summary>

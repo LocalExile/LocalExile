@@ -461,7 +461,6 @@ public static partial class Game
         return remaining - fromMana;
     }
 
-    // Routing keeps a physical subtotal and a shared elemental subtotal. Preserve the elements' original proportions.
     static DamagePacket RemainingNonChaosDamageTypes(DamagePacket original, int physical, int elemental)
     {
         var result = GameServer.Core.World.DamagePacket.Empty;

@@ -477,6 +477,7 @@ public static partial class Game
             ClearThunderstorms();
             ClearStormbindRunes();
             ClearFusillades();
+            ClearSuspendedMirages();
             ClearConflagration();
             ClearExplosiveFuses();
             RetireBannerLocked(Player);
@@ -1294,6 +1295,12 @@ public static partial class Game
             if (shot.ShatteringSteelAmmoHitBonus > 0)
                 more *= 1 + shot.ShatteringSteelAmmoHitBonus * Math.Clamp((70 - contact.Projectile.Distance) / 60, 0, 1);
             var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
+            // The Reliquarian's Gloomfang: "Projectiles that have Chained gain {0}% of Non-Chaos Damage as extra Chaos
+            // Damage": that share of the chaos a 100% gain adds, which PlayerHitDamage.Resolve put on the packet at
+            // release with chaos modifiers and prohibitions applied (DamagePacket.PendingChaosGain).
+            if (contact.Projectile.CompletedChains > 0
+                && player.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) is > 0 and var chainedChaosPct)
+                baseHit = baseHit.WithPendingChaosShare(chainedChaosPct);
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Hit(baseHit).Scale(more * chainsMore);
             var hitRolls = HitRollsFor(player);
             var damageRoll = WithExertedAttackRollModifiers((hitRolls.WithoutDamageScaling())
@@ -1465,7 +1472,8 @@ public static partial class Game
                 }
             }
             if (shot.ActualCaster is null && !shot.Spell && Player.TinctureEffects.AnyEffective)
-                TinctureOnWeaponHitLocked(Player, player, target, lifeBefore, at, contact.Projectile.ReactionRandomSource);
+                TinctureOnWeaponHitLocked(Player, player, target, lifeBefore, at, contact.Projectile.ReactionRandomSource,
+                    meleeWeapon: shot.WeaponAttack && (WeaponIdentity.OneHandMelee(shot.WeaponClass) || IsTwoHandMeleeClass(shot.WeaponClass)));
             if (shot.ActualCaster is null && hit.Value.Life == 0) DevourOnKill(Player, target, shot.SkillStats);
             if (shot.MirageSource is not null && target.Hostile && contact.Projectile.Use.Emitter.Id == Player.Id)
                 MirageOnArrowHit(shot);

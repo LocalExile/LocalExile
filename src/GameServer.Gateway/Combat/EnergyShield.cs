@@ -9,7 +9,19 @@ public sealed class EnergyShield
 
     public readonly record struct Snapshot(uint Current, double Fraction, double? InterruptedSecondsAgo);
 
-    public uint Current { get => current; private set { bool was = Full; if (current != value) { current = value; Changed?.Invoke(); } if (Full != was) ConditionsChanged?.Invoke(); } }
+    public uint Current
+    {
+        get => current;
+        private set
+        {
+            if (current == value) return;
+            bool wasFull = Full;
+            bool wasEmpty = current == 0;
+            current = value;
+            Changed?.Invoke();
+            if (Full != wasFull || (current == 0) != wasEmpty) ConditionsChanged?.Invoke();
+        }
+    }
     public uint Maximum { get => maximum; private set { bool was = Full; maximum = value; if (Full != was) ConditionsChanged?.Invoke(); } }
     public bool Full => Maximum > 0 && Current >= Maximum;
     public bool Recharging { get => recharging; private set { if (recharging == value) return; recharging = value; ConditionsChanged?.Invoke(); } }

@@ -628,7 +628,13 @@ public sealed class BreachEncounter
             {
                 chest.Opened = true;
                 chest.Id = await ShowChestOpened(player, chest.Id, chest.X, chest.Y, chest.Rotation, chest.Model);
-                await DropBreachChestRewards(player, (chest.X, chest.Y), AreaLevel(player), atlas, rng, isLarge: chest.IsLarge);
+                int dropLevel = AreaLevel(player);
+                var dropCell = (chest.X, chest.Y);
+                bool isLarge = chest.IsLarge;
+                var placed = await PlaceBreachChestRewards(player, dropCell, dropLevel, atlas, rng, isLarge: isLarge);
+                if (placed.Count > 0)
+                    await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+                        viewer => PresentBreachChestRewards(viewer, placed));
                 // map_breach_%_chance_to_spawn_breachlord_on_opening_large_chest
                 if (chest.IsLarge && !ownerBreach.BossSpawned && !atlas.NoBosses
                     && atlas.SpawnBossOnLargeChestPct > 0 && rng.Next(100) < atlas.SpawnBossOnLargeChestPct)

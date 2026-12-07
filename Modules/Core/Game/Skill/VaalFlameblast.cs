@@ -2,8 +2,6 @@ using GameServer.Core.Projectiles;
 
 public static partial class Game
 {
-    const string VaalFlameblastEffect = "VaalFlameblast";
-
     public sealed partial class ProjectileSession
     {
         const int VaalFlameblastBaseRadius = 45;
@@ -21,8 +19,11 @@ public static partial class Game
             var sacrifice = new SacrificeUse(Player, gem.Id, gem.Effect, gem.Gem);
             var critical = paid.CriticalRoll ?? CaptureSkillCriticalRoll(Player, gem.Id);
             long spacing = Math.Max(1, ProjectileRuntime.Time(stageSeconds));
-            bool CurrentBlast() => Active && Player.PlayerLife > 0 && sacrifice.Current;
-            ScheduleContact(ProjectileRuntime.Time(releaseAt), () => current() && CurrentBlast(), () =>
+            int epoch = Player.ProjectileEpoch;
+            var lifetime = CombatLifetime;
+            bool CurrentBlast() => Active && CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime)
+                && Player.ProjectileActive(epoch) && Player.PlayerLife > 0 && sacrifice.Current;
+            ScheduleContact(ProjectileRuntime.Time(releaseAt), () => current() && CurrentBlast() && SameTriggerSource(source, SupportedSkill(Player, gem.Id)), () =>
             {
                 var own = source.Stats;
                 var caster = CharacterPlayerStats(Player);
