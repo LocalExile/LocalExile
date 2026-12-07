@@ -1396,7 +1396,8 @@ public static partial class Game
                 taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
                 LeechOnHitTargetLocked(Player, target, taken, damage,
                     MasteryMechanics.WithClawHandGain(shot.Leech, player, shot.WeaponClass, shot.WeaponLocal, shot.OffHandWeapon),
-                    contact.Target.Id, critical);
+                    contact.Target.Id, critical,
+                    exerted: exertedAttack && (shotExertWarcries > 0 || shot.CriticalRoll?.AmbushExerted == true));
             }
             ImpaleState.BleedingContact? impaleBleeding = null;
             if (!immune && !outsideWeapon)

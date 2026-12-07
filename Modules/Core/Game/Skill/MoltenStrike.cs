@@ -472,7 +472,8 @@ public static partial class Game
                 double more = repeatMore * splashMore.GetValueOrDefault(id, 1);
                 if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
-                LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical);
+                LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical,
+                    exerted: totalExertWarcries > 0 || criticalRoll.AmbushExerted);
                 int directDamage = damage;
                 var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
                     sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats),

@@ -133,7 +133,7 @@ public static partial class Game
         int directDamage, LeechSources sources) => LeechOnHitTargetLocked(player, target, taken, directDamage, sources, targetId: 0);
 
     static void LeechOnHitTargetLocked(Player player, SpawnedMonster target, DamagePacket taken,
-        int directDamage, LeechSources sources, uint targetId, bool critical = false)
+        int directDamage, LeechSources sources, uint targetId, bool critical = false, bool exerted = false)
     {
         if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
         if (sources.Attack)
@@ -192,7 +192,7 @@ public static partial class Game
             : (double)sources.InstantLeechPerEnemyPower * WarcryPower(target.Rarity);
         var instant = session.HitWithWeapon(now, amounts, player.PlayerLife >= LifeCap(player),
             player.PlayerMana >= UnreservedMana(player), player.EnergyShield.Current >= player.EnergyShield.Maximum,
-            sources.Attack, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant);
+            sources.Attack, sources.Melee, sources.WeaponLifeLeechInstant || exerted && sources.ExertedLifeLeechInstant, powerInstant);
         if (instant.Life > 0 && RecoverVampiricRecipients(player, instant.Life, now)) instant.Life = 0;
         var gain = sources.GainOnHit;
         var cursedGain = sources.GainOnCursedAttackHit;
