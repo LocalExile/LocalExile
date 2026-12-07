@@ -6,6 +6,7 @@
 public sealed class AreaTimer
 {
     Action<AreaTimer>? onTick, onEnd;
+    Action? onCancel;
     object? source;
     public long StartFrame { get; internal set; }
     public long EndFrame { get; set; } = long.MaxValue;
@@ -13,6 +14,8 @@ public sealed class AreaTimer
     public int Interval { get; init; }
     public Action<AreaTimer>? OnTick { get => onTick; init => onTick = value; }
     public Action<AreaTimer>? OnEnd { get => onEnd; init => onEnd = value; }
+    /// <summary>Runs once when the timer is cancelled (explicitly, by <see cref="AreaTimers.DropOwner"/>, or on module unload).</summary>
+    public Action? OnCancel { get => onCancel; init => onCancel = value; }
     /// <summary>The entity it belongs to: when that entity is gone the timer lapses without running.</summary>
     public EntityId? Owner { get; init; }
     /// <summary>What made it (a module): dropped with it (AreaTimers.Drop).</summary>
@@ -24,10 +27,14 @@ public sealed class AreaTimer
     internal long Due;
     public void Cancel()
     {
+        if (Cancelled) return;
         Cancelled = true;
+        var cancel = onCancel;
         onTick = null;
         onEnd = null;
+        onCancel = null;
         source = null;
+        cancel?.Invoke();
     }
     public long FramesLeft(long frame) => Math.Max(0, EndFrame - frame);
 
@@ -101,14 +108,20 @@ public sealed class AreaTimers(Entities entities)
     /// <summary>Cancels every timer owned by <paramref name="owner"/> and releases its callbacks immediately.</summary>
     public void DropOwner(EntityId owner)
     {
+        List<AreaTimer>? dropped = null;
         foreach (var (timer, _) in queue.UnorderedItems)
-            if (timer.Owner == owner) timer.Cancel();
+            if (!timer.Cancelled && timer.Owner == owner) (dropped ??= []).Add(timer);
+        if (dropped is not null)
+            foreach (var timer in dropped) timer.Cancel();
     }
 
     /// <summary>Cancels every timer <paramref name="source"/> made (a module unloading).</summary>
     public void Drop(object source)
     {
+        List<AreaTimer>? dropped = null;
         foreach (var (timer, _) in queue.UnorderedItems)
-            if (ReferenceEquals(timer.Source, source)) timer.Cancel();
+            if (!timer.Cancelled && ReferenceEquals(timer.Source, source)) (dropped ??= []).Add(timer);
+        if (dropped is not null)
+            foreach (var timer in dropped) timer.Cancel();
     }
 }
