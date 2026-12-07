@@ -37,6 +37,9 @@ public sealed class PassiveTree
         int DescendancyKey = 0)
     {
         public bool IsMastery => MasteryGroup >= 0;
+        // A property, not a positional parameter, so the constructor and Deconstruct compiled mods call stay as they
+        // were.
+        public bool IsAnointmentOnly { get; init; }
     }
 
     public sealed record MasteryEffect(int Row, ushort Hash, string Id, IReadOnlyList<(uint Key, int Value)> Stats);
@@ -151,7 +154,8 @@ public sealed class PassiveTree
     public bool HasGeometry => _positions.Count > 0;
 
     /// <summary>The client's tree position of a node: its group's centre plus its orbit radius at the orbit angle. Null
-    /// for a node the graph does not carry (cluster expansion nodes are not in the ordinary PSG).</summary>
+    /// for a node the graph does not carry (cluster expansion nodes are not in the ordinary PSG) and for an anoint-only
+    /// passive, which is not on the drawn tree.</summary>
     public (double X, double Y)? Position(ushort graphId) =>
         _positions.TryGetValue(graphId, out var position) ? position : null;
 
@@ -209,14 +213,18 @@ public sealed class PassiveTree
     /// <summary>
     /// The gold a respec of these nodes costs at the character's level (client 0x141f019b0): GoldRespecCost of the
     /// VillageBalancePerLevelShared.dat row for the level, times each node's multiplier (1; 0 for a multiple-choice
-    /// node; an expansion node's own value). Ascendancy nodes are not part of a gold respec (the client's full cost
-    /// skips them too). Unknown nodes cost nothing.
+    /// node; an expansion node's own value). Ascendancy nodes are not priced here: a single-node gold respec of one
+    /// costs its refund points' worth of GoldRespecCostPerPassive (ChangePassives), and the client's full cost skips
+    /// them. Unknown nodes cost nothing.
     /// </summary>
     public long GoldRespecCost(IEnumerable<ushort> nodes, int level)
     {
-        long perNode = _respecCosts.GetValueOrDefault(level);
+        long perNode = GoldRespecCostPerPassive(level);
         return nodes.Sum(n => Find(n) is { IsAscendancy: false } node ? perNode * node.RespecMultiplier : 0);
     }
+
+    /// <summary>The gold one ordinary passive's respec costs at this level (VillageBalancePerLevelShared.dat).</summary>
+    public long GoldRespecCostPerPassive(int level) => _respecCosts.GetValueOrDefault(level);
 
     /// <summary>The allocated nodes' stats, with their selected mastery effects, summed by key.</summary>
     public Dictionary<uint, int> Stats(IEnumerable<ushort> nodes, IReadOnlyDictionary<ushort, ushort>? masteries = null)
@@ -286,7 +294,7 @@ public sealed class PassiveTree
                 IsJewelSocket: Flag(r, "IsJewelSocket"),
                 IsProxy: Flag(r, "IsProxyPassive"),
                 IsExpansion: Flag(r, "IsExpansion"),
-                DescendancyKey: descendancyKey));
+                DescendancyKey: descendancyKey) { IsAnointmentOnly = Flag(r, "IsAnointmentOnly") });
         }
         return nodes;
     }
@@ -304,6 +312,10 @@ public sealed class PassiveTree
         var positions = new Dictionary<ushort, (double X, double Y)>();
         if (PassiveGraphs.Graph(AscendancyCatalog.NormalGraph) is not { } normal) return positions;
         int[] orbits = normal.Ints("orbits");
+        // PassiveSkills.IsAnointmentOnly (Blight's 29 special notables and its keystone): the graph keeps them in a
+        // group, but they are not on the drawn tree, so they have no tree position and no jewel radius reaches them.
+        var anointOnly = ClientTables.TableOrEmpty("PassiveSkills").Where(r => r.BoolOrNull("IsAnointmentOnly") == true)
+            .Select(r => r.Int("PassiveSkillGraphId")).ToHashSet();
         var members = ClientTables.TableOrEmpty("passive_graph_group_nodes").By("grp");
         foreach (var group in ClientTables.TableOrEmpty("passive_graph_groups").By("graph")[normal.Index])
         {
@@ -313,6 +325,7 @@ public sealed class PassiveTree
                 int id = node.Int("id");
                 int orbit = node.Int("orbit");
                 int index = node.Int("orbitIndex");
+                if (anointOnly.Contains(id)) continue;
                 if (id is <= 0 or > ushort.MaxValue || orbit < 0 || orbit >= orbits.Length
                     || orbit >= OrbitRadii.Length || orbits[orbit] <= 0) continue;
                 if (index < 0 || index >= orbits[orbit]) continue;

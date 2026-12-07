@@ -222,6 +222,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MapOpening.Add(module.Manifest.Id, MapAllflame.Opening);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapInfluence.Opening);
         GameEvents.Drops.Add(module.Manifest.Id, MapInfluence.Drops);
+        GameEvents.Drops.Add(module.Manifest.Id, FracturedDrops.Drops);
         GameEvents.Drops.Add(module.Manifest.Id, MapScarabPacks.Drops);
         GameEvents.Drops.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnDrops);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapStrongboxes.Opening);
@@ -473,6 +474,8 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     public bool WorldAdmissionActive => Lifetime is { IsActive: true } && ReferenceEquals(Lifetime, Rules.CombatLifetime);
     public ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) =>
         HeistModifierMagnitudes.For(item, mods);
+    public ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) =>
+        QualityReplacement.For(item, mods);
     static readonly uint CaptainCutlassType = InstanceEntities.ObjectTypeHash("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordD1");
 
     public string? ItemAffixTag(Item item, ModCatalog mods)
@@ -565,7 +568,8 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
             Rules.StartPaidChannelRecovery(player, player.PaidChannel, Rules.AreaTime(player));
             player.PaidChannel = null;
         }
-        player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.ChaosDotBypassCarry = player.ChaosDotManaCarry = 0;
+        player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.NonChaosDotManaCarry =
+            player.ChaosDotBypassCarry = player.ChaosDotManaCarry = player.LightningGroundDotCarry = 0;
         player.IncomingAilments.Clear();
         Rules.ClearPlayerDecay(player);
         Rules.ClearCorruptedBlood(player);

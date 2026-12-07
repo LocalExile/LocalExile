@@ -27,7 +27,7 @@ public static class FlaskEnchantments
     public static Item? Apply(Item item, ItemCatalog.BaseType type, ModCatalog mods, bool instilling, Random random)
     {
         if (type.Class != "UtilityFlask" || !type.Supported || type.Unmodifiable || !item.Components.Contains("Flask")
-            || !item.Components.Contains("Mods") || item.Corrupted || item.Mirrored) return null;
+            || !item.Components.Contains("Mods") || ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored) return null;
         int generation = instilling ? 22 : 21;
         var pool = mods.All.Where(m => m.GenerationType == generation)
             .Select(m => (Mod: m, Weight: m.WeightFor(type.Tags))).Where(m => m.Weight > 0).ToArray();

@@ -140,6 +140,15 @@ public sealed partial class MercenaryModule
 
     // ---- Spawning & Despawning ------------------------------------------------------------------------------------------------
 
+    Task OnPlayerResurrected(Player player)
+    {
+        // A resurrection that changes areas will spawn the follower on entry to the new area.
+        if (player.Closed || player.LeavingArea || player.Companion is not null || IsTownOrHideout(player))
+            return Task.CompletedTask;
+
+        return SpawnActiveCompanionIfEligible(player, LoadRoster(player));
+    }
+
     async Task SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null)
     {
         if (IsTownOrHideout(player)) return;

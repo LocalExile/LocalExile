@@ -11,14 +11,14 @@ public static partial class Game
         int effective, int maximum, bool converted, bool alive, bool countsAsMaximum = false)
     {
         var names = ChargeFlagNames[type];
-        int standard = converted ? 0 : effective;
+        int standard = countsAsMaximum && maximum >= 0 ? maximum : (converted ? 0 : effective);
         flags[names.None] = flags[names.YouHaveNone] = alive && standard == 0;
         flags[names.Any] = alive && standard > 0;
         flags[names.AtMaximum] = alive && StandardChargesAtMaximum(effective, maximum, converted, countsAsMaximum);
     }
 
     static bool StandardChargesAtMaximum(int effective, int maximum, bool converted, bool countsAsMaximum) =>
-        !converted && maximum >= 0 && (effective >= maximum || countsAsMaximum && maximum > 0);
+        maximum >= 0 && (countsAsMaximum && maximum > 0 || !converted && effective >= maximum);
 
     static Dictionary<string, bool> RequalifyChargeConditions(Player player,
         IReadOnlyDictionary<string, bool> captured, IReadOnlyDictionary<uint, int> sources)

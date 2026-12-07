@@ -8,43 +8,7 @@ public static partial class Game
     static readonly RuleTable<Player, FocusState> FocusBuffs = new();
     static readonly IReadOnlyDictionary<uint, int> FocusStats = new Dictionary<uint, int> { [Stat.HasFocus] = 1 };
 
-    // Hot-path safe: returns immediately when Focus is not active.
-    static void AddFocusAffixStats(Player player, Dictionary<uint, int> stats)
-    {
-        if (!FocusBuffs.TryGetValue(player, out var focus) || AreaTime(player) >= focus.Until) return;
-        void Add(uint target, long delta)
-        {
-            if (delta == 0) return;
-            stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + delta);
-        }
-        Add(Stat.EvasionRatingPlusPct, stats.GetValueOrDefault(Stat.EvasionRatingPlusPctDuringFocus));
-        Add(Stat.BaseAdditionalPhysicalDamageReductionPct, stats.GetValueOrDefault(Stat.AdditionalPhysicalDamageReductionPctDuringFocus));
-        if (stats.GetValueOrDefault(Stat.EvasionRatingPctAsLifeRegenerationPerMinuteDuringFocus) is int evRegenPct and > 0)
-            Add(Stat.BaseLifeRegenerationRatePerMinute, (long)player.Pools.Evasion * evRegenPct / 100);
-        Add(Stat.ChanceToDealDoubleDamagePct, stats.GetValueOrDefault(Stat.ChanceToDealDoubleDamagePctWhileFocused));
-        if (stats.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctWhileFocused) is int speed and not 0)
-        {
-            Add(Stat.AttackSpeedPlusPct, speed);
-            Add(Stat.BaseCastSpeedPlusPct, speed);
-        }
-        Add(Stat.BaseAllAilmentDurationPlusPct, stats.GetValueOrDefault(Stat.StatusAilmentsYouInflictDurationPlusPctWhileFocused));
-        if (stats.GetValueOrDefault(Stat.ImmuneToStatusAilmentsWhileFocused) != 0)
-        {
-            Add(Stat.AvoidAllElementalStatusPct, 100);
-            Add(Stat.AvoidIgnitePct, 100);
-            Add(Stat.AvoidChillPct, 100);
-            Add(Stat.AvoidFreezePct, 100);
-            Add(Stat.AvoidShockPct, 100);
-            Add(Stat.AvoidBleedPct, 100);
-            Add(Stat.AvoidPoisonPct, 100);
-        }
-        Add(Stat.LifeLeechFromAnyDamagePermyriad, stats.GetValueOrDefault(Stat.LifeLeechFromAnyDamagePermyriadWhileFocused));
-        Add(Stat.BaseDamageRemovedFromManaBeforeLifePct, stats.GetValueOrDefault(Stat.DamageRemovedFromManaBeforeLifePctWhileFocused));
-        if (stats.GetValueOrDefault(Stat.GainVaalPactWhileFocused) != 0) stats[Stat.KeystoneVaalPact] = 1;
-        if (stats.GetValueOrDefault(Stat.SkillsCostNoManaWhileFocused) != 0) stats[Stat.NoManaCost] = 1;
-        if (stats.GetValueOrDefault(Stat.MaxFortificationWhileFocusedPlus1Per5) is int fort and > 0)
-            Add(Stat.BaseMaxFortification, fort / 5);
-    }
+    internal static bool FocusActive(Player player) => FocusBuffs.TryGetValue(player, out _);
 
     static GemSupports.Applied? FocusTriggerSupport(SupportedGem gem) =>
         gem.Stats.GetValueOrDefault(Stat.SkillTriggeredWhenYouFocusChancePct) <= 0 ? null
@@ -70,87 +34,10 @@ public static partial class Game
         focus.Area.SetStatBuff(new(player.Id), focus, FocusStats);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         var session = ProjectilesFor(player);
-        ApplyOnFocusAffixesLocked(player, session, now);
+        var origin = player.Walk.Position(now);
+        ApplyFocusActivationEffectsLocked(player, session, origin, now);
         TriggerFocusHelmetSpells(player, session, aim, now);
         return true;
-    }
-
-    static void ApplyOnFocusAffixesLocked(Player player, ProjectileSession session, double now)
-    {
-        var stats = PlayerStatValues(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
-
-        if (Get(Stat.RestoreEnergyShieldAndManaWhenYouFocusPct) is int restorePct and > 0)
-        {
-            bool changed = false;
-            if (Get(Stat.CannotRecoverEnergyShield) == 0 && player.EnergyShield.Maximum > 0)
-            {
-                uint gainEs = (uint)Math.Clamp((long)player.EnergyShield.Maximum * restorePct / 100, 0, uint.MaxValue);
-                if (gainEs > 0)
-                {
-                    uint beforeEs = player.EnergyShield.Current;
-                    player.EnergyShield.Recover(gainEs);
-                    if (player.EnergyShield.Current != beforeEs) changed = true;
-                }
-            }
-            if (player.Pools.Mana > 0)
-            {
-                uint gainMana = (uint)Math.Clamp((long)player.Pools.Mana * restorePct / 100, 0, uint.MaxValue);
-                uint nextMana = (uint)Math.Min(player.Pools.Mana, (long)player.PlayerMana + gainMana);
-                if (nextMana != player.PlayerMana) { player.PlayerMana = nextMana; changed = true; }
-            }
-            if (changed)
-            {
-                player.Frames.Area?.Life.Changed(player);
-                if (player.Frames.Area is null && player.Connection.Connected)
-                    session.Enqueue(() => SendPlayerMana(player, "Focus ES/Mana recovery"));
-            }
-        }
-
-        if (Get(Stat.MinionsRecoverPctMaximumLifeWhenYouFocus) is int minionPct and > 0)
-        {
-            foreach (var minion in player.Minions.All)
-                if (OwnedFighter(player, minion.Id) is { } fighter)
-                    RecoverMinionLifeLocked(player, fighter, (long)fighter.Monster.MaxLife * minionPct / 100);
-        }
-
-        int shockMs = Get(Stat.ShockNearbyEnemiesForXMsWhenYouFocus);
-        bool chillNearby = Get(Stat.ChillNearbyEnemiesWhenYouFocus) != 0;
-        if (shockMs > 0 || chillNearby)
-        {
-            var origin = player.Walk.Position(now);
-            const int radius = 60;
-            double area = AilmentArea(Get, _ => 0, spell: false);
-            foreach (var (_, monster) in player.Area.MonstersNear(origin, radius))
-            {
-                if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.EntranceGrace || monster.Invulnerable) continue;
-                if (Dist(monster.Walk.Position(now), origin) > radius) continue;
-                int Target(uint key) => monster.Effects[key];
-                if (shockMs > 0)
-                {
-                    bool unshocked = IsUnshockedLivingEnemy(monster, now);
-                    if (monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, shockMs / 1000d, now,
-                        Get, Target, area, stated: 15, rules: MonsterShockRules(Get)) is { } shock)
-                    {
-                        InflictedLocked(player, monster, shock);
-                        player.ProjectileRuntime?.GalvanicOnShock(monster, now);
-                        if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
-                    }
-                }
-                if (chillNearby)
-                {
-                    if (monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 4, now,
-                        Get, Target, area, stated: 10) is { } chill)
-                        InflictedLocked(player, monster, chill);
-                }
-            }
-        }
-
-        if (Get(Stat.ShockSelfForXMsWhenYouFocus) is int selfShockMs and > 0)
-        {
-            ApplyPlayerAilmentsLocked(player, now, ailments =>
-                ailments.Inflict(PlayerElementalAilments.Kind.Shock, 15, selfShockMs / 1000d, now, Get, AreaRng(player)));
-        }
     }
 
     static void EndFocusLocked(Player player, FocusState focus, double now)
@@ -160,6 +47,84 @@ public static partial class Game
         focus.Area.RemoveStatBuff(new(player.Id), focus);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         if (focus.Cooldown is { Held: true } cooldown) cooldown.Resume(now, cooldown.TotalBaseMilliseconds);
+    }
+
+    static void ApplyFocusActivationEffectsLocked(Player player, ProjectileSession session, (int X, int Y) origin, double now)
+    {
+        var stats = CharacterPlayerStats(player);
+        int Get(uint key) => stats.GetValueOrDefault(key);
+
+        int restorePct = Get(Stat.RestoreEnergyShieldAndManaWhenYouFocusPct);
+        if (restorePct > 0)
+        {
+            var leech = LeechOf(player);
+            bool manaChanged = false;
+            long mana = (long)player.Pools.Mana * restorePct / 100;
+            // Soul Catcher's and a Mana Siphoner's "no mana recovery" stop the mana part only.
+            if (mana > 0 && !ManaRecoveryBlocked(player, now))
+            {
+                uint beforeMana = player.PlayerMana;
+                player.PlayerMana = RecoveryPool.Advance(beforeMana, (uint)UnreservedMana(player), mana, ref leech.ManaInstantCarry);
+                if (player.PlayerMana != beforeMana)
+                {
+                    manaChanged = true;
+                    player.Frames.Area?.Life.Resend(player);
+                }
+            }
+            if (Get(Stat.CannotRecoverEnergyShield) == 0 && Get(Stat.NoEnergyShieldRecovery) == 0)
+            {
+                long es = (long)player.EnergyShield.Maximum * restorePct / 100;
+                if (es > 0)
+                {
+                    uint beforeEs = player.EnergyShield.Current;
+                    player.EnergyShield.Gain((uint)Math.Min(uint.MaxValue, es),
+                        EnergyShieldCapForKeystones(player, player.EnergyShield.Maximum, stats));
+                    if (player.EnergyShield.Current != beforeEs) player.Frames.Area?.Life.Resend(player);
+                }
+            }
+            if (manaChanged && player.Frames.Area is null && player.Connection.Connected)
+                session.Enqueue(() => SendPlayerMana(player, "Focus ES/Mana recovery"));
+        }
+
+        int minionHealPct = Get(Stat.MinionsRecoverPctMaximumLifeWhenYouFocus);
+        if (minionHealPct > 0)
+            // As other non-leech minion recovery: its restrictions apply and full life ends the minion's leech.
+            foreach (var g in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).Concat(player.Summons.Fighters.Values))
+                RecoverMinionLifeLocked(player, g, (long)g.Monster.MaxLife * minionHealPct / 100);
+
+        int shockMs = Get(Stat.ShockNearbyEnemiesForXMsWhenYouFocus);
+        bool chillNearby = Get(Stat.ChillNearbyEnemiesWhenYouFocus) != 0;
+        if (shockMs > 0 || chillNearby)
+        {
+            double area = AilmentArea(Get, _ => 0, spell: false);
+            foreach (var (_, enemy) in player.Area.MonstersNear(origin, 60))
+            {
+                if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.EntranceGrace || enemy.Invulnerable
+                    || Dist(enemy.Walk.Position(now), origin) > 60) continue;
+                int Target(uint name) => enemy.Effects[name];
+                if (shockMs > 0)
+                {
+                    bool unshocked = IsUnshockedLivingEnemy(enemy, now);
+                    if (enemy.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock,
+                        shockMs / 1000.0, now, Get, Target, area, stated: null, rules: MonsterShockRules(Get)) is { } shock)
+                    {
+                        InflictedLocked(player, enemy, shock);
+                        player.ProjectileRuntime?.GalvanicOnShock(enemy, now);
+                        if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
+                    }
+                }
+                if (chillNearby)
+                    InflictedLocked(player, enemy, enemy.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
+                        4, now, Get, Target, area, stated: 30));
+            }
+        }
+
+        int selfShockMs = Get(Stat.ShockSelfForXMsWhenYouFocus);
+        // The stats above were built before Focus's stat buff reached them: an "immune to ailments while Focused" roll
+        // already applies to the shock Focus itself causes.
+        if (selfShockMs > 0 && Get(Stat.ImmuneToStatusAilmentsWhileFocused) == 0)
+            ApplyPlayerAilmentsLocked(player, now, ailments =>
+                ailments.Inflict(PlayerElementalAilments.Kind.Shock, 15, selfShockMs / 1000.0, now, Get, AreaRng(player)), stats);
     }
 
     static void TriggerFocusHelmetSpells(Player player, ProjectileSession session, (int X, int Y) aim, double now)

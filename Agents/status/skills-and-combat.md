@@ -104,6 +104,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
 - Fortification from melee hits. Docs: [Fortification](../docs/game/fortification.md).
+- Incoming damage over time follows Energy Shield and mana defences. Guard and ailment timers retain their duration
+  rules, and recovery accounts for time spent moving or stationary. Equipment auras share their strongest stats,
+  while worn skill grants follow weapon restrictions and corrupted gem sockets enforce their requirements.
 - Vigilant Strike consumes its direct 8-second melee-hit Fortify grant and refreshes the displayed Fortification timer on a later grant through the shared path; cooldown bypass and fresh supported-client icon/timer behavior are verified live.
 - Shield skills beside a one-handed weapon (`is_dual_wielding`), and Shield Charge's path hits, arrival bash and forward wave. The charge passes through Actors and Chests and stops on solid scenery or its targeted monster. Shield attacks use shield-side accuracy.
   Docs: [11](../docs/protocol/11-skills.md) Â§10a and Â§10k, [13](../docs/protocol/13-items.md).
@@ -198,9 +201,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mana costs follow the paid effects' clocks, including linked and continuous skill costs at recovery expiry.
 - Missing Energy Shield can grant 150% armour to eligible hits. Docs: [20](../docs/protocol/20-damage.md).
 - Righteous Providence scales attack and spell critical chance. Docs: [11](../docs/protocol/11-skills.md).
+- Random-element physical conversion, Focus modifiers and triggers, and counted-maximum charge parity with
+  Maven conversion belts resolve on the server (offline verified; live client check pending).
 - Frost Shield and Sigil of Power run staged areas. Docs: [11](../docs/protocol/11-skills.md).
 - Supreme Ego changes the caster's aura reservation, effect and recipients. Docs: [11](../docs/protocol/11-skills.md).
-- Native keystone damage shifts, charge replacement and Ward rules have server consumers (live combat checks pending).
+- Native keystone damage shifts, charge replacement and Ward rules have server consumers.
+- Hostile ground debuffs shift damage over time before the destination resistance. Elemental ground uses the ordinary
+  Energy Shield and Mana-before-Life rules, including Eldritch Battery, Divine Flesh and Lightning-specific mana
+  mitigation. Legacy chaos ground uses the chaos resource path.
 
 - Cursed and ignited kill effects use the accepted hit and corpse state. Retained hexes support Asenath's corpse effects.
   Witchbane grants its timed immunity on player kills, and minion curse explosions use the killing minion's damage.
@@ -811,7 +819,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Combat: server-side damage, monster AI and player hit recovery. Real and synthetic enemy hits share recent-hit,
   attack/spell block, suppression, charge and automatic-flask event bookkeeping.
   Blocked monster hits retain flask charge gain from being hit.
-  Real and synthetic blocks recover Life, Mana and Energy Shield before damage, with shared recovery caps.
+  Real and synthetic blocks recover Life, Mana and Energy Shield before damage, with shared recovery caps
+  (Safeguard's flat Energy Shield on spell block included; live check pending).
   Incoming player stuns and block recovery cover melee, ranged, spell and non-physical hits with 50% ES stun avoidance.
   Melee thorns return damage to melee attackers, and Ring 3 equipping and stats require `enable_ring_slot_3`.
   Docs: [11](../docs/protocol/11-skills.md) Â§5â€“6.
@@ -917,7 +926,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - Spirit of Utula's Leadership and Rakiata's Mark trigger need their own chieftain executors.
   Docs: [11](../docs/protocol/11-skills.md) Â§10f.
-- Where Flicker Strike lands beside the monster is the server's guess.
+- Where Flicker Strike lands beside the monster is the server's own rule (a random reachable cell around it, clear of
+  stationary objects, in sight and strike reach; unpublished, not checked live).
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Effects attached to bones (Righteous Fire's orbs) are not sent.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.

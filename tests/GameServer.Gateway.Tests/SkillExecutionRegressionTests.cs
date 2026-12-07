@@ -23,10 +23,16 @@ public sealed class SkillExecutionRegressionTests
         Game.ItemsOf(player).Add(PlayerInventories.Helmet, 0, 0, helmet);
         Game.RecomputePoolsAndSpeed(player);
         var skill = Game.GemSkillEffects(player).Single(g => g.Name == "Focus");
-        int before = Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.BaseMaxFortification);
+        double now = Game.AreaTime(player);
+        var beforeStats = Game.CharacterPlayerStats(player);
+        Game.FortificationOf(player).Observe(now, k => beforeStats.GetValueOrDefault(k));
+        int before = Game.FortificationOf(player).AddedMaximum;
         await Game.UseInstantSkill(player, skill.Id, 0, (100, 100));
+        player.Area.Step(1, now);
         Game.RecomputePoolsAndSpeed(player);
-        Assert.Equal(before + 6, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.BaseMaxFortification));
+        var afterStats = Game.CharacterPlayerStats(player);
+        Game.FortificationOf(player).Observe(now, k => afterStats.GetValueOrDefault(k));
+        Assert.Equal(before + 6, Game.FortificationOf(player).AddedMaximum);
     }
 
     [Fact]

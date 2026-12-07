@@ -256,6 +256,7 @@ public sealed partial class PlayerInventories
         bool IsFossil = false)
     {
         public bool UsesBothHands { get; init; }
+        public bool RequiresCorruptedGems { get; init; }
     }
 
     /// <summary>A stack that reached its max becomes its full-stack item (one of it, same id and cell).</summary>
@@ -592,6 +593,12 @@ public sealed partial class PlayerInventories
             else if (heldClass is not ("Active Skill Gem" or "Support Skill Gem"))
             {
                 why = "the held item is not a gem";
+                return null;
+            }
+            if ((heldClass is "Active Skill Gem" or "Support Skill Gem") && !held.Item.Corrupted
+                && shapeOf(item.Item)?.RequiresCorruptedGems == true)
+            {
+                why = "this item can only socket corrupted gems";
                 return null;
             }
             var old = sockets[socket].Gem;
