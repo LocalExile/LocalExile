@@ -15,6 +15,46 @@ internal static class MonsterDirectedAttacks
     internal static async Task Run(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
         double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim, ushort sequence)
     {
+        if (GhorrAttacks.Handles(monster.Variety, attack.Effect))
+        {
+            if (attack.Effect == GhorrAttacks.Field)
+                await GhorrAttacks.RunField(player, id, monster, action, startsAt, duration, aim);
+            else if (attack.Effect == GhorrAttacks.MortarCast)
+                await GhorrAttacks.RunMortar(player, id, monster, action, startsAt, duration, origin, aim, sequence);
+            else
+                await GhorrAttacks.GrabWithHooks(player, id, monster, action, startsAt, duration, origin, aim);
+            return;
+        }
+        if (attack.Effect == KtashTeeth && monster.Variety?.Row == 9377)
+        {
+            await KtashSpitTeeth(player, id, monster, action, startsAt, duration, origin, aim, sequence);
+            return;
+        }
+        if (attack.Effect == KtashFissureSlam && monster.Variety?.Row == 9377)
+        {
+            await KtashFissures(player, id, monster, attack, action, startsAt, duration, origin, aim);
+            return;
+        }
+        if (attack.Effect == OriathEnforcerSunder)
+        {
+            await Sunder(player, id, monster, attack, action, startsAt, duration, origin, aim);
+            return;
+        }
+        if (attack.Effect == AmarissaLance)
+        {
+            await CracklingLance(player, id, monster, attack, action, startsAt, duration, origin, aim);
+            return;
+        }
+        if (attack.Effect == AmbrosiaIncinerate)
+        {
+            await FireCone(player, id, monster, attack, action, startsAt, duration, origin, aim);
+            return;
+        }
+        if (attack.Effect is BroodWaterWave or MalachaiWave)
+        {
+            await Wave(player, id, monster, attack, action, startsAt, duration, origin, aim, sequence);
+            return;
+        }
         bool beam = attack.Effect == DjinnWaterBeam;
         double dx = aim.X - origin.X, dy = aim.Y - origin.Y;
         double length = Math.Sqrt(dx * dx + dy * dy);

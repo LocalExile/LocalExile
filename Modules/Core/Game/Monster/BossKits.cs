@@ -1439,6 +1439,7 @@ public static class BossKits
                 AreaRadius = reach,
                 AreaAtSelf = selfArea,
                 Range = selfArea && !setOff ? reach : attack.Range,
+                Damage = effectId == "ScourgeFleshBossCastGroundEffect" ? DamagePacket.Empty : attack.Damage,
                 Ground = ground,
             };
             if (catalog.SameActionEffects(effect).Any(e => catalog.EffectId(e) == "StormCall"))
@@ -1461,6 +1462,7 @@ public static class BossKits
         "AtlasFrostboltVortex" => new("Maelstorm", Stat.GroundMaelstromArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "ChimeralFlameBreath" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "ChromeArcticBreath" => new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.ProjectileEnd),
+        "ScourgeFleshBossCastGroundEffect" => new("Blood", Stat.GroundBloodArtVariation, ActionClasses.GroundAt.Landing),
         "CastGroundEffectGoldenTar" => new("Tar", Stat.GroundTarArtVariation, ActionClasses.GroundAt.Landing),
         "ParasiticSquidGroundEffectTar" => new("Tar", Stat.GroundTarArtVariation, ActionClasses.GroundAt.Landing),
         "FireElementalMeteor" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.Landing),
