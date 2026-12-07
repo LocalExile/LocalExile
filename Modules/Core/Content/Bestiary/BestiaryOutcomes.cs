@@ -280,7 +280,8 @@ public static class BestiaryOutcomes
         if (talisman ? slot.Rarity != ItemRarity.Rare || !IsTalisman(type) : slot.Rarity != ItemRarity.Magic)
             return Result.Refused(talisman ? "Imprints only a rare Talisman." : "Imprints only a magic item.");
         if (slot.Corrupted || slot.Mirrored) return Result.Refused("Cannot imprint a corrupted or mirrored item.");
-        var imprint = Stack(ctx, BestiaryAltar.ImprintType, 1) with { ImprintedItem = slot };
+        // The Imprint component writes the item's OriginalItem, which the saves keep.
+        var imprint = Stack(ctx, BestiaryAltar.ImprintType, 1) with { OriginalItem = slot };
         return new(slot, [imprint]);
     }
 
@@ -348,7 +349,8 @@ public static class BestiaryOutcomes
         if (slot is null) return Result.Refused(NeedItem);
         var type = Type(ctx, slot);
         string d = recipe.Description;
-        if (type is null || !ctx.Rolls.Modifiable(slot) && !Has(d, "Watcher"))
+        if (Has(d, "Watcher")) return RerollWatchersEye(slot, type, ctx);
+        if (type is null || !ctx.Rolls.Modifiable(slot))
             return Result.Refused("This item cannot be modified.");
         if (Has(d, "Remove a Random"))
         {
@@ -374,9 +376,12 @@ public static class BestiaryOutcomes
         }
         if (Influence(d) is { } influence)
         {
+            // "Add a Mod to a Shaper Item" ...: a magic or rare item of that influence, given a modifier of that influence
+            // only (a second influence's modifiers are not offered).
             if (!slot.Influences.HasFlag(influence)) return Result.Refused($"Place a {influence} item in the Blood Altar.");
+            if (slot.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) return Result.Refused("Only works on magic or rare items.");
             var own = type.Tags;
-            var with = ctx.Rolls.TagsWith(type, slot.Influences);
+            var with = ctx.Rolls.TagsWith(type, influence);
             var allowed = ctx.Rolls.AffixesToAdd(slot, slot.Rarity == ItemRarity.Magic ? (1, 1) : ctx.Rolls.RareMaxAffixes(slot))
                 .Where(p => p.Mod.SpawnWeights.FirstOrDefault(w => with.Contains(w.Tag)) is { Tag: { } tag, Weight: > 0 } && !own.Contains(tag))
                 .ToList();
@@ -386,7 +391,8 @@ public static class BestiaryOutcomes
         }
         if (Has(d, "Meta-modifier"))
         {
-            if (slot.Rarity == ItemRarity.Unique) return Result.Refused("Only works on non-unique items.");
+            // "Add a crafted Meta-modifier to a non-Unique Item": a normal item has no modifier slots to add it to.
+            if (slot.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) return Result.Refused("Only works on magic or rare items.");
             var max = slot.Rarity == ItemRarity.Magic ? (Prefix: 1, Suffix: 1) : ctx.Rolls.RareMaxAffixes(slot);
             var choices = new[] { "StrMasterItemGenerationCannotChangePrefixes", "DexMasterItemGenerationCannotChangeSuffixes",
                     "IntMasterItemGenerationCannotRollAttackAffixes", "StrDexMasterItemGenerationCannotRollCasterAffixes",
@@ -398,23 +404,28 @@ public static class BestiaryOutcomes
             var meta = choices[ctx.Random.Next(choices.Count)];
             return new(slot with { Mods = [.. slot.Mods, meta.Roll(ModSection.Explicit, ctx.Random)] }, []);
         }
-        if (Has(d, "Watcher"))
-        {
-            if (slot.Rarity != ItemRarity.Unique || ctx.Uniques.Find("Watcher's Eye") is not { } definition
-                || ctx.Uniques.Create(definition, ctx.Random) is not { } fresh)
-                return Result.Refused("Place a Watcher's Eye in the Blood Altar.");
-            // Keep the maximum Life / Mana / Energy Shield mods (the recipe's note); swap one aura mod for one it lacks.
-            bool Fixed(ItemMod m) => ctx.Catalog.Mods.ByHash(m.Hash)?.Id is { } id
-                && (Has(id, "MaximumLife") || Has(id, "MaximumMana") || Has(id, "MaximumEnergyShield") || Has(id, "EnergyShieldPercent")
-                    || Has(id, "LifePercent") || Has(id, "ManaPercent"));
-            var rerollable = slot.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit && !Fixed(p.m)).ToList();
-            var offered = fresh.Mods.Where(m => m.Section == ModSection.Explicit && !Fixed(m) && !slot.Mods.Any(x => x.Hash == m.Hash)).ToList();
-            if (rerollable.Count == 0 || offered.Count == 0) return Result.Refused("No Watcher's Eye modifier could be rerolled.");
-            var mods = slot.Mods.ToList();
-            mods[rerollable[ctx.Random.Next(rerollable.Count)].i] = offered[ctx.Random.Next(offered.Count)];
-            return new(slot with { Mods = mods }, []);
-        }
         return Result.Refused($"Unknown modifier recipe \"{recipe.Text}\".");
+    }
+
+    /// <summary>"Reroll a Watcher's Eye Modifier" (the note: "Cannot reroll Maximum Life, Mana or Energy Shield modifiers"):
+    /// only a Watcher's Eye that can still be modified.</summary>
+    static Result RerollWatchersEye(Item slot, ItemCatalog.BaseType? type, Context ctx)
+    {
+        if (ctx.Uniques.Find("Watcher's Eye") is not { } definition || type is null || type.Id != definition.BaseTypeId
+            || slot.Rarity != ItemRarity.Unique || ctx.Uniques.NameWord(definition) is not uint word || !slot.NameWords.Contains(word))
+            return Result.Refused("Place a Watcher's Eye in the Blood Altar.");
+        if (slot.Corrupted || slot.Mirrored || slot.Vestigial) return Result.Refused("This item cannot be modified.");
+        if (ctx.Uniques.Create(definition, ctx.Random) is not { } fresh) return Result.Refused("No Watcher's Eye modifier could be rerolled.");
+        // Keep the maximum Life / Mana / Energy Shield mods; swap one aura mod for one it lacks.
+        bool Fixed(ItemMod m) => ctx.Catalog.Mods.ByHash(m.Hash)?.Id is { } id
+            && (Has(id, "MaximumLife") || Has(id, "MaximumMana") || Has(id, "MaximumEnergyShield") || Has(id, "EnergyShieldPercent")
+                || Has(id, "LifePercent") || Has(id, "ManaPercent"));
+        var rerollable = slot.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit && !Fixed(p.m)).ToList();
+        var offered = fresh.Mods.Where(m => m.Section == ModSection.Explicit && !Fixed(m) && !slot.Mods.Any(x => x.Hash == m.Hash)).ToList();
+        if (rerollable.Count == 0 || offered.Count == 0) return Result.Refused("No Watcher's Eye modifier could be rerolled.");
+        var mods = slot.Mods.ToList();
+        mods[rerollable[ctx.Random.Next(rerollable.Count)].i] = offered[ctx.Random.Next(offered.Count)];
+        return new(slot with { Mods = mods }, []);
     }
 
     static ItemInfluence? Influence(string d) =>

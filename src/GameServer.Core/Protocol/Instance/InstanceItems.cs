@@ -94,11 +94,6 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>Transformed component's original item; null when an imported snapshot omits it.</summary>
     public Item? OriginalItem { get; init; }
 
-    /// <summary>The Imprint component's stored item (a Bestiary Imprint): reader 0x1424aefb0 takes a u8 flag byte (bit 0: an
-    /// ordinary item payload follows, read by 0x1421f2d00 as the Transformed original is; bits 1-3 other optional fields,
-    /// never sent). Null sends no item. Not saved by the Gateway: the module that makes imprints keeps its own copy.</summary>
-    public Item? ImprintedItem { get; init; }
-
     /// <summary>The CapturedMonster component of an Imprinted Bestiary Orb (reader 0x142506ca0): u16 MonsterVarieties HASH16
     /// (little-endian), the itemised beast's variety. Kept in <see cref="ContentData"/> under <see cref="CapturedMonsterKey"/>
     /// (decimal), which the saves keep.</summary>
@@ -349,10 +344,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 }
                 case "Quality": w.U8(AlternateQualityType is null ? Quality : (byte)0); break; // 0x1424b5720
                 // Imprint (0x1424aefb0): u8 flags (bit 0: an imprinted item payload follows).
-                // A Bestiary Imprint keeps its beast in ImprintedItem; other imprints keep the original item.
                 case "Imprint":
-                    w.U8((byte)((ImprintedItem ?? OriginalItem) is null ? 0 : 1));
-                    if ((ImprintedItem ?? OriginalItem) is { } imprinted) w.Bytes(imprinted.Payload());
+                    w.U8((byte)(OriginalItem is null ? 0 : 1));
+                    if (OriginalItem is { } imprinted) w.Bytes(imprinted.Payload());
                     break;
                 // The transformed original uses an unframed ordinary item payload.
                 case "Transformed":
