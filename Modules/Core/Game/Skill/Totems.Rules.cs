@@ -179,7 +179,16 @@ public static partial class Game
                     && GolemStat(supported.Stats, Stat.IsRangedAttackTotem) == 0
                     && (TotemDoesSomething(player, effect) || IsSearingBond(player, effect))
                 || SpellTotemEffect(player, effect) && TotemCastSeconds(player, skill) is not null
-                || BallistaPathAvailable(player, skill));
+                || BallistaPathAvailable(player, skill)
+                || EarthbreakerPathAvailable(player, skill));
+    }
+
+    public static bool EarthbreakerPathAvailable(Player player, ushort skill)
+    {
+        var gem = SupportedSkill(player, skill);
+        return GolemStat(gem.Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0
+            && SkillsFor(player).IsAttack(gem.Effect)
+            && WeaponRestricted(player, gem.Effect) is null;
     }
 
     /// <summary>Whether a dedicated totem skill has something this module runs behind it: an aura
@@ -416,7 +425,8 @@ public static partial class Game
         int? SharedOrdinaryLimit() => SingleTotem() ? null : OrdinaryTotemLimit(playerStats);
         int? perEffectLimit = playerStats.GetValueOrDefault(Stat.Maximum2OfSameTotem) != 0 ? 2 : null;
         bool ballista = BallistaEffect(player, effect) && GolemStat(own, Stat.IsRangedAttackTotem) != 0;
-        bool spellTotem = (SpellTotemEffect(player, effect) || ballista || NativeProjectileTotem(player, effect)
+        bool earthbreaker = EarthbreakerPathAvailable(player, skillId);
+        bool spellTotem = (SpellTotemEffect(player, effect) || ballista || earthbreaker || NativeProjectileTotem(player, effect)
             || SkillsFor(player).EffectId(effect) == VaalAncestralWarchiefEffect) && IsTotemSkill(player, skillId);
         var sourceGem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId).Gem;
         var proxy = spellTotem ? TotemProxy(player, skillId) : null;
@@ -1070,7 +1080,7 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         SupportedGem? capturedGem = null,
         uint hexblastTarget = 0, double? ailmentDamageMore = null,
-        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null)
+        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, IncinerateWave? incinerateWave = null)
     {
         using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
@@ -1203,17 +1213,19 @@ public static partial class Game
                 var hitIgnite = !ReferenceEquals(hitInputs, inputs)
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
                     : ignite;
+                if (incinerateWave is { AlwaysIgnites: true }) hitIgnite = hitIgnite with { Chance = 100 };
                 if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0)
-                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite, ailmentMore),
+                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite,
+                        ailmentMore * (incinerateWave?.IgniteMore ?? 1)),
                         crit, now, playerIgnite: false) ?? [])
                         session.World(id, packet);
                 if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0)
                     foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
                         session.World(id, packet);
             }
-            if (hex is not null)
+            if (hex is not null && id == hexblastTarget)
             {
-                if (id == hexblastTarget) splash = true;
+                splash = true;
                 TryConsumeHexblastHex(player, id, m, hex, skill.Stats.GetValueOrDefault(Stat.HexblastPctChanceToNotConsumeHex));
             }
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);

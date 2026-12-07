@@ -12,7 +12,7 @@ public static partial class Game
     public const int DiscipleOfKitavaRecoveryPct = 5;
     public const int DiscipleOfKitavaPenaltyMoreDamageTakenPct = 10;
 
-    public const ushort GraspingVinesBuffRow = 981;
+    public const ushort GraspingVinesBuffRow = 2033;
     public const int NaturesPatienceMaxVines = 10;
     /// <summary>Client ReminderText 177: up to 10 Vines can grasp you, shared by Nature's Patience and monster hits.</summary>
     public const int GraspingVinesMaxOnPlayer = 10;
@@ -100,8 +100,6 @@ public static partial class Game
         public int ShownGraspingVineStacks;
 
         public bool WasNonVaalGuardActive;
-        public double ActiveGuardUntil;
-        public double LastNonVaalGuardEndedAt = double.NegativeInfinity;
         public bool ShownVeteransPenalty;
 
         public int LastWarcrySpeed;
@@ -116,7 +114,6 @@ public static partial class Game
             || HitVineStacks > 0
             || ShownGraspingVineStacks > 0
             || WasNonVaalGuardActive
-            || double.IsFinite(LastNonVaalGuardEndedAt)
             || ShownVeteransPenalty
             || LastWarcrySpeed > 0;
 
@@ -134,8 +131,6 @@ public static partial class Game
             HitVineTravel = 0;
             ShownGraspingVineStacks = 0;
             WasNonVaalGuardActive = false;
-            ActiveGuardUntil = 0;
-            LastNonVaalGuardEndedAt = double.NegativeInfinity;
             ShownVeteransPenalty = false;
             LastWarcrySpeed = 0;
         }
@@ -363,37 +358,24 @@ public static partial class Game
         return recent;
     }
 
-    static bool TryGetActiveNonVaalGuard(Player player, double now, out double guardUntil)
-    {
-        guardUntil = 0;
-        if (!TriggeredGuards.TryGetValue(player, out var guard) || !TriggeredGuardCurrent(player, guard))
-            return false;
-        if (guard.Effect == VaalMoltenShellEffect || guard.Until <= now) return false;
-        guardUntil = guard.Until;
-        return true;
-    }
-
-    static bool UpdateGuardTracking(Player player, KeystoneState state, double now,
+    static void UpdateGuardTracking(Player player, KeystoneState state, double now,
         out bool guardActive, out bool recentlyExpired, out double activeUntil, out double penaltyUntil)
     {
-        guardActive = TryGetActiveNonVaalGuard(player, now, out activeUntil);
-        if (guardActive)
+        activeUntil = 0;
+        double endedAt = double.NegativeInfinity;
+        if (TriggeredGuards.TryGetValue(player, out var guard) && TriggeredGuardCurrent(player, guard))
         {
-            state.WasNonVaalGuardActive = true;
-            state.ActiveGuardUntil = activeUntil;
+            endedAt = guard.VeteranGuardLostAt;
+            if (guard.Effect != VaalMoltenShellEffect)
+            {
+                if (guard.Until > now) activeUntil = guard.Until;
+                else if (guard.Until > 0) endedAt = guard.Until;
+            }
         }
-        else if (state.WasNonVaalGuardActive)
-        {
-            double endedAt = state.ActiveGuardUntil > 0 && now >= state.ActiveGuardUntil ? state.ActiveGuardUntil : now;
-            state.LastNonVaalGuardEndedAt = endedAt;
-            state.WasNonVaalGuardActive = false;
-            state.ActiveGuardUntil = 0;
-        }
-        recentlyExpired = double.IsFinite(state.LastNonVaalGuardEndedAt)
-            && now >= state.LastNonVaalGuardEndedAt
-            && now - state.LastNonVaalGuardEndedAt <= RecentEvents.WindowSeconds;
-        penaltyUntil = recentlyExpired ? state.LastNonVaalGuardEndedAt + RecentEvents.WindowSeconds : double.PositiveInfinity;
-        return guardActive || recentlyExpired;
+        guardActive = state.WasNonVaalGuardActive = activeUntil > now;
+        double expiry = endedAt + RecentEvents.WindowSeconds;
+        recentlyExpired = now >= endedAt && now <= expiry;
+        penaltyUntil = recentlyExpired ? expiry : double.PositiveInfinity;
     }
 
     /// <summary>Adds <paramref name="count"/> Grasping Vines from a monster hit (cap 10 including Nature's Patience's).
@@ -696,8 +678,6 @@ public static partial class Game
                 statsDirty = true;
             }
             state.WasNonVaalGuardActive = false;
-            state.ActiveGuardUntil = 0;
-            state.LastNonVaalGuardEndedAt = double.NegativeInfinity;
         }
 
         // 4. Guardian Warcry speed transition (self or nearby peer warcry start/expiry).

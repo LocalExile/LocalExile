@@ -658,6 +658,12 @@ public static partial class Game
     static async Task<ItemMoves.Transfer?> TryCtrlClickToStash(Player player, AccountStash stash, int tab, uint itemId, string why, bool allowCraftingSlot = false)
     {
         var items = ItemsOf(player);
+        // A row whose items stay where the server put them (GameEvents.RowHoldsItems) keeps them.
+        if (items.RowOf(itemId) is byte held && GameEvents.HoldsItems(player, held))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {why}: move item {itemId} to stash tab {tab}: refused (row {held} keeps its items)");
+            return null;
+        }
         var moved = ItemMoves.InventoryToStash(stash, items, tab, itemId, ShapeOf, out string refused, allowCraftingSlot);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= {why}: move item {itemId} to stash tab {tab}" + (moved is null ? $": refused ({refused})" : ""));
         if (moved is not null) await SendTransfer(player, items, stash, moved, tabFirst: false);

@@ -46,7 +46,7 @@ public static partial class Game
     readonly record struct EquipmentKillSource(uint Host, int Chance);
     sealed record EquippedLocalKillFlags(PlayerInventories Items, long Mutations, HashSet<uint>? Inactive, long ModsRevision,
         bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells,
-        EquipmentKillSource[] BloodRage, EquipmentKillSource? AnimateWeapon,
+        EquipmentKillSource[] ShockedKillSpells, EquipmentKillSource[] BloodRage, EquipmentKillSource? AnimateWeapon,
         bool HasTentacleSmash, bool HasStalkingPustule);
     static readonly RuleTable<Player, EquippedLocalKillFlags> EquippedLocalKillFlagsByPlayer = new();
 
@@ -67,7 +67,7 @@ public static partial class Game
         bool gravebind = false;
         bool fungalOnKill = false;
         EquipmentKillSource? animateWeapon = null;
-        List<EquipmentKillSource>? socketedSpells = null, bloodRage = null;
+        List<EquipmentKillSource>? socketedSpells = null, shockedKillSpells = null, bloodRage = null;
         foreach (var (row, equipped) in items.EquipmentSnapshot())
         {
             if (inactive?.Contains(equipped.Id) == true) continue;
@@ -80,6 +80,10 @@ public static partial class Game
                 && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayChanceToTriggerSocketedSpellOnKillPct)
                     is > 0 and var chance)
                 (socketedSpells ??= []).Add(new(equipped.Id, chance));
+            if (equipped.Item.Sockets.Any(socket => socket.Gem is not null)
+                && PlainItemSum(equipped.Item, mods).GetValueOrDefault(Stat.CastLinkedSpellsOnShockedEnemyKillPct)
+                    is > 0 and var shockedChance)
+                (shockedKillSpells ??= []).Add(new(equipped.Id, shockedChance));
             if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
                 && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayTriggerLevel1BloodRageOnKillChancePct)
                     is > 0 and var bloodRageChance)
@@ -98,7 +102,7 @@ public static partial class Game
             else if (grant.EffectId == StalkingPustuleEffect) hasStalkingPustule = true;
         }
         var computed = new EquippedLocalKillFlags(items, mutations, inactive, revision, gravebind, fungalOnKill,
-            socketedSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? [], animateWeapon,
+            socketedSpells?.ToArray() ?? [], shockedKillSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? [], animateWeapon,
             hasTentacleSmash, hasStalkingPustule);
         if (items.Mutations == mutations)
             EquippedLocalKillFlagsByPlayer.AddOrUpdate(player, computed);

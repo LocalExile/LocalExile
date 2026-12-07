@@ -13,8 +13,9 @@ bricking with 1/36 max-socket full-link chance), maps/MapKeys (corrupt only, map
 50% tier gain / T16 to a rare Vaal Temple ~2.25%, plus unique map rules), jewels (standard, Abyss, Cluster, Prismatic,
 Timeless and unique, including base-matched corruption-exclusive unique jewels), and flasks (-10% to +10% quality shift).
 Unidentified non-gem items, tinctures (`CanBeCorrupted = 0`), already-corrupted, mirrored, vestigial and unmodifiable
-bases are refused before spending. `CurrencyMoreCorrupt` and `CurrencyIncursionCorrupt1` keep their separate paths via
-`CurrencyEffects.TryAction` (and `ItemRolls.Vaal`).
+bases are refused before spending. The Corruption Altar's `CurrencyIncursionCorrupt1` (Action `corrupt_item`, as the
+Vaal Orb) takes the same rules; `CurrencyMoreCorrupt` (the Djinn-Touched Vaal Orb) has its own rules
+(`VaalCorruption.DjinnCorrupt`, 13-items.md).
 
 ## Pinned reference
 

@@ -120,6 +120,11 @@ Evasion also counts `local_evasion_rating_and_energy_shield`.
 Typed local increases add to the applicable armour/evasion, armour/ES, evasion/ES and triple-defence increases once.
 Effective quality is the saved Quality byte plus `local_item_quality_+`.
 `local_quality_does_not_increase_defences` suppresses this multiplier; maximum-quality modifiers do not add quality.
+The Harvest quality enchantments that do so (and `local_quality_does_not_increase_physical_damage` on weapons) grant
+their `local_*_per_N%_quality` stat instead, in whole steps of effective quality, rounded down; quality above 20%
+counts (local rule: unpublished). The client's wording decides where each goes: the weapon "has" attack speed, critical
+strike chance and range (local to it); it "Grants" accuracy, elemental damage and Area of Effect, and body armour
+attributes, life, mana and resistances, to the character (`QualityReplacement`, through `IGameLogic.ItemDerivedValues`).
 Global item/passive/aura modifiers and Iron Reflexes continue through the shared character-pool calculation afterward.
 Equipment changes and quality currency on worn items refresh those pools and send the resulting panel stats.
 ES uses that same final half-up rounding instead of truncating between local increases and quality.
@@ -560,6 +565,23 @@ Dialla's Malefaction. Fixed "Has X Sockets" counts (Loreweave, Voidfletcher, The
 all-white Unset Ring socket are generated from the unique rows too; their link groups use the Jeweller's approximation.
 The five tinctures are the only definitions the server cannot create, as it cannot write the Tincture component.
 
+### Foulborn uniques
+
+A Foulborn unique has one or more of its explicit mods replaced by their own Foulborn (`MutatedUnique*`)
+counterparts: world.db's `unique_item_foulborn_mods` holds the 363 pairs of poewiki's "Foulborn unique item" table
+(its 3.29 revision) on 248 uniques, and an original with two counterparts (The Red Dream, Inspired Learning, Might of
+the Meek …) takes one of them (`MutatedUniqueCatalog.Mutate`). An original goes to the explicit with its exact Id,
+else to one with the same stats (a definition can name another row of the same mod); where the generated unique carries
+another row of the line (Alpha's Howl, Asenath's Gentle Touch, Midnight Bargain, Rive) the pair names that row, and The
+Squire's definition has its "All Sockets are White". Utula's Hunger and Victario's Flight have no definition, and the
+14 client `MutatedUnique*` rows that the table does not list are never rolled.
+Sources: Ancient Wombgifts (about 20%, scaled by the Genesis Tree's mutation chance), Grasping Coffers (the same base
+chance, our rule, as theirs is not published) and the Hive Colony twins, who drop a guaranteed Foulborn Breach unique
+(It That Was Esh's; none of the Breachlord uniques has a Foulborn version, so it is one of the Breach uniques by drop
+weight).
+An Ancient Orb turns a Foulborn unique into an ordinary unique. The three-identical-uniques recipe skips Foulborn ones,
+and no named recipe takes one for its regular version.
+
 ## 2f. Item states
 
 What an item is besides its mods, and where each state travels.
@@ -656,9 +678,24 @@ Live 2026-10-30, on a rare Iron Ring with `/item_state`, read from the client's 
 
 Tooltips only show while the client has focus, and Alt pins one; a check by screenshot has to keep both in mind.
 
-Nothing in play creates these states yet: Conqueror's Orbs, Awakener's Orb, Beastcrafting and synthesis are follow-ups, and
-so are the mechanics that read influence (Spirit Charges, Elder/Shaper conditions, `PanelStats`), influenced vendor sets,
-foil, Foulborn and vestigial items.
+The influenced Exalted Orbs (`add_influence_mod_to_rare`: Shaper's, Elder's, Crusader's, Redeemer's, Hunter's,
+Warlord's) are used by right-click and in Vesper's Allflame crafting (`InfluencedItems.Exalt` in the Core Game module).
+The target is a rare item with no influence (the same influence is refused too), not synthesised or fractured,
+without an Eldritch implicit and with a free affix slot.
+The added mod is drawn by weight from the base's mods whose spawn weights name the influence's `InfluenceTags` tag,
+at the item's level and within its metamods, so an item below the pool's lowest level is refused (the client's
+"high-level"; Craft of Exile's `conqueror` handler adds the influence and then exalts the same way).
+Eldritch Ichors and Embers refuse influenced items.
+A dropped influenced magic or rare item gets an affix of each of its influences when its roll has none (Shaper and
+Elder map drops, apparition shrines, Expedition chests); on a full item it replaces an unfractured explicit of no other
+influence whose side the pool at that level has (only prefixes, for some bases). Later crafting keeps no such guarantee.
+An Awakener's Orb (`transfer_item_influence`, the only CurrencyUseType 4) sends nothing for its right-click and its
+first left click: after the second, C→S 0x73 (26 bytes, live 2026-12-05) names the orb, the item clicked first (the
+donor) and the second (the target), each as u32 inventory id and u32 item id, big-endian. The donor is destroyed and the
+target comes back rare with both influences, one influenced mod of each and new mods (`InfluencedItems.Awaken`, after
+[Craft of Exile's handler](../re/awakener-coe.md)); the orb, the donor and the target are saved together.
+Beastcrafting and synthesis are follow-ups, and so are the mechanics that read influence (Spirit Charges,
+Elder/Shaper conditions, `PanelStats`), influenced vendor sets, foil and vestigial items.
 
 ## 3. Inventories with items (S→C 0xc0) and changes (S→C 0xbf)
 
@@ -1182,13 +1219,21 @@ preview/commit identity and all refusal/persistence rules are covered by the Gat
 **Corrupted** is bit 0 of the Base component's u8 `+0xc7` (the second u8 after the visual identity): the client's
 crafting checks read it ("input_is_corrupted" at `0x141d6c4f4`, `test byte ptr [base+0xc7], 1`). `Item.Corrupted` writes
 it and is saved with the item. A corrupted item takes only a Scroll of Wisdom, Tainted currency, or socket crafting
-bench recipes (at an added Vaal Orb cost); nothing removes corruption.
+bench recipes (at an added Vaal Orb cost); nothing removes corruption. An item that "Can be modified while Corrupted"
+(`local_item_allow_modification_while_corrupted`) takes ordinary crafting too (a Divine Orb rerolls it), but a second
+Vaal Orb on it is still refused, though the game allows one (Hands of the High Templar's extra implicits): not modelled.
 
 `CurrencyCorrupt` (`VaalCorruption.Apply` in `Modules/Core/Game/Item/VaalCorruption.cs`), same handler (`0x71`, `0x72`
 with Shift, and Hinekora's Lock `0x29d`/`0x2a0` foresight via `CurrencyResult`). Already-corrupted, mirrored, vestigial,
 unmodifiable, unidentified (non-gem) and non-corruptible bases (including Tinctures, whose `ItemClasses.CanBeCorrupted`
-is 0) are refused before spending. `CurrencyMoreCorrupt` and `CurrencyIncursionCorrupt1` remain separate via
-`CurrencyEffects.TryAction`.
+is 0) are refused before spending. The Corruption Altar's `CurrencyIncursionCorrupt1` (the same Action `corrupt_item`)
+takes the same rules. The Djinn-Touched Vaal Orb (`CurrencyMoreCorrupt`, `special_corrupt_item`, Leo's bench since 3.26)
+is `VaalCorruption.DjinnCorrupt`, after poewiki: uniques only, corrupted ones too; no change, one random empty socket (a
+socketed gem keeps its socket's colour) to a random non-white colour, a corrupted implicit (two implicits and two
+corrupted ones at most, one of two replaced at random, a base's own sometimes kept) or a brick to a full rare (six
+affixes, a jewel's four) with the unique's art, its implicits and a corrupted one, rerolled sockets and links. The
+brick's "much lower" chance and the chance to keep the base's implicit have no published number: the weights 4/4/4/1 and
+50% are estimates. Its 3.30 Twice Corrupted state is not 3.29's.
 
 - **Gems** (active and support): four equal outcomes — no change, one level up or down (`-1` experience represents one
   level over the cap), 1–10 quality up or down (clamped 0–23), or conversion to the matching Vaal variant via
@@ -1221,6 +1266,26 @@ is 0) are refused before spending. `CurrencyMoreCorrupt` and `CurrencyIncursionC
 
 See [the admission check and CoE notes](../re/vaal-coe.md).
 
+The Corruption Altar in The Vaal Ruins (`CorruptionDevice`, room `corruption_altar_1.arm`, every layout; live
+2026-12-05) corrupts one item per character with Vaal Orb rules. Its window is `IncursionCorruptionWindow` (S→C 0x7b
+kind 0x1a; first u32 0 picks its text, 1 the Temple's): it has no slot, only a button that shows while the inventory
+named by the second u32 holds exactly one item and uses that item as currency, so the server keeps one
+`CurrencyIncursionCorrupt1` (Action `corrupt_item`) in row 71 and the client sends an ordinary 0x71 from it. The use
+sets `VaalRuinsCorruptionDeviceUsed`, which turns the altar's Targetable off; the flag is saved in the use's own
+transaction, with the item and the spent Corrupt (`GameEvents.CurrencyQuestFlags`). The Corrupt never leaves row 71
+(no pick, place, Ctrl+click, sell or trade offer: `GameEvents.RowHoldsItems`) and nothing else goes in; any Corrupt used
+sets the flag, so a character gets one corruption, and a Corrupt is refused once it is set
+(`GameEvents.CurrencyRefusal`). The
+Temple's Altar of Corruption is the same window with 1 and one `CurrencyIncursionCorrupt2` (`incursion_corrupt`), its
+gem altar `IncursionGemWindow` (kind 0x1b, the second u32 the inventory) with `CurrencyIncursionCorruptGem`; their rules
+are `VaalCorruption.DoubleCorrupt` (Craft of Exile's `locus` and GGG's Corruption Chamber announcement, 2018: two
+corrupted implicits, an influenced rare with random sockets, colours and links, or destroyed, one in four each,
+uncorrupted items only; the fourth, all sockets white, became all white sockets coloured in 3.29.0) and
+`TempleCorruptGem`. What 3.30 changed (Twice Corrupted, the altars on corrupted items, the influenced outcome gone) is
+not 3.29's. The Temple area that holds them is not implemented, so they are reached only by the items themselves. A
+destroyed target leaves with the currency in one save (`ItemMoves.UseAndDestroy`); Hinekora's Lock refuses to foresee a
+destruction.
+
 ### Eldritch Ichors and Embers (2026-10-30)
 
 `CurrencyEldritchIchor1..4` (Lesser, Greater, Grand, Exceptional), same 0x71/0x72 handler.
@@ -1228,7 +1293,8 @@ See [the admission check and CoE notes](../re/vaal-coe.md).
 gloves or helmet gains one Eater of Worlds implicit of the ichor's tier (1-4), replacing every other implicit modifier
 except Searing Exarch ones; explicit affixes, quality, sockets, links, rarity and name stay.
 The tier selects the `...EldritchImplicitN` row, including the Unique/Pinnacle Presence variants where the base allows.
-Uniques, corrupted/mirrored items, non-armour classes and unsupported/unmodifiable bases are refused before spending.
+Uniques, corrupted/mirrored items, influenced items, non-armour classes and unsupported/unmodifiable bases are refused
+before spending.
 The item stores the implicit in its normal implicit list; a separate Eldritch dominance/influence state and the
 Orb of Conflict are not modelled.
 The four `CurrencyEldritchEmber1..4` are the Searing Exarch mirror: `CurrencyEffects.EldritchEmber` adds the tier's
