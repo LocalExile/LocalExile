@@ -70,6 +70,8 @@ static class AtlasBosses
 
     // GrantedEffects rows (verified against MonsterVarieties.GrantedEffectsKeys in data/client.db).
     internal const int ShaperMeleeEffect = 481;
+    internal const int ShaperPortalWarpEffect = 6090;
+    internal const int ShaperTeleportPlayerEffect = 6092;
     internal const int CelestialBeamEffect = 6093;
     internal const int AcceleratingProjectilesEffect = 6106;
     internal const int FlickerSlamEffect = 6091;
@@ -460,7 +462,7 @@ static class AtlasBosses
 
     // Disjoint 0x4000+ skill ID ranges per boss family.
     internal static readonly int[] ShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
-        FlickerSlamEffect, RetreatEffect, BulletHellEffect];
+        FlickerSlamEffect, RetreatEffect, BulletHellEffect, ShaperPortalWarpEffect, ShaperTeleportPlayerEffect];
     internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SlammingTentaclesEffect,
         ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect];
     internal static readonly int[] SirusEffects = [SirusBeamBlastEffect, SirusCorridorBlastEffect, SirusCircleMazeEffect,
