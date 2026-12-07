@@ -988,18 +988,16 @@ public static partial class Game
         }
         if (totem.Strike is not { } strike || now < strike.NextCast) return;
         double range = TotemTargetRange(player, totem.SkillId);
-        if (!player.Area.Monsters.Values.Any(m => TotemTargetable(m) && Dist(m.Walk.Position(now), totem.At) <= range)) return;
+        var target = PickSpellTotemTarget(player, totem, range, now, preferSight: false);
+        if (target.Monster is null) return;
         if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
         var session = ProjectilesFor(player);
         bool ownerCentred = SkillsFor(player).EffectId(totem.EffectRow) == "ShockwaveTotemAltX";
         // nova_spells_cast_at_target_location (Astral Projector): the nova goes off on the nearest hostile in range, as a
         // placed nova does (PlacedSkills.cs); the proxy already carries the client's target-location stat (TotemProxy).
-        var target = !ownerCentred && SkillsFor(player).IsNova(totem.EffectRow)
-            && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0
-            ? player.Area.Monsters.Values.Where(m => TotemTargetable(m) && Dist(m.Walk.Position(now), totem.At) <= range)
-                .MinBy(m => Dist(m.Walk.Position(now), totem.At))
-            : null;
-        var targetAt = target?.Walk.Position(now) ?? totem.At;
+        bool projected = !ownerCentred && SkillsFor(player).IsNova(totem.EffectRow)
+            && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0;
+        var targetAt = projected ? target.Pos : totem.At;
         var aim = ownerCentred ? player.Walk.Position(now) : targetAt;
         ushort sequence = ++totem.Sequence;
         strike.NextCast = now + seconds;

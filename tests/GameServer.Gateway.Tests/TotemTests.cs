@@ -274,6 +274,8 @@ public sealed class TotemTests
         // In totem range (80) but well outside the nova's radius around the totem.
         var target = new SpawnedMonster("target", new(120, 100, 0), 0, 0, 1000);
         player.Area.Monsters.Add(901, target);
+        // Closer to the totem but hidden: never the nova's target.
+        player.Area.Monsters.Add(902, new SpawnedMonster("hidden", new(57, 60, 0), 0, 0, 1000) { WorldHidden = true });
         var previous = Game.AreaUpdateContext.Value;
         Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
         try
