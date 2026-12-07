@@ -61,7 +61,9 @@ public static partial class Game
     // events and go to the session directly.
     public static void RaiseCombatEvent(Player player, ChargeEvent e)
     {
-        ChargesOf(player).Enqueue(e);
+        // Even a contact without an award wakes the projectile's chronological charge settlement.
+        ChargesOf(player).Enqueue(e is ChargeEvent.Grant or ChargeEvent.Set or ChargeEvent.Spend or ChargeEvent.RuleGain
+            ? e : ChargeGains.Capture(player, e));
         // The charge system's hit record is its own: the hit event of rules, modules and mods is HitLanded, raised
         // where every hit passes (brands, heralds and totems too), with who made it.
         // An event caused by a triggered skill says so (CombatEvent.Depth), for the loop guard.
@@ -100,7 +102,13 @@ public static partial class Game
                 return name => own.GetValueOrDefault(name);
             });
         }
-        if (skill is not null && (m.Dead || m.Life == 0)) KillingSkills.GetOrCreateValue(m).Stats = skill;
+        if (skill is not null && (m.Dead || m.Life == 0))
+        {
+            // The hit's caller can reuse its supported-skill dictionary before the kill callback. The
+            // catalog lookup already closes over its own private dictionary.
+            var killStats = skillStats is { Count: > 0 } ? new Dictionary<uint, int>(skillStats) : null;
+            KillingSkills.GetOrCreateValue(m).Stats = killStats is null ? skill : killStats.GetValueOrDefault;
+        }
         double now = ProjectileWorldTime(player);
         var facts = ChargeHitFacts(player, m, now);
         RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,

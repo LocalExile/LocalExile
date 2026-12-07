@@ -25,6 +25,63 @@ public sealed class ChargeRulesTests
         Kill(2, new() { DualWield = true }, 1, 1);
         Kill(3, new() { TwoHand = true }, 1, 1);
         Kill(4, shield, 3, 1, stat => stat == Stat.EnduranceChargeOnKillPct ? 100 : 0);
+        CheckDeferredContacts();
+    }
+
+    static void CheckDeferredContacts()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        player.Clock.Stop();
+        var target = new SpawnedMonster("target", new(105, 100, 0), 0, 0, 100) { Hostile = true };
+        var items = Game.ItemsOf(player);
+        var shield = ItemCatalog.Create(Program.Items.Find("Splintered Tower Shield")!);
+        items.Put(PlayerInventories.Offhand2, new(2, 0, 0, shield));
+        items.SwapWeaponSets();
+        int chance = 100;
+        using var source = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+        {
+            if (ReferenceEquals(owner, player)) values[Stat.EnduranceChargeOnKillPercentChanceWhileHoldingShield] = chance;
+            return values;
+        });
+        var skill = new Dictionary<uint, int> { [Stat.AddPowerChargeOnKillPctChance] = 50 };
+        var session = Game.ChargesOf(player);
+        var expected = new Random(1);
+        var actual = new Random(1);
+
+        // Guaranteed Endurance needs the shield, and the skill contributes one 50% Power roll.
+        Game.ChargesOnKill(player, target, skill);
+        items.SwapWeaponSets();
+        chance = 0;
+        skill.Clear();
+        Game.ChargesOnKill(player, target, skill);
+        // A command between the two eligible kills makes their execution order observable.
+        session.Enqueue(new ChargeEvent.Set(ChargeType.Power, 0));
+        skill[Stat.AddPowerChargeOnKillPctChance] = 50;
+        Game.ChargesOnKill(player, target, skill);
+        skill.Clear();
+
+        var step = session.Step(1, _ => 0, () => default, alive: true, moving: false, inTown: true, actual);
+        Assert.True(expected.Next(100) < 50);
+        int last = expected.Next(100) < 50 ? 1 : 0;
+        Assert.Equal(1, session.Effective(ChargeType.Endurance));
+        Assert.Equal(last, session.Effective(ChargeType.Power));
+        var powerLog = step.Log.Where(s => s.Contains("power", StringComparison.OrdinalIgnoreCase)).ToArray();
+        Assert.Equal(2 + last, powerLog.Length);
+        Assert.Contains("set to 0", powerLog[1]);
+        Assert.Equal(expected.Next(), actual.Next());
+
+        // Projectile reactions settle whenever a contact was queued, even when it grants no charge of
+        // its own. A due random-type timer must draw from this contact's RNG at that boundary.
+        session.Die();
+        session.Observe(stat => stat == Stat.GainXRandomChargesEvery6Seconds ? 1 : 0);
+        Game.RaiseCombatEvent(player, new ChargeEvent.Hit(false, true, false, MonsterRarity.Normal)
+            { PlayerStats = new Dictionary<uint, int>() });
+        Assert.True(session.Pending);
+        session.Step(7, _ => 0, () => default, alive: true, moving: false, inTown: false, actual);
+        var timed = Charges.Types[expected.Next(Charges.Types.Length)];
+        Assert.Equal(1, session.Effective(timed));
+        Assert.Equal(expected.Next(), actual.Next());
     }
 
     [Fact]

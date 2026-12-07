@@ -39,6 +39,47 @@ public static partial class Game
         FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
             ? graph.Values : CharacterPlayerStatsSnapshot(player, out _, out _);
 
+    // The published graph belongs to the last equipment it saw. An in-flight projectile can arrive
+    // after a swap and before the next Stats phase. Off-frame probes can repeat at exactly the same
+    // game instant: keep their private snapshot until the clock, source, rules or equipment changes.
+    sealed record ChargeContactSnapshot(double At, PlayerInventories Items, long Changes, StatSourcesResult? Sources,
+        GameArea Area, int Rules, long StatsHooks, long SourceHooks, IReadOnlyDictionary<uint, int> Values);
+    sealed class ChargeContactCache
+    {
+        public ChargeContactSnapshot? Last;
+    }
+
+    internal static IReadOnlyDictionary<uint, int> ChargeStatsAtContact(Player player)
+    {
+        var items = ItemsOf(player);
+        long changes = items.Changes;
+        var frame = FrameStatsOf.GetValue(player, static _ => new());
+        if (frame.ByFrame && frame.Graph is { } graph && ReferenceEquals(items, frame.Items) && changes == frame.ItemChanges)
+            return graph.Values;
+
+        var cache = Volatile.Read(ref frame.ChargeContacts);
+        if (cache is null)
+        {
+            var created = new ChargeContactCache();
+            cache = Interlocked.CompareExchange(ref frame.ChargeContacts, created, null) ?? created;
+        }
+        double at = AreaTime(player);
+        int rules = EffectRules.CarrierRulesKey(player);
+        long statsHooks = GameEvents.Stats.Revision, sourceHooks = GameEvents.PlayerStatSources.Revision;
+        if (Volatile.Read(ref cache.Last) is { } last && at == last.At
+            && ReferenceEquals(last.Items, items) && changes == last.Changes && ReferenceEquals(last.Area, player.Area)
+            && ReferenceEquals(last.Sources, player.StatSourcesCache) && rules == last.Rules
+            && statsHooks == last.StatsHooks && sourceHooks == last.SourceHooks)
+            return last.Values;
+
+        // A scope may still describe the previous weapon set. The private rebuild also leaves the
+        // frame's published snapshot untouched for the other participants in that step.
+        var fresh = CharacterPlayerStatsSnapshot(player, out _, out _);
+        Volatile.Write(ref cache.Last, new(at, items, changes, player.StatSourcesCache, player.Area,
+            rules, statsHooks, sourceHooks, fresh));
+        return fresh;
+    }
+
     public static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond) =>
         CachedPlayerStats(player, out baselineLifePerSecond, out _);
 
@@ -77,6 +118,13 @@ public static partial class Game
     {
         public bool ByFrame;
         public StatGraph? Graph;
+        public ChargeContactCache? ChargeContacts;
+
+        // An in-flight fallback build may still finish. Detach its slot so it cannot republish older inputs.
+        public void InvalidateChargeContact()
+        {
+            if (Volatile.Read(ref ChargeContacts) is not null) Volatile.Write(ref ChargeContacts, null);
+        }
         public readonly PlayerStepOutputs Outputs = new();
         public PlayerStatChange? Publish;
         // The graph's values changed: the stats (and the skills that follow them) go to the client.
@@ -211,7 +259,9 @@ public static partial class Game
     // (SendCharacterStats); false off the frames, which publish at once.
     static bool PublishByFrame(Player player, PlayerStatChange change)
     {
-        if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return false;
+        if (!FrameStatsOf.TryGetValue(player, out var frame)) return false;
+        frame.InvalidateChargeContact();
+        if (!frame.ByFrame || frame.Graph is not { } graph) return false;
         foreach (var step in PlayerStatChangeReaders[(int)change]) graph.MarkRule((int)step);
         if (change == PlayerStatChange.Build)
             foreach (var input in BuildInputs) graph.MarkInput((int)input);
@@ -238,7 +288,9 @@ public static partial class Game
     internal static void PlayerStatInputChanged(Player player, StatInput input)
     {
         if (input == StatInput.Pools) RefreshBloodRageDegen(player);
-        if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph) return;
+        if (!FrameStatsOf.TryGetValue(player, out var frame)) return;
+        frame.InvalidateChargeContact();
+        if (frame.Graph is not { } graph) return;
         switch (input)
         {
             case StatInput.Pools or StatInput.Items or StatInput.Passives:
@@ -512,13 +564,16 @@ public static partial class Game
 
     public static void MarkPlayerStats(Player player, PlayerStatStep step)
     {
-        if (FrameStatsOf.TryGetValue(player, out var frame) && frame.Graph is { } graph) graph.MarkRule((int)step);
+        if (!FrameStatsOf.TryGetValue(player, out var frame)) return;
+        frame.InvalidateChargeContact();
+        frame.Graph?.MarkRule((int)step);
     }
 
     /// <summary>A source changed during combat. Further reads must see it before the next Stats phase.</summary>
     public static void InvalidatePlayerStatSources(Player player)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame)) return;
+        frame.InvalidateChargeContact();
         frame.Graph?.MarkRule((int)PlayerStatStep.Sources);
         frame.ByFrame = false;
     }

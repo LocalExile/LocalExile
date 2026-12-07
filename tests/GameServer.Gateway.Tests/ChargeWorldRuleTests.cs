@@ -162,11 +162,18 @@ public sealed class ChargeWorldRuleTests
         Assert.Equal(0, target.Poisons.Stacks(2));
 
         var player = fixture.Player;
+        using var source = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+        {
+            if (ReferenceEquals(player, owner))
+            {
+                values[Stat.GainPowerChargeOnKillVsEnemiesWithLessThan5PoisonsPct] = 100;
+                values[Stat.GainFrenzyChargeOnKillVsEnemiesWith5PlusPoisonsPct] = 100;
+            }
+            return values;
+        });
         Game.ChargesOnKill(player, target);
         var charges = Game.ChargesOf(player);
-        int Chance(uint stat) => stat is Stat.GainPowerChargeOnKillVsEnemiesWithLessThan5PoisonsPct
-            or Stat.GainFrenzyChargeOnKillVsEnemiesWith5PlusPoisonsPct ? 100 : 0;
-        charges.Step(2, Chance, () => default, alive: true, moving: false, inTown: false, new Random(1));
+        charges.Step(2, _ => 0, () => default, alive: true, moving: false, inTown: false, new Random(1));
         Assert.Equal(1, charges.Effective(ChargeType.Frenzy));
         Assert.Equal(0, charges.Effective(ChargeType.Power));
     }

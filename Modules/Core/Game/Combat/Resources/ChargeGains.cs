@@ -164,36 +164,83 @@ public static class ChargeGains
                 if (spend.Count > 0) gains.Add(new(spend.Type, -spend.Count, spend.Why));
                 return gains;
         }
-        var skill = e switch { ChargeEvent.Hit h => h.Skill, ChargeEvent.Stun s => s.Skill, ChargeEvent.Kill k => k.Skill, _ => null };
+        var skill = SkillOf(e);
         foreach (var rule in rules)
         {
-            if (!rule.When(e, weapon)) continue;
-            // Once-per-skill-use cap for add_frenzy_charge_on_skill_hit_%.
-            if (e is ChargeEvent.Hit { Primary: false } && rule.Stat == Stat.AddFrenzyChargeOnSkillHitPct) continue;
-            int value = get(rule.Stat) + (skill?.Invoke(rule.Stat) ?? 0);
-            int chance = rule.Flag ? (value != 0 ? 100 : 0) : value;
-            if (!Rolls(chance, rng)) continue;
-            var type = rule.Type ?? Charges.Types[rng.Next(Charges.Types.Length)];
-            string label = Stats.Name(rule.Stat);
-            gains.Add(rule.Does switch
-            {
-                Outcome.LoseAll => new(type, Gain.All, label),
-                Outcome.LoseOne => new(type, -1, label),
-                Outcome.ToMaximum => new(type, 1, label, ToMaximum: true),
-                _ => new(type, 1, label),
-            });
+            if (!Applies(rule, e, weapon)) continue;
+            int chance = Chance(rule, get(rule.Stat) + (skill?.Invoke(rule.Stat) ?? 0));
+            if (Rolls(chance, rng)) gains.Add(Rolled(rule, rng));
         }
-        if (e is ChargeEvent.Hit hit)
-        {
-            // Once per use: an area hit on several monsters gives one charge (its first target).
-            if (hit.SkillEffect == "Frenzy" && hit.Primary) gains.Add(new(ChargeType.Frenzy, 1, "Frenzy hit"));
-        }
-        else if (e is ChargeEvent.SkillUse { Spell: true }
-            && get(Stat.GainXPowerChargesOnCastingASpell) is int spellPower and > 0)
-        {
-            gains.Add(new(ChargeType.Power, spellPower, Stats.Name(Stat.GainXPowerChargesOnCastingASpell)));
-        }
+        if (SkillGain(e, e is ChargeEvent.SkillUse { Spell: true } ? get(Stat.GainXPowerChargesOnCastingASpell) : 0) is { } extra)
+            gains.Add(extra);
         return gains;
+    }
+
+    static Func<uint, int>? SkillOf(ChargeEvent e) => e switch
+    {
+        ChargeEvent.Hit h => h.Skill, ChargeEvent.Stun s => s.Skill, ChargeEvent.Kill k => k.Skill, _ => null
+    };
+
+    static bool Applies(Rule rule, ChargeEvent e, WeaponProfile weapon) =>
+        rule.When(e, weapon) && !(e is ChargeEvent.Hit { Primary: false } && rule.Stat == Stat.AddFrenzyChargeOnSkillHitPct);
+
+    static int Chance(Rule rule, int value) => rule.Flag && value != 0 ? 100 : value;
+
+    static Gain Rolled(Rule rule, Random rng)
+    {
+        var type = rule.Type ?? Charges.Types[rng.Next(Charges.Types.Length)];
+        return new(type, rule.Does switch { Outcome.LoseAll => Gain.All, Outcome.LoseOne => -1, _ => 1 },
+            Stats.Name(rule.Stat), rule.Does == Outcome.ToMaximum);
+    }
+
+    static Gain? SkillGain(ChargeEvent e, int spellPower) => e switch
+    {
+        ChargeEvent.Hit { SkillEffect: "Frenzy", Primary: true } => new(ChargeType.Frenzy, 1, "Frenzy hit"),
+        ChargeEvent.SkillUse { Spell: true } when spellPower > 0 =>
+            new(ChargeType.Power, spellPower, Stats.Name(Stat.GainXPowerChargesOnCastingASpell)),
+        _ => null
+    };
+
+    // The queue owns only values. Conditions and skill lookups run before the producer returns. Random
+    // draws stay at settlement, with all the event's rules rolled before applying its first award.
+    internal sealed record PendingRolls(List<(Rule Rule, int Chance)>? Rolls, Gain? SkillGain,
+        int OnslaughtPerCharge, bool WasHit, bool CriticalHit, int QuietMight, int Conduit, int EnduranceConduit) : ChargeEvent
+    {
+        internal static readonly PendingRolls NoAward = new(null, null, 0, false, false, 0, 0, 0);
+
+        internal List<Gain> Resolve(Random rng)
+        {
+            var gains = new List<Gain>();
+            if (Rolls is not null)
+                foreach (var (rule, chance) in Rolls)
+                    if (ChargeGains.Rolls(chance, rng)) gains.Add(Rolled(rule, rng));
+            if (SkillGain is { } extra) gains.Add(extra);
+            return gains;
+        }
+    }
+
+    internal static PendingRolls Capture(Player player, ChargeEvent e)
+    {
+        if (e is not (ChargeEvent.Hit or ChargeEvent.Kill or ChargeEvent.WhenHit or ChargeEvent.Block
+            or ChargeEvent.Stun or ChargeEvent.SkillUse)) return PendingRolls.NoAward;
+        var rules = RulesFor(e, player);
+        var actor = e.PlayerStats ?? Game.ChargeStatsAtContact(player);
+        var skill = SkillOf(e);
+        WeaponProfile? weapon = null;
+        List<(Rule, int)>? rolls = null;
+        for (int i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            int chance = Chance(rule, actor.GetValueOrDefault(rule.Stat) + (skill?.Invoke(rule.Stat) ?? 0));
+            if (chance > 0 && Applies(rule, e, weapon ??= Game.WeaponProfileFor(player)))
+                (rolls ??= []).Add((rule, chance));
+        }
+        var extra = SkillGain(e, actor.GetValueOrDefault(Stat.GainXPowerChargesOnCastingASpell));
+        int onslaught = e is ChargeEvent.Hit { Primary: true } ? skill?.Invoke(Stat.FrenzyConsumeChargesToOnslaughtForMsPerCharge) ?? 0 : 0;
+        bool hit = e is ChargeEvent.WhenHit, crit = e is ChargeEvent.Hit { Critical: true };
+        if (rolls is null && extra is null && onslaught <= 0 && !hit && !crit) return PendingRolls.NoAward;
+        return new(rolls, extra, onslaught, hit, crit, actor.GetValueOrDefault(Stat.KeystoneQuietMight),
+            actor.GetValueOrDefault(Stat.KeystoneConduit), actor.GetValueOrDefault(Stat.EnduranceOnlyConduit));
     }
 
     /// <summary>"% chance that if you would gain … Charges, you instead gain up to maximum … Charges".</summary>
