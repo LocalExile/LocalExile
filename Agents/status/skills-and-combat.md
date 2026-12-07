@@ -780,6 +780,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Shockwave Totem of Authority centres each nova on its owner's position when the cast releases.
   A lockstep non-spell totem placement's hold takes the client's own Move, as GGG's servers do.
   A Focused Ballista totem fires only when due with an owner attack it has not spent.
+- With `nova_spells_cast_at_target_location` (Astral Projector), Shockwave Totem's nova goes off on the nearest
+  targetable monster in its range instead of around the totem.
 - Searing Bond totems burn enemies along their links, and Searing Bond of Detonation leaves a timed area burn at cap.
 - Artillery Ballista's mortar volleys, including Cross Strafe and Focus Fire (checked offline).
   Docs: [11](../docs/protocol/11-skills.md) §10g.

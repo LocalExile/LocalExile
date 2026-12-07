@@ -980,7 +980,7 @@ public static partial class Game
         bytes.World(player.Id, PlayerStatsOffFrames(player));
     }
 
-    // A dedicated nova starts while a hostile is within the totem's base_totem_range.
+    // A dedicated nova starts while a hostile the spell totems can target (SpellTotemTargetable) is within its base_totem_range.
     // Devouring Totem eats a corpse. An adopted projectile spell totem is ticked by SpellTotems.cs.
     // The nova's contact is scheduled on the projectile runtime, as the Arc totem's release is: a hit can kill, and a kill
     // takes the XP gate, which goes before the area's frame (ProjectileMutationScope). This tick holds only the Monsters
@@ -998,11 +998,17 @@ public static partial class Game
         }
         if (totem.Strike is not { } strike || now < strike.NextCast) return;
         double range = TotemTargetRange(player, totem.SkillId);
-        if (!player.Area.Monsters.Values.Any(m => TotemTargetable(m) && Dist(m.Walk.Position(now), totem.At) <= range)) return;
+        var target = PickSpellTotemTarget(player, totem, range, now, preferSight: false);
+        if (target.Monster is null) return;
         if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
         var session = ProjectilesFor(player);
         bool ownerCentred = SkillsFor(player).EffectId(totem.EffectRow) == "ShockwaveTotemAltX";
-        var aim = ownerCentred ? player.Walk.Position(now) : totem.At;
+        // nova_spells_cast_at_target_location (Astral Projector): the nova goes off on the nearest hostile in range, as a
+        // placed nova does (PlacedSkills.cs); the proxy already carries the client's target-location stat (TotemProxy).
+        bool projected = !ownerCentred && SkillsFor(player).IsNova(totem.EffectRow)
+            && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0;
+        var targetAt = projected ? target.Pos : totem.At;
+        var aim = ownerCentred ? player.Walk.Position(now) : targetAt;
         ushort sequence = ++totem.Sequence;
         strike.NextCast = now + seconds;
         bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, aim.X, aim.Y,
@@ -1014,7 +1020,7 @@ public static partial class Game
             if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && !player.Closed && totem.Alive(at))
             {
                 using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
-                var centre = ownerCentred ? player.Walk.Position(at) : totem.At;
+                var centre = ownerCentred ? player.Walk.Position(at) : targetAt;
                 TotemNovaLocked(player, session, totem, centre, strike.Radius, sequence);
             }
         });
