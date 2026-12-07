@@ -9,7 +9,8 @@ Nothing yet.
 
 ## Partly working
 
-- Socketed gem kills emit incremental `0x00c3` XP when exact client math matches, falling back to `0x00bf` otherwise.
+- Socketed gem kills (the player's own, and minion and brand kills) emit incremental `0x00c3` XP when exact client
+  math matches, falling back to `0x00bf` otherwise.
 - Icicle Mine variants release their radial or aimed volleys and scale with the detonation chain. Pyroclast
   variants apply armed mine Fire Exposure, then release a nova and mortars. Stormblast Mine applies its enemy
   damage-taken aura while armed. The Icicle critical aura is open.
@@ -230,8 +231,9 @@ Nothing yet.
 - **Gem experience from kills (one gem in the first weapon set checked with the real client).** Every gem socketed in
   an equipped item, in either weapon set, gains 10% of a kill's experience **before the character's level penalty**
   (support gems included; inactive items, gems at their last level and corrupted gems over their cap nothing;
-  quest levels and `/add_xp` give the gems nothing), sent with the kill as 0x00bf item changes, each item once, so the
-  XP bars follow, and saved with the character (`GainGemExperience`, `PlayerInventories.ChangeSocketedGems`;
+  quest levels and `/add_xp` give the gems nothing), sent with the kill as one 0x00c3 share (0x00bf item changes,
+  each item once, when an item would diverge), so the XP bars follow, and saved with the character
+  (`GainGemExperience`, `PlayerInventories.ChangeSocketedGems`;
   [19](../docs/protocol/19-gems.md) §1).
   A kill's share stops one point below the next threshold, where the client shows the "+": it does not level a gem by
   itself (checked live 2026-10-23; rechecked 2026-11-09: a level-4 Fireball stopped at 8598 and levelled only when the

@@ -198,7 +198,9 @@ public class HideoutStashInventoryErgonomicsTests : IDisposable
         var offWand = inv.Put(PlayerInventories.Offhand1, new InventoryItem(inv.NewItemId(), 0, 0,
             ItemCatalog.Create(highWandType) with { Sockets = [new(SocketColour.Blue, ItemCatalog.Create(fireballType))] }));
         Game.CharacterStatSources(player);
+        layout = inv.GemLayout;
         var (fallbackPackets, _) = Game.CommitGemExperience(player, 200);
+        Assert.False(Game.CommittedGemExperienceStillLands(player, layout)); // the full rows carry it: a queued 0x00c3 must not too
         var fb = Assert.Single(fallbackPackets);
         Assert.Equal(InstanceItems.InventoryChangeId, BinaryPrimitives.ReadUInt16BigEndian(fb));
         Assert.Equal(69, inv.Items(PlayerInventories.Weapon1).Single().Item.Sockets[0].Gem!.GemExperience);
