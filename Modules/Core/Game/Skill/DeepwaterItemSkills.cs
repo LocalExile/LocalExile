@@ -106,8 +106,11 @@ public static partial class Game
             ?? DamagePacket.Of(DamageType.Physical, matchingWeapon.MinDamage, Math.Max(matchingWeapon.MinDamage, matchingWeapon.MaxDamage));
         int baseMultiplier = skills.DamageCoefficients(gem.Effect, gem.Level).Base;
         if (baseMultiplier > 0) basePacket = basePacket.Scale(baseMultiplier / 10000d);
+        var supportTypes = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
+        var supportStats = gem.Supports.SelectMany(support => support.Stats).Select(stat => (stat.Key, stat.Value)).ToArray();
         var packet = PlayerHitDamage.Resolve(basePacket, stats.GetValueOrDefault,
-            DamageStats.Conversion(stats, Stats, attack: true), spell: false, projectile: true);
+            DamageStats.Conversion(stats, Stats, attack: true), spell: false, projectile: true,
+            supportModifiers: supportStats, skillTypes: supportTypes);
 
         double range = 90.0;
         var emitter = new ProjectileActorKey(player.Id, 0);
