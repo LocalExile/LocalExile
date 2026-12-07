@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -11,8 +11,10 @@ public sealed partial class DelveModule
 {
     // Dedicated IDs make a module reload replace its own presentation rather than leave duplicate deposits/Nikos.
     const uint MineralFirstId = 0x0d100000, WildNikoId = MineralFirstId + 3;
+    const int SulphiteGuardsPerDeposit = 8;
     sealed record Deposit(uint Id, int Index, int X, int Y, string Type);
     sealed record NikoPlacement(int Index, int X, int Y);
+    static string GuardRewardKey(uint id) => $"delve.sulphite.guard.{id}";
     sealed class SulphiteEncounter
     {
         public required int AreaLevel;
@@ -52,6 +54,14 @@ public sealed partial class DelveModule
         });
         GameEvents.AreaGenerated.Add(module.Manifest.Id, player => EnsureSulphite(module, PlayerOf(player)));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, player => EnsureSulphite(module, PlayerOf(player)));
+        GameEvents.Kill.Add(module.Manifest.Id, kill =>
+        {
+            if (kill.Player.Instance is { } instance
+                && ReferenceEquals(kill.Monster.World, kill.Player.Area)
+                && instance.ContentState.TryRemove(GuardRewardKey(kill.Monster.ObjectId), out var saved)
+                && int.TryParse(saved, CultureInfo.InvariantCulture, out int reward))
+                kill.Later(() => GrantBonusSulphite(kill.Player, reward, "Guarded Hoards"));
+        });
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { _playerSulphite.Remove(player); return Task.CompletedTask; });
         GameEvents.PlayerDied.Add(module.Manifest.Id, async (player, _) =>
         {
@@ -188,13 +198,14 @@ public sealed partial class DelveModule
                     Deposits = positions.Select((p, i) => new Deposit(MineralFirstId + (uint)i, i, p.X, p.Y, (player.Seed + i) % 3 == 0 ? MapSulphite.Chest : MapSulphite.Vein)).ToArray(),
                 };
                 state.Encounter = encounter;
+                bool guardedHoards = mods.Get(Stat.MapSulphiteVeinsAreGuardedByDelveMonstersGrantingSulphiteOnDeath) > 0;
                 foreach (var deposit in encounter.Deposits)
                 {
                     await ShowDeposit(module, modPlayer, encounter, deposit, replace: true);
                     if (player.Instance.HasState(MinedKey(deposit.Index))) encounter.Depleted.TryAdd(deposit.Id, 0);
-                    if (MapSulphite.Fumes(encounter.Mods) && !player.Instance.HasState(MinedKey(deposit.Index))
+                    if ((guardedHoards || MapSulphite.Fumes(mods)) && !player.Instance.HasState(MinedKey(deposit.Index))
                         && player.Instance.SetState($"delve.sulphite.guards.{deposit.Index}"))
-                        await SulphiteGuards(player, encounter, deposit);
+                        await SulphiteGuards(player, encounter, deposit, guardedHoards);
                 }
                 if (encounter.Deposits.Length > 0) await MoveNiko(module, modPlayer, encounter, encounter.Deposits[0]);
                 state.Checked = true;
@@ -473,16 +484,24 @@ public sealed partial class DelveModule
         return true;
     }
 
-    static async Task SulphiteGuards(Player player, SulphiteEncounter encounter, Deposit deposit)
+    static async Task SulphiteGuards(Player player, SulphiteEncounter encounter, Deposit deposit, bool guardedHoards)
     {
+        int amount = guardedHoards ? MapSulphite.GuardYield(encounter.AreaLevel, SulphiteGuardsPerDeposit) : 0;
+        string reward = amount.ToString(CultureInfo.InvariantCulture);
+        var instance = player.Instance;
         // Authored mine inhabitants, not ordinary packs from the surrounding map.
         string[] varieties = ["Metadata/Monsters/Spiders/DelveSpiderPacks", "Metadata/Monsters/Spiders/DelveSpiderPacksMedium"];
-        for (int i = 0; i < 8 && !player.Closed && !player.LeavingArea; i++)
+        for (int i = 0; i < SulphiteGuardsPerDeposit && !player.Closed && !player.LeavingArea; i++)
             if (Monsters.Find(varieties[(i + deposit.Index) % varieties.Length]) is { Supported: true } variety)
             {
-                double angle = i * Math.Tau / 8;
+                double angle = i * Math.Tau / SulphiteGuardsPerDeposit;
                 var at = player.Layout.Near((deposit.X + (int)(22 * Math.Cos(angle)), deposit.Y + (int)(22 * Math.Sin(angle))));
-                await SpawnMonster(player, variety, (byte)encounter.AreaLevel, GameServer.Core.Protocol.Instance.MonsterRarity.Normal, at.X, at.Y);
+                if (amount <= 0)
+                    await SpawnMonster(player, variety, (byte)encounter.AreaLevel, MonsterRarity.Normal, at.X, at.Y);
+                else
+                    await SpawnEncounterMonster(player, variety, (byte)encounter.AreaLevel, MonsterRarity.Normal, at.X, at.Y,
+                        MonsterModSet.None, () => ReferenceEquals(player.Instance, instance),
+                        id => instance.ContentState[GuardRewardKey(id)] = reward);
             }
     }
 }
