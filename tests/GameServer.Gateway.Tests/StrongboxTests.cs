@@ -74,6 +74,16 @@ public sealed class StrongboxTests
         Assert.Equal(0, StrongboxMods.RarityStat(Program.Items.Mods, 0, "chest_hidden_item_quantity_+%"));
         Assert.Equal(100, StrongboxMods.RarityStat(Program.Items.Mods, 2, "chest_hidden_item_quantity_+%"));
         Assert.Equal(150, StrongboxMods.RarityStat(Program.Items.Mods, 3, "chest_hidden_item_rarity_+%"));
+        // The Vaal Vessel (Chests 2337) is a strongbox the server can create, with its two mods (guards 7970, corrupted drops 13163).
+        var vessel = StrongboxCatalog.Find("Metadata/Chests/StrongBoxes/VaalTempleChest")!;
+        Assert.Equal(2, vessel.Mods.Count);
+        Assert.Equal(2, StrongboxCatalog.Find("Metadata/Chests/StrongBoxes/VaalEmpoweredChest")!.Mods.Count);
+        // The Exquisite vessel rolls ChestSupporterVaal* mods (weight only on its vaal_empowered tag); the plain one rolls none.
+        var exquisite = StrongboxCatalog.Find("Metadata/Chests/StrongBoxes/VaalEmpoweredChest")!;
+        Assert.True(exquisite.Rollable);
+        Assert.Contains(StrongboxMods.Roll(Program.Items.Mods, exquisite, 2, 83, MapMods.None, new Random(1)),
+            m => Program.Items.Mods.ByHash(m.Hash)!.Id.StartsWith("ChestSupporterVaal", StringComparison.Ordinal));
+        Assert.Empty(StrongboxMods.Roll(Program.Items.Mods, vessel, 2, 83, MapMods.None, new Random(1)));
         var word = BitConverter.GetBytes(kaom.NameWord);
         Assert.True(named.AsSpan().IndexOf(word) >= 0 || named.AsSpan().IndexOf(word.Reverse().ToArray()) >= 0);
     }

@@ -142,6 +142,14 @@ public static partial class Game
         {
             m.BossBarShown = true;
             plan.BossBars.Add((id, m));
+            // Merveil Form 1's Transitionable 1 -> 2 plays speech_intro ("This is love's true face!"): hold her
+            // immediately on this tick and start FinishIntro before any awaited send so a disconnect cannot leak
+            // EntranceGrace or CannotBeDamagedBuff.
+            if (m.Variety.Id == "Metadata/Monsters/seawitchillusion/BossMerveil")
+            {
+                BossForms.BeginIntro(player, id, m, BossForms.MerveilIntroSeconds);
+                return true;
+            }
             return false;
         }
         // A flee walk is not cut short. A minion or temporary ally keeps its own target policy.

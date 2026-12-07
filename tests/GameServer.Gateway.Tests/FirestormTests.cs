@@ -106,6 +106,8 @@ public sealed class FirestormTests
             {
                 [Stat.MapPlayerHasLevelXElementalWeakness] = 15,
                 [Stat.MapPlayerHasLevelXVulnerability] = 15,
+                [Stat.MapPlayerHasLevelXEnfeeble] = 15,
+                [Stat.MapPlayerCannotExpose] = 1,
             });
             conn.Instance.OpenedWith(new("HexOwner", new(conn.Layout.Hash, "HexTest", "HexTest", 1) { Level = 70 }, hexMods));
             conn.Pools = Game.PoolsFor(conn, conn.Pools.Level);
@@ -118,6 +120,8 @@ public sealed class FirestormTests
             Assert.Equal(conn.Pools.FireResistance, wire[Stat.BaseFireDamageResistancePct]);
             Assert.Equal(1, wire.GetValueOrDefault(Stat.YouAreCursedWithVulnerability));
             Assert.Equal(1, wire.GetValueOrDefault(Stat.CursedByVulnerability));
+            Assert.Equal(1, wire.GetValueOrDefault(Stat.YouAreCursedWithEnfeeble));
+            Assert.Equal(1, wire.GetValueOrDefault(Stat.CannotInflictExposure));
             int mapPhysTaken = wire[Stat.PhysicalDamageTakenPlusPct];
             int mapBleedChance = wire[Stat.ReceiveBleedingChancePctWhenHitByAttack];
             Assert.True(mapPhysTaken > 0 && mapBleedChance > 0);

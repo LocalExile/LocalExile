@@ -43,6 +43,26 @@ public static partial class Game
             bool playerMoving = player.Walk.Moving(now);
             var bandit = BanditChoices.In(player);
             bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
+            // Camp guards wait with the bandit leader until the kill/help decision; the leader's own entrance grace is
+            // applied in MonsterPlanEligible. Once the choice is made, release the guards the pass held.
+            (int X, int Y)? banditLeaderAnchor = null;
+            if (bandit is not null)
+            {
+                if (banditHeld)
+                {
+                    foreach (var bm in player.Area.Monsters.Values)
+                        if (bm.Hostile && bm.Variety?.Id == bandit.Variety)
+                        {
+                            banditLeaderAnchor = bm.SpawnAnchor;
+                            break;
+                        }
+                }
+                else if (HeldBanditGuards.TryGetValue(player.Area, out var heldGuards) && heldGuards.Count > 0)
+                {
+                    foreach (var guard in heldGuards) guard.EntranceGrace = false;
+                    heldGuards.Clear();
+                }
+            }
             var frame = new Frame(player, plan, cadence, now, runner, protectedEntry, hasRampageWeapons, crowdedPack,
                 playerMoving, bandit, banditHeld, (px, py));
             // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
@@ -50,6 +70,16 @@ public static partial class Game
             // radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
             foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
             {
+                // The camp's other hostiles wait with the leader inside the hold radius; the leader is handled by
+                // MonsterPlanEligible, which applies its own dialogue entrance grace.
+                if (bandit is not null && banditHeld && banditLeaderAnchor is { } campCenter && m.Hostile
+                    && m.Variety?.Id != bandit.Variety && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
+                {
+                    m.EntranceGrace = true;
+                    m.Aggro = false;
+                    HeldBanditGuards.GetOrCreateValue(player.Area).Add(m);
+                    continue;
+                }
                 if (think is not null && !think(id, m)) continue;
                 frame.PlanOne(id, m);
             }

@@ -85,7 +85,7 @@ public sealed class LeechRecoveryState(UtilityFlasks.Effects? manaRestrictions)
         if (expiries.Count == 0) return new(0, now);
         double rate = Math.Min(baseRate * settings.TotalMultiplier, settings.MaximumPerSecond)
             * settings.RecoveryMultiplier;
-        int perMinute = (int)Math.Clamp(Math.Round(rate * 60), 0, int.MaxValue);
+        int perMinute = (int)Math.Clamp(Math.Floor(rate * 60 + 1e-9), 0, int.MaxValue);
         double expiry = expiries.UnorderedItems.Max(instance => instance.Priority);
         return new(perMinute, expiry);
     }

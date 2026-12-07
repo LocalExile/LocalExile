@@ -94,9 +94,10 @@ public sealed class MasterDistillerTests
             uint diamondId = items.Add(PlayerInventories.Flask, 2, 0, ItemCatalog.Create(diamondType) with { Charges = 10 })!.Id;
             uint amethystId = items.Add(PlayerInventories.Flask, 3, 0, ItemCatalog.Create(amethystType) with { Charges = 10 })!.Id;
 
-            packets.Clear();
+            lock (packets) packets.Clear();
             var distilledMonster = SpawnTarget(player, 902, (112, 100));
             Assert.True(await Game.CastGemSkill(player, skill, (100, 100), (112, 100)));
+            await Drain(fixture.Session);
 
             // Slot 0 (< 3 charges) untouched; slots 1, 2, 3 independently deducted by 3 and synced via 0x00c6.
             Assert.Equal(2, items.Items(PlayerInventories.Flask).Single(f => f.Id == lowBismuthId).Item.Charges);

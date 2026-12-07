@@ -218,4 +218,196 @@ public sealed class SecondarySkillExecutionTests
         Assert.Equal(1, Game.BearTrapWalkFactor(immune, 1.1));
         int Own(uint name) => gem.Stats.GetValueOrDefault(name);
     }
+
+    [Fact]
+    public void Icicle_mine_aura_scales_critical_chance_stacks_to_500_cap_and_cleans_up_on_removal()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        var area = player.Area;
+        var clock = new ChargedDashTests.HeldClock { At = 10.0 };
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(f.Lifetime, clock);
+        try
+        {
+            const uint nearId = 9801, farId = 9802;
+            var near = new SpawnedMonster("near", new(115, 100, 0), 0, 0, 1000) { ObjectId = nearId, Hostile = true };
+            var far = new SpawnedMonster("far", new(160, 100, 0), 0, 0, 1000) { ObjectId = farId, Hostile = true };
+            area.Monsters[nearId] = near;
+            area.Monsters[farId] = far;
+            area.Grid.Set(new(nearId), (115, 100));
+            area.Grid.Set(new(farId), (160, 100));
+
+            ushort fanningSkill = Equip(f, "Icicle Mine of Fanning");
+            var fanning = Game.SupportedSkill(player, fanningSkill);
+            Assert.Equal(10, fanning.Stats.GetValueOrDefault(Stat.ColdProjectileMineEnemyCriticalStrikeChancePlusPctAgainstSelf));
+
+            var firstMine = new PlacedSkills.Placed(7001, fanningSkill, fanning.Effect, (100, 100), Mine: true,
+                Armed: 10.0, Until: 20.0, DamagePacket.Empty, fanning.Stats, 0, 0, false, 0)
+            {
+                LandAt = 10.2,
+                Landed = false,
+            };
+            player.Placed.All[firstMine.Id] = firstMine;
+            Game.KeepEnemyMineAura(player, firstMine, pyroclast: false);
+
+            // A thrown mine still in flight (Armed <= now < LandAt) does not project enemy auras yet.
+            area.Step(1, clock.At);
+            area.Zones.Update(moved: true);
+            Assert.Equal(0, Game.IcicleMineCriticalChance(near, clock.At));
+            Assert.False(area.Buffs.Has(nearId, 1400, firstMine.Id));
+
+            // Once landed and armed, the aura activates within 35-cell base radius, excluding enemies outside it.
+            clock.At = 11.0;
+            area.Step(2, clock.At);
+            area.Zones.Update(moved: false);
+            Assert.Equal(10, Game.IcicleMineCriticalChance(near, clock.At));
+            Assert.Equal(0, Game.IcicleMineCriticalChance(far, clock.At));
+            Assert.True(area.Buffs.Has(nearId, 1400, firstMine.Id));
+            Assert.False(area.Buffs.Has(farId, 1400, firstMine.Id));
+
+            ushort fireball = Equip(f, "Fireball");
+            int baseCrit = Game.SupportedCriticalChanceFor(player, fireball, release: true);
+            var vsGround = Game.SupportedCriticalChanceVsGround(player, fireball, release: true);
+            int expected10 = Game.SupportedCriticalChanceFor(player, fireball, release: true, extraIncrease: 10);
+            Assert.Equal(expected10, Game.CriticalChanceOn(player, nearId, baseCrit, null, vsGround));
+            Assert.Equal(baseCrit, Game.CriticalChanceOn(player, farId, baseCrit, null, vsGround));
+
+            // Distance-ramped arrow critical path also includes Icicle Mine's enemy aura.
+            var arrowCrit = new Game.ArrowDistanceCritical(0, 0, default, extra => (int)(500 * (100 + extra) / 100));
+            Assert.Equal(550, arrowCrit.On(player, nearId, 0));
+            Assert.Equal(500, arrowCrit.On(player, farId, 0));
+
+            // Aura effect scales per-mine value (40 * 1.5 = 60%); overlapping mines cap at 500%.
+            Game.RemoveEnemyMineAura(area, firstMine.Id);
+            player.Placed.All.Remove(firstMine.Id);
+            Assert.Equal(0, Game.IcicleMineCriticalChance(near, clock.At));
+            Assert.False(area.Buffs.HasRow(nearId, 1400));
+
+            using (OverrideStat(player, Stat.StormblastIciclePyroclastMineAuraEffectPlusPct, 50))
+            {
+                ushort sabotageSkill = Equip(f, "Icicle Mine of Sabotage");
+                var sabotage = Game.SupportedSkill(player, sabotageSkill);
+                Assert.Equal(40, sabotage.Stats.GetValueOrDefault(Stat.ColdProjectileMineEnemyCriticalStrikeChancePlusPctAgainstSelf));
+                for (uint i = 0; i < 9; i++)
+                {
+                    var mine = new PlacedSkills.Placed(7100 + i, sabotageSkill, sabotage.Effect, (100, 100), Mine: true,
+                        Armed: 10.6, Until: 20.0, DamagePacket.Empty, sabotage.Stats, 0, 0, false, 0);
+                    player.Placed.All[mine.Id] = mine;
+                    Game.KeepEnemyMineAura(player, mine, pyroclast: false);
+                }
+                area.Zones.Update(moved: false);
+                Assert.Equal(500, Game.IcicleMineCriticalChance(near, clock.At));
+            }
+
+            fireball = Equip(f, "Fireball");
+            baseCrit = Game.SupportedCriticalChanceFor(player, fireball, release: true);
+            vsGround = Game.SupportedCriticalChanceVsGround(player, fireball, release: true);
+            int expected500 = Game.SupportedCriticalChanceFor(player, fireball, release: true, extraIncrease: 500);
+            Assert.Equal(expected500, Game.CriticalChanceOn(player, nearId, baseCrit, null, vsGround));
+
+            using (OverrideStat(player, Stat.GlobalCannotCrit, 1))
+            {
+                int zeroCrit = Game.SupportedCriticalChanceFor(player, fireball, release: false);
+                var zeroGround = Game.SupportedCriticalChanceVsGround(player, fireball, release: false);
+                Assert.Equal(0, Game.CriticalChanceOn(player, nearId, zeroCrit, null, zeroGround));
+            }
+
+            Game.ClearEnemyMineAuras(player);
+            player.Placed.All.Clear();
+            Assert.Equal(0, Game.IcicleMineCriticalChance(near, clock.At));
+            Assert.False(area.Buffs.HasRow(nearId, 1400));
+        }
+        finally
+        {
+            Game.ClearEnemyMineAuras(player);
+            player.Placed.All.Clear();
+            area.Monsters.Remove(9801);
+            area.Monsters.Remove(9802);
+            area.Grid.Remove(new(9801));
+            area.Grid.Remove(new(9802));
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
+    [Fact]
+    public async Task Thrown_mine_can_detonate_mid_air_and_skitterbot_does_not_steal_player_detonation()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        var clock = new ChargedDashTests.HeldClock { At = 10.0 };
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(f.Lifetime, clock);
+        player.Walk.Teleport(100, 100, clock.At);
+        var botId = 9850u;
+        try
+        {
+            ushort skill = Equip(f, "Icicle Mine");
+            var supported = Game.SupportedSkill(player, skill);
+
+            // 1. Newly thrown mine (Armed = now, LandAt = now + 0.2) is immediately detonatable mid-air.
+            var flying = new PlacedSkills.Placed(7201, skill, supported.Effect, (120, 100), Mine: true,
+                Armed: 10.0, Until: 15.2, DamagePacket.Empty, supported.Stats, 0, 0, false, 0)
+            {
+                LandAt = 10.2,
+                Landed = false,
+            };
+            player.Placed.All[flying.Id] = flying;
+            Assert.True(Game.CanDetonateMines(player));
+            Game.DetonateMinesLocked(player, clock.At);
+            Assert.Equal(10.0, flying.DetonateAt);
+            await Game.PlayerMinionsTick(player, clock.At);
+            Assert.DoesNotContain(flying.Id, player.Placed.All.Keys);
+            Assert.False(Game.CanDetonateMines(player));
+
+            // 2. When a player has already scheduled detonation on a landed mine, a nearby Skitterbot must not steal
+            //    and rearm it.
+            clock.At = 11.0;
+            var botDef = new GolemCatalog.Definition(10825, "SummonSkitterbots", "SkitterCold", "", 0, [], false, false, false);
+            var botMonster = new SpawnedMonster("skitter", new(110, 100, 0), 0, 0, 100) { ObjectId = botId, Hostile = false };
+            botMonster.Walk.Teleport(110, 100, clock.At);
+            player.Reservations.Fighters[botId] = new GolemState.Golem(botId, botMonster, botDef, 0)
+            {
+                NextOrb = 0,
+            };
+            var landed = new PlacedSkills.Placed(7202, skill, supported.Effect, (110, 100), Mine: true,
+                Armed: 10.0, Until: 16.0, DamagePacket.Empty, supported.Stats, 0, 0, false, 0)
+            {
+                LandAt = 10.2,
+                Landed = true,
+            };
+            player.Placed.All[landed.Id] = landed;
+            Game.DetonateMinesLocked(player, clock.At);
+            Assert.Equal(11.0, landed.DetonateAt);
+            await Game.PlayerMinionsTick(player, clock.At);
+            Assert.DoesNotContain(landed.Id, player.Placed.All.Keys);
+
+            // 3. Removing the mine gem's source retires active placements and publishes a HUD roster removal.
+            var unequipped = new PlacedSkills.Placed(7203, skill, supported.Effect, (110, 100), Mine: true,
+                Armed: 10.0, Until: 20.0, DamagePacket.Empty, supported.Stats, 0, 0, false, 0)
+            {
+                LandAt = 10.2,
+                Landed = true,
+            };
+            player.Placed.All[unequipped.Id] = unequipped;
+            player.Placed.DetonationPublished = true;
+            player.Minions.OutputQueue.Clear();
+            Game.RetireDirectMinionSourcesLocked(player,
+                [new Game.PlayerSkillSource(skill, supported.Effect, "IcicleMine", 1, 0, 0, default, null, null, null, true)]);
+            Assert.DoesNotContain(unequipped.Id, player.Placed.All.Keys);
+            Assert.False(player.Placed.DetonationPublished);
+            byte[] expectedRosterRemoval = InstanceEntities.PlayerMinionsChange(player.Id,
+                [new(unequipped.Id, 0, 12)], canDetonateMines: false);
+            Assert.Contains(player.Minions.OutputQueue, entry => entry.WorldId == player.Id
+                && entry.Packet.SequenceEqual(expectedRosterRemoval));
+        }
+        finally
+        {
+            player.Reservations.Fighters.Remove(botId);
+            player.Placed.All.Clear();
+            player.Placed.Leaving.Clear();
+            Game.ClearEnemyMineAuras(player);
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
 }

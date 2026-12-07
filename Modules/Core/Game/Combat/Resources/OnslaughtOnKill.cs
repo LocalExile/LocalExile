@@ -89,13 +89,18 @@ public static partial class Game
     // Read when the player stats are built, not per death: an area hit that kills a pack does not rebuild them per corpse.
     public static void ConfigureKillOnslaught(Player player, Func<uint, int> get)
     {
-        var rolls = ItemEffectRules.Enabled ? ItemEffectRules.Current.OnslaughtRolls(get) : KillOnslaught.From(get);
+        var rules = ItemEffectRules.Enabled ? ItemEffectRules.Current : null;
+        var rolls = rules is not null ? rules.OnslaughtRolls(get) : KillOnslaught.From(get);
         var onslaught = KillOnslaughtOf(player);
         onslaught.Rolls = rolls;
-        onslaught.HitMs = get(Stat.GainOnslaughtOnHitDurationMs);
-        onslaught.TauntedKillMs = get(Stat.OnslaughtBuffDurationOnKillingTauntedEnemyMs);
-        onslaught.EnemyOnslaughtChance = get(Stat.ChanceToGrantNearbyEnemiesOnslaughtOnKillPct);
-        onslaught.EnemyChaoticMightChance = get(Stat.ChanceToGrantNearbyEnemiesOldUnholyMightOnKillPct);
+        onslaught.HitMs = rules is not null ? rules.OnslaughtHitMs(get) : get(Stat.GainOnslaughtOnHitDurationMs);
+        onslaught.TauntedKillMs = rules is not null ? rules.OnslaughtTauntedKillMs(get)
+            : get(Stat.OnslaughtBuffDurationOnKillingTauntedEnemyMs);
+        var (enemyOnslaught, enemyChaotic) = rules is not null ? rules.NearbyEnemyKillBuffChances(get)
+            : (get(Stat.ChanceToGrantNearbyEnemiesOnslaughtOnKillPct),
+                get(Stat.ChanceToGrantNearbyEnemiesOldUnholyMightOnKillPct));
+        onslaught.EnemyOnslaughtChance = enemyOnslaught;
+        onslaught.EnemyChaoticMightChance = enemyChaotic;
     }
 
     const int ExtractorEnemyRadius = 40;

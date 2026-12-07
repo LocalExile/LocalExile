@@ -18,7 +18,7 @@ public static partial class Game
     static readonly RuleTable<GameArea, Dictionary<(int X, int Y), List<StormbindRune>>> StormbindFields = new();
 
     internal sealed record StormbindSource((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Skill,
-        SupportedGem Gem, GemSourceLifetimes.SourceLifetime Lifetime, ushort Sequence)
+        SupportedGem Gem, GemSourceLifetimes.SourceLifetime Lifetime, ushort Sequence, TotemState.Totem? Totem = null)
     {
         public bool Current(Player player) => GemSourceLifetimeCurrentLocked(player, Skill.Id, Skill.Effect, Lifetime)
             && SameTriggerSource(Gem, SupportedSkill(player, Skill.Id))
@@ -150,10 +150,11 @@ public static partial class Game
 
         bool StormbindWalkable((int X, int Y) at) => Player.Layout.WalkableFor(at.X, at.Y, 0) && !Player.Barrier.Contains(at);
 
-        internal void PlaceStormbindRune(StormbindSource source, (int X, int Y) aim, double now, double more)
+        internal void PlaceStormbindRune(StormbindSource source, (int X, int Y) aim, double now, double more,
+            (int X, int Y)? originOverride = null)
         {
             var runes = stormbindRunes ??= [];
-            var origin = Player.Walk.Position(now);
+            var origin = originOverride ?? Player.Walk.Position(now);
             if (!StormbindOnGrid(aim) || Dist(origin, aim) > StormbindRange) return;
             var start = StormbindCell(aim);
             if (!Available(start)) return;
@@ -244,13 +245,41 @@ public static partial class Game
             }
         }
 
-        StormbindRune? StormbindAt((int X, int Y) aim, double now) =>
-            StormbindOnGrid(aim) && stormbindRunes?.GetValueOrDefault(StormbindCell(aim)) is { } rune && rune.Expires > now
-            && rune.Source.Current(Player) && StormbindLine(Player, Player.Walk.Position(now), StormbindPoint(rune.Cell)) ? rune : null;
-
-        internal (int X, int Y)? DetonateStormbindRunes((int X, int Y) aim, bool teleports, double now)
+        internal void TickTotemStormbind(TotemState.Totem totem,
+            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+            (int X, int Y) aim, ushort sequence, double now)
         {
-            if (stormbindArea is not { } area || StormbindAt(aim, now) is not { } first) return null;
+            string? id = SkillsFor(Player).EffectId(gem.Effect);
+            if (id is "RuneBlast" or "RuneBlastAltX")
+            {
+                if (stormbindRunes is null || stormbindRunes.Count == 0) return;
+                StormbindRune? best = null;
+                double bestDist = double.PositiveInfinity;
+                foreach (var rune in stormbindRunes.Values)
+                {
+                    if (rune.Expires <= now || !rune.Source.Current(Player)) continue;
+                    var point = StormbindPoint(rune.Cell);
+                    if (Dist(totem.At, point) > StormbindRange || !StormbindLine(Player, totem.At, point)) continue;
+                    double d = Dist(aim, point);
+                    if (d < bestDist) { bestDist = d; best = rune; }
+                }
+                if (best is not null)
+                    DetonateStormbindRunes(StormbindPoint(best.Cell), teleports: false, now, originOverride: totem.At);
+                return;
+            }
+            if (CaptureGemSourceLifetimeLocked(Player, gem.Id, gem.Effect) is not { } lifetime) return;
+            var supported = SupportedSkill(Player, gem.Id);
+            PlaceStormbindRune(new(gem, supported, lifetime, sequence, totem), aim, now, more: 1, originOverride: totem.At);
+        }
+
+        StormbindRune? StormbindAt((int X, int Y) aim, double now, (int X, int Y)? originOverride = null) =>
+            StormbindOnGrid(aim) && stormbindRunes?.GetValueOrDefault(StormbindCell(aim)) is { } rune && rune.Expires > now
+            && rune.Source.Current(Player) && StormbindLine(Player, originOverride ?? Player.Walk.Position(now), StormbindPoint(rune.Cell)) ? rune : null;
+
+        internal (int X, int Y)? DetonateStormbindRunes((int X, int Y) aim, bool teleports, double now,
+            (int X, int Y)? originOverride = null)
+        {
+            if (stormbindArea is not { } area || StormbindAt(aim, now, originOverride) is not { } first) return null;
             var pending = new Queue<(StormbindRune Rune, int Wave)>();
             pending.Enqueue((first, 0));
             stormbindRunes!.Remove(first.Cell);
@@ -295,7 +324,8 @@ public static partial class Game
         {
             var source = rune.Source;
             var own = source.Gem.Stats;
-            var area = SkillAreaStats(Player, own, source.Skill.Effect);
+            var area = SkillAreaStats(Player, own, source.Skill.Effect,
+                source.Totem is not null ? TotemCasterStats(CharacterPlayerStats(Player)) : null);
             int baseRadius = area.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (baseRadius <= 0) baseRadius = StormbindExplosionRadius;
             double areaMore = 1 + rune.Level * (double)own.GetValueOrDefault(Stat.RunePaintAreaOfEffectPlusPctFinalPerRuneLevel) / 100;
@@ -304,12 +334,18 @@ public static partial class Game
             var art = rune.Level == 0 ? "rune/rune_explosion.ao" : "rune/rune_explosion_bigger.ao";
             Effect(at.X, at.Y, StormbindArt + art, ProjectileRuntime.Time(.6), radius);
             TraceStormbind($"detonated at={at} level={rune.Level} wave={wave} radius={radius} more={damageMore:F2}");
+            bool Visible(uint id, (int X, int Y) target) => StormbindLine(Player, at, target)
+                && Player.Area.Monsters.TryGetValue(id, out var monster) && !monster.WorldHidden;
+            if (source.Totem is { } totem)
+            {
+                TotemNovaLocked(Player, this, totem, at, radius, source.Sequence, damageMore: damageMore,
+                    targetFilter: Visible, sharedCritical: critical, capturedGem: source.Gem);
+                return;
+            }
             var contact = AreaSkillHitForUse(null, Player, source.Skill.Id, source.Skill, at, at, immediate: true,
                 sequence: source.Sequence, criticalRoll: critical, radiusOverride: radius, nearbyOnly: true,
                 scheduledSession: this, triggeredCurrent: () => Active && Player.PlayerLife > 0,
-                hitAndAilmentMore: damageMore * rune.More,
-                targetFilter: (id, target) => StormbindLine(Player, at, target)
-                    && Player.Area.Monsters.TryGetValue(id, out var monster) && !monster.WorldHidden);
+                hitAndAilmentMore: damageMore * rune.More, targetFilter: Visible);
             if (!contact.IsCompleted) throw new InvalidOperationException("Stormbind explosion contact must not yield.");
             contact.GetAwaiter().GetResult();
         }

@@ -391,8 +391,8 @@ public sealed class BlightDefenceTests
         area.A.Walk.Teleport(gemsChest.X, gemsChest.Y, now += 1.0);
 
         Assert.True(await encounter.Use(area.A, new InstanceTransfer.UseSkillOnObject(originalId, 0x266, 1, 1024), now));
-        Assert.False(d.Chests.ContainsKey(originalId));
-        var opened = Assert.Single(d.Chests.Values, c => c.Opened && c.X == gemsChest.X && c.Y == gemsChest.Y);
+        Assert.True(d.Chests.ContainsKey(originalId));
+        var opened = Assert.Single(d.Chests.Values, c => c.Opened && c.Id == originalId && c.X == gemsChest.X && c.Y == gemsChest.Y);
         Assert.Equal("Gems", opened.RewardId);
 
         var groundItems = area.Instance.Ground.All();
@@ -403,7 +403,7 @@ public sealed class BlightDefenceTests
             Assert.Contains(groundObj.Item.TypeHash, validGemHashes);
 
         byte[] wireA = await area.WireA.Finish();
-        Assert.True(BlightArea.Find(wireA, [0x02, 0xbd, .. BitConverter.GetBytes(originalId).Reverse()]) >= 0, "Expected 0x02bd chest removal");
+        Assert.True(BlightArea.Find(wireA, [0x01, 0xbd, .. BitConverter.GetBytes(originalId).Reverse()]) >= 0, "Expected 0x01bd in-place chest open");
         Assert.True(BlightArea.Find(wireA, [0x02, 0x69]) >= 0, "Expected 0x0269 Blight HUD update on chest open");
     }
 }

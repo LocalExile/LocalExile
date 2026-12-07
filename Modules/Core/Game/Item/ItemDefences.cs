@@ -4,6 +4,29 @@ using GameServer.Core.Protocol.Instance;
 /// <summary>The native item-tooltip defences, before character-wide modifiers and slot conversions.</summary>
 public static class ItemDefences
 {
+    public readonly record struct AltQualityBonus(int Life, int Mana, int Strength, int Dexterity, int Intelligence,
+        int FireResistance, int ColdResistance, int LightningResistance)
+    {
+        public bool Any => Life != 0 || Mana != 0 || Strength != 0 || Dexterity != 0 || Intelligence != 0
+            || FireResistance != 0 || ColdResistance != 0 || LightningResistance != 0;
+    }
+
+    internal static AltQualityBonus AltQuality(Item item, ModCatalog mods)
+    {
+        long q = Math.Max(0L, (long)item.Quality + ItemModStats.LocalValue(item, mods, Stat.LocalItemQualityPlus));
+        if (q < 2) return default;
+        long steps = q / 2;
+        return new(
+            Life: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalMaximumLifePer2PctQuality) * steps),
+            Mana: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalMaximumManaPer2PctQuality) * steps),
+            Strength: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalStrengthPer2PctQuality) * steps),
+            Dexterity: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalDexterityPer2PctQuality) * steps),
+            Intelligence: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalIntelligencePer2PctQuality) * steps),
+            FireResistance: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalFireResistancePctPer2PctQuality) * steps),
+            ColdResistance: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalColdResistancePctPer2PctQuality) * steps),
+            LightningResistance: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalLightningResistancePctPer2PctQuality) * steps));
+    }
+
     public static (int Armour, int Evasion, int EnergyShield) Calculate(Item item, ItemCatalog.BaseDefences defences,
         ModCatalog mods, byte? baseRoll = null) =>
         CalculateLocal(defences.AtRoll(baseRoll ?? item.DefenceBaseRoll), ItemModStats.Local(item, mods), item.Quality);

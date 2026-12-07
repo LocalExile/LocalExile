@@ -26,8 +26,9 @@ public static partial class Game
         var centre = monster.Walk.Position(now);
         foreach (var hex in ended)
         {
-            var caster = viewer.Id == hex.Caster ? viewer
-                : viewer.Instance.PlayersExcept(viewer.Id).OfType<Player>().FirstOrDefault(p => p.Id == hex.Caster);
+            uint ownerId = hex.BuffCaster != 0 ? hex.BuffCaster : hex.Caster;
+            var caster = viewer.Id == ownerId ? viewer
+                : viewer.Instance.PlayersExcept(viewer.Id).OfType<Player>().FirstOrDefault(p => p.Id == ownerId);
             if (caster is { Closed: false, LeavingArea: false, Paused: false, PlayerLife: > 0 }
                 && ReferenceEquals(caster.Area, viewer.Area) && hex.TriggerOnEnd is { } blast)
                 TriggerDoomBlastLocked(caster, blast, centre, now);
