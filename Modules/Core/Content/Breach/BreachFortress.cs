@@ -45,8 +45,9 @@ public sealed class BreachFortress
     const int HandSpacing = 3;
     /// <summary>The hand's art (breachtower_armblockage.ot's animated_object; the tile names it too).</summary>
     const string HandModel = "Metadata/Terrain/Leagues/Breach/Doodads/BreachArm02.ao";
-    /// <summary>The escape's burning pulse: a fire hit of this share of the player's maximum life, each pulse, through
-    /// their resistances ("continuous pulses of damage", PoE Vault). ESTIMATED.</summary>
+    /// <summary>The escape's pulse: a physical hit of this share of the player's maximum life, each pulse, through their
+    /// armour and spell block (poewiki "can be mitigated or blocked"; Hive Fortress: "significant physical damage"; the real amount is unknown; client's
+    /// GSChayulaFortressCollapseExplosion has physical and chaos spell damage, no fire). ESTIMATED.</summary>
     const double EscapePulseLifeShare = 0.15;
     /// <summary>How often Ailith's pulse goes out in the escape: 2 s was too fast and 5 s too slow (live 2026-11-30). ESTIMATED.</summary>
     const double EscapePulseSeconds = 3.0;
@@ -1502,15 +1503,15 @@ public sealed class BreachFortress
         {
             if (target.PlayerLife == 0 || target.Immune || InGracePeriod(target) || !InSubArea(state, target.Walk.Position(now))) continue;
             int amount = (int)Math.Max(1, target.PlayerMaxLife * EscapePulseLifeShare);
-            if (!TrySyntheticEnemyHit(target, DamageType.Fire, amount, block: false, spell: true, suppress: false, out var hit)) continue;
+            if (!TrySyntheticEnemyHit(target, DamageType.Physical, amount, block: true, spell: true, suppress: false, out var hit)) continue;
             if (hit.Damage > 0)
-                ApplyPlayerAilmentsLocked(target, DamagePacket.Of(DamageType.Fire, amount, amount), hit.Taken,
+                ApplyPlayerAilmentsLocked(target, DamagePacket.Of(DamageType.Physical, amount, amount), hit.Taken,
                     false, hit.Blocked, AreaTime(target), CharacterPlayerStats(target));
             await SendWorldRecord(target, target.Id, InstanceProtocol.LifeUpdate(target.Id, target.PlayerLife, target.PlayerReservedLife), null);
             await SendPlayerEnergyShield(target);
-            if (hit.Mana != hit.ManaBefore) await SendPlayerMana(target, "Hive Fortress escape burn mana");
+            if (hit.Mana != hit.ManaBefore) await SendPlayerMana(target, "Hive Fortress escape pulse mana");
             if (target.PlayerLife > 0) await SendRage(target);
-            Console.WriteLine($"[breach] Hive Fortress escape burn: {amount} fire, {hit.Damage} taken, life {target.PlayerLife}");
+            Console.WriteLine($"[breach] Hive Fortress escape pulse: {amount} physical, {hit.Damage} taken, life {target.PlayerLife}");
             if (target.PlayerLife == 0) await PlayerDied(target, "death in the burning Hive Fortress");
         }
     }
