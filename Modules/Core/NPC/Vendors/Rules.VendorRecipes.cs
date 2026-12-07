@@ -399,6 +399,7 @@ sealed partial class VendorRecipes
         // Five matching magic/rare bases (maps: only corrupted ones, never Valdo's); neither socketed contents nor special components may disappear.
         foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods") && Empty(i.Item)
                          && i.Item.Rarity is ItemRarity.Magic or ItemRarity.Rare
+                         && (!i.Item.Corrupted || i.Type.Name is "Breach Ring" or "Thief's Trinket" || i.Type.Id.Contains("Talisman") || CurrencyEffects.IsMap(i.Item, i.Type))
                          && (!CurrencyEffects.IsMap(i.Item, i.Type) || (i.Item.Corrupted && i.Type.Id != "Metadata/Items/Maps/MapKeyReliquary")))
                      .GroupBy(i => (i.Item.TypeHash, i.Item.Rarity)))
         {
@@ -407,7 +408,7 @@ sealed partial class VendorRecipes
             {
                 var used = list.Take(5).ToArray();
                 var output = Fresh(used.OrderBy(i => i.Item.ItemLevel).First()) with { Identified = false };
-                if (used[0].Type.Name == "Breach Ring" || used[0].Type.Id.Contains("Talisman")) output = output with { Corrupted = true };
+                if (used[0].Type.Name is "Breach Ring" or "Thief's Trinket" || used[0].Type.Id.Contains("Talisman")) output = output with { Corrupted = true };
                 rewards.Add(output); Use("five matching bases", used); list.RemoveRange(0, 5);
             }
         }
