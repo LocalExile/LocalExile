@@ -1512,8 +1512,9 @@ public sealed partial class AccountStash
     }
 
     /// <summary>
-    /// Takes <paramref name="amount"/> of an item type from the stash's stacks, in any tab (smallest stacks first), in one
-    /// save (a vendor takes its price from the stash too). Null (nothing changes) when the stash holds fewer.
+    /// Takes <paramref name="amount"/> of an item type from the stash's stacks, in any tab, leftmost tab first as the tab
+    /// buttons show them (Position, else index) and within a tab in slot order (row, then column), in one save (a vendor
+    /// takes its price from the stash too; callers pay from the inventory before they call this). Null (nothing changes) when the stash holds fewer.
     /// </summary>
     public Payment? Pay(uint itemType, int amount)
     {
@@ -1521,7 +1522,7 @@ public sealed partial class AccountStash
         lock (_lock)
         {
             var stacks = _tabs.SelectMany((t, tab) => t.Items.Where(i => i.Item.TypeHash == itemType).Select(i => (Tab: tab, Item: i)))
-                .OrderBy(s => s.Item.Item.StackSize).ToList();
+                .OrderBy(s => _tabs[s.Tab].Saved.Position ?? s.Tab).ThenBy(s => s.Tab).ThenBy(s => s.Item.Y).ThenBy(s => s.Item.X).ToList();
             if (stacks.Sum(s => (int)s.Item.Item.StackSize) < amount) return null;
             foreach (var (tab, s) in stacks)
             {
