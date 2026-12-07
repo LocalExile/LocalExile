@@ -377,6 +377,10 @@ public static class BossKits
         return BuildKit(player, variety, level, effects, defaultAttack, unique, keepFirst: true, modifiers, mapDamage);
     }
 
+    internal static IReadOnlyList<MonsterKitSkill> EncounterKit(Player player, MonsterCatalog.Variety variety,
+        byte level, IReadOnlyList<int> effects) => BuildKit(player, variety, level, effects, null, unique: true,
+            keepFirst: false, keepUnshaped: true);
+
     /// <summary>The entries of a kit for these effects, in order. <paramref name="keepFirst"/>: the first entry is kept whatever
     /// it does (it is the monster's own default attack); without it every entry must do something.</summary>
     static IReadOnlyList<MonsterKitSkill> BuildKit(Player player, MonsterCatalog.Variety variety, byte level,
