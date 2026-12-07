@@ -86,6 +86,9 @@ public static partial class Game
                 && Weapon().Staff)
                 shieldTotal += (long)player.EnergyShield.Maximum * staffEs / 100;
         }
+        // "Recover # Energy Shield when you Block Spell Damage" (Safeguard).
+        if (esOk && !attack && Get(Stat.RecoverXEnergyShieldOnSpellBlock) is int flatEs and > 0)
+            shieldTotal += flatEs;
 
         uint shield = (uint)Math.Min(uint.MaxValue, Math.Max(0, shieldTotal));
         if (life > 0) player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref leech.LifeInstantCarry, minimum: 1);

@@ -86,9 +86,13 @@ public class HeistCacheTests
         Assert.False(await encounter.Open(world.First, box));
         Assert.Equal("open", box.Stage);
 
-        var create = Assert.Single(world.Join(world.Second), r => r.Entity == box.Id);
-        Assert.Equal(AreaDelta.Kind.Create, create.Kind);
-        Assert.True(create.Bytes.AsSpan(18, 39).SequenceEqual(HeistCacheEncounter.CreateBody(box.Cell, box.Level, true)));
+        var joined = world.Join(world.Second).Where(r => r.Entity == box.Id).ToArray();
+        var create = Assert.Single(joined, r => r.Kind == AreaDelta.Kind.Create);
+        Assert.True(create.Bytes.AsSpan(18, 39).SequenceEqual(HeistCacheEncounter.CreateBody(box.Cell, box.Level, false)));
+        var chestOpen = Assert.Single(joined, r => r.Kind == AreaDelta.Kind.World
+            && r.Bytes.Length == InstanceProtocol.ChestUpdateLength
+            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(r.Bytes) == InstanceProtocol.ChestUpdateId);
+        Assert.Equal(1, chestOpen.Bytes[12]); // opened = true in place via 0x01bd
 
         // After a reload the saved text brings the cache back open, on the same object.
         var reloaded = new HeistCacheEncounter();

@@ -224,7 +224,7 @@ public sealed class EldritchAltarsTests
         AtlasProgress.Complete(data, threeMaps);
         int synced = EldritchInfluence.SyncKiracProgress(player, data, completedTier: 3);
         Assert.Equal(3, synced);
-        Assert.Equal(3, KiracProgress.For(stash).Tier);
-        Assert.Equal(2000, KiracProgress.For(stash).ShopRerollCost);
+        Assert.Equal(3, KiracTiers.For(stash).Tier);
+        Assert.Equal(2000, KiracTiers.For(stash).ShopRerollCost);
     }
 }

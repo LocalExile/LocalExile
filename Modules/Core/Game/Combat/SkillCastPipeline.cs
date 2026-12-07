@@ -592,6 +592,7 @@ public static partial class Game
             state.RecoveryGeneration = state.VaalUse!.RecoveryGeneration;
             if (state.Current()) state.RecordSpellWindup();
             await PublishVaalUse(player, state.VaalUse);
+            if (state.Current() && OnslaughtOnVaalUse(player)) await SendKillOnslaught(player);
         }
         if (!state.Current() || gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null)
         {
@@ -742,7 +743,14 @@ public static partial class Game
         // The instant's two areas are resolved at the endpoints accepted by the outgoing movement record.
         if (context.LocationInstant) return true;
         if (gem.Name is not null && IsMineDetonation(SkillsFor(player).EffectId(gem.Effect)))
-        { DetonateMinesLocked(player, AreaTime(player), state.To); return true; }
+        {
+            using (ProjectileMutation(player, advance: false))
+            {
+                if (!CanDetonateMines(player)) return false;
+                if (!context.DeferMineDetonation) DetonateMinesLocked(player, AreaTime(player), state.To);
+            }
+            return true;
+        }
         if (state.PlacedAdmission is { } placed)
             return await PlaceSkill(player, TryTriggerSocketedFlameDash(player, skillId, gem.Effect, state.To) ?? state.From,
                 state.To, placed, state.RecoveryGeneration, state.Current);
@@ -841,6 +849,16 @@ public static partial class Game
         if (state.VaalUse is not null && state.SpellCastMs is int arcCast && SkillsFor(player).EffectId(gem.Effect) == VaalArcEffect)
         {
             ScheduleVaalArc(player, gem, state.To, state.TargetId, state.Sequence, arcCast, context.SwingAt ?? AreaTime(player), state.VaalUse, state.Current);
+            return CompleteSupportedUse(true);
+        }
+        if (state.VaalUse is not null && state.SpellCastMs is int vaalFlameCast && SkillsFor(player).EffectId(gem.Effect) == VaalFlameblastEffect)
+        {
+            ScheduleVaalFlameblast(player, gem, state.To, state.Sequence, vaalFlameCast, context.SwingAt ?? AreaTime(player), state.VaalUse, state.Current);
+            return CompleteSupportedUse(true);
+        }
+        if (state.VaalUse is not null && state.SpellCastMs is int vaalBlightCast && SkillsFor(player).EffectId(gem.Effect) == VaalBlightEffect)
+        {
+            ScheduleVaalBlight(player, gem, state.To, vaalBlightCast, context.SwingAt ?? AreaTime(player), state.VaalUse, state.Current);
             return CompleteSupportedUse(true);
         }
         if (gem.Name is not null && state.VaalUse is not null && VaalImmortalCallSpell(player, gem.Effect))

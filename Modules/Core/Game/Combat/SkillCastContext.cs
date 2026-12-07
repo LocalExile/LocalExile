@@ -74,6 +74,8 @@ public static partial class Game
         public LacerateUse? Lacerate { get; init; }
         public SupportedGem? TriggeredSpellSource { get; init; }
         public IncinerateWave? IncinerateWave { get; init; }
+        public IReadOnlyList<(int X, int Y)>? SuspendExtraAreas { get; init; }
+        public SuspendedAreaSpell? SuspendedSpell { get; init; }
 
         // Hit callbacks & scheduled projectile session
         public Action<uint>? OnHit { get; init; }
@@ -114,6 +116,7 @@ public static partial class Game
         public bool MovedByCast { get; init; }
         public Action<Action>? OnShieldChargeReady { get; init; }
         public Action? InstantBuffStart { get; init; }
+        public bool DeferMineDetonation { get; init; }
 
         public SkillUseModifiers UseOverlay { get; init; } = SkillUseModifiers.Default;
     }
@@ -158,6 +161,7 @@ public static partial class Game
         public int WeaponWitherChance { get; init; }
         public string? SweepWeaponClass { get; init; }
         public string? SecondSweepWeaponClass { get; init; }
+        public bool SweepMeleeWeapon { get; init; }
         public bool TwoHandedMeleeSweep { get; init; }
         public ImpaleRules Impale { get; init; }
         public ImpaleRules CriticalImpale { get; init; }
@@ -236,6 +240,7 @@ public static partial class Game
         public int InterruptionGeneration;
         public int Action;
         public SupportedGem AdmittedGem = default!;
+        public (uint Id, (int X, int Y) At)? ProxyActor;
         public bool OwnerContact;
         public bool LinkedSource;
         public bool MirageProxy;

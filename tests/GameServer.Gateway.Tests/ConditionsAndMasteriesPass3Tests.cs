@@ -57,6 +57,7 @@ internal sealed class ConditionsAndMasteriesPass3Tests
         foreach (string kept in new[]
         {
             "no_extra_bleed_damage_while_moving",
+            "life_regeneration_per_minute_while_moving",
             "life_regeneration_rate_per_minute_%_while_moving",
             "life_regeneration_rate_per_minute_%_while_stationary",
             "mana_regeneration_rate_+%_while_moving",
@@ -66,6 +67,15 @@ internal sealed class ConditionsAndMasteriesPass3Tests
             Assert.Equal(StatConditions.State.None, StatConditions.Of(kept, moving));
             Assert.Null(StatConditions.Fold(kept, Exists));
         }
+
+        int RecoveryStat(uint stat) => stat switch
+        {
+            Stat.LifeRegenerationPerMinuteWhileMoving => 6000,
+            Stat.LifeRecoveryRatePlusPct => -20,
+            _ => 0,
+        };
+        Assert.Equal(0d, PanelStats.LifeRegeneration(PanelStats.WhileMoving(RecoveryStat, false), 1000).Life);
+        Assert.Equal(4800d, PanelStats.LifeRegeneration(PanelStats.WhileMoving(RecoveryStat, true), 1000).Life);
 
         // Weapon-holding suffixes: cast speed folds cleanly, dedicated staff/bow crit stats stay dedicated.
         var staff = new StatConditions.Subject(Flags: new Dictionary<string, bool> { ["_while_holding_staff"] = true });

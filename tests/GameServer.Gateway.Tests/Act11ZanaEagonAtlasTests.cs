@@ -68,6 +68,16 @@ public sealed class Act11ZanaEagonAtlasTests
         Assert.Contains(targetNode.Id, shapedRegions[0].RemainingNodeIds);
         Assert.Contains(AstrolabesAndVaults.LqfShapedRegionStarted, player.Character.LeagueQuestFlags);
 
+        // Nodes beyond the Voidstones (Nightmare) take neither an Astrolabe nor a Memory Thread; the client's text names why.
+        var beyond = AtlasProgress.Maps.First(n => n.IsNightmareMap);
+        Assert.Equal("Cannot apply Astrolabes to Maps beyond Voidstones.", AstrolabesAndVaults.RefusalFor(beyond, astrolabeType.Id));
+        Assert.False(AstrolabesAndVaults.TryApplyInTransaction(data, beyond, astrolabeType, out var refused));
+        Assert.Equal(AstrolabesAndVaults.NodeApplyKind.None, refused.Kind);
+        var fragmentNode = AtlasProgress.Maps.First(n => !n.IsNormalMap);
+        Assert.Contains("Unique Maps or Map Fragment areas", AstrolabesAndVaults.RefusalFor(fragmentNode, astrolabeType.Id));
+        Assert.Null(AstrolabesAndVaults.RefusalFor(targetNode, astrolabeType.Id));
+        Assert.Single(AstrolabesAndVaults.LoadShapedRegions(data));
+
         // Complete every map in the Shaped Region -> unlocks Memory Vault (LQF 1717) & LQF 1686.
         foreach (string nodeId in shapedRegions[0].RemainingNodeIds.ToArray())
             await AstrolabesAndVaults.OnMapCompleted(player, AtlasProgress.Find(nodeId)!);
@@ -173,8 +183,12 @@ public sealed class Act11ZanaEagonAtlasTests
 
         // 3. Atlas Anomalies (AtlasNode 166..181): discover -> unlock LQF + 1884 -> open via MapOpening with 0 items -> consume LQF.
         Assert.Equal(16, AtlasAnomalies.All.Count);
-        var discovered = await AtlasAnomalies.TryDiscoverOnMapCompletion(player, new Random(7), guaranteed: true);
-        Assert.NotNull(discovered);
+        // Not manifested without a T16 map in a Voidstone-elevated quadrant (no Voidstone is socketed here).
+        Assert.Empty(await AtlasAnomalies.TryDiscoverOnMapCompletion(player, 0, 15, new Random(7)));
+        Assert.Empty(await AtlasAnomalies.TryDiscoverOnMapCompletion(player, 0, 16, new Random(7)));
+        Assert.DoesNotContain(AtlasAnomalies.LqfAnomalyEncountered, player.Character.LeagueQuestFlags);
+        var discovered = Assert.Single(await AtlasAnomalies.TryDiscoverOnMapCompletion(player, 2, 16, new Random(7), guaranteed: true));
+        Assert.Equal(2, discovered.Region);
         Assert.Contains(discovered.UnlockLqf, player.Character.LeagueQuestFlags);
         Assert.Contains(AtlasAnomalies.LqfAnomalyEncountered, player.Character.LeagueQuestFlags);
 
@@ -193,6 +207,9 @@ public sealed class Act11ZanaEagonAtlasTests
             GameEvents.ResolveMapOpening(openReq);
             Assert.NotNull(openReq.Opening);
             Assert.Equal(discovered.AreaId, openReq.Opening.Area.Id);
+            Assert.False(openReq.Opening.Area.UsesAtlas);
+            Assert.True(openReq.Opening.Area.TierStats); // keeps the T16 monster stats without the Atlas tree
+            Assert.Equal(83, openReq.Opening.Area.Level);
             Assert.NotNull(openReq.ConsumeSlots);
             Assert.Empty(openReq.ConsumeSlots);
         }
@@ -206,5 +223,38 @@ public sealed class Act11ZanaEagonAtlasTests
         Assert.True(await AtlasAnomalies.ConsumeAnomaly(player, discovered.UnlockLqf));
         Assert.DoesNotContain(discovered.UnlockLqf, player.Character.LeagueQuestFlags);
         Assert.Contains(AtlasAnomalies.LqfAnomalyEncountered, player.Character.LeagueQuestFlags);
+
+        // The Nameless Seer's selection: three different drop-enabled uniques; Ipaatiki's: twice corrupted ones (two
+        // corruption implicits, never bricked to a rare).
+        var seerOffer = AtlasAnomalies.RollOffer(player, twiceCorrupted: false, new Random(3));
+        Assert.Equal(AtlasAnomalies.OfferSize, seerOffer.Count);
+        Assert.All(seerOffer, i => { Assert.Equal(ItemRarity.Unique, i.Rarity); Assert.Equal(83, i.ItemLevel); });
+        var vaalOffer = AtlasAnomalies.RollOffer(player, twiceCorrupted: true, new Random(3));
+        Assert.Equal(AtlasAnomalies.OfferSize, vaalOffer.Count);
+        Assert.All(vaalOffer, i =>
+        {
+            Assert.Equal(ItemRarity.Unique, i.Rarity);
+            Assert.True(i.Corrupted);
+            Assert.True(i.Mods.Count(m => m.Section == ModSection.Implicit) >= 1);
+        });
+
+        // Ventor's Strongbox: 250 Gold first, every next open 6 to 12 times dearer (324,000 to 5,184,000 for the fifth), and
+        // each open's reward builds (Ventor's Gamble, a unique, Threads, an exceptional support gem).
+        Assert.Equal(AtlasAnomalies.BoxFirstCost, new AtlasAnomalies.BoxProgress().Cost);
+        foreach (int seed in Enumerable.Range(0, 20))
+        {
+            var costRandom = new Random(seed);
+            uint cost = AtlasAnomalies.BoxFirstCost;
+            for (int open = 1; open < AtlasAnomalies.BoxMaxOpens; open++) cost = AtlasAnomalies.NextBoxCost(cost, costRandom);
+            Assert.InRange(cost, 324_000u, 5_184_000u);
+        }
+        var rewardRandom = new Random(11);
+        for (int i = 0; i < 40; i++)
+        {
+            var reward = Assert.IsType<List<Item>>(AtlasAnomalies.RollBoxReward(player, rewardRandom));
+            Assert.NotEmpty(reward);
+            // 20 Threads are stacks of the base's size, never one over-sized stack.
+            Assert.All(reward, r => Assert.True(r.StackSize <= 10));
+        }
     }
 }

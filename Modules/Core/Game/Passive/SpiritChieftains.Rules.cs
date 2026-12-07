@@ -242,8 +242,9 @@ public static partial class Game
         {
             if (!CanHaveMinion(stats, OwnedMinionFamily.Other)) return;
             StatsChangeIn(buff.Until - AreaTime(player));
+            int effect = stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
             foreach (var (key, value) in buff.Stats)
-                stats[key] = (int)Math.Clamp((long)stats.GetValueOrDefault(key) + value, int.MinValue, int.MaxValue);
+                stats[key] = ActorScale.Add(key, stats.GetValueOrDefault(key), ScaleReceivedBuff(value, effect));
         }
     }
 

@@ -11,7 +11,7 @@ Phrecia class's and are not covered here. Every stat is applied through its sum,
 | Heirophant1, 13 | `mana_regeneration_rate_+%` 20, `arcane_surge_effect_+%` 20 | `PanelStats.ManaPerMinute`, `WithSupportGemBuffs` |
 | Heirophant2, 3 | `mana_regeneration_rate_+%` 20, `summon_totem_cast_speed_+%` 20 | `ManaPerMinute`, `PlaceTotem` |
 | Heirophant4, 5, 6 | `mana_regeneration_rate_+%` 20, `maximum_mana_+%` 8 | `ManaPerMinute`, pools |
-| Heirophant15 | `mana_regeneration_rate_+%` 20, `sigil_damage_+%` 14 | regeneration only: no Brand executes (below) |
+| Heirophant15 | `mana_regeneration_rate_+%` 20, `sigil_damage_+%` 14 | `ManaPerMinute`, `PlayerHitDamage` (Brand damage) |
 | Divine Guidance (922) | `maximum_mana_+%` 30, `base_damage_removed_from_mana_before_life_%` 10 | pools, `PlayerDamageTaken` |
 | Divine Guidance | `additive_mana_modifiers_apply_to_damage_at_30%_value` | `Hierophant.PlayerStats` (`damage_+%`) |
 | Sanctuary of Thought (29026) | `mana_%_to_add_as_energy_shield` 20, `mana_regeneration_rate_per_minute_%` 60 | `IncomingResourceDefences.Maximum`, `ManaPerMinute` |
@@ -24,7 +24,7 @@ Phrecia class's and are not covered here. Every stat is applied through its sum,
 | Illuminated Devotion | `non_damaging_ailment_effect_+%_on_self_while_you_have_arcane_surge` -50 | `WithSupportGemBuffs`, `PlayerElementalAilments` |
 | Arcane Blessing (40510) | `gain_arcane_surge_on_spell_hit_by_you_or_your_totems` | `ArcaneSurgeOnSpellHitLocked` |
 | Arcane Blessing | `arcane_surge_on_you_spell_damage_+%_final_from_hierophant` 20 | `WithSupportGemBuffs`, `PlayerHitDamage.SpellMore` |
-| Sign of Purpose (51492) | `sigil_recall_cooldown_speed_+%` 100, `brand_activation_rate_+%_final_during_last_20%_of_active_duration` 100 | not applied (below) |
+| Sign of Purpose (51492) | `sigil_recall_cooldown_speed_+%` 100, `brand_activation_rate_+%_final_during_last_20%_of_active_duration` 100 | `Brands`: recall cooldown; the more activation frequency once 75% of the attached duration expired (the client's text for that stat, despite its name) |
 
 ## Arcane Surge
 
@@ -52,8 +52,6 @@ Phrecia class's and are not covered here. Every stat is applied through its sum,
 
 ## Not applied
 
-- Brands: no Brand skill executes (no attachment, activation or recall), so `sigil_damage_+%`, Sign of Purpose's recall
-  cooldown and activation frequency have nothing to act on.
 - The non-damaging reduction acts on chill, shock, scorch and brittle: the player's freeze has no magnitude here, and
   sap is not inflicted on the player.
 - Arcane Blessing on hit executors outside the area and projectile paths (the default attack is not a spell).

@@ -52,8 +52,13 @@ static class IncomingDamagingAilmentTestCases
         Assert.True(player.IncomingAilments.Idle);
         Game.ApplyMonsterDamagingAilmentsLocked(player, 1, monster, range, false, now, attack: false, prepared: Stats());
         Assert.Equal(70, player.IncomingAilments.BleedPerSecond(now), 8);
+        player.LightningGroundDotCarry = 0.75;
         player.InvalidateIncomingHits();
         Assert.True(player.IncomingAilments.Idle);
+        Assert.Equal(0.75, player.LightningGroundDotCarry);
+        player.PlayerLife = 0;
+        player.InvalidateIncomingHits();
+        Assert.Equal(0, player.LightningGroundDotCarry);
         player.Closed = true;
     }
 

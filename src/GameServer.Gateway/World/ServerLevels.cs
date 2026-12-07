@@ -658,7 +658,8 @@ public static class ServerLevels
             && !type.Contains("/QuestChests/", StringComparison.OrdinalIgnoreCase)
             && !type.Contains("/StrongBoxes/", StringComparison.OrdinalIgnoreCase)
             && !type.Contains("/Labyrinth/", StringComparison.OrdinalIgnoreCase)
-            && !type.Contains("/League", StringComparison.OrdinalIgnoreCase));
+            && !type.Contains("/League", StringComparison.OrdinalIgnoreCase)
+            && !type.Contains("TrickChest", StringComparison.OrdinalIgnoreCase));
 
     static bool WithinReach(byte[] cells, int w, int h, int x, int y, int r)
     {

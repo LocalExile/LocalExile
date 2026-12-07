@@ -2,6 +2,7 @@ using GameServer.Core;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
+using GameServer.Modules.Atlas;
 
 namespace GameServer.Gateway.Tests;
 
@@ -29,6 +30,22 @@ public sealed class AtlasMapAdmissionTests
         Assert.NotNull(strandOpen);
         Assert.Equal(ordinary.Hash16, strandOpen.Area.Hash16);
         Assert.Equal(83, strandOpen.Area.Level);
+
+        // A generic map below the node's tier is refused by the Atlas gate; an equal or higher tier passes.
+        Assert.True(ordinary.Tier > 1);
+        var lowKey = Slot(items.ByHash(atlas.KeyOfTier(1)!.Value)!);
+        MapOpening Gate(MapDevice.Slot map)
+        {
+            var slots = new[] { map };
+            var request = new MapOpening(f.Player, slots, false, device.Check(slots, name, items.Mods, out string why), why);
+            MapTierGate.Check(request);
+            return request;
+        }
+        var low = Gate(lowKey);
+        Assert.Null(low.Opening);
+        Assert.Contains($"Requires at least tier {ordinary.Tier}", low.Reason);
+        Assert.NotNull(Gate(tier16).Opening);
+        Assert.NotNull(Gate(Slot(items.ByHash(atlas.KeyOfTier(ordinary.Tier)!.Value)!)).Opening);
 
         Assert.Null(device.Check([nightmareKey], name, items.Mods, out string wrongForOrdinary));
         Assert.Contains("cannot be used", wrongForOrdinary);

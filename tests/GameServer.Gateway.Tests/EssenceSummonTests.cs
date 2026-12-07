@@ -243,6 +243,8 @@ public sealed class EssenceSummonTests : IDisposable
         Assert.False(Game.QueueEssenceDeathSpawnLocked(peer, 42, source));
         Assert.Null(Game.EssenceDeathDefinitionFor(0));
         Assert.Null(Game.EssenceDeathDefinitionFor(999));
+        // Elder nova on death casts through the one-shot strongbox daemon path; its daemon must be writable.
+        Assert.True(Game.Monsters.Find("6390")!.Supported);
 
         var insect = new SpawnedMonster("insect", new(300, 300, 30), 105, 6, 100)
         { Variety = Game.Monsters.Find(Game.EssenceExplosiveInsect), Level = 70, ActionGeneration = 17 };

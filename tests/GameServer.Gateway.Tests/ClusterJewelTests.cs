@@ -118,7 +118,15 @@ public class ClusterJewelTests
         player.Character.RefundPoints = 5;
         player.Character.SavedPassiveProgress = new(default, player.Character.Passives, player.Character.MasteryEffects, 5);
 
-        Game.SpendClusterRemoval(player);
+        // Taking out a large cluster jewel with one of its sockets allocated refunds its subtree for one refund point.
+        var large = Program.Items.Find("Large Cluster Jewel")!;
+        var jewel = ClusterJewels.Create(large, ClusterJewels.FindTheme(large.Cluster!, "Fire Damage"), 8, 2)!;
+        var placed = new InventoryItem(7001, 20, 0, jewel);
+        Game.ItemsOf(player).Put(PlayerInventories.PassiveJewels, placed);
+        var layout = ClusterJewelLayout.For(20, jewel)!;
+        player.Character.ClusterPassives.Add((ushort)(layout.Base
+            + layout.ByOffset.First(p => p.Value == ClusterJewelLayout.Kind.Socket).Key));
+        await Game.PickUpItem(player, new(PlayerInventories.InventoryId(PlayerInventories.PassiveJewels), placed.Id, 3, 0, 0));
         Assert.Equal((ushort)4, player.Character.RefundPoints);
 
         byte baseClass = (byte)Program.Skills.ClassFor(player.Character.ClassRow).IntegerId;

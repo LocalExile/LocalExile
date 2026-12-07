@@ -92,6 +92,7 @@ public static class StatConditions
         "spell_block_while_dual_wielding_%",
         FullShieldSuppression,
         // PanelStats.WhileMoving consumes these live from player.Walk.Moving(now).
+        "life_regeneration_per_minute_while_moving",
         "life_regeneration_rate_per_minute_%_while_moving",
         "life_regeneration_rate_per_minute_%_while_stationary",
         "mana_regeneration_rate_+%_while_moving",
@@ -139,6 +140,17 @@ public static class StatConditions
         "wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%",
         "damage_+1%_per_X_strength_when_in_main_hand",
         "physical_damage_reduction_rating_+1%_per_X_strength_when_in_off_hand",
+        // Focus-gated stats with custom or irregular effects evaluated directly by Focus/Fortification/Ailment logic.
+        "immune_to_status_ailments_while_focused",
+        "evasion_rating_%_as_life_regeneration_per_minute_during_focus",
+        "max_fortification_while_focused_+1_per_5",
+        "enemy_life_leech_from_any_damage_permyriad_while_focused",
+        "enemy_mana_leech_from_any_damage_permyriad_while_focused",
+        // Foulborn elemental luck: HitRollModifiers reads these ids; the lightning one's plain name is a stat of this
+        // build, and folding onto it would leave the roll with nothing.
+        "extra_damage_rolls_with_fire_damage_if_have_blocked_attack_recently",
+        "extra_damage_rolls_with_cold_damage_if_have_suppressed_spell_damage_recently",
+        "extra_damage_rolls_with_lightning_damage_if_have_blocked_spell_recently",
     };
 
     const string FullShieldSuppression = "spell_damage_%_suppressed_while_on_full_energy_shield";
@@ -188,6 +200,7 @@ public static class StatConditions
         "_when_on_full_life", "_when_on_low_life", "_when_not_on_low_life", "_when_on_full_mana", "_when_on_low_mana",
         "_while_you_have_energy_shield", "_while_you_have_arcane_surge", "_while_at_max_rage",
         "_while_tincture_active", "_while_unencumbered", "_while_wielding_two_different_weapon_types",
+        "_while_focused", "_during_focus",
     ];
 
     const string MagicRingCondition = "_if_magic_ring_equipped";
@@ -476,6 +489,8 @@ public static class StatConditions
             "unaffected_by_bleeding" or "unaffected_by_bleed" => "base_unaffected_by_bleeding",
             "unaffected_by_poison" => "base_unaffected_by_poison",
             "damage_removed_from_mana_before_life_%" => "base_damage_removed_from_mana_before_life_%",
+            "skills_cost_no_mana" => "no_mana_cost",
+            "status_ailments_you_inflict_duration_+%" => "base_all_ailment_duration_+%",
             "physical_damage_reduction_%" or "additional_physical_damage_reduction_%" => "base_additional_physical_damage_reduction_%",
             "minimum_added_cold_damage" => "global_minimum_added_cold_damage",
             "maximum_added_cold_damage" => "global_maximum_added_cold_damage",
@@ -777,7 +792,8 @@ public static class StatConditions
         if (statId == FullShieldSuppression || IsRecipientRule(statId)) return static _ => State.None;
         // PanelStats.WhileMoving evaluates these live against player.Walk.Moving(now); keep them intact on their own ids.
         // TotemSummonedLocked reads Sleepless Sentries on pre-summon playerStats before SummonedTotem is recorded.
-        if (statId is "life_regeneration_rate_per_minute_%_while_moving"
+        if (statId is "life_regeneration_per_minute_while_moving"
+            or "life_regeneration_rate_per_minute_%_while_moving"
             or "life_regeneration_rate_per_minute_%_while_stationary"
             or "mana_regeneration_rate_+%_while_moving"
             or "has_onslaught_if_totem_summoned_recently"

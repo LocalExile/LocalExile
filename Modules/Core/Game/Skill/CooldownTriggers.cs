@@ -346,7 +346,7 @@ public static partial class Game
         else if (IsMineDetonation(effect))
         {
             if (!player.Placed.All.Values.Any(mine => mine.Mine && double.IsPositiveInfinity(mine.DetonateAt)
-                && now < mine.Until && MineCanDetonateFrom(mine, aim))) return;
+                && now < mine.Until && MineCanDetonateFrom(mine, aim, now))) return;
             release = () => DetonateMinesLocked(player, now);
         }
         else if (IsBrandRecall(player, gem.Effect))

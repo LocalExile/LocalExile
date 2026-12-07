@@ -14,6 +14,8 @@ internal static class ScarabTempestAssertions
         using var sources = GameEvents.PlayerStatSources.Add("Game", Game.PlayerDebuffStats);
         MapTempests.LoadGameData();
         Assert.Null(MapTempests.ForArea(fixture.Player));
+        Assert.True(MapEnemyAuras.Enabled(MapMods.None.WithFragmentStat(Stat.MapPlayerBaseAuraSkillsAffectingAlliesAlsoAffectEnemies, 1)));
+        Assert.False(MapEnemyAuras.Enabled(MapMods.None)); Assert.Null(MapEnemyAuras.ForArea(fixture.Player));
         static Task Tick(Player player) => Assert.IsType<Func<Player, double, Task>>(MapTempests.ForArea(player))(player, 0);
         var playerBuff = Assert.IsType<MapTempests.Definition>(MapTempests.PlayerBuff);
         var monsterBuff = Assert.IsType<MapTempests.Definition>(MapTempests.MonsterBuff);

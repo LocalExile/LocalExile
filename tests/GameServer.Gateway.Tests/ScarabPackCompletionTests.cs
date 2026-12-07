@@ -36,6 +36,8 @@ public sealed class ScarabPackCompletionTests
         Assert.Empty(request.UnhandledContent);
         Assert.Equal(8, request.Opening!.Mods.Get(MapScarabPacks.AdversariesCountStat));
         var area = Game.InstancePacks("MapWorldsBeach", hash, 505)!;
+        // Multifarious (map_additional_number_of_packs_to_choose) widens the pool draw by its value.
+        Assert.Equal(area.Scattered.Count + 3, Game.InstancePacks("MapWorldsBeach", hash, 505, 3)!.Scattered.Count);
         var additional = Assert.Single(MapScarabPacks.Requests(request.Opening.Mods, area));
         Assert.True(additional.MirrorRare); Assert.Equal(8, additional.Count);
         Assert.NotEmpty(additional.Packs);

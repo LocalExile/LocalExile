@@ -143,6 +143,8 @@ public class VendorItemLevelTests : IDisposable
         var rotated=Open(92);
         Assert.Empty(first.Finite.Values.Intersect(rotated.Finite.Values));
         var allNew=Open(94); Assert.Empty(first.Finite.Values.Intersect(allNew.Finite.Values));
+        // Another test may have unloaded the module that owns the provider (TestEnvironment registers it once).
+        VendorStock.Provide("Vendors",KiracStock.Kind,new KiracStock());
         VendorStock.Window Kirac(string character) => VendorStock.Open(character,"Standard","Metadata/NPC/Epilogue/KiracHideout",91,
             catalog,rolls,skills,[],items.NewItemId,LeagueRules.Standard,false,notes,random:new Random(2),account:stash);
         var kirac=Kirac(name);
@@ -157,18 +159,43 @@ public class VendorItemLevelTests : IDisposable
         }
         Assert.All(kirac.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"),
             i=>Assert.Equal("Metadata/Items/Maps/MapKeyTier1",catalog.ByHash(i.Item.TypeHash)!.Id));
-        Assert.Equal(1000,KiracProgress.For(stash).ShopRerollCost);
+        // Maps cost the client's native Gold per tier (ItemCostPerLevel), plus one Chance (magic) or three (rare), and a Wisdom
+        // (unidentified magic) or a Chance (rare) more.
+        uint goldHash=catalog.Find(ItemDrops.GoldId)!.Hash, chanceHash=catalog.Find("Orb of Chance")!.Hash;
+        uint[] goldByTier=[1000,1250,1500,1750,2000,3000,3250,3500,3750,4000,6000,6500,7000,7500,8000,9000];
+        void AssertMapPrices(VendorStock.Window window)
+        {
+            foreach (var map in window.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"))
+            {
+                int mapTier=int.Parse(catalog.ByHash(map.Item.TypeHash)!.Id["Metadata/Items/Maps/MapKeyTier".Length..]);
+                Assert.Equal(goldByTier[mapTier-1],Assert.Single(map.Item.Price,p=>p.TypeHash==goldHash).Amount);
+                uint chance=(uint)map.Item.Price.Where(p=>p.TypeHash==chanceHash).Sum(p=>p.Amount);
+                Assert.Equal(map.Item.Rarity switch { ItemRarity.Magic=>1u, ItemRarity.Rare=>map.Item.Identified ? 3u : 4u, _=>0u },chance);
+                Assert.Equal(map.Item.Rarity==ItemRarity.Magic ? 1u : 0u,
+                    (uint)map.Item.Price.Where(p=>p.TypeHash==catalog.Find("Scroll of Wisdom")!.Hash).Sum(p=>p.Amount));
+            }
+        }
+        AssertMapPrices(kirac);
+        // Ruthless prices from the same native rows (CostHardmode is the same Gold).
+        var ruthless=VendorStock.Open(name,"Ruthless","Metadata/NPC/Epilogue/KiracHideout",91,catalog,rolls,skills,[],items.NewItemId,
+            LeagueRules.Standard,true,notes,random:new Random(2),account:stash);
+        AssertMapPrices(ruthless);
+        Assert.Equal(1000,KiracTiers.For(stash).ShopRerollCost);
         Assert.Equal(kirac.Finite.Values.Order(),Kirac("AnotherCharacter").Finite.Values.Order());
         Assert.True(KiracProgress.Complete(stash,"MapWorldsBeach",1));
         Assert.False(KiracProgress.Complete(stash,"MapWorldsBeach",5));
         Assert.Equal("5",stash.ModuleData("vendors.highestTier"));
-        Assert.Equal(2,KiracProgress.For(stash).Tier);
-        Assert.Equal(1500,KiracProgress.For(stash).ShopRerollCost);
+        Assert.Equal(2,KiracTiers.For(stash).Tier);
+        Assert.Equal(1500,KiracTiers.For(stash).ShopRerollCost);
         Assert.Empty(kirac.Finite.Values.Intersect(Kirac(name).Finite.Values));
         Assert.True(KiracProgress.Complete(stash,"MapWorldsStrand",2));
-        Assert.Equal(2,KiracProgress.For(stash).Tier);
+        Assert.Equal(2,KiracTiers.For(stash).Tier);
         Assert.True(KiracProgress.Complete(stash,"MapWorldsDunes",2));
-        Assert.Equal(3,KiracProgress.For(stash).Tier);
+        Assert.Equal(3,KiracTiers.For(stash).Tier);
+        var tierThree=Kirac(name);
+        AssertMapPrices(tierThree);
+        Assert.All(tierThree.Tabs.SelectMany(t=>t.Items).Where(i=>catalog.ByHash(i.Item.TypeHash)!.Class=="MapKey"),
+            i=>Assert.InRange(int.Parse(catalog.ByHash(i.Item.TypeHash)!.Id["Metadata/Items/Maps/MapKeyTier".Length..]),1,3));
         AccountStash.Forget(name); stash=AccountStash.For(name,catalog);
         Assert.Equal(3,KiracProgress.Completed(stash).Count);
         Assert.Equal("5",stash.ModuleData("vendors.highestTier"));

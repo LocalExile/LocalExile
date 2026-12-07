@@ -78,8 +78,10 @@ public static partial class Game
         using var setupStats = new PlayerStatScope(player);
         var currentGem = SupportedSkill(player, skillId);
         state.AdmittedGem = state.Lacerate?.Source ?? overlay.FlurryRelease?.Source ?? overlay.InfernalBlast?.Source
-            ?? overlay.RetainedAttack?.Gem ?? overlay.TriggeredSpellSource ?? currentGem;
-        state.OwnerContact = overlay.RetainedAttack?.ProxyActor is null;
+            ?? overlay.RetainedAttack?.Gem ?? overlay.SuspendedSpell?.Source ?? overlay.TriggeredSpellSource ?? currentGem;
+        state.ProxyActor = overlay.RetainedAttack?.ProxyActor
+            ?? (overlay.SuspendedSpell is { } mirage ? (mirage.Actor, mirage.Origin ?? state.From) : null);
+        state.OwnerContact = state.ProxyActor is null;
         state.LinkedSource = state.OwnerContact && (overlay.RetainedAttack is null && overlay.InfernalBlast is null
             && overlay.FlurryRelease is null && state.Lacerate is null
             || currentGem.Effect == state.AdmittedGem.Effect
@@ -381,7 +383,7 @@ public static partial class Game
             : SkillMultiStrike.StrikeCount(SkillsFor(player).EffectId(gem.Effect), state.SkillStat(global::Stat.BaseSkillNumberOfAdditionalHits),
                 context.Immediate, context.ChannelGeneration is not null, state.Spell, state.Wave);
         state.AlreadyHit = overlay.PriorTargets ?? SkillMultiStrike.SnapshotPriorTargets(overlay.Once, state.Strikes);
-        state.Ring = !context.Immediate && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action;
+        state.Ring = (!context.Immediate || overlay.SuspendedSpell is not null) && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action;
         state.TravellingSweep = state.Ring || state.Wave || state.VaalWave || state.Fissure || overlay.IncinerateWave is not null;
         int frostboltCap = state.Ring ? state.SkillStat(global::Stat.IceNovaNumberOfFrostBoltsToCastOn) : 0;
         state.Hexblast = IsHexblastEffect(state.EffectId);
@@ -400,6 +402,10 @@ public static partial class Game
             if (state.EffectId == VaalReapEffect && context.Repeat == 0)
                 ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius, state.DamageMore, now);
             state.AddedChaos = state.Sacrifice?.AddedChaos() ?? 0;
+            if (overlay.SuspendExtraAreas is not null && state.OwnerContact && context.TriggeredCurrent is null
+                && player.ActionInterruptionGeneration == state.InterruptionGeneration)
+                (overlay.ScheduledSession ?? ProjectilesFor(player)).SuspendAreaSpell(gem, state.AdmittedGem, state.From, state.To,
+                    state.Radius, overlay.SuspendExtraAreas, state.DamageMore, state.HitAndAilmentMore, state.AddedChaos, state.Discharge);
             // A freeze or stun that landed after this stage was paid interrupts it before the sweep.
             if (context.ChannelGeneration is not null
                 && PlayerActionBlocked(player, AreaTime(player), AreaTime(player))) return false;
@@ -642,13 +648,23 @@ public static partial class Game
 
             bool shapeUsesNearby = overlay.Boneshatter is not null || state.Lacerate is not null
                 || state.Cleave is not null || state.ReaveArc is not null || state.CrushingFist || overlay.NearbyOnly || state.ShockConduit;
+            bool flameDashSegment = state.Spell && IsFlameDashEffect(state.EffectId) && state.From != state.Centre && overlay.ContactTargets is null;
+            static double PointToSegmentDistance((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
+            {
+                double dx = b.X - a.X, dy = b.Y - a.Y;
+                double lenSq = dx * dx + dy * dy;
+                if (lenSq <= 0) return Dist(p, a);
+                double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0, 1);
+                double px = a.X + t * dx - p.X, py = a.Y + t * dy - p.Y;
+                return Math.Sqrt(px * px + py * py);
+            }
             IEnumerable<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)> TargetsAt((int X, int Y) c) =>
                 (overlay.ContactTargets is null
                     ? (shapeUsesNearby ? player.Area.MonstersNear(c, state.Radius) : player.Area.Monsters)
                     : overlay.ContactTargets.Select(id => new KeyValuePair<uint, SpawnedMonster>(id, player.Area.Monsters.GetValueOrDefault(id)!))
                         .Where(entry => entry.Value is not null))
                 .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-                .Select(e => (e.Key, e.Value, e.At, Distance: Dist(e.At, c)))
+                .Select(e => (e.Key, e.Value, e.At, Distance: flameDashSegment ? PointToSegmentDistance(e.At, state.From, c) : Dist(e.At, c)))
                 .Where(e => e.Key != overlay.ExcludeMonster && e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null
                     && (overlay.SingleStrikeTarget is null || e.Key == overlay.SingleStrikeTarget)
                     && (e.Distance <= reachLimit + (state.CrushingFist ? LivingCollision.Size(e.Value) : 0)
@@ -804,7 +820,8 @@ public static partial class Game
             if (state.Hexblast)
             {
                 var primary = state.TargetId != 0 ? found.Find(entry => entry.Key == state.TargetId)
-                    : found.OrderBy(entry => entry.Distance).ThenBy(entry => entry.Key).FirstOrDefault();
+                    : found.OrderByDescending(entry => HexblastHex(entry.Value, now) is not null)
+                        .ThenBy(entry => entry.Distance).ThenBy(entry => entry.Key).FirstOrDefault();
                 found.Clear();
                 if (primary.Value is not null)
                 {
