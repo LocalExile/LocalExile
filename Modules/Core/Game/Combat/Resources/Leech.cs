@@ -136,17 +136,17 @@ public static partial class Game
         int directDamage, LeechSources sources, uint targetId, bool critical = false)
     {
         if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
-        if (sources.Attack)
-        {
-            DamagePacket Extra(string pool) => DamageTypes.ConversionOrder.Aggregate(DamagePacket.Empty,
-                (p, type) => p.Add(DamagePacket.Of(type, target.Curses[Stat.Of(pool + "_leech_on_any_damage_when_hit_by_attack_permyriad")],
-                    target.Curses[Stat.Of(pool + "_leech_on_any_damage_when_hit_by_attack_permyriad")])));
-            sources = sources with { Life = sources.Life.Add(Extra("life")), Mana = sources.Mana.Add(Extra("mana")),
-                GainOnHit = (sources.GainOnHit.Life + target.Curses[Stat.LifeGrantedWhenHitByAttacks],
-                    sources.GainOnHit.Mana + target.Curses[Stat.ManaGrantedWhenHitByAttacks], sources.GainOnHit.EnergyShield) };
-        }
         double now = ProjectileWorldTime(player);
         long extraLife = 0, extraMana = 0, extraEs = 0;
+        var gain = sources.GainOnHit;
+        if (sources.Attack && target.HasCurses)
+        {
+            var curses = target.Curses;
+            extraLife = Math.Max(0, curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad]);
+            extraMana = Math.Max(0, curses[Stat.ManaLeechOnAnyDamageWhenHitByAttackPermyriad]);
+            gain.Life += curses[Stat.LifeGrantedWhenHitByAttacks];
+            gain.Mana += curses[Stat.ManaGrantedWhenHitByAttacks];
+        }
         if (sources.LifeLeechVsBleeding > 0 && target.Bleeds.IgnitedAt(now)) extraLife += sources.LifeLeechVsBleeding;
         if (sources.LifeLeechVsShocked > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0)
             extraLife += sources.LifeLeechVsShocked;
@@ -194,7 +194,6 @@ public static partial class Game
             player.PlayerMana >= UnreservedMana(player), player.EnergyShield.Current >= player.EnergyShield.Maximum,
             sources.Attack, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant);
         if (instant.Life > 0 && RecoverVampiricRecipients(player, instant.Life, now)) instant.Life = 0;
-        var gain = sources.GainOnHit;
         var cursedGain = sources.GainOnCursedAttackHit;
         if (sources.Attack && (cursedGain.Life > 0 || cursedGain.Mana > 0) && target.HasCurses
             && target.Curses.All.Values.Any(curse => curse.Until > now))
