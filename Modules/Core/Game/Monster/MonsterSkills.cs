@@ -1321,6 +1321,78 @@ public static partial class MonsterSkills
                 StunDurationIncrease = stats.GetValueOrDefault(Stat.ShieldChargeStunDurationPlusPctMaximum) * fraction,
             });
         }
+        if (arrived && stats.GetValueOrDefault(Stat.ShieldChargeEndSlideDistance) is > 0 and var slide
+            && stats.GetValueOrDefault(Stat.ShieldChargeEndSlideSpeed) is > 0 and var slideSpeed)
+            await SlideMonsterCharge(player, id, m, action, from, target, slide, slideSpeed, walkSpeed);
+    }
+
+    static async Task PlayTituciusCharge(Player player, uint id, SpawnedMonster monster, int action,
+        MonsterAttack attack, MonsterSkillUse use)
+    {
+        var area = player.Area;
+        TituciusCharge.Route? route = null;
+        (int X, int Y) chargeFrom = default;
+        double arrival = 0;
+        ushort sequence = player.NextActionSequence();
+        bool sent = await SendMonsterAction(player, id, monster, action, () =>
+        {
+            double now = AreaTime(player);
+            double start = LockstepOrderStart(player, now);
+            var from = monster.Walk.Position(start);
+            route = TituciusCharge.Plan(player, monster, from, player.Walk.Position(start), use.Stats);
+            if (route is not { } planned || MonsterSwingOrderLocked(player, monster, attack, action, false,
+                    attack.Seconds, now, sequence) is not { } order)
+                return null;
+            sequence = order.Sequence;
+            chargeFrom = from;
+            arrival = order.StartedAt + planned.Seconds;
+            monster.BusyUntil = Math.Max(monster.BusyUntil, arrival + player.LockstepActionTail);
+            monster.Walk.Slide(planned.At.X, planned.At.Y, planned.Seconds, order.StartedAt);
+            SetChargeProjectileBlock(monster, arrival);
+            return InstanceProtocol.ActionStarted(id, from.X, from.Y, planned.At.X, planned.At.Y,
+                attack.SkillId, sequence, player.MonsterOrderFlags);
+        }, $"monster 0x{id:x} ({monster.Label}) starts a timed charge");
+        if (!sent || route is not { } completed || !await WaitMonsterActionTime(player, id, monster, action, arrival))
+            return;
+        foreach (var peer in player.Frames.Players().Where(peer => ReferenceEquals(peer.Area, area)).ToArray())
+            await MonsterAreaHit(peer, id, monster, attack with { Use = null }, action, completed.At,
+                TituciusCharge.ImpactRadius * monster.Effects.AreaScaleFactor, sequence);
+        if (ReferenceEquals(player.Area, area))
+            await TituciusCharge.ReleaseOrbs(player, id, monster, action, chargeFrom, completed.At);
+    }
+
+    static async Task SlideMonsterCharge(Player player, uint id, SpawnedMonster monster, int action,
+        (int X, int Y) from, (int X, int Y) target, int slide, double speed, double walkSpeed)
+    {
+        double run = Dist(from, target);
+        if (run < 1) return;
+        double ends = 0;
+        bool moved = await SendMonsterAction(player, id, monster, action, () =>
+        {
+            double now = AreaTime(player);
+            var at = monster.Walk.Position(now);
+            var end = (at.X + (int)Math.Round((target.X - from.X) * slide / run),
+                at.Y + (int)Math.Round((target.Y - from.Y) * slide / run));
+            var last = at;
+            int size = Math.Max(0, LivingCollision.Size(monster));
+            foreach (var cell in ClientPathfinder.Line(at, end))
+            {
+                if (cell == at) continue;
+                if (player.Barrier.Contains(cell) || !player.Layout.WalkableFor(cell.X, cell.Y, size)) break;
+                last = cell;
+            }
+            if (last == at) return null;
+            monster.Walk.SetSpeed(speed, now);
+            monster.Walk.Charge(last.X, last.Y, slide + 1, now);
+            monster.Walk.ChargesThrough = true;
+            ends = monster.Walk.ArrivesAt;
+            monster.BusyUntil = Math.Max(monster.BusyUntil, ends + player.LockstepActionTail);
+            return InstanceProtocol.MoveTo(id, last.X, last.Y, (float)speed, InstanceProtocol.FollowTerrain);
+        }, $"monster 0x{id:x} completes its shield charge slide");
+        if (!moved) return;
+        await WaitMonsterActionTime(player, id, monster, action, ends);
+        monster.Walk.SetSpeed(walkSpeed, AreaTime(player));
+        monster.Walk.ChargesThrough = false;
     }
 
     static (int X, int Y)? ChargeThroughLanding(Player player, SpawnedMonster m,
