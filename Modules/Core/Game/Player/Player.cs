@@ -1453,7 +1453,7 @@ public static partial class Game
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
         bool zealotsOath = false, convertLifeRegen = false, vaalPact = false, piousEsActive = false;
         bool recoverySampleMoving = false;
-        bool cleanseCurses = false, cleanseAilments = false, suppressLifeRegeneration = false;
+        bool cleanseCurses = false, cleanseAilments = false;
         double? periodicRegenStart = null, periodicShieldRegenStart = null, periodicCleanseStart = null;
         double? masteryRecoveryStart = null;
         int masteryRecoveryDivisor = 0;
@@ -1526,7 +1526,6 @@ public static partial class Game
                     lifeRegenFactor = LifeRegenerationKeystoneFactor(RecoveryStat);
                     zealotsOath = PanelStats.ZealotsOath(RecoveryStat);
                     if (zealotsOath) lifeRate = 0;
-                    suppressLifeRegeneration = RecoveryStat(Stat.LifeRecoveryFromRegenerationIsNotApplied) != 0;
                     masteryRecoveryDivisor = RecoveryStat(Stat.Recover1LifePerXLifeRegenerationPerMinuteEvery4Seconds);
                     masteryRecoveryStart = masteryRecoveryDivisor > 0 && player.PlayerLife > 0
                         ? masteryRecoveryStart ?? now : null;
@@ -1816,10 +1815,7 @@ public static partial class Game
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
-                    bool continuousLife = !zealotsOath && !suppressLifeRegeneration;
-                    if (continuousLife) nonFlaskLife += siphon.Life;
-                    if (zealotsOath && !suppressLifeRegen)
-                        nonFlaskLife = leeched.Life + recoupLife + lifeRecharge;
+                    if (!suppressLifeRegen) nonFlaskLife += siphon.Life;
                     nonFlaskLife += masteryRecovery;
                     if (life > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain(life, esCeiling);
                     if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }

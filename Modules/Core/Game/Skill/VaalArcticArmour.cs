@@ -119,6 +119,7 @@ public static partial class Game
             ClearAllPetrificationStatues();
             ClearAllItemWalkTriggers();
             ClearAllItemShockedGrounds();
+            ClearAllPlayerGraspingVines();
             ClearAllDancingDervishes();
             ClearAllDeepwaterItemSkills();
         }

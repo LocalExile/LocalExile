@@ -33,6 +33,27 @@ public static partial class Game
 
     static readonly RuleTable<Player, PlayerGraspingVines> PlayerVines = new();
 
+    static void ClearAllPlayerGraspingVines()
+    {
+        foreach (var (player, vines) in PlayerVines)
+        {
+            if (!PlayerVines.Remove(player)) continue;
+            var area = vines.Area;
+            if (area.Driven && !area.Owned) area.Defer(Clear);
+            else Clear(area);
+
+            void Clear(GameArea owner)
+            {
+                if (ReferenceEquals(owner, player.Area) && !player.Closed)
+                {
+                    vines.Stacks = 0;
+                    PublishPlayerGraspingVinesLocked(player, vines, PlayerGraspingVinesBuffRow);
+                }
+                else owner.Buffs.Clear(player.Id, PlayerGraspingVinesBuffRow, player.Id);
+            }
+        }
+    }
+
     static int EquipmentGraspingVines(Player player) =>
         PlayerVines.TryGetValue(player, out var vines) && vines.Current(player) ? vines.Stacks : 0;
 

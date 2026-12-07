@@ -1018,15 +1018,14 @@ public static partial class Game
                 TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, at);
                 TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
-                if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
-                if (player.TinctureEffects.AnyEffective)
-                    TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player),
-                        meleeWeapon: weapon.Melee && weapon.ItemClass is not null);
-                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical);
-
-                void ReflectAttackSelfHitLocked(Player owner, IReadOnlyDictionary<uint, int> stats, double time,
-                    IReadOnlyDictionary<uint, int>? attackStats, bool wasCritical) =>
-                    Game.ReflectAttackSelfHitLocked(owner, stats, time, attackStats, wasCritical, WeaponReflectedPhysical(weapon.LocalSources));
+                if (weapon.ItemClass is not null)
+                {
+                    if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
+                    if (player.TinctureEffects.AnyEffective)
+                        TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
+                }
+                if (m.Hostile && !m.Invulnerable)
+                    ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical, WeaponReflectedPhysical(weapon.LocalSources));
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
             primaryCharged = true;
@@ -6290,7 +6289,8 @@ public static partial class Game
                                 skillStats.GetValueOrDefault(global::Stat.ApplyEnemyImpaleDamageToNearbyEnemiesOnKillingBlowPctChance),
                                 at, playerStats, playerKill: true);
                         }
-                        if (ownerContact && !spell && player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
+                        if (ownerContact && weaponAttack && !spell && player.TinctureEffects.AnyEffective)
+                            TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
                         // Devour: a killing blow recovers the support's life/mana and consumes the corpse (the kill removes it).
                         if (ownerContact && applied.Value.Life == 0)
                         {
@@ -6298,13 +6298,6 @@ public static partial class Game
                             if (isAttackSkill)
                                 CaptureAttackKillExplosionLocked(m, playerStats,
                                     wand: sweepWeaponClass == "Wand" || secondSweepWeaponClass == "Wand");
-                        }
-                        void TinctureOnWeaponHitLocked(Player owner, IReadOnlyDictionary<uint, int> stats, SpawnedMonster enemy,
-                            uint enemyLifeBefore, double hitAt, Random? rng, bool? meleeWeapon = null)
-                        {
-                            if (weaponAttack)
-                                Game.TinctureOnWeaponHitLocked(owner, stats, enemy, enemyLifeBefore, hitAt, rng,
-                                    meleeWeapon ?? (WeaponIdentity.OneHandMelee(sweepWeaponClass) || IsTwoHandMeleeClass(sweepWeaponClass)));
                         }
 
                         bool preCursed = m.HasCurses && m.Curses.HasActive(at);

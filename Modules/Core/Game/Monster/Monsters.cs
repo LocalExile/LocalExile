@@ -3641,10 +3641,10 @@ public static partial class Game
         }
     }
 
-    static void ApplyMonsterCullLocked(Player player, Func<uint, int> get)
+    static void ApplyMonsterCullLocked(Player player, Func<uint, int> get, double now)
     {
         if (get(Stat.ImmuneToCullingStrike) != 0) return;
-        player.PlayerLife = 0;
+        player.PlayerLife = VaalImmortalCallLife(player, 0, now);
     }
 
     static int DamageTakenFromMonster(SpawnedMonster? monster, IReadOnlyDictionary<uint, int> stats)
@@ -4011,16 +4011,13 @@ public static partial class Game
             ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
         // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
-        if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
-            && (long)player.PlayerLife * 5 <= player.PlayerMaxLife)
-            ApplyMonsterCullLocked(player, StatOf);
         if (!blocked)
         {
             ApplyEqualisingHitLocked(player, m);
             ApplyCurrentResourceLossOnHitLocked(player, m);
             if (player.PlayerLife > 0 && (long)player.PlayerLife * 5 <= player.PlayerMaxLife
                 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0)
-                ApplyMonsterCullLocked(player, StatOf);
+                ApplyMonsterCullLocked(player, StatOf, now);
             if (player.PlayerLife > 0)
             {
                 ApplyMonsterManaRemovalLocked(player, m);
