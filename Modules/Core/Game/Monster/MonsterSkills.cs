@@ -1044,7 +1044,15 @@ public static partial class MonsterSkills
                     await LeaveSkillGround(player, id, a, target);
                 break;
             case MonsterSkillShape.Self:
-                if (recipient is { } selected)
+                if (m.Variety?.Row == 6688 && a.Effect == SiloEnrageEffect && player.Layout.Id == SiloReflectionArea)
+                {
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        ApplySiloEnrage(player, id, m);
+                        return null;
+                    }, null);
+                }
+                else if (recipient is { } selected)
                 {
                     if (!selected.Monster.Dead && selected.Monster.Life > 0 && MonsterPresent(player, selected.Id, selected.Monster))
                         ApplyBuff(player, selected.Id, selected.Monster, id, use, a.Effect);
