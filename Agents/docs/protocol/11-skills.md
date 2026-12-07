@@ -576,6 +576,10 @@ is taken to stretch to the attack (the wand's 300 of 600 ms contact played 0.333
 sword's clips carry none): `DefaultAttackClip.CutInSeconds`.
 An attack gem plays the clip its class ACT gives its action's row in the weapon's stance (`SkillAnimations.Key`,
 `AnimationContacts.ActionClip`): a rig clip or an .ao view, played over its `attack_time` budget.
+The stance is the hands' ItemStances Ids, main hand first (`DaggerOneHandSword`, `BowQuiver`; a two-hand axe is
+`TwoHandMace`, a thrusting sword `OneHandSwordThrusting`), "Town" added in town (`0x141e9da30`): `WeaponProfile.Stance`.
+A pair the .act has no block for (a wand with another weapon) leaves the actor in its previous stance (`0x141e9d330`),
+which the server does not track: it reads the weapon flags then.
 A `then` pool is a combo the client plays in turn, starting over after a pause (a mace's Glacial Hammer:
 `attack_maul_01a`, `attack_maul_01b`, `bash1_mace`).
 Its Move runs at its `lock_cancelling` keyframe, else its contact (Cleave's at 633 of 1133 ms), but not while the clip

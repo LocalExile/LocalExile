@@ -224,9 +224,16 @@ public static class SkillAnimations
     /// <summary>The .act stance the hands' items select (VisibleItem.Stance is ItemClasses.ItemStance); "" for empty hands.</summary>
     public static string StanceName(IReadOnlyList<VisibleItem> held)
     {
+        byte Of(byte slot) => held.FirstOrDefault(h => h.Slot == slot) is { Stance: var s } ? s : (byte)0xff;
+        return StanceName(Of(0), Of(1));
+    }
+
+    /// <summary>The .act stance two hands' ItemStances rows select (0xff for an empty hand): main hand first.</summary>
+    public static string StanceName(byte mainHand, byte offHand)
+    {
         var names = StanceNames;
-        string Name(byte slot) => held.FirstOrDefault(h => h.Slot == slot) is { Stance: var s and not 0xff } && s < names.Count ? names[s] : "";
-        return Name(0) + Name(1);
+        string Name(byte s) => s < names.Count ? names[s] : "";
+        return Name(mainHand) + Name(offHand);
     }
 
     /// <summary>The clip a stanced monster plays for the action, chosen as the client chooses one (the native selector seeded
@@ -243,7 +250,7 @@ public static class SkillAnimations
     /// <summary>Whether the variety's .act has stances (monster_stances lists it).</summary>
     public static bool IsStanced(string varietyId) => Stanced.ContainsKey(varietyId);
 
-    static List<string> StanceNames = default!;
+    static List<string> StanceNames = [];
 
     static string? ActionType(int effect) => SkillCatalog.ActionTypeId(effect);
 
