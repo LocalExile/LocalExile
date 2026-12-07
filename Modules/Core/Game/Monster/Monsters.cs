@@ -25,6 +25,12 @@ public static partial class Game
     static int NativeMonsterStat(IReadOnlyDictionary<uint, int>? stats, uint key) =>
         stats is not null ? stats.GetValueOrDefault(key) : 0;
 
+    static Func<uint, int> NativeMonsterStatReader(IReadOnlyDictionary<uint, int> stats) =>
+        key => stats.GetValueOrDefault(key);
+
+    static Action MonsterPresentationNotifier(AreaFrames frames, uint id) =>
+        () => { foreach (var p in frames.Players()) MonsterDebuffsChanged(p, id); };
+
     /// <summary>The distance (cells) at which a monster first notices a player: its variety's MinAgroRange when that
     /// is a real notice distance (0 &lt; Min &lt;= the monster's AggroRange), else its AggroRange. Official captures: zombies
     /// with a MinAgroRange of 40 first move towards the player at 36.6-39.9 cells.</summary>
@@ -800,12 +806,12 @@ public static partial class Game
             CannotBeStunnedDuringAction = NativeMonsterStat(nativeStats, Stat.SkillCannotBeStunned) != 0
                 || NativeMonsterStat(nativeStats, Stat.BaseCannotBeStunned) != 0,
             CannotBeBlockedDodgedOrSuppressed = NativeMonsterStat(nativeStats, Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
-            Ailments = nativeStats is null ? default : IncomingAilmentSettings(name => NativeMonsterStat(nativeStats, name)),
+            Ailments = nativeStats is null ? default : IncomingAilmentSettings(NativeMonsterStatReader(nativeStats)),
             Debuffs = nativeStats is not null
-                ? BossKits.NativeHitDebuffs(catalog, effect, name => NativeMonsterStat(nativeStats, name))
+                ? BossKits.NativeHitDebuffs(catalog, effect, NativeMonsterStatReader(nativeStats))
                 : [],
             Effect = effect >= 0 ? effect : null,
-            HitDebuffs = MonsterSkillHitDebuffs(key => NativeMonsterStat(nativeStats, key)),
+            HitDebuffs = nativeStats is null ? [] : MonsterSkillHitDebuffs(NativeMonsterStatReader(nativeStats)),
             CooldownSeconds = cooldownSeconds,
             Scripted = kingActor || brine || atlas,
             // A weapon/item in the off hand, not a shield (ItemStances 10), quiver (9), or bow's left-hand model (Type 0x68).
@@ -1044,7 +1050,7 @@ public static partial class Game
                 PackId = packId,
                 MaxLifeWithoutParty = lifeWithoutParty,
                 SpawnAnchor = (x, y),
-                PresentationChanged = () => { foreach (var p in player.Frames.Players()) MonsterDebuffsChanged(p, id); },
+                PresentationChanged = MonsterPresentationNotifier(player.Frames, id),
                 Asleep = asleep,
                 Attack = skill is null && kit.Count == 0 ? null : kit.Count > 0 ? kit[0].Attack : attack,
                 Kit = kit, OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,

@@ -659,6 +659,20 @@ public sealed class InstanceGround
                 if (!ReferenceEquals(by, owner) && earlier(by)) _by[id] = owner;
     }
 
+    /// <summary>Replaces direct references to a departing player in <see cref="_by"/> with their character name so an
+    /// empty kept instance does not retain the departed session while still allowing <see cref="Reassign"/> on return.</summary>
+    public void ReleaseOwner(Player left)
+    {
+        string? name = left.Character.Name;
+        lock (_items)
+            foreach (var (id, by) in _by.ToList())
+                if (ReferenceEquals(by, left))
+                {
+                    if (name is not null) _by[id] = name;
+                    else _by.Remove(id);
+                }
+    }
+
     public (object? By, bool Shared) Origin(uint id)
     {
         lock (_items) return (_by.GetValueOrDefault(id), !_private.Contains(id));

@@ -56,7 +56,8 @@ public static partial class Game
         string remote = player.Connection.Remote;
         var old = world.Runner;
         world.Runner = player;
-        if (old is null || ReferenceEquals(old, player)) return;
+        if (ReferenceEquals(old, player)) return;
+        if (old is null && !world.Populated) return;
         double now = AreaTime(player);
         int count = 0;
         foreach (var (id, m) in world.Area.Monsters.Concat(world.Area.DormantMonsters).OrderBy(e => e.Key))
@@ -68,7 +69,37 @@ public static partial class Game
             (m.Aggro, m.Leg, m.LastTarget) = (m.TemporarilyAllied, null, null);
             count++;
         }
-        Console.WriteLine($"[gateway] {remote} monsters: the area steps its {count} through {CharacterName(player)} now ({CharacterName(old)} left)");
+        string from = old is not null ? $"{CharacterName(old)} left" : "instance resumed";
+        Console.WriteLine($"[gateway] {remote} monsters: the area steps its {count} through {CharacterName(player)} now ({from})");
+    }
+
+    // At disconnect: release references from the kept instance's world and monsters to the departing player so the
+    // session and its collision grid can be collected while the empty instance awaits reuse or expiry.
+    internal static void ReleaseMonsterRunnerLocked(Player left)
+    {
+        if (left.Instance is not { } instance) return;
+        var world = instance.World;
+        if (ReferenceEquals(world.PausedBy, left)) world.PausedBy = null;
+        if (left.Frames.Area is { } area)
+            foreach (var (_, m) in area.Monsters.Concat(area.DormantMonsters))
+                if (ReferenceEquals(m.Target, left)) m.Target = null;
+        if (!ReferenceEquals(world.Runner, left)) return;
+        var next = left.Frames.Players().FirstOrDefault(p => !ReferenceEquals(p, left) && !p.Closed && !p.LeavingArea);
+        if (next is not null)
+        {
+            StepForViewLocked(next, world);
+            return;
+        }
+        world.Runner = null;
+        if (left.Frames.Area is not { } keptArea) return;
+        double now = AreaTime(left);
+        foreach (var (id, m) in keptArea.Monsters.Concat(keptArea.DormantMonsters))
+        {
+            if (!world.MonsterOrigins.ContainsKey(id)) continue;
+            var at = m.Walk.Position(now);
+            m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
+            (m.Aggro, m.Leg, m.LastTarget, m.Target) = (m.TemporarilyAllied, null, null, null);
+        }
     }
 
     // Under the instance's lock, in this connection's AI pass: whether it acts for the monster now. A monster with no
