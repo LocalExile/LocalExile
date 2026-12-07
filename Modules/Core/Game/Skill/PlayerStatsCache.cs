@@ -365,10 +365,15 @@ public static partial class Game
         bool skillHooksChanged = frame.SkillHooksRevision >= 0 && frame.SkillHooksRevision != skillHooksRev;
         frame.SkillHooksRevision = skillHooksRev;
         // A moving or newly spawned enemy can cross the radius while the player stands still.
-        if (player.StatSourcesCache?.Key.Flags is ReadFlags watched
-            && watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
-            && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock)))
-            graph.MarkRule((int)PlayerStatStep.Sources);
+        if (player.StatSourcesCache?.Key.Flags is ReadFlags watched)
+        {
+            if (watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
+                && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock)))
+                graph.MarkRule((int)PlayerStatStep.Sources);
+            if (watched.TryGetValueUnrecorded(StatConditions.UniqueEnemyInPresence, out bool wasUniqueInPresence)
+                && wasUniqueInPresence != (player.PlayerLife > 0 && UniqueInPresenceForStatSnapshot(player, clock)))
+                graph.MarkRule((int)PlayerStatStep.Sources);
+        }
         if (frame.BuffRows is { } buffRows && buffRows.Version != frame.BuffRowVersion)
             graph.MarkRule((int)PlayerStatStep.TailOffence);
         runningFrame = frame;

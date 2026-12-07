@@ -4,7 +4,8 @@
 /// The generic consumers of the "increased by overcapped resistance" flags. Path of Building commit 16de4b8:
 /// CalcDefence.lua computes <c>ResistOverCap = m_max(0, total - max)</c> per resistance (the uncapped value above
 /// its maximum, whose absolute cap is 90) and, while the flag is set, adds it once as an increased modifier —
-/// <c>EvasionRatingIncreasedByOvercappedColdRes</c> to Evasion (INC), CalcOffence.lua lines 745-748 add
+/// <c>EvasionRatingIncreasedByOvercappedColdRes</c> to Evasion (INC), <c>ArmourIncreasedByOvercappedFireRes</c> to
+/// Armour (INC), CalcOffence.lua lines 745-748 add
 /// <c>LightningResistOverCap</c> to CritChance (INC, attacks and spells alike). The flags are ordinary stats here
 /// (Stats.dat rows 5319/5320, keys 5320/5321): any source that sets them — a passive node such as the Surfcaster's
 /// Sea Legs (graph 61696, with its +40% cold_and_lightning_damage_resistance_%), an item mod or /set_stat — turns
@@ -15,6 +16,9 @@ public static class ResistanceOvercap
 {
     /// <summary>evasion_rating_increased_by_overcapped_cold_resistance: +1% increased evasion per 1% cold overcap.</summary>
     public const uint ColdEvasionFlag = Stat.EvasionRatingIncreasedByOvercappedColdResistance;
+
+    /// <summary>armour_increased_by_overcapped_fire_resistance: +1% increased armour per 1% fire overcap.</summary>
+    public const uint FireArmourFlag = Stat.ArmourIncreasedByOvercappedFireResistance;
 
     /// <summary>critical_strike_chance_increased_by_overcapped_lightning_resistance: +1% increased critical strike
     /// chance (generic: attacks and spells) per 1% lightning overcap.</summary>
@@ -27,15 +31,27 @@ public static class ResistanceOvercap
     /// final multiplier): 1% per 1% of overcap. A missing flag leaves its value at 0.</summary>
     public readonly record struct Derived(int EvasionPct, int CriticalStrikeChancePct)
     {
+        public int ArmourPct { get; init; }
         public static readonly Derived None = new();
     }
 
     /// <summary>The two flags' derived increases for these raw inputs (uncapped resistance after the campaign
     /// penalty, per-type maximum); <see cref="GameServer.Core.World.DamageModel.Overcap"/> caps the maximum at 90.</summary>
     public static Derived Increases(int coldUncapped, int coldMaximum, bool evasionFlag,
-        int lightningUncapped, int lightningMaximum, bool criticalFlag) => new(
+        int lightningUncapped, int lightningMaximum, bool criticalFlag) =>
+        Increases(coldUncapped, coldMaximum, evasionFlag, lightningUncapped, lightningMaximum, criticalFlag,
+            fireUncapped: 0, fireMaximum: 0, armourFlag: false);
+
+    /// <summary>The three flags' derived increases for these raw inputs (uncapped resistance after the campaign
+    /// penalty, per-type maximum); <see cref="GameServer.Core.World.DamageModel.Overcap"/> caps the maximum at 90.</summary>
+    public static Derived Increases(int coldUncapped, int coldMaximum, bool evasionFlag,
+        int lightningUncapped, int lightningMaximum, bool criticalFlag,
+        int fireUncapped, int fireMaximum, bool armourFlag) => new(
         EvasionPct: evasionFlag ? GameServer.Core.World.DamageModel.Overcap(coldUncapped, coldMaximum) : 0,
-        CriticalStrikeChancePct: criticalFlag ? GameServer.Core.World.DamageModel.Overcap(lightningUncapped, lightningMaximum) : 0);
+        CriticalStrikeChancePct: criticalFlag ? GameServer.Core.World.DamageModel.Overcap(lightningUncapped, lightningMaximum) : 0)
+    {
+        ArmourPct = armourFlag ? GameServer.Core.World.DamageModel.Overcap(fireUncapped, fireMaximum) : 0,
+    };
 
     /// <summary>
     /// The one derived source for a pool build: the raw cold and lightning resistances and maxima from the aggregated
@@ -59,9 +75,11 @@ public static class ResistanceOvercap
         bool zeroElemental = StatOf(Stat.ZeroElementalResistance) != 0;
         int coldForOvercap = tempered ? (coldRaw + penalty) / 2 : coldRaw + penalty;
         int lightningForOvercap = tempered ? (lightningRaw + penalty) / 2 : lightningRaw + penalty;
+        // Tempered by War halves only Cold and Lightning resistance, never Fire.
+        int fireForOvercap = bonus.FireResistance + penalty;
         var derived = zeroElemental ? Derived.None : Increases(coldForOvercap, coldMax,
             Enabled(stats, sources, ColdEvasionFlag), lightningForOvercap, lightningMax,
-            Enabled(stats, sources, LightningCritFlag));
+            Enabled(stats, sources, LightningCritFlag), fireForOvercap, fireMax, Enabled(stats, sources, FireArmourFlag));
         int manaDivisor = StatOf(Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm);
         int manaIncrease = !zeroElemental && manaDivisor > 0
             ? GameServer.Core.World.DamageModel.Overcap(lightningForOvercap, lightningMax) / manaDivisor : 0;
@@ -78,12 +96,15 @@ public static class ResistanceOvercap
             FireMaxResistance = fireMax - GameServer.Core.World.DamageModel.DefaultMaxResistance,
             ColdMaxResistance = coldMax - GameServer.Core.World.DamageModel.DefaultMaxResistance,
             LightningMaxResistance = lightningMax - GameServer.Core.World.DamageModel.DefaultMaxResistance,
-            ColdOvercapEvasionPct = derived.EvasionPct, LightningOvercapCritPct = derived.CriticalStrikeChancePct
+            ColdOvercapEvasionPct = derived.EvasionPct, LightningOvercapCritPct = derived.CriticalStrikeChancePct,
+            FireOvercapArmourPct = derived.ArmourPct
         };
     }
 
-    public static bool IsInput(uint name) => name is ColdEvasionFlag or LightningCritFlag or ColdAndLightningResistance
+    public static bool IsInput(uint name) => name is ColdEvasionFlag or LightningCritFlag or FireArmourFlag
+        or ColdAndLightningResistance
         or Stat.FireAndColdDamageResistancePct or Stat.FireAndLightningDamageResistancePct
+        or Stat.BaseFireDamageResistancePct or Stat.FireDamageResistancePlusPct or Stat.FireAndChaosDamageResistancePct
         or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct or Stat.BaseResistAllElementsPct
         or Stat.BaseChaosDamageResistancePct or Stat.BaseMaximumChaosDamageResistancePct
         or Stat.ElementalResistancesAreLimitedByHighestMaximumElementalResistance or Stat.BaseMaximumFireDamageResistancePct

@@ -131,6 +131,12 @@ public static partial class Game
                     if (IsTauntedByPlayerCompanion(owner, m, now)) taunted = true;
                 }
             }
+            if (MonsterCanTargetOrdinaryTotem(m))
+            {
+                double totemDist = ClosestLivingTotemDistanceLocked(owner, at, now);
+                if (totemDist <= (m.Aggro ? MonsterLeashRange(m) : noticeRange))
+                    best = Math.Min(best, totemDist);
+            }
             return (best, taunted);
         }
         var forcedOwner = DecoyTarget(m, now)?.Owner;

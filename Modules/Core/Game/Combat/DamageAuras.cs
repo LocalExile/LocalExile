@@ -131,7 +131,7 @@ public static partial class Game
                     int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: damageOverTime.Type == DamageType.Chaos, AreaTime(player));
                     bool stageStarts = false;
                     if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
-                    m.Aggro = m.Life > 0;
+                    if (!m.EntranceGrace) m.Aggro = m.Life > 0;
                     if (m.Life == 0)
                     {
                         RecordDegenLoot(player.Area, m, now);
