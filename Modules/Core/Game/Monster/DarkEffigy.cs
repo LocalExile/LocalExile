@@ -136,10 +136,12 @@ public static partial class Game
             var stats = PlayerStatValues(player);
             if (stats.GetValueOrDefault(Stat.BaseCannotBeDamaged) <= 0)
             {
-                int lifeDamage = (int)Math.Min(int.MaxValue, Math.Min(player.PlayerLife, (long)damage * effigy.RedirectToOwner / 100));
+                int redirected = (int)Math.Min(int.MaxValue, (long)damage * effigy.RedirectToOwner / 100);
+                int lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, redirected, now, stats);
                 lifeDamage = VaalImmortalCallHitLife(player, lifeDamage, now);
-                player.PlayerLife -= (uint)lifeDamage;
-                RecordRechargeLifeDamage(player, lifeDamage, now, stats);
+                int applied = (int)Math.Min(player.PlayerLife, lifeDamage);
+                player.PlayerLife -= (uint)applied;
+                RecordRechargeLifeDamage(player, applied, now, stats);
                 TrimLeechLocked(player);
                 if (player.PlayerLife == 0)
                 {

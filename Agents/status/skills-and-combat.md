@@ -91,8 +91,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Holy Sweep's art: base `skill_art_variation` 2 plus the worn effect's value.
   Docs: [23](../docs/protocol/23-microtransactions.md) Â§3.
 - Holy Sweep's area: its swings hit around the player. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Flicker Strike: the server teleports the player to the target, with its charge speed and buff; with no monster in
-  range the use is refused and costs nothing.
+- Flicker Strike: teleports to a reachable target with varied landing rings, randomized Multistrike repeat targeting,
+  bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or
+  out-of-range uses are refused and cost nothing.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
@@ -273,6 +274,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
   A lockstep Leap Slam aimed beyond its range is echoed with its in-range point, so the client plays the leap.
+  Another attack may start at a Leap Slam's landing; a held Leap Slam still repeats at its attack time.
 
 - Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
   application deals more damage. Each spread keeps its remaining duration. The debuff icon and some kill paths remain
@@ -289,6 +291,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ice Shot damages enemies in a cone behind the impact. Ice Shot of Penetration applies two sideways cones.
 - Lightning Arrow of Electrocution applies its timed strikes to the enemy where the arrow stops.
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
+- Split Arrow and Spark gain extra projectiles from their helmet enchants. Split Arrow of Splitting gains split
+  targets, including with Arrow Nova. Verified with +2 helmets in Predictive and Lockstep (3.29.3d).
 - Dual Strike applies its full-life damage and critical chance to each target at contact.
 - Multi-strike skills (Double Strike): each strike is its own hit, sharing one critical roll. Either Impaling strike
   can reflect stored physical damage to nearby enemies on a kill.
@@ -324,8 +328,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Area skills include their dedicated knockback chance on accepted hits (checked offline).
 - Bow arrow counts from bow and quiver modifiers. Docs: [11](../docs/protocol/11-skills.md) Â§10,
   [RE count inputs](../docs/re/projectiles/count-stat-inputs.md) Â§3.
-- Explosive Arrow adds fuses on terminal contacts. The first fuse times the combined blast, and hitting the fuse cap
-  detonates it early.
+- Explosive Arrow adds fuses on terminal contacts. Two players shared one fuse pool in the native client check.
+  The first fuse sets the blast deadline, and reaching the fuse cap detonates it early.
 - Forbidden Rite and Soul Sacrifice lob chaos explosions and apply their caster-specific backlash (checked offline).
 - Ensnaring Arrow tethers a surviving final target until it leaves the anchor's radius. Its projectile attack
   damage taken modifier does not multiply with each additional tether.
@@ -485,7 +489,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Lightpoacher can earn Spirit Charges on kills with an equipped Abyss Jewel. An accepted skill use can spend a
   live charge to launch Spirit Burst.
 - Approaching Flames from Annihilation's Approach toggles Flame-Touched, its Adrenaline and its fire damage.
-- Owned minions: relics, chieftains and the 17 golems. Docs: [11](../docs/protocol/11-skills.md) §10h.
+- Owned minions: relics, chieftains and the 17 golems; a dead golem stays dead unless Liege of the Primordial resummons
+  it (live check pending). Docs: [11](../docs/protocol/11-skills.md) §10h.
   Mindless Aggression and minion area mastery scale minions. Fresh Meat grants timed Adrenaline and Wakened Fury.
   Ice Cyclone leaves chilled ground along the minion's path.
   Flame Golem of the Meteor lands on clear terrain within its summoner's skill range.
@@ -859,7 +864,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   cadence, `ActiveSigil`/`magma_pustule`/`immolation_brand_burn` buffs and `SigilDisplay` counters.
   A delayed frame settles activations and Wintertide damage through each brand's actual expiration.
   Conduction removes its spread energy on teardown and keeps the shared monster stacks visible to area observers.
-  Storm Brand beams apply splash once per enemy per activation. Indecision can switch targets every 0.3 seconds.
+  Storm Brand beams retain live endpoints; Wintertide intensity tracks stages. Indecision switches every 0.3 seconds.
   A brand whose enemy dies returns to its cast or recall position.
   Base Penance Brand and Brand Recall were exercised against Amarissa in Predictive and Lockstep on the
   3.29.3d DX12 client. Conduction currently spreads only from its attached monster to two nearby targets.

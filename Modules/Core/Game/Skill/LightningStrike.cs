@@ -228,7 +228,14 @@ static partial class Game
     public static void CommitScheduledMeleeHit(ProjectileSession session, uint id, SpawnedMonster monster,
         MonsterHit hit, int damage, bool critical, StunHit stun, ushort sequence, string label, bool settleKill = true,
         byte hitCode = 0, SpawnedMonster.NativeKnockback? knockback = null, bool actionHit = true,
-        (uint Id, (int X, int Y) At)? proxyActor = null)
+        (uint Id, (int X, int Y) At)? proxyActor = null) =>
+        CommitScheduledMeleeHit(session, id, monster, hit, damage, critical, stun, sequence, label, settleKill, hitCode,
+            knockback, actionHit, proxyActor, playerKill: proxyActor is null, meleeKill: true, skillStats: null);
+
+    static void CommitScheduledMeleeHit(ProjectileSession session, uint id, SpawnedMonster monster,
+        MonsterHit hit, int damage, bool critical, StunHit stun, ushort sequence, string label, bool settleKill,
+        byte hitCode, SpawnedMonster.NativeKnockback? knockback, bool actionHit,
+        (uint Id, (int X, int Y) At)? proxyActor, bool playerKill, bool meleeKill, IReadOnlyDictionary<uint, int>? skillStats)
     {
         var player = session.Player;
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
@@ -262,7 +269,8 @@ static partial class Game
             CommitProjectileCritFlasks(session, now, AreaRng(player));
             session.Enqueue(() => MaybeCreateProfaneGround(player, target));
         }
-        if (settleKill && hit.Life == 0) CommitProjectileKill(session, id, monster, session.Runtime.Now, AreaRng(player));
+        if (settleKill && hit.Life == 0)
+            CommitProjectileKill(session, id, monster, session.Runtime.Now, AreaRng(player), playerKill, skillStats, meleeKill);
         if (monster.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, monster));
     }
 }

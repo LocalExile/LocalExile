@@ -127,6 +127,7 @@ public static partial class Game
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
             scoped += pact;
         scoped += WardCooldownRecoveryPct(player, playerStats, own);
+        scoped += SpellslingerCooldownSpeedBonus(supported, playerStats);
         uint scopedRecovery = skills.IsGuard(effect) ? Stat.GuardSkillCooldownRecoveryPlusPct
             : retaliation ? Stat.CounterattacksCooldownRecoveryPlusPct : 0;
         if (scopedRecovery != 0 || scoped != 0)
@@ -169,6 +170,9 @@ public static partial class Game
             plan = plan with { BaseMilliseconds = plan.BaseMilliseconds
                 + MadnessSkillValue(player, Stat.EmbraceMadnessAmountOfCooldownToGainMs) };
         long extraUses = trapUses + (frozenLegion ? Bonus(Stat.FrozenLegionAddedCooldownCount) : 0);
+        // The ordinary support gets the right-ring modifier. The shared plan already counts Shockwave's global stat.
+        if (skills.EffectId(effect) == ShockwaveEffect)
+            extraUses += playerStats.GetValueOrDefault(Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount);
         if (extraUses != 0)
             plan = plan with { Uses = (int)Math.Clamp(plan.Uses + extraUses, 1, 255) };
         int? shared = skills.CooldownGroup(effect, supported.Level) switch
@@ -369,7 +373,7 @@ public static partial class Game
                     || IsTotemSkill(player, attacking) || vaal is not null) return false;
                 double at = requestedAt ?? ProjectileWorldTime(player);
                 double seconds = SupportedAttackSeconds(player, attacking);
-                if (!AttackTiming.Ready(at, MeleeRepeatAttackDeadline(player, at), seconds)) return false;
+                if (!AttackReadyAt(player, at, MeleeRepeatAttackDeadline(player, at), seconds)) return false;
                 attack = (attacking, at, seconds);
             }
             if (skillId is ushort banner && BannerAuraRow(SkillsFor(player).EffectId(effect)) != 0
@@ -426,6 +430,15 @@ public static partial class Game
             // the use: a later failure (mana spent in between, a cast stopped before its effect) cannot leave the use spent
             // and unpaid, and an accepted use is never refunded. A bypass charge is committed with the quoted cost,
             // since losing the charge may itself change that cost.
+            (double Main, double Off)? preBypassAttackSeconds = null;
+            if (bypass == ChargeType.Frenzy && skillId is ushort bypassSkill && SkillsFor(player).IsAttack(effect))
+            {
+                double main = SupportedAttackSeconds(player, bypassSkill, AttackHand.Main);
+                double off = OffhandWeaponFor(player) is not null
+                    ? SupportedAttackSeconds(player, bypassSkill, AttackHand.Off)
+                    : main;
+                preBypassAttackSeconds = (main, off);
+            }
             (uint Mana, uint Life)? paid = null;
             if (payer is ushort accepted && (plan is not null || attack is not null))
             {
@@ -458,6 +471,7 @@ public static partial class Game
                 instant, reserve, bypass is null ? state : null, bypass is null ? state?.UseVersion ?? 0 : 0, stance)
             {
                 SharedUses = sharedUses, Paid = paid, Attack = attack, TotemPlacements = totemPlacements,
+                PreBypassAttackSeconds = preBypassAttackSeconds,
                 FrozenLegionUses = frozenLegionUses,
                 CooldownReset = cooldownReset, ResetBaseMilliseconds = resetBaseMilliseconds
             };

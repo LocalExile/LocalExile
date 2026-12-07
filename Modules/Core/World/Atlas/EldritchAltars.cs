@@ -70,6 +70,8 @@ public static class EldritchAltars
     static Dictionary<uint, string> _currencyDropStatToItem = [];
     // Stat wire id -> pre-cached matching Scarab BaseItemTypes Ids for scarab drop upsides.
     static Dictionary<uint, string[]> _scarabDropStatToItems = [];
+    // Same stats -> the Id filter, built once at load so a rewarded minion kill allocates no set or closure.
+    static Dictionary<uint, Func<ItemCatalog.BaseType, bool>> _scarabDropStatFilters = [];
     // Stat wire id -> divination card drop upside marker.
     static HashSet<uint> _divCardMinionDropStats = [];
     static HashSet<uint> _divCardBossDropStats = [];
@@ -215,7 +217,6 @@ public static class EldritchAltars
             ["cartographers_chisel"] = "Metadata/Items/Currency/CurrencyMapQuality",
             ["orb_of_alchemy"] = "Metadata/Items/Currency/CurrencyUpgradeToRare",
             ["orb_of_chance"] = "Metadata/Items/Currency/CurrencyUpgradeRandomly",
-            ["orb_of_horizons"] = "Metadata/Items/Currency/CurrencyRerollMapType",
             ["lesser_eldritch_ember"] = "Metadata/Items/Currency/CurrencyEldritchEmber1",
             ["greater_eldritch_ember"] = "Metadata/Items/Currency/CurrencyEldritchEmber2",
             ["grand_eldritch_ember"] = "Metadata/Items/Currency/CurrencyEldritchEmber3",
@@ -403,6 +404,13 @@ public static class EldritchAltars
 
         _currencyDropStatToItem = currencyMap;
         _scarabDropStatToItems = scarabsByStat;
+        var filters = new Dictionary<uint, Func<ItemCatalog.BaseType, bool>>(scarabsByStat.Count);
+        foreach (var (stat, ids) in scarabsByStat)
+        {
+            var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+            filters[stat] = t => set.Contains(t.Id);
+        }
+        _scarabDropStatFilters = filters;
         _divCardMinionDropStats = divMinion;
         _divCardBossDropStats = divBoss;
     }
@@ -775,7 +783,17 @@ public static class EldritchAltars
 
             hudPacket = BuildHudPacketLocked(ctx);
             if (ctx.ActivePlayerDropStats.Count > 0)
+            {
                 ctx.PlayerDropSnapshot = new Dictionary<uint, int>(ctx.ActivePlayerDropStats);
+                // Publish Altar IIQ/IIR additively onto the instance's Area bucket so it stacks additively with Map
+                // IIQ/IIR, respects Meticulous Appraiser, and propagates to Maps, Gold, Strongboxes, and BossDrops.
+                if (player.Instance is not null)
+                {
+                    var instanceLoot = global::Game.LootStateOf(player.Instance);
+                    instanceLoot.AltarIiqPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct);
+                    instanceLoot.AltarIirPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropRarityPlusPct);
+                }
+            }
             if (ctx.ActiveMinionDropStats.Count > 0)
                 ctx.MinionDropSnapshot = new Dictionary<uint, int>(ctx.ActiveMinionDropStats);
             if (ctx.ActiveBossDropStats.Count > 0)
@@ -904,6 +922,7 @@ public static class EldritchAltars
     {
         var ctx = EldritchInfluence.ContextOf(roll.Player);
         if (ctx is null) return;
+        TryAddEldritchInfluencedItemDrop(roll, ctx);
         int altarsUsed = Volatile.Read(ref ctx.AltarsActivated);
         if (altarsUsed == 0) return;
 
@@ -912,14 +931,10 @@ public static class EldritchAltars
         var bossDropStats = ctx.BossDropSnapshot;
         if (playerDropStats is null && minionDropStats is null && bossDropStats is null) return;
 
-        // 1. Player upsides: map IIQ/IIR and category duplication chances apply to every kill in the map.
+        // 1. Player upsides: Altar IIQ/IIR is already applied additively into Game.InstanceLootState's AltarIiqPct/AltarIirPct
+        // (respecting Meticulous Appraiser and scaling Maps/Gold/Strongboxes); apply category duplication chances here.
         if (playerDropStats is { Count: > 0 })
         {
-            int iiq = playerDropStats.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct);
-            int iir = playerDropStats.GetValueOrDefault(Stat.MapItemDropRarityPlusPct);
-            if (iiq != 0) roll.Quantity *= Math.Max(0.1, 1.0 + iiq / 100.0);
-            if (iir != 0) roll.Rarity *= Math.Max(0.1, 1.0 + iir / 100.0);
-
             int dupCurrency = playerDropStats.GetValueOrDefault(Stat.PctChanceToDuplicateDroppedCurrency);
             int dupGems = playerDropStats.GetValueOrDefault(Stat.PctChanceToDuplicateDroppedGems);
             int dupUniques = playerDropStats.GetValueOrDefault(Stat.PctChanceToDuplicateDroppedUniques);
@@ -987,6 +1002,30 @@ public static class EldritchAltars
         }
     }
 
+    static void TryAddEldritchInfluencedItemDrop(DropRoll roll, EldritchInfluence.InstanceContext ctx)
+    {
+        var mapMods = global::Game.MapModsOf(roll.Player);
+        int infPermyriad = ctx.Boss == PrimordialBoss.Tangle
+            ? mapMods?.Get(Stat.MapTangleInfluenceMonsterAdditionalInfluenceItemChancePermyriad) ?? 0
+            : mapMods?.Get(Stat.MapCleansingFireInfluenceMonsterAdditionalInfluenceItemChancePermyriad) ?? 0;
+        if (infPermyriad <= 0) return;
+        if (!EldritchInfluence.IsEldritchMonster(ctx, roll.Monster.ObjectId, roll.Monster.VarietyId)) return;
+        var rng = Random.Shared;
+        if (rng.Next(10_000) >= infPermyriad) return;
+
+        int level = Math.Clamp(roll.Monster.Level, 1, 100);
+        var dropCtx = DropContext.MonsterKill(roll.Monster.Rarity, false, roll.Monster.VarietyId,
+            areaId: roll.Player.Layout.Id, leagueId: LeagueFor(roll.Player).Id, hardMode: LeagueFor(roll.Player).HardMode);
+        if (DropsFor(roll.Player).RollRareArmour(level, roll.Monster.Rarity, rng, inMap: true, dropCtx) is not { } baseDrop)
+            return;
+        var rolls = RollsFor(roll.Player);
+        var influenced = ctx.Boss == PrimordialBoss.Tangle
+            ? rolls.EldritchIchor(baseDrop.Item, baseDrop.Type, 1, rng)
+            : rolls.EldritchEmber(baseDrop.Item, baseDrop.Type, 1, rng);
+        if (influenced is not null)
+            roll.Made.Add(influenced);
+    }
+
     static void AddAltarDropReward(DropRoll roll, uint statId, int count, int dupEldritchCurrency,
         ItemCatalog catalog, ItemDrops drops, LeagueRuntime league, Random rng)
     {
@@ -1001,13 +1040,15 @@ public static class EldritchAltars
             return;
         }
 
-        if (_scarabDropStatToItems.TryGetValue(statId, out string[]? matching) && matching.Length > 0)
+        if (_scarabDropStatToItems.TryGetValue(statId, out string[]? matching) && matching.Length > 0
+            && _scarabDropStatFilters.TryGetValue(statId, out var filter))
         {
+            var mapMods = global::Game.MapModsOf(roll.Player);
+            if (global::Game.ScarabsDisabled(mapMods)) return;
             for (int i = 0; i < count; i++)
             {
-                string picked = matching[rng.Next(matching.Length)];
-                if (catalog.ById(picked) is { Supported: true })
-                    roll.Items.Add(picked);
+                if (drops.ScarabByFilter(rng, roll.Monster.Level, filter, mapMods) is { } scarab)
+                    roll.Made.Add(scarab.Item);
             }
             return;
         }

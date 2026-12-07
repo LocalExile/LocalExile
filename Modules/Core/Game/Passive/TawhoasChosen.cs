@@ -55,8 +55,9 @@ public static partial class Game
     {
         var passives = player.Character.Passives;
         var ascendancy = player.Character.MainAscendancy.Allocated;
+        ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
         bool hardMode = LeagueFor(player).HardMode;
-        int hash = PassiveNodesHash(passives, ascendancy);
+        int hash = unchecked(PassiveNodesHash(passives, ascendancy) * 31 + forbidden);
         if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
             && state.NodeHash == hash && state.HardMode == hardMode)
             return state.Grant;
@@ -65,7 +66,7 @@ public static partial class Game
         state.AscendancyCount = ascendancy.Count;
         state.NodeHash = hash;
         state.HardMode = hardMode;
-        ushort[] nodes = [.. passives, .. ascendancy];
+        ushort[] nodes = forbidden == 0 ? [.. passives, .. ascendancy] : [.. passives, .. ascendancy, forbidden];
         var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
             .FirstOrDefault(g => g.EffectId == SummonMirageChieftainEffect);
         state.Grant = grant.Node != 0 && LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId) ? grant : null;
@@ -405,7 +406,8 @@ public static partial class Game
 
                 var hitRolls = HitRollsFor(playerStats);
                 int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
-                var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(SkillStat, spell: false).ForWeapon(local);
+                var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(SkillStat, spell: false,
+                    area: SkillsFor(player).IsArea(gem.Effect)).ForWeapon(local);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 foreach (var (id, m, targetAt) in victims)
@@ -467,7 +469,7 @@ public static partial class Game
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
-                                critical, now, reflect: false, playerOwned: false) is { } bld)
+                                critical, now, reflect: false, playerOwned: false, attackHit: true) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

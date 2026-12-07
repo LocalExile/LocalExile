@@ -141,11 +141,22 @@ public sealed class BreachWorldHost
 /// </summary>
 public sealed class BreachEncounter
 {
+    static readonly LootConstant StabilisedBonusBase = new("breach.wombgift.stabilised_bonus_chance", 0.75),
+        StabilisedBonusMax = new("breach.wombgift.stabilised_bonus_max", 1.5);
+
     const string StateKey = "Breach.Encounter";
     const uint RollSalt = 0x42726561;
 
     /// <summary>Kill score required to reach 100% stabilisation (BreachRulesets.Progress(965) ~= 100).</summary>
     const double StabiliseScore = 965.0;
+
+    /// <summary>The Breach monsters' map drop chance (Mods LeagueDropPenalty: map_related_item_drop_chance_+%_final_from_league).</summary>
+    const int LeagueMapDropPct = -50;
+
+    /// <summary>The share of the collapse seconds the blue bar (the ring) takes to fill: retail's ramp is 172 lines
+    /// 0.2 s apart (34.4 s) of a 60 s Breach [data]. A 3.27 recording shows the blue bar full some 8 s before the pink
+    /// one stabilised the Breach: a full blue bar does not collapse it, the collapse seconds do.</summary>
+    const double RingShare = 34.4 / 60;
 
     /// <summary>One Clasped Hand / Grasping Coffer spawned inside an Unstable Breach.</summary>
     public sealed class BreachChest
@@ -188,11 +199,19 @@ public sealed class BreachEncounter
         public HashSet<uint> CreditedDeaths { get; set; } = [];
         public double KillScore { get; set; }
         public int Kills { get; set; }
-        public double BonusSeconds { get; set; }
         public int OpenedOrder { get; set; }
         public float LastProgress { get; set; }
-        public float LastRadius { get; set; }
-        public float LastValue { get; set; }
+        /// <summary>The blue bar (of 1) and the area time it was last advanced at: it runs on its own (see
+        /// <see cref="RingShare"/>) and the kills only push it ahead, never stop it (live 3.27: it is always moving).</summary>
+        public double TimeBar { get; set; }
+        public double TimeBarAt { get; set; }
+        /// <summary>The client's ring as last sent (ExpandingRadius): where it eased from, to, over how long, and when.
+        /// The client eases the pink bar (the eased radius) from Shown to Target; each line restarts it from where it
+        /// had got to, so the server mirrors that to steer the pink bar onto the kills.</summary>
+        public float Shown { get; set; }
+        public float Target { get; set; }
+        public float Ease { get; set; }
+        public double EaseAt { get; set; }
         public bool BossSpawned { get; set; }
         public bool CompletionAwarded { get; set; }
         /// <summary>The powerful Hiveborn (and Vruun) a stabilised Breach releases at its hand: the Breach is complete, and
@@ -204,6 +223,8 @@ public sealed class BreachEncounter
         public List<Stabiliser> Stabilisers { get; set; } = [];
         public bool Gone { get; set; }
         [JsonIgnore] public bool Open => State is Expanding or Enraged;
+        /// <summary>The loot its monsters dropped while it was open, held until it ends (<see cref="OnDrops"/>).</summary>
+        [JsonIgnore] internal List<ItemDrops.Drop> HeldLoot { get; } = [];
     }
 
     /// <summary>The instance's Unstable Breaches.</summary>
@@ -308,7 +329,7 @@ public sealed class BreachEncounter
             var blob = new QuestObject(breach.X, breach.Y, components) { StateMachine = states.Set("encounter_state", Inactive) }.Blob();
             await SendWorldCreate(player, breach.Initiator, () => InstanceEntities.CreateObject(breach.Initiator, type, blob),
                 $"0x02bb Breach {breach.Index} Initiator 0x{breach.Initiator:x} at ({breach.X}, {breach.Y})", wake: true, awaitBirth: false);
-            await Broadcast(members, LineFor(row, breach, breach.Line, atlas), $"0x02c9 Breach {breach.Index} ruleset idle");
+            await Broadcast(members, LineFor(row, breach, breach.Line, atlas, 0), $"0x02c9 Breach {breach.Index} ruleset idle");
         }
         Console.WriteLine($"[breach] {layout.Id}: {roll} gave {count}; placed {encounter.Breaches.Count}: " +
             string.Join(", ", encounter.Breaches.Select(b => $"({b.X}, {b.Y})")));
@@ -389,13 +410,14 @@ public sealed class BreachEncounter
         });
         if (info is null) return (0, "area row not read");
         var stats = player.Instance.KeptAreaStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
-        return (UnstableBreaches(info with { Stats = stats }, new LevelRandom(unchecked(seed ^ RollSalt), false)), "the area's roll");
+        return (UnstableBreaches(info with { Stats = stats, HardMode = LeagueFor(player).HardMode },
+            new LevelRandom(unchecked(seed ^ RollSalt), false)), "the area's roll");
     }
 
     public static int UnstableBreaches(AreaInfo area, LevelRandom rng)
     {
         if (area.IsTown || area.RandomnessDisabled || area.AreaType is 0x13 or 0x20 or 0xb || area.Hash16 is 0x8f53 or 0x7757
-            || area.LeagueChance is null) return 0;
+            || area.RolledLeagueChance is null) return 0;
         int S(uint id) => area.Stat((int)id);
         if (S(Stat.IsBlightedMap) != 0 || S(Stat.MapNukeEverything) != 0 || S(Stat.GoAwayOtherLeagues) != 0
             || S(Stat.MapDisableBreachAbyss) != 0 || S(Stat.AtlasKeystoneNoExtraContent) != 0
@@ -433,8 +455,14 @@ public sealed class BreachEncounter
             var atlas = AtlasOf(player, encounter);
             if (player.Layout.Id == CoastAreaId)
                 await BreachHub.SetTutorialFlagAsync(player, BreachHub.QfNpcSeen);
-            foreach (var breach in encounter.Breaches.Where(b => !b.Gone && b.Line >= 0))
-                await Send(player, LineFor(row, breach, breach.Line, atlas), $"0x02c9 Breach {breach.Index} ruleset (state {breach.State})");
+            // Every index gets a line, a finished Breach an inactive one: the reader (0x141686ef0) sizes its slots to
+            // the highest index and leaves the others null, and the HUD getter (0x141686d90) reads each slot without a
+            // null check, so a gap (re-entering after Breach 3 of 0..5 closed) crashed the client (live 2026-12-02).
+            foreach (var breach in encounter.Breaches)
+                await Send(player, breach.Gone || breach.Line < 0
+                        ? InstanceRulesets.Data(row, BreachRulesets.Body(breach.Index, breach.X, breach.Y, Inactive, 0))
+                        : LineFor(row, breach, breach.Line, atlas, AreaTime(player)),
+                    $"0x02c9 Breach {breach.Index} ruleset (state {(breach.Gone ? Inactive : breach.State)})");
             if (encounter.EnvironmentOn && EnvRow is { } onEnv)
             {
                 AreaEnvironments.EnsureState(player, "breach", (onEnv, (float)EnvSeconds));
@@ -478,7 +506,7 @@ public sealed class BreachEncounter
     async Task CreditKill(Player player, Breach breach, MonsterRarity rarity, (int X, int Y) at, BreachAtlas atlas)
     {
         breach.Kills++;
-        // Kill score weight and time extension per rarity (keeps the breach alive while clearing fast).
+        // Kill score per rarity: it fills the kill bar; the kills never hold the time back.
         double score = rarity switch
         {
             MonsterRarity.Unique => 140.0,
@@ -486,15 +514,7 @@ public sealed class BreachEncounter
             MonsterRarity.Magic => 18.0,
             _ => 8.5,
         };
-        double extend = rarity switch
-        {
-            MonsterRarity.Unique => 4.0,
-            MonsterRarity.Rare => 1.5,
-            MonsterRarity.Magic => 0.45,
-            _ => 0.18,
-        };
         breach.KillScore += score;
-        breach.BonusSeconds = Math.Min(35.0, breach.BonusSeconds + extend);
 
         // Award Hiveblood on every Breach monster kill (scaled by rarity + Atlas).
         int baseBlood = rarity switch
@@ -535,6 +555,28 @@ public sealed class BreachEncounter
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.BrequelMonsterRarityPct / 100.0);
         if (atlas.MonsterUniqueItemDropChancePct != 0)
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.MonsterUniqueItemDropChancePct / 200.0);
+        // League monsters drop fewer maps: Mods LeagueDropPenalty, map_related_item_drop_chance_+%_final_from_league -50.
+        drop.MapRelated *= 1 + LeagueMapDropPct / 100.0;
+        // A Breach's monsters drop nothing where they die: it is kept and, once the Breach has closed (collapsed, or
+        // stabilised and its final group dead), falls around the player (3.27 wiki: "whether it was stabilized or not,
+        // loot will drop in a spiral near the character's current location").
+        uint id = drop.Monster.ObjectId;
+        if (encounter.Breaches.FirstOrDefault(b => !b.Gone && b.State != Inactive && b.Monsters.Contains(id)) is not { } breach) return;
+        drop.AddTransform(drops =>
+        {
+            lock (breach.HeldLoot) breach.HeldLoot.AddRange(drops);
+            drops.Clear();
+        });
+    }
+
+    static async Task ReleaseHeldLoot(Player player, Breach breach, double now)
+    {
+        IReadOnlyList<ItemDrops.Drop> held;
+        // The kept currency falls in stacks (e.g. twenty-one Chaos Orbs as 20 and 1), not one world item each.
+        lock (breach.HeldLoot) { held = ItemDrops.Stacked(breach.HeldLoot); breach.HeldLoot.Clear(); }
+        var at = player.Walk.Position(now);
+        foreach (var drop in held) await DropGroundItem(player, at, drop.Item, "Unstable Breach monster loot");
+        if (held.Count > 0) Console.WriteLine($"[breach] Breach {breach.Index}: {held.Count} held item(s) dropped around the player ({at.X}, {at.Y})");
     }
 
     /// <summary>Honors <c>map_breach_monster_granted_experience_+%</c> on Breach wave monsters.</summary>
@@ -602,7 +644,6 @@ public sealed class BreachEncounter
             {
                 stab.Activated = true;
                 ownerBreach.KillScore += 180.0;
-                ownerBreach.BonusSeconds = Math.Min(35.0, ownerBreach.BonusSeconds + 5.0);
                 await SetObjectStates(player, stab.Id, StabiliserType, ("interaction_state", 1), ("bomb_defence", 2));
                 await GiveHiveblood(player, atlas.ScaleHiveblood(player, 25));
                 Save(instance, encounter);
@@ -653,21 +694,24 @@ public sealed class BreachEncounter
                     await SpawnWave(runner, encounter, breach, atlas, now);
                     double age = now - breach.TouchedAt!.Value;
                     if (age < ClipActivate) break;
-                    double effectiveCollapse = atlas.EffectiveCollapseSeconds + breach.BonusSeconds;
-                    // Only the kills stabilise a Breach. The ring stops growing at its full radius (the ramp's end, about
-                    // 34 s) and the Breach stays unstable there until the collapse timer.
+                    // Two bars (3.27): the blue one runs on its own and the pink one (the kills) chases it. A full pink
+                    // bar stabilises the Breach (the timer jumps to its end); the collapse seconds running out first
+                    // collapse it.
                     if (Enrage && breach.Kills > 0 && breach.KillScore >= StabiliseScore)
                     {
                         breach.Stabilised = true;
+                        breach.LastProgress = 100f;
                         await SetState(runner, breach, Enraged, now);
-                        await SendLine(members, row, breach, Enraged, atlas, "enraged (stabilised)");
-                        await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
+                        await SendLine(members, row, breach, Enraged, atlas, now, "enraged (stabilised)");
+                        // Only a Breach that rolls its boss keeps a final fight (its rares and Vruun); without one it
+                        // closes at once and takes its monsters with it (live 3.27).
+                        if (RollsBoss(runner, breach, atlas)) await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                         changed = true;
                     }
-                    else if (age >= effectiveCollapse)
+                    else if (age >= atlas.EffectiveCollapseSeconds)
                     {
                         await SetState(runner, breach, Closing, now);
-                        await SendLine(members, row, breach, Closing, atlas, "collapsed");
+                        await SendLine(members, row, breach, Closing, atlas, now, "collapsed");
                         await AwardCompletion(runner, members, breach, atlas, stabilised: false);
                         changed = true;
                     }
@@ -683,13 +727,16 @@ public sealed class BreachEncounter
                         await AwardCompletion(runner, members, breach, atlas, stabilised: true);
                     }
                     await SetState(runner, breach, ClosingEnraged, now);
-                    await SendLine(members, row, breach, ClosingEnraged, atlas, "closing enraged");
+                    await SendLine(members, row, breach, ClosingEnraged, atlas, now, "closing enraged");
                     changed = true;
                     break;
 
                 case ClosingEnraged when breach.Stabilised:
-                    // A completed Breach closes over the 5 s close; the monsters still standing stay in the area.
+                    // A completed Breach closes over the 5 s close and takes its monsters still standing with it; its
+                    // monsters' loot falls once it has closed (live 3.27).
                     if (now - breach.Since < RemoveAfter) break;
+                    await RemoveWave(runner, encounter, breach);
+                    await ReleaseHeldLoot(runner, breach, now);
                     breach.InitiatorRemoved = true;
                     await RemoveStabilisers(runner, breach);
                     await SendWorldRemoval(runner, breach.Initiator, $"0x02bd Breach {breach.Index} Initiator 0x{breach.Initiator:x} removed");
@@ -700,6 +747,7 @@ public sealed class BreachEncounter
                 default:
                     if (now - breach.Since < RemoveAfter) break;
                     await RemoveWave(runner, encounter, breach);
+                    await ReleaseHeldLoot(runner, breach, now);
                     await RemoveStabilisers(runner, breach);
                     await SendWorldRemoval(runner, breach.Initiator, $"0x02bd Breach {breach.Index} Initiator 0x{breach.Initiator:x} removed");
                     breach.Gone = true;
@@ -748,7 +796,6 @@ public sealed class BreachEncounter
             if (!near) continue;
             stab.Activated = true;
             breach.KillScore += 180.0;
-            breach.BonusSeconds = Math.Min(35.0, breach.BonusSeconds + 5.0);
             await SetObjectStates(runner, stab.Id, StabiliserType, ("interaction_state", 1), ("bomb_defence", 2));
             foreach (var m in members)
                 await GiveHiveblood(m, atlas.ScaleHiveblood(m, 25));
@@ -767,6 +814,15 @@ public sealed class BreachEncounter
                 await CreditKill(runner, breach, m.Rarity, m.Walk.Position(AreaTime(runner)), atlas);
             }
         }
+    }
+
+    /// <summary>Whether a stabilising Breach brings its boss (Vruun, Marshal of Xesht): Dreamer / Marshal scarabs or
+    /// HasBoss always, else 15%; never twice, never with NoBosses.</summary>
+    static bool RollsBoss(Player runner, Breach breach, BreachAtlas atlas)
+    {
+        if (breach.BossSpawned || atlas.NoBosses) return false;
+        if (atlas.UnstableBreachSpawnsBoss || atlas.HasBoss) return true;
+        return new Random(unchecked((int)(runner.Seed ^ (uint)(breach.Index * 4999) ^ 0x424f5353u))).Next(100) < 15;
     }
 
     async Task SpawnEnrageReinforcements(Player runner, Encounter encounter, Breach breach, BreachAtlas atlas)
@@ -797,9 +853,8 @@ public sealed class BreachEncounter
             }
         }
 
-        // Wild Breach Boss: Vruun, Marshal of Xesht (ScarabBreachNew2 Dreamer / ScarabBreachNew4 Marshal / HasBoss / 15% natural)
-        if (!breach.BossSpawned && !atlas.NoBosses
-            && (atlas.UnstableBreachSpawnsBoss || atlas.HasBoss || rng.Next(100) < 15))
+        // Wild Breach Boss: Vruun, Marshal of Xesht (rolled by RollsBoss)
+        if (!breach.BossSpawned)
         {
             breach.BossSpawned = true;
             var bossAt = runner.Layout.Near((breach.X + 8, breach.Y + 8));
@@ -826,7 +881,7 @@ public sealed class BreachEncounter
             if (stabilised)
             {
                 // Guaranteed Wombgift on stabilised Unstable Breach, plus chance for a second with Atlas bonuses.
-                double bonusChance = Math.Min(1.5, 0.75 * atlas.WombgiftChanceFactor(enragedBonus: true));
+                double bonusChance = Math.Min(StabilisedBonusMax.Value, StabilisedBonusBase.Value * atlas.WombgiftChanceFactor(enragedBonus: true));
                 int drops = bonusChance >= 1.0 ? 1 + (rng.NextDouble() < bonusChance - 1.0 ? 1 : 0) : (rng.NextDouble() < bonusChance ? 1 : 0);
                 for (int d = 0; d < drops; d++)
                 {
@@ -865,35 +920,66 @@ public sealed class BreachEncounter
             $"0x02bc Breach {breach.Index} Initiator 0x{breach.Initiator:x} encounter_state {state}");
     }
 
+    /// <summary>Sends the ring every <see cref="RulesetGap"/> (it grows with the time: the HUD's time bar) and at once
+    /// when the kills move the kill bar.</summary>
     static async Task Ramp(List<Player> members, byte row, Breach breach, BreachAtlas atlas, double now)
     {
         if (breach.TouchedAt is not { } touched) return;
-        double gap = RulesetGap / atlas.TimeSpeedFactor;
-        int due = Math.Min(BreachRulesets.Steps, (int)Math.Floor((now - touched) / gap) + 1);
-        bool grew = due > breach.Ramp;
-        if (grew) breach.Ramp = due;
-        double growth = (double)(Math.Max(1, breach.Ramp) - 1) / (BreachRulesets.Steps - 1);
-        // The progress is the kills alone (it used to have a time floor, so it filled with no kill); at the full radius
-        // the ring stops growing but still shows each point the kills add.
-        var (progress, radius, value) = BreachRulesets.KillDrivenMetrics(growth, breach.KillScore, atlas.EffectiveMaxRadius);
-        if (!grew && progress - breach.LastProgress < 1f) return;
+        int due = (int)Math.Floor((now - touched) / RulesetGap) + 1;
+        float progress = (float)Math.Clamp(BreachRulesets.Progress(breach.KillScore), 0.0, 100.0);
+        float kills = BreachRulesets.KillBar(progress);
+        if (breach.TimeBarAt <= 0) breach.TimeBarAt = touched;
+        breach.TimeBar = Math.Min(1.0, Math.Max(breach.TimeBar + Math.Max(0, now - breach.TimeBarAt) / (atlas.BaseCollapseSeconds * RingShare), kills));
+        breach.TimeBarAt = now;
+        if (due <= breach.Ramp && progress - breach.LastProgress < 0.5f) return;
+        bool first = breach.Ramp == 0;
+        breach.Ramp = Math.Max(breach.Ramp, due);
         breach.LastProgress = progress;
-        breach.LastRadius = radius;
-        breach.LastValue = value;
-        await SendLine(members, row, breach, Expanding, atlas, $"ramp {due}/{BreachRulesets.Steps} p={progress:0.0}");
+        // The pink bar (the eased radius) goes from where the client has it towards the time bar (the target); the ease
+        // is set so that it stands on the kills a gap from now.
+        float max = atlas.EffectiveMaxRadius;
+        float shown = first ? 0f : ShownAt(breach, now), target = (float)breach.TimeBar * max, want = kills * max;
+        float span = target - shown, step = want - shown;
+        breach.Shown = shown;
+        breach.Target = target;
+        breach.Ease = span <= 0.01f ? (float)RulesetGap : step <= 0.01f ? 1e6f : (float)(RulesetGap * Math.Max(1.0, span / step));
+        breach.EaseAt = now;
+        await SendLine(members, row, breach, Expanding, atlas, now, $"line {due} time={breach.TimeBar:0.000} kills={kills:0.000}");
     }
 
-    static Task SendLine(List<Player> members, byte row, Breach breach, int state, BreachAtlas atlas, string what)
+    /// <summary>Where the client's pink bar (the eased radius) stands at <paramref name="now"/> (reader 0x141686ef0 and
+    /// tick 0x141686a00: Shown + (Target - Shown) * clamp(elapsed / ease)).</summary>
+    static float ShownAt(Breach breach, double now) =>
+        breach.Ease <= 0 ? breach.Shown
+            : breach.Shown + (breach.Target - breach.Shown) * (float)Math.Clamp((now - breach.EaseAt) / breach.Ease, 0.0, 1.0);
+
+    static Task SendLine(List<Player> members, byte row, Breach breach, int state, BreachAtlas atlas, double now, string what)
     {
         breach.Line = state;
-        return Broadcast(members, LineFor(row, breach, state, atlas), $"0x02c9 Breach {breach.Index} ruleset {what} at ({breach.X}, {breach.Y})");
+        return Broadcast(members, LineFor(row, breach, state, atlas, now), $"0x02c9 Breach {breach.Index} ruleset {what} at ({breach.X}, {breach.Y})");
     }
 
-    static byte[] LineFor(byte row, Breach breach, int state, BreachAtlas atlas)
+    static byte[] LineFor(byte row, Breach breach, int state, BreachAtlas atlas, double now)
     {
-        byte[] body = state is Expanding or Enraged && breach.LastRadius > 0
-            ? BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.LastProgress, breach.LastRadius, breach.LastValue, atlas.EffectiveMaxRadius)
-            : BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, Math.Max(0, breach.Ramp - 1));
+        float max = atlas.EffectiveMaxRadius;
+        byte[] body;
+        if (state == Expanding && breach.TouchedAt is { } touched)
+        {
+            // Retail (3.27 capture): the blue bar with the thin line (BreachActiveBarFill) is the target radius, the time;
+            // the pink bar with the spark (BreachActiveBossBarFill) is the eased radius, steered onto the kills (Ramp);
+            // Clawed Open shows the hold overlay only during its extra seconds.
+            float left = (float)Math.Max(0.05, breach.Ease - (now - breach.EaseAt));
+            double age = now - touched;
+            int hold = age >= atlas.BaseCollapseSeconds ? atlas.AdditionalSecondsBeforeCollapse : 0;
+            float remaining = hold > 0 ? (float)Math.Max(0, atlas.EffectiveCollapseSeconds - age) : -BreachRulesets.Rate;
+            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, ShownAt(breach, now), breach.Target,
+                left + BreachRulesets.Rate, max, remaining, hold);
+        }
+        else if (state == Enraged)
+            // Stabilised: the timer jumps to its end (3.27: "the timer accelerate[s] to max") and the ring stops there.
+            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, max, max, BreachRulesets.FullValue, max);
+        else
+            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, Math.Max(0, breach.Ramp - 1));
         return InstanceRulesets.Data(row, body);
     }
 

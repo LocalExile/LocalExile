@@ -109,6 +109,7 @@ public static partial class Game
                     "spell_suppression_chance_%" => Stat.BaseSpellSuppressionChancePct,
                     "additional_physical_damage_reduction_%" => Stat.BaseAdditionalPhysicalDamageReductionPct,
                     "chance_to_impale_on_attack_hit_%" => Stat.AttacksImpaleOnHitPctChance,
+                    "maim_on_hit_%" => Stat.MinionMaimOnHitPct,
                     "skill_area_of_effect_+%" or "area_of_effect_+%" => Stat.BaseSkillAreaOfEffectPlusPct,
                     "actor_scale_+%" => Stat.BaseActorScalePlusPct,
                     "chance_to_ignite_%" => Stat.BaseChanceToIgnitePct,
@@ -135,6 +136,7 @@ public static partial class Game
                     Stat.MinionMaximumAllElementalResistancesPct => Stat.AdditionalMaximumAllElementalResistancesPct,
                     Stat.MinionChaosResistancePct => Stat.BaseChaosDamageResistancePct,
                     Stat.MinionChanceToImpaleOnAttackHitPct => Stat.AttacksImpaleOnHitPctChance,
+                    Stat.MinionMaimOnHitPct => Stat.MinionMaimOnHitPct,
                     Stat.MinionSpellSuppressionChancePct => Stat.BaseSpellSuppressionChancePct,
                     Stat.MinionActorScalePlusPct => Stat.BaseActorScalePlusPct,
                     _ => Stat.Of(name),
@@ -288,6 +290,18 @@ public static partial class Game
                     t => charges.Held(t), _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
                     AddStat(stat, value);
         }
+        if (golem.Definition.Kind == "AnimatedGuardian")
+        {
+            int frenzy = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
+            int endurance = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
+            AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)frenzy
+                * GolemStat(golem.Gear, Stat.MovementVelocityPlusPctPerFrenzyCharge)));
+            AddStat(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate((long)endurance
+                * GolemStat(golem.Gear, Stat.LifeRegenPerMinutePerEnduranceCharge)));
+            if (endurance == 0)
+                AddStat(Stat.AdditionalMaximumAllResistancesPct,
+                    GolemStat(golem.Gear, Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges));
+        }
         // Unnatural Strength: "Your Minions have Unholy Might". The buff row (BuffDefinitions unholy_might)
         // grants full physical-to-chaos conversion and a 25% chance to Wither on hit for 2 seconds; the minion's
         // own mods gain both here, so GolemAbilities converts the damage and the minion hit path rolls the wither
@@ -356,8 +370,12 @@ public static partial class Game
         {
             if (golem.Definition.Kind == "RagingSpirit" && Get(Stat.RagingSpiritDamagePlusPct) is int spiritDamage and not 0)
                 values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct) + spiritDamage);
-            if (golem.Definition.Kind == "Spectre" && Get(Stat.SpectresCriticalStrikeChancePlusPct) is int spectreCrit and not 0)
-                values[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + spectreCrit);
+            if (golem.Definition.Kind == "Spectre")
+            {
+                GolemAdd(values, Stat.CriticalStrikeChancePlusPct, Get(Stat.SpectresCriticalStrikeChancePlusPct));
+                GolemAdd(values, Stat.AdditionalBaseCriticalStrikeChance, Get(Stat.SpectresAdditionalBaseCriticalStrikeChance));
+                GolemAdd(values, Stat.NumberOfAdditionalProjectiles, Get(Stat.SpectresNumberOfAdditionalProjectiles));
+            }
             values[Stat.GlobalMinimumAddedPhysicalDamage] = values.GetValueOrDefault(Stat.GlobalMinimumAddedPhysicalDamage)
                 + Get(Stat.NonGolemMinionGlobalMinimumAddedPhysicalDamage);
             values[Stat.GlobalMaximumAddedPhysicalDamage] = values.GetValueOrDefault(Stat.GlobalMaximumAddedPhysicalDamage)
@@ -492,6 +510,8 @@ public static partial class Game
         bool brined = HasAllyBrine(golem.Monster);
         int shieldChaos = SkeletonShieldChaos(player, golem, playerStats);
         int animatedWeaponDamage = GuardianAnimatedWeaponDamage(player, golem, playerStats);
+        int devourDamage = now - golem.LastDevouredCorpseAt < 4
+            ? GolemStat(golem.Own, Stat.DamagePlusPctIfYouHaveConsumedACorpseRecently) : 0;
         bool avatarOfFire = golem.Definition.Kind switch
         {
             "Skeleton" or "VaalSkeleton" => GolemStat(playerStats, Stat.SummonedSkeletonsHaveAvatarOfFire) != 0,
@@ -661,7 +681,7 @@ public static partial class Game
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell)
                         || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
-                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage
+                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage
                         + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct])
                         + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0);
                     if (projectileSkill && IsBeastCompanionKind(golem.Definition.Kind))
@@ -724,6 +744,8 @@ public static partial class Game
             int cooldownRecovery = GolemStat(playerStats, Stat.MinionCooldownRecoveryPlusPct)
                 + Own(Stat.MinionCooldownRecoveryPlusPct);
             if (golem.Definition.IsGolem) cooldownRecovery += GolemStat(playerStats, Stat.GolemCooldownRecoveryPlusPct);
+            if (golem.Definition.Kind == "Purity" || SentinelNativeType(golem.Definition.Kind) != 0)
+                cooldownRecovery += GolemStat(playerStats, Stat.SentinelMinionCooldownSpeedPlusPct);
             if (zombieSlam) cooldownRecovery += Own(Stat.ZombieSlamCooldownSpeedPlusPct);
             if (golem.Definition.Kind == "HolyRelic" && effect is 9927 or 9928)
                 cooldownRecovery += GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct)
@@ -769,7 +791,7 @@ public static partial class Game
                     {
                         Stat.BaseChanceToIgnitePct when spiritAlwaysIgnites => Math.Max(100, value),
                         Stat.CriticalAilmentDotMultiplierPlus => value + 50,
-                        Stat.DamagePlusPct => value + extraDamage,
+                        Stat.DamagePlusPct => ActorScale.Saturate((long)value + extraDamage + devourDamage),
                         _ => value,
                     };
                 }
@@ -777,6 +799,9 @@ public static partial class Game
                     rawDamage.Scale(more), conversion, AilmentStat);
                 var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, hand, AilmentStat),
                     mods.Stats, raw, spell, hand, includeActorBaseArea: true);
+                double elementalMore = Math.Max(0, 1 + Own(Stat.SupportMinionTotemResistanceElementalDamagePlusPctFinal) / 100d);
+                ignite = ignite with { Min = ignite.Min * elementalMore, Max = ignite.Max * elementalMore,
+                    CriticalMin = ignite.CriticalMin * elementalMore, CriticalMax = ignite.CriticalMax * elementalMore };
                 var bleed = spell ? MonsterIgnites.Settings.None
                     : BleedSettings(rows, hand, AilmentStat, weaponLocal, projectile is null, projectile is not null);
                 double bleedMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionBleedingDamagePlusPctFinal) / 100d) * zombiePhysicalMore;
@@ -902,6 +927,7 @@ public static partial class Game
         hash.Add(MinionHasOnslaught(golem, playerStats, now));
         hash.Add(now < golem.UnholyMightUntil);
         hash.Add(HearsWhispers(golem, now));
+        hash.Add(now - golem.LastDevouredCorpseAt < 4);
         EndMinionUtilityFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now);
         foreach (var flaskSource in MinionUtilityFlaskSources(player, golem, now)) hash.Add(flaskSource);
@@ -918,6 +944,12 @@ public static partial class Game
             hash.Add(GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct));
         if (golem.Definition.Kind == "RagingSpirit")
             hash.Add(GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite));
+        if (golem.Definition.Kind == "Spectre")
+        {
+            hash.Add(GolemStat(playerStats, Stat.SpectresCriticalStrikeChancePlusPct));
+            hash.Add(GolemStat(playerStats, Stat.SpectresAdditionalBaseCriticalStrikeChance));
+            hash.Add(GolemStat(playerStats, Stat.SpectresNumberOfAdditionalProjectiles));
+        }
         hash.Add(LivingZombieCorpse(golem, playerStats));
         if (golem.Definition.Kind == "RagingSpirit") hash.Add(GolemStat(playerStats, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly));
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")

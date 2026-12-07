@@ -64,11 +64,11 @@ Mods/Binaries/<id>/
 
 ## Scripts
 
-Loose `.cs` files directly in `Mods/Binaries/<id>/` are compiled with Roslyn, in memory, when the mod loads, so saving one
+Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn, in memory, when the mod loads, so saving one
 reloads it under the rules of [Reloading](#reloading) (about 0.4 s, plus a second or two for the first compile).
 
 ```csharp
-// Mods/Binaries/ping/ping.cs
+// Mods/Binaries/ping/Server/ping.cs
 public sealed class Ping : IMod
 {
     public void Load(IModContext mod) => GameEvents.Command(mod.Manifest.Id, "ping", "/ping", (conn, args) => conn.Commands!.Reply("pong"));
@@ -78,7 +78,8 @@ public sealed class Ping : IMod
 - A script's folder needs no `mod.json`: without one its kind is `script`, its version `0`. With one, `depends` and `enabled`
   work as for any mod, and a `.dll` beside the scripts loads as well.
 - Every file has the usings of `System`, `System.Collections.Generic`, `System.IO`, `System.Linq`, `System.Threading`,
-  `System.Threading.Tasks` and `GameServer.Modding`, and nullable checks on. All the folder's `.cs` files are one assembly.
+  `System.Threading.Tasks` and `GameServer.Modding`, and nullable checks on. All `.cs` files in the mod root (shared) and
+  `Server/` are compiled as one assembly (`Client/` is excluded).
 - They compile against the framework, `GameServer.Modding`, the Gateway (whose types, `GameEvents` among them, are in the
   global namespace), `GameServer.Core`, the `.dll` files in the folder and the assemblies of the mods in `depends`.
 - A compile error is the mod's reason in `/mod`, in the log and in chat (`file.cs(line,column): CS0000 text`, the first five).
@@ -89,7 +90,7 @@ public sealed class Ping : IMod
 The official mods live in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (its `AGENTS.md` has the
 layout and the rules); Waypoint's Browse panel installs them. A project mod's source goes in `Mods/Source/<id>/` (Waypoint
 puts it there when the mod has no release); `src/GameServer.Modding/Mod.props`, which the root `Directory.Build.props`
-imports for a project under `Mods/Source/`, builds `<Name>.csproj` into `Mods/Binaries/<id>/` as `<id>.dll`, with the
+imports for a project under `Mods/Source/`, builds `Server/<Name>.csproj` (or legacy `<Name>.csproj`) into `Mods/Binaries/<id>/` as `<id>.dll`, with the
 `mod.json` and `settings.json` beside it, and compiles against `GameServer.Modding` without copying it. `Mods/` is
 gitignored: what is in it is the user's.
 To make a new one, copy a small mod of LocalExile-Mods (`itemquantity`: a `.csproj`, one class, `mod.json` and
@@ -191,15 +192,26 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `AreaGenerated` | the area is ready: after the client's "area generated", with the monsters and objects placed | |
 | `ObjectUse` | a click on an object the Gateway's own objects did not take | `true`: it was this owner's |
 | `MonsterKilled` | a hostile monster died by the player's hand: before its experience and drops, right after them for a projectile's kill (a bow, a spell) | |
+| `MonsterName` | a monster object is being created for a player (`variety`, `rarity`, `level`, `friendly`, current name) | return a non-empty name to override what the client shows |
+| `OwnedKillCountsAsYours` | a monster dies to the player's minion, totem, trap, or mine | return `true` to credit the kill as the player's own (on-kill effects, charges, kill events) |
+| `CorpseRaisable` | Raise Spectre / Raise Zombie / corpse-raising minion skills check a corpse (`player`, `corpse`, `family`) | `true` or `false` overrides eligibility; `null` keeps the game's default rules |
 | `MonsterHitTaken` | a monster hit lands. `Incoming` gives damage by type before avoidance, `Taken` gives it after mitigation, and `Damage` counts life and energy shield lost | |
 | `PlayerDamageOverTime` | a typed damage tick reaches the player's resources. Amounts include mitigation and precede energy shield and life allocation | |
 | `Drops` | its drops, before they roll | `Quantity`, `Rarity`, `Gold`, `MapRelated` (multipliers, on top of the league's), `Weights` (factors on the server's own kill roll: the kinds, a map's base card and scarab chances and its extra card, scarab and currency drops, and single currency, card and scarab types), `Cancel`, `Items` (extra items, named as `/item` takes them), `Stacks` (stackable items with a count, split at the item's stack size), `Made` (extra items, already made and rolled), `AddTransform` (a change to the rolled drops) |
+| `ChestDrops` | a chest, strongbox, or corrupted strongbox finishes rolling drops, before stacking and ground publication | add, edit, or remove `ItemDrops.Drop` entries in the list |
 | `Gambles` | a gamble window as it opens (an NPC whose shop is the black market, window kind 10), with `CharacterLevel` and `PriceLevel` | `Offers` (add, remove or reprice offers) |
 | `FeatureFilled` | asked with an `ExtraTerrainFeatures` row's Id when a map links that row's sub-area to it (the Sacred Grove) | `true`: this owner fills it; without one the gates into it are not shown |
 | `InventorySlot` | each of the player's inventories as it is registered with the client on entering an area (S→C 0xc0) | another kind or flags for the row; the first answer wins |
 | `InventoryRefusal`, `InventoryPlacementRefusal` | the held item about to go into an inventory row (C→S 0x2a, 0x4a); `InventoryPlacementRefusal` also carries `Replaced`, the single item swapped onto the cursor if any | a reason refuses it; the first one wins |
 | `Experience` | its experience, after the level penalty, before the character and gems gain it | `Experience` |
 | `Stats` | whenever the server rebuilds the character's stats | stats added by `Stats.dat` id, like the `gm-commands` mod's `/god`: life and mana pools are not rebuilt from them, and the panel shows them at its next refresh |
+| `GemLevelStats` | `SkillCatalog.EffectStats` finishes resolving a gem skill's per-level stats (`effectId`, `level`, mutable stats dictionary), filtered by the active league | add, change, or remove per-level base stats for a gem skill |
+| `SpellRepeatCount` | resolving the repeat count of a player's spell cast (`player`, `skillId`, `effectId`, current repeats) | return a replacement repeat count (clamped `>= 0`), or `null` to keep it |
+| `RequirementAttribute` | checking a character attribute against a gem's attribute requirement (`player`, `attribute`, current value) | return a replacement attribute value, or `null` to keep the character's own |
+| `OwnedCosmetics` | the cosmetics a player owns are needed (Microtransactions panel, store owned marks, Cosmetics tab picks, hideout decorations, worn checks) | return the owned records (or add duplicate records under ids from `GameEvents.ModCosmeticIds` up); nobody subscribed means every cosmetic |
+| `OwnedHideouts` | personal hideout rows a player can pick are needed (hideout list, Helena's choice, home hideout) | return the owned `Hideouts` rows; an unowned selected hideout falls back to the default or first owned |
+| `AtlasExtraPointsSpent`, `AtlasPresetChanged` | building Atlas passive slots / checking point budgets, and after switching or changing an Atlas preset | `AtlasExtraPointsSpent` deducts extra mod-tree spent points from the shared Atlas point pool; `AtlasPresetChanged` notifies subscribers |
+| `GameHooks.SkillTypes`, `GameHooks.Supports`, `GameHooks.SkillStats`, `GameHooks.MapAtlas` | `Modules/Core/Game` hooks for socketed skill support resolution and Atlas map stat composition (same owner/league `GameEvent<T>` lifecycle) | extra active skill types, modified `GemSupports.Applied` lists, post-support skill stats, and composed Atlas map stats |
 | `ItemModsWire` | serializing an item's `Mods` component (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | flag-only bits, bit-6 bytes before `RelicStyle`, and bit-7 bytes between `MagicProperties` and `MemoryStrands` (core masks its own bits and derives bits 6/7 from non-empty payloads) |
 | `ItemExtraMods` | serializing `MagicProperties` or computing item stats, requirements, mod scaling and item-granted skills/supports (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | derived `ItemMod`s applied without mutating `Item.Mods` or persisting synthetic rows; caches key by league and invalidate on unload |
 | `GrantedPassives` | resolving active equipment stats (`EquipmentStatSources`) | extra `PassiveSkillGraphId`s granted by active items or mod state, deduplicated against allocated passives and applied with their stats, attributes (including equipment qualification) and self-buffs |

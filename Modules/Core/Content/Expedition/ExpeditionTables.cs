@@ -38,11 +38,18 @@ public static class ExpeditionTables
         BalanceRows.TryGetValue(Math.Clamp(level, 1, 100), out var row) ? row : (Chests, Explosives, Remnants);
 
     // [capture] 27 chests, 6 of them Mid and none High; High chests remain rare (~8%) so LeagueFaction<N>High can appear.
-    public const double ChestMidChance = 0.22;
-    public const double ChestHighChance = 0.08;
+    // The chances below are loot_constants rows (expedition.*); the literals are the fallbacks.
+    static readonly LootConstant ChestMid = new("expedition.chest.mid_chance", 0.22);
+    static readonly LootConstant ChestHigh = new("expedition.chest.high_chance", 0.08);
+    static readonly LootConstant Magic = new("expedition.monster.magic_chance", 0.076);
+    static readonly LootConstant Rare = new("expedition.monster.rare_chance", 0.01);
+    static readonly LootConstant DirtLarge = new("expedition.dirt.large_chance", 0.05);
+    static readonly LootConstant DirtMedium = new("expedition.dirt.medium_chance", 0.15);
+    public static double ChestMidChance => ChestMid.Value;
+    public static double ChestHighChance => ChestHigh.Value;
     // [capture] 15 magic and 2 rare of the 197 dug-up monsters.
-    public const double MagicChance = 0.076;
-    public const double RareChance = 0.01;
+    public static double MagicChance => Magic.Value;
+    public static double RareChance => Rare.Value;
 
     // [capture] distances from the detonator, in cells (the farthest marker is 137.6 cells away).
     public const double MarkerDistMin = 27;
@@ -238,8 +245,8 @@ public static class ExpeditionTables
 
     // [estimate] the dirt: 1.32 × the markers' count, 5% large and 15% medium.
     public const double DirtPerMarker = 1.32;
-    public const double DirtLargeChance = 0.05;
-    public const double DirtMediumChance = 0.15;
+    public static double DirtLargeChance => DirtLarge.Value;
+    public static double DirtMediumChance => DirtMedium.Value;
 
     // [estimate] the reveal within 250 cells of the detonator; [capture] the start within 50 (47.0 / 49.0 / 47.4).
     public const double RevealDist = 250;
@@ -263,9 +270,9 @@ public static class ExpeditionTables
     /// <summary>An excavated chest's base container drop count by tier: Low 3-5, Mid 5-8, High 8-12.</summary>
     public static (int Min, int Max) ChestItems(ChestTier tier) => tier switch
     {
-        ChestTier.Low => (3, 5),
-        ChestTier.Mid => (5, 8),
-        _ => (8, 12),
+        ChestTier.Low => ((int)LootConstants.Get("expedition.chest.low_min", 3), (int)LootConstants.Get("expedition.chest.low_max", 5)),
+        ChestTier.Mid => ((int)LootConstants.Get("expedition.chest.mid_min", 5), (int)LootConstants.Get("expedition.chest.mid_max", 8)),
+        _ => ((int)LootConstants.Get("expedition.chest.high_min", 8), (int)LootConstants.Get("expedition.chest.high_max", 12)),
     };
 
     /// <summary>One cell in world units (250 / 23, the client's own).</summary>

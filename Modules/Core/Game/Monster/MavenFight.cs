@@ -240,8 +240,10 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
             lastSector = -1;
             await Shield(player, true);
             await Teleport(player, centre, now);
-            if (player.Layout.Id == MavenNucleus.Area)
-                Swing(player, AtlasBosses.MavenMemoryGameEffect);
+            // Do not emit ActionTypes 1100 (MavenMemoryGame, GrantedEffects 11736): the client's start handler
+            // (0x141bc1820) searches the area entity map for a networked Metadata/MiscellaneousObjects/ArenaMiddle
+            // entity and dereferences null at 0x141bc1b21 when absent. The server already drives all Memory Game
+            // visuals (MemoryDmgCircleArt, MemoryRevealArt, ArenaExplosionArt) and sector rules.
             memoryRingFx = await Effect(player, centre, MemoryDmgCircleArt, 30, 1.8f);
             await Announce($"MEMORY GAME ({length} steps)! Watch the glowing floor sectors and repeat the order!");
             nextFlashAt = now + 1.0;

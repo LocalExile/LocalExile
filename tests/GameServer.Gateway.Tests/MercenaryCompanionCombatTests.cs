@@ -206,6 +206,12 @@ public sealed class MercenaryCompanionCombatTests
             await StepCompanionTicks(player, 0.1, 0.2, 0.1);
             double weakSwingDuration = compMonster.BusyUntil - 0.1;
             Assert.True(weakSwingDuration > 0.1, "Companion should start Ground Slam action");
+            // A melee strike's action is started and released in one tick (0x1ab + 0x1ac): without the 0x1ac the client
+            // keeps the action walking to its target's cell and never plays the swing (issue #1892). ActionEnded is the
+            // last 12 bytes of the queued record.
+            Assert.Contains(player.Minions.OutputQueue, o =>
+                o.Packet.Length >= 14 && o.Packet[0] == 0x01 && o.Packet[1] == 0xab
+                && o.Packet[^12] == 0x01 && o.Packet[^11] == 0xac);
             await StepCompanionTicks(player, 0.3, 2.0, 0.1);
             uint weakDamageDealt = dummy1.MaxLife - dummy1.Life;
             Assert.True(weakDamageDealt > 0, "Weak weapon companion should deal damage");

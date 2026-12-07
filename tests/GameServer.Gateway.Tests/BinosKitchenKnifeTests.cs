@@ -122,7 +122,13 @@ public sealed class BinosKitchenKnifeTests
             // Poison DoT kill path: TickPoisons -> DotKilled -> MonsterKilled(byHit: false) -> SpreadPoisonOnKill.
             var dotVictim = new SpawnedMonster("dot victim", new(110, 100, 0), 0, 0, 100)
                 { ObjectId = 905, Hostile = true, NoRewards = true, Variety = zombie, Level = 60 };
-            dotVictim.Poisons.Add(clock.At, 250, 2);
+            var peer = new Player(player.Layout, 2, 2) { Instance = player.Instance, PlayerLife = 1000 };
+            var proxyStats = new Dictionary<uint, int> { [Stat.BaseChanceToPoisonOnHitPct] = 100 };
+            Assert.True(Game.TryPoisonOnHitLocked(player, dotVictim, DamagePacket.Of(DamageType.Physical, 10, 10),
+                false, false, proxyStats, null, new(100, 10, 10, 10, 10, 2), clock.At, new Random(1), default,
+                out _, out _, playerOwned: false));
+            dotVictim.Poisons.Add(clock.At + .1, 250, 2, default, peer);
+            dotVictim.LastHitBy = peer;
             player.Area.Monsters[905] = dotVictim;
             player.Area.ActivePoisonMonsters.Add(905);
 
@@ -136,6 +142,7 @@ public sealed class BinosKitchenKnifeTests
 
             Assert.True(dotVictim.Dead);
             Assert.Equal(0u, dotVictim.Life);
+            Assert.Same(player, dotVictim.LastHitBy); // The earlier proxy poison gives its owner the kill.
             Assert.True(dotSpreadTarget.Poisons.Poisoned);
             Assert.Equal(250, dotSpreadTarget.Poisons.Strongest(clock.At)!.Value.DamagePerSecond);
             Assert.NotNull(dotSpreadTarget.Poisons.Buff);
@@ -147,6 +154,20 @@ public sealed class BinosKitchenKnifeTests
             Assert.False(Game.SpreadPoisonRegenerationOf(player).Applied);
             Assert.False(player.Area.Buffs.HasRow(player.Id, SpreadPoisonRegeneration.BuffRow));
             Assert.False(player.Area.Buffs.HasRow(904, SpreadPoisonRegeneration.BuffRow));
+
+            // A departed poisoner still kills the monster, without triggering the runner's Bino's.
+            var abandoned = new SpawnedMonster("departed poisoner", new(115, 100, 0), 0, 0, 100)
+                { ObjectId = 907, Hostile = true, NoRewards = true, Variety = zombie, Level = 60, LastHitBy = player };
+            abandoned.Poisons.Add(clock.At, 250, 2, default, peer);
+            player.Area.Monsters[907] = abandoned;
+            player.Area.ActivePoisonMonsters.Add(907);
+            peer.LeavingArea = true;
+            clock.At += 1;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            await Game.TickPoisons(player);
+            Assert.True(abandoned.Dead);
+            Assert.Null(abandoned.LastHitBy);
+            Assert.False(dotSpreadTarget.Poisons.Poisoned);
         }
         finally { Game.AreaUpdateContext.Value = previous; }
     }

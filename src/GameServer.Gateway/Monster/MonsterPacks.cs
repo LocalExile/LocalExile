@@ -350,9 +350,15 @@ public static class AreaPopulation
     {
         /// <summary>Per-area pack group id (&gt; 0 for grouped pack members, 0 for ungrouped/single spawns), for pack-wide aggro and emerge.</summary>
         public int PackId { get; init; }
+        public string? AdditionalSource { get; init; }
+        public bool MirroredRare { get; init; }
     }
 
-    public sealed record AdditionalPacks(string Source, IReadOnlyList<PackCatalog.Pack> Packs, int Count, double Size = 1);
+    public sealed record AdditionalPacks(string Source, IReadOnlyList<PackCatalog.Pack> Packs, int Count, double Size = 1)
+    {
+        public bool MirrorRare { get; init; }
+        public IReadOnlyDictionary<int, int>? Weights { get; init; }
+    }
 
     /// <summary>Pack members around explicit encounter centres, using the ordinary member placement and count rules.</summary>
     public static List<Spawn> AtPacks(IReadOnlyList<(PackCatalog.Pack Pack, int X, int Y, MonsterRarity Rarity)> packs,
@@ -542,9 +548,17 @@ public static class AreaPopulation
         int RareIncrease = 0, int MagicIncrease = 0)
     {
         public Func<PackCatalog.Pack, double>? AdditionalSize { get; init; }
+        /// <summary>Additional pack-size factor for Magic packs (e.g. Scarab of Monstrous Lineage, 1.4 = +40%).</summary>
+        public double MagicPackSize { get; init; } = 1;
 
         public double SizeOf(PackCatalog.Pack pack, double basis) =>
             Math.Max(.01, (basis > 0 ? basis : 1) + (AdditionalSize?.Invoke(pack) ?? 0));
+
+        public double SizeOf(PackCatalog.Pack pack, double basis, MonsterRarity rarity)
+        {
+            double s = SizeOf(pack, basis);
+            return rarity == MonsterRarity.Magic && MagicPackSize > 0 && MagicPackSize != 1 ? Math.Max(.01, s * MagicPackSize) : s;
+        }
     }
 
     /// <param name="roomPacks">Points of rooms whose "normal", "magic" and "rare" points place one of the area's scattered
@@ -672,7 +686,7 @@ public static class AreaPopulation
                 : (x, y) => walkable(x, y) && !InSafeZone((x, y), memberSpawnClearance, memberTransitionClearance);
             foreach (int b in AddPack(spawns, taken, namedWalkable, (p.X, p.Y), pack, MonsterRarity.Normal, true, rng, spawnable,
                 b => !IsBoss(b) ? pack.UniqueBossPack : Row(b) >= 0 ? true : (bool?)null,
-                packSize: bossNamed ? 1 : scale.SizeOf(pack, 1), packId: nextPackId++))
+                packSize: bossNamed ? 1 : scale.SizeOf(pack, scale.Size > 0 ? scale.Size : 1, MonsterRarity.Normal), packId: nextPackId++))
                 if (Row(b) is int r and >= 0) placedRows.Add(r);
             placedNamedPacks.Add(name);
             centres.Add((p.X, p.Y));
@@ -784,7 +798,7 @@ public static class AreaPopulation
                 var pack = PickPack(groundMatching.Count > 0 ? groundMatching : packs, rng);
                 int before = spawns.Count;
                 AddPack(spawns, taken, (x, y) => walkable(x, y) && !InSafeZone((x, y), memberSpawnClearance, memberTransitionClearance),
-                    (p.X, p.Y), pack, rarity, true, rng, spawnable, packSize: scale.SizeOf(pack, 1), packId: nextPackId++);
+                    (p.X, p.Y), pack, rarity, true, rng, spawnable, packSize: scale.SizeOf(pack, scale.Size > 0 ? scale.Size : 1, rarity), packId: nextPackId++);
                 if (spawns.Count > before) roomPlaced++;
                 centres.Add((p.X, p.Y));
                 notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): {pack.Id}");
@@ -869,10 +883,28 @@ public static class AreaPopulation
                     if (placed >= request.Count) break;
                     if (InSafeZone(c, spawnClearance, transitionClearance)
                         || centres.AnyNear(c) || scatterable is not null && !scatterable(c.X, c.Y)) continue;
-                    var pack = choices[rng.Next(choices.Count)];
+                    var pack = request.Weights is null ? choices[rng.Next(choices.Count)]
+                        : PickPack(choices.Select(p => (p, request.Weights.GetValueOrDefault(p.Row))).Where(p => p.Item2 > 0).ToList(), rng);
                     int before = spawns.Count;
-                    AddPack(spawns, taken, ReachableMember, c, pack, RollRarity(rng.Next(100), mapArea), true, rng, spawnable, packSize: request.Size, packId: nextPackId++);
+                    int packId = nextPackId++;
+                    AddPack(spawns, taken, ReachableMember, c, pack,
+                        request.MirrorRare ? MonsterRarity.Rare : RollRarity(rng.Next(100), mapArea), true, rng, spawnable,
+                        packSize: request.Size, packId: packId);
                     if (spawns.Count == before) continue;
+                    if (request.MirrorRare)
+                    {
+                        var rare = spawns[before];
+                        if (rare.Rarity != MonsterRarity.Rare || !AddMember(spawns, taken, ReachableMember,
+                            (rare.X, rare.Y), rare.Variety, rare.Rarity, pack.Id, rng, 2, 0, 36, null, packId))
+                        {
+                            foreach (var rejected in spawns.Skip(before)) taken.Remove((rejected.X, rejected.Y));
+                            spawns.RemoveRange(before, spawns.Count - before);
+                            continue;
+                        }
+                    }
+                    for (int i = before; i < spawns.Count; i++)
+                        spawns[i] = spawns[i] with { AdditionalSource = request.Source,
+                            MirroredRare = request.MirrorRare && spawns[i].Rarity == MonsterRarity.Rare };
                     centres.Add(c);
                     placed++;
                 }
@@ -937,7 +969,7 @@ public static class AreaPopulation
         for (int i = 0; i < plans.Count && spawns.Count - scatteredStart < memberBudget; i++)
         {
             AddPack(spawns, taken, ReachableMember, plans[i].At, plans[i].Pack, rarities[i], true, rng, spawnable,
-                packSize: scale.SizeOf(plans[i].Pack, size), memberLimit: memberBudget - (spawns.Count - scatteredStart), packId: nextPackId++);
+                packSize: scale.SizeOf(plans[i].Pack, size, rarities[i]), memberLimit: memberBudget - (spawns.Count - scatteredStart), packId: nextPackId++);
             placedPacks++;
         }
         notes.Add($"{placedPacks} scattered packs ({rarities.Take(placedPacks).Count(r => r == MonsterRarity.Magic)} magic, {rarities.Take(placedPacks).Count(r => r == MonsterRarity.Rare)} with a rare) " +
@@ -982,15 +1014,10 @@ public static class AreaPopulation
         bool rollRandom = pack.FixedEntries.Count == 0 || (pack.RandomEntries.Count > 0 && pack.MaxCount > 0);
         if (rollRandom)
         {
+            // MinCount..MaxCount is the variable part only: the client's pack size adds the fixed members (__col1) on
+            // top, e.g. Act8-ThugTorch's 2-4 Arsonists + 1 Smuggler + the Firestarter boss shows as 4-6 (#1175).
             int minRoll = pack.MinCount;
             int maxRoll = Math.Max(minRoll, pack.MaxCount);
-            // In mixed fixed + random packs where MinCount already includes the fixed slots (MinCount >= FixedCount),
-            // subtract the fixed count so random rolls don't double-count the fixed members.
-            if (fixedAdded > 0 && pack.FixedCount > 0 && minRoll >= pack.FixedCount)
-            {
-                minRoll = Math.Max(0, minRoll - fixedAdded);
-                maxRoll = Math.Max(minRoll, maxRoll - fixedAdded);
-            }
             int rolled = rng.Next(minRoll, maxRoll + 1);
             int minMembers = fixedAdded > 0 ? 0 : 1;
             int count = Math.Max(minMembers, (int)Math.Round(rolled * SystemSettings.Default.MonsterPackSizeMultiplier * (packSize > 0 ? packSize : 1)));

@@ -50,6 +50,17 @@ public static partial class Game
 
     static readonly ConditionalWeakTable<Player, PlayerDebuffSet> DebuffsOf = new();
 
+    // GroundEffectTypes.Ice and Lightning inflict their ailments through held debuffs.
+    internal const ushort ChilledGroundBuff = 168, ShockedGroundBuff = 232;
+
+    static bool HasAilmentGround(Player player, double now)
+    {
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+            foreach (var debuff in set.Active)
+                if (debuff.Row is ChilledGroundBuff or ShockedGroundBuff && debuff.Until > now) return true;
+        return false;
+    }
+
     /// <summary>A debuff for its time (seconds): a curse, Withered, an immobilise.</summary>
     public static Task AddPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
         double seconds) => ApplyPlayerDebuff(player, row, caster, stats, seconds, null);
@@ -90,9 +101,11 @@ public static partial class Game
     /// <summary>Whether a debuff of this row is on the player now.</summary>
     public static bool HasPlayerDebuff(Player player, ushort row)
     {
-        if (!DebuffsOf.TryGetValue(player, out var set)) return false;
+        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return false;
         double now = AreaTime(player);
-        return ReferenceEquals(set.Area, player.Layout) && set.Active.Any(d => d.Row == row && d.Until > now);
+        foreach (var debuff in set.Active)
+            if (debuff.Row == row && debuff.Until > now) return true;
+        return false;
     }
 
     /// <summary>All active debuffs currently on the player (curses deduplicated to the strongest active per row).</summary>
@@ -248,6 +261,7 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
         double now = AreaTime(player);
+        if (row == 207 && DynamicScalingStats.UnaffectedByDesecratedGround(player)) return;
         if (FlaskMovementImmune(player, row, now)
             || row == MaimedBuffRow && PlayerAvoidsMaim(PlayerStatValues(player).GetValueOrDefault, AreaRng(player)))
             return;
@@ -328,6 +342,9 @@ public static partial class Game
             replaced.Add(held);
             set.Active.Remove(held);
         }
+        else if (row is ChilledGroundBuff or ShockedGroundBuff
+            && PlayerStat(player, Stat.CannotHaveMoreThan1NonDamagingAilment) != 0
+            && MasteryMechanics.HasActiveNonDamagingAilment(player, now)) return;
         foreach (var expired in set.Active.Where(d => d.Until <= now).ToArray()) { replaced.Add(expired); set.Active.Remove(expired); }
         if (row != 0 && info is { Stacks: true })
         {
@@ -468,6 +485,8 @@ public static partial class Game
         if (gone is null && !areaChanged && !selfCursesChanged && !scaledCursesChanged) return;
         await EndPlayerDebuffs(player, set, gone ?? (IReadOnlyList<PlayerDebuff>)[]);
     }
+
+    static bool IsGluttonyOfElementsActive(Player player) => HasGluttonyAura(player);
 
     static bool FlaskMovementImmune(Player player, ushort row, double now) =>
         (row is MaimedBuffRow or HinderedBuffRow) && DebuffsOf.TryGetValue(player, out var set)

@@ -120,7 +120,11 @@ public static partial class MapStrongboxes
         try
         {
             area = AreaInfo.Load(p => GamePack.Default.TryRead(p), player.Layout.Id, level)
-                with { Stats = (player.Instance?.KeptAreaStats ?? new Dictionary<uint, int>()).ToDictionary(s => (int)s.Key, s => s.Value) };
+                with
+                {
+                    Stats = (player.Instance?.KeptAreaStats ?? new Dictionary<uint, int>()).ToDictionary(s => (int)s.Key, s => s.Value),
+                    HardMode = LeagueFor(player).HardMode,
+                };
         }
         catch (Exception ex)
         {
@@ -672,6 +676,7 @@ public static partial class MapStrongboxes
         box = ReleaseWaves(box with { Phase = 1, Pending = [], DropAtTicks = dropAt, Waves = [.. arrivals.Concat(waves).OrderBy(w => w.AtTicks)] }, now);
         area.Boxes![box.Index] = box;
         Keep(player, area);
+        await AdvanceAchievementCounter(player, "DeepwaterAdditionalLeagues1_2");
         // The object the client has stays while its clip plays; OpenPresentation presents it opened once the clip is over.
         // One call: world objects are the area's (created once and shown to every client), so the open effect must not
         // be made once per member.
@@ -952,11 +957,10 @@ public static partial class MapStrongboxes
         var mods = box.Explicits;
         var contents = StrongboxLoot.Roll(player, type,
             id => StrongboxMods.Stat(catalog, type, mods, id) + StrongboxMods.RarityStat(catalog, box.Rarity, id),
-            AreaLevel(player), AreaMods(player), AreaRng(player), box.Corrupted);
-        // The party bonus, as on a kill (Game.PartyCurrency, the client's own constants); poewiki (Strongbox): Diviner's
-        // and Cartographer's Strongboxes "do not drop extra items for additional party members".
-        if (type.Kind is not (StrongboxCatalog.Contents.Card or StrongboxCatalog.Contents.Map) && box.Unique != StrongboxCatalog.AtziriVessel)
-            contents.AddRange(PartyCurrency(player, contents, AreaRng(player)));
+            AreaLevel(player), AreaMods(player), AreaRng(player), box.Corrupted, (box.X, box.Y));
+        // StrongboxLoot.Roll already applies party scaling to eligible boxes (excluding Diviner's, Cartographer's, and
+        // Vaults of Atziri), so do not double-apply PartyCurrency here.
+        GameEvents.RunChestDrops(player, box.Corrupted ? "corrupted strongbox" : "strongbox", box.Type, contents);
         var items = ItemDrops.Stacked(contents);
         foreach (var drop in items)
         {
