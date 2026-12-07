@@ -383,7 +383,6 @@ public sealed partial class AbyssEncounter
         if (state.Pit != 0)
         {
             await CreatePit(player, state);
-            if (state.PitState == AbyssTables.PitDoneState) await PitIcon(player, state);
         }
         foreach (var arm in state.Arms)
             for (int k = 0; k < arm.Cells.Count; k++)
@@ -791,7 +790,7 @@ public sealed partial class AbyssEncounter
     {
         var plan = state.Plan;
         return Create(player, state.Pit, AbyssTables.PitType,
-            AbyssWire.Pit(state.PitCell, LatticeWorld(plan.PitLattice), Rotation(plan.PitRotation), AbyssTables.AnimRow(plan.PitShape), state.PitState),
+            AbyssWire.Pit(state.PitCell, LatticeWorld(plan.PitLattice), Rotation(plan.PitRotation), AbyssTables.AnimRow(plan.PitShape), state.PitState, PitIconWire(state)),
             $"0x02bb create Abyss pit 0x{state.Pit:x} at {state.PitCell} ({plan.PitShape}, {state.Arms.Count} arm(s), family {plan.Family})");
     }
 
@@ -801,7 +800,7 @@ public sealed partial class AbyssEncounter
         var (shape, rotation, mirror) = arm.Shapes[k];
         return Create(player, piece.Id, AbyssTables.CrackType,
             AbyssWire.Crack(arm.Cells[k], LatticeWorld(Lattice(arm.Cells[k].X, arm.Cells[k].Y)), Rotation(rotation),
-                AbyssTables.AnimRow(shape), mirror, piece.State), $"0x02bb create Abyss crack 0x{piece.Id:x} at {arm.Cells[k]} ({shape})");
+                AbyssTables.AnimRow(shape), mirror, piece.State, CrackIconWire(piece.State)), $"0x02bb create Abyss crack 0x{piece.Id:x} at {arm.Cells[k]} ({shape})");
     }
 
     static void StartArms(State state, IReadOnlyList<(int X, int Y)> clients)
@@ -857,8 +856,10 @@ public sealed partial class AbyssEncounter
         if (piece.State >= to) return;
         // A piece nobody has come near yet is made first, open, so the client steps it through the states.
         await Show(player, state, arm, index);
+        byte from = piece.State;
         piece.State = to;
         await Transition(player, piece.Id, AbyssTables.CrackType, to, $"0x02bc Abyss crack 0x{piece.Id:x} state {to}");
+        if (CrackIconWire(to) != CrackIconWire(from)) await SetIcon(player, piece.Id, AbyssTables.CrackType, CrackIconWire(to), $"0x02bc Abyss crack 0x{piece.Id:x} icon");
     }
 
     static async Task SpawnArmMonsters(Player player, State state, Arm arm, int index, int closing)
@@ -881,6 +882,7 @@ public sealed partial class AbyssEncounter
         await Show(player, state);
         state.PitState = AbyssTables.PitOpening;
         await Transition(player, state.Pit, AbyssTables.PitType, AbyssTables.PitOpening, "0x02bc Abyss pit opens");
+        await PitIcon(player, state);
         foreach (var arm in state.Arms) arm.AdjacentAt = state.Now + AbyssTables.Frame;
     }
 
@@ -913,6 +915,7 @@ public sealed partial class AbyssEncounter
         {
             state.PitState = AbyssTables.PitDoneState;
             await Transition(player, state.Pit, AbyssTables.PitType, AbyssTables.PitDoneState, "Abyss non-final pit closed");
+            await PitIcon(player, state);
             if (AreaLeagueStats(player).GetValueOrDefault(Stat.MapAbyssesCanSpawnCrystals) > 0 && state.Crystal == 0)
             {
                 state.Crystal = player.TakeObjectId();
@@ -939,17 +942,24 @@ public sealed partial class AbyssEncounter
         await CreateChest(player, state);
     }
 
-    /// <summary>The pit's minimap icon once the chest is there (AbyssChestActive, 1-based wire id).</summary>
-    static async Task PitIcon(Player player, State state)
+    /// <summary>The pit's minimap icon wire id: AbyssPitActive while it is open, AbyssPitInactive once closed, and
+    /// AbyssChestActive once the final pit's chest is there; 0 before it opens.</summary>
+    static ushort PitIconWire(State state) => state.PitState switch
     {
-        int icon = AbyssTables.ChestIconRow;
-        if (icon >= 0)
-        {
-            int wire = icon + 1;
-            await SendWorldRecord(player, state.Pit, InstanceEntities.ComponentUpdate(state.Pit,
-                Component(QuestObjectTypes.Find(AbyssTables.PitType), "MinimapIcon", 5), [0x01, (byte)wire, (byte)(wire >> 8)]), "0x02bc Abyss pit icon");
-        }
-    }
+        AbyssTables.PitOpening => AbyssTables.PitActiveIcon,
+        AbyssTables.PitDoneState when state.Final && AbyssTables.ChestIconRow >= 0 => (ushort)(AbyssTables.ChestIconRow + 1),
+        AbyssTables.PitDoneState => AbyssTables.PitInactiveIcon,
+        _ => 0,
+    };
+
+    /// <summary>A crack's icon wire id: AbyssCrackActive while open, AbyssCrackInactive once its arm is closing.</summary>
+    static ushort CrackIconWire(byte state) => state < AbyssTables.CrackClosing1 ? AbyssTables.CrackActiveIcon : AbyssTables.CrackInactiveIcon;
+
+    static Task SetIcon(Player player, uint id, string type, ushort wire, string log) =>
+        wire == 0 ? Task.CompletedTask : SendWorldRecord(player, id, InstanceEntities.ComponentUpdate(id,
+            Component(QuestObjectTypes.Find(type), "MinimapIcon", type == AbyssTables.CrackType ? (byte)4 : (byte)5), [0x01, (byte)wire, (byte)(wire >> 8)]), log);
+
+    static Task PitIcon(Player player, State state) => SetIcon(player, state.Pit, AbyssTables.PitType, PitIconWire(state), "0x02bc Abyss pit icon");
 
     static Task CreatePlinth(Player player, State state) =>
         Create(player, state.Plinth, AbyssTables.PlinthType,

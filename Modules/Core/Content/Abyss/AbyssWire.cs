@@ -4,7 +4,7 @@ using GameServer.Core.Protocol.Login;
 namespace GameServer.Modules.Abyss;
 
 /// <summary>
-/// The Abyss objects' create blobs, byte for byte as the two official captures carry them, and the chest's click. The first
+/// The Abyss objects' create blobs, as the two official captures carry them (with MinimapIcon 0; the icon override is not in the captures), and the chest's click. The first
 /// byte is the object flags: 0x02 makes the create wake the object itself (<see cref="InstanceEntities.CreateInWakeZone"/>),
 /// as both captures do.
 /// </summary>
@@ -16,28 +16,35 @@ public static class AbyssWire
     const string ChestTail = "0800000000000100";
 
     /// <summary>AbyssCrack: Positioned (flags 0x40 | the mirror bit, and the world position), Animated 0x03 + its
-    /// MiscAnimated row, Transitionable (0x80 on the first sight), MinimapIcon 0, tasks 0 [capture 72/72].</summary>
-    public static byte[] Crack((int X, int Y) cell, (float X, float Y) world, float rotation, uint animRow, int mirror, byte state)
+    /// MiscAnimated row, Transitionable (0x80 on the first sight), MinimapIcon 0 unless an icon override is given (not in the captures), tasks 0 [capture 72/72].</summary>
+    public static byte[] Crack((int X, int Y) cell, (float X, float Y) world, float rotation, uint animRow, int mirror, byte state, ushort icon = 0)
     {
         var w = new BlobWriter().U8(0x02).U8(0);
         Positioned(w, cell, rotation, (byte)(0x40 | (mirror & 1)), world, height: false);
         w.U8(0x03).U32(animRow);
         w.U8((byte)(0x80 | (state & 0x7f)));
-        w.U8(0x00);
+        Icon(w, icon);
         return w.U8(0x00).ToArray();
     }
 
-    /// <summary>AbyssFinalNodeBase: as the crack, Transitionable 1, TriggerableBlockage (blocked, no entry), MinimapIcon 0,
+    /// <summary>AbyssFinalNodeBase: as the crack, Transitionable 1, TriggerableBlockage (blocked, no entry), MinimapIcon 0 unless an icon override is given (not in the captures),
     /// tasks 0 [capture 2/2].</summary>
-    public static byte[] Pit((int X, int Y) cell, (float X, float Y) world, float rotation, uint animRow, byte state = AbyssTables.PitClosed)
+    public static byte[] Pit((int X, int Y) cell, (float X, float Y) world, float rotation, uint animRow, byte state = AbyssTables.PitClosed, ushort icon = 0)
     {
         var w = new BlobWriter().U8(0x02).U8(0);
         Positioned(w, cell, rotation, 0x40, world, height: false);
         w.U8(0x03).U32(animRow);
         w.U8(state);                                    // Transitionable: closed when created
         w.U8(0x01).U8(0x00);                           // TriggerableBlockage: blocked, no entry list
-        w.U8(0x00);                                    // MinimapIcon
+        Icon(w, icon);                                 // MinimapIcon
         return w.U8(0x00).ToArray();                   // tasks
+    }
+
+    // MinimapIcon: flags 0, or 1 and the u16 icon override (a MinimapIcons row + 1).
+    static void Icon(BlobWriter w, ushort icon)
+    {
+        if (icon == 0) w.U8(0x00);
+        else w.U8(0x01).U16(icon);
     }
 
     /// <summary>AbyssPlinth: two properties carrying the pit's entity id, Positioned (flags 0x04: a fixed height, 0), an

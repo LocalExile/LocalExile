@@ -104,6 +104,13 @@ public static class AbyssTables
     /// <summary>The MinimapIcons row of AbyssChestActive (the pit's icon once the chest is there) [data], or -1.</summary>
     public static int ChestIconRow { get; private set; } = -1;
 
+    /// <summary>The wire ids (row + 1; 0: none) of the MinimapIcons rows AbyssPitActive / AbyssPitInactive /
+    /// AbyssCrackActive / AbyssCrackInactive [ESTIMATE: from the MinimapIcons row names; shown while the piece is open, and once it has closed].</summary>
+    public static ushort PitActiveIcon { get; private set; }
+    public static ushort PitInactiveIcon { get; private set; }
+    public static ushort CrackActiveIcon { get; private set; }
+    public static ushort CrackInactiveIcon { get; private set; }
+
     /// <summary>The reward chest's item quantity, in percent more [data: its Chests row's mods, the stat
     /// <c>chest_item_quantity_+%</c> = 300, which makes 4 of the 1 it would drop; the capture's chest dropped 4], and
     /// whether the Chests table has the row.</summary>
@@ -133,6 +140,12 @@ public static class AbyssTables
         foreach (var r in ClientTables.TableOrEmpty("MiscAnimated"))
             if (r.TextOrNull("Id") is { Length: > 0 } name) rows.TryAdd(name, (uint)r.Index);
         animRows = rows;
+        ushort Wire(string id) => ClientTables.TableOrEmpty("MinimapIcons").FirstOrDefault(r => r.TextOrNull("Id") == id)
+            is { Table: not null } row ? (ushort)(row.Index + 1) : (ushort)0;
+        PitActiveIcon = Wire("AbyssPitActive");
+        PitInactiveIcon = Wire("AbyssPitInactive");
+        CrackActiveIcon = Wire("AbyssCrackActive");
+        CrackInactiveIcon = Wire("AbyssCrackInactive");
         ChestIconRow = ClientTables.TableOrEmpty("MinimapIcons").FirstOrDefault(r => r.TextOrNull("Id") == "AbyssChestActive")
             is { Table: not null } icon ? icon.Index : -1;
         LeagueRow = ClientTables.TableOrEmpty("CoreLeagues").FirstOrDefault(r => r.TextOrNull("Id") == "Abyss") is { Table: not null } league
