@@ -3227,11 +3227,13 @@ public static partial class Game
         var beidat = CastingBeidatSpell(player, skillId);
         int seals = UnleashSeals(player, skillId, supported, ProjectileWorldTime(player), spend: true);
         double reoccurrenceMore = Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportSpellRapidFireRepeatUseDamagePlusPctFinal) / 100d);
+        int reoccurrenceBonusPerStep = seals > 0
+            ? GolemStat(CharacterPlayerStats(player), Stat.AlternateAscendancyRapidFireSupportUseDamagePlusPctFinalPerReoccurance) : 0;
         if (UsesProjectileRuntime(gem.Effect) && !IsVolcanicFissure(gem.Effect)
             && !CremationEffect(SkillsFor(player).EffectId(gem.Effect)))
             return ScheduleGemProjectile(player, skillId, gem, to,
                 actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount, recoveryGeneration, cooldownUse, criticalRoll,
-                sequence, swingAt, cryExerted, seals, reoccurrenceMore, rallyingDamage);
+                sequence, swingAt, cryExerted, seals, reoccurrenceMore, rallyingDamage, reoccurrenceBonusPerStep);
         // A channelled skill (Cyclone, ActiveSkillType 47) hits as it starts: its spin is already in motion, and the later
         // sweeps follow on the attack timer (RunChannel).
         bool channelled = Supports.Of(gem.Effect)?.Types.Contains(47) == true;
@@ -3495,7 +3497,8 @@ public static partial class Game
             int repeat = Math.Max(0, release - seals);
             bool reoccurrence = release > 0 && release <= seals;
             double sealDelay = Math.Min(release, seals) * sealGap;
-            double more = useDamageMore * (reoccurrence ? reoccurrenceMore : 1);
+            double reoccurrenceScale = UnleashReoccurrenceMore(reoccurrenceMore, release, seals, reoccurrenceBonusPerStep);
+            double more = useDamageMore * reoccurrenceScale;
             if (arc && CastMs(player, gem.Effect, skillId) is int arcMs)
             {
                 double windup = sealDelay + arcMs / 1000d
@@ -3564,7 +3567,7 @@ public static partial class Game
                 criticalRoll: criticalRoll, channelGeneration: channelGeneration, targetId: targetId, repeat: repeat, swingAt: swingAt,
                 repeatDelay: repeat * repeatInterval + sealDelay,
                 radiusMore: seismicRadiusMore * (repeat == 0 ? fistRadiusMore : 1), sacrifice: sacrifice,
-                damageMore: (repeat == 0 ? fistMore : 1) * (reoccurrence ? reoccurrenceMore : 1)
+                damageMore: (repeat == 0 ? fistMore : 1) * reoccurrenceScale
                     * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
                 discharge: discharge, cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
                 seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,

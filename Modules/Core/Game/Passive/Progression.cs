@@ -1194,6 +1194,17 @@ public static partial class Game
         var incompatible = passives.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0
             ? wornItems.Where(w => IncompatibleWithChaosInoculation(w.Item, catalog.Mods)).Select(w => w.Id).ToHashSet()
             : null;
+        bool disableAmulet = passives.GetValueOrDefault(Stat.DisableAmuletSlot) != 0;
+        bool disableBelt = passives.GetValueOrDefault(Stat.DisableBeltSlot) != 0;
+        if (disableAmulet || disableBelt)
+        {
+            for (int i = 0; i < equipment.Count; i++)
+            {
+                var (row, entry) = equipment[i];
+                if (disableAmulet && row == PlayerInventories.Amulet || disableBelt && row == PlayerInventories.Belt)
+                    (incompatible ??= []).Add(entry.Id);
+            }
+        }
         var qualifying = invalidOffHand == 0 && incompatible is not { Count: > 0 }
             ? wornItems : wornItems.Where(w => w.Id != invalidOffHand && incompatible?.Contains(w.Id) != true).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.

@@ -20,7 +20,8 @@ public sealed class ElusiveState
         if ((Source.Length == 0 && NightbladeMultiplier is null && !FromWitheringStep && !FromVaalUse) || Initial <= 0) return 0;
         double age = Age(now), rise = Math.Min(age, RisingSeconds);
         double effect = Initial + Rate * rise - Rate * Math.Max(0, age - RisingSeconds);
-        return effect > Minimum ? effect : 0;
+        return effect > Minimum || (RisingSeconds > 0 && age < RisingSeconds && Initial + Rate * RisingSeconds > Minimum && effect >= Minimum)
+            ? effect : 0;
     }
     public double Remaining(double now) => Math.Max(0, RisingSeconds * 2 + (Initial - Minimum) / Rate - Age(now));
     public void Clear()
@@ -31,7 +32,7 @@ public sealed class ElusiveState
     }
 }
 
-public readonly record struct ElusiveGrant(int Critical, int Kill, int Effect, int PowerEffect, int LosePower, int LossRate, int Minimum, int RisingMs);
+public readonly record struct ElusiveGrant(int Critical, int Kill, int Effect, int PowerEffect, int LosePower, int LossRate, int Minimum, int RisingMs, int RemovalChanceThresholdPct = 0);
 
 public static partial class Game
 {
@@ -86,7 +87,16 @@ public static partial class Game
         return new(Input(ElusiveOnCritical), Input(ElusiveOnKill),
             Input(Stat.ElusiveEffectPlusPct) + Input(Stat.ElusiveEffectOnSelfPlusPct) + Input(Stat.BuffEffectOnSelfPlusPct),
             Input(Stat.ElusiveEffectOnSelfPlusPctPerPowerCharge), Input(Stat.LoseAPowerChargeWhenYouGainElusivePctChance),
-            Input(Stat.ElusiveLossRatePlusPct), Input(Stat.ElusiveMinimumEffectPct), Input(Stat.ElusiveTicksUpInsteadForXMs));
+            Input(Stat.ElusiveLossRatePlusPct), Input(Stat.ElusiveMinimumEffectPct), Input(Stat.ElusiveTicksUpInsteadForXMs),
+            Input(Stat.ElusiveHas50PctChanceToBeRemovedAndReappliedAtPctElusiveEffect));
+    }
+
+    static double ResolveElusiveMinimum(int baseMinimum, int removalThresholdPct, Random rng)
+    {
+        double minimum = Math.Max(0, baseMinimum);
+        if (removalThresholdPct > minimum && GameServer.Core.World.RandomRolls.Chance(50, 100, rng))
+            minimum = removalThresholdPct;
+        return minimum;
     }
 
     public static bool TryGainElusiveLocked(Player player, bool critical, bool kill, double now, Random? random = null) =>
@@ -147,7 +157,7 @@ public static partial class Game
                 + (double)nightblade.GetValueOrDefault(Stat.SkillsSupportedByNightbladeHaveElusiveEffectPlusPct)
                 + StatSourceValues(player).GetValueOrDefault(Stat.SkillsSupportedByNightbladeHaveElusiveEffectPlusPct)));
         state.Rate = 20 / Math.Max(.01, 1 + input.LossRate / 100d);
-        state.Minimum = Math.Max(0, input.Minimum);
+        state.Minimum = ResolveElusiveMinimum(input.Minimum, input.RemovalChanceThresholdPct, rng);
         state.RisingSeconds = Math.Max(0, input.RisingMs) / 1000d;
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -205,6 +215,7 @@ public static partial class Game
         int lossRate = Input(Stat.ElusiveLossRatePlusPct);
         int minimum = Input(Stat.ElusiveMinimumEffectPct);
         int risingMs = Input(Stat.ElusiveTicksUpInsteadForXMs);
+        int removalThreshold = Input(Stat.ElusiveHas50PctChanceToBeRemovedAndReappliedAtPctElusiveEffect);
         ResourceEffectsOf(player);
         var charges = ChargesOf(player);
         if (!charges.Converted(ChargeType.Power) && GameServer.Core.World.RandomRolls.Chance(losePower, 100, AreaRng(player)))
@@ -217,7 +228,7 @@ public static partial class Game
         state.FromVaalUse = false;
         state.Initial = Math.Max(0, 100d + effectBonus + (double)power * powerEffect);
         state.Rate = 20 / Math.Max(.01, 1 + lossRate / 100d);
-        state.Minimum = Math.Max(0, minimum);
+        state.Minimum = ResolveElusiveMinimum(minimum, removalThreshold, AreaRng(player));
         state.RisingSeconds = Math.Max(0, risingMs) / 1000d;
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);

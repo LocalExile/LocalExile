@@ -14,6 +14,15 @@ public static partial class Game
 
     // Ground creation belongs to the accepted charge transaction. Its art receipts and deadline survive
     // replacement, while taunt uses the same accepted character snapshot as the utility effect.
+    static FlaskGrounds.Ground CreateOwnProfaneGroundLocked(Player player, (int X, int Y) at, int radius,
+        double ends, IReadOnlyDictionary<uint, int> playerStats) =>
+        new(FlaskGrounds.Kind.ProfaneGround, at.X, at.Y, radius, ends,
+            QueueGroundArtLocked(player, FlaskGrounds.Kind.ProfaneGround, at, radius))
+        {
+            InflictsMalediction = playerStats.GetValueOrDefault(Stat.ProfaneGroundYouCreateInflictsMaledictionOnEnemies) != 0,
+            GrantsChaoticMight = playerStats.GetValueOrDefault(Stat.YourProfaneGroundAlsoAffectsAlliesGrantingChaoticMight) != 0,
+        };
+
     static void MakeFlaskGroundsLocked(Player player, IReadOnlyDictionary<uint, int> local, double seconds,
         double now, IReadOnlyDictionary<uint, int> playerStats)
     {
@@ -46,8 +55,7 @@ public static partial class Game
         double ends, IReadOnlyDictionary<uint, int> playerStats)
     {
         if (playerStats.GetValueOrDefault(Stat.CreateProfaneGroundInsteadOfConsecratedGround) != 0)
-            return new(FlaskGrounds.Kind.ProfaneGround, at.X, at.Y, radius, ends,
-                QueueGroundArtLocked(player, FlaskGrounds.Kind.ProfaneGround, at, radius));
+            return CreateOwnProfaneGroundLocked(player, at, radius, ends, playerStats);
         if (playerStats.GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsWhenYouCreateConsecratedGroundWhileAffectedByZealotry) != 0)
             GainArcaneSurgeLocked(player, AreaTime(player));
         int enemyTaken = ActorScale.Saturate((long)ConsecratedEnemyDamageTakenNow(player)
@@ -106,8 +114,8 @@ public static partial class Game
     {
         int chance = FlaskGrounds.ProfaneChance(name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
         if (chance <= 0 || AreaRng(player).Next(100) >= chance) return;
-        player.FlaskGrounds.Add(FlaskGrounds.ProfaneGround(at, AreaTime(player),
-            QueueGroundArtLocked(player, FlaskGrounds.Kind.ProfaneGround, at, FlaskGrounds.ProfaneRadius)));
+        player.FlaskGrounds.Add(CreateOwnProfaneGroundLocked(player, at, FlaskGrounds.ProfaneRadius,
+            AreaTime(player) + FlaskGrounds.ProfaneSeconds, playerStats));
         PresentNearby(player);
     }
 
@@ -222,19 +230,50 @@ public static partial class Game
     {
         var state = player.FlaskGrounds;
         bool wasCurseImmune = state.CurseImmune;
+        bool wasChaoticMight = state.ChaoticMight;
         state.OnConsecrated(alive: false, covered: false, now: AreaTime(player));
+        state.OnChaoticMightProfane(alive: false, covered: false, now: AreaTime(player));
+        SetGroundChaoticMight(player, active: false);
         bool changed = SetConsecratedGroundBuff(player, on: false);
-        if (!changed && !wasCurseImmune) return;
+        if (!changed && !wasCurseImmune && !wasChaoticMight) return;
         if (changed && HasOwnConsecratedGroundAccuracy(player)) RecomputePoolsAndSpeed(player);
+        if (wasChaoticMight) MarkPlayerStats(player, PlayerStatStep.Sources);
         Automation(player).StatRevision++;
         MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
         MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
     }
 
+    const string ProfaneMaledictionSourceKey = "profane_ground_malediction";
+
+    static bool AnyAllyHasChaoticMightProfane(Player player)
+    {
+        foreach (var owner in AreaPlayers(player))
+        {
+            if (owner == player || owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
+            foreach (var ground in owner.FlaskGrounds.Grounds)
+                if (ground.Kind == FlaskGrounds.Kind.ProfaneGround && ground.GrantsChaoticMight) return true;
+        }
+        return false;
+    }
+
+    internal static bool AllyOnChaoticMightProfaneGround(Player player, (int X, int Y) at, double now)
+    {
+        foreach (var owner in AreaPlayers(player))
+        {
+            if (owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
+            foreach (var ground in owner.FlaskGrounds.Grounds)
+                if (ground.Kind == FlaskGrounds.Kind.ProfaneGround && ground.GrantsChaoticMight
+                    && now < ground.Ends && ground.Covers(at))
+                    return true;
+        }
+        return false;
+    }
+
     public static void AdvanceFlaskGrounds(Player player, PlayerUpdatesState updates)
     {
         if (player.FlaskGrounds.Any) _ = FlaskGroundArt;
-        if (!PlayerUpdatesCurrent(player, updates) || player.LeavingArea || player.Paused || !player.FlaskGrounds.Any) return;
+        if (!PlayerUpdatesCurrent(player, updates) || player.LeavingArea || player.Paused
+            || !player.FlaskGrounds.Any && !player.FlaskGrounds.ChaoticMight && !AnyAllyHasChaoticMightProfane(player)) return;
         double now = updates.Schedule.Now(player);
         var state = player.FlaskGrounds;
         var pending = Automation(player);
@@ -246,6 +285,7 @@ public static partial class Game
             state.SetProfane(gone, false, false, now, () => 0);
         SyncFlaskGroundZones(player);
         bool chilledAny = false;
+        var currentGrounds = state.Grounds;
         foreach (var (id, monster) in player.Area.Monsters)
         {
             bool inside = monster.Hostile && !monster.Dead && monster.Life > 0 && monster.Mods.Effects[Stat.CannotBeBlinded] == 0
@@ -256,7 +296,15 @@ public static partial class Game
                 else player.Area.Buffs.Clear(id, FlaskGrounds.BlindedBuffRow, player.Id, tag: (ushort)BuffTag.FlaskBlind);
             }
             bool aliveMonster = monster.Hostile && !monster.Dead && monster.Life > 0;
-            bool inProfane = aliveMonster && InFlaskGround(player, FlaskGrounds.Kind.ProfaneGround, id);
+            bool inProfane = false, profaneMalediction = false;
+            if (aliveMonster)
+                for (int i = 0; i < currentGrounds.Length; i++)
+                {
+                    var g = currentGrounds[i];
+                    if (g.Kind != FlaskGrounds.Kind.ProfaneGround || !InZone(player, player.Id, FlaskGroundZones, g.Id, id)) continue;
+                    inProfane = true;
+                    profaneMalediction |= g.InflictsMalediction;
+                }
             // Aquamarine Flask's chilled ground: the same chill Arctic Armour's trail applies
             // (ReservationSkills): 0.3 s at the stated 10% action-speed slow, refreshed every 0.2 s while
             // a monster remains in the ground.
@@ -266,10 +314,17 @@ public static partial class Game
                 InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
                     .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10), countAsInflicted: false);
             }
-            if (state.SetProfane(id, inProfane, aliveMonster, now, () => 1) is { } profane)
+            if (state.SetProfane(id, inProfane, aliveMonster, now, () => 1, profaneMalediction) is { } profane)
             {
                 if (profane.Added) player.Area.Buffs.Set(id, new(FlaskGrounds.ProfaneBuffRow, player.Id));
                 else player.Area.Buffs.Clear(id, FlaskGrounds.ProfaneBuffRow, player.Id);
+            }
+            bool hasMalediction = aliveMonster && state.ProfaneMalediction(id);
+            bool hadMalediction = monster.HasSourceValues && monster.HasSourceValue(player.Id, ProfaneMaledictionSourceKey);
+            if (hasMalediction != hadMalediction)
+            {
+                monster.SetSourceValue(player.Id, ProfaneMaledictionSourceKey, hasMalediction ? 1 : 0);
+                PresentMaledictionLocked(player, id, monster, now);
             }
         }
         if (chilledAny) PresentIn(player, .2);
@@ -288,6 +343,25 @@ public static partial class Game
         var covering = AreaPlayers(player).Where(owner => !owner.Closed && !owner.LeavingArea)
             .SelectMany(owner => owner.FlaskGrounds.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround
                 && (InZone(owner, owner.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here))));
+        bool coveredByChaoticMightProfane = false;
+        foreach (var owner in AreaPlayers(player))
+        {
+            if (owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
+            foreach (var g in owner.FlaskGrounds.Grounds)
+                if (g.Kind == FlaskGrounds.Kind.ProfaneGround && g.GrantsChaoticMight
+                    && now < g.Ends && (InZone(owner, owner.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here)))
+                { coveredByChaoticMightProfane = true; break; }
+            if (coveredByChaoticMightProfane) break;
+        }
+        bool wasChaoticMight = state.ChaoticMight;
+        bool nowChaoticMight = state.OnChaoticMightProfane(alive, coveredByChaoticMightProfane, now);
+        if (wasChaoticMight != nowChaoticMight)
+        {
+            SetGroundChaoticMight(player, nowChaoticMight);
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            pending.StatRevision++;
+            PresentStats(player);
+        }
         bool wasCurseImmune = state.CurseImmune;
         int previousRegen = state.EnhancedLifeRegenerationPerMinutePct;
         bool consecratedChanged = SetConsecratedGroundBuff(player, OnConsecratedGround(state, alive, covering, now));

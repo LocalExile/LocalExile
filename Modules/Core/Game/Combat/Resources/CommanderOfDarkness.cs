@@ -55,9 +55,11 @@ static partial class Game
         int more = supreme && player.Pools.Mana > 0
             ? (int)Math.Min(50, (long)AuraCatalog.RequiredMana(player.Pools, [aura]) * 50 / player.Pools.Mana)
             : aura.IsHerald && sources.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0 ? 50 : 0;
+        int secondaryMore = HeraldBuffMoreEffectPct(player, aura, sources);
         int perAura = AuraCatalog.PerAuraEffectPctFor(aura, sources) + ChaosDamageAuraEffectPct(player, aura, sources)
             + TypedAuraDamageEffect(SkillsFor(player), aura.Effect, sources);
-        if (aura.SelfOnly == supreme && aura.MoreEffectPct == more && aura.PerAuraEffectPct == perAura
+        if (aura.SelfOnly == supreme && aura.MoreEffectPct == more && aura.SecondaryMoreEffectPct == secondaryMore
+            && aura.PerAuraEffectPct == perAura
             && aura.CommanderAttackCastSpeedPct == commander.Speed
             && aura.CommanderElementalResistancePct == commander.Resistance && aura.CommanderDamagePct == commander.Damage)
             return aura;
@@ -67,6 +69,7 @@ static partial class Game
         {
             SelfOnly = supreme,
             MoreEffectPct = more,
+            SecondaryMoreEffectPct = secondaryMore,
             PerAuraEffectPct = perAura,
             CommanderAttackCastSpeedPct = commander.Speed,
             CommanderElementalResistancePct = commander.Resistance,

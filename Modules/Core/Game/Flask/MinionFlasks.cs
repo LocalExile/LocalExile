@@ -73,6 +73,7 @@ public static partial class Game
                 if (MagebloodBlocksFlaskUse(player, flask.Item, stats.GetValueOrDefault) || catalog.ByHash(flask.Item.TypeHash) is not { } type
                     || catalog.FlaskChargesOf(type) is not { } native) continue;
                 var utility = catalog.UtilityFlaskOf(type);
+                if (utility is not null && stats.GetValueOrDefault(Stat.DisableUtilityFlasks) != 0) continue;
                 var recovery = catalog.FlaskOf(type);
                 if (utility is null && (recovery is not { LifePerUse: > 0 } || !CanUseMinionLifeFlask(minion, GetOwner))) continue;
                 var local = ItemModStats.Local(flask.Item, catalog.Mods);

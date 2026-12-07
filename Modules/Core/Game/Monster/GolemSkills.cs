@@ -629,7 +629,9 @@ public static partial class Game
                 conversion.AddGain(DamageType.Physical, type, mods[gain] + (brined ? BrineAllyStats.GetValueOrDefault(gain) : 0));
             }
             conversion.AddGlobal(DamageType.Fire, DamageType.Chaos, mods[Stat.BaseFireDamagePctToConvertToChaos]);
-            int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage);
+            int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage)
+                + (golem.Monster is { Walk: { } walk } && AllyOnChaoticMightProfaneGround(player, walk.Position(now), now)
+                    ? ChaoticMightPhysicalAsChaos : 0);
             if (physicalAsChaos != 0) conversion.AddGain(DamageType.Physical, DamageType.Chaos, physicalAsChaos);
             if (avatarOfFire)
                 foreach (var type in AvatarOfFireConversionSources)
@@ -665,6 +667,7 @@ public static partial class Game
             if (golem.Definition.Kind != "Reaper") more *= Math.Max(0, 1 + GolemStat(playerStats, Stat.ActiveSkillNonReaperMinionDamagePlusPctFinal) / 100d);
             if (IsHeraldAura(golem.Definition.Id) && GolemStat(playerStats, Stat.KeystoneHeraldOfDoom) != 0)
                 more *= 1.25;
+            more *= HeraldLifeReservationDamageMore(player, HeraldAuraForMinion(player, golem), playerStats);
             var types = new HashSet<int>();
             if (spell) types.Add(1);
             else { types.Add(0); if (catalog.IsMelee(effect) && projectile is null && golem.Weapon is not { Melee: false }) types.Add(19); }

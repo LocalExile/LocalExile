@@ -761,6 +761,15 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     readonly Dictionary<(uint Source, string Key), double> sourceMarks = [];
     /// <summary>Whether any source keeps a value on it.</summary>
     public bool HasSourceValues => sourceValues.Count > 0;
+    /// <summary>Whether any source holds a nonzero value of <paramref name="stat"/>.</summary>
+    public bool HasSourceValue(string stat)
+    {
+        foreach (var entry in sourceValues.Keys)
+            if (entry.Stat == stat) return true;
+        return false;
+    }
+    /// <summary>Whether <paramref name="source"/> holds a nonzero value of <paramref name="stat"/>.</summary>
+    public bool HasSourceValue(uint source, string stat) => sourceValues.ContainsKey((source, stat));
     /// <summary>Every source's value of <paramref name="stat"/> on it.</summary>
     public IEnumerable<(uint Source, int Value)> SourceValues(string stat)
     {

@@ -30,7 +30,7 @@ Items already merged or actively tracked in other PRs are excluded from this bra
   - Wire party-presence eligibility into all 6 existing Bloodline altars (`Abyss`, `Oshabi`, `KingInMists`, `BreachBosses`, `DeepwaterVelka`, `Delirium`)
   - Note: Aul, Lycia, Olroth, Catarina, and Farrul have no standalone boss encounters/arenas in LocalExile yet; `UnlockedDescendancies` and `TryOpenBloodlineAltar` are ready for those encounters
 
-- [ ] **W2: Bloodline Notables Batch 1 (Nameless, Oshabi, Aul, Lycia)**
+- [x] **W2: Bloodline Notables Batch 1 (Nameless, Oshabi, Aul, Lycia)**
   - **Nameless:** `added_chaos_damage_%_life_cost_if_payable` (Unlight Silhouette), `disable_amulet_slot`, `disable_utility_flasks`, `disable_belt_slot`
   - **Oshabi:** `alternate_ascendancy_rapid_fire_support_use_damage_+%_final_per_reoccurance` (The Primal Owl), `elusive_has_50%_chance_to_be_removed_and_reapplied_at_%_elusive_effect` (The Vivid Cat)
   - **Aul:** `grace_aura_effect_+%_while_at_minimum_frenzy_charges`, `determination_aura_effect_+%_while_at_minimum_endurance_charges`, `discipline_aura_effect_+%_while_at_minimum_power_charges`
@@ -85,5 +85,5 @@ Items already merged or actively tracked in other PRs are excluded from this bra
 
 ## Handoff / Resume Notes
 
-- **Current status:** **W1** complete (Bloodline core rules, party-presence eligibility, free Bloodline switch refund, Trialmaster Chaos Bloodline unlock via `NPCTalk` 2634). Next package is **W2** (Bloodline Notables Batch 1: Nameless, Oshabi, Aul, Lycia).
+- **Current status:** **W1 and W2** complete (Nameless, Oshabi, Aul, and Lycia notables). Next package is **W3** (Bloodline Notables Batch 2: Chaos, Delirious, Breachlord).
 - **Branch location:** `ShadowGhost31/LocalExile` (`fork`), branch `feat/bloodlines-and-crafting-3-29`.

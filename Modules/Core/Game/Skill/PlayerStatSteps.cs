@@ -96,10 +96,10 @@ public static partial class Game
                 AddTo(stats, Stat.AvoidAllElementalStatusPct, 100);
             }
             double now = AreaTime(player);
-            if (ChaoticMightRemaining(player, now) is > 0 and var might)
+            if (HasChaoticMight(player, now, out double might))
             {
                 AddTo(stats, Stat.PhysicalDamagePctToAddAsChaos, ChaoticMightPhysicalAsChaos);
-                StatsChangeIn(might);
+                if (might > 0) StatsChangeIn(might);
             }
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
@@ -283,8 +283,17 @@ public static partial class Game
             }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
-            if (GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0)
-                personalAuras = personalAuras.Select(a => a.IsHerald && a.MoreEffectPct == 0 ? a with { MoreEffectPct = 50 } : a);
+            bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
+            bool farewellHerald = GetIn(stats, Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved) != 0;
+            if (loneMessenger || farewellHerald)
+                personalAuras = personalAuras.Select(a =>
+                {
+                    if (!a.IsHerald) return a;
+                    int more = loneMessenger && a.MoreEffectPct == 0 ? 50 : a.MoreEffectPct;
+                    int secondary = farewellHerald && a.SecondaryMoreEffectPct == 0 ? HeraldBuffMoreEffectPct(player, a, stats) : a.SecondaryMoreEffectPct;
+                    return more == a.MoreEffectPct && secondary == a.SecondaryMoreEffectPct ? a
+                        : a with { MoreEffectPct = more, SecondaryMoreEffectPct = secondary };
+                });
             bool hasSpecificHerald = GetIn(stats, Stat.HeraldOfAshBuffEffectPlusPct) != 0
                 || GetIn(stats, Stat.HeraldOfIceBuffEffectPlusPct) != 0
                 || GetIn(stats, Stat.HeraldOfThunderBuffEffectPlusPct) != 0

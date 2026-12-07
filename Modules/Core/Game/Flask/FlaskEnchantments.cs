@@ -48,13 +48,15 @@ public static partial class Game
         {
             if (ItemsFor(player).ByHash(flask.Item.TypeHash) is not { } type
                 || ItemsFor(player).UtilityFlaskOf(type) is not { } utility) continue;
+            var stats = character ??= CharacterPlayerStats(player);
+            if (stats.GetValueOrDefault(Stat.DisableUtilityFlasks) != 0) return;
             var local = FlaskLocalStats(player, flask.Item);
             if (!FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X, active: false)) continue;
-            var charges = FlaskCharges.Of(utility.Charges, local, key => (character ??= CharacterPlayerStats(player)).GetValueOrDefault(key));
+            var charges = FlaskCharges.Of(utility.Charges, local, key => stats.GetValueOrDefault(key));
             // A use that took no charges, or one Mageblood refuses, would leave the flask at its maximum, and a
             // standing condition would then use it on every tick.
             if (charges.ChargesPerUse <= 0 || charges.ChargesPerUse > flask.Item.Charges || flask.Item.Charges < charges.MaxCharges
-                || MagebloodBlocksFlaskUse(player, flask.Item, key => (character ??= CharacterPlayerStats(player)).GetValueOrDefault(key))) continue;
+                || MagebloodBlocksFlaskUse(player, flask.Item, key => stats.GetValueOrDefault(key))) continue;
             if (Automation(player).Enqueue(new(FlaskEnchantments.Trigger.Full, flask.Id, flask.X)))
                 Console.WriteLine($"[gateway] {player.Connection.Remote} flask {flask.X} ({type.Name}) holds {flask.Item.Charges}/{charges.MaxCharges} charges "
                     + $"with local_flask_use_on_full_charges: automatic use queued (takes {charges.ChargesPerUse})");

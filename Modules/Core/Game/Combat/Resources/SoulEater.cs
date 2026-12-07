@@ -28,7 +28,9 @@ public static partial class Game
     // "Any Flask Effect": a running utility flask, a permanent one from a belt's always-apply effect, or a life/mana
     // flask still recovering. Life and mana flasks keep no utility effect here, but their recovery is a flask effect too.
     public static bool AnyFlaskEffect(Player player) =>
-        player.UtilityFlaskEffects.Sources().Count > 0 || MagebloodSources(player, _ => 0).Count > 0 || player.FlaskEffects.Any;
+        player.FlaskEffects.Any
+        || (player.UtilityFlaskEffects.Sources().Count > 0 || MagebloodSources(player, _ => 0).Count > 0)
+            && !UtilityFlasksDisabled(player);
 
     /// <summary>The client's own "during any Flask Effect" conditions and its native flask logic read <c>using_flask</c>
     /// (a stat, not the server's evaluated stats): 1 while any effect is on. Soul Eater's soul visuals are one of them.</summary>

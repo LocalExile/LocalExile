@@ -12,18 +12,34 @@ public static partial class Game
     /// a placed trap's actual hit uses the same secondary damage inputs.
     /// </summary>
     public static List<(uint Stat, int Value)> SecondaryPanelRows(Player player, Func<uint, int> get,
-        IReadOnlyDictionary<uint, int> playerStats, SupportedGem supported, DamagePacket secondaryBase)
+        IReadOnlyDictionary<uint, int> playerStats, SupportedGem supported, DamagePacket secondaryBase, ushort skillId = 0)
     {
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Own(uint key) => supported.Stats.GetValueOrDefault(key);
         var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];
-        var merged = MergeSkillStats(playerStats, supported.Stats);
+        var ownCostStats = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported));
+        var merged = MergeSkillStats(playerStats, ownCostStats, SkillsFor(player).IsChannelled(supported.Effect),
+            SkillCostMore(player, supported.Stats), SkillCostScopeFor(SkillsFor(player), supported));
+        int lifeCostChaos = PayableLifeCostAddedChaos(player, supported.Effect, ownCostStats, merged);
+        Func<uint, int> rawGet = lifeCostChaos <= 0 ? get : stat =>
+            stat is Stat.GlobalMinimumAddedChaosDamage or Stat.GlobalMaximumAddedChaosDamage
+                ? ActorScale.Add(stat, get(stat), lifeCostChaos)
+                : get(stat);
         var conversion = DamageStats.Conversion(merged, Stats, attack: null);
         var modifiers = supported.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
         bool area = get(Stat.IsAreaDamage) != 0, projectile = get(Stat.BaseIsProjectile) != 0;
-        long herald = SkillsFor(player).EffectId(supported.Effect) is { } effectId && IsHeraldAura(effectId)
-            ? get(Stat.DamagePlusPctWithHeraldSkills) : 0;
-        var raw = SecondaryRawHit(player, supported, secondaryBase, get);
+        long herald = 0;
+        double heraldMore = 1;
+        if (SkillsFor(player).EffectId(supported.Effect) is { } effectId && IsHeraldAura(effectId))
+        {
+            herald = get(Stat.DamagePlusPctWithHeraldSkills);
+            var heraldAura = skillId != 0 && player.Auras.TryGetValue(skillId, out var active) ? active
+                : player.Auras.Values.FirstOrDefault(a => a.IsHerald
+                    && (a.Effect == supported.Effect || AuraCatalog.Family(a.EffectId) == AuraCatalog.Family(effectId)));
+            heraldMore = HeraldLifeReservationDamageMore(player, heraldAura, playerStats);
+        }
+        var raw = SecondaryRawHit(player, supported, secondaryBase, rawGet);
+        if (heraldMore != 1) raw = raw.Scale(heraldMore);
         var hit = PlayerHitDamage.Resolve(raw, get, conversion, spell: false, area: area, projectile: projectile,
             supportModifiers: modifiers, skillTypes: types, secondary: true, additionalIncreased: herald);
         int chance = SpellCriticalStrike.Chance(SkillsFor(player).SpellCritChance(supported.Effect, supported.Level), Player, Own,

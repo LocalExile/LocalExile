@@ -37,6 +37,11 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, Mageblood's magic utility flasks cannot be used");
             return false;
         }
+        if (UtilityFlasksDisabled(player))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, utility flasks are disabled");
+            return false;
+        }
         // The character's flask stats (passives and gear: increased flask effect, duration and charges used) and the
         // flask's own mods.
         Dictionary<uint, int> character;
@@ -48,6 +53,11 @@ public static partial class Game
         if (MagebloodBlocksFlaskUse(player, flask.Item, Get))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, magic utility flasks cannot be used");
+            return false;
+        }
+        if (Get(Stat.DisableUtilityFlasks) != 0)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, utility flasks are disabled");
             return false;
         }
         var local = ItemModStats.Local(flask.Item, ItemsFor(player).Mods);
@@ -358,12 +368,13 @@ public static partial class Game
         if (!PlayerUpdatesCurrent(player, updates) || player.LeavingArea
             || !player.UtilityFlaskEffects.Any && !player.AlchemistsGenius.Active) return;
         bool dead = player.PlayerLife == 0;
+        bool disabled = UtilityFlasksDisabled(player);
         double now = updates.Schedule.Now(player);
-        if (dead) ClearUtilityFlaskDamage(player, now);
+        if (dead || disabled) ClearUtilityFlaskDamage(player, now);
         else AccrueUtilityFlaskDamage(player, now);
         var bar = ItemsOf(player).Items(PlayerInventories.Flask);
-        bool Gone(UtilityFlasks.Active effect) => UtilityFlasks.LeftItsCell(effect, bar);
-        if (!dead) AdvanceUtilityFlaskChargesLocked(player, now, Gone);
+        bool Gone(UtilityFlasks.Active effect) => disabled || UtilityFlasks.LeftItsCell(effect, bar);
+        if (!dead && !disabled) AdvanceUtilityFlaskChargesLocked(player, now, Gone);
         var ended = UtilityFlasks.EndDue(player, now, dead, Gone,
             () => RecomputePoolsAndSpeed(player), out _);
         bool geniusEnded = EndAlchemistsGeniusIfDue(player, now, dead);
@@ -371,9 +382,10 @@ public static partial class Game
         var state = Automation(player);
         foreach (var effect in ended)
         {
-            bool triggered = !dead && !Gone(effect);
+            bool leftCell = UtilityFlasks.LeftItsCell(effect, bar);
+            bool triggered = !dead && !disabled && !leftCell;
             EndUtilityFlaskLocked(player, state, effect, now,
-                dead ? "death" : triggered ? "its time is up" : "the flask left its cell", triggered);
+                dead ? "death" : disabled ? "utility flasks are disabled" : triggered ? "its time is up" : "the flask left its cell", triggered);
         }
         state.StatRevision++;
     }

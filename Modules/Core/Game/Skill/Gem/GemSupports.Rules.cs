@@ -1300,6 +1300,19 @@ public static partial class Game
         public double AddedDamageEffectiveness { get; init; } = 1;
     }
 
+    static int PayableLifeCostAddedChaos(Player player, int effect, IReadOnlyDictionary<uint, int> ownCostStats,
+        IReadOnlyDictionary<uint, int> mergedStats)
+    {
+        int pct = mergedStats.GetValueOrDefault(Stat.AddedChaosDamagePctLifeCostIfPayable);
+        if (pct <= 0) return 0;
+        SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _, allowDead: true);
+        if (lifeCost <= 0) return 0;
+        uint maxUnreservedLife = LifeCap(player);
+        // Paying a life cost cannot reduce life to 0, so the maximum payable life cost is maxUnreservedLife - 1.
+        if ((uint)lifeCost >= maxUnreservedLife) return 0;
+        return (int)Math.Clamp((long)lifeCost * pct / 100, 0, int.MaxValue);
+    }
+
     static int PlayerMinionDamageShare(IReadOnlyDictionary<uint, int> stats) =>
         Math.Max(stats.GetValueOrDefault(Stat.AdditiveMinionDamageModifiersApplyToYouAtPctValue),
             stats.GetValueOrDefault(Stat.AdditiveMinionDamageModifiersApplyToYouAt150PctValue) != 0 ? 150
@@ -1338,6 +1351,14 @@ public static partial class Game
             if (added == 0) return;
             stats[min] = ActorScale.Add(min, stats.GetValueOrDefault(min), added);
             stats[max] = ActorScale.Add(max, stats.GetValueOrDefault(max), added);
+        }
+        int lifeCostChaos = PayableLifeCostAddedChaos(player, gem.Effect, ownCostStats, stats);
+        if (lifeCostChaos > 0)
+        {
+            stats[Stat.GlobalMinimumAddedChaosDamage] = ActorScale.Add(Stat.GlobalMinimumAddedChaosDamage,
+                stats.GetValueOrDefault(Stat.GlobalMinimumAddedChaosDamage), lifeCostChaos);
+            stats[Stat.GlobalMaximumAddedChaosDamage] = ActorScale.Add(Stat.GlobalMaximumAddedChaosDamage,
+                stats.GetValueOrDefault(Stat.GlobalMaximumAddedChaosDamage), lifeCostChaos);
         }
         int shatteredPulse = stats.GetValueOrDefault(Stat.FreezingPulseDamagePlusPctIfEnemyShatteredRecently);
         if (shatteredPulse != 0 && skills.EffectId(gem.Effect) is ("FreezingPulse" or "FreezingPulseAltX" or "FreezingPulseAltY" or "FreezingPulseRoyale")
