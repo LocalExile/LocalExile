@@ -287,8 +287,9 @@ static partial class Game
 
     /// <summary>A minion that takes no damage: undamageable by kind (Agony Crawler, Skitterbots), flagged "cannot be
     /// damaged", or damage immune (item Harbingers, spectre ground hexes).</summary>
+    // Also read while a minion is being summoned, before its monster exists: then only its kind decides.
     internal static bool GolemCannotBeDamaged(GolemState.Golem g) =>
-        GolemUndamageableKind(g) || g.Monster.Effects[Stat.BaseCannotBeDamaged] > 0 || g.Monster.DamageImmune;
+        GolemUndamageableKind(g) || g.Monster is { } m && (m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.DamageImmune);
 
     internal static void MinionUtilityTick(Player player, double now)
     {
