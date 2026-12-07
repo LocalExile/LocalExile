@@ -1989,12 +1989,12 @@ public sealed partial class MercenaryModule
                 }
             }
             if (enemyCount > 0 && catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
-                GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Endurance, now, Math.Min(3, enemyCount));
+                global::Game.GrantCompanionChargeLocked(player, comp.EntityId, m, ChargeType.Endurance, now, Math.Min(3, enemyCount));
         }
 
         // Rally charge skills (MassFrenzy / MassPower)
         if (use.RallyCharge is ChargeType rally)
-            GrantMonsterChargeLocked(player.Area, comp.EntityId, m, rally, now, Math.Max(1, use.RallyCount));
+            global::Game.GrantCompanionChargeLocked(player, comp.EntityId, m, rally, now, Math.Max(1, use.RallyCount));
     }
 
     void ExecuteCompanionCurseLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,

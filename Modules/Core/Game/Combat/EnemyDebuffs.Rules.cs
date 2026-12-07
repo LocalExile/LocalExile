@@ -117,6 +117,7 @@ public static partial class Game
         if (DebuffStepsOf.TryGetValue(player, out var steps)) steps.ClearNearbyChills();
         ForgetAscendancyBuffs(player);
         double now = AreaTime(player);
+        ClearLinkExposureLocked(player, now);
         foreach (var m in player.Area.Monsters.Values) Forget(m);
         foreach (var m in player.Area.DormantMonsters.Values) Forget(m);
 
@@ -262,7 +263,7 @@ public static partial class Game
 
     sealed class NearbyElementExposures
     {
-        public readonly Dictionary<uint, int>[] BySource = [[], [], []];
+        public readonly Dictionary<(uint Player, bool Linked), int>[] BySource = [[], [], []];
         public readonly int[] Strongest = new int[3];
         public bool Empty => BySource[0].Count == 0 && BySource[1].Count == 0 && BySource[2].Count == 0;
     }
@@ -282,7 +283,8 @@ public static partial class Game
         return index >= 0 && NearbyExposuresOf.TryGetValue(target, out var exposure) ? exposure.Strongest[index] : 0;
     }
 
-    static bool SetNearbyExposure(SpawnedMonster target, int index, uint source, int value, out bool newlyApplied)
+    static bool SetNearbyExposure(SpawnedMonster target, int index, uint source, int value, out bool newlyApplied,
+        bool linked = false)
     {
         newlyApplied = false;
         if (!NearbyExposuresOf.TryGetValue(target, out var exposure))
@@ -291,11 +293,12 @@ public static partial class Game
             exposure = NearbyExposuresOf.GetOrCreateValue(target);
         }
         var map = exposure.BySource[index];
-        int previous = map.GetValueOrDefault(source);
+        var key = (source, linked);
+        int previous = map.GetValueOrDefault(key);
         if (previous == value) return false;
         if (previous == 0 && value < 0) newlyApplied = true;
-        if (value == 0) map.Remove(source);
-        else map[source] = value;
+        if (value == 0) map.Remove(key);
+        else map[key] = value;
         if (map.Count == 0)
         {
             exposure.Strongest[index] = 0;

@@ -476,9 +476,15 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         if (gain.Count > 0 && l.Maximum > 0 && !Converted(gain.Type))
         {
             gained?.Invoke(gain.Type, now);
-            if (!gain.Shared && now2 > l.Minimum && (Observed(Stat.KeystoneConduit) != 0
-                || gain.Type == ChargeType.Endurance && Observed(Stat.EnduranceOnlyConduit) != 0))
-                ShareCharges?.Invoke(gain.Type, Math.Max(1, now2 - before), now);
+            if (!gain.Shared && now2 > l.Minimum)
+            {
+                int sharedCount = Math.Max(1, now2 - before);
+                bool conduit = Observed(Stat.KeystoneConduit) != 0
+                    || gain.Type == ChargeType.Endurance && Observed(Stat.EnduranceOnlyConduit) != 0;
+                if (conduit) ShareCharges?.Invoke(gain.Type, sharedCount, now);
+                ShareLinkedCharges?.Invoke(gain.Type, sharedCount, now);
+                ShareSupremeGrandstandingCharges?.Invoke(gain.Type, sharedCount, now, conduit);
+            }
         }
         log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +
             (toMaximum ? " (to maximum)" : "") + $", {l.DurationMs / 1000.0:0.###} s");

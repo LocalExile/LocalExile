@@ -8,8 +8,12 @@ using System.Diagnostics;
 /// AreaJobs. Modules add their stores, systems, events, timers and commands with themselves as the source, and Drop removes
 /// them all when the module unloads.
 /// </summary>
-public sealed class GameArea(ulong seed)
+public sealed class GameArea(ulong seed, Func<Player[]>? playerMembers)
 {
+    public GameArea(ulong seed) : this(seed, null) { }
+
+    public Player[] PlayerMembers() => playerMembers?.Invoke() ?? [];
+
     /// <summary>The area's seed: the first player's (an area made before anyone came takes theirs then).</summary>
     public ulong Seed { get; internal set; } = seed;
     /// <summary>The league this area instance belongs to (set when the area is created for its first player).</summary>

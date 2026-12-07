@@ -80,72 +80,77 @@ public static partial class Game
             : SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player,
                 name => Own(name) + (name == SkillDurationModifiers.IncreasedDuration ? Player(Stat.LinkSkillDurationPlusPct) : 0));
         var bytes = new List<byte>();
-        LinkSkills.Link link;
         double now = AreaTime(player);
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0) return false;
-        if (LinkTargetLocked(player, targetId, Player, now) is not { } recipient)
+        var recipients = LinkTargetsLocked(player, targetId, Player, now);
+        if (recipients.Count == 0)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {effectId}: no link target (an allied player or companion, or a damageable minion with link_skills_can_target_minions, within {LinkSkills.Range(Player(Stat.LinkSkillRangePlusPct))} cells)");
             return false;
         }
-        uint target = recipient.Id;
         if (player.Links.Count == 0)
         {
             LinkedManaWaiverEnds.Remove(player);
             player.Links.PaidAt = now; // the cost runs from the first link
         }
-        foreach (var old in player.Links.All.Where(l => l.SkillId == skillId || l.Target == target).ToArray())
+        foreach (var old in player.Links.All.Where(l => l.SkillId == skillId || recipients.Any(recipient => recipient.Id == l.Target)).ToArray())
         {
             if (Player(Stat.NoManaCost) == 0) player.Links.ManaCarry += LinkManaDue(player, old, player.Links.PaidAt, now);
             EndLinkLocked(player, old, bytes);
         }
-        if (recipient.Peer?.Links.Incoming is { } oldIncoming)
-        {
-            EndLinkLocked(oldIncoming.Source, oldIncoming.Link, bytes);
-            if (!oldIncoming.Source.Closed && !oldIncoming.Source.LeavingArea)
-            {
-                LinksChangedLocked(oldIncoming.Source);
-                PublishByFrame(oldIncoming.Source, PlayerStatChange.Sources);
-            }
-        }
         bool paysLife = Lifetap.ConvertsCostToLife(gem.Stats, playerStats);
         int costPerMinute = EffectiveLinkCostPerMinute(Own(Stat.ManaCostPerMinute), Player, Own, paysLife);
-        link = new(target, skillId, effectId)
+        uint? buffDuration = infinite ? null : Buff.Seconds(seconds);
+        foreach (var recipient in recipients)
         {
-            SkillStats = gem.Stats,
-            BreakGraceSeconds = Player(Stat.LinkGracePeriod8SecondOverride) != 0 ? 8 : LinkSkills.BreakSeconds,
-            PlayerTarget = recipient.Peer,
-            StartedAt = now,
-            Until = infinite ? double.PositiveInfinity : now + seconds,
-            HalfAt = infinite ? double.PositiveInfinity : now + seconds / 2,
-            ManaPerMinute = paysLife ? 0 : costPerMinute,
-            LifePerMinute = paysLife ? costPerMinute : 0, LifePaidAt = now, ManaPaidAt = now,
-            SourceBuff = player.NextBuff++, TargetBuff = player.NextBuff++, SourceRow = rows.Source, TargetRow = rows.Target,
-        };
-        if (recipient.Peer is { } peer)
-        {
-            peer.Links.Incoming = (player, link);
-            RefreshPlayerLinkStats(player, peer, link, playerStats);
+            uint target = recipient.Id;
+            if (recipient.Peer?.Links.Incoming is { } oldIncoming)
+            {
+                EndLinkLocked(oldIncoming.Source, oldIncoming.Link, bytes);
+                if (!oldIncoming.Source.Closed && !oldIncoming.Source.LeavingArea)
+                {
+                    LinksChangedLocked(oldIncoming.Source);
+                    PublishByFrame(oldIncoming.Source, PlayerStatChange.Sources);
+                }
+            }
+            var link = new LinkSkills.Link(target, skillId, effectId)
+            {
+                SkillStats = gem.Stats,
+                BreakGraceSeconds = Player(Stat.LinkGracePeriod8SecondOverride) != 0 ? 8 : LinkSkills.BreakSeconds,
+                PlayerTarget = recipient.Peer,
+                StartedAt = now,
+                Until = infinite ? double.PositiveInfinity : now + seconds,
+                HalfAt = infinite ? double.PositiveInfinity : now + seconds / 2,
+                ManaPerMinute = paysLife ? 0 : costPerMinute,
+                LifePerMinute = paysLife ? costPerMinute : 0, LifePaidAt = now, ManaPaidAt = now,
+                SourceBuff = player.NextBuff++, TargetBuff = player.NextBuff++, SourceRow = rows.Source, TargetRow = rows.Target,
+            };
+            if (recipient.Peer is { } peer)
+            {
+                peer.Links.Incoming = (player, link);
+                RefreshPlayerLinkStats(player, peer, link, playerStats);
+            }
+            else if (player.Companion is { } comp && comp.EntityId == target)
+                LinkTargetTags.Add(link, new(isCompanion: true, isPermanent: comp.IsPermanent, comp.Monster));
+            else if (recipient.Minion is { } minion)
+                LinkTargetTags.Add(link, new(isCompanion: false, isPermanent: false, minion.Monster, minion));
+            player.Links.Add(link);
+            if (effectId == "IntuitiveLink") CaptureIntuitiveLink(player, link, gem);
+            player.Area.Buffs.Set(player.Id, new(rows.Source, player.Id, skillId, U68: buffDuration, Tag: link.SourceBuff));
+            player.Area.Buffs.Set(target, new(rows.Target, player.Id, skillId, U68: buffDuration, Tag: link.TargetBuff));
         }
-        else if (player.Companion is { } comp && comp.EntityId == target)
-            LinkTargetTags.Add(link, new(isCompanion: true, isPermanent: comp.IsPermanent, comp.Monster));
-        else if (recipient.Minion is { } minion)
-            LinkTargetTags.Add(link, new(isCompanion: false, isPermanent: false, minion.Monster, minion));
-        player.Links.Add(link);
+        RefreshLinkExposureLocked(player, playerStats, now);
         player.RecentEvents.Record(StatConditions.LinkedTarget, now);
         if (RandomRolls.Chance(Player(Stat.ChanceToStartEnergyShieldRechargePctOnLinkingTarget), 100, AreaRng(player)))
             player.EnergyShield.StartRecharge(now, Player);
         PhaseRunOnSkillUse(player, skillId);
         WitheringStepOnSkillUse(player, skillId);
-        if (effectId == "IntuitiveLink") CaptureIntuitiveLink(player, link, gem);
-        uint? buffDuration = infinite ? null : Buff.Seconds(seconds);
-        player.Area.Buffs.Set(player.Id, new(rows.Source, player.Id, skillId, U68: buffDuration, Tag: link.SourceBuff));
-        player.Area.Buffs.Set(target, new(rows.Target, player.Id, skillId, U68: buffDuration, Tag: link.TargetBuff));
         if (!SkillsFor(player).IsInstant(gem.Effect))
             RecordNonInstantSpellUseLocked(player, gem.Effect, now);
         LinksChangedLocked(player);
         string durationLabel = infinite ? "infinite duration" : $"{seconds:0.##} s";
-        await Send(player, [.. bytes], $"0x01c1 {effectId} links 0x{link.Target:x} for {durationLabel} at level {gem.Level}, {(link.ManaPerMinute + link.LifePerMinute) / 60.0:0.#} {(link.LifePerMinute > 0 ? "life" : "mana")} per second");
+        string targets = string.Join(", ", recipients.Select(recipient => $"0x{recipient.Id:x}"));
+        await Send(player, [.. bytes], $"0x01c1 {effectId} links {targets} for {durationLabel} at level {gem.Level}, {costPerMinute / 60.0:0.#} {(paysLife ? "life" : "mana")} per target per second");
         await SendCharacterStats(player, PlayerStatChange.Sources);
         return true;
     }
@@ -164,7 +169,7 @@ public static partial class Game
     }
 
     // The client's filter (0x141bfaf20) recognizes other players, companions, and talent-enabled damageable minions.
-    static LinkCandidate? LinkTargetLocked(Player player, uint aimed, Func<uint, int> playerStats, double now)
+    static List<LinkCandidate> LinkTargetsLocked(Player player, uint aimed, Func<uint, int> playerStats, double now)
     {
         var here = player.Walk.Position(now);
         int range = LinkSkills.Range(playerStats(Stat.LinkSkillRangePlusPct));
@@ -195,10 +200,21 @@ public static partial class Game
                 if (Reachable(pos)) valid.Add(new(m.Id, pos, Minion: m));
             }
         }
-        if (valid.Count == 0) return null;
-        if (valid.FirstOrDefault(m => m.Id == aimed) is { Id: not 0 } chosen) return chosen;
-        return valid.OrderBy(m => m.Peer?.Links.Incoming is null && player.Links.On(m.Id) is null ? 0 : 1)
-            .ThenBy(m => Dist(m.Position, here)).First();
+        if (valid.Count == 0) return valid;
+        var primary = valid.FirstOrDefault(candidate => candidate.Id == aimed);
+        if (primary.Id == 0)
+            primary = valid.OrderBy(candidate => candidate.Peer?.Links.Incoming is null && player.Links.On(candidate.Id) is null ? 0 : 1)
+                .ThenBy(candidate => Dist(candidate.Position, here)).First();
+        var recipients = new List<LinkCandidate> { primary };
+        valid.Remove(primary);
+        int extra = Math.Clamp(playerStats(Stat.LinkToXAdditionalRandomAllies), 0, valid.Count);
+        for (int i = 0; i < extra; i++)
+        {
+            int index = AreaRng(player).Next(valid.Count);
+            recipients.Add(valid[index]);
+            valid.RemoveAt(index);
+        }
+        return recipients;
     }
 
     static bool LinkTargetAliveLocked(Player player, uint id)
@@ -242,6 +258,14 @@ public static partial class Game
 
     static LinkSkills.Link? ActiveMinionLink(Player player, GolemState.Golem fighter, double now) =>
         player.PlayerLife > 0 && player.Links.On(fighter.Id) is { } link && now < LinkEndAt(link) ? link : null;
+
+    static void ShareLinkedChargeLocked(Player caster, uint target, ChargeType type, int count, double now)
+    {
+        if (caster.Closed || caster.LeavingArea || caster.PlayerLife == 0 || caster.Links.On(target) is not { } link
+            || now >= LinkEndAt(link) || !LinkTargetAliveLocked(caster, link)
+            || PlayerStat(caster, Stat.LinkedTargetsShareEnduranceFrenzyPowerChargesWithYou) == 0) return;
+        ChargesOf(caster).Enqueue(new ChargeEvent.Grant(type, count, "Link Mastery") { Shared = true });
+    }
 
     public static void GrantLinkedMinionRareModifiers(KillContext kill)
     {
@@ -351,6 +375,8 @@ public static partial class Game
         }
         player.Area.Buffs.Clear(player.Id, link.SourceRow, player.Id, tag: link.SourceBuff);
         player.Area.Buffs.Clear(link.Target, link.TargetRow, player.Id, tag: link.TargetBuff);
+        if (LinkExposureByCaster.TryGetValue(player, out _))
+            RefreshLinkExposureLocked(player, CharacterPlayerStats(player), AreaTime(player));
     }
 
     internal static Task EndOutgoingPlayerLinksOnLeave(Player player, string reason)
@@ -501,6 +527,7 @@ public static partial class Game
             player.EnergyShield.Empty();
         }
         if (ended.Count > 0) LinksChangedLocked(player);
+        RefreshLinkExposureLocked(player, playerStats, now);
         if (bytes.Count > 0) await Send(player, [.. bytes], $"0x01c2 links end: {string.Join("; ", ended)}");
         if (died) await PlayerDied(player, $"0x0055 death screen ({player.Character.League ?? "?"} league, a linked target died)");
         else if (paid || lifePaid > 0) await SendSkillCost(player, lifePaid, null);
