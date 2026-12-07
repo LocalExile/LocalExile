@@ -286,6 +286,7 @@ static class AtlasBosses
     internal const ushort ZanaBubbleBuffRow = 1219; // zana_player_bubble ("Zana's Protection")
     internal const ushort MavenStasisBuffRow = 1696; // maven_boss_stasis
     internal const ushort MavenMemoryGameDegenRow = 1784; // maven_memory_game_degen
+    internal const ushort NucleusChargeBeamDebuffRow = 1786; // maven_cutter_beam_debuff
     internal const ushort MavenPunishmentRow = 1785; // maven_rotating_beam_debuff ("Maven's Punishment")
     internal const ushort BlackStarSunlightRow = 1989; // blackstar_sunlight ("Annihilating Light")
     internal const ushort BlackStarMoonlightRow = 1990; // blackstar_moonlight ("Crushing Darkness")
@@ -519,7 +520,7 @@ static class AtlasBosses
     /// <summary>Kit effects the boss's actor plays that its own GrantedEffects do not list: they belong to what it makes
     /// (the volatile orb's BenevolenceBossChaosBallSpawnSuicideExplosion; GSBenevolenceBossEmberTendrilTrigger, which its
     /// SOBenevolenceBossEmberTendrils 9905 triggers) and the server draws them from the boss.</summary>
-    internal static readonly int[] DreadTriggeredEffects = [DreadChaosOrbExplosionEffect, DreadEmberTendrilEffect];
+    internal static readonly int[] DreadTriggeredEffects = [DreadChaosOrbExplosionEffect, DreadEmberTendrilEffect, DreadBeamArray, DreadBeamSingle, DreadBeamPayload];
     internal static bool TriggeredEffect(MonsterCatalog.Variety variety, int effect) =>
         IsDread(variety) && DreadTriggeredEffects.Contains(effect);
     internal static readonly int[] FragNeglectEffects = [BossMeleeEffect, FragNeglectBeamBlastEffect, FragNeglectCorridorEffect,
@@ -542,6 +543,7 @@ static class AtlasBosses
         : IsSearingExarch(variety) ? ExarchEffects
         : IsMaven(variety) ? MavenEffects
         : IsMavenBrain(variety) ? MavenBrainEffects
+        : IsNeglectUber(variety) ? NeglectUberEffects
         : IsNeglect(variety) ? NeglectEffects
         : IsFearUber(variety) ? FearUberEffects
         : IsFear(variety) ? FearEffects
@@ -753,6 +755,7 @@ static class AtlasBosses
         public int AstralAvalancheStacks;
         public bool MavenNoRegenActive;
         public double MavenNoRegenUntil;
+        public double NucleusChargeBeamUntil;
         public int SearingRuneStacks;
         public double SearingRuneUntil;
         public bool EaterDrowning;
@@ -784,6 +787,13 @@ static class AtlasBosses
         {
             sources[Stat.LifeRegenerationRatePlusPct] = sources.GetValueOrDefault(Stat.LifeRegenerationRatePlusPct) - 100;
             sources[Stat.EnergyShieldRegenerationRatePlusPct] = sources.GetValueOrDefault(Stat.EnergyShieldRegenerationRatePlusPct) - 100;
+        }
+        if (state.NucleusChargeBeamUntil > now)
+        {
+            sources[Stat.AdditionalMaximumAllElementalResistancesPct] =
+                sources.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct) - 10;
+            sources[Stat.CannotRecoverLife] = 1;
+            sources[Stat.NoEnergyShieldRecovery] = 1;
         }
         if (state.SearingRuneStacks > 0 && state.SearingRuneUntil > now)
             sources[Stat.BaseFireDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseFireDamageResistancePct) - Math.Min(state.SearingRuneStacks, 10) * 2;
@@ -886,11 +896,13 @@ static class AtlasBosses
         state.AstralAvalancheStacks = 0;
         state.MavenNoRegenActive = false;
         state.MavenNoRegenUntil = 0;
+        state.NucleusChargeBeamUntil = 0;
         state.SearingRuneStacks = 0;
         state.SearingRuneUntil = 0;
         state.EaterDrowning = false;
         state.FearOrbFire = false;
         if (player.Closed) return;
+        player.Area.Buffs.ClearRow(player.Id, NucleusChargeBeamDebuffRow);
         foreach (ushort row in new[] { ZanaBubbleBuffRow, HungerDrowningRow, BlackStarSunlightRow, BlackStarMoonlightRow,
             MavenPunishmentRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow, EaterDrowningRow,
             EaterLivewireRow, EaterLaserRow, DreadTraumaRow, NeglectBeamDebuffRow, FearBeamDebuffRow, FearOrbFireRow })
@@ -1049,8 +1061,12 @@ internal sealed class AtlasEncounters : IEncounter
         if (found is null && fights.Count == 0) return;
         var viewers = found is null ? null : CampaignBossHelpers.ActivePlayers(runner);
         if (found is not null)
+        {
+            if (found.Any(entry => AtlasBosses.IsUberElderPair(runner, entry.Monster)) && Game.IsMonsterRunner(runner))
+                AtlasBosses.UpdateUberElderPair(runner, found);
             foreach (var (id, monster) in found)
                 await TickFight(runner, id, monster, now, viewers);
+        }
     }
 
     public Task Leaving(Player player)

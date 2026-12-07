@@ -490,6 +490,7 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Mave
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/brain/";
     const string ShieldBeamArt = Art + "beam_shield/brainbeamshield.ao";
+    const string ChargeBeamArt = Art + "beam_down_phase/rig.ao";
     const string RectBeamArt = Art + "rectangle_beam/rectbeam.ao";
     const string CenterExplodeArt = Art + "center_explosion/arena_explosion.ao";
     const string VoidZoneArt = Art + "void_zone/rig.ao";
@@ -502,7 +503,31 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Mave
     (int X, int Y)? stage;
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
-    double nextBlast, nextLargeBarrage, nextBeam, nextDecel;
+    double nextBlast, nextLargeBarrage, nextBeam, nextDecel, nextCoreBeam, nextCharge;
+    ChargeBeam? charge;
+    readonly HashSet<Player> chargeVictims = [];
+    internal const double ChargeDuration = 3;
+    internal const double BeamDuration = 10;
+    internal sealed record ChargeBeam((int X, int Y) From, (int X, int Y) To, double Release)
+    {
+        public double Ends => Release + BeamDuration;
+        public bool Covers((int X, int Y) at, double now)
+        {
+            if (now < Release || now >= Ends) return false;
+            int dx = To.X - From.X, dy = To.Y - From.Y;
+            long along = (long)(at.X - From.X) * dx + (long)(at.Y - From.Y) * dy;
+            return along >= 0 && along <= dx * dx + dy * dy && LineDistance(at, From, To) <= 3.5;
+        }
+        public float Rotation => (float)Math.Atan2(To.Y - From.Y, To.X - From.X);
+
+        public static ChargeBeam Aim((int X, int Y) origin, (int X, int Y) target, double now)
+        {
+            double facing = Math.Atan2(target.Y - origin.Y, target.X - origin.X);
+            return new(origin, (origin.X + (int)Math.Round(Math.Cos(facing) * 45),
+                origin.Y + (int)Math.Round(Math.Sin(facing) * 45)), now + ChargeDuration);
+        }
+    }
+    bool chargeReleased;
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
     bool intermission;
     double intermissionEnds;
@@ -521,6 +546,62 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Mave
         }
     }
 
+    async Task TickCharge(Player player, double now)
+    {
+        foreach (var peer in Present())
+        {
+            var effects = AtlasBosses.EffectsOf(peer);
+            if (effects.NucleusChargeBeamUntil > 0 && effects.NucleusChargeBeamUntil <= now)
+                await ClearChargeDebuff(peer);
+        }
+        if (charge is not { } beam || now < beam.Release) return;
+        if (!chargeReleased)
+        {
+            chargeReleased = true;
+            await SetMonsterStateAsync(player, id, boss, [("pause_orbit", 0), ("fast_turning", 0), ("shield", 2)]);
+            if (now < beam.Ends)
+                await Effect(player, beam.From, ChargeBeamArt, beam.Ends - now, rotation: beam.Rotation);
+        }
+        if (now >= beam.Ends)
+        {
+            charge = null;
+            chargeVictims.Clear();
+            await SetMonsterStateAsync(player, id, boss, "shield", 0);
+            return;
+        }
+        var attack = Attack(player, AtlasBosses.BrainChargeBeamEffect);
+        var physical = attack.Damage[DamageType.Physical].Scale(1d / 3);
+        var damage = DamagePacket.Of(DamageType.Fire, physical).Add(DamageType.Cold, physical)
+            .Add(DamageType.Lightning, physical);
+        attack = attack with { Damage = damage, Spell = true, CannotBeBlockedDodgedOrSuppressed = true };
+        foreach (var peer in Watchers())
+        {
+            if (InGracePeriod(peer) || !beam.Covers(peer.Walk.Position(now), now) || !chargeVictims.Add(peer)) continue;
+            var effects = AtlasBosses.EffectsOf(peer);
+            effects.NucleusChargeBeamUntil = now + BeamDuration;
+            peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.NucleusChargeBeamDebuffRow, id,
+                Values: [unchecked((uint)-10), 1, 1], U68: Buff.Seconds(BeamDuration)));
+            await RefreshPlayerStats(peer);
+            if (damage.MaxTotal > 0) await Hit(peer, attack, beam.From);
+        }
+    }
+
+    async Task ClearChargeDebuff(Player peer)
+    {
+        AtlasBosses.EffectsOf(peer).NucleusChargeBeamUntil = 0;
+        peer.Area.Buffs.Clear(peer.Id, AtlasBosses.NucleusChargeBeamDebuffRow, id);
+        await RefreshPlayerStats(peer);
+    }
+
+    protected override async Task OnCleanup(Player player)
+    {
+        await base.OnCleanup(player);
+        foreach (var peer in Present())
+            if (AtlasBosses.EffectsOf(peer).NucleusChargeBeamUntil > 0) await ClearChargeDebuff(peer);
+        charge = null;
+        chargeVictims.Clear();
+    }
+
     protected override async Task Act(Player player, double now)
     {
         var watchers = Watchers();
@@ -529,6 +610,17 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Mave
         var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
         var playerAt = target.Walk.Position(now);
 
+        if (now >= nextCharge && charge is null
+            && player.Layout.Id == MavenNucleus.Area && Variety.Id == MavenNucleus.Nucleus)
+        {
+            charge = ChargeBeam.Aim(pos, playerAt, now);
+            chargeReleased = false;
+            nextCharge = charge.Ends + 3;
+            await SetMonsterStateAsync(player, id, boss, [("pause_orbit", 1), ("fast_turning", 1), ("shield", 1)]);
+            int effect = AtlasBosses.BrainChargeBeamEffect;
+            SwingWith(player, Attack(player, effect) with { Damage = DamagePacket.Empty }, effect);
+            return;
+        }
         if (now >= nextBeam)
         {
             nextBeam = now + 11;
@@ -572,6 +664,12 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Mave
         if (!intermission)
         {
             intermission = true;
+            if (charge is not null && !chargeReleased)
+            {
+                charge = null;
+                chargeVictims.Clear();
+                await SetMonsterStateAsync(player, id, boss, [("pause_orbit", 0), ("fast_turning", 0), ("shield", 0)]);
+            }
             await Shield(player, true);
             var centre = Stage(player);
             await Announce("Nucleus of the Maven surges with Volatile Cores!");

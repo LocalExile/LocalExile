@@ -243,11 +243,15 @@ abstract class AtlasBossFight
         }
     }
 
-    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1)
+    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1,
+        float? rotation = null)
     {
         uint effect;
         effect = player.NextObjectId++;
-        var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale };
+        var obj = new EffectObject(at.X, at.Y, ao)
+        {
+            Scale = scale, Rotation = rotation ?? 0, Flags0 = rotation is null ? (byte)0 : EffectObject.FixedRotation,
+        };
         await All(InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()));
         await All(InstanceProtocol.EnterWakeZone(effect));
         effects.Add((effect, AreaTime(player) + life));
