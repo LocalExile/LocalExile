@@ -7,7 +7,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     static void FearsomeWarriorOnMeleeKillLocked(Player player, SpawnedMonster killed, double now, int chance,
-        int stunDurationPct, Random random)
+        int stunDurationPct, Func<uint, int> get, Random random)
     {
         if (!killed.Hostile || !RandomRolls.Chance(chance, 100, random)) return;
         const int radius = 40; // Fearsome Warrior: within four metres of the melee kill.
@@ -18,7 +18,7 @@ public static partial class Game
         {
             if (!player.Area.Monsters.TryGetValue(id.Value, out var monster) || !monster.Hostile
                 || monster.Dead || monster.Life == 0 || monster.Invulnerable || Dist(monster.Walk.Position(now), at) > radius) continue;
-            ApplyIntimidateLocked(monster, now, now + HitDebuffSeconds, stunDurationPct);
+            ApplyIntimidateLocked(monster, now, now + HitDebuffSeconds, stunDurationPct, get);
         }
     }
 
@@ -226,7 +226,7 @@ public static partial class Game
             && (holdingShield ?? WeaponProfileFor(player, activeSet: true).Shield))
         {
             ApplyIntimidateLocked(attacker, now, now + HitDebuffSeconds,
-                stats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                stats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), stats.GetValueOrDefault);
             changed = true;
         }
         return changed;
@@ -342,7 +342,7 @@ public static partial class Game
         if (m.Dead || m.Life == 0) return;
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
         if (fullLife && get(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0)
-            ApplyIntimidateLocked(m, now, double.PositiveInfinity, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+            ApplyIntimidateLocked(m, now, double.PositiveInfinity, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), get);
         if (fullLife && get(Stat.CrushOnHitMsVsFullLifeEnemies) is > 0 and var crushMs)
         {
             m.CrushedUntil = Math.Max(m.CrushedUntil, now + crushMs / 1000.0);
@@ -356,7 +356,7 @@ public static partial class Game
         }
         var (intimidate, unnerve) = HitDebuffRolls(get, spell, critical, random);
         if (intimidate)
-            ApplyIntimidateLocked(m, now, now + HitDebuffSeconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+            ApplyIntimidateLocked(m, now, now + HitDebuffSeconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), get);
         if (unnerve) { m.UnnervedUntil = Math.Max(m.UnnervedUntil, now + HitDebuffSeconds); m.PresentationChanged?.Invoke(); }
         if (RandomRolls.Chance(get(Stat.ChanceToCrushOnHitPct), 100, random))
             { m.CrushedUntil = Math.Max(m.CrushedUntil, now + CrushSeconds); m.PresentationChanged?.Invoke(); }
@@ -380,16 +380,19 @@ public static partial class Game
             AddMonsterGraspingVineLocked(m, now);
     }
 
-    static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct)
+    static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct, Func<uint, int> get)
     {
         until = now + (until - now) / monster.RecipientDebuffRate;
         monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, until);
-        if (stunDurationPct > 0)
-        {
-            var modifiers = IntimidateStunDurations.GetOrCreateValue(monster);
-            modifiers.ForgetEnded(now);
-            modifiers.Add(now, until, stunDurationPct);
-        }
+        AddTimedEnemyModifier(IntimidateStunDurations, monster, now, until, stunDurationPct);
+        bool gaze = get(Stat.AbyssalGazeMeleeAbyssJewelsNeeded) is > 0 and var needed
+            && get(Stat.NumberOfMeleeAbyssJewels) >= needed;
+        int taken = get(Stat.IntimidateYouApplyCausesAttackDamageTakenPlusPct)
+            + (gaze ? get(Stat.AbyssalGazeIntimidateYouApplyCausesAttackDamageTakenPlusPctIfEnoughMeleeAbyssJewels) : 0);
+        int dealt = get(Stat.IntimidateYouApplyCausesDamagePlusPctFinal)
+            + (gaze ? get(Stat.AbyssalGazeIntimidateYouApplyCausesDamagePlusPctFinalIfEnoughMeleeAbyssJewels) : 0);
+        AddTimedEnemyModifier(IntimidateAttackTaken, monster, now, until, taken);
+        AddTimedEnemyModifier(IntimidateDamageReduction, monster, now, until, -Math.Max(-100, dealt));
         monster.PresentationChanged?.Invoke();
     }
 
@@ -809,7 +812,12 @@ public static partial class Game
 
     /// <summary>The increased damage a hit takes from them at <paramref name="now"/>: Intimidate's on an attack, Unnerve's
     /// on a spell.</summary>
-    public static int HitDebuffTaken(SpawnedMonster m, bool spell, double now) =>
-        ((spell ? m.UnnervedUntil : m.IntimidatedUntil) > now
-            || TargetStateSnapshot.HasPlayerAura(m, spell ? UnnervedBuffRow : IntimidatedBuffRow)) ? HitDebuffTakenPct : 0;
+    public static int HitDebuffTaken(SpawnedMonster m, bool spell, double now)
+    {
+        if (spell)
+            return m.UnnervedUntil > now || TargetStateSnapshot.HasPlayerAura(m, UnnervedBuffRow) ? HitDebuffTakenPct : 0;
+        if (m.IntimidatedUntil > now)
+            return HitDebuffTakenPct + (IntimidateAttackTaken.TryGetValue(m, out var extra) ? extra.Strongest(now) : 0);
+        return TargetStateSnapshot.HasPlayerAura(m, IntimidatedBuffRow) ? HitDebuffTakenPct : 0;
+    }
 }

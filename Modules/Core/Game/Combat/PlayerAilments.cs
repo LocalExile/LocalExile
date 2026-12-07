@@ -618,8 +618,7 @@ public static partial class Game
         DamageType.Fire => get(Stat.FireDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
         DamageType.Cold => get(Stat.ColdDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
         DamageType.Lightning => get(Stat.LightningDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
-        DamageType.Chaos => get(Stat.ChaosDamageTakenPlusPct)
-            + (inCausticCloud ? get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
+        DamageType.Chaos => IncomingResourceDefences.ChaosOverTimeIncreasedPct(get, inCausticCloud),
         _ => 0,
     };
 

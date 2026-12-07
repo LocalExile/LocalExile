@@ -113,8 +113,11 @@ public static class EmptySocketPools
 
     /// <summary>Folds per-item socket-colour and empty-gem-socket modifiers (The Pariah, Scaeva, Prismatic Eclipse,
     /// Crown of the Tyrant) into <paramref name="sources"/> using each item's own socket counts.</summary>
+    public static void ApplyItemSocketScaling(IReadOnlyList<Item> active, ModCatalog mods, Dictionary<uint, int> sources) =>
+        ApplyItemSocketScaling(active, mods, sources, catalog: null);
+
     public static void ApplyItemSocketScaling(IReadOnlyList<Item> active, ModCatalog mods, Dictionary<uint, int> sources,
-        ItemCatalog? catalog = null)
+        ItemCatalog? catalog)
     {
         bool anyGlobal = false;
         for (int i = 0; i < GlobalItemSocketRules.Length; i++)

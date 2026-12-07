@@ -151,7 +151,7 @@ public static partial class MapEssences
     {
         if (spell.Dps <= 0 || conn.Immune || InGracePeriod(conn)) return;
         double seconds = Math.Max(1, spell.Duration);
-        double dps = spell.Dps * Math.Max(0, 1 - Math.Min(MaxResistance(conn, DamageType.Chaos), Resistance(conn, DamageType.Chaos)) / 100.0);
+        double dps = spell.Dps;
         var effects = Effects.GetOrCreateValue(conn);
         lock (effects)
             for (int i = 0; i < stacks; i++) effects.MiseryStacks.Add((dps, AreaTime(conn) + seconds));
@@ -180,7 +180,7 @@ public static partial class MapEssences
             {
                 // Each player's own effects object is the degeneration source's key, so one source ending never cancels
                 // another's degen.
-                conn.Degens.Set(effects, DamageType.Chaos, dps);
+                conn.Degens.SetRawChaos(effects, dps);
                 effects.MiseryShare = dps;
             }
             changed = count != effects.MiserySentCount;

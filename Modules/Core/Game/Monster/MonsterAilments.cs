@@ -188,7 +188,7 @@ public static partial class Game
     static void RecoverLifeOnNewChillLocked(Player player, SpawnedMonster monster, MonsterElementalAilments.Effect effect)
     {
         if (!effect.StartsChill || !monster.Hostile || player.PlayerLife == 0) return;
-        var stats = StatSourceValues(player);
+        var stats = PlayerStatValues(player);
         int percent = stats.GetValueOrDefault(Stat.RecoverPctLifeWhenYouChillANonChilledEnemy);
         if (percent <= 0 || LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault)) return;
         var leech = LeechOf(player);
@@ -908,7 +908,7 @@ public static partial class Game
             if (intimidate > 0 && (ownHit ?? playerHit) && !spell && !projectileDamage
                 && sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect))
                 FearsomeWarriorOnMeleeKillLocked(player, m, now, intimidate,
-                    Player(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), random);
+                    Player(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Player, random);
             if (playerHit && Player(Stat.ExplodeOnKillPctFireDamageToDeal) > 0
                 && (spell || sourceSkill != 0 && SkillsFor(player).IsAttack(SupportedSkill(player, sourceSkill).Effect)))
                 CaptureEquippedHitExplosionLocked(m, playerStats);

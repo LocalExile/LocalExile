@@ -145,7 +145,7 @@ public static partial class Game
                         displacedSources = GemSourceRowsLocked(player, host.Id, (int)s.Socket, displacedBefore);
                 }
                 if (items.Items(PlayerInventories.Cursor) is [var held, ..]
-                    && GemRequirementsUnmetAt(player, held.Item, null, targetSocket: targetSocket) is { } unmet)
+                    && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: null, targetSocket: targetSocket) is { } unmet)
                     missing = unmet;
                 else
                 {
@@ -196,7 +196,7 @@ public static partial class Game
         // save from before the stall): the "+" is still there, so say what is missing rather than that the gem is at its last
         // level. The next level is only computed while the gem is under its type's cap (ExperienceFor clamps).
         if (level < type.MaxLevel && GemRequirementsUnmetAt(player, gem with { GemExperience = type.ExperienceFor(level + 1) },
-            null, targetSocket: GemRequirementHost(player, gem, null)) is { } missing)
+            null, targetItemId: null, targetSocket: GemRequirementHost(player, gem, null)) is { } missing)
         {
             why = missing;
             return null;

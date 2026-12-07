@@ -301,9 +301,18 @@ public static partial class Game
     }
 
     // Field Medicine gives the owner's life flasks a charge when the owner hits an enemy.
-    sealed class LifeFlaskHitCooldown
+    internal sealed class LifeFlaskHitCooldown
     {
-        public double ReadyAt = double.NegativeInfinity;
+        public GameArea? Area { get; private set; }
+        public double ReadyAt { get; private set; } = double.NegativeInfinity;
+
+        public bool IsActive(GameArea area, double now) => ReferenceEquals(Area, area) && now < ReadyAt;
+
+        public void Start(GameArea area, double now)
+        {
+            Area = area;
+            ReadyAt = now + 1;
+        }
     }
 
     static readonly RuleTable<Player, LifeFlaskHitCooldown> LifeFlaskHitCooldowns = new();
@@ -312,12 +321,13 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? stats)
     {
         if (player.PlayerLife == 0
-            || (LifeFlaskHitCooldowns.TryGetValue(player, out var cooldown) && now < cooldown.ReadyAt)) return;
+            || (LifeFlaskHitCooldowns.TryGetValue(player, out var cooldown)
+                && cooldown.IsActive(player.Area, now))) return;
         if (ItemsOf(player).Items(PlayerInventories.Flask).Count == 0) return;
-        if ((stats ?? StatSourceValues(player)).GetValueOrDefault(Stat.LifeFlasksGainAChargeOnHitOncePerSecond) <= 0)
+        if ((stats ?? PlayerStatValues(player)).GetValueOrDefault(Stat.LifeFlasksGainAChargeOnHitOncePerSecond) <= 0)
             return;
         cooldown ??= LifeFlaskHitCooldowns.GetOrCreateValue(player);
-        cooldown.ReadyAt = now + 1;
+        cooldown.Start(player.Area, now);
         _ = AreaFrames.Start(() => GainLifeFlaskCharges(player, 1, "enemy hit"));
     }
 

@@ -82,9 +82,10 @@ public static class RadiusJewelCatalogue
         int Ring = 0,
         bool SuppressAllocatedSmalls = false,
         bool CopyUnallocatedSmalls = false,
-        bool StrengthMeleeBonus = false, int TattooEffectPct = 0, bool KeystonesOnly = false,
-        bool SuppressAllocatedNotables = false, bool CopyUnallocatedNotables = false)
+        bool StrengthMeleeBonus = false, int TattooEffectPct = 0, bool KeystonesOnly = false)
     {
+        public bool SuppressAllocatedNotables { get; init; }
+        public bool CopyUnallocatedNotables { get; init; }
         public uint? From => Moves.Count > 0 ? Moves[0].From : Swap?.From;
         public uint? To => Moves.Count > 0 ? Moves[0].To : Swap?.To;
     }
@@ -418,7 +419,11 @@ public static class RadiusJewelCatalogue
             ring,
             suppressAllocatedSmalls,
             copyUnallocatedSmalls,
-            strengthMeleeBonus, tattooEffectPct, keystonesOnly, suppressAllocatedNotables, copyUnallocatedNotables);
+            strengthMeleeBonus, tattooEffectPct, keystonesOnly)
+        {
+            SuppressAllocatedNotables = suppressAllocatedNotables,
+            CopyUnallocatedNotables = copyUnallocatedNotables,
+        };
     }
 
     /// <summary>Path of Building's <c>ScaleAddList</c> scales integer stats and truncates toward zero; 50% on 5

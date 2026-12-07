@@ -20,7 +20,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         if (igniteDps <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea
-            || (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.HasGhostFurnace) == 0) return;
+            || (playerStats ?? PlayerStatValues(player)).GetValueOrDefault(Stat.HasGhostFurnace) == 0) return;
 
         double until = now + DraugurflameWindow;
         if (Draugurflames.TryGetValue(player, out var current)

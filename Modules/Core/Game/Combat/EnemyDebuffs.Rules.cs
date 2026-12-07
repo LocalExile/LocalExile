@@ -29,19 +29,21 @@ public static partial class Game
         bool intimidate, int stunDurationPct, bool fromWarcry = false)
     {
         if (!CurrentGameWork || player.PlayerLife == 0 || seconds <= 0) return 0;
-        intimidate |= fromWarcry && StatSourceValues(player).GetValueOrDefault(Stat.EnemiesTauntedByYourWarciesAreIntimidated) != 0;
+        var stats = PlayerStatValues(player);
+        intimidate |= fromWarcry && stats.GetValueOrDefault(Stat.EnemiesTauntedByYourWarciesAreIntimidated) != 0;
         int taunted = 0;
         foreach (var m in player.Area.Monsters.Values)
         {
-            if (Dist(m.Walk.Position(now), at) > radius || !ApplyPlayerTauntLocked(player, m, now, seconds, fromWarcry)) continue;
+            if (Dist(m.Walk.Position(now), at) > radius || !ApplyPlayerTauntLocked(player, m, now, seconds, fromWarcry, stats)) continue;
             taunted++;
             if (fromWarcry) MarkWarcryTaunted(m, player.Id, m.TauntedUntil);
-            if (intimidate) ApplyIntimidateLocked(m, now, m.TauntedUntil, stunDurationPct);
+            if (intimidate) ApplyIntimidateLocked(m, now, now + seconds, stunDurationPct, stats.GetValueOrDefault);
         }
         return taunted;
     }
 
-    static bool ApplyPlayerTauntLocked(Player player, SpawnedMonster target, double now, double seconds, bool fromWarcry = false)
+    static bool ApplyPlayerTauntLocked(Player player, SpawnedMonster target, double now, double seconds,
+        bool fromWarcry = false, IReadOnlyDictionary<uint, int>? stats = null)
     {
         if (player.PlayerLife == 0 || seconds <= 0 || target.Dead || target.Life == 0 || !target.Hostile
             || target.Effects[Stat.CannotBeTaunted] != 0) return false;
@@ -50,13 +52,14 @@ public static partial class Game
         ClearWarcryTaunted(target);
         target.TauntedUntil = now + seconds / target.RecipientDebuffRate;
         target.TauntingPlayerId = player.Id;
+        stats ??= PlayerStatValues(player);
         target.TakenFromPlayer = target.TakenFromPlayer with
         {
-            All = ActorScale.Saturate((long)TauntedDamageTaken(player, target, now, fromWarcry)
+            All = ActorScale.Saturate((long)TauntedDamageTaken(player, target, now, fromWarcry, stats)
                 + ConsecratedEnemyDamageTaken(player, target.ObjectId))
         };
         target.PresentationChanged?.Invoke();
-        int chance = StatSourceValues(player).GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenYouTauntEnemyPct);
+        int chance = stats.GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenYouTauntEnemyPct);
         if (RandomRolls.Chance(chance, 100, AreaRng(player)))
             ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, 1, "taunt"));
         return true;
@@ -105,9 +108,10 @@ public static partial class Game
         return TauntedDamageTaken(taunter, target, now);
     }
 
-    static int TauntedDamageTaken(Player taunter, SpawnedMonster target, double now, bool fromWarcry = false) => ActorScale.Saturate(
+    static int TauntedDamageTaken(Player taunter, SpawnedMonster target, double now, bool fromWarcry = false,
+        IReadOnlyDictionary<uint, int>? stats = null) => ActorScale.Saturate(
         (long)taunter.EnemyDebuffs.TauntedDamageTakenPct + (fromWarcry || WasWarcryTaunted(target, taunter.Id, now)
-            ? StatSourceValues(taunter).GetValueOrDefault(Stat.TauntedEnemiesByWarcryDamageTakenPlusPct) : 0));
+            ? (stats ?? PlayerStatValues(taunter)).GetValueOrDefault(Stat.TauntedEnemiesByWarcryDamageTakenPlusPct) : 0));
 
     /// <summary>This player's Yoke of Suffering value on a monster, as their enemy-debuff step sets it (0 while they do
     /// not wear it, are dead or the monster is not a living enemy): only their own entry changes.</summary>

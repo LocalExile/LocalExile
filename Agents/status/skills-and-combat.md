@@ -178,6 +178,20 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Vaal Blade Flurry builds channel stages, blinds nearby enemies while channelled and releases the stored strikes.
+- Vaal Blight emits three expanding waves that apply stacking chaos damage over time and Hinder.
+- Vaal Cyclone holds the player in place, pulls nearby enemies inward and hits them repeatedly.
+- Vaal Earthquake creates aftershocks as the player moves during its timed buff.
+- Vaal Firestorm launches a spiral of meteors whose impacts leave burning ground.
+- Vaal Flameblast places a marker and detonates successive Flameblasts around it.
+- Vaal Flicker Strike teleports between targets, stores cuts and resolves them together when the sequence ends.
+- Vaal Glacial Hammer creates a temporary ice wall ring around the hit location.
+- Vaal Ice Nova propagates through enemies hit by the preceding nova.
+- Vaal Lightning Strike leaves an orb that periodically fires lightning projectiles.
+- Vaal Lightning Trap projectiles leave shocking ground along their paths.
+- Vaal Rain of Arrows schedules repeated volleys and applies its stronger Maim on hit.
+- Vaal Storm Call places a marker that calls repeated lightning strikes before a larger final strike.
+
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 

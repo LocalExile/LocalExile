@@ -35,7 +35,11 @@ public static class StrikeTargets
     /// When more than 20 qualify, the client keeps them in grid order; the server keeps the 20 lowest ids.
     /// </summary>
     public static List<uint> Pick(IEnumerable<Candidate> living, (int X, int Y) player, int range, int count,
-        ushort sequence, uint playerId, IReadOnlySet<uint> targeted, Func<(int X, int Y), bool>? inSight = null)
+        ushort sequence, uint playerId, IReadOnlySet<uint> targeted) =>
+        Pick(living, player, range, count, sequence, playerId, targeted, inSight: null);
+
+    public static List<uint> Pick(IEnumerable<Candidate> living, (int X, int Y) player, int range, int count,
+        ushort sequence, uint playerId, IReadOnlySet<uint> targeted, Func<(int X, int Y), bool>? inSight)
     {
         if (count <= 0 || range <= 0) return [];
         var found = living.Where(c => !targeted.Contains(c.Id) && Within(c, player, range) && inSight?.Invoke(c.At) != false)

@@ -13,7 +13,7 @@ public static partial class Game
 
     static CelestialAttackScope? BeginCelestialAttack(Player player, ushort skill)
     {
-        if (player.Ward.Maximum == 0 || StatSourceValues(player).GetValueOrDefault(Stat.KeystoneUhtredsFury) == 0)
+        if (player.Ward.Maximum == 0 || PlayerStat(player, Stat.KeystoneUhtredsFury) == 0)
             return null;
         using var mutation = ProjectileMutation(player, advance: false);
         if (player.PlayerLife == 0) return null;

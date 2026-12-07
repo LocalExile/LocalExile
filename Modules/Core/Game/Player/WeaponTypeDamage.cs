@@ -84,8 +84,11 @@ public static class WeaponTypeDamage
     public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get) =>
         Ailment(weaponType, get, offHand: false);
 
+    public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get, bool offHand) =>
+        Ailment(weaponType, get, offHand, localWeaponStats: null);
+
     public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get, bool offHand,
-        IReadOnlyDictionary<uint, int>? localWeaponStats = null)
+        IReadOnlyDictionary<uint, int>? localWeaponStats)
     {
         var families = WeaponIdentity.AllOneHandMelee(localWeaponStats) ? AllOneHandMeleeFamilies : FamiliesOf(weaponType);
         bool twoHanded = TwoHanded(weaponType);

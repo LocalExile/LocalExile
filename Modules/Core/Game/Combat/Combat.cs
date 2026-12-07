@@ -329,10 +329,10 @@ public static partial class Game
         extraIncreased += IcicleMineCriticalChanceIncrease(target, at.Value);
 
         if (target.MaxLife == 0) return chance;
+        double now = at.Value;
         if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
-            && extraIncreased == 0)
+            && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
             return chance;
-        double now = at ?? ProjectileWorldTime(player);
         uint id = targetId ?? target.ObjectId;
         var state = TargetStateSnapshot.From(target, now, player.Id,
             blinded: Blinded(player, id, now),
@@ -939,7 +939,8 @@ public static partial class Game
                     if (weapon.Melee)
                         FearsomeWarriorOnMeleeKillLocked(player, m, contactAt,
                             playerStats.GetValueOrDefault(Stat.ChanceToIntimidateNearbyEnemiesOnMeleeKillPct),
-                            playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), AreaRng(player));
+                            playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct),
+                            playerStats.GetValueOrDefault, AreaRng(player));
                 }
                 CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: true, playerStats);
                 CaptureEquippedHitExplosionLocked(m, playerStats);
@@ -6864,6 +6865,7 @@ public static partial class Game
                 AlchemistChargeOnHitLocked(player, m, hitNow);
                 NonUniqueFlaskChargeOnHitLocked(player, m, ref hitSources, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, playerStats);
+                if (allyAt is null) ReplicaHallowOnHitLocked(player, m, hitNow, hitSources);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
             PenanceMarkOnHitLocked(player, m, hitNow);

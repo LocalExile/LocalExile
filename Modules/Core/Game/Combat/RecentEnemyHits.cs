@@ -43,7 +43,11 @@ public static partial class Game
     }
 
     public static RecentEnemyHits.Decision IncomingArmourLocked(Player player, bool relevant, int priorContacts,
-        IReadOnlyDictionary<uint, int> stats, bool projectile = false, bool attack = false)
+        IReadOnlyDictionary<uint, int> stats, bool projectile = false) =>
+        IncomingArmourLocked(player, relevant, priorContacts, stats, projectile, attack: false);
+
+    public static RecentEnemyHits.Decision IncomingArmourLocked(Player player, bool relevant, int priorContacts,
+        IReadOnlyDictionary<uint, int> stats, bool projectile, bool attack)
     {
         // The caller captures membership before ALL stat readers, which may prune a later clock boundary.
         EnsureConditionalItemPools(player);

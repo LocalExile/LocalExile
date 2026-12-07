@@ -53,6 +53,7 @@ public readonly record struct TargetStateSnapshot(
     int PresenceSeconds,
     int CurseCount = 0)
 {
+    public int MaimCriticalChanceMorePct { get; init; }
     public int ImpaleStacks { get; init; }
     public bool Magic { get; init; }
     public bool Poisoned => PoisonStacks > 0;
@@ -131,6 +132,7 @@ public readonly record struct TargetStateSnapshot(
             PresenceSeconds: presence,
             CurseCount: curseCount)
         {
+            MaimCriticalChanceMorePct = Game.MaimCriticalChanceMore(target, now),
             ImpaleStacks = target.Impale.Stacks,
             Magic = target.Rarity == MonsterRarity.Magic,
         };
@@ -337,7 +339,6 @@ public static class TargetStateModifiers
             || (includeFullLifeIncrease && Has(Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct))
             || (!spell && melee && Has(Stat.MeleeAttackCriticalStrikeChanceAgainstEnemiesThatAreExcommunicatedPct))
             || Has(Stat.AmbushPassiveCriticalStrikeChanceVsEnemiesOnFullLifePlusPctFinal)
-            || Has(Stat.AbyssalGazeMaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelfIfEnoughRangedAbyssJewels)
             || Has(Stat.AssassinatePassiveCriticalStrikeChanceVsEnemiesOnLowLifePlusPctFinal)
             || Has(Stat.AssassinCriticalStrikeChancePlusPctFinalVsEnemiesNotOnLowLife);
     }
@@ -471,9 +472,7 @@ public static class TargetStateModifiers
         static double ScaleMore(double factor, int pct) => pct == 0 ? factor : factor * Math.Max(0, 1 + pct / 100.0);
         if (state.FullLife)
             critMoreFactor = ScaleMore(critMoreFactor, Sum(Stat.AmbushPassiveCriticalStrikeChanceVsEnemiesOnFullLifePlusPctFinal));
-        if (state.Maimed && Sum(Stat.AbyssalGazeRangedAbyssJewelsNeeded) is > 0 and var needed
-            && Sum(Stat.NumberOfRangedAbyssJewels) >= needed)
-            critMoreFactor = ScaleMore(critMoreFactor, Sum(Stat.AbyssalGazeMaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelfIfEnoughRangedAbyssJewels));
+        critMoreFactor = ScaleMore(critMoreFactor, state.MaimCriticalChanceMorePct);
         critMoreFactor = ScaleMore(critMoreFactor, state.LowLife
             ? Sum(Stat.AssassinatePassiveCriticalStrikeChanceVsEnemiesOnLowLifePlusPctFinal)
             : Sum(Stat.AssassinCriticalStrikeChancePlusPctFinalVsEnemiesNotOnLowLife));

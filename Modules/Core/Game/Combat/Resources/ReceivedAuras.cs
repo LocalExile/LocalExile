@@ -11,7 +11,7 @@ public static partial class Game
 
     static void SyncSharedAuraZones(Player player, IReadOnlyList<SharedAura> shared)
     {
-        int grantedAllyDamage = StatSourceValues(player).GetValueOrDefault(Stat.AurasGrantDamagePlusPctToYouAndYourAllies);
+        int grantedAllyDamage = PlayerStat(player, Stat.AurasGrantDamagePlusPctToYouAndYourAllies);
         if (grantedAllyDamage != 0)
         {
             var skills = SkillsFor(player);
@@ -173,7 +173,8 @@ public static partial class Game
                     .Select(a => a.Aura with { AffectsSelf = true, ExternalEffectPct = a.Effect })))
             .ToList();
         var shared = SelectMinionAuras(player, id, auras, 0);
-        int grantedAllyDamage = StatSourceValues(player).GetValueOrDefault(Stat.AurasGrantDamagePlusPctToYouAndYourAllies);
+        var ownerStats = PlayerStatValues(player);
+        int grantedAllyDamage = ownerStats.GetValueOrDefault(Stat.AurasGrantDamagePlusPctToYouAndYourAllies);
         if (grantedAllyDamage > 0)
         {
             int index = 0;
@@ -213,7 +214,7 @@ public static partial class Game
         if (player.PlayerLife > 0 && !InTown(player)
             && (body is null || Dist(at, player.Walk.Position(auraTime)) <= AuraCatalog.BaseRadius))
         {
-            var (_, ownCommanderRes, ownCommanderDamage) = CommanderOfDarkness(StatSourceValues(player));
+            var (_, ownCommanderRes, ownCommanderDamage) = CommanderOfDarkness(ownerStats);
             if (ownCommanderRes > 0 || ownCommanderDamage > 0)
             {
                 int auraRes = 0, auraDmg = 0;

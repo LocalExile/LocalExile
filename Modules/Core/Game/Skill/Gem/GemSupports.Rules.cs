@@ -959,11 +959,10 @@ public static partial class Game
     static void SetHallowingFlameLocked(Player player, SpawnedMonster m, double now, double seconds, long magnitude,
         IReadOnlyDictionary<uint, int> playerStats)
     {
-        double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         double until = now + seconds;
         magnitude += (long)(Math.Max(0, player.Pools.BlockChance) / 2)
             * playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPctPer2PctAttackBlockChance);
-        pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
+        double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.NumberOfAdditionalHallowingFlameAllowed));
 
         var list = HallowingFlameStacks.GetOrCreateValue(m);

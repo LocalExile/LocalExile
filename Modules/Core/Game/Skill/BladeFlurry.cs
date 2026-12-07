@@ -205,7 +205,7 @@ public static partial class Game
             GainBladeFlurryStage(player, flurry);
             var next = VaalBladeFlurryTargets(player, flurry, now)
                 .Where(enemy => enemy.Mods.Effects[Stat.CannotBeBlinded] == 0).ToHashSet();
-            int increased = StatSourceValues(player).GetValueOrDefault(Stat.BlindEffectPlusPct)
+            int increased = PlayerStat(player, Stat.BlindEffectPlusPct)
                 + flurry.Source.Stats.GetValueOrDefault(Stat.BlindEffectPlusPct);
             int less = (int)Math.Clamp(20L * Math.Max(0L, 100L + increased), 0, 10000) / 100;
             const ushort tag = (ushort)BuffTag.VaalBladeFlurryBlind;

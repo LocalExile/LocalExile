@@ -70,7 +70,7 @@ public static partial class Game
     {
         if (player.PlayerLife == 0 || target is not { Hostile: true, Invulnerable: false }
             || target.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Unique) return;
-        hitSources ??= StatSourceValues(player);
+        hitSources ??= PlayerStatValues(player);
         int charges = hitSources.GetValueOrDefault(Stat.FlasksGainXChargesOnHitOncePerSecondVsNonUnique);
         if (charges <= 0) return;
         var state = NonUniqueFlaskChargeTimers.GetOrCreateValue(player);

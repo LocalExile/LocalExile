@@ -163,7 +163,7 @@ public static partial class Game
         int chance = ActorScale.Saturate((long)baseCrit + additionalCritical);
         if (m.CoveredInFrostUntil > now)
             chance = ActorScale.Saturate(chance * (100L + CoveredInFrostCriticalPct) / 100);
-        critical = !cannotCrit && !(m.HasCurses && m.Curses.PreventsCritical(now))
+        critical = !cannotCrit && !MaimPreventsCritical(m, now) && !(m.HasCurses && m.Curses.PreventsCritical(now))
             && (forceCritical || chance > 0 && random.Next(10_000) < chance);
         if (damageSuppressed) return DamagePacket.Empty;
         if (critical && blindViewer is not null && m.HasCurses && m.Curses.HasActive(now)
@@ -174,7 +174,7 @@ public static partial class Game
         }
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
-        factor *= MonsterFrenzyDamageFactor(m);
+        factor *= MonsterFrenzyDamageFactor(m) * IntimidateOutgoingFactor(m, now);
         if (now < m.DebilitatedUntil) factor *= 1 + DebilitateDamagePct / 100d;
         factor *= 1 - MistyReflectionDamageTaken(m, now) / 100d;
         factor *= Math.Max(0, 1 + e[m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
@@ -869,6 +869,7 @@ public static partial class Game
             if (MonsterLifeLeeches.TryGetValue(m, out _)) MonsterLifeLeeches.Remove(m);
             m.Regen = 0;
             hinder?.ForgetEnded(now);
+            m.Poisons.ForgetLifeRegenerationBlocks(now);
             return;
         }
         var effects = m.Effects;
@@ -945,12 +946,14 @@ public static partial class Game
                         elapsed -= baseElapsed * blightReduction;
                     return Math.Max(0, elapsed);
                 }
+                double AfterPoison(double first, double last) => m.Poisons.LifeRegenerationTime(first, last, RecoveryBetween);
                 return Enervations.TryGetValue(m, out var enervation) && enervation.Started < now && enervation.Until > from
-                    ? RecoveryBetween(from, enervation.Started) + RecoveryBetween(enervation.Until, now)
-                    : RecoveryBetween(from, now);
+                    ? AfterPoison(from, enervation.Started) + AfterPoison(enervation.Until, now)
+                    : AfterPoison(from, now);
             }
         }
         hinder?.ForgetEnded(now);
+        m.Poisons.ForgetLifeRegenerationBlocks(now);
         if (windows is not null)
         {
             windows.RemoveAll(window => window.Until <= now);

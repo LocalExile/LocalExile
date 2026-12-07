@@ -653,7 +653,10 @@ public sealed class MapDevice
     /// map is open or that portal was taken already. Only one entrant can create its first instance.</summary>
     public static (OpenMap Map, int Left)? TakePortal(string character, int index) => TakePortal(character, index, null);
 
-    public static (OpenMap Map, int Left)? TakePortal(string character, int index, Guid? run, bool preserve = false)
+    public static (OpenMap Map, int Left)? TakePortal(string character, int index, Guid? run) =>
+        TakePortal(character, index, run, preserve: false);
+
+    public static (OpenMap Map, int Left)? TakePortal(string character, int index, Guid? run, bool preserve)
     {
         while (Open.TryGetValue(character, out var map))
         {

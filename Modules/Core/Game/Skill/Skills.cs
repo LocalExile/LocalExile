@@ -1365,8 +1365,11 @@ public static partial class Game
         return GemRequirementsUnmetAt(player, gem, null);
     }
 
+    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot, uint? targetItemId = null) =>
+        GemRequirementsUnmetAt(player, gem, snapshot, targetItemId, targetSocket: null);
+
     public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot,
-        uint? targetItemId = null, (InventoryItem Host, SocketColour Colour)? targetSocket = null)
+        uint? targetItemId, (InventoryItem Host, SocketColour Colour)? targetSocket)
     {
         if (gem is null || ItemsFor(player).ByHash(gem.TypeHash) is not { } baseType || ItemsFor(player).Gem(baseType) is not { } type) return null;
         if (!LeagueFor(player).Rules.AllowsGemBase(baseType.Id))
