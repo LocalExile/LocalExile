@@ -20,13 +20,16 @@ using static Program;
 public static partial class MonsterSkills
 {
     const int HailrakeArcticArmour = 2337;
-    const int FleshrendRaiseZombie = 679, FleshrendMassRaiseWindup = 8067;
+    internal const int PredatoryScorpionBurrow = 6097;
+    internal const int GraviciusFireTrigger = 2175, GraviciusFirePayload = 5702;
+    internal const int BroodLarvaTrigger = 10711, BroodLarvaPayload = 10710;
+    const int FleshrendRaiseZombie = 679, CierganRaiseZombie = 681, FleshrendMassRaiseWindup = 8067;
     internal const int FleshrendRaisePayload = 9668;
     const double FleshrendMassRaiseRadius = 22;
-    static readonly SkillCatalog.MonsterSummonInfo FleshrendZombie = new(2246, 1, 0, true, 0, 0);
+    static readonly SkillCatalog.MonsterSummonInfo ThaumaturgyZombie = new(2246, 1, 0, true, 0, 0);
 
     // 8067 is the cast. Its ExecuteGEAL child (9668) triggers the same RaiseZombie on selected corpses.
-    internal static bool IsFleshrendRaise(int effect) => effect is FleshrendRaiseZombie or FleshrendMassRaiseWindup;
+    internal static bool IsHostileRaiseZombie(int effect) => effect is FleshrendRaiseZombie or CierganRaiseZombie or FleshrendMassRaiseWindup;
 
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterSkillsData()
@@ -81,8 +84,10 @@ public static partial class MonsterSkills
     /// <summary>What the skill does beyond a hit; null for a plain hit or a permanent spawn aura.</summary>
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
-        if (TemporaryExileAura(effect) || effect == ProximityShieldEffect) return MonsterSkillShape.Self;
-        if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
+        if (TemporaryExileAura(effect) || effect is ProximityShieldEffect or PoporoLightningPulse or HybridWidowWeb or LyciusWolfCast)
+            return MonsterSkillShape.Self;
+        if (effect == PredatoryScorpionBurrow) return MonsterSkillShape.Travel;
+        if (IsHostileRaiseZombie(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
             return MonsterSkillShape.Self;
         if (effect == HailrakeArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
@@ -115,11 +120,12 @@ public static partial class MonsterSkills
     {
         if (TargetDebuffOf(skills.EffectId(effect)) is { } targetDebuff) return targetDebuff;
         if (ShapeOf(skills, effect) is not { } shape) return null;
-        if (IsFleshrendRaise(effect))
+        if (IsHostileRaiseZombie(effect))
         {
-            var raise = GolemData.Skill(skills, FleshrendRaiseZombie, level).Stats;
+            int payload = effect == FleshrendMassRaiseWindup ? FleshrendRaiseZombie : effect;
+            var raise = GolemData.Skill(skills, payload, level).Stats;
             int cap = raise.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed);
-            return new(shape, 0, 0, raise, OnCorpse: true, Radius: FleshrendMassRaiseRadius,
+            return new(shape, 0, 0, raise, OnCorpse: true, Radius: effect == FleshrendMassRaiseWindup ? FleshrendMassRaiseRadius : 0,
                 Corpses: effect == FleshrendMassRaiseWindup ? cap : 1);
         }
         var (stats, seconds) = StatsOf(skills, effect, level);
@@ -267,7 +273,8 @@ public static partial class MonsterSkills
         var here = m.Walk.Position(now);
         var playerAt = player.Walk.Position(now);
         double near = Dist(here, playerAt);
-        bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
+        bool raises = a.Effect is int effect && IsHostileRaiseZombie(effect);
+        bool revivesTwin = a.Effect is int reviveEffect && IsActonTwinRevive(m.Variety, reviveEffect);
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
         for (int i = 0; i < dead.Count; i++)
@@ -302,8 +309,8 @@ public static partial class MonsterSkills
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
         && (a.Effect is not int effect || AllyThornsRow(effect) == 0 || ThornsAlly(player, id, m.Walk.Position(now), now) != 0)
-        && (a.Effect is not int raise || !IsFleshrendRaise(raise)
-            || a.Use is { } corpseUse && FleshrendCanRaise(player, id, corpseUse, cachedAreaLists))
+        && (a.Effect is not int raise || !IsHostileRaiseZombie(raise)
+            || a.Use is { } corpseUse && CanRaiseHostileZombie(player, id, corpseUse, cachedAreaLists))
         && (a.Summon is not { Limit: > 0 } summon
             || Game.ResolveMonsterSummon(player, m, summon) is var resolved
                 && Game.LivingSummonsLocked(player, id, resolved, cachedAreaLists) < resolved.Limit)
@@ -329,23 +336,25 @@ public static partial class MonsterSkills
         return best;
     }
 
-    static bool FleshrendCorpse(SpawnedMonster corpse) =>
+    static bool CanRaiseCorpse(SpawnedMonster corpse) =>
         IsCorpse(corpse) && corpse.Hostile && corpse.OwnerId is null && !corpse.Ailments.Shattered;
 
-    static bool FleshrendCanRaise(Player player, uint id, MonsterSkillUse use, bool cachedAreaLists = false) =>
+    static bool CanRaiseHostileZombie(Player player, uint id, MonsterSkillUse use, bool cachedAreaLists = false) =>
         use.Stats.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed) > 0
-        && LivingSummonsLocked(player, id, FleshrendZombie, cachedAreaLists) < use.Stats.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed);
+        && LivingSummonsLocked(player, id, ThaumaturgyZombie, cachedAreaLists) < use.Stats.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed);
 
-    static async Task FleshrendRaise(Player player, uint id, SpawnedMonster caster, int action, uint corpseId, MonsterSkillUse use)
+    static async Task RaiseHostileZombies(Player player, uint id, SpawnedMonster caster, int action, uint corpseId,
+        MonsterSkillUse use, double range)
     {
-        if (Monsters.Find(FleshrendZombie.Variety.ToString()) is not { Supported: true } zombie
-            || !player.Area.Monsters.TryGetValue(corpseId, out var first) || !FleshrendCorpse(first)) return;
+        if (Monsters.Find(ThaumaturgyZombie.Variety.ToString()) is not { Supported: true } zombie
+            || !player.Area.Monsters.TryGetValue(corpseId, out var first) || !CanRaiseCorpse(first)) return;
 
         double now = AreaTime(player);
         var centre = first.Walk.Position(now);
-        var bodies = player.Area.Monsters.Where(entry => FleshrendCorpse(entry.Value))
+        if (Dist(caster.Walk.Position(now), centre) > range) return;
+        var bodies = player.Area.Monsters.Where(entry => CanRaiseCorpse(entry.Value))
             .Select(entry => (entry.Key, Corpse: entry.Value, At: entry.Value.Walk.Position(now)))
-            .Where(body => body.Key == corpseId || Dist(body.At, centre) <= use.Radius)
+            .Where(body => body.Key == corpseId || use.Radius > 0 && Dist(body.At, centre) <= use.Radius)
             .OrderBy(body => body.Key == corpseId ? 0 : 1)
             .ThenBy(body => Dist(body.At, centre)).ThenBy(body => body.Key).Take(use.Corpses).ToArray();
         var modifiers = MonsterModSet.None with
@@ -358,15 +367,15 @@ public static partial class MonsterSkills
         bool Current() => MonsterActionCurrent(player, id, caster, action);
         foreach (var (bodyId, corpse, at) in bodies)
         {
-            if (!Current() || !FleshrendCanRaise(player, id, use)) break;
+            if (!Current() || !CanRaiseHostileZombie(player, id, use)) break;
             uint spawned = await SpawnMonster(player, zombie, caster.Level, MonsterRarity.Normal, at.X, at.Y,
                 unrisen: false, extraStats: size, extraMods: modifiers, ownedCurrent: Current,
                 extraKit: BossKits.SummonKit(player, zombie, caster.Level),
-                ownedAdmission: () => Current() && FleshrendCanRaise(player, id, use)
-                    && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse) && FleshrendCorpse(corpse),
+                ownedAdmission: () => Current() && CanRaiseHostileZombie(player, id, use)
+                    && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse) && CanRaiseCorpse(corpse),
                 owned: (_, raised) =>
                 {
-                    RegisterMonsterSummonLocked(raised, id, caster, FleshrendZombie);
+                    RegisterMonsterSummonLocked(raised, id, caster, ThaumaturgyZombie);
                     corpse.CorpseConsumed = true;
                     player.Area.Monsters.Remove(bodyId);
                 });
@@ -1020,9 +1029,15 @@ public static partial class MonsterSkills
                 player.MonsterOrderFlags, targetObjectId: a.Effect == FleshrendMassRaiseWindup ? 0u : corpseId);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4} on a corpse, {seconds:0.00} s")) return false;
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * (StanceContact(player, m, a, seq) ?? .6))) return true;
-        if (a.Effect is int effect && IsFleshrendRaise(effect))
+        if (a.Effect is int effect && IsHostileRaiseZombie(effect))
         {
-            await FleshrendRaise(player, id, m, action, corpseId, use);
+            await RaiseHostileZombies(player, id, m, action, corpseId, use,
+                effect == CierganRaiseZombie ? a.Range : double.PositiveInfinity);
+            return true;
+        }
+        if (a.Effect is int revive && IsActonTwinRevive(m.Variety, revive))
+        {
+            await ReviveActonPartner(player, id, m, action, corpseId);
             return true;
         }
         var corpses = await Consume(player, corpseId, use);
