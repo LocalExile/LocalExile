@@ -141,22 +141,18 @@ Part of [Status](../Status.md); what to build next in this area is in
   Evidence: `artifacts/wand-ai-validation/ai-native-response-*.json`, `ai-native-turns.json`,
   `ai-native-attack-pacing.json` and `ai-native-menu-{paused,resumed}.json`.
   Docs: [11](../docs/protocol/11-skills.md) §6.
-- Monster AI: area-owned scheduler, one executor action per body, idle LOD
-  ([refactor](../docs/refactor/monster-ai.md)). In-process base/head differential 2026-12-07: planner and phase
-  order identical; Base keys chase deadlines per owner, so the S23 co-op handoff matches base; Budgeted keeps
-  the area-wide chase clock. A committed test pins the planner handoff; the area host path is covered by in-process
-  traces. Chance-on-hit knockback,
-  an isolated Rampage cancel and the 135-cell leash were confirmed live on 2026-12-07. Map-realm two-client
-  co-op shares one hideout/map instance and gets one fight start plus one viewer-scoped bar per connection.
-- Scripted encounters (Gruthkul, Atlas, Act 6-10) are per-instance `IEncounter` objects on one area
-  encounter host: one step per area frame, every viewer bound, no per-player `AreaTick`, no per-fight
-  `Gate`, no static fight store. King keeps its stored `FightHost`; Sirus keeps its static home fight
-  and `SirusFight` for the Atlas variants. Authored casts, phases and bars are unchanged; the boss
-  scene's host pass is 0.021-0.024 ms average / 0.52-0.725 ms peak across the review-fix runs;
-  the final parity head uses Base AI timing by default (0.022-0.026 ms average / 0.631-1.184 ms peak).
+- Monster AI: area-owned scheduler, one executor action per body and idle LOD
+  ([refactor](../docs/refactor/monster-ai.md)).
+  The planner, phase order and S23 co-op handoff match base; Budgeted keeps the area-wide chase clock.
+  A committed test pins the planner handoff and in-process traces cover the area host path.
+  Chance-on-hit knockback, an isolated Rampage cancel and the 135-cell leash held live.
+  Two-client map co-op shares one instance and gets one fight start plus one viewer-scoped bar per connection.
+- Scripted encounters (Gruthkul, Atlas, Act 6-10) are per-instance `IEncounter` objects on one area host:
+  one step per area frame, every viewer bound, no per-player `AreaTick`, no per-fight `Gate`, no static store.
+  King keeps its stored `FightHost`; Sirus keeps its home fight and `SirusFight` for the Atlas variants.
+  Authored casts, phases and bars are unchanged.
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
-  Docs: [actor-runtime](../docs/refactor/actor-runtime.md),
-  [performance](../docs/dev/performance.md).
+  Docs: [actor-runtime](../docs/refactor/actor-runtime.md), [performance](../docs/dev/performance.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;
