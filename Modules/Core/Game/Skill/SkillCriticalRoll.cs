@@ -9,6 +9,16 @@ public sealed class SkillCriticalRoll(int extraRolls)
 {
     int? value;
     int? bifurcatedValue;
+    bool shieldBlockUsed;
+    internal bool BlocksFirstShieldTarget { get; init; }
+
+    internal bool TakeShieldTargetBlock()
+    {
+        if (!BlocksFirstShieldTarget || shieldBlockUsed) return false;
+        shieldBlockUsed = true;
+        return true;
+    }
+    internal bool GuaranteedAttackCritical { get; init; }
     internal bool AmbushExerted { get; private set; }
     internal int AmbushBaseCrit { get; private set; }
     internal int AmbushCritMultiplier { get; private set; }
