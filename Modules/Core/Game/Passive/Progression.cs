@@ -259,33 +259,10 @@ public static partial class Game
                 && (save.AtlasPassivePoints > 0 || player.Character.AtlasPassivePoints > 0
                     || visited.Contains("2_11_endgame_town") || visited.Contains("2_11_lab")))
             {
-                // Endgame characters keep access to all league hub warps on the World/Waypoint panel
-                // (Menagerie, Mine Encampment, Rogue Harbour, Kingsmarch, Monastery of the Keepers,
-                // Forbidden Sanctum, Halls of the Dead, Necropolis) plus Aspirants' Plaza.
-                EnsureLqf(Quests.League.EinharMissionComplete);
-                EnsureLqf(Quests.League.MenagerieUnlocked);
-                EnsureLqf(Quests.League.NikoHaveMinedSulphite);
-                EnsureLqf(Quests.League.DelveSulphiteUnlocked);
-                EnsureLqf(Quests.League.DelveEncounterComplete);
-                EnsureLqf(Quests.League.HeistFoundCoin);
-                EnsureLqf(Quests.League.HeistVisitedHub);
-                EnsureLqf(Quests.League.VillageKingsmarchUnlocked);
-                EnsureLqf(Quests.League.VillageFaustusMet);
-                EnsureLqf(Quests.League.VillageFaustusMetInKingsmarch);
-                EnsureLqf(Quests.League.ChayulaLeagueAreaUnlocked);
-                EnsureLqf(Quests.League.ChayulaGraftLockerUnlocked);
-                EnsureLqf(Quests.League.SanctumIntroNewGivenTexts);
-                EnsureLqf(677); // AncestralHallsOfDeadUnlocked
-                EnsureLqf(419); // NecropolisAreaUnlocked
-                EnsureLqf(Quests.League.LillyHideoutUnlocked);
-                lock (player.Character.Waypoints) player.Character.Waypoints.Add(WaypointCatalog.LabyrinthPlaza);
-                if (save.AtlasPassivePoints > 0 || player.Character.AtlasPassivePoints > 0)
-                {
-                    EnsureLqf(Quests.League.AtlasUnlocked);
-                    EnsureLqf(Quests.League.UsedMapDevice);
-                    EnsureLqf(Quests.League.UnlockedMapDevice);
-                    EnsureLqf(Quests.League.KiracUnlocked);
-                }
+                EnsureLqf(Quests.League.AtlasUnlocked);
+                EnsureLqf(Quests.League.UsedMapDevice);
+                EnsureLqf(Quests.League.UnlockedMapDevice);
+                EnsureLqf(Quests.League.KiracUnlocked);
             }
 
             if (player.Character.HasQuestFlag("ScionUnlocked"))
