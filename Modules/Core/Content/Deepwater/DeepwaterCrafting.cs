@@ -592,7 +592,7 @@ public static class DeepwaterCrafting
         ItemCatalog.BaseType? targetType, Random random)
     {
         var result = ApplyCraftCurrency(ItemsFor(player), RollsFor(player), EssencesFor(player), UniquesFor(player), DropsFor(player),
-            currencyType, target, targetType, random);
+            currencyType, target, targetType, random, LeagueFor(player).HardMode);
         return result is not null && target is not null
             ? GameEvents.ResolveCurrencyCrafted(player, target, result, currencyType.Hash, random)
             : result;
@@ -600,7 +600,12 @@ public static class DeepwaterCrafting
 
     public static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
         UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
-        ItemCatalog.BaseType? targetType, Random random)
+        ItemCatalog.BaseType? targetType, Random random) =>
+        ApplyCraftCurrency(catalog, rolls, essences, uniques, drops, currencyType, target, targetType, random, hardMode: false);
+
+    static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
+        UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
+        ItemCatalog.BaseType? targetType, Random random, bool hardMode)
     {
         if (currencyType.Hash == DeepwaterDucats.ChangelingHash)
             return DeepwaterDucats.Apply(catalog, rolls, currencyType.Hash, null, null, random);
@@ -654,7 +659,7 @@ public static class DeepwaterCrafting
                 CurrencyEffects.ExaltedOrb => CurrencyEffects.Exalted(effective, rolls, random),
                 CurrencyEffects.OrbOfAnnulment => CurrencyEffects.Annulment(effective, rolls, random),
                 CurrencyEffects.OrbOfScouring => CurrencyEffects.Scouring(effective, rolls),
-                CurrencyEffects.OrbOfChance => CurrencyEffects.Chance(effective, rolls, random),
+                CurrencyEffects.OrbOfChance => CurrencyEffects.Chance(effective, rolls, random, uniques, hardMode),
                 CurrencyEffects.EldritchChaosOrb => CurrencyEffects.EldritchChaos(effective, rolls, random),
                 CurrencyEffects.EldritchExaltedOrb => CurrencyEffects.EldritchExalted(effective, rolls, random),
                 CurrencyEffects.EldritchAnnulmentOrb => CurrencyEffects.EldritchAnnulment(effective, rolls, random),

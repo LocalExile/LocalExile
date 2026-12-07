@@ -22,6 +22,7 @@ public sealed partial class UniqueCatalog
         long LocalRevision,
         long SharedRevision,
         IReadOnlyList<Definition> All,
+        Dictionary<string, Definition[]> ByBaseType,
         Dictionary<string, (double? Normal, double? Ruthless)> OverlayWeights,
         HashSet<string> OverlayNames);
 
@@ -40,6 +41,7 @@ public sealed partial class UniqueCatalog
         this.folder = folder;
         this.implicitRolls = implicitRolls ?? new ItemRolls(items, folder);
         (_names, _uniqueWords) = LoadNames(folder);
+        _ = CurrentSnapshot();
     }
 
     /// <summary>Advances whenever shared runtime unique overlays change.</summary>
@@ -205,7 +207,7 @@ public sealed partial class UniqueCatalog
             var local = _localOverlays;
             if (shared.IsEmpty && local.IsEmpty)
             {
-                var stockSnap = new UniqueSnapshot(dataRev, localRev, sharedRev, stock,
+                var stockSnap = new UniqueSnapshot(dataRev, localRev, sharedRev, stock, BuildByBaseType(stock),
                     new Dictionary<string, (double?, double?)>(StringComparer.OrdinalIgnoreCase),
                     new HashSet<string>(StringComparer.OrdinalIgnoreCase));
                 Volatile.Write(ref _snapshot, stockSnap);
@@ -243,13 +245,33 @@ public sealed partial class UniqueCatalog
             Apply(shared);
             Apply(local);
 
-            var built = new UniqueSnapshot(dataRev, localRev, sharedRev, merged, weights, overlayNames);
+            var built = new UniqueSnapshot(dataRev, localRev, sharedRev, merged, BuildByBaseType(merged), weights, overlayNames);
             Volatile.Write(ref _snapshot, built);
             return built;
         }
     }
 
+    static Dictionary<string, Definition[]> BuildByBaseType(IReadOnlyList<Definition> definitions)
+    {
+        var grouped = new Dictionary<string, List<Definition>>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < definitions.Count; i++)
+        {
+            var def = definitions[i];
+            if (!grouped.TryGetValue(def.BaseTypeId, out var list))
+                grouped[def.BaseTypeId] = list = [];
+            list.Add(def);
+        }
+        var index = new Dictionary<string, Definition[]>(grouped.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (baseTypeId, list) in grouped)
+            index[baseTypeId] = [.. list];
+        return index;
+    }
+
     public IReadOnlyList<Definition> All => CurrentSnapshot().All;
+
+    /// <summary>Prebuilt O(1) lookup of unique definitions matching <paramref name="baseTypeId"/>.</summary>
+    public IReadOnlyList<Definition> ForBaseType(string baseTypeId) =>
+        CurrentSnapshot().ByBaseType.TryGetValue(baseTypeId, out var matches) ? matches : [];
 
     /// <summary>The drop weight registered on a runtime overlay unique, or null when none was specified.</summary>
     public double? OverlayWeight(string name, bool hardMode) =>
