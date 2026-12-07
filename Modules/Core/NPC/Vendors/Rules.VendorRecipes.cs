@@ -619,13 +619,13 @@ sealed partial class VendorRecipes
         var offered = pool.Where(i => i.Item.Rarity == ItemRarity.Unique && !i.Item.Mirrored && Empty(i.Item)).ToArray();
         if (offered.Length < 2) return;
         var uniques = _uniques;
-        Ingredient? FindNamed(string name)
+        Ingredient? FindNamed(string name, bool allowCorrupted = true)
         {
             if (uniques.Find(name) is not { } definition || definition.Name != name
                 || uniques.NameWord(definition) is not uint word || Exact(definition.BaseTypeId) is not { } type)
                 return null;
             // A Foulborn unique never stands in for its regular version in a recipe (poewiki "Foulborn unique item").
-            return offered.FirstOrDefault(i => i.Left > 0 && !i.Item.Foulborn && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
+            return offered.FirstOrDefault(i => i.Left > 0 && !i.Item.Foulborn && (allowCorrupted || !i.Item.Corrupted) && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
         }
 
         bool Award(string name, Ingredient[] materials)
@@ -646,7 +646,7 @@ sealed partial class VendorRecipes
         if (rings.Length == 60) Award("Loreweave", rings);
 
         while (has("Orb of Fusing", 1)
-            && FindNamed("Soul Taker") is { } axe && FindNamed("Heartbreaker") is { } dagger
+            && FindNamed("Soul Taker", allowCorrupted: false) is { } axe && FindNamed("Heartbreaker", allowCorrupted: false) is { } dagger
             && Award("Kingmaker", [axe, dagger]))
             spend("Orb of Fusing", 1);
 
