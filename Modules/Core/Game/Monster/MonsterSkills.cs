@@ -847,6 +847,30 @@ public static partial class MonsterSkills
                     await LandMonsterWarp(player, id, m, action, a, target, seq);
                     break;
                 }
+                if (m.Variety?.Row == 4400 && a.Effect == 5065)
+                {
+                    int count = use.Stats.GetValueOrDefault(Stat.ShavronneTeleportNumberOfMarkers);
+                    double duration = use.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                    const string art = "Metadata/Effects/Spells/monsters_effects/act4/Shavronne/teleport/";
+                    var strike = new MonsterDelayedStrike(duration, art + "shavteleport_book.ao",
+                        art + "shavteleport_explosion.ao", 1, false);
+                    var payload = a with
+                    {
+                        Use = null,
+                        AreaRadius = (a.AreaRadius > 0 ? a.AreaRadius : 8) * m.Effects.AreaScaleFactor,
+                        Ailments = a.Ailments with { ShockChance = use.Stats.GetValueOrDefault(Stat.BaseChanceToShockPct) },
+                    };
+                    for (int index = 0; index < count && MonsterActionCurrent(player, id, m, action); index++)
+                    {
+                        double angle = Math.Tau * index / count;
+                        double radius = index % 2 == 0 ? 20 : 40;
+                        var aimed = (target.X + (int)Math.Round(radius * Math.Cos(angle)),
+                            target.Y + (int)Math.Round(radius * Math.Sin(angle)));
+                        var spot = CampaignBossHelpers.WalkableNear(player, aimed);
+                        await PlaceMonsterMarker(player, id, m, payload, strike, spot);
+                    }
+                    break;
+                }
                 if (effectId == "FemaleCannibalBossFlameDash") await LayMonsterFlameDashGround(player, id, m, a.Effect!.Value, from, target);
                 await PlaceWhirlingTrail(player, id, from, target, use.Stats, use.Seconds);
                 if (!a.Damage.IsZero)
