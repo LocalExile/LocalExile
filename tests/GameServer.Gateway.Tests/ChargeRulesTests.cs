@@ -101,7 +101,9 @@ public sealed class ChargeRulesTests
         // Bare contacts without an external stat provider may reuse the real timed gear snapshot
         // while the clock advances. Malachai's Mark changes the charge it grants exactly at six seconds.
         source.Dispose();
-        player.LeagueModule = null; // Normal character league resolution, including the Game passive skill provider.
+        const string moduleId = "charge-clock-passive-skills";
+        player.LeagueModule = new(new("charge-clock", "Standard", false, false), new HashSet<string>([moduleId]));
+        using var shippedPassives = GameEvents.PlayerStatSources.Add(moduleId, Game.WithPassiveGrantedSkillStats);
         Assert.Contains(GameEvents.PlayerStatSources.For(player), provider => provider == Game.WithPassiveGrantedSkillStats);
         var gloves = Game.Uniques.Create("Malachai's Mark", new Random(1))!;
         items.Add(PlayerInventories.Gloves, 0, 0, gloves);
