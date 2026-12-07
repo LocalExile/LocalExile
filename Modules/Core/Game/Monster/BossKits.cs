@@ -611,6 +611,20 @@ public static class BossKits
         return kit;
     }
 
+    static bool CariusEarthquake(MonsterCatalog.Variety variety, int effect) =>
+        variety.Row == 5193 && effect == 6778;
+
+    static bool CellsGhostBrutus(MonsterCatalog.Variety variety, int effect) =>
+        variety.Row == 6171 && effect == 8514;
+
+    static bool BreachContinuation(MonsterCatalog.Variety variety, int effect) => variety.Row switch
+    {
+        10485 => effect is 8366 or 8368 or 8369 or 12795 or TulShield.Catch or TulIceShower.Geometry or TulIceShower.Impact,
+        10482 => effect is 8363 or 8364 or 8370 or 8371 or EshSpiderMines.Place or EshSpiderMines.Boom
+            or EshSpiderMines.Hit or EshEnergyEruption.Geometry or EshEnergyEruption.Impact,
+        _ => false,
+    };
+
     static bool KeepsCompanionUnshaped(SkillCatalog catalog, int effect)
     {
         string id = catalog.EffectId(effect) ?? "";
