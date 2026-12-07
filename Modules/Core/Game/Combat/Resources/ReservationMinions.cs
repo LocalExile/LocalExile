@@ -80,7 +80,7 @@ public static partial class Game
         var fighter = new GolemState.Golem(0, null!, definition, aura.SkillId)
         {
             GemLevel = supported.Level, Quality = supported.Quality, Own = ReservationMinionStats(player, aura, kind),
-            Player = new(playerStats), Limit = limit,
+            Player = new(playerStats), Limit = limit, SummonedAt = preparedNow,
             FreshMeatUntil = freshMeat > 0 ? preparedNow + freshMeat : 0,
         };
         ApplyMinionRadiantFaith(player, fighter, preparedNow);

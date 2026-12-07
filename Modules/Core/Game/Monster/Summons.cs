@@ -1089,7 +1089,11 @@ public static partial class Game
                     TransferIncomingReplacementStateLocked(player, replacement.Old, fighter, committed);
                 if (replacement is not null) RetireReplacementLocked(player, replacement, committed);
                 fighter.SummonedAt = replacement?.SummonedAt ?? reformingSpectre?.SummonedAt ?? committed;
-                if (reformingSpectre is not null) MinionHoldCarry(player, reformingSpectre, fighter);
+                if (reformingSpectre is not null)
+                {
+                    MinionHoldCarry(player, reformingSpectre, fighter);
+                    MinionAliveCarry(reformingSpectre, fighter, committed);
+                }
                 if (freshMeat > 0) fighter.FreshMeatUntil = committed + freshMeat;
                 fighter.LastStep = replacement?.LastStep ?? committed;
                 fighter.ShieldPool.SetMaximum(maximumEnergyShield,

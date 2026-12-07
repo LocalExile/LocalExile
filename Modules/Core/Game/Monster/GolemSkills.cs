@@ -149,6 +149,11 @@ public static partial class Game
         if (OwnerUsedMinionSkillRecently(player, playerStats, now))
             values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct)
                 + GolemStat(playerStats, Stat.MinionDamagePlusPctIfHaveUsedAMinionSkillRecently));
+        var (aliveDamage, aliveTaken) = MinionAliveBonus(golem, playerStats, now);
+        if (aliveDamage != 0)
+            values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct) + aliveDamage);
+        if (aliveTaken != 0)
+            values[Stat.BaseDamageTakenPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + aliveTaken);
         if (MinionCreatedRecently(golem, now) && HasRecentCreationEffects(playerStats))
         {
             values[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
@@ -970,6 +975,7 @@ public static partial class Game
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
             || GolemStat(playerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) != 0) hash.Add(MonsterOnLowLife(golem.Monster));
+        if (MinionAliveBonus(golem, playerStats, now) is var alive && alive != (0, 0)) hash.Add(alive);
         bool shieldControlsMight = GolemStat(golem.Gear, Stat.UnholyMightWhileYouHaveNoEnergyShield) > 0;
         bool shieldWasEmpty = golem.Shield == 0;
         if (shieldControlsMight) hash.Add(shieldWasEmpty);

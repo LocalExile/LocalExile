@@ -200,6 +200,7 @@ public static partial class Game
         var old = oldGolem.Monster;
         var target = replacement.Monster;
         MinionHoldCarry(player, oldGolem, replacement);
+        MinionAliveCarry(oldGolem, replacement, now);
         old.Ignites.MoveTo(target.Ignites);
         old.Bleeds.MoveTo(target.Bleeds);
         old.Poisons.MoveTo(target.Poisons);
