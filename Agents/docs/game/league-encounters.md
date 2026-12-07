@@ -168,7 +168,8 @@ existing master encounter; they do not independently guarantee one. The base sca
 The account/league capture store retains the capturable row, variety, level, rarity, modifiers and separate copy IDs.
 Its source identity prevents repeated kills or reload from crediting the same capture twice. The mission snapshot
 keeps each red beast's separate wave and random progression. The Menagerie sends it to the client (S→C 0x21b, ids
-from `BestiaryCaptures.WireId`, no beast mods) with every recipe of the game mode unlocked (0x220); the Blood Altar
+from `BestiaryCaptures.WireId`, with each beast's mods that the client data knows) with every recipe of the game mode
+unlocked (0x220); the Blood Altar
 (0x7b kind 0x17, craft C→S 0x21d) takes the four beasts the panel shows: the named ones, then the others' matches,
 then the lowest-level non-red fillers [ESTIMATE: filler order].
 Itemising is the book's Ctrl + click (C→S 0x221) with a Bestiary Orb; the client offers it only with QuestFlags
