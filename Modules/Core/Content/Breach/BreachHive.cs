@@ -1611,8 +1611,14 @@ public sealed class BreachHive
         if (chest.Opened) return;
         chest.Opened = true;
         chest.Id = await ShowChestOpened(player, chest.Id, chest.X, chest.Y, chest.Rotation, chest.Model);
-        await DropBreachChestRewards(player, (chest.X, chest.Y), AreaLevel(player), AtlasOf(player, hive), AreaRng(player),
-            brokenSpawners: hive.BrokenSpawners, isLarge: true);
+        var atlas = AtlasOf(player, hive);
+        int dropLevel = AreaLevel(player);
+        int brokenSpawners = hive.BrokenSpawners;
+        var placed = await PlaceBreachChestRewards(player, (chest.X, chest.Y), dropLevel, atlas, AreaRng(player),
+            brokenSpawners: brokenSpawners, isLarge: true);
+        if (placed.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+                viewer => PresentBreachChestRewards(viewer, placed));
     }
 
     /// <summary>The granted effects whose damage the client data gives: Ailith's meteors (Bombard) and the freeze pulse

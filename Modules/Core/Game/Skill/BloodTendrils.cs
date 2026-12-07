@@ -41,7 +41,7 @@ public static partial class Game
         int extraChainChance = (int)Math.Clamp(Get(Stat.ExsanguinateAdditionalChainChancePct)
             + Get(Stat.AdditionalChainChancePct), 0, 100);
         if (chains == 0 && extraChainChance == 0) return selected;
-        double chainReach = Math.Max(1, (100 + Get(Stat.ChainingRangePlusPct)) * BloodTendrilChainReach / 100);
+        double chainReach = Math.Max(1, (100 + Get(Stat.ChainingRangePlusPct)) * BloodTendrilChainReach / 100d);
 
         // Reserve the initial targets before following any tendril. One cast applies its debuff at most once per enemy.
         var seen = new HashSet<uint>(selected.Select(target => target.Key));

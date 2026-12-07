@@ -72,12 +72,18 @@ public static class VaalCorruption
         ["Voll's Vision"] = "Malachai's Vision",
     };
 
+    // Kept with its earlier signature for compiled mods.
+    public static Item? Apply(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
+        MapDevice? maps, Func<string, double>? uniqueWeight, Item item, Random random) =>
+        Apply(catalog, rolls, uniques, maps, uniqueWeight, item, random, false);
+
     /// <summary>
     /// Applies a Vaal Orb to <paramref name="item"/> using <paramref name="random"/> (deterministic under Hinekora's Lock
-    /// foresight). Returns <c>null</c> when the target is refused before spending the orb.
+    /// foresight). Returns <c>null</c> when the target is refused before spending the orb. <paramref name="ignoreUnmodifiable"/>
+    /// lets a caller that has decided a flagged base takes the orb anyway skip the base's Unmodifiable refusal.
     /// </summary>
     public static Item? Apply(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
-        MapDevice? maps, Func<string, double>? uniqueWeight, Item item, Random random)
+        MapDevice? maps, Func<string, double>? uniqueWeight, Item item, Random random, bool ignoreUnmodifiable)
     {
         if (item.Corrupted || item.Mirrored || item.Vestigial) return null;
         if (catalog.ByHash(item.TypeHash) is not { Supported: true } type) return null;
@@ -86,7 +92,7 @@ public static class VaalCorruption
             return CorruptGem(catalog, type, item, random);
 
         // Non-gem targets require Mods, modifiable base, and must be identified (retail refuses unidentified targets).
-        if (!item.Components.Contains("Mods") || !type.Components.Contains("Mods") || type.Unmodifiable || !item.Identified)
+        if (!item.Components.Contains("Mods") || !type.Components.Contains("Mods") || type.Unmodifiable && !ignoreUnmodifiable || !item.Identified)
             return null;
 
         if (item.Components.Contains("Tincture") || type.Class == "Tincture")
@@ -545,9 +551,9 @@ public static class VaalCorruption
     // Maps & MapKeys (Normal/Magic/Rare/Unique):
     // Non-unique 4 equal outcomes:
     //   0: no change
-    //   1: unidentified (preserving existing mods; Normal maps stay identified)
+    //   1: add a map corruption implicit after the existing implicits (poewiki, 3.29)
     //   2: 8-mod corrupted rare (4 prefixes + 4 suffixes)
-    //   3: reroll rare (4-6 affixes) + tier upgrade (+1 tier for T1-15, T16 -> Vaal Temple Map)
+    //   3: reroll rare (4-6 affixes); T1-15: 50% chance of +1 tier, T16: ~2.25% chance of a Vaal Temple Map
     // Unique maps:
     //   0/3: no change, 1: unidentified (keeping unique mods), 2: brick to 4-6 mod rare of the same base.
     static Item CorruptMap(ItemCatalog catalog, ItemRolls rolls, MapDevice? maps, ItemCatalog.BaseType type, Item item, Random random)
@@ -579,11 +585,14 @@ public static class VaalCorruption
                 return item with { Corrupted = true };
 
             case 1:
-                return item with
-                {
-                    Corrupted = true,
-                    Identified = item.Rarity == ItemRarity.Normal,
-                };
+            {
+                if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random, null, item) is not { } corruption)
+                    return item with { Corrupted = true };
+                var mods = item.Mods.ToList();
+                int at = mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1;
+                mods.Insert(at, corruption);
+                return item with { Mods = mods, Corrupted = true };
+            }
 
             case 2:
             {
@@ -603,7 +612,7 @@ public static class VaalCorruption
     static Item CorruptMapRerollAndUpgradeTier(ItemCatalog catalog, ItemRolls rolls, MapDevice? maps,
         ItemCatalog.BaseType type, Item item, Random random)
     {
-        var nextType = UpgradeMapTierBase(catalog, maps, type, random);
+        var nextType = MapTierUpgradeApplies(maps, type, random) ? UpgradeMapTierBase(catalog, maps, type, random) : null;
         var effectiveType = nextType ?? type;
         var target = item;
         if (nextType is not null && nextType.Hash != type.Hash)
@@ -630,6 +639,16 @@ public static class VaalCorruption
             Corrupted = true,
             Identified = true,
         };
+    }
+
+    // poewiki Vaal Orb (3.29): tier 1-15 maps gain a tier 50% of the time; a tier 16 map becomes a Vaal Temple Map
+    // with a low chance. The wiki gives "2% to 2.5%"; 2.25% is our estimate.
+    const double MapTierUpgradeChance = 0.5, VaalTempleChance = 0.0225;
+
+    static bool MapTierUpgradeApplies(MapDevice? maps, ItemCatalog.BaseType type, Random random)
+    {
+        int? tier = maps?.Atlas?.TierOf(type.Hash) ?? maps?.AreaOf(type.Hash)?.Tier;
+        return random.NextDouble() < (tier == 16 ? VaalTempleChance : MapTierUpgradeChance);
     }
 
     static ItemCatalog.BaseType? UpgradeMapTierBase(ItemCatalog catalog, MapDevice? maps, ItemCatalog.BaseType type, Random random)
@@ -766,6 +785,34 @@ public static class VaalCorruption
             Mods = mods,
             Foulborn = false,
         };
+    }
+
+    /// <summary>A twice corrupted unique (an Atlas Anomaly's gift): two corruption implicit outcomes, never the brick to a
+    /// rare. The first is the Vaal Orb's own implicit outcome (<see cref="CorruptEquipmentImplicit"/>, with its Eldritch and
+    /// special-socket handling); the second adds another corruption implicit of a different mod family. ESTIMATED: no source
+    /// gives the double-corruption rules, and the repo had no helper. Null for what a Vaal Orb refuses (corrupted, mirrored,
+    /// vestigial or unmodifiable items) and for what is not corruptible equipment. Jewels (ItemClasses CanBeDoubleCorrupted)
+    /// are left out as local policy: their implicits come from another mod domain.</summary>
+    public static Item? CorruptTwice(ItemCatalog catalog, ItemRolls rolls, Item item, Random random)
+    {
+        if (item.Corrupted || item.Mirrored || item.Vestigial || catalog.ByHash(item.TypeHash) is not { Supported: true } type
+            || type.Unmodifiable || !type.CanBeCorrupted || !type.CanBeMirrored || type.Class is "Jewel" or "AbyssJewel"
+            || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || !item.Components.Contains("Mods"))
+            return null;
+        var result = CorruptEquipmentImplicit(catalog, rolls, type, item, random);
+        var taken = result.Mods.Where(m => m.Section == ModSection.Implicit).ToList();
+        if (taken.Count == 0) return null;
+        var families = taken.SelectMany(m => catalog.Mods.ByHash(m.Hash)?.Families ?? []).ToHashSet();
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } second
+                || taken.Any(m => m.Hash == second.Hash)
+                || (catalog.Mods.ByHash(second.Hash)?.Families ?? []).Any(families.Contains)) continue;
+            var mods = result.Mods.ToList();
+            mods.Insert(mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1, second);
+            return result with { Mods = mods };
+        }
+        return result;
     }
 
     static Item ReplaceImplicits(Item item, ItemMod implicitMod)
