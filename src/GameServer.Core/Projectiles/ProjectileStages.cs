@@ -154,9 +154,8 @@ public sealed partial class ProjectileRuntime
         double distance, ProjectileActorKey? excluded, ProjectileChainTargets? sharedChainTargets)
     {
         var spawned = Spawn(use, useId, emission, parentId, use.Origin, direction,
-            sharedChainTargets: sharedChainTargets);
+            sharedChainTargets: sharedChainTargets, initialDistance: distance);
         if (excluded is { } target) spawned.TurnaroundTarget = target;
-        spawned.Distance = distance;
     }
 
     void TargetedHits(ProjectileEntity p, ProjectileActor primary, ProjectileTargetedRecipe recipe)

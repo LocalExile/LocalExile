@@ -168,7 +168,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     ProjectileEntity Spawn(ProjectileUse use, long useId, long emission, long parent,
         ProjectileVector position, ProjectileVector direction, ProjectileEntity? continuing = null, bool split = false,
-        int index = 0, bool fork = false, ProjectileChainTargets? sharedChainTargets = null)
+        int index = 0, bool fork = false, ProjectileChainTargets? sharedChainTargets = null, double initialDistance = 0)
     {
         var splitForm = split ? use.Profile.SplitForm : null;
         if (splitForm is { } form && (form.Metadata is not null || form.ContactCells is not null || form.EndArea is not null || form.HidePredictedVisual))
@@ -186,6 +186,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         {
             VolleyIndex = index, HasSplit = split || continuing?.HasSplit == true,
             SharedChainTargets = sharedChainTargets ?? continuing?.SharedChainTargets,
+            ContinuesFlight = continuing is not null, Distance = initialDistance,
         };
         projectiles.Add(p.Id, p);
         p.MoveIndex = moving.Count;

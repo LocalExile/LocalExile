@@ -407,6 +407,7 @@ public sealed class ProjectileEntity
     public long UseId { get; }
     public long EmissionId { get; }
     public long ParentId { get; }
+    public bool ContinuesFlight { get; internal init; }
     public ProjectileUse Use { get; }
     public ProjectileProfile Profile => Use.Profile;
     public ProjectileVector Position { get; internal set; }
