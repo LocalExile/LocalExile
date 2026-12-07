@@ -43,27 +43,30 @@ public static class BestiaryItemise
         InventoryItem? placed = null;
         byte placedRow = PlayerInventories.MainInventory;
         ItemMoves.Price? paid = null;
-        string? refusal = null;
-        try
+        string? refusal = Saves.Atomically<string?>(() =>
         {
-            Saves.Atomically(() =>
+            if (payOrb && (orbHash is not uint h || items.Count(PlayerInventories.MainInventory, h) < 1))
+                return "You need a Bestiary Orb in your inventory.";
+            // Pre-check space before mutating so a full inventory never throws and rolls back caches/lifetimes.
+            // PlayerInventories.Pay consumes the smallest unoffered stack first, so any 1-stack frees its cell.
+            bool hasRoom = items.FreeCell(PlayerInventories.MainInventory, 1, 1, ShapeOf) is not null
+                || (payOrb && orbHash is uint oh && items.Items(PlayerInventories.MainInventory)
+                    .Any(i => i.Item.TypeHash == oh && !items.IsOffered(i.Id) && i.Item.StackSize == 1))
+                || items.Items(PlayerInventories.Cursor).Count == 0;
+            if (!hasRoom) return "Your inventory is full.";
+            if (!BestiaryCaptures.Consume(world.AccountData, [beast.Id]))
+                return "That beast is not in your Menagerie.";
+            if (payOrb) paid = new(items.Pay(PlayerInventories.MainInventory, orbHash!.Value, 1), null);
+            // After the payment, which may free the orb's own cell.
+            if (items.FreeCell(PlayerInventories.MainInventory, 1, 1, ShapeOf) is { } cell)
+                placed = items.Add(PlayerInventories.MainInventory, cell.X, cell.Y, orb);
+            else if (items.Items(PlayerInventories.Cursor).Count == 0)
             {
-                if (payOrb && (orbHash is not uint h || items.Count(PlayerInventories.MainInventory, h) < 1))
-                    throw new Refused("You need a Bestiary Orb in your inventory.");
-                if (!BestiaryCaptures.Consume(world.AccountData, [beast.Id])) throw new Refused("That beast is not in your Menagerie.");
-                if (payOrb) paid = new(items.Pay(PlayerInventories.MainInventory, orbHash!.Value, 1), null);
-                // After the payment, which may free the orb's own cell.
-                if (items.FreeCell(PlayerInventories.MainInventory, 1, 1, ShapeOf) is { } cell)
-                    placed = items.Add(PlayerInventories.MainInventory, cell.X, cell.Y, orb);
-                else if (items.Items(PlayerInventories.Cursor).Count == 0)
-                {
-                    placedRow = PlayerInventories.Cursor;
-                    placed = items.Add(PlayerInventories.Cursor, 0, 0, orb);
-                }
-                else throw new Refused("Your inventory is full.");
-            });
-        }
-        catch (Refused why) { refusal = why.Message; }
+                placedRow = PlayerInventories.Cursor;
+                placed = items.Add(PlayerInventories.Cursor, 0, 0, orb);
+            }
+            return null;
+        });
         if (refusal is not null) return refusal;
         if (paid?.Inventory is { } p)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
@@ -75,9 +78,6 @@ public static class BestiaryItemise
         await Send(player, InstanceBestiary.RemoveBeasts([BestiaryCaptures.WireId(beast.Id)]), $"0x021c beast {beast.Id} itemised");
         return null;
     }
-
-    /// <summary>Thrown inside the transaction to undo the payment and the beast's removal.</summary>
-    sealed class Refused(string message) : Exception(message);
 
     /// <summary>GameEvents.ItemUse: an Imprinted Bestiary Orb puts its beast back in the Menagerie (as a new capture).</summary>
     public static async Task<bool> Use(Player player, byte row, InventoryItem used, ItemCatalog.BaseType type)
@@ -92,16 +92,17 @@ public static class BestiaryItemise
         var world = WorldOf(PlayerOf(player));
         var items = ItemsOf(player);
         IReadOnlyList<BestiaryCaptures.Beast> added = [];
+        IReadOnlyList<BestiaryCaptures.Beast> evicted = [];
         bool done = Saves.Atomically(() =>
         {
             if (items.Remove(row, used.Id) is null) return false;
-            added = BestiaryCaptures.Restore(world.AccountData, beast);
+            added = BestiaryCaptures.Restore(world.AccountData, beast, out evicted);
             return added.Count > 0;
         });
         if (!done) return true;
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [used.Id], []),
             "Imprinted Bestiary Orb used");
-        await BestiaryAltar.Captured(player, added);
+        await BestiaryAltar.Captured(player, added, evicted);
         return true;
     }
 }

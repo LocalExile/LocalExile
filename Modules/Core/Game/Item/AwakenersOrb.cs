@@ -31,6 +31,12 @@ public static partial class Game
             Refused($"the currency is in public stash tab {publicTab}");
             return;
         }
+        foreach (var (spot, item) in new[] { (usedSpot, used), (donorSpot, donor), (targetSpot, target) })
+            if (spot.Tab is null && GameEvents.HoldsItems(player, spot.Row))
+            {
+                Refused($"row {spot.Row} keeps item {item.Id}");
+                return;
+            }
         foreach (var (spot, item) in new[] { (donorSpot, donor), (targetSpot, target) })
         {
             if (item.Item.MercenaryLocked || spot.Tab is null && spot.Row == PlayerInventories.MercenaryTemporary)

@@ -29,7 +29,12 @@ public static class BestiaryOutcomes
     public static Result Craft(BestiaryRecipes.Recipe recipe, Item? slot, Context ctx)
     {
         var result = Resolve(recipe, slot, ctx);
-        return result.Refusal is null && Creations.Contains(recipe.Category) ? result with { Kept = slot } : result;
+        if (result.Refusal is not null) return result;
+        if (Creations.Contains(recipe.Category)) return result with { Kept = slot };
+        // Any item-modifying Blood Altar craft clears Hinekora's Lock (ApplyLock sets it; CreateImprint only stamps the imprint id).
+        if (result.Kept is not null && !ReferenceEquals(result.Kept, slot) && recipe.Category is not ("ApplyLock" or "CreateImprint"))
+            result = result with { Kept = ItemRolls.ClearForesee(result.Kept) };
+        return result;
     }
 
     static Result Resolve(BestiaryRecipes.Recipe recipe, Item? slot, Context ctx)
@@ -279,17 +284,34 @@ public static class BestiaryOutcomes
         var type = Type(ctx, slot);
         if (talisman ? slot.Rarity != ItemRarity.Rare || !IsTalisman(type) : slot.Rarity != ItemRarity.Magic)
             return Result.Refused(talisman ? "Imprints only a rare Talisman." : "Imprints only a magic item.");
-        if (slot.Corrupted || slot.Mirrored) return Result.Refused("Cannot imprint a corrupted or mirrored item.");
+        if (slot.Corrupted || slot.Mirrored || slot.Vestigial || !slot.Identified)
+            return Result.Refused("Cannot imprint a corrupted, mirrored, vestigial, or unidentified item.");
+        if (slot.FracturedCount > 0 || slot.Synthesised)
+            return Result.Refused("Cannot imprint a fractured or synthesised item.");
+        // Bind the Imprint to this specific item via ContentData["Bestiary/ImprintId"] so UseImprint cannot clone
+        // influences or modifiers onto another item of the same base.
+        string token = slot.ContentData?.GetValueOrDefault(BestiaryAltar.ImprintIdKey) is { Length: > 0 } existing
+            ? existing : Guid.NewGuid().ToString("N");
+        var keptData = slot.ContentData is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(slot.ContentData, StringComparer.Ordinal);
+        keptData[BestiaryAltar.ImprintIdKey] = token;
+        var kept = slot with { ContentData = keptData };
         // The Imprint component writes the item's OriginalItem, which the saves keep.
-        var imprint = Stack(ctx, BestiaryAltar.ImprintType, 1) with { OriginalItem = slot };
-        return new(slot, [imprint]);
+        var imprint = Stack(ctx, BestiaryAltar.ImprintType, 1) with
+        {
+            OriginalItem = ItemRolls.ClearForesee(kept),
+            ContentData = new Dictionary<string, string>(StringComparer.Ordinal) { [BestiaryAltar.ImprintIdKey] = token },
+        };
+        return new(kept, [imprint]);
     }
 
     static Result CorruptMap(BestiaryRecipes.Recipe recipe, Item? slot, Context ctx)
     {
         if (slot is null) return Result.Refused(NeedItem);
         var type = Type(ctx, slot);
-        if (!IsMap(type) || slot.Corrupted) return Result.Refused("Place an uncorrupted map in the Blood Altar.");
+        if (!IsMap(type) || slot.Corrupted || slot.Mirrored || slot.Vestigial || !slot.Identified)
+            return Result.Refused("Place an identified, uncorrupted, unmirrored map in the Blood Altar.");
         var pool = ctx.Rolls.CorruptedImplicitPool(type!, Math.Max(slot.ItemLevel, (byte)1));
         int count = Has(recipe.Description, "Twice") ? 2 : 1;
         var mods = slot.Mods.ToList();
@@ -310,9 +332,10 @@ public static class BestiaryOutcomes
         if (Has(d, "Talisman Base"))
         {
             // Talisman1_* … Talisman4: another base of the same tier, keeping every modifier (the recipe's note).
-            if (!IsTalisman(type) || type!.Id[(type.Id.LastIndexOf('/') + 1)..] is not { } name
+            if (slot.Mirrored || slot.Vestigial || slot.Rarity == ItemRarity.Unique || !slot.Identified
+                || !IsTalisman(type) || type!.Id[(type.Id.LastIndexOf('/') + 1)..] is not { } name
                 || !name.StartsWith("Talisman", StringComparison.Ordinal) || name.Length < 9 || !char.IsDigit(name[8]))
-                return Result.Refused("Place a tiered Talisman in the Blood Altar.");
+                return Result.Refused("Place an identified, non-unique tiered Talisman in the Blood Altar.");
             string tier = "Talisman" + name[8];
             var others = ctx.Catalog.All.Where(t => t.Supported && t.Hash != type.Hash && IsTalisman(t)
                 && t.Id[(t.Id.LastIndexOf('/') + 1)..].StartsWith(tier, StringComparison.Ordinal)).ToList();
@@ -322,15 +345,19 @@ public static class BestiaryOutcomes
         }
         if (Has(d, "Experience to an Exceptional"))
         {
-            if (type is null || ctx.Catalog.Gem(type) is not { IsExceptional: true } gem)
-                return Result.Refused("Place an Exceptional Support Gem in the Blood Altar.");
-            long experience = Math.Min((long)Math.Max(0, slot.GemExperience) + 500_000_000L, gem.Thresholds.Count > 0 ? gem.Thresholds[^1] : int.MaxValue);
+            if (type is null || slot.Mirrored || slot.Vestigial || ctx.Catalog.Gem(type) is not { IsExceptional: true } gem)
+                return Result.Refused("Place an unmirrored Exceptional Support Gem in the Blood Altar.");
+            long cap = gem.Thresholds.Count > 0 ? gem.Thresholds[^1] : int.MaxValue;
+            if (slot.GemExperience < 0 || slot.GemExperience >= cap)
+                return Result.Refused("This gem is already at maximum experience.");
+            long experience = Math.Min((long)slot.GemExperience + 500_000_000L, cap);
             return new(slot with { GemExperience = (int)Math.Min(experience, int.MaxValue) }, []);
         }
         if (Has(d, "Synthesis Implicit"))
         {
-            if (slot.Rarity != ItemRarity.Unique || !slot.Synthesised || type is null)
-                return Result.Refused("Place a Synthesised unique item in the Blood Altar.");
+            if (slot.Rarity != ItemRarity.Unique || !slot.Synthesised || type is null
+                || slot.Corrupted || slot.Mirrored || slot.Vestigial || !slot.Identified)
+                return Result.Refused("Place an identified, uncorrupted, unmirrored Synthesised unique item in the Blood Altar.");
             var tags = ctx.Rolls.TagsWith(type, slot.Influences);
             var pool = ctx.Catalog.Mods.All.Where(m => m.Id.StartsWith("SynthesisImplicit", StringComparison.Ordinal))
                 .Select(m => (m, m.WeightFor(tags))).Where(p => p.Item2 > 0).ToList();
@@ -352,13 +379,14 @@ public static class BestiaryOutcomes
         if (Has(d, "Watcher")) return RerollWatchersEye(slot, type, ctx);
         if (type is null || !ctx.Rolls.Modifiable(slot))
             return Result.Refused("This item cannot be modified.");
+        if (!slot.Identified) return Result.Refused("Identify the item first.");
         if (Has(d, "Remove a Random"))
         {
             if (slot.Rarity != ItemRarity.Rare) return Result.Refused("Only works on rare items.");
             bool addSuffix = d.StartsWith("Add a Suffix", StringComparison.OrdinalIgnoreCase);
             int remove = addSuffix ? Prefix : Suffix;
-            var fractured = slot.FracturedIndexes();
-            var removable = slot.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit && !fractured.Contains(p.i)
+            var metacraft = new MetacraftRules(slot, ctx.Catalog.Mods);
+            var removable = slot.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit && !metacraft.Protected(p.i)
                 && ctx.Catalog.Mods.ByHash(p.m.Hash)?.GenerationType == remove).ToList();
             if (removable.Count == 0) return Result.Refused($"The item has no {(addSuffix ? "prefix" : "suffix")} to remove.");
             var (_, index) = removable[ctx.Random.Next(removable.Count)];
@@ -414,7 +442,7 @@ public static class BestiaryOutcomes
         if (ctx.Uniques.Find("Watcher's Eye") is not { } definition || type is null || type.Id != definition.BaseTypeId
             || slot.Rarity != ItemRarity.Unique || ctx.Uniques.NameWord(definition) is not uint word || !slot.NameWords.Contains(word))
             return Result.Refused("Place a Watcher's Eye in the Blood Altar.");
-        if (slot.Corrupted || slot.Mirrored || slot.Vestigial) return Result.Refused("This item cannot be modified.");
+        if (slot.Corrupted || slot.Mirrored || slot.Vestigial || !slot.Identified) return Result.Refused("This item cannot be modified.");
         if (ctx.Uniques.Create(definition, ctx.Random) is not { } fresh) return Result.Refused("No Watcher's Eye modifier could be rerolled.");
         // Keep the maximum Life / Mana / Energy Shield mods; swap one aura mod for one it lacks.
         bool Fixed(ItemMod m) => ctx.Catalog.Mods.ByHash(m.Hash)?.Id is { } id
@@ -437,7 +465,10 @@ public static class BestiaryOutcomes
     {
         if (slot is null) return Result.Refused(NeedItem);
         var type = Type(ctx, slot);
-        if (slot.Rarity != ItemRarity.Unique || type is null || slot.Corrupted) return Result.Refused("Place an uncorrupted unique item in the Blood Altar.");
+        if (slot.Rarity != ItemRarity.Unique || type is null || slot.Corrupted || slot.Mirrored || slot.Vestigial || !slot.Identified)
+            return Result.Refused("Place an identified, uncorrupted, unmirrored unique item in the Blood Altar.");
+        if (slot.Sockets.Any(s => s.Gem is not null))
+            return Result.Refused("Remove socketed gems before sacrificing this item.");
         var current = ctx.Uniques.All.FirstOrDefault(d => d.BaseTypeId == type.Id && ctx.Uniques.NameWord(d) is uint w && slot.NameWords.Contains(w));
         // Another unique of the same item class [ESTIMATE: the class rule], any unique when the class has no other.
         var converted = RandomUnique(ctx, t => t.Class == type.Class, d => d.Name != current?.Name) ?? RandomUnique(ctx, null, d => d.Name != current?.Name);
@@ -452,6 +483,7 @@ public static class BestiaryOutcomes
         bool flask = type?.Class is { } c && (utility ? c is "UtilityFlask" or "UtilityFlaskCritical" : c is "LifeFlask" or "ManaFlask" or "HybridFlask");
         if (!flask || slot.Rarity == ItemRarity.Unique || !ctx.Rolls.Modifiable(slot))
             return Result.Refused(utility ? "Place a utility flask in the Blood Altar." : "Place a Life or Mana flask in the Blood Altar.");
+        if (!slot.Identified) return Result.Refused("Identify the flask first.");
         if (Affixes(ctx, slot, Suffix) > 0) return Result.Refused("Requires Flask to have no existing Suffix.");
         if (recipe.FlaskMod is not int row || ctx.Catalog.Mods.Row(row) is not { } mod) return Result.Refused("The recipe's flask mod is not in the game data.");
         var magic = slot.Rarity == ItemRarity.Normal ? slot with { Rarity = ItemRarity.Magic } : slot;
@@ -461,13 +493,14 @@ public static class BestiaryOutcomes
     static Result FlaskEnchant(BestiaryRecipes.Recipe recipe, Item? slot, Context ctx)
     {
         if (slot is null) return Result.Refused(NeedItem);
-        if (Type(ctx, slot)?.Class is not ("UtilityFlask" or "UtilityFlaskCritical") || slot.Corrupted)
-            return Result.Refused("Place a utility flask in the Blood Altar.");
-        // "Adds "Used when …"": the flask enchantment whose text is the quoted one.
+        if (Type(ctx, slot)?.Class is not ("UtilityFlask" or "UtilityFlaskCritical")
+            || slot.Corrupted || slot.Mirrored || slot.Vestigial || !slot.Identified)
+            return Result.Refused("Place an identified, uncorrupted, unmirrored utility flask in the Blood Altar.");
+        // "Adds "Used when …"": the FlaskEnchantmentInjector* mods in client.db are Domain == 1, GenerationType == 22.
         int open = recipe.Description.IndexOf('"'), close = recipe.Description.LastIndexOf('"');
         if (open < 0 || close <= open) return Result.Refused($"Unknown enchantment \"{recipe.Text}\".");
         string wanted = recipe.Description[(open + 1)..close];
-        var mod = ctx.Catalog.Mods.All.FirstOrDefault(m => m.Domain == 2 && m.DefaultSection == ModSection.Enchant
+        var mod = ctx.Catalog.Mods.All.FirstOrDefault(m => m.Domain == 1 && m.GenerationType == 22
             && ctx.Catalog.Mods.Describe(m.Roll(ModSection.Enchant, ctx.Random)).Contains(wanted, StringComparison.OrdinalIgnoreCase));
         if (mod is null) return Result.Refused($"No flask enchantment reads \"{wanted}\".");
         return new(slot with { Mods = [.. slot.Mods.Where(m => m.Section != ModSection.Enchant), mod.Roll(ModSection.Enchant, ctx.Random)] }, []);
@@ -482,6 +515,7 @@ public static class BestiaryOutcomes
         if (beast.Length == 0 || ctx.Catalog.Mods.ById(id) is not { } mod) return Result.Refused($"Unknown aspect \"{recipe.Text}\".");
         if (slot.Rarity == ItemRarity.Unique || !ctx.Rolls.Modifiable(slot) || !ItemDrops.EquipmentClasses.Contains(Type(ctx, slot)?.Class ?? ""))
             return Result.Refused("Place a non-unique weapon, armour or jewellery item in the Blood Altar.");
+        if (!slot.Identified) return Result.Refused("Identify the item first.");
         var aspects = slot.Mods.Where(m => ctx.Catalog.Mods.ByHash(m.Hash)?.Id.Contains("AspectCrafted", StringComparison.Ordinal) == true).ToList();
         var without = slot with { Mods = [.. slot.Mods.Except(aspects)] };
         var max = slot.Rarity == ItemRarity.Rare ? ctx.Rolls.RareMaxAffixes(slot).Suffix : slot.Rarity == ItemRarity.Magic ? 1 : 0;
@@ -501,10 +535,14 @@ public static class BestiaryOutcomes
     {
         if (slot is null) return Result.Refused(NeedItem);
         var type = Type(ctx, slot);
-        if (type is null || slot.Corrupted || slot.Mirrored || slot.Sockets.Count == 0 || slot.Sockets.Any(s => s.Gem is not null))
-            return Result.Refused("Place an uncorrupted socketed item with no gems in the Blood Altar.");
+        if (type is null || slot.Corrupted || slot.Mirrored || slot.Vestigial || slot.Sockets.Count == 0 || slot.Sockets.Any(s => s.Gem is not null))
+            return Result.Refused("Place an uncorrupted, unmirrored socketed item with no gems in the Blood Altar.");
         if (Has(recipe.Description, "Links"))
+        {
+            if (slot.Sockets.Count < 2 || (slot.Links is [byte g] && g == slot.Sockets.Count))
+                return Result.Refused("The item is already fully linked.");
             return new(slot with { Links = [(byte)slot.Sockets.Count] }, []);
+        }
         int max = CurrencyEffects.MaximumSockets(slot, type);
         if (max <= slot.Sockets.Count) return Result.Refused("The item already has its maximum number of sockets.");
         var requirements = ctx.Catalog.Requirements(type);
@@ -517,8 +555,8 @@ public static class BestiaryOutcomes
     static Result SacrificeGem(Item? slot, Context ctx)
     {
         if (slot is null) return Result.Refused(NeedItem);
-        if (Type(ctx, slot) is not { } type || ctx.Catalog.Gem(type) is not { IsExceptional: true })
-            return Result.Refused("Place an Exceptional Support Gem in the Blood Altar.");
+        if (slot.Mirrored || slot.Vestigial || Type(ctx, slot) is not { } type || ctx.Catalog.Gem(type) is not { IsExceptional: true })
+            return Result.Refused("Place an unmirrored Exceptional Support Gem in the Blood Altar.");
         // Three high-level, high-quality support gems that are not Exceptional (the recipe's note): level 20, 20% quality
         // [ESTIMATE: the exact level and quality are not in the client data].
         var made = new List<Item>();
@@ -538,6 +576,7 @@ public static class BestiaryOutcomes
             return Result.Refused($"Place a rare Talisman with at least {minimumMods} modifiers in the Blood Altar.");
         if (slot.Influences != ItemInfluence.None || slot.FracturedCount > 0) return Result.Refused("Does not work on Influenced or Fractured items.");
         if (!ctx.Rolls.Modifiable(slot)) return Result.Refused("This item cannot be modified.");
+        if (!slot.Identified) return Result.Refused("Identify the item first.");
         var explicits = slot.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit).ToList();
         if (explicits.Count < minimumMods) return Result.Refused($"The Talisman needs at least {minimumMods} modifiers.");
         var chosen = explicits.OrderBy(_ => ctx.Random.Next()).Take(count).Select(p => p.i).ToHashSet();

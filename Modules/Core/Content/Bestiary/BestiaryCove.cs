@@ -17,7 +17,7 @@ public static class BestiaryCove
     /// <summary>GameEvents.ObjectUse: a gate of the cove whose partner is in its own room takes the cave's way out instead.</summary>
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double at)
     {
-        if (player.Layout.Id != AreaId) return false;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Layout.Id != AreaId) return false;
         var gates = player.Layout.AreaTransitions;
         var (_, self) = gates.FirstOrDefault(g => g.Id == use.TargetId);
         if (self?.TeleportTo is not { } to || Distance((self.GridX, self.GridY), to) > 80) return false;
@@ -30,6 +30,7 @@ public static class BestiaryCove
         var world = WorldOf(PlayerOf(player));
         var near = player.Layout.Near((self.GridX, self.GridY));
         if (!await world.WalkUpTo(near.X, near.Y, 13, at)) return true;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         var (tx, ty) = GateArrival(player.Layout, exit.Transition);
         using (ProjectileMutation(player)) player.Walk.Teleport(tx, ty, ProjectileWorldTime(player));
         await SendTransitionFade(player, (tx, ty), $"Craiceann's Cove gate 0x{use.TargetId:x}");
