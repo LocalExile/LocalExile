@@ -1480,7 +1480,9 @@ public static class BossKits
                 AreaRadius = variety.AttackRange,
                 AreaAtSelf = true,
                 Damage = DamagePacket.Empty,
-                Release = new("blood_siphon_01", .59104 / 2.5, null, false),
+                Seconds = variety.Row == 9377 ? attack.Seconds * MonsterDirectedAttacks.KtashSiphonClipSeconds / 2.5 : attack.Seconds,
+                Release = new("blood_siphon_01", .59104 / (variety.Row == 9377
+                    ? MonsterDirectedAttacks.KtashSiphonClipSeconds : 2.5), null, false),
                 Debuffs = [new(drain, debuff, drainDuration / 1000d)],
             };
         }
