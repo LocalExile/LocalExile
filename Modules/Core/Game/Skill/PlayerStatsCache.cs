@@ -324,6 +324,8 @@ public static partial class Game
         var graph = frame.Graph ??= PlayerStatGraph(player, frame);
         CheckMomentumPresentation(player, clock);
         RefreshDoubleStrikeMomentum(player, clock);
+        if (graph.Values.GetValueOrDefault(Stat.AmbusChargeMaxEnduranceChargeOverride) != PartyEnduranceOverride(player, clock))
+            graph.MarkRule((int)PlayerStatStep.Sources);
         if (!ReferenceEquals(frame.Area, player.Frames.Area))
         {
             if (frame.Area is not null) PlayerStatBuffsChanged(player);

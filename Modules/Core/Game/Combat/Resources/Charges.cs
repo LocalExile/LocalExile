@@ -38,6 +38,28 @@ public static partial class Game
 
     const int ConduitRadius = 120;
 
+    sealed class PartyEnduranceSource
+    {
+        // -1 denotes an absent source. An equipped source with a maximum of zero can still supply zero.
+        public volatile int Maximum = -1;
+    }
+
+    static readonly Store<Player, PartyEnduranceSource> PartyEnduranceSources = new();
+
+    static int PartyEnduranceOverride(Player player, double now)
+    {
+        if (player.PlayerLife == 0 || InTown(player) || HumanPartyMembers(player) is not { Count: > 1 } party) return 0;
+        var at = player.Walk.Position(now);
+        int maximum = -1;
+        foreach (var member in party)
+            if (!ReferenceEquals(member, player) && ReferenceEquals(member.Instance, player.Instance)
+                && !member.Closed && !member.LeavingArea && member.Connection.PlayerSent && member.PlayerLife > 0
+                && PartyEnduranceSources.TryGetValue(member, out var source) && source.Maximum is >= 0 and var shared
+                && shared > maximum && Dist(at, member.Walk.Position(AreaTime(member))) <= ConduitRadius)
+                maximum = shared;
+        return maximum switch { -1 => 0, 0 => -1, _ => maximum };
+    }
+
     static void ShareConduitChargesLocked(Player player, ChargeType type, int count, double now)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || HumanPartyMembers(player) is not { } party) return;
@@ -254,6 +276,14 @@ public static partial class Game
     public static Dictionary<uint, int> WithCharges(Player player, Dictionary<uint, int> sources)
     {
         var stats = new Dictionary<uint, int>(sources);
+        // Publish the wearer's own cap before consuming received overrides so overlapping sources cannot form a feedback loop.
+        if (sources.GetValueOrDefault(Stat.NearbyPartyMembersMaxEnduranceChargesIsEqualToYours) != 0)
+            PartyEnduranceSources.GetValue(player, _ => new()).Maximum = ChargeMaxima.Of(ChargeType.Endurance, sources.GetValueOrDefault);
+        else if (PartyEnduranceSources.TryGetValue(player, out var source))
+            source.Maximum = -1;
+        if (PartyEnduranceOverride(player, AreaTime(player)) is not 0 and var cap)
+            stats[Stat.AmbusChargeMaxEnduranceChargeOverride] = cap;
+
         foreach (var (stat, value) in ChargeEffects.Inherent)
             if (stat is var key) stats[key] = stats.GetValueOrDefault(key) + value;
         int Get(uint k) => stats.GetValueOrDefault(k);
