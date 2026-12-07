@@ -136,9 +136,9 @@ public static partial class Game
         // re-entry or an activation never spawns them again.
         var safePoints = layout.AreaTransitions.Select(t => (t.Transition.GridX, t.Transition.GridY)).ToList();
         if (layout.Waypoint is { } wp) safePoints.Add((wp.GridX, wp.GridY));
-        var earlyMapMods = MapModsOf(player);
         bool isMapArea = MapDevices.IsMapArea(layout.Hash);
         bool allowRandomLeagues = AllowsRandomLeagueEncounters(player);
+        var earlyMapMods = MapModsOf(player);
         bool magicShrineGuards = earlyMapMods?.Get(Stat.MapShrinesHaveGuaranteedMagicPack) > 0;
         int extraShrinePackChance = earlyMapMods?.Get(Stat.MapShrinesAdditionalPackChancePct) ?? 0;
         var shrineGuards = allowRandomLeagues && ServerLevels.For(layout.Id, player.Seed) is { } shrineLevel

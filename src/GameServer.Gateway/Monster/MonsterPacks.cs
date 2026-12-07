@@ -340,8 +340,8 @@ public static class AreaPopulation
         var rng = new Random(PoolSeed(populationSeed));
         var pool = area.Pool.Where(s => spawnable is null || s.Pack.Entries.Any(e => spawnable(e.Variety))).ToList();
         var drawn = new List<(PackCatalog.Pack Pack, int Weight)>();
-        int kinds = MapPoolPacks + Math.Max(0, extraPackKinds);
-        while (drawn.Count < kinds && pool.Count > 0)
+        int count = (int)Math.Min(pool.Count, (long)MapPoolPacks + Math.Max(0, extraPackKinds));
+        while (drawn.Count < count)
         {
             var pick = PickPack(pool, rng);
             int at = pool.FindIndex(s => s.Pack.Row == pick.Row);
