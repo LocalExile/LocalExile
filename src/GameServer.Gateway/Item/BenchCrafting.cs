@@ -42,6 +42,10 @@ public sealed class BenchCrafting
     public Recipe? Find(int row) => All.FirstOrDefault(r => r.Row == row);
     public bool IsCrafted(ItemMod mod) => mod.Section == ModSection.Explicit && catalog.Mods.ByHash(mod.Hash)?.Domain == 9;
 
+    // A chromatic socket roll that never lands on a colour the item bans (it may stay white).
+    SocketColour RollColour(Item item, (int Str, int Dex, int Int) requirements, Random rng) =>
+        CurrencyEffects.RollAllowed(item, catalog.Mods, requirements, rng);
+
     public Result? Apply(int row, Item item, Random rng)
     {
         if (Find(row) is not { } recipe || catalog.ByHash(item.TypeHash) is not { } type ||
@@ -54,7 +58,8 @@ public sealed class BenchCrafting
         Item? result = null;
         if (socketCraft)
         {
-            int capacity = CurrencyEffects.SocketCapacity(item, type);
+            int capacity = CurrencyEffects.LocalSocketCapacity(item, type);
+            bool allLinked = ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalAllSocketsLinked) != 0;
             var requirements = catalog.Requirements(type);
             if ((recipe.Sockets > 0 || recipe.Links > 0) && item.Rarity == ItemRarity.Unique
                 && ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalSixLinkedRandomSockets) > 0) return null;
@@ -71,12 +76,19 @@ public sealed class BenchCrafting
                 foreach (int group in item.Links ?? Enumerable.Repeat((byte)1, item.Sockets.Count).ToArray())
                 { if (left == 0) break; int take = Math.Min(group, left); links.Add((byte)take); left -= take; }
                 while (left-- > 0) links.Add(1);
+                if (allLinked)
+                {
+                    // "All Sockets Linked" keeps every ordinary socket in one group; abyssal sockets stay single.
+                    int abyssal = sockets.Count(s => s.Colour == SocketColour.Abyss);
+                    links = [.. sockets.Count > abyssal ? [(byte)(sockets.Count - abyssal)] : Array.Empty<byte>(),
+                        .. Enumerable.Repeat((byte)1, abyssal)];
+                }
                 result = item with { Sockets = sockets, Links = links };
             }
             else if (recipe.Links > 0)
             {
                 int count = item.Sockets.Count, link = recipe.Links;
-                if (count < link || count > capacity) return null;
+                if (count < link || count > capacity || allLinked) return null;
                 var links = new byte[] { (byte)link }.Concat(Enumerable.Repeat((byte)1, count - link)).ToArray();
                 if ((item.Links ?? Enumerable.Repeat((byte)1, count).ToArray()).SequenceEqual(links)) return null;
                 result = item with { Links = links };
@@ -94,13 +106,13 @@ public sealed class BenchCrafting
                     foreach (int i in ordinary)
                         sockets[i] = sockets[i] with
                         {
-                            Colour = SocketColours.Roll(requirements, item.ItemLevel, item.Quality, rng, chromatic: true),
+                            Colour = RollColour(item, requirements, rng),
                         };
                 foreach (int i in ordinary)
                 {
                     if (sockets.Count(s => SocketColours.IsColoured(s.Colour)) >= need) break;
                     if (sockets[i].Colour == SocketColour.White)
-                        sockets[i] = sockets[i] with { Colour = SocketColours.Colour(requirements, rng) };
+                        sockets[i] = sockets[i] with { Colour = CurrencyEffects.AllowedColour(item, catalog.Mods, requirements, rng) };
                 }
                 result = item with { Sockets = sockets };
             }

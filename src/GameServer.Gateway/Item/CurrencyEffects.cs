@@ -87,7 +87,7 @@ public static class CurrencyEffects
         if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour")) return null;
         // Up to four linked sockets, capped by the base's own maximum; the item-level socket limit does not apply (it works
         // below item level 25), and sockets beyond the count are lost.
-        int count = Math.Min(4, SocketCapacity(item, type));
+        int count = Math.Min(4, LocalSocketCapacity(item, type));
         if (count == 0 || item.Sockets.Any(s => s.Gem is not null)) return null;
         var sockets = item.Sockets.Take(count).Concat(Enumerable.Repeat(new ItemSocket(SocketColour.White), count)).Take(count).ToArray();
         return rolls.Alchemy(item with { Sockets = sockets, Links = [(byte)count] }, random);
@@ -177,6 +177,7 @@ public static class CurrencyEffects
     {
         int count = item.Sockets.Count;
         if (count < 2 || count > 6 || count > SocketCapacity(item, type)) return null;
+        if (ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAllSocketsLinked) != 0) return null;
         var edges = LinkEdges(item);
         var groups = new List<(int Start, int Size)>();
         for (int start = 0, i = 1; i <= count; i++)
@@ -222,8 +223,10 @@ public static class CurrencyEffects
             // The new socket sits after the last ordinary one and links to neither neighbour.
             int at = last + 1;
             sockets.Insert(at, new(NewSocketColour(item, Program.Items, type, random)));
-            if (at > 0 && at < count) { edges[at - 1] = false; edges.Insert(at, false); }
-            else if (count > 0) edges.Insert(at == 0 ? 0 : edges.Count, false);
+            // "All Sockets Linked" joins it to the ordinary sockets before it.
+            bool allLinked = ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAllSocketsLinked) != 0;
+            if (at > 0 && at < count) { edges[at - 1] = allLinked; edges.Insert(at, false); }
+            else if (count > 0) edges.Insert(at == 0 ? 0 : edges.Count, allLinked && at > 0);
         }
         else
         {
@@ -578,6 +581,7 @@ public static class CurrencyEffects
     {
         int count = item.Sockets.Count;
         if (count < 2 || count > 6 || count > SocketCapacity(item, type)) return null;
+        if (ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAllSocketsLinked) != 0) return null;
         IReadOnlyList<byte> old = item.Links ?? [.. Enumerable.Repeat((byte)1, count)];
         // Small fully linked items can be unlinked; protect completed five- and six-socket items.
         if (count >= 5 && old.Count == 1 && old[0] == count) return null;
@@ -625,7 +629,17 @@ public static class CurrencyEffects
     public static int MaximumSockets(Item item, ItemCatalog.BaseType type)
     {
         int levelLimit = item.ItemLevel >= 50 ? 6 : item.ItemLevel >= 35 ? 5 : item.ItemLevel >= 25 ? 4 : item.ItemLevel >= 2 ? 3 : 2;
-        return Math.Min(SocketCapacity(item, type), levelLimit);
+        int limit = Math.Min(SocketCapacity(item, type), levelLimit);
+        // The item's own local maximum-sockets modifier (a Heist enchant's -3); never below one socket.
+        return limit == 0 ? 0 : Math.Max(1, limit + ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalMaximumSocketsPlus));
+    }
+
+    /// <summary>The base's socket capacity plus the item's own local maximum-sockets modifier (a Heist enchant's -3), never
+    /// below one socket; the item-level limit of <see cref="MaximumSockets"/> is left out.</summary>
+    public static int LocalSocketCapacity(Item item, ItemCatalog.BaseType type)
+    {
+        int capacity = SocketCapacity(item, type);
+        return capacity == 0 ? 0 : Math.Max(1, capacity + ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalMaximumSocketsPlus));
     }
 
     public static int SocketCapacity(Item item, ItemCatalog.BaseType type)
@@ -667,14 +681,46 @@ public static class CurrencyEffects
             sockets.Add(isAbyss ? abyss[i - ordinaryCount] : i < ordinary.Length ? ordinary[i]
                 : new(NewSocketColour(item, Program.Items, type, random)));
         }
-        var links = new List<byte>(ItemCatalog.RollSocketLinks(ordinaryCount, random));
+        // An item with "all sockets linked" keeps its ordinary sockets in one group.
+        var links = new List<byte>(ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAllSocketsLinked) != 0
+            ? ordinaryCount > 0 ? [(byte)ordinaryCount] : [] : ItemCatalog.RollSocketLinks(ordinaryCount, random));
         for (int i = 0; i < abyss.Length; i++) links.Add(1);
         return item with { Sockets = sockets, Links = links };
     }
 
     internal static SocketColour NewSocketColour(Item item, ItemCatalog catalog, ItemCatalog.BaseType type, Random random) =>
         item.Rarity == ItemRarity.Unique && ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalSocketsCannotBeWhite) > 0
-            ? SocketColours.Colour(catalog.Requirements(type), random) : SocketColour.White;
+            ? AllowedColour(item, catalog.Mods, catalog.Requirements(type), random) : SocketColour.White;
+
+    /// <summary>Whether the item's local modifiers forbid sockets of this colour (local_cannot_have_red/green/blue_sockets).</summary>
+    public static bool ColourBanned(Item item, ModCatalog mods, SocketColour colour)
+    {
+        uint stat = colour switch
+        {
+            SocketColour.Red => Stat.LocalCannotHaveRedSockets, SocketColour.Green => Stat.LocalCannotHaveGreenSockets,
+            SocketColour.Blue => Stat.LocalCannotHaveBlueSockets, _ => 0,
+        };
+        return stat != 0 && ItemModStats.LocalValue(item, mods, stat) != 0;
+    }
+
+    /// <summary>A forced colour (<see cref="SocketColours.Colour"/>) rerolled until the item allows it; when it bans every
+    /// colour the draw stands.</summary>
+    public static SocketColour AllowedColour(Item item, ModCatalog mods, (int Str, int Dex, int Int) requirements, Random random)
+    {
+        var colour = SocketColours.Colour(requirements, random);
+        for (int tries = 0; tries < 64 && ColourBanned(item, mods, colour); tries++) colour = SocketColours.Colour(requirements, random);
+        return colour;
+    }
+
+    /// <summary>A Chromatic Orb roll for a socket that is not forced to a colour: rerolled while the item bans the colour, so
+    /// it can still come out white.</summary>
+    internal static SocketColour RollAllowed(Item item, ModCatalog mods, (int Str, int Dex, int Int) requirements, Random random)
+    {
+        var colour = SocketColours.Roll(requirements, item.ItemLevel, item.Quality, random, chromatic: true);
+        for (int tries = 0; tries < 64 && ColourBanned(item, mods, colour); tries++)
+            colour = SocketColours.Roll(requirements, item.ItemLevel, item.Quality, random, chromatic: true);
+        return colour;
+    }
 
     /// <summary>
     /// Chromatic Orb (3.29): one socket is forced non-white, the rest roll normally (white, or a colour at the item's
@@ -685,10 +731,11 @@ public static class CurrencyEffects
         var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => item.Sockets[i].Colour != SocketColour.Abyss).ToArray();
         if (ordinary.Length == 0) return null;
         int forced = ordinary[random.Next(ordinary.Length)];
+        var mods = Program.Items.Mods;
         var sockets = item.Sockets.Select((socket, i) => socket.Colour == SocketColour.Abyss ? socket : socket with
         {
-            Colour = i == forced ? SocketColours.Colour(requirements, random)
-                : SocketColours.Roll(requirements, item.ItemLevel, item.Quality, random, chromatic: true),
+            Colour = i == forced ? AllowedColour(item, mods, requirements, random)
+                : RollAllowed(item, mods, requirements, random),
         }).ToArray();
         return item with { Sockets = sockets };
     }

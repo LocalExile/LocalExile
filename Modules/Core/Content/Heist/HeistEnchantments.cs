@@ -79,9 +79,10 @@ static class HeistEnchantments
         var ordinary = item.Sockets.Where(s => s.Colour != SocketColour.Abyss).ToList();
         var abyss = item.Sockets.Where(s => s.Colour == SocketColour.Abyss).ToList();
         // Only a new maximum-sockets enchant cuts sockets; other enchants leave the item's sockets alone (the item-level
-        // limit must not trim a six-socket base or a bench-crafted socket).
+        // limit must not trim a six-socket base or a bench-crafted socket). The cut uses the base capacity plus the local
+        // stat, not the item-level cap, so a six-socket base at item level 40 drops to 3.
         int limit = EnchantHas(mods, item, Stat.LocalMaximumSocketsPlus)
-            ? Math.Max(ordinary.Count > 0 ? 1 : 0, CurrencyEffects.MaximumSockets(item, type) - abyss.Count) : ordinary.Count;
+            ? Math.Max(ordinary.Count > 0 ? 1 : 0, CurrencyEffects.LocalSocketCapacity(item, type) - abyss.Count) : ordinary.Count;
         int before = ordinary.Count;
         if (ordinary.Count > limit)
         {
@@ -94,7 +95,7 @@ static class HeistEnchantments
         {
             if (ItemModStats.LocalValue(item, mods, stat) == 0) continue;
             for (int i = 0; i < ordinary.Count; i++)
-                if (ordinary[i].Colour == banned) ordinary[i] = ordinary[i] with { Colour = Recolour(item, mods, requirements, random) };
+                if (ordinary[i].Colour == banned) ordinary[i] = ordinary[i] with { Colour = CurrencyEffects.AllowedColour(item, mods, requirements, random) };
         }
 
         IReadOnlyList<byte>? links = old.Links;
@@ -119,20 +120,4 @@ static class HeistEnchantments
 
     static IReadOnlyList<byte> Tail(IEnumerable<byte> ordinaryGroups, int abyssal) =>
         [.. ordinaryGroups, .. Enumerable.Repeat((byte)1, abyssal)];
-
-    /// <summary>3.29 colour from the base's attribute requirements, rerolled until the item allows it.</summary>
-    static SocketColour Recolour(Item item, ModCatalog mods, (int Str, int Dex, int Int) requirements, Random random)
-    {
-        var colour = SocketColours.Colour(requirements, random);
-        for (int tries = 0; tries < 64 && Banned(item, mods, colour); tries++) colour = SocketColours.Colour(requirements, random);
-        return colour;
-    }
-
-    static bool Banned(Item item, ModCatalog mods, SocketColour colour) => colour switch
-    {
-        SocketColour.Red => ItemModStats.LocalValue(item, mods, Stat.LocalCannotHaveRedSockets) != 0,
-        SocketColour.Green => ItemModStats.LocalValue(item, mods, Stat.LocalCannotHaveGreenSockets) != 0,
-        SocketColour.Blue => ItemModStats.LocalValue(item, mods, Stat.LocalCannotHaveBlueSockets) != 0,
-        _ => false,
-    };
 }
