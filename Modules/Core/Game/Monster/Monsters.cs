@@ -4834,6 +4834,12 @@ public static partial class Game
         // "when you Suppress Spell Damage from a Unique Enemy" (Loyalty Tattoo of Ahuana).
         if (suppressed && m.Rarity == MonsterRarity.Unique && player.PlayerLife > 0)
             LoyaltySuppressedHitLocked(player, stats);
+        // Excommunicate restricts damage the monster deals, before the player shifts damage taken.
+        if (m.ExcommunicatedUntil > now)
+        {
+            rolled = rolled.Select((type, range) => type == DamageType.Chaos ? default : range);
+            baseHit = baseHit.Select((type, range) => type == DamageType.Chaos ? default : range);
+        }
         var shifted = PlayerDamageTaken.Shift(rolled, StatOf);
         // Projectile avoidance already ran before the hit; roll only per-type/Elusive damage avoidance here.
         var taken = PlayerDamageTaken.Avoid(shifted, StatOf, player.IncomingHitRandom, out var avoided, ElusiveAvoidPct(player));
@@ -4931,8 +4937,6 @@ public static partial class Game
                 value = DamageModel.Suppress(value, suppression.Effect);
                 if (blocked) unblockedValue = DamageModel.Suppress(unblockedValue, suppression.Effect);
             }
-            // Excommunicate Support: an excommunicated enemy cannot deal chaos damage.
-            if (type == DamageType.Chaos && m.ExcommunicatedUntil > now) value = unblockedValue = 0;
             ailmentTaken = ailmentTaken.Add(type, new(value, value));
             if (type == DamageType.Chaos) chaosDamage += value;
             if (type == DamageType.Physical)
