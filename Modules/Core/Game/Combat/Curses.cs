@@ -527,18 +527,38 @@ public static partial class Game
             if (curse.Mark && markOnHit
                 && GolemStat(gem.Stats, Stat.TriggerOnAttackHitAgainstRareOrUnique) != 0
                 && now >= player.SkillReadyAt.GetValueOrDefault(gem.Effect))
-            {
-                if (!PayMana(player, skill.Id, out uint manaCost, out uint lifeCost, 100, triggered: true)) continue;
-                if (lifeCost > 0 || manaCost > 0)
-                {
-                    player.Frames.Area?.Life.Resend(player);
-                    if (player.ProjectileRuntime is { Active: true } session)
-                        session.Enqueue(() => SendSkillCost(player, lifeCost, "Mark on Hit cost"));
-                }
-                player.SkillReadyAt[gem.Effect] = now + MarkOnHitCooldownSeconds(player, gem, playerStats);
-                ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats);
-            }
+                TriggerMarkOnHitLocked(player, target, skill.Id, gem, effect, now, supportStats: playerStats);
         }
+    }
+
+    // Both sources immediately mark the monster that was hit. A mark that the target resists still spends the use.
+    static void TriggerMarkOnHitLocked(Player player, SpawnedMonster target, ushort skill, SupportedGem gem,
+        string family, double now, IReadOnlyDictionary<uint, int>? supportStats, SingleUseCooldown? itemCooldown = null)
+    {
+        if (!PayMana(player, skill, out uint mana, out uint life, 100, triggered: true)) return;
+        double seconds;
+        if (supportStats is not null)
+        {
+            PublishMarkCost(player, mana, life, "Mark on Hit cost");
+            seconds = MarkOnHitCooldownSeconds(player, gem, supportStats);
+        }
+        else
+        {
+            int ms = itemCooldown?.BaseMilliseconds ?? SkillsFor(player).CooldownMs(gem.Effect, gem.Level);
+            double rate = itemCooldown?.RecoveryRate ?? 1;
+            seconds = ms == 0 ? 0 : rate > 0 ? ms / (1000d * rate) : double.PositiveInfinity;
+        }
+        player.SkillReadyAt[gem.Effect] = now + seconds;
+        ApplyCurseDataLocked(player, target, skill, family, gem.Stats, now, aura: false, sources: supportStats);
+        if (supportStats is null) PublishMarkCost(player, mana, life, "item mark cost");
+    }
+
+    static void PublishMarkCost(Player player, uint mana, uint life, string label)
+    {
+        if (mana == 0 && life == 0) return;
+        player.Frames.Area?.Life.Resend(player);
+        if (player.ProjectileRuntime is { Active: true } session)
+            session.Enqueue(() => SendSkillCost(player, life, label));
     }
 
     internal static double MarkOnHitCooldownSeconds(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)

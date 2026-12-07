@@ -65,6 +65,54 @@ public class Batch26CombatAndSkillsTests
         Assert.Equal(300, maxed.Stats[Stat.SpellAdditionalCriticalStrikeChancePermyriad]);
         Assert.Equal(120, maxed.Stats[Stat.BaseCriticalStrikeMultiplierPlus]);
         Assert.Equal(0, Game.OverloadedIntensityStacks(player, t + 20.0));
+        VerifySocketedMarkOnHit(f);
+    }
+
+    static void VerifySocketedMarkOnHit(TriggeredSummonTests.Fixture fixture)
+    {
+        var player = fixture.Player;
+        ushort mark = fixture.Equip(("Assassin's Mark", 20), ("Mark On Hit Support", 20)).First();
+        var gem = Game.SupportedSkill(player, mark);
+        Assert.True(gem.Stats.GetValueOrDefault(Stat.TriggerOnAttackHitAgainstRareOrUnique) > 0);
+        uint cost = (uint)Game.SupportedStats(player, mark)[Stat.ManaCost];
+        Assert.True(cost > 0);
+        var stats = new Dictionary<uint, int>();
+        var random = new Random(1855);
+        SpawnedMonster Target(uint id, MonsterRarity rarity) =>
+            player.Area.Monsters[id] = new("mark target", new(100, 100, 0), 0, 0, 2000)
+                { ObjectId = id, Hostile = true, Rarity = rarity };
+        void Hit(SpawnedMonster target, double now, bool spell = false, bool own = true) =>
+            Game.AilmentsOnHitLocked(player, target.ObjectId, target, DamagePacket.Empty, spell, false,
+                100, stats, null, now, random, playerHit: own);
+        var normal = Target(500, MonsterRarity.Normal);
+        var rare = Target(501, MonsterRarity.Rare);
+        var unique = Target(502, MonsterRarity.Unique);
+        uint mana = player.PlayerMana;
+        Hit(normal, 10);
+        Hit(unique, 10, spell: true);
+        Hit(unique, 10, own: false);
+        player.Reservations.Secondary = true;
+        Hit(unique, 10);
+        player.Reservations.Secondary = false;
+        Assert.Equal(mana, player.PlayerMana);
+        player.PlayerMana = 0;
+        Hit(unique, 10);
+        Assert.False(player.SkillReadyAt.ContainsKey(gem.Effect));
+        Assert.Empty(unique.Curses.All);
+
+        player.PlayerMana = mana;
+        Hit(unique, 10);
+        Assert.Equal(mark, Assert.Single(unique.Curses.All).Value.Skill);
+        Assert.Empty(normal.Curses.All);
+        Assert.Empty(rare.Curses.All);
+        Assert.Equal(mana - cost, player.PlayerMana);
+        Assert.Equal(14, player.SkillReadyAt[gem.Effect], 6);
+        Hit(rare, 13.999);
+        Assert.Empty(rare.Curses.All);
+        Hit(rare, 14);
+        Assert.Empty(unique.Curses.All);
+        Assert.Equal(mark, Assert.Single(rare.Curses.All).Value.Skill);
+        Assert.Equal(mana - 2 * cost, player.PlayerMana);
     }
 
     [Fact]

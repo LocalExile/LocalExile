@@ -585,7 +585,7 @@ public static partial class EffectRules
 
 public static partial class Game
 {
-    sealed record ItemMarkSource(ushort Skill, WornGrantedSkills.Grant Grant, EffectRules.FastPathSet.MarkRule Rule);
+    sealed record ItemMarkSource(ushort Skill, WornGrantedSkills.Grant Grant, EffectRules.FastPathSet.MarkRule Rule, string Family);
     sealed record ItemMarks(PlayerInventories Items, long Changes, LeagueRuntime League, EffectRules.FastPathSet Rules, ItemMarkSource[] Sources);
     static readonly RuleTable<Player, ItemMarks> ItemMarksByPlayer = new();
 
@@ -604,7 +604,7 @@ public static partial class Game
             foreach (var source in PlayerSkillSourcesNow(player))
                 if (source.WornGrant is { } grant)
                     foreach (var rule in rules.Marks(skills, grant))
-                        equipped.Add(new(source.Id, grant, rule));
+                        equipped.Add(new(source.Id, grant, rule, EffectRules.MarkFamily(grant.EffectId)!));
             sources = [.. equipped];
         }
         ItemMarksByPlayer.AddOrUpdate(player, new(items, items.Changes, league, rules, sources));
@@ -628,18 +628,7 @@ public static partial class Game
             if (!gem.RequirementsMet || gem.WornGrant != source.Grant || GemSkillInstanceDisabled(player, effect, source.Skill, triggered: true) is not null)
                 continue;
             var cooldown = CooldownForSkill(player, source.Skill);
-            if (!PayMana(player, source.Skill, out uint mana, out uint life, 100, triggered: true)) continue;
-            int ms = cooldown?.BaseMilliseconds ?? SkillsFor(player).CooldownMs(effect, gem.Level);
-            double rate = cooldown?.RecoveryRate ?? 1;
-            player.SkillReadyAt[effect] = ms == 0 ? now : rate > 0 ? now + ms / (1000d * rate) : double.PositiveInfinity;
-            ApplyCurseDataLocked(player, target, source.Skill, EffectRules.MarkFamily(source.Grant.EffectId)!,
-                gem.Stats, now, false, null, 0, 1);
-            if (mana != 0 || life != 0)
-            {
-                player.Frames.Area?.Life.Resend(player);
-                if (player.ProjectileRuntime is { Active: true } session)
-                    session.Enqueue(() => SendSkillCost(player, life, "item mark cost"));
-            }
+            TriggerMarkOnHitLocked(player, target, source.Skill, gem, source.Family, now, supportStats: null, itemCooldown: cooldown);
         }
     }
 }

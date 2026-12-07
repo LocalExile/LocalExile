@@ -149,6 +149,7 @@ public sealed class ItemEffectRuleTests
                 { Hostile = true, Rarity = rarity, ObjectId = id };
         var rare = Target(401, MonsterRarity.Rare);
         var unique = Target(402, MonsterRarity.Unique);
+        var bystander = Target(400, MonsterRarity.Rare); // Same position, lower id than either hit target.
         var normal = Target(403, MonsterRarity.Normal);
         var magic = Target(404, MonsterRarity.Magic);
         Item Ring(string mod) => ItemCatalog.Create(Program.Items.Find("Iron Ring")!) with
@@ -163,6 +164,8 @@ public sealed class ItemEffectRuleTests
         Assert.Equal(8, grant.Level);
         Assert.NotNull(Game.GemSkillInstanceDisabled(player, grant.Effect, grant.Id));
         Assert.Null(Game.GemSkillInstanceDisabled(player, grant.Effect, grant.Id, triggered: true));
+        battle.StatOverrides[Stat.SelfFireDamageOnSkillUse] = 250;
+        uint initialLife = player.PlayerLife;
         uint initial = player.PlayerMana;
         Hit(normal, 1);
         Hit(magic, 1);
@@ -209,5 +212,7 @@ public sealed class ItemEffectRuleTests
         rare.Curses.Clear();
         Hit(rare, 6);
         Assert.Empty(rare.Curses.All);
+        Assert.Empty(bystander.Curses.All);
+        Assert.Equal(initialLife, player.PlayerLife);
     }
 }
