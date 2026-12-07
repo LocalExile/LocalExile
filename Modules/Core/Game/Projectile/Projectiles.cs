@@ -1114,6 +1114,8 @@ public static partial class Game
                 ? shot.ActualCaster ?? StatSourceValues(Player) : null;
             if (MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
                     projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal))
+            {
+                MonsterSkills.RecordGraviciusBlock(Player, target, contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit, at);
                 return ProjectileHitResult.Blocked;
             }
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
@@ -1424,6 +1426,10 @@ public static partial class Game
                         contact.Projectile.ReactionRandomSource) : null,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at));
             if (hit is null) return ProjectileHitResult.Miss;
+            MonsterSkills.RecordGraviciusArmour(Player, target, mitigated, takenRules,
+                critical ? Math.Max(0, BifurcatedCriticalMultiplier(multiplier, twiceCritical)) / 100d : 1, at);
+            if (ownHit && !shot.Spell)
+                ShieldFirstContactBlockLocked(Player, target, shot.CriticalRoll, player, at);
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune) LeechFromTotemHitLocked(Player, target, directDamage, at, player, totemPhysicalLeech);
             if (!immune) steel?.Targets.Add(contact.Target);

@@ -1373,6 +1373,7 @@ public static partial class MonsterSkills
             buffs.TrailSeconds = use.Seconds;
         }
         m.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
+        if (IsGraviciusShield(m, effect)) ArmGraviciusShield(player, m, use, buff, until);
         // Each use is a buff of its own (its tag), with its countdown and any definition-required tail/behaviour data.
         if (use.BuffRow > 0)
             player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, caster, use.Stats, use.Seconds, tag: buff));

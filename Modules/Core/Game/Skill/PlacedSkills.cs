@@ -1737,6 +1737,7 @@ public static partial class Game
                 ? Math.Max(0, 1 + placed.Own.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal) / 100d) : 1;
             var cull = fireTrap ? Cull.Of(null, placed.Own, critical, spell) with { RecoverLifePct = 0 } : default;
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: centre, cull: cull, critical: fireTrap && critical) is not { } hit) continue;
+            MonsterSkills.RecordGraviciusArmour(player, m, mitigated, takenRules, Math.Max(0, criticalDamageMultiplier) / 100d, now);
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             if (ElementalOverloadCritLocked(player, placed.Skill, SkillsFor(player).EffectId(placed.Effect), owner, critical)
                 is { } overload)

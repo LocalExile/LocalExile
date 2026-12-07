@@ -816,6 +816,7 @@ public static partial class Game
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} ({m.Label}) blocked");
                     QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
+                    MonsterSkills.RecordGraviciusBlock(player, m, prehit.Hit.Scale(splashDamageMore), contactAt);
                     return true;
                 }
                 if (!isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));

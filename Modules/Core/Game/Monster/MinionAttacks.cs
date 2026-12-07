@@ -110,7 +110,12 @@ public static partial class Game
             int evasion = UnderBlind(player, targetId, EnemyEvasionAt(t, t.Effects, Monsters.BaseEvasion(t.Variety, t.Level) ?? 0, now));
             if (!DamageModel.Hits(MonsterAdditionalEvasion(t, DamageModel.AccuracyHitChance(evasion, hitAccuracy)), random.Next(100))) return null;
         }
-        if (!a.Secondary && MonsterBlocks(t, random, spell: a.Spell)) return null;
+        if (!a.Secondary && MonsterBlocks(t, random, spell: a.Spell))
+        {
+            if (MonsterSkills.HasGraviciusShield(t, now))
+                MonsterSkills.RecordGraviciusBlock(player, t, FriendlyHitAgainst(m, a, t, now, addedFire), now);
+            return null;
+        }
         var supportedFromBeast = BeastSupportedAttack(player, id, m, a, now, out var beast);
         var supported = beastAttack ?? supportedFromBeast;
         MinionHitProfile? profile = null;
@@ -175,6 +180,7 @@ public static partial class Game
         uint shieldBefore = feedingFrenzy ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
             cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return null;
+        if (!a.Secondary) MonsterSkills.RecordGraviciusArmour(player, t, mitigated, new(0, 0, ignorePhysical), 1, now);
         bool knockedBack = false;
         if (supported is not null && beast is not null)
         {
