@@ -371,7 +371,7 @@ public static class CurrencyEffects
             or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
             or LesserEldritchEmber or GreaterEldritchEmber or GrandEldritchEmber or ExceptionalEldritchEmber
-            or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling;
+            or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or ReflectingMist;
 
     static int? ActionTier(string action, string prefix) =>
         action.StartsWith(prefix, StringComparison.Ordinal)
@@ -513,6 +513,8 @@ public static class CurrencyEffects
     /// fractured: it moves to the front of the explicits and from then on no currency removes or changes it (Scouring,
     /// Chaos, Annulment, Divine, Vaal …).</summary>
     public static Item? Fracture(Item item, ItemRolls rolls, Random random) => rolls.Fracture(item, random);
+
+    public const string ReflectingMist = "Metadata/Items/Currency/ReflectiveMist";
 
     public const string MirrorOfKalandra = "Metadata/Items/Currency/CurrencyDuplicate";
 

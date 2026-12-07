@@ -2260,6 +2260,55 @@ public static partial class Game
 
     /// <summary>The result of applying a currency to an item, or null when the currency refuses the target. The random is
     /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit.</summary>
+    static (Item First, Item Second)? ReflectJewellery(ItemCatalog catalog, ItemRolls rolls, Item item, Random random)
+    {
+        if (item is not { Rarity: ItemRarity.Rare, Identified: true, Synthesised: false, Influences: ItemInfluence.None }
+            || item.Sockets.Count != 0 || item.SkinTransferSource is not null || !rolls.Modifiable(item)
+            || catalog.ByHash(item.TypeHash) is not { Class: "Ring" or "Amulet" })
+            return null;
+
+        List<int> reflected = [];
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var mod = item.Mods[i];
+            if (mod.Section != ModSection.Explicit) continue;
+            // Domain 26 is the still-veiled placeholder, not a revealed Syndicate modifier.
+            if (catalog.Mods.ByHash(mod.Hash) is not { } def || def.Domain == 26) return null;
+            if (!def.Unscalable && mod.Values.Any(value => value != 0)) reflected.Add(i);
+        }
+        if (reflected.Count == 0) return null;
+
+        // 3.29 lowered the average. The server uses a conservative range pending an exact distribution.
+        int multiplier = random.Next(60, 71);
+        var firstGetsPositive = reflected.Select(_ => random.Next(2) == 0).ToArray();
+        if (reflected.Count > 1 && firstGetsPositive.All(positive => positive == firstGetsPositive[0]) && random.Next(10) != 0)
+        {
+            int flip = random.Next(reflected.Count);
+            firstGetsPositive[flip] = !firstGetsPositive[flip];
+        }
+        var first = item.Mods.ToArray();
+        var second = item.Mods.ToArray();
+        for (int slot = 0; slot < reflected.Count; slot++)
+        {
+            int i = reflected[slot];
+            var mod = item.Mods[i];
+            var positive = mod with
+            {
+                Values = [.. mod.Values.Select(value =>
+                    (int)(Math.Min(int.MaxValue, Math.Abs((long)value) * multiplier / 40) * Math.Sign(value)))],
+            };
+            var negative = catalog.Mods.ByHash(mod.Hash) is { } definition
+                && catalog.Mods.ById(definition.Id + "Inverted") is { } inverted
+                && inverted.Stats.Count == mod.Values.Count
+                    ? positive with { Hash = inverted.Hash }
+                    : positive with { Values = [.. positive.Values.Select(value => -value)] };
+            first[i] = firstGetsPositive[slot] ? positive : negative;
+            second[i] = firstGetsPositive[slot] ? negative : positive;
+        }
+        var baseItem = ItemRolls.ClearForesee(item) with { Mirrored = true };
+        return (baseItem with { Mods = first }, baseItem with { Mods = second, Note = null });
+    }
+
     internal static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
     {
         const string Wisdom = "Metadata/Items/Currency/CurrencyIdentification";
@@ -2268,6 +2317,8 @@ public static partial class Game
         return type?.Id switch
         {
             Wisdom => target.Identified || !target.Components.Contains("Mods") ? null : target with { Identified = true },
+            CurrencyEffects.ReflectingMist when ItemsFor(player).CurrencyAction(type!) == "reflect_jewelry" =>
+                ReflectJewellery(ItemsFor(player), RollsFor(player), target, random)?.First,
             CurrencyEffects.ChromaticOrb => ItemsFor(player).ByHash(target.TypeHash) is { } targetType
                 && !HasFixedWhiteSockets(target, ItemsFor(player).Mods)
                 ? CurrencyEffects.Chromatic(target, ItemsFor(player).Requirements(targetType), random) : null,
@@ -2410,6 +2461,25 @@ public static partial class Game
             if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is { } refusal)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, {refusal}{where}");
+                return;
+            }
+            if (type?.Id == CurrencyEffects.ReflectingMist && ItemsFor(player).CurrencyAction(type) == "reflect_jewelry")
+            {
+                if (ReflectJewellery(ItemsFor(player), RollsFor(player), target.Item, random) is not { } pair)
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Reflecting Mist on item {target.Id}: ineligible jewellery{where}");
+                    return;
+                }
+                Item first = foreseeing && player.ForesightRequest is { } request
+                    && request.TargetId == target.Id && request.CurrencyId == used.Id && request.Seed == target.Item.ForeseeSeed
+                    && request.Preview is { } preview
+                    ? preview : pair.First;
+                if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type.Name,
+                        first, pair.Second, expectedTarget: target.Item) is { Changed: { } firstHalf, Held: { } secondHalf })
+                {
+                    player.ForesightRequest = null;
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Reflecting Mist ({used.Id}): reflected {firstHalf.Id} and {secondHalf.Id}{where}");
+                }
                 return;
             }
             // Mirror of Kalandra: a mirrored copy of the target goes onto the (empty) cursor, as if picked up, for the player to
