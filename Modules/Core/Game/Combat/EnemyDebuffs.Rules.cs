@@ -992,6 +992,7 @@ public static partial class Game
             foreach (var hinder in hinders) Next(hinder.Until);
         Next(m.CoveredInAshUntil); Next(m.DebilitatedUntil);
         Next(m.CoveredInFrostUntil);
+        Next(PresentCorrosionLocked(player.Area, id, m, now));
         foreach (double until in m.ExposureUntil) Next(until);
         foreach (var stack in m.Withered) Next(stack.Until);
         if (impaleStacks > 0) Next(impaleEarliest);

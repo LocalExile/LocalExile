@@ -315,7 +315,7 @@ public static partial class Game
         => MonsterTakesMitigatedCore(m, mitigated, spell, now, BearTrapDamageTaken(m, now), ignorePhysicalReduction, random);
 
     static double MonsterPhysicalReduction(SpawnedMonster m, double physical, double now) =>
-        HitMitigation.PhysicalReduction(Monsters, m, physical, m.Effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+        HitMitigation.PhysicalReduction(Monsters, m, physical, m.Effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled, now);
 
     static double PhysicalAfterReduction(double physical, double reduction, bool ignore, int overwhelm)
     {
@@ -379,8 +379,7 @@ public static partial class Game
         if (finalDamage <= 0 || rawChaos <= 0 || m.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
         var e = m.Effects;
         double physical = mitigated[DamageType.Physical].Min;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, physical,
-            e.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+        double physReduction = MonsterPhysicalReduction(m, physical, now);
         if (rules.IgnorePhysicalReduction && physReduction > 0) physReduction = 0;
         else if (rules.OverwhelmPhysicalReduction > 0 && physReduction > 0)
             physReduction = Math.Max(0, physReduction - rules.OverwhelmPhysicalReduction);
@@ -463,8 +462,7 @@ public static partial class Game
         double now = double.NaN)
     {
         var effects = m.Effects;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, mitigated[DamageType.Physical].Min,
-            effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+        double physReduction = MonsterPhysicalReduction(m, mitigated[DamageType.Physical].Min, now);
         double physicalFactor = effects[Stat.PhysicalImmunity] != 0 ? 0 : Math.Max(0, 1 - physReduction / 100.0)
             * (1 + MaimedPhysicalTaken(m, now) / 100.0)
             * MonsterArcticArmourHitFactor(m, effects[Stat.NewArcticArmourPhysicalDamageTakenWhenHitPlusPctFinal], now);
@@ -481,8 +479,7 @@ public static partial class Game
         double now, HitTakenRules rules)
     {
         var effects = m.Effects;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, mitigated[DamageType.Physical].Min,
-            effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+        double physReduction = MonsterPhysicalReduction(m, mitigated[DamageType.Physical].Min, now);
         if (rules.IgnorePhysicalReduction && physReduction > 0) physReduction = 0;
         else if (rules.OverwhelmPhysicalReduction > 0 && physReduction > 0)
             physReduction = Math.Max(0, physReduction - rules.OverwhelmPhysicalReduction);
@@ -713,8 +710,10 @@ public static partial class Game
     static int EnemyEvasionAt(SpawnedMonster monster, MonsterModEffects effects, int basis, double now,
         Player? attacker = null)
     {
+        int corrosion = CorrosionStacks(monster, now);
+        int ApplyCorrosion(int evasion) => corrosion == 0 ? evasion : (int)Math.Max(0, (long)evasion - 1000 * corrosion);
         if (attacker is null || !HitEvasionSources.TryGetValue(monster, out var sources))
-            return effects.Evasion(basis);
+            return ApplyCorrosion(effects.Evasion(basis));
 
         int reduced = 0;
         foreach (var (source, at) in sources)
@@ -728,9 +727,9 @@ public static partial class Game
                 reduced = Math.Min(0, source.Pools.RecentlyHitEnemyEvasionPct);
         }
         if (sources.Count == 0) HitEvasionSources.Remove(monster);
-        if (reduced == 0) return effects.Evasion(basis);
+        if (reduced == 0) return ApplyCorrosion(effects.Evasion(basis));
         long increased = (long)effects[Stat.EvasionRatingPlusPct] + reduced;
-        return ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d)));
+        return ApplyCorrosion(ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d))));
     }
 
     static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at)

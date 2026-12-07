@@ -802,8 +802,7 @@ public static partial class Game
             GainFromAttackAilmentLocked(player, true, ChargeType.Frenzy, Stat.GainFrenzyChargeOnCriticalStrikeAtCloseRangePct);
         // The physical part counts after the monster's armour + physical reduction and its Maim, as the hit's damage does.
         double physRaw = mitigated[DamageType.Physical].Min;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, physRaw,
-            m.Effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+        double physReduction = MonsterPhysicalReduction(m, physRaw, now);
         var taken = mitigated.Select((type, range) => range.Scale(factor
             * (type == DamageType.Physical
                 ? Math.Max(0, 1 - physReduction / 100.0)
