@@ -62,6 +62,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - BearTrapAltX and BearTrapRoyale route through Bear Trap snare and proximity checks; Mark on Hit scales its trigger
   cooldown by support cooldown and recovery speed; Overloaded Intensity activates its 10s spell crit buff after six
   lost Intensity stacks.
+- Frostblink validates landing before committing cooldown and cost at the send gate; Phase Run secondary melee damage
+  keeps its native buff duration while scoping slow melee swing extension to the triggering action; shared-instance
+  elemental and consecrated ground enemy damage-taken debuffs track per-source attribution; remaining damage grounds
+  carry Item Quantity and Item Rarity support bonuses; restored saves filter `[DNT]` and out-of-range placeholder gem
+  variants; equipment Focus affixes apply conditional stats and instant on-focus triggers; Volatile Dead and Stormbind
+  support Spell Totem proxies.
 - Gorgon's Gaze grants Summon Petrification Statue, applying a cone gaze slow and petrification after sustained ticks;
   crafted Brine King, Lunaris, Solaris, and Arakaali Aspects toggle with reservation and buffs; legacy glove enchants
   and Unyielding Flame trigger on matching hit, kill, when-hit, or critical conditions; item-granted Fire Burst,
@@ -248,6 +254,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Summoned followers stop pathless walk orders and retry when a route becomes available.
 - Spell-totem summons keep their minion identity instead of inheriting their summoning skill's totem flags.
+- Spell Totem Support applies its final damage penalty canonically across area spell totems, Earthbreaker Support
+  places slam ancestral totems, channelled spell totems run Flameblast/Blight/Scorching Ray/Incinerate/Storm Burst/
+  Divine Ire, Vaal Flameblast and Vaal Blight execute their staged bursts/waves, Ngamahu's Flame and Reliquarian
+  trigger Molten Burst on melee hit, Abberath's Hooves runs footstep explosions, and mixed golem casts trim to cap.
 - The Crustacean's Call applies Crab Totem Support's damage penalty to hits, damaging ailments, and skill damage over time. Crab totems
   path toward enemies before casting when the spell needs a closer or clear position.
 - Held summon casts each raise their minion: the next cast or a walk does not cancel a cast whose mana was paid.
@@ -674,7 +684,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Invention scales trap and mine area and damage for each whole second before triggering, including placed Contagion.
   High-Impact Mine applies stacking double-damage chance against enemies in range of armed mines.
   Mine throws check reservation before paying or spending a cooldown. Multi-mine throws use the available room and replace the oldest mines only as needed.
-  A sequence starts at the armed mine nearest the targeted point. Each detonation selects the next armed mine in range.
+  A sequence starts at the nearest ready mine (including newly thrown mines mid-air), chains in range, and Skitterbots
+  yield to mines already scheduled for player detonation. Active traps and mines report their live HUD counter.
   Blastchain scales damage by the number of mines already detonated in the same sequence.
   Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.
   Reservation efficiency applies to those mines separately from the cost of throwing them.
@@ -773,6 +784,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Shockwave Totem of Authority centres each nova on its owner's position when the cast releases.
   A lockstep non-spell totem placement's hold takes the client's own Move, as GGG's servers do.
   A Focused Ballista totem fires only when due with an owner attack it has not spent.
+- With `nova_spells_cast_at_target_location` (Astral Projector), Shockwave Totem's nova goes off on the nearest
+  targetable monster in its range instead of around the totem.
 - Searing Bond totems burn enemies along their links, and Searing Bond of Detonation leaves a timed area burn at cap.
 - Artillery Ballista's mortar volleys, including Cross Strafe and Focus Fire (checked offline).
   Docs: [11](../docs/protocol/11-skills.md) §10g.
@@ -787,10 +800,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Energy Shield when the player kills an enemy, Onslaught and basic percentage-based charge gains on kill and their
   shield, dual-wield, frozen-enemy and poison-count variants, item-granted marks on hit and Svalinn's socketed spell on
   block.
-  Recovery rules also cover enemies that were ignited, chilled, shocked or frozen at death.
+  Recovery rules also cover ignited, chilled, shocked, frozen, poisoned, cursed and Withered deaths, pool losses on
+  kill, and on-block recovery, buffs and debuffs with per-actor active rule sets.
   Player and hostile monster skill hits share the Frenzy and Power charge rules.
   The separate Power-on-hit roll is player-only.
   Ice Bite uses the same frozen-kill rule for a player and a supported minion; the killer gains the Frenzy Charge.
+- Skill casts and AoE sweeps run through the decomposed `SkillCastContext` pipeline reusing scoped gem/player stats.
+  Fourteen Harvest alt-quality weapon and armour enchants are wired with per-hand local weapon crit and range.
 - Onslaught on kill and from a Silver Flask. Docs: [13](../docs/protocol/13-items.md) Â§8a.
 - Rampage and Soul Eater from item stats, with Soul Ascension's souls from hits on rare and unique enemies.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.
@@ -894,6 +910,24 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.
 - Whirling Blades selects targets along its resolved slide and hits them in travel order.
+- Suspend in Time records up to three manual non-channelled spell casts and replays them from sand mirages.
+- Flame Dash deals direct spell hits along its departure, travel segment, and landing.
+- Hexblast prioritizes hexed enemies when untargeted/triggered and removes a hex only from the primary target.
+- Spell Cascade applies flanking curse waves in staggered steps (0.10 s / 0.20 s) for overlap and Vixen's timing.
+- Leech per-minute display truncates integer rates and shares fractional carry between instant and periodic recovery.
+- Triumvirate Authority rolls three distinct modifiers from its 13-modifier Vaal support pool.
+- `CastSocketedSpellsOnShockedEnemyKillUnique__1` triggers socketed spells when killing shocked enemies.
+- Alchemist's Mark resets its per-player timers on area change; Blight replaces weakest stacks at cap; Galvanic Field
+  triggers from non-hit player shock sources as well as hit shocks.
+- Mercenary companions spawn temporary bow clones on Blink Arrow / Mirror Arrow (`BlinkArrowMercenary`,
+  `MirrorArrowMercenary`).
+- Delirium `AfflictionSplit*` monster grants resolve their native `AfflictionSplitDemons` varieties via
+  `alternate_minion`, and `GeometryTrigger` monster skills resolve child `GrantedEffect` subskills generically.
+- Mana-Infused Staff resets its block wave cooldown across area changes and catches inward-moving enemies; Cursed Ground
+  triggers Doom Blast on hex removal and marks Bursting Toad costs as triggered; Bodyswap uses native radius and emits
+  corpse explosion art; Exsanguinate chain range uses floating-point scaling; Divine Ire beam includes caster origin,
+  Void Sphere skips knockback-immune/untargetable targets, Hydrosphere syncs ailment visuals on hit, and Tornado skips
+  untargetable chase targets.
 
 ## Not working yet
 

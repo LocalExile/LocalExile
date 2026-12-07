@@ -164,7 +164,6 @@ public static partial class Game
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Block);
             if (enemy) TryQueueManaStaffWave(player, now);
             if (ItemEffectRules.Enabled) CastSocketedSpellOnBlock(player, now, attacker);
-            ApplyOnBlockEffectsLocked(player, PlayerStatValues(player), attacker, now);
         }
         if (suppressed)
         {

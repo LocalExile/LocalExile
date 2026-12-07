@@ -4,6 +4,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    public const string VaalBlightEffect = "VaalBlight";
     const ushort BlightBuffRow = 813; // new_blight has no per-record recovery values.
     static readonly RuleTable<GameArea, BlightArea> BlightMonsters = new();
     static readonly RuleTable<SpawnedMonster, BlightDebuff> BlightDebuffs = new();
@@ -48,17 +49,21 @@ public static partial class Game
 
         public void Add(BlightLayer layer)
         {
-            int count = 0, earliest = -1;
+            int count = 0, replace = -1;
             for (int i = 0; i < Layers.Count; i++)
             {
                 var current = Layers[i];
                 if (ReferenceEquals(current.Cast, layer.Cast)) return;
                 if (current.Cast.Spreads != layer.Cast.Spreads) continue;
                 count++;
-                if (earliest < 0 || current.Until < Layers[earliest].Until) earliest = i;
+                if (replace < 0 || current.Cast.Dps < Layers[replace].Cast.Dps
+                    || current.Cast.Dps == Layers[replace].Cast.Dps && current.Until < Layers[replace].Until)
+                    replace = i;
             }
             if (count < layer.Cast.Limit) Layers.Add(layer);
-            else if (earliest >= 0 && layer.Until > Layers[earliest].Until) Layers[earliest] = layer;
+            else if (replace >= 0 && (layer.Cast.Dps > Layers[replace].Cast.Dps
+                || layer.Cast.Dps == Layers[replace].Cast.Dps && layer.Until > Layers[replace].Until))
+                Layers[replace] = layer;
         }
     }
 
@@ -69,6 +74,81 @@ public static partial class Game
     static (double Until, int Slow) BlightHinder(SpawnedMonster monster, double now) =>
         BlightDebuffs.TryGetValue(monster, out var state) && state.HinderUntil > now
             ? (state.HinderUntil, state.Slow) : default;
+
+    internal static void ScheduleVaalBlight(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        (int X, int Y) aim, int castMs, double startedAt, VaalUseReservation vaalUse, Func<bool> current)
+    {
+        using var mutation = ProjectileMutation(player, advance: false);
+        var session = ProjectilesFor(player);
+        if (!session.Active) return;
+        var source = SupportedSkill(player, gem.Id);
+        var own = source.Stats;
+        var caster = CharacterPlayerStats(player);
+        int Own(uint k) => own.GetValueOrDefault(k);
+        int Player(uint k) => caster.GetValueOrDefault(k);
+        int Get(uint k) => Own(k) + Player(k);
+        int maximum = Math.Max(1, Own(Stat.DisplayMaxBlightStacks));
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own,
+            SkillDurationModifiers.Kinds.Vaal);
+        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Player, Own,
+            SkillDurationModifiers.Kinds.Vaal);
+        if (seconds <= 0) return;
+
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
+        if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
+        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
+        double more = vaalUse.PactDamageMore;
+        foreach (uint stat in ChaosAreaDotSupportMore)
+            more *= Math.Max(0, 1 + Own(stat) / 100d);
+        double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
+            : Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
+                * DamageStats.SkillDotMore(DamageType.Chaos, Get);
+        dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
+        int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
+        int chaosTaken = Get(Stat.HinderEnemyChaosDamageTakenPlusPct);
+        int regeneration = Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
+        int baseRadius = SkillRadius(player, 20, own, spell: true, gem.Effect, caster);
+        double contactDelay = castMs / 1000d * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        var lifetime = CombatLifetime;
+        int epoch = player.ProjectileEpoch;
+        var originAtCast = SpellCentre(player, gem.Effect, player.Walk.Position(startedAt), aim);
+        double[] waveDelays = [0, 0.35, 0.70];
+        double[] waveScales = [1.0, 1.5, 2.0];
+        bool validCast = false;
+        bool Valid() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime)
+            && !player.Closed && !player.LeavingArea && player.ProjectileEpoch == epoch;
+
+        for (int w = 0; w < waveDelays.Length; w++)
+        {
+            double waveScale = waveScales[w];
+            bool first = w == 0;
+            long due = Math.Max(session.Runtime.Now + 1, GameServer.Core.Projectiles.ProjectileRuntime.Time(startedAt + contactDelay + waveDelays[w]));
+            session.ScheduleContact(due, Valid, () =>
+            {
+                if (first)
+                    validCast = current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration
+                        && SameTriggerSource(source, SupportedSkill(player, gem.Id));
+                if (!validCast) return;
+                double now = ProjectileWorldTime(player);
+                int radius = (int)Math.Round(baseRadius * waveScale);
+                var cast = new BlightCast(player, dps, maximum, Spreads: false);
+                foreach (var (id, monster) in player.Area.MonstersNear(originAtCast, radius))
+                {
+                    if (monster is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                        || ArenaHazards.Untargetable(player, monster)) continue;
+                    if (Dist(originAtCast, monster.Walk.Position(now)) > radius) continue;
+                    var state = BlightOn(player.Area, id, monster, now);
+                    state.Accrue(monster, now);
+                    double rate = Math.Max(.25, monster.RecipientDebuffRate);
+                    ApplyBlightHinderLocked(monster, state, slow, hinder / rate, regeneration, chaosTaken, now);
+                    state.Add(new(cast, now + seconds / rate));
+                    PresentBlight(player.Area, id, state);
+                }
+            });
+        }
+    }
 
     static double BlightRegenerationFactor(SpawnedMonster monster, double from, double to)
     {
@@ -131,19 +211,8 @@ public static partial class Game
                 var state = BlightOn(player.Area, id, monster, now);
                 state.Accrue(monster, now);
                 double rate = Math.Max(.25, monster.RecipientDebuffRate);
-                if (state.Layers.Count == 0 && state.HinderUntil <= now && slow > 0 && hinder > 0
-                    && monster.Effects[Stat.ImmuneToHinder] == 0 && monster.Effects[Stat.YouCannotBeHindered] == 0)
-                {
-                    state.Slow = Math.Clamp((int)Math.Round(slow * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
-                    if (state.Slow > 0)
-                    {
-                        state.HinderFrom = now;
-                        state.HinderUntil = now + hinder / rate;
-                        state.Regeneration = regeneration;
-                        RecordHinderChaosTakenLocked(monster, now, hinder / rate, Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
-                        monster.PresentationChanged?.Invoke();
-                    }
-                }
+                if (state.Layers.Count == 0 && state.HinderUntil <= now)
+                    ApplyBlightHinderLocked(monster, state, slow, hinder / rate, regeneration, Get(Stat.HinderEnemyChaosDamageTakenPlusPct), now);
                 state.Add(new(cast, now + seconds / rate));
                 PresentBlight(player.Area, id, state);
                 if (ServerTrace.Skills)
@@ -151,6 +220,22 @@ public static partial class Game
                         $"dps={dps:F2} duration={seconds / rate:F2} hinderUntil={state.HinderUntil:F3} now={now:F3}");
             }
         }
+    }
+
+    static void ApplyBlightHinderLocked(SpawnedMonster monster, BlightDebuff state, int slow, double duration,
+        int regeneration, int chaosTaken, double now)
+    {
+        if (slow <= 0 || duration <= 0 || monster.Effects[Stat.ImmuneToHinder] != 0
+            || monster.Effects[Stat.YouCannotBeHindered] != 0) return;
+        int applied = Math.Clamp((int)Math.Round(slow * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
+        if (applied <= 0) return;
+        bool active = state.HinderUntil > now;
+        state.Slow = active ? Math.Max(state.Slow, applied) : applied;
+        state.HinderFrom = now;
+        state.HinderUntil = Math.Max(state.HinderUntil, now + duration);
+        state.Regeneration = active ? Math.Min(state.Regeneration, regeneration) : regeneration;
+        RecordHinderChaosTakenLocked(monster, now, duration, chaosTaken);
+        monster.PresentationChanged?.Invoke();
     }
 
     static void SpreadBlightLocked(GameArea area, SpawnedMonster source, uint targetId, SpawnedMonster target, double now)

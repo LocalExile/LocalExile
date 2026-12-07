@@ -25,9 +25,11 @@ public static partial class Game
         public int Pulse, Maximum, Exposure;
     }
 
+    readonly record struct RaySource(Player Caster, uint TotemId = 0);
+
     sealed class RayBurn(double now)
     {
-        public readonly Dictionary<Player, RayMark> Marks = [];
+        public readonly Dictionary<RaySource, RayMark> Marks = [];
         public double Cursor = now, Carry;
         public Player? DamageOwner;
         public uint ShownSource;
@@ -40,13 +42,13 @@ public static partial class Game
             while (Cursor < now && Marks.Count > 0)
             {
                 double end = now, best = 0;
-                foreach (var mark in Marks.Values)
+                foreach (var (source, mark) in Marks)
                 {
                     if (mark.Until <= Cursor) continue;
                     end = Math.Min(end, mark.Until);
                     if (mark.Dps <= best) continue;
                     best = mark.Dps;
-                    DamageOwner = mark.Beam.Caster;
+                    DamageOwner = source.Caster;
                 }
                 Carry += best * factor * (end - Cursor);
                 Cursor = end;
@@ -57,9 +59,9 @@ public static partial class Game
         }
     }
 
-    sealed class RayMark(RayBeam beam)
+    sealed class RayMark
     {
-        public RayBeam Beam = beam;
+        public RayBeam? Beam;
         public int Pulse, Stages;
         public double Until, Dps;
     }
@@ -70,7 +72,7 @@ public static partial class Game
     static bool IsScorchingRay(string? effect) => effect is "ScorchingRay" or "ScorchingRayAltX" or "ScorchingRayAltY"
         or "ScorchingRayDivineUnique";
 
-    static bool HasScorchingRayDamage(GameArea area) =>
+    internal static bool HasScorchingRayDamage(GameArea area) =>
         ScorchingRayAreas.TryGetValue(area, out var rays) && rays.Targets.Count != 0;
 
     static void PayScorchingRayPulse(Player player, AimedPulseChannel channel, int effect, int action,
@@ -166,8 +168,9 @@ public static partial class Game
             area.Targets[id] = target;
             var burn = ScorchingRayBurns.GetValue(target, _ => new(now));
             burn.Accrue(target, now);
-            if (!burn.Marks.TryGetValue(player, out var mark))
-                burn.Marks[player] = mark = new(beam);
+            var source = new RaySource(player);
+            if (!burn.Marks.TryGetValue(source, out var mark))
+                burn.Marks[source] = mark = new();
             if (mark.Until <= now) mark.Stages = 0;
             if (!ReferenceEquals(mark.Beam, beam) || mark.Pulse != beam.Pulse || mark.Stages == 0)
             {
@@ -190,9 +193,9 @@ public static partial class Game
         int stages = 0;
         uint source = 0;
         if (living)
-            foreach (var mark in burn.Marks.Values)
+            foreach (var (key, mark) in burn.Marks)
                 if (mark.Until > now && mark.Stages > stages)
-                    (stages, source) = (mark.Stages, mark.Beam.Caster.Id);
+                    (stages, source) = (mark.Stages, key.Caster.Id);
 
         if (stages == burn.ShownStages && source == burn.ShownSource) return;
         if (burn.ShownStages != 0 && burn.ShownSource != source)

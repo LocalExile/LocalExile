@@ -144,8 +144,7 @@ public sealed partial class UltimatumModule
                 .Select(d => (State: d, Config: UltimatumTables.Daemon(d.Hash)!, Body: p.Area.Monsters[d.Id])).ToArray() : [];
             DamagePacket Dot((int X, int Y) position, bool minion)
             {
-                double physical = active ? live.BladeBlood.Where(b => Distance(position, (b.X, b.Y)) <= b.Radius)
-                    .Select(b => b.PhysicalPerSecond).DefaultIfEmpty().Max() : 0, chaos = 0;
+                double physical = active ? SawBlades.BloodAt(live.BladeBlood, position) : 0, chaos = 0;
                 foreach (var (state, config, body) in affecting)
                 {
                     if (config.Kind is not (UltimatumTables.DaemonKind.Cloud or UltimatumTables.DaemonKind.BloodRing or UltimatumTables.DaemonKind.Sand)) continue;

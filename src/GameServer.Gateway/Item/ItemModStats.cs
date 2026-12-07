@@ -245,7 +245,7 @@ public static class ItemModStats
 
     /// <summary>The game's increased-effect multiplication on one integer value, rounded down like the Adorned's
     /// jewel effect (Items.AdornedJewel).</summary>
-    static int Scale(int value, long percent) => percent == 0 ? value
+    internal static int Scale(int value, long percent) => percent == 0 ? value
         : (int)Math.Clamp(Math.Floor((decimal)value * (100 + percent) / 100), int.MinValue, int.MaxValue);
 
     /// <summary>Wide per-key attribute totals: retain them until complete raw-key replacement and bucket scaling.</summary>

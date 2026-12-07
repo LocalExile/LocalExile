@@ -280,7 +280,11 @@ public static partial class Game
             RecordGlacialCageAuraChill(m, player.Id, source, now, chill?.Until ?? now, glacialCage);
             var shock = m.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Shock, source, 0.5, now,
                 AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: false, owner: player.Id);
-            if (shock is not null) InflictedLocked(player, m, AilmentType.Shock, shock.Until);
+            if (shock is not null)
+            {
+                InflictedLocked(player, m, AilmentType.Shock, shock.Until);
+                player.ProjectileRuntime?.GalvanicOnShock(m, now);
+            }
             if (chill is not null || shock is not null) state.Current.Add(m);
             if (beforeChill != m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)
                 || beforeShock != m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now))

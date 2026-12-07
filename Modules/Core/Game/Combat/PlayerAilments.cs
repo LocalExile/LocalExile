@@ -124,8 +124,12 @@ public static partial class Game
                 && RandomRolls.Chance(reflectChance, 100, rng))
             {
                 int mag = (int)Math.Round(player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now));
-                InflictedLocked(player, reflectTarget, reflectTarget.Ailments.WithoutDamage(
-                    MonsterElementalAilments.Kind.Shock, 2, now, Get, k => reflectTarget.Effects[k], stated: Math.Max(5, mag)));
+                if (reflectTarget.Ailments.WithoutDamage(
+                    MonsterElementalAilments.Kind.Shock, 2, now, Get, k => reflectTarget.Effects[k], stated: Math.Max(5, mag)) is { } reflectedShock)
+                {
+                    InflictedLocked(player, reflectTarget, reflectedShock);
+                    player.ProjectileRuntime?.GalvanicOnShock(reflectTarget, now);
+                }
             }
         }
     }

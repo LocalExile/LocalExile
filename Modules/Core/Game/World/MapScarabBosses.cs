@@ -51,7 +51,7 @@ public static class MapScarabBosses
         foreach (var group in source.Where(s => s.PackId > 0).GroupBy(s => s.PackId))
         {
             var members = group.ToArray();
-            if (members.Any(s => s.Rarity == MonsterRarity.Unique)) continue;
+            if (members.Any(s => s.Rarity == MonsterRarity.Unique || s.AdditionalSource == MapStatMonsters.LabyrinthLabel)) continue;
             // Each group has its own stable draw: skipping an already replaced group cannot shift another's result.
             var random = new Random(unchecked((int)(seed ^ 0x50414e44u ^ (uint)group.Key * 0x9e3779b9u)));
             if (random.Next(100) >= chance) continue;
