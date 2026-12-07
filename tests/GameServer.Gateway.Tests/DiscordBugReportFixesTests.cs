@@ -96,8 +96,10 @@ public sealed class DiscordBugReportFixesTests : IDisposable
             var validMedium = ClusterJewels.Create(mediumType, ClusterJewels.FindTheme(mediumType.Cluster!, "Fire Damage"), 5, 1)!;
             Assert.Null(Game.PassiveJewelRefusal(player, 20, 0, validMedium));
             Game.ItemsOf(player).Add(PlayerInventories.PassiveJewels, 20, 0, validMedium);
-            Assert.True(Game.ClusterSlotOpen(player, 51));
             var layout = ClusterJewelLayout.For(20, validMedium)!;
+            Assert.False(Game.ClusterSlotOpen(player, 51));
+            player.Character.ClusterPassives.Add((ushort)(layout.Base + layout.ChildSockets[51]));
+            Assert.True(Game.ClusterSlotOpen(player, 51));
             Assert.True(Game.ClusterNodeExists(player, (ushort)(layout.Base + layout.EntryOffset)));
             Assert.False(Game.ClusterNodeExists(player, Game.MaxClusterNodeId));
             // Nested cluster jewel must be strictly smaller than its parent (Small fits inside Medium, another Medium does not).

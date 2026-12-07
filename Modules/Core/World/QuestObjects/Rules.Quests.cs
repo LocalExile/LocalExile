@@ -18,9 +18,12 @@ static partial class QuestobjectsRules
                 {
                     player.TutorialChest = chest; player.TutorialChestId = player.TakeObjectId();
                     bool opened = CharacterSaves.Load(CharacterName(player))?.Tutorial?.ChestOpened == true;
-                    await global::Game.SendWorldCreate(player, player.TutorialChestId, InstanceEntities.CreateObject(player.TutorialChestId,InstanceEntities.ObjectTypeHash(chest.Type),
-                        TutorialObjects.ChestBlob(chest,opened)), $"0x02bb tutorial support chest at ({chest.X},{chest.Y}), opened={opened}");
-                    await global::Game.SendWorldRecord(player, player.TutorialChestId, InstanceProtocol.EnterWakeZone(player.TutorialChestId),null);
+                    await global::Game.Private(player, async () =>
+                    {
+                        await global::Game.SendWorldCreate(player, player.TutorialChestId, InstanceEntities.CreateObject(player.TutorialChestId, InstanceEntities.ObjectTypeHash(chest.Type),
+                            TutorialObjects.ChestBlob(chest, opened)), $"0x02bb tutorial support chest at ({chest.X},{chest.Y}), opened={opened}");
+                        await global::Game.SendWorldRecord(player, player.TutorialChestId, InstanceProtocol.EnterWakeZone(player.TutorialChestId), null);
+                    });
                     await RegisterStationaryCollision(player,player.TutorialChestId,chest.Type,chest.X,chest.Y,0);
                     if (opened) await DropTutorialGem(player,true,chest.X,chest.Y);
                     return;
@@ -119,7 +122,7 @@ static partial class QuestobjectsRules
                 // Glyphs left on this instance's ground are not needed any more (their .it remove_flag).
                 foreach (var (gid, _) in player.Instance.Ground.All().Where(e => GlyphIndex(e.Item.Item) is not null))
                     if (player.Instance.Ground.Take(gid) is not null)
-                        await global::Game.SendWorldRemoval(player, gid, $"0x02bd remove glyph 0x{gid:x}: the glyphs are placed");
+                        await global::Game.Private(player, () => global::Game.SendWorldRemoval(player, gid, $"0x02bd remove glyph 0x{gid:x}: the glyphs are placed"));
             for (int i = 0; i < layout.Nests.Count && i < 0x10; i++)
             {
                 var nest = layout.Nests[i];
@@ -127,19 +130,19 @@ static partial class QuestobjectsRules
                 uint id = (opened ? OpenedNestFirstId : GlyphObjectFirstId) + (uint)i;
                 lock (player.GlyphNests) player.GlyphNests[id] = nest;
                 player.SetObjectBlocker(id, nest.At.X, nest.At.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true);
-                await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(nest.Type), GlyphQuest.NestBlob(nest.At, opened)),
-                    $"0x02bb Rhoa Nest 0x{id:x} {nest.Type} at ({nest.At.X}, {nest.At.Y}) with glyph {nest.Glyph + 1}, opened={opened}", wake: true, awaitBirth: false);
+                await global::Game.Private(player, () => global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(nest.Type), GlyphQuest.NestBlob(nest.At, opened)),
+                    $"0x02bb Rhoa Nest 0x{id:x} {nest.Type} at ({nest.At.X}, {nest.At.Y}) with glyph {nest.Glyph + 1}, opened={opened}", wake: true, awaitBirth: false));
             }
             if (layout.Wall is { } wall)
             {
-                await global::Game.SendWorldCreate(player, GlyphWallObjectId, () => InstanceEntities.CreateObject(GlyphWallObjectId, InstanceEntities.ObjectTypeHash(GlyphQuest.Wall), GlyphQuest.WallBlob(wall, placed)),
-                    $"0x02bb Glyph Wall 0x{GlyphWallObjectId:x} at ({wall.X}, {wall.Y}), {(placed ? "glyphs placed" : "waiting for the glyphs")}", wake: true, awaitBirth: false);
+                await global::Game.Private(player, () => global::Game.SendWorldCreate(player, GlyphWallObjectId, () => InstanceEntities.CreateObject(GlyphWallObjectId, InstanceEntities.ObjectTypeHash(GlyphQuest.Wall), GlyphQuest.WallBlob(wall, placed)),
+                    $"0x02bb Glyph Wall 0x{GlyphWallObjectId:x} at ({wall.X}, {wall.Y}), {(placed ? "glyphs placed" : "waiting for the glyphs")}", wake: true, awaitBirth: false));
                 player.GlyphWallId = GlyphWallObjectId;
             }
             if (layout.Water is { } water)
             {
-                await global::Game.SendWorldCreate(player, GlyphWaterObjectId, () => InstanceEntities.CreateObject(GlyphWaterObjectId, InstanceEntities.ObjectTypeHash(GlyphQuest.Water), GlyphQuest.WaterBlob(water.X, water.Y, water.Rotation, placed)),
-                    $"0x02bb waterfall 0x{GlyphWaterObjectId:x} at ({water.X}, {water.Y}), transitioned={placed}", wake: true, awaitBirth: false);
+                await global::Game.Private(player, () => global::Game.SendWorldCreate(player, GlyphWaterObjectId, () => InstanceEntities.CreateObject(GlyphWaterObjectId, InstanceEntities.ObjectTypeHash(GlyphQuest.Water), GlyphQuest.WaterBlob(water.X, water.Y, water.Rotation, placed)),
+                    $"0x02bb waterfall 0x{GlyphWaterObjectId:x} at ({water.X}, {water.Y}), transitioned={placed}", wake: true, awaitBirth: false));
                 player.GlyphWaterId = GlyphWaterObjectId;
             }
         }
@@ -169,7 +172,7 @@ static partial class QuestobjectsRules
 
     internal static async Task DropTutorialGem(Player player,bool support,int x,int y)
     {
-        foreach (var output in CommitTutorialGem(player,support,x,y)) await SendWorldReceipt(player, output);
+        foreach (var output in CommitTutorialGem(player,support,x,y)) await global::Game.Private(player, () => SendWorldReceipt(player, output));
     }
 
     internal static List<PlayerMinions.Output> CommitTutorialGem(Player player,bool support,int x,int y)
@@ -180,6 +183,7 @@ static partial class QuestobjectsRules
         var ground=new WorldItemObject(x,y,item);
         if(player.Instance.PlaceTutorialItem(TutorialObjects.DropKey(CharacterName(player),tutorial,support),ground,player) is not uint id) return [];
         return [new(InstanceEntities.CreateObject(id,InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),ground.Blob(justDropped: true)),
-            $"0x02bb tutorial {(support?"support":"skill")} gem {Items.GemName(item)} at ({x},{y})", WorldId: id, CreatesObject: true), new(InstanceProtocol.EnterWakeZone(id),null, WorldId: id)];
+            $"0x02bb tutorial {(support?"support":"skill")} gem {Items.GemName(item)} at ({x},{y})", WorldId: id, CreatesObject: true, Private: true),
+            new(InstanceProtocol.EnterWakeZone(id),null, WorldId: id, Private: true)];
     }
 }

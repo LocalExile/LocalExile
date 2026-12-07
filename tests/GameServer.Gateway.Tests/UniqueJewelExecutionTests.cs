@@ -449,6 +449,8 @@ public class UniqueJewelExecutionTests
         inv.Put(PlayerInventories.PassiveJewels, new(2003, largeSlot, 0, cluster));
         var layout = ClusterJewelLayout.For(largeSlot, cluster)!;
         byte clusterChildSlot = (byte)layout.ChildSockets.Keys.First();
+        Assert.False(Game.ClusterSlotOpen(player, clusterChildSlot));
+        player.Character.ClusterPassives.Add((ushort)(layout.Base + layout.ChildSockets[clusterChildSlot]));
         Assert.True(Game.ClusterSlotOpen(player, clusterChildSlot));
         EquipPair(1, 4917, slotA, clusterChildSlot);
         Assert.Equal((ushort)4917, ForbiddenPassives.GrantedFor(player));

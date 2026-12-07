@@ -45,7 +45,7 @@ public class MapStashPageTests : IDisposable
         Assert.True(stash.PageKeyOf(next) == AccountStash.MapPageKey(1, tierOne.Hash));
 
         var player = new Player(new(ushort.MaxValue, "MapStashTest", 128, 128, 32, 32, null, []), 0, 1)
-            { Character = { Account = account, Name = account, League = "Standard" } };
+            { Character = { Account = account, Name = account, League = "Standard" }, PlayerLife = 50, StashOpen = true };
         var items = PlayerInventories.For(account, catalog);
         player.Connection.StashTabsSent.UnionWith([mapTab, next]);
         using var wire = new Wire();

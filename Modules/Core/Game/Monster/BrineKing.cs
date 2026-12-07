@@ -63,6 +63,8 @@ public static class BrineKing
         player.ApplyMovementSpeed();
         // Row 856 is not IsRecovery: its GrantedStats do not travel in 0x1c1 (11-skills.md §12).
         if (active) player.Area.Buffs.Set(player.Id, new(TideRow)); else RemoveTideBuff(player, TideRow);
+        // The tide's action speed reaches stats through PlayerStatSources: without the mark a frame-built graph keeps the old values.
+        MarkPlayerStats(player, PlayerStatStep.Sources);
         await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
     }
     public static bool IsBoss(MonsterCatalog.Variety? variety) => variety?.Id == Boss;

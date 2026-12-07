@@ -205,6 +205,9 @@ public partial class Program
                     !HardcoreDeathRules.TicketMatches(canonicalCharacter, resolved.CharacterId, resolved.League))
                 {
                     Console.WriteLine($"[gateway] {remote} character is dead or its league changed; connection refused");
+                    // resolve redeemed the ticket and put the character in the instance: leaving it is what expires the
+                    // instance and lets the character be renamed, deleted or migrated again.
+                    await InstanceControl.CallAsync(new ControlRequest { Op = "leave", Ticket = ticket });
                     return;
                 }
                 ushort areaHash = resolved.Area;
@@ -312,10 +315,13 @@ public partial class Program
                 if (areaLevel == 0 && ServerLevels.IsMapArea(layout.Id))
                     areaLevel = (byte)Math.Clamp(ServerLevels.PlayedLevel(layout.Id, seed), 1, 100);
                 var rules = GameEvents.AreaRulesets(player);
+                bool guildHideout = HideoutCatalog.ByArea(areaHash) is not null
+                    && player.InstanceOwner?.StartsWith("guild:", StringComparison.OrdinalIgnoreCase) == true;
                 var area = new AreaInstance(InstanceId: (uint)instanceId, AreaHash: areaHash, Seed: seed, Level: areaLevel,
                     Text: resolved.League ?? "", LeagueStats: InstanceEvents.Merge(areaStats, Logic.AreaLeagueStats(player)),
                     TerrainData: terrainData, B20: UnownedHideout(player, areaHash) ? AreaInstance.UnownedHideoutKind : (byte)0,
                     AchievementSets: moduleHeader?.AchievementSets, B28: (byte)leagueCategory,
+                    GuildHideout: guildHideout,
                     ReturnAreaHash: player.ReturnAreaHash,
                     DisplayStats: preparedArea.AreaDisplayStats, Rulesets: rules.Rows, PreloadGroups: rules.PreloadGroups,
                     HardMode: preparedArea.HardMode);
@@ -337,7 +343,11 @@ public partial class Program
                     if (timerAcquired) { timerAcquired = false; WindowsTimerResolution.Release(); }
                     player.Connection.CloseReason ??= "the game rules refused the connection";
                     Console.WriteLine($"[gateway] {remote} connection refused by the rules");
-                    return;
+                    reason = player.Connection.CloseReason;
+                    // The rules claimed the character and the instance was entered before they refused: this connection
+                    // still has to release both, or the next login waits for ever on its Ended and is refused, the
+                    // instance never expires and its frame driver never stops.
+                    goto Cleanup;
                 }
                 try
                 {
@@ -390,8 +400,14 @@ public partial class Program
                     await frames.Run(async () =>
                     {
                     // An open trade ends with its owner: the other side gets its items back in view and the window closes.
-                    try { await GameEvents.RunPlayerLeaving(player, "disconnected"); }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                    // An area change already ran this for the player (ChangeArea, "left the area") and its removals are
+                    // out: running it again with the connection's end would send every other client of the instance a
+                    // second 0x02bd for the player and its minions.
+                    if (!player.LeavingArea)
+                    {
+                        try { await GameEvents.RunPlayerLeaving(player, "disconnected"); }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                    }
                     if (player.BuildImport.Confirmed is { } build)
                     {
                         bool imported = false;
@@ -440,6 +456,7 @@ public partial class Program
                 left?.Connection.Session.Packets.Print(remote, "before the error");
             }
         }
+        Cleanup:
         if (left is not null && vanished)
             left.Connection.Session.Packets.Print(remote, "before the client closed the connection");
         if (left is not null)
@@ -729,12 +746,13 @@ public partial class Program
 
     /// <summary>Whether a message is about one entity (null: not known yet, its bytes are made at the gate).</summary>
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is
-        InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or InstanceProtocol.ActionHitId
+        InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or 0x1ae or InstanceProtocol.ActionHitId
         or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ChestUpdateId or InstanceProtocol.ActorAnimationId
         or InstanceProtocol.AnimatedSwapRowId or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId
         or InstanceNpcs.ConversationId
-        or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId or InstanceProtocol.TeleportId or InstanceProtocol.MoveToId
+        or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId or InstanceProtocol.TeleportId or 0x1b9 or InstanceProtocol.MoveToId
         or InstanceProtocol.EnterWakeZoneId or InstanceProtocol.LeaveWakeZoneId
+        or InstanceEntities.BlockageUpdateId or InstanceEntities.ComponentUpdateId
         or InstanceEntities.CreateObjectId or InstanceProtocol.RemoveObjectId;
 
     /// <summary>Records about the area's entities, for every client in it (or all but one), in this frame's delta.</summary>
@@ -1050,6 +1068,12 @@ public partial class Program
     static bool UnownedHideout(Player player, ushort areaHash)
     {
         if (HideoutCatalog.ByArea(areaHash) is null || player.InstanceOwner is not { Length: > 0 } owner) return false;
+        if (owner.StartsWith("guild:", StringComparison.OrdinalIgnoreCase))
+        {
+            return GameEvents.ResolveGuildStorageKey(player) is not { Length: > 2 } key
+                || !key.StartsWith("g:", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(owner, "guild:" + key[2..], StringComparison.OrdinalIgnoreCase);
+        }
         if (string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return false;
         if (player.Character.Account is { Length: > 0 } account)
         {

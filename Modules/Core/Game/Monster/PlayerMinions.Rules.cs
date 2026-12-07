@@ -26,8 +26,9 @@ public static partial class Game
     public static void KeepInstanceMonsters(Player left)
     {
         SaveSummons(left);
-        // The held-back ones too: they are the instance's, wherever the players went.
-        if (left.MonstersPlaced)
+        // The held-back ones too: they are the instance's, wherever the players went. Only once the instance's packs were
+        // settled: a connection that died while it placed them must not save a part of them as the instance's own.
+        if (left.MonstersPlaced && left.Instance.World.Populated)
         {
             var monsters = InstanceMonsters(left);
             double now = AreaTime(left);

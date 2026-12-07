@@ -116,7 +116,9 @@ public sealed class UnlockProgressionTests : IDisposable
         var beachMapType = Program.Items.Find("Metadata/Items/Maps/MapKeyTier1")!;
         for (int i = 0; i < 6; i++)
             inventories.Put(PlayerInventories.MainInventory, new InventoryItem(inventories.NewItemId(), (byte)i, 0, ItemCatalog.Create(beachMapType)));
-        var mainMaps = inventories.Items(PlayerInventories.MainInventory).ToList();
+        // The main inventory also holds the start kit (a character with no save row is given it), so take the six maps
+        // this test placed rather than everything in the row.
+        var mainMaps = inventories.Items(PlayerInventories.MainInventory).Where(i => i.Item.TypeHash == beachMapType.Hash).ToList();
         for (int i = 0; i < 4; i++)
             Assert.NotNull(ItemMoves.MoveToMapDevice(inventories, mainMaps[i].Id, Game.ShapeOf, player));
         Assert.Null(ItemMoves.MoveToMapDevice(inventories, mainMaps[4].Id, Game.ShapeOf, player));

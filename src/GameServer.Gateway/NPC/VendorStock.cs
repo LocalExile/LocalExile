@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>Persistent generated offers; local generation assumptions are documented in protocol/17-npcs.md.</summary>
@@ -102,8 +103,10 @@ public static class VendorStock
         bool hardMode, List<string> notes, bool refreshKirac = false, Random? random = null, AccountStash? account = null)
     {
         random ??= Random.Shared;
+        if (npc.Equals(WhakanoNpcId, StringComparison.OrdinalIgnoreCase))
+            return OpenWhakano(character, league, npc, level, items, rules, hardMode, notes, nextId, random);
         var profile = VendorCatalog.Default.Find(npc);
-        if (profile is null) return new([], "", []);
+        if (profile is null) return new(NpcShops.Tabs(npc, items, nextId, notes, hardMode: hardMode, rules: rules), "", []);
         var price = VendorPrices.For(items, hardMode);
         string key = Key(npc, league);
         Providers.TryGetValue(profile.Kind, out var provider);
@@ -277,5 +280,159 @@ public static class VendorStock
         GemSection(extra);
         if (tabs.Count == 0) tabs.Add(new("Goods", []));
         return new(tabs,key,finite);
+    }
+
+    const string WhakanoNpcId = "Metadata/NPC/League/Heist/Barber";
+
+    static readonly string[] BlueprintRewardImplicits =
+    [
+        "HeistBlueprintRewardAlwaysUnique", "HeistBlueprintRewardAlwaysExperimented",
+        "HeistBlueprintRewardAlwaysEnchanted", "HeistBlueprintRewardAlwaysCurrencyScarab",
+        "HeistBlueprintRewardAlwaysTrinket",
+    ];
+
+    // Whakano, the Barber (Rogue Harbour; NPCShop row 31) sells finite, level-scaled Heist Blueprints with valid
+    // HeistBlueprintState wings/jobs/rooms (HeistContract items are not yet writable by InstanceItems.Supported).
+    static Window OpenWhakano(string character, string league, string npc, int level, ItemCatalog items,
+        LeagueRules rules, bool hardMode, List<string> notes, Func<uint> nextId, Random random)
+    {
+        string key = Key(npc, league);
+        byte bpLevel = (byte)Math.Clamp(Math.Max(level, 50), 50, 83);
+        const int count = 6;
+        ItemCatalog.BaseType? currency = hardMode
+            ? items.Find(bpLevel >= 61 ? "Orb of Chance" : "Orb of Transmutation") ?? items.Find(NpcShops.Currency)
+            : items.Find(bpLevel >= 61 ? "Orb of Alchemy" : "Orb of Chance") ?? items.Find(NpcShops.Currency);
+        IReadOnlyList<(uint TypeHash, uint Amount)> fallbackPrice = currency is not null ? [(currency.Hash, 1u)] : [];
+
+        var areaRows = ClientTables.Has("HeistAreas") && ClientTables.Has("HeistChestRewardTypes")
+            ? ClientTables.Table("HeistAreas")
+                .Select(r => (BaseRow: r.IntOrNull("Blueprint_BaseItemTypesKey") ?? -1,
+                    Jobs: r.Ints("HeistJobsKeys").Where(j => j is >= 0 and < 255).ToArray()))
+                .Where(a => a.BaseRow >= 0 && a.Jobs.Length > 0
+                    && items.Row(a.BaseRow) is { Supported: true } t
+                    && !rules.ShopExcludedClasses.Contains(t.Class))
+                .DistinctBy(a => a.BaseRow)
+                .ToArray()
+            : [];
+        int escape = -1;
+        var rewardRooms = new List<(int Row, int Min, int Max, int Weight, HashSet<int> Jobs)>();
+        if (areaRows.Length > 0)
+        {
+            var rewards = ClientTables.Table("HeistChestRewardTypes");
+            for (int row = 0; row < rewards.Count; row++)
+            {
+                var r = rewards[row];
+                string rid = r.Text("Id") ?? "";
+                if (rid == "EscapeRoom") { escape = row; continue; }
+                if (!hardMode && rid.StartsWith("HardMode", StringComparison.OrdinalIgnoreCase)) continue;
+                int weight = r.IntOrNull("Weight") ?? 0;
+                if (weight <= 0 || row >= 128) continue;
+                rewardRooms.Add((row, r.IntOrNull("MinLevel") ?? 0, r.IntOrNull("MaxLevel") ?? 100,
+                    weight, r.Ints("HeistJobsKey").ToHashSet()));
+            }
+        }
+        var implicitPool = BlueprintRewardImplicits.Select(items.Mods.ById).OfType<ModCatalog.Mod>().ToArray();
+
+        Item? GenerateBlueprint(int slot)
+        {
+            if (areaRows.Length == 0 || escape is < 0 or >= 128 || fallbackPrice.Count == 0) return null;
+            var picked = areaRows[(slot + random.Next(areaRows.Length)) % areaRows.Length];
+            if (items.Row(picked.BaseRow) is not { Supported: true } type) return null;
+            int maxJobLevel = Math.Clamp((bpLevel - 40) / 10 + 1, 1, 5);
+            int wingCount = random.Next(3, 5);
+            var wings = new List<HeistWing>(wingCount);
+            for (int w = 0; w < wingCount; w++)
+            {
+                bool revealed = w == 0;
+                int jobCount = Math.Min(picked.Jobs.Length, random.Next(2, 4));
+                var pickedJobs = picked.Jobs.OrderBy(_ => random.Next()).Take(jobCount).ToArray();
+                var allowed = rewardRooms.Where(r => r.Min <= bpLevel && r.Max >= bpLevel && r.Jobs.Overlaps(pickedJobs)).ToArray();
+                if (allowed.Length == 0) allowed = rewardRooms.Where(r => r.Min <= bpLevel && r.Max >= bpLevel).ToArray();
+                if (allowed.Length == 0) return null;
+                int totalWeight = allowed.Sum(r => r.Weight);
+                int roomCount = random.Next(3, 7);
+                var wingRooms = new List<HeistRoom>(roomCount + 2);
+                for (int r = 0; r < roomCount; r++)
+                {
+                    int draw = random.Next(totalWeight);
+                    var selected = allowed[^1];
+                    foreach (var candidate in allowed)
+                        if ((draw -= candidate.Weight) < 0) { selected = candidate; break; }
+                    wingRooms.Add(new((byte)selected.Row, revealed && r < 2));
+                }
+                wingRooms.Add(new((byte)escape, revealed));
+                wingRooms.Add(new((byte)escape, false));
+                wings.Add(new(
+                    revealed,
+                    [.. pickedJobs.Select(j => new HeistJob((byte)j, (byte)random.Next(1, maxJobLevel + 1)))],
+                    [.. Enumerable.Repeat((byte)0xff, jobCount)],
+                    wingRooms));
+            }
+            uint seed = (uint)random.NextInt64(1, (long)uint.MaxValue + 1);
+            var bp = ItemCatalog.Create(type) with
+            {
+                ItemLevel = bpLevel,
+                HeistBlueprint = new HeistBlueprintState(seed, bpLevel, 1, false, wings),
+                Price = fallbackPrice,
+            };
+            if (implicitPool.Length > 0)
+                bp = bp with { Mods = [.. bp.Mods, implicitPool[random.Next(implicitPool.Length)].Roll(ModSection.Implicit, random)] };
+            return bp;
+        }
+
+        var state = Saves.Atomically(() =>
+        {
+            var json = CharacterSaves.ModuleData(character, key);
+            var old = json is null ? null : JsonSerializer.Deserialize<State>(json);
+            var entries = old is null ? new List<Entry>() : new List<Entry>(old.Entries);
+            bool changed = old is null;
+            int refreshLevels = SystemSettings.Default.VendorRefreshLevels;
+            for (int i = 0; i < count; i++)
+            {
+                bool validSaved = i < entries.Count && entries[i].RefreshAt > level
+                    && entries[i].Item.HeistBlueprint is { Wings.Count: > 0 };
+                if (validSaved) continue;
+                if (GenerateBlueprint(i) is not { } bp)
+                {
+                    notes.Add($"No blueprint generated for {npc} slot {i}");
+                    continue;
+                }
+                int next = refreshLevels <= 1
+                    ? level + 1
+                    : (i < entries.Count && entries[i].RefreshAt > 0
+                        ? entries[i].RefreshAt + ((level - entries[i].RefreshAt) / refreshLevels + 1) * refreshLevels
+                        : level + i % refreshLevels + 1);
+                var entry = new Entry(Guid.NewGuid(), next, CharacterSaves.ToSaved(bp, items.Mods),
+                    Price: [.. bp.Price.Select(p => new Cost(p.TypeHash, p.Amount))]);
+                if (i < entries.Count) entries[i] = entry; else entries.Add(entry);
+                changed = true;
+            }
+            var current = new State(Math.Max(level, old?.Level ?? level), entries);
+            if (changed)
+                CharacterSaves.ChangeModuleData(character, key, _ => JsonSerializer.Serialize(current));
+            return current;
+        });
+
+        var page = new List<InventoryItem>();
+        var finite = new Dictionary<uint, Guid>();
+        byte x = 0, y = 0;
+        foreach (var entry in state.Entries.Where(e => !e.Sold))
+        {
+            var item = CharacterSaves.FromSaved(entry.Item, items);
+            if (item.HeistBlueprint is not { Wings.Count: > 0 }) continue;
+            IReadOnlyList<(uint TypeHash, uint Amount)> itemPrice = entry.Price is { Count: > 0 }
+                ? [.. entry.Price.Select(p => (p.Currency, p.Amount))]
+                : fallbackPrice;
+            if (itemPrice.Count == 0) continue;
+            item = item with { Price = itemPrice };
+            if (items.ByHash(item.TypeHash) is not { } type) continue;
+            if (x + type.Width > 12) { x = 0; y++; }
+            if (y + type.Height > 11) break;
+            uint id = nextId();
+            page.Add(new(id, x, y, item));
+            finite[id] = entry.Token;
+            x += type.Width;
+        }
+        return new([new("Blueprints", page)], key, finite, Labelled: true);
     }
 }

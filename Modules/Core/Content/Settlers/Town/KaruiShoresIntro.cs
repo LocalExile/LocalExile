@@ -310,7 +310,8 @@ public static class KaruiShoresIntro
 
     public static async Task VisitKingsmarchAsync(Player player, string why)
     {
-        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
         if (!player.Character.LeagueQuestFlags.Contains(LqfKingsmarchUnlocked))
         {
             await PlayerOf(player).Tell("Talk to Johan in Karui Shores to unlock Kingsmarch.");

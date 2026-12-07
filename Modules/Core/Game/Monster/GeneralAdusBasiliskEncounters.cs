@@ -144,7 +144,7 @@ public static class GeneralAdusBasiliskEncounters
             if (area == VastiriDesert)
                 await state.EnsureMummyChest(player);
             if (area == Refinery)
-                SyncGatesForPlayer(player, state.Gates);
+                await PresentGatesForPlayer(player, state.Gates);
             if (IsMonsterRunner(player))
                 await state.Step(player, AreaTime(player));
         }

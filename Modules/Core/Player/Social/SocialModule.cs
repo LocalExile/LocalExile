@@ -58,6 +58,23 @@ public sealed class SocialModule : IModule
             await FriendsFeature.Leaving(player);
             await GuildFeature.Leaving(player);
         });
+        GameEvents.TransferFailed.Add(module.Manifest.Id, async player =>
+        {
+            await FriendsFeature.OnTransferFailed(player);
+            await GuildFeature.OnTransferFailed(player);
+        });
+        GameEvents.TransferResolved.Add(module.Manifest.Id, async (player, _, response) =>
+        {
+            if (response.Ok) return;
+            await FriendsFeature.OnTransferFailed(player);
+            await GuildFeature.OnTransferFailed(player);
+        });
+        GameEvents.CharacterAtRest.Add(module.Manifest.Id, async player =>
+        {
+            await PartyRoster.CharacterAtRest(player);
+            await FriendsFeature.CharacterAtRest(player);
+            await GuildFeature.CharacterAtRest(player);
+        });
         GameEvents.Packet(InstanceSocial.FriendAddId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             await FriendsFeature.Change(player, InstanceSocial.ReadFriendAdd(bytes));
@@ -113,6 +130,7 @@ public sealed class SocialModule : IModule
         GameEvents.GuildChat.Add(module.Manifest.Id, GuildFeature.DeliverChat);
         GameEvents.GuildStorageKey.Add(module.Manifest.Id, GuildFeature.StorageKeyOf);
         GameEvents.GuildPeers.Add(module.Manifest.Id, GuildFeature.PeersOf);
+        GameEvents.PartyMembers.Add(module.Manifest.Id, player => PartyRoster.Players(PartyRoster.PartyOf(player)));
         GameEvents.GuildHideoutSelected.Add(module.Manifest.Id, GuildFeature.SelectGuildHideout);
         GameEvents.GuildHideoutHash.Add(module.Manifest.Id, GuildFeature.HideoutHashOf);
         GameEvents.GuildTagQuery.Add(module.Manifest.Id, GuildFeature.TagOf);
@@ -317,6 +335,10 @@ static class SocialFeature
         }
         string me = CharacterName(player), them = CharacterName(other);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00ba trade request: {me} -> {them} (0x{target:x})");
+        // One pending request at a time: an earlier one of this player's, or another's to the same target, would stay
+        // open on both clients (a second 0xb8 opens a second window and the first is never closed).
+        await ClosePendingRequests(player);
+        await ClosePendingRequests(other);
         player.TradeRequestTo = other.Id;
         await Introduce(player, other);
         await Introduce(other, player);
@@ -327,13 +349,37 @@ static class SocialFeature
             $"0x00b8 trade request from {me}");
     }
 
+    // Every pending request popup that touches a player is closed with 0xb9 on both sides: its own request (its waiting
+    // box and the other player's notification) and the requests others sent it. A popup nobody closes stays open on the
+    // client, and a pending request keeps the player from a vendor sale (VendorsModule refuses while one is pending).
+    internal static async Task ClosePendingRequests(Player player)
+    {
+        if (player.Instance is null) return;
+        async Task Close(Player requester)
+        {
+            if (requester.TradeRequestTo == 0) return;
+            try { await CancelTradeRequest(requester); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        }
+        await Close(player);
+        foreach (var other in player.Instance.PlayersExcept(player.Id))
+            if (other.TradeRequestTo == player.Id) await Close(other);
+    }
+
     // C→S 0xb1 (u32 the requester, u8) from the notification: the request declined; the requester's box closes.
     internal static async Task DeclineTradeRequest(Player player, uint requester)
     {
         Console.WriteLine($"[gateway] {CharacterName(player)} declined the trade request from 0x{requester:x}");
-        await SendTo(player, InstanceNpcs.TradeClose(requester, false), "0x00b9 trade request declined");
         if (player.Instance.Player(requester) is { } other && other.TradeRequestTo == player.Id)
+        {
             await CancelTradeRequest(other);
+            return;
+        }
+        if (!player.Closed)
+        {
+            try { await SendTo(player, InstanceNpcs.TradeClose(requester, false), "0x00b9 trade request declined"); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        }
     }
 
     // C→S 0xb1 on the requester's waiting box (Cancel): the box and the other player's notification close (0xb9).
@@ -342,9 +388,16 @@ static class SocialFeature
         uint to = player.TradeRequestTo;
         player.TradeRequestTo = 0;
         Console.WriteLine($"[gateway] trade request from {CharacterName(player)} to 0x{to:x} cancelled");
-        await SendTo(player, InstanceNpcs.TradeClose(to, false), "0x00b9 trade request cancelled");
-        if (player.Instance.Player(to) is { } other)
-            await SendTo(other, InstanceNpcs.TradeClose(player.Id, false), $"0x00b9 trade request from {CharacterName(player)} withdrawn");
+        if (!player.Closed)
+        {
+            try { await SendTo(player, InstanceNpcs.TradeClose(to, false), "0x00b9 trade request cancelled"); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        }
+        if (player.Instance.Player(to) is { Closed: false } other)
+        {
+            try { await SendTo(other, InstanceNpcs.TradeClose(player.Id, false), $"0x00b9 trade request from {CharacterName(player)} withdrawn"); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        }
     }
 
     // C→S 0xb0: the request accepted (u32 the requester's object id). Both get the open trade window.
@@ -358,6 +411,9 @@ static class SocialFeature
             return;
         }
         other.TradeRequestTo = 0;
+        // The request is accepted: any other popup of either side (a waiting box of their own, another's request) closes.
+        await ClosePendingRequests(player);
+        await ClosePendingRequests(other);
         var trade = new PlayerTrade(other, player);
         other.Trade = player.Trade = trade;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b0 trade accepted: {CharacterName(other)} <-> {CharacterName(player)}");
@@ -609,10 +665,11 @@ lock (trade.Lock)
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { c.Trade = null; c.TradeRequestTo = 0; }
     }
 
-    // C→S 0xb1 (cancel), a disconnect or leaving the area: every offered item is in its cell again on both sides.
+    // C→S 0xb1 (cancel), a disconnect or leaving the area: every offered item is in its cell again on both sides, and
+    // a request still waiting is closed on both sides too.
     internal static async Task CancelPlayerTrade(Player player, string why)
     {
-        if (player.Trade is not { } trade) { player.TradeRequestTo = 0; return; }
+        if (player.Trade is not { } trade) { await ClosePendingRequests(player); return; }
         lock (trade.Lock)
         {
             if (trade.Over) return;

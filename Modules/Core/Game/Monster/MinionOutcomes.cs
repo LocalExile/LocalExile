@@ -221,7 +221,10 @@ public static partial class Game
             state.OutputQueue.Add(new(gemPackets.SingleOrDefault() ?? [], "gem experience", Kind: PlayerMinions.OutputKind.GemInventory,
                 GemRows: gemRows, GemLayout: gemLayout));
         if (leveled) state.StatRevision++;
-        if (QuestsOf(player).LevelAfterKill(player.Layout.Id, variety.Id) is int required and > 1 && required <= CharacterStats.LevelStarts.Count)
+        // The level rule's experience is a kill reward like the one above, under the same liveness guard: a dead character
+        // that levelled here would be refilled below and Resurrect (which refuses while PlayerLife > 0) would never run.
+        if (player.PlayerLife > 0 && QuestsOf(player).LevelAfterKill(player.Layout.Id, variety.Id) is int required and > 1
+            && required <= CharacterStats.LevelStarts.Count)
             xp = (uint)Math.Max(xp, Math.Max(0L, (long)CharacterStats.LevelStarts[required - 1] - player.Character.Experience));
         if (xp > 0 && RecordExperienceGain(player, xp) is { } change)
         {
@@ -399,25 +402,35 @@ public static partial class Game
                 _ => null,
             });
             if (output.Kind == PlayerMinions.OutputKind.QuestTransition)
-                await SendWorldBatch(player, [], admission => Project() is null ? null
-                    : QuestTransitionRecords(player, admission, output.TargetId!.Value, output.Transition!));
+                await Private(player, () => SendWorldBatch(player, [], admission => Project() is null ? null
+                    : QuestTransitionRecords(player, admission, output.TargetId!.Value, output.Transition!)));
             else if (output.CreatesObject)
-                await SendWorldCreate(player, output.WorldId!.Value, Project, output.Log);
+            {
+                // A quest item's ground object is this player's own view (CommitQuestItem, Output.Private): it must not
+                // enter the area's shared record, or a later entrant is written another character's quest drop.
+                if (output.Private) await Private(player, () => SendWorldCreate(player, output.WorldId!.Value, Project, output.Log));
+                else await SendWorldCreate(player, output.WorldId!.Value, Project, output.Log);
+            }
             else if (output.RemovesObject || output.Kind is PlayerMinions.OutputKind.Remove or PlayerMinions.OutputKind.QuestRoomRemove)
             {
                 uint id = output.WorldId ?? output.TargetId!.Value;
-                await SendWorldRemoval(player, id, output.Log, atGate: () =>
+                Task Remove() => SendWorldRemoval(player, id, output.Log, atGate: () =>
                 {
                     var records = Project();
                     if (records is not null) player.UntrackProjectileObject(id);
                     return records;
                 });
+                if (output.Private || output.Kind == PlayerMinions.OutputKind.QuestRoomRemove) await Private(player, Remove);
+                else await Remove();
             }
             else if (output.Kind is PlayerMinions.OutputKind.GolemAction or PlayerMinions.OutputKind.EnergyShield)
                 await SendWorldRecords(player, output.TargetId!.Value,
                     () => Project() is null ? null : actionRecords, output.Log);
             else if (worldId is uint targetId)
-                await SendWorldRecord(player, targetId, [], output.Log, atGate: Project);
+            {
+                if (output.Private) await Private(player, () => SendWorldRecord(player, targetId, [], output.Log, atGate: Project));
+                else await SendWorldRecord(player, targetId, [], output.Log, atGate: Project);
+            }
             else await Send(player, [], output.Log, atGate: Project);
 
         }
@@ -469,11 +482,14 @@ public static partial class Game
         if (!Current() || account == state.PresentedAccountRevision) return;
         if (!HardcoreProgressBlocked(player))
         {
-            await BroadcastLevelChange(player, player.Pools.Level);
+            int level = player.Pools.Level;
+            await CheckLevelAchievements(player, level);
+            await BroadcastLevelChange(player, level);
+            await GameEvents.RunPlayerLevelUp(player, level);
             if (state.PendingLevelBefore is int prev)
             {
                 state.PendingLevelBefore = null;
-                await GameEvents.RunLevelUp(player, prev, player.Pools.Level);
+                await GameEvents.RunLevelUp(player, prev, level);
             }
         }
         if (!Current()) return;

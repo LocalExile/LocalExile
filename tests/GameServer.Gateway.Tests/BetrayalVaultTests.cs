@@ -37,6 +37,7 @@ public class BetrayalVaultTests
                     ushort hash = AreaTransitionCatalog.HashOf(town)!.Value;
                     player.Use(player.Layout with { Id = town, Hash = hash });
                     Assert.DoesNotContain(TownNpcs.Of(hash)!.Placements(1), p => p.Id == JunTown);
+                    await Game.SpawnTownNpcs(player);
                     await GameEvents.RunPlayerEntered(player);
                     if (enabled)
                     {

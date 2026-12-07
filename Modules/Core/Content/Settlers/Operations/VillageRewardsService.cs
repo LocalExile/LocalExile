@@ -291,12 +291,36 @@ public sealed class VillageRewardsService(IOperationsHost host)
         }
 
         PlayerInventories.Placement? placement = null;
-        bool removeFromPage = ClaimOne(player, session, entry, () =>
+        bool removeFromPage;
+        if (ItemModStats.EquipmentRows.Contains(row))
         {
-            if (checkPlacement && preview is null) return false;
-            placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, expandedAllowed, allowDisplace);
-            return placement is not null;
-        });
+            using (ProjectileMutation(player, advance: false, phase: "village reward equipment"))
+            using (new PlayerStatScope(player, fresh: true))
+            {
+                var sourcesBefore = CaptureGemSourceRowsLocked(player);
+                removeFromPage = ClaimOne(player, session, entry, () =>
+                {
+                    if (checkPlacement && preview is null) return false;
+                    placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, expandedAllowed, allowDisplace);
+                    return placement is not null;
+                });
+                if (placement is not null)
+                {
+                    RecomputePoolsAndSpeed(player);
+                    ReconcileBeastCompanionsLocked(player);
+                    ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
+                }
+            }
+        }
+        else
+        {
+            removeFromPage = ClaimOne(player, session, entry, () =>
+            {
+                if (checkPlacement && preview is null) return false;
+                placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, expandedAllowed, allowDisplace);
+                return placement is not null;
+            });
+        }
         if (placement is null)
         {
             if (removeFromPage) await NotifyClaimedEntriesAsync(player, session, [entry]);
@@ -316,7 +340,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
                 items.NextRevision(PlayerInventories.Cursor), [], [rest]), "0x00bf village reward overflow to cursor");
 
-        if (PlayerInventories.ShowsOnModel(placement.Row)) await SendEquipment(player, items);
+        if (ItemModStats.EquipmentRows.Contains(placement.Row)) await SendEquipment(player, items);
         if (placement.Row == PlayerInventories.Flask)
         {
             await ReconcileTincturesAfterFlaskBarChange(player);
@@ -349,7 +373,10 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
         var items = ItemsOf(player);
         var rewardItem = entry.InvItem.Item;
-        if (GemRequirementsUnmetAt(player, rewardItem, null, targetItemId: cmd.TargetItemId) is not null)
+        // The client checks a gem's requirements only for a worn host (0x141d6a850); a backpack or weapon-set-II target
+        // takes any gem.
+        if (Worn(new ItemMoves.Spot(null, targetRow, cmd.TargetItemId))
+            && GemRequirementsUnmetAt(player, rewardItem, null, targetItemId: cmd.TargetItemId) is not null)
         {
             RestoreEntry(session, entry);
             return true;

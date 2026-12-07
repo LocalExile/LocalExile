@@ -71,6 +71,51 @@ static partial class QuestobjectsRules
         finally { Program.ViewOf.Value = previousView; }
     }
 
+    static async Task BroadcastIzaroRecord(Player player, uint targetId, byte[] bytes, string? log)
+    {
+        if (bytes.Length == 0) return;
+        bool sent = false;
+        foreach (var peer in IzaroClients(player))
+        {
+            bool isFirst = !sent;
+            await global::Game.Private(peer, () => global::Game.SendWorldRecord(peer, targetId, isFirst ? bytes : (byte[])bytes.Clone(), isFirst ? log : null));
+            sent = true;
+        }
+        if (!sent && !player.Closed && !player.LeavingArea)
+            await global::Game.Private(player, () => global::Game.SendWorldRecord(player, targetId, bytes, log));
+    }
+
+    static async Task BroadcastIzaroRemoval(Player player, uint targetId, string? log)
+    {
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = null;
+        try
+        {
+            bool logged = false;
+            var members = IzaroClients(player).ToArray();
+            if (members.Length == 0)
+            {
+                if (!player.Closed && !player.LeavingArea)
+                    await global::Game.SendWorldRemoval(player, targetId, log);
+                return;
+            }
+            await global::Game.SendToAreaMembers(members, async peer =>
+            {
+                bool isFirst = !logged;
+                logged = true;
+                await global::Game.SendWorldRemoval(peer, targetId, isFirst ? log : null);
+            });
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
+    static void ClearIzaroBossBar(Player player, uint id)
+    {
+        BossBars(player).Remove(id);
+        foreach (var peer in IzaroClients(player))
+            BossBars(peer).Remove(id);
+    }
+
     internal static async Task RunIzaroArena(Player player,
         List<AreaPopulation.RoomObject> all)
     {
@@ -109,32 +154,33 @@ static partial class QuestobjectsRules
             startTrial = !beaten && !shared.TrialStarted;
             if (startTrial) shared.TrialStarted = true;
         }
-        await Send(player, InstanceEntities.CreateObject(lift, InstanceEntities.ObjectTypeHash(elevator.Type),
-            IzaroFights.Blob(elevator.Type, elevator.Model, elevator.X, elevator.Y, elevator.Angle, beaten ? IzaroFights.Down : IzaroFights.Lowered)),
-            $"0x02bb Izaro's elevator 0x{lift:x} at ({elevator.X}, {elevator.Y})");
-        await Send(player, InstanceProtocol.EnterWakeZone(lift), null);
+        await global::Game.Private(player, () => global::Game.SendWorldCreate(player, lift,
+            () => InstanceEntities.CreateObject(lift, InstanceEntities.ObjectTypeHash(elevator.Type),
+                IzaroFights.Blob(elevator.Type, elevator.Model, elevator.X, elevator.Y, elevator.Angle, beaten ? IzaroFights.Down : IzaroFights.Lowered)),
+            $"0x02bb Izaro's elevator 0x{lift:x} at ({elevator.X}, {elevator.Y})", wake: true, awaitBirth: false));
         foreach (var (id, door) in doors)
         {
-            await Send(player, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(door.Type),
-                IzaroFights.Blob(door.Type, door.Model, door.X, door.Y, door.Angle, IzaroFights.DoorOpen)),
-                $"0x02bb Izaro's arena door 0x{id:x} at ({door.X}, {door.Y}), open");
-            await Send(player, InstanceProtocol.EnterWakeZone(id), null);
+            await global::Game.Private(player, () => global::Game.SendWorldCreate(player, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(door.Type),
+                    IzaroFights.Blob(door.Type, door.Model, door.X, door.Y, door.Angle, IzaroFights.DoorOpen)),
+                $"0x02bb Izaro's arena door 0x{id:x} at ({door.X}, {door.Y}), open", wake: true, awaitBirth: false));
         }
         // The alcoves' railings stand up (a mechanic with monsters lowers them).
         foreach (var (id, railing) in railings)
         {
-            await Send(player, [.. InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(railing.Type),
-                IzaroFights.Blob(railing.Type, railing.Model, railing.X, railing.Y, railing.Angle, IzaroFights.RailingUp)),
-                .. InstanceProtocol.EnterWakeZone(id)], $"0x02bb alcove railing 0x{id:x} at ({railing.X}, {railing.Y})");
+            await global::Game.Private(player, () => global::Game.SendWorldCreate(player, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(railing.Type),
+                    IzaroFights.Blob(railing.Type, railing.Model, railing.X, railing.Y, railing.Angle, IzaroFights.RailingUp)),
+                $"0x02bb alcove railing 0x{id:x} at ({railing.X}, {railing.Y})", wake: true, awaitBirth: false));
             CloseIzaroDoor(player, id, railing);
         }
         if (gateObj is { } gate)
         {
             bool open = beaten || player.Instance.HasState(IzaroFights.GateOpen);
-            await Send(player, InstanceEntities.CreateObject(gateId, InstanceEntities.ObjectTypeHash(gate.Type),
-                IzaroFights.Blob(gate.Type, gate.Model, gate.X, gate.Y, gate.Angle, open ? IzaroFights.GateOpened : IzaroFights.GateShut)),
-                $"0x02bb Izaro's gate 0x{gateId:x} at ({gate.X}, {gate.Y}), {(open ? "open" : "shut")}");
-            await Send(player, InstanceProtocol.EnterWakeZone(gateId), null);
+            await global::Game.Private(player, () => global::Game.SendWorldCreate(player, gateId,
+                () => InstanceEntities.CreateObject(gateId, InstanceEntities.ObjectTypeHash(gate.Type),
+                    IzaroFights.Blob(gate.Type, gate.Model, gate.X, gate.Y, gate.Angle, open ? IzaroFights.GateOpened : IzaroFights.GateShut)),
+                $"0x02bb Izaro's gate 0x{gateId:x} at ({gate.X}, {gate.Y}), {(open ? "open" : "shut")}", wake: true, awaitBirth: false));
             if (!open)
             {
                 player.TrialObjects[gateId] = gate;
@@ -155,8 +201,9 @@ static partial class QuestobjectsRules
         AreaPopulation.RoomObject gate)
     {
         if (!player.Instance.SetState(IzaroFights.GateOpen)) return;
-        await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.GateOpened),
-            .. InstanceEntities.BlockageUpdate(id, false)], $"0x02bc Izaro's gate 0x{id:x} at ({gate.X}, {gate.Y}) opens");
+        await BroadcastIzaroRecord(player, id, InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.GateOpened),
+            $"0x02bc Izaro's gate 0x{id:x} at ({gate.X}, {gate.Y}) opens");
+        await BroadcastIzaroRecord(player, id, InstanceEntities.BlockageUpdate(id, false), null);
         OpenIzaroDoor(player, id);
         foreach (var peer in IzaroClients(player))
         {
@@ -178,8 +225,7 @@ static partial class QuestobjectsRules
         }
     }
 
-    // An elevator's state change, with its blockage: closed on the client (0x1c6) and on the server's walk map while it moves.
-    static byte[] LiftState(Player player, uint id, AreaPopulation.RoomObject lift, byte state)
+    static bool UpdateLiftBarrier(Player player, uint id, AreaPopulation.RoomObject lift, byte state)
     {
         bool moving = IzaroFights.LiftMoving(state);
         if (moving && player.Layout.Walkable is { } walk)
@@ -196,7 +242,21 @@ static partial class QuestobjectsRules
             }
         }
         else OpenIzaroDoor(player, id);
+        return moving;
+    }
+
+    // An elevator's state change, with its blockage: closed on the client (0x1c6) and on the server's walk map while it moves.
+    static byte[] LiftState(Player player, uint id, AreaPopulation.RoomObject lift, byte state)
+    {
+        bool moving = UpdateLiftBarrier(player, id, lift, state);
         return [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, state), .. InstanceEntities.BlockageUpdate(id, moving)];
+    }
+
+    static async Task SendLiftState(Player player, uint id, AreaPopulation.RoomObject lift, byte state, string? log)
+    {
+        bool moving = UpdateLiftBarrier(player, id, lift, state);
+        await BroadcastIzaroRecord(player, id, InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, state), log);
+        await BroadcastIzaroRecord(player, id, InstanceEntities.BlockageUpdate(id, moving), null);
     }
 
     static void OpenIzaroDoor(Player player, uint id)
@@ -311,114 +371,9 @@ static partial class QuestobjectsRules
             bool InArena((int X, int Y) p) => arena is { } r
                 ? p.X >= r.X && p.X < r.X + r.Width && p.Y >= r.Y && p.Y < r.Y + r.Height
                 : (p.X - elevator.X) * (double)(p.X - elevator.X) + (p.Y - elevator.Y) * (double)(p.Y - elevator.Y) <= 60 * 60;
-            while (Here())
-            {
-                (int X, int Y) at;
-                at = player.Walk.Position(AreaTime(player));
-                if (InArena(at)) break;
-                await AreaDelay(player, 0.2);
-            }
-            if (!Here()) return;
-            if (Monsters.Find(trial.Variety) is not { Supported: true } variety)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} {what}: {trial.Variety} cannot be created");
-                return;
-            }
-            byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
-            // An Izaro already up in this instance (a player who died and came back through the corridor, or a second
-            // connection into the same instance) is taken down first: one Izaro, one life bar, one set of shutting doors
-            // and one death belong to one fight (live 2026-11-11: two of him, both chasing the player).
-            // Highest id first: the Goddess on his back was created after him and goes before him, as when he leaves.
-            foreach (uint stale in LeftoverIzaro(player, trial).OrderByDescending(i => i))
-            {
-                await Send(player, InstanceProtocol.RemoveObject(stale), $"0x02bd Izaro 0x{stale:x} is gone");
-                // The others in the instance see him too: each gets its own bytes (a send encrypts them in place).
-                foreach (var peer in player.Instance.Presence.PlayersExcept(player.Id))
-                {
-                    if (peer is not { HasClient: true, Closed: false, LeavingArea: false } other) continue;
-                    await Send(other, InstanceProtocol.RemoveObject(stale), $"0x02bd Izaro 0x{stale:x} is gone");
-                }
-            }
-            uint izaro = await SpawnMonster(player, variety, level, MonsterRarity.Unique, elevator.X, elevator.Y,
-                placement: MonsterPlacement.Established, lifePercent: trial.StartPercent, ownedLooks: variety.Weapons, extraStats: IzaroPhases,
-                movement: IzaroFights.Movement);
-            SpawnedMonster? boss;
-            boss = player.Area.Monsters.GetValueOrDefault(izaro);
-            if (boss is not null)
-            {
-                (boss.BusyUntil, boss.Aggro, boss.EntranceGrace, boss.ScriptHeld) = (double.PositiveInfinity, false, true, true);
-                if (!trial.Last) boss.LifePhases = new([trial.LeavesAtPercent]);
-            }
-            if (boss is null) return;
-            await SpawnIzaroGoddess(player, mechanics, izaro, level, (elevator.X, elevator.Y));
-            byte transitionable = (byte)variety.ComponentsOrBase.ToList().IndexOf("Transitionable");
-            // The rise: the elevator's raise and his Emerge (lift_raise_*), both about 10.7 s, with the mechanic's line; the
-            // arena's doors shut. No life bar while he rises (the original, live): the boss bar waits for the fight
-            // (EntranceGrace holds the AI's), the mini bar over him is hidden.
-            IzaroLifeFloor(player, izaro, trial);
-            global::Game.SetStats(player, izaro, [(Stat.HideMiniLifeBar, 1)]);
-            await BroadcastIzaro(player, [.. LiftState(player, lift, elevator, IzaroFights.Raising)],
-                $"0x02bc Izaro's elevator 0x{lift:x} rises, his life's floor {(trial.Last ? 0 : trial.LeavesAtPercent)}%");
-            if (Emerges.SkillId is ushort emerge)
-                await BroadcastIzaro(player, [.. InstanceProtocol.ActionStarted(izaro, elevator.X, elevator.Y, elevator.X, elevator.Y, emerge, 0xffff, player.MonsterOrderFlags),
-                    .. InstanceProtocol.ActionEnded(izaro), .. IzaroGoddessEmerges(mechanics, elevator.X, elevator.Y, player)],
-                    $"0x01ab Izaro 0x{izaro:x} rises on the elevator{(mechanics.Goddess != 0 ? ", the Goddess of Justice on his back" : "")}");
-            await IzaroSays(player, izaro, IzaroFights.StartLine(trial));
-            RiseIzaroMechanics(player, mechanics, izaro, boss, Here);
-            foreach (var (id, door) in doors)
-            {
-                await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.DoorShut),
-                    .. InstanceEntities.BlockageUpdate(id, true)], $"0x02bc Izaro's arena door 0x{id:x} at ({door.X}, {door.Y}) shuts");
-                CloseIzaroDoor(player, id, door);
-            }
-            await AreaDelay(player, IzaroFights.RiseSeconds);
-            if (!Here()) return;
-            await BroadcastIzaro(player, [.. LiftState(player, lift, elevator, IzaroFights.Raised),
-                .. InstanceEntities.TransitionableUpdate(izaro, transitionable, IzaroFights.Fighting)], $"0x02bc Izaro 0x{izaro:x} fights");
-            global::Game.SetStats(player, izaro, [(Stat.HideMiniLifeBar, 0)]);
-            (boss.BusyUntil, boss.Aggro, boss.EntranceGrace, boss.BossBarShown, boss.ScriptHeld) = (AreaTime(player), true, false, true, false);
-            BossBars(player).Add(izaro);
-            await ShowBossLifeBar(izaro, boss, player);
-            await StartIzaroMechanics(player, mechanics, izaro, boss, Here);
-            _ = IzaroSkills.Run(player, izaro, boss, Here);
-            // The fight, until he dies (the last trial) or his life reaches the trial's end (the others).
-            while (Here())
-            {
-                bool dead, retired, leaves = false;
-                int action = 0;
-                double free = 0;
-                dead = boss.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(izaro), boss);
-                retired = boss.NoRewards;   // taken down for another entry's fight (LeftoverIzaro)
-                if (!dead && boss.LifePhases is { } gate && gate.Begin(boss.Life, boss.MaxLife))
-                {
-                    leaves = true;
-                    free = boss.BusyUntil;   // the end of his swing, if one is on
-                    (boss.BusyUntil, boss.Aggro, boss.ScriptHeld) = (double.PositiveInfinity, false, true);
-                    boss.SwingGeneration = null;
-                    action = ++boss.ActionGeneration;
-                }
-                if (dead)
-                {
-                    // Gone some other way: the trial is not won. A retired fight's mechanics stop with it.
-                    if (retired) mechanics.Over = true;
-                    if (!trial.Last || retired) return;
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} {what}: Izaro 0x{izaro:x} dies");
-                    string? finish = await EndIzaroMechanics(player);
-                    _ = IzaroGoddessFliesUp(player, mechanics);
-                    await IzaroSays(player, 0, IzaroFights.EndLine(trial));
-                    _ = IzaroSaysLater(player, finish, Here);
-                    await WinIzaroTrial(player, trial, doors);
-                    return;
-                }
-                if (leaves)
-                {
-                    string? finish = await EndIzaroMechanics(player);
-                    _ = IzaroSaysLater(player, finish, Here);
-                    await IzaroLeaves(player, trial, elevator, lift, doors, izaro, boss, action, free, transitionable, Here);
-                    return;
-                }
-                await AreaDelay(player, 0.2);
-            }
+            // A fight the player abandoned (died, and came back at the checkpoint outside the arena) starts over when they
+            // walk in again: the arena must not stay sealed with Izaro in it (the doors opened on a win only).
+            while (Here() && await IzaroFight(player, trial, elevator, lift, doors, mechanics, InArena, Here, what)) { }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         { if (!player.Closed) Console.WriteLine($"[gateway] {player.Connection.Remote} {what} stopped: {ServerLog.Describe(ex)}"); }
@@ -427,6 +382,184 @@ static partial class QuestobjectsRules
             if (IzaroObjects.TryGetValue(player.Instance, out var shared) && !player.Instance.HasState(IzaroFights.Beaten))
                 lock (shared.Sync) shared.TrialStarted = false;
         }
+    }
+
+    // One attempt at the trial, from the player coming into the arena to its end: true when the player abandoned it and
+    // the arena was opened again (IzaroTrial starts over when they come back), false when the trial is over.
+    static async Task<bool> IzaroFight(Player player, IzaroFights.Trial trial, AreaPopulation.RoomObject elevator, uint lift,
+        List<(uint Id, AreaPopulation.RoomObject Door)> doors, IzaroArena mechanics, Func<(int X, int Y), bool> InArena,
+        Func<bool> Here, string what)
+    {
+        while (Here())
+        {
+            (int X, int Y) at;
+            at = player.Walk.Position(AreaTime(player));
+            if (player.PlayerLife > 0 && InArena(at)) break;
+            await AreaDelay(player, 0.2);
+        }
+        if (!Here()) return false;
+        if (Monsters.Find(trial.Variety) is not { Supported: true } variety)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {what}: {trial.Variety} cannot be created");
+            return false;
+        }
+        byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        // An Izaro already up in this instance (a player who died and came back through the corridor, or a second
+        // connection into the same instance) is taken down first: one Izaro, one life bar, one set of shutting doors
+        // and one death belong to one fight (live 2026-11-11: two of him, both chasing the player).
+        // Highest id first: the Goddess on his back was created after him and goes before him, as when he leaves.
+        foreach (uint stale in LeftoverIzaro(player, trial).OrderByDescending(i => i))
+        {
+            ClearIzaroBossBar(player, stale);
+            await BroadcastIzaroRemoval(player, stale, $"0x02bd Izaro 0x{stale:x} is gone");
+        }
+        uint izaro = await SpawnMonster(player, variety, level, MonsterRarity.Unique, elevator.X, elevator.Y,
+            placement: MonsterPlacement.Established, lifePercent: trial.StartPercent, ownedLooks: variety.Weapons, extraStats: IzaroPhases,
+            movement: IzaroFights.Movement);
+        SpawnedMonster? boss;
+        boss = player.Area.Monsters.GetValueOrDefault(izaro);
+        if (boss is not null)
+        {
+            (boss.BusyUntil, boss.Aggro, boss.EntranceGrace, boss.ScriptHeld) = (double.PositiveInfinity, false, true, true);
+            if (!trial.Last) boss.LifePhases = new([trial.LeavesAtPercent]);
+        }
+        if (boss is null) return false;
+        await SpawnIzaroGoddess(player, mechanics, izaro, level, (elevator.X, elevator.Y));
+        byte transitionable = (byte)variety.ComponentsOrBase.ToList().IndexOf("Transitionable");
+        // The rise: the elevator's raise and his Emerge (lift_raise_*), both about 10.7 s, with the mechanic's line; the
+        // arena's doors shut. No life bar while he rises (the original, live): the boss bar waits for the fight
+        // (EntranceGrace holds the AI's), the mini bar over him is hidden.
+        IzaroLifeFloor(player, izaro, trial);
+        global::Game.SetStats(player, izaro, [(Stat.HideMiniLifeBar, 1)]);
+        await SendLiftState(player, lift, elevator, IzaroFights.Raising,
+            $"0x02bc Izaro's elevator 0x{lift:x} rises, his life's floor {(trial.Last ? 0 : trial.LeavesAtPercent)}%");
+        if (Emerges.SkillId is ushort emerge)
+        {
+            await BroadcastIzaroRecord(player, izaro,
+                InstanceProtocol.ActionStarted(izaro, elevator.X, elevator.Y, elevator.X, elevator.Y, emerge, 0xffff, player.MonsterOrderFlags),
+                $"0x01ab Izaro 0x{izaro:x} rises on the elevator{(mechanics.Goddess != 0 ? ", the Goddess of Justice on his back" : "")}");
+            await BroadcastIzaroRecord(player, izaro, InstanceProtocol.ActionEnded(izaro), null);
+            if (mechanics.Goddess != 0)
+            {
+                await BroadcastIzaroRecord(player, mechanics.Goddess,
+                    InstanceProtocol.ActionStarted(mechanics.Goddess, elevator.X, elevator.Y, elevator.X, elevator.Y, emerge, 0xffff, player.MonsterOrderFlags), null);
+                await BroadcastIzaroRecord(player, mechanics.Goddess, InstanceProtocol.ActionEnded(mechanics.Goddess), null);
+            }
+        }
+        await IzaroSays(player, izaro, IzaroFights.StartLine(trial));
+        // The arena's mechanic stopped with the attempt the player abandoned; it runs again with this one.
+        mechanics.Over = false;
+        RiseIzaroMechanics(player, mechanics, izaro, boss, Here);
+        foreach (var (id, door) in doors)
+        {
+            await BroadcastIzaroRecord(player, id, InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.DoorShut),
+                $"0x02bc Izaro's arena door 0x{id:x} at ({door.X}, {door.Y}) shuts");
+            await BroadcastIzaroRecord(player, id, InstanceEntities.BlockageUpdate(id, true), null);
+            CloseIzaroDoor(player, id, door);
+        }
+        await AreaDelay(player, IzaroFights.RiseSeconds);
+        if (!Here())
+        {
+            await AbandonIzaroTrial(player, trial, elevator, lift, doors, mechanics);
+            return false;
+        }
+        if (player.PlayerLife == 0 || !InArena(player.Walk.Position(AreaTime(player))))
+        {
+            await AbandonIzaroTrial(player, trial, elevator, lift, doors, mechanics);
+            return true;
+        }
+        await SendLiftState(player, lift, elevator, IzaroFights.Raised, null);
+        await BroadcastIzaroRecord(player, izaro, InstanceEntities.TransitionableUpdate(izaro, transitionable, IzaroFights.Fighting),
+            $"0x02bc Izaro 0x{izaro:x} fights");
+        global::Game.SetStats(player, izaro, [(Stat.HideMiniLifeBar, 0)]);
+        (boss.BusyUntil, boss.Aggro, boss.EntranceGrace, boss.BossBarShown, boss.ScriptHeld) = (AreaTime(player), true, false, true, false);
+        BossBars(player).Add(izaro);
+        await ShowBossLifeBar(izaro, boss, player);
+        await StartIzaroMechanics(player, mechanics, izaro, boss, Here);
+        _ = IzaroSkills.Run(player, izaro, boss, Here);
+        // The fight, until he dies (the last trial) or his life reaches the trial's end (the others).
+        while (Here())
+        {
+            // The player died in the arena, or left it (a resurrect at the checkpoint puts them back outside): this
+            // attempt is over and the arena opens again, or it would stay sealed with a fight nobody can reach.
+            if (player.PlayerLife == 0 || !InArena(player.Walk.Position(AreaTime(player))))
+            {
+                await AbandonIzaroTrial(player, trial, elevator, lift, doors, mechanics);
+                return true;
+            }
+            bool dead, retired, leaves = false;
+            int action = 0;
+            double free = 0;
+            dead = boss.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(izaro), boss);
+            retired = boss.NoRewards;   // taken down for another entry's fight (LeftoverIzaro)
+            if (!dead && boss.LifePhases is { } gate && gate.Begin(boss.Life, boss.MaxLife))
+            {
+                leaves = true;
+                free = boss.BusyUntil;   // the end of his swing, if one is on
+                (boss.BusyUntil, boss.Aggro, boss.ScriptHeld) = (double.PositiveInfinity, false, true);
+                boss.SwingGeneration = null;
+                action = ++boss.ActionGeneration;
+            }
+            if (dead)
+            {
+                // Gone some other way: the trial is not won. A retired fight's mechanics stop with it.
+                if (retired) { mechanics.Over = true; return false; }
+                if (!trial.Last)
+                {
+                    // Not the last trial and he is gone before his life's end: nothing is won and nothing is carried, and
+                    // the doors would stay shut with no fight in the arena. Open it again and start over.
+                    await AbandonIzaroTrial(player, trial, elevator, lift, doors, mechanics);
+                    return true;
+                }
+                Console.WriteLine($"[gateway] {player.Connection.Remote} {what}: Izaro 0x{izaro:x} dies");
+                string? finish = await EndIzaroMechanics(player);
+                _ = IzaroGoddessFliesUp(player, mechanics);
+                await IzaroSays(player, 0, IzaroFights.EndLine(trial));
+                _ = IzaroSaysLater(player, finish, Here);
+                await WinIzaroTrial(player, trial, doors);
+                return false;
+            }
+            if (leaves)
+            {
+                string? finish = await EndIzaroMechanics(player);
+                _ = IzaroSaysLater(player, finish, Here);
+                await IzaroLeaves(player, trial, elevator, lift, doors, izaro, boss, action, free, transitionable, Here);
+                return false;
+            }
+            await AreaDelay(player, 0.2);
+        }
+        await AbandonIzaroTrial(player, trial, elevator, lift, doors, mechanics);
+        return false;
+    }
+
+    // The player died in the arena or left it (a resurrect at the checkpoint puts them back outside): the attempt is over.
+    // Izaro is taken down, the arena's mechanic stops where it is (nothing is carried to the run's later trials: the trial
+    // was not won) and the elevator goes down and the doors open again, so the player can walk back in and try again.
+    static async Task AbandonIzaroTrial(Player player, IzaroFights.Trial trial, AreaPopulation.RoomObject elevator, uint lift,
+        List<(uint Id, AreaPopulation.RoomObject Door)> doors, IzaroArena mechanics)
+    {
+        mechanics.Over = true;
+        // She goes before LeftoverIzaro looks for her variety, or she would be removed twice.
+        uint goddessId = mechanics.Goddess;
+        _ = IzaroGoddessGone(player, mechanics);
+        if (goddessId != 0)
+            await BroadcastIzaroRemoval(player, goddessId, $"0x02bd the Goddess of Justice 0x{goddessId:x} is gone");
+        foreach (uint stale in LeftoverIzaro(player, trial).OrderByDescending(i => i))
+        {
+            ClearIzaroBossBar(player, stale);
+            await BroadcastIzaroRemoval(player, stale, $"0x02bd Izaro 0x{stale:x} is gone");
+        }
+        if (mechanics.Izaro != 0) ClearIzaroBossBar(player, mechanics.Izaro);
+        await ResetIzaroMechanicsOnAbandon(player, mechanics);
+        await SendLiftState(player, lift, elevator, IzaroFights.Down, $"0x02bc Izaro's elevator 0x{lift:x} goes down");
+        foreach (var (id, door) in doors)
+        {
+            await BroadcastIzaroRecord(player, id, InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.DoorOpen),
+                $"0x02bc Izaro's arena door 0x{id:x} at ({door.X}, {door.Y}) opens");
+            await BroadcastIzaroRecord(player, id, InstanceEntities.BlockageUpdate(id, false), null);
+            OpenIzaroDoor(player, id);
+        }
+        Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's trial {trial.Number}: the player left the fight, the arena opens again");
     }
 
     // A trial before the last ends: his line, his swing played out, the walk to the elevator's middle, a stand, then down on
@@ -443,7 +576,7 @@ static partial class QuestobjectsRules
         if (swing > 0) await AreaDelay(player, swing + 0.1);
         if (!here()) return;
         double arrives = AreaTime(player);
-        await BroadcastIzaro(player, InstanceProtocol.ActionEnded(izaro), null);
+        await BroadcastIzaroRecord(player, izaro, InstanceProtocol.ActionEnded(izaro), null);
         await SendMonsterAction(player, izaro, boss, action, () =>
         {
             double at = AreaTime(player);
@@ -456,18 +589,22 @@ static partial class QuestobjectsRules
         double wait = Math.Max(arrives + IzaroFights.StandSeconds, said + IzaroFights.LineSeconds) - AreaTime(player);
         if (wait > 0) await AreaDelay(player, Math.Min(wait, 15));
         if (!here()) return;
-        await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(izaro, transitionable, IzaroFights.Defeated),
-            .. InstanceProtocol.AnimationUpdate(izaro, 0, IzaroFights.LowerClip(trial.Weapon), 1),
-            .. LiftState(player, lift, elevator, IzaroFights.Lowering)],
+        await BroadcastIzaroRecord(player, izaro, InstanceEntities.TransitionableUpdate(izaro, transitionable, IzaroFights.Defeated),
             $"0x02bc Izaro 0x{izaro:x} goes down, the elevator lowers");
+        await BroadcastIzaroRecord(player, izaro, InstanceProtocol.AnimationUpdate(izaro, 0, IzaroFights.LowerClip(trial.Weapon), 1), null);
+        await SendLiftState(player, lift, elevator, IzaroFights.Lowering, null);
         await WinIzaroTrial(player, trial, doors);
         await AreaDelay(player, IzaroFights.LowerSeconds);
         boss.Dead = true;
         if (ReferenceEquals(player.Area.Monsters.GetValueOrDefault(izaro), boss)) player.Area.Monsters.Remove(izaro);
-        byte[] goddess = IzaroArenas.TryGetValue(player, out var arena) ? IzaroGoddessGone(player, arena) : [];
-        if (!here()) return;
-        await BroadcastIzaro(player, [.. LiftState(player, lift, elevator, IzaroFights.Down), .. goddess,
-            .. InstanceProtocol.RemoveObject(izaro)], $"0x02bd Izaro 0x{izaro:x} is gone");
+        uint goddessId = IzaroArenas.TryGetValue(player, out var arena) ? arena.Goddess : 0;
+        if (arena is not null) _ = IzaroGoddessGone(player, arena);
+        if (global::Game.LiveAreaPlayer(player, player.Instance) is null) return;
+        await SendLiftState(player, lift, elevator, IzaroFights.Down, null);
+        if (goddessId != 0)
+            await BroadcastIzaroRemoval(player, goddessId, $"0x02bd the Goddess of Justice 0x{goddessId:x} is gone");
+        ClearIzaroBossBar(player, izaro);
+        await BroadcastIzaroRemoval(player, izaro, $"0x02bd Izaro 0x{izaro:x} is gone");
     }
 
     // The trial won: the instance keeps it, the doors open, the ways out show, the run's map loses his icon there, and the
@@ -478,8 +615,9 @@ static partial class QuestobjectsRules
         if (!player.Instance.SetState(IzaroFights.Beaten)) return;
         foreach (var (id, door) in doors)
         {
-            await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.DoorOpen),
-                .. InstanceEntities.BlockageUpdate(id, false)], $"0x02bc Izaro's arena door 0x{id:x} at ({door.X}, {door.Y}) opens");
+            await BroadcastIzaroRecord(player, id, InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.DoorOpen),
+                $"0x02bc Izaro's arena door 0x{id:x} at ({door.X}, {door.Y}) opens");
+            await BroadcastIzaroRecord(player, id, InstanceEntities.BlockageUpdate(id, false), null);
             OpenIzaroDoor(player, id);
         }
         foreach (var peer in IzaroClients(player))

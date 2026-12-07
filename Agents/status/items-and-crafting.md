@@ -208,6 +208,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   ordinary unique, recipes skip them, and Grasping Coffers and the Hive Colony twins (a Breach unique) drop them.
   Docs: [13](../docs/protocol/13-items.md) §2e.
 
+- Vendor recipes, bench, crafting and item lifecycle: Resistance Ring colours, `+1 spell gem weapon`, flat-damage
+  upgrade, unique-recipe ilvl/implicits and gambling unique drop levels match retail; bench `Action 7` and link/colour
+  crafts guard flasks, tinctures, `Unmodifiable` bases, unidentified items and socketed gems; weapon swap preserves
+  per-set skill bars; currency refuses unidentified targets, respects Jeweller's ilvl cap and Fusing guards, and
+  supports Delve Resonators; "of Warding" removes curses, "of Interference/Obstruction/Occlusion" applies Hinder, and
+  town/hideout equip refills flasks; stash operations require an open panel; cluster socket placement/connectivity,
+  3.29 Gold Respec (5× Ascendancy / 1× Descendancy) and Pantheon soul league flags are wired.
+  Code: `Rules.VendorEquipmentRecipes.cs`, `Rules.VendorRecipes.cs`, `Gambling.cs`, `BenchCrafting.cs`,
+  `CurrencyEffects.cs`, `SkillBarLayout.cs`, `Items.cs`, `Stash.cs`, `RecoveryAdmission.cs`, `PassiveTree.cs`,
+  `PantheonModule.cs`.
+
 ## Not working yet
 
 - Most uniques and special mods (#60) and chancing to a unique; currency beyond the orbs above; support gems and links.

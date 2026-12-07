@@ -34,6 +34,8 @@ public static partial class MapEssences
         /// buff id of its frozen state (re-sent to a player who joins later).</summary>
         public uint Preview { get; init; }
         public ushort PreviewBuff { get; init; }
+        /// <summary>True when this monolith imprisons the area's unique boss (Flooded Depths / Docks campaign mods).</summary>
+        public bool Boss { get; init; }
     }
     /// <summary>A MiniMonolith crystal of a monolith's pack: intact (Stage 1) until the monolith releases, then broken
     /// (Stage 2) with its magic monster spawned (Monster).</summary>
@@ -61,23 +63,47 @@ public static partial class MapEssences
     sealed class Parse { public volatile Snapshot? Last; }
     static readonly RuleTable<InstanceState, Parse> Parsed = new();
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Area, int Level), AreaInfo> AreaInfos = new();
-    static HashSet<string> TrappedBossAreas = new(StringComparer.Ordinal);
+    static Dictionary<string, int> TrappedBossAreas = new(StringComparer.Ordinal);
 
-    /// <summary>Loads campaign WorldAreas whose ModsKeys include MapBossTrappedInEssence / MapBossDocksTrappedInEssence.</summary>
+    /// <summary>Loads campaign WorldAreas whose ModsKeys include MapBossTrappedInEssence / MapBossDocksTrappedInEssence
+    /// along with each mod's <c>map_boss_essence_level</c> tier.</summary>
     public static void LoadGameData()
     {
-        var areas = new HashSet<string>(StringComparer.Ordinal);
-        if (ClientTables.Has("WorldAreas") && ClientTables.Has("Mods"))
+        var areas = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (ClientTables.Has("WorldAreas") && ClientTables.Has("Mods") && ClientTables.Has("Stats"))
         {
-            var essenceMods = new HashSet<int>();
-            foreach (var mod in ClientTables.Table("Mods"))
-                if (mod.Text("Id") is "MapBossTrappedInEssence" or "MapBossDocksTrappedInEssence")
-                    essenceMods.Add(mod.Index);
+            int trappedStat = -1, levelStat = -1;
+            foreach (var stat in ClientTables.Table("Stats"))
+            {
+                string? sid = stat.Text("Id");
+                if (sid == "map_bosses_trapped_in_essences") trappedStat = stat.Index;
+                else if (sid == "map_boss_essence_level") levelStat = stat.Index;
+            }
+            var essenceMods = new Dictionary<int, int>();
+            if (trappedStat >= 0)
+            {
+                foreach (var mod in ClientTables.Table("Mods"))
+                {
+                    bool trapped = false;
+                    int essenceLevel = 0;
+                    for (int k = 1; k <= 6; k++)
+                    {
+                        if (mod.IntOrNull($"StatsKey{k}") is not int sk) continue;
+                        if (sk == trappedStat && (mod.IntOrNull($"Stat{k}Min") ?? 0) > 0) trapped = true;
+                        else if (sk == levelStat) essenceLevel = mod.IntOrNull($"Stat{k}Min") ?? 0;
+                    }
+                    if (trapped) essenceMods[mod.Index] = essenceLevel;
+                }
+            }
             if (essenceMods.Count > 0)
                 foreach (var area in ClientTables.Table("WorldAreas"))
-                    if (area.Text("Id") is { Length: > 0 } id && !area.Bool("IsTown") && !area.Bool("IsHideout")
-                        && area.Ints("ModsKeys").Any(essenceMods.Contains))
-                        areas.Add(id);
+                    if (area.Text("Id") is { Length: > 0 } id && !area.Bool("IsTown") && !area.Bool("IsHideout"))
+                        foreach (int modKey in area.Ints("ModsKeys"))
+                            if (essenceMods.TryGetValue(modKey, out int essenceLevel))
+                            {
+                                areas[id] = essenceLevel;
+                                break;
+                            }
         }
         TrappedBossAreas = areas;
     }
@@ -120,7 +146,6 @@ public static partial class MapEssences
         var area = AreaInfos.GetOrAdd((areaId, level), k => AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level)) with
         { Stats = stats.ToDictionary(s => (int)s.Key, s => s.Value), HardMode = LeagueFor(player).HardMode };
         int count = ExtraTerrainFeatures.LeagueCount(area, new LevelRandom(player.Seed ^ 0x45535345, false), 6);
-        if (map is null && TrappedBossAreas.Contains(areaId)) count = Math.Max(count, 1);
         return count;
     }
 
@@ -163,11 +188,16 @@ public static partial class MapEssences
         return minis;
     }
 
-    /// <summary>Replaces a planned natural rare before it exists; it earns no kill rewards until actually released and killed.
-    /// Calcification imprisons every natural rare of the map — scattered, room-point (which draw from the same scattered
-    /// packs) and shrine-guard rares alike; only scarab packs and unsupported varieties are left out.</summary>
+    /// <summary>Replaces a planned natural rare (Calcification) or campaign trapped unique boss (Flooded Depths / Docks)
+    /// before it exists; it earns no kill rewards until actually released and killed.</summary>
     public static async Task<bool> Imprison(Player player, AreaPopulation.Spawn spawn)
     {
+        if (spawn.Rarity == MonsterRarity.Unique
+            && MapRunOf(player) is null
+            && TrappedBossAreas.TryGetValue(player.Layout.Id, out int bossEssenceLevel)
+            && Monsters.Find(spawn.Variety.ToString()) is { Supported: true } bossVariety
+            && BossIdsOf(player).Contains(bossVariety.Id))
+            return await ImprisonTrappedBoss(player, spawn, bossVariety, bossEssenceLevel);
         if (spawn.Rarity != MonsterRarity.Rare || MapModsOf(player) is not { } mods
             || mods.Get(Stat.MapRareMonstersTrappedInEssences) <= 0
             || spawn.AdditionalSource is not null || MapScarabPacks.Packs.Any(p => p.Id == spawn.Pack)
@@ -207,6 +237,73 @@ public static partial class MapEssences
             return true;
         }
         finally { area.Gate.Release(); }
+    }
+
+    static async Task<bool> ImprisonTrappedBoss(Player player, AreaPopulation.Spawn spawn, MonsterCatalog.Variety bossVariety, int bossEssenceLevel)
+    {
+        await Enter(player);
+        var area = Areas.GetValue(player.Instance, _ => new());
+        await area.Gate.WaitAsync();
+        try
+        {
+            area.Monoliths ??= [];
+            var monoliths = area.Monoliths;
+            string source = $"boss/{spawn.Variety}/{spawn.X}/{spawn.Y}";
+            if (monoliths.Any(m => m.Source == source)) return true;
+            int tier = Math.Clamp(bossEssenceLevel <= 0 ? 1 : bossEssenceLevel, 1, 7);
+            var rng = new Random(unchecked((int)player.Seed ^ spawn.X * 397 ^ spawn.Y ^ 0x424f5353));
+            var pool = MapEssenceCatalog.All.Where(e => !e.Corrupted && e.Tier == tier).ToArray();
+            if (pool.Length == 0) pool = [.. MapEssenceCatalog.Pool(AreaLevel(player))];
+            if (pool.Length == 0) return false;
+            var essences = new List<int> { pool[rng.Next(pool.Length)].Row };
+            bool Floor(int x, int y) => player.Layout.WalkableFor(x, y, 2);
+            var blockers = player.MonsterPlacementBlockers(0);
+            var at = CollisionEscape.Clear((spawn.X, spawn.Y), player.Layout.GridW, player.Layout.GridH, Floor, blockers, 2)
+                ? (spawn.X, spawn.Y)
+                : CollisionEscape.Find((spawn.X, spawn.Y), player.Layout.GridW, player.Layout.GridH, Floor, blockers, moverSize: 2)
+                    ?? (spawn.X, spawn.Y);
+            var monolith = new Monolith(player.Instance.World.TakeObjectId(), monoliths.Count, at.X, at.Y,
+                bossVariety.Id, essences) { Source = source, Boss = true };
+            monolith = await SpawnEncasedPreviews(player, monolith);
+            monoliths.Add(monolith);
+            Keep(player, area);
+            foreach (var member in Members(player)) await Present(member, monolith);
+            Console.WriteLine($"[map-content] trapped boss essence area={player.Layout.Id} boss={bossVariety.Id} tier={tier} at ({at.X}, {at.Y})");
+            return true;
+        }
+        finally { area.Gate.Release(); }
+    }
+
+    static async Task<bool> ReleaseBoss(Player player, Area area, Monolith monolith)
+    {
+        if (monolith.Stage >= 4 || monolith.Monster != 0 || Monsters.Find(monolith.Variety) is not { Supported: true } variety) return false;
+        byte level = (byte)AreaLevel(player);
+        var mods = MapEssenceCatalog.Mods(player, variety, level, monolith.Essences);
+        var essenceKit = EssenceKit(player, variety, level, monolith.Essences, mods);
+        RemoveEncasedPreviews(player, monolith);
+        uint monster = await SpawnMonster(player, variety, level, MonsterRarity.Unique,
+            monolith.X, monolith.Y, mods: mods, unrisen: false, alone: false, extraKit: essenceKit,
+            placement: MonsterPlacement.Established, owned: (id, _) =>
+            {
+                area.Monoliths![monolith.Index] = monolith with { Stage = 4, Monster = id, ForcedRelease = false };
+                ApplyReleaseEffects(player, area, monolith.Index);
+                Keep(player, area);
+            });
+        if (monster == 0) return false;
+        var current = area.Monoliths![monolith.Index];
+        var minis = current.Minis.ToList();
+        for (int i = 0; i < minis.Count; i++)
+        {
+            var mini = minis[i];
+            if (mini.Stage >= 2 || mini.Monster != 0 || Monsters.Find(mini.Variety) is not { Supported: true } mv) continue;
+            uint mid = await SpawnMonster(player, mv, level, MonsterRarity.Magic,
+                mini.X, mini.Y, unrisen: false, alone: false, placement: MonsterPlacement.Established);
+            if (mid != 0) minis[i] = mini with { Stage = 2, Monster = mid };
+        }
+        area.Monoliths![monolith.Index] = current with { Minis = minis };
+        Keep(player, area);
+        foreach (var member in Members(player)) await Present(member, area.Monoliths![monolith.Index], true);
+        return true;
     }
 
     public readonly record struct MonolithRequest(int X, int Y, string VarietyId, int Level, MapMods Mods);
@@ -329,7 +426,15 @@ public static partial class MapEssences
                 var monolith = area.Monoliths[i];
                 // A save's monoliths keep object ids a rebuilt instance does not: the encased previews are made again.
                 var current = await EnsureEncasedPreviews(player, monolith);
-                if (!ReferenceEquals(current, monolith)) { area.Monoliths[i] = current; respawned = true; monolith = current; }
+                if (!ReferenceEquals(current, monolith))
+                {
+                    area.Monoliths[i] = current;
+                    respawned = true;
+                    monolith = current;
+                    if (area.Shown.TryGetValue(monolith.Id, out var shownBefore)
+                        && shownBefore.Preview != monolith.Preview && monolith.Stage < 4)
+                        await Recreate(player, area, monolith);
+                }
                 await Present(player, monolith);
                 // The entering player's client needs the previews' frozen buff and paused animation again.
                 if (monolith.Stage < 4) await PresentEncasedState(player, monolith);
@@ -410,6 +515,11 @@ public static partial class MapEssences
         }
         else if (!ReferenceEquals(was, monolith))
         {
+            if (monolith.Stage < 4 && was.Preview != monolith.Preview)
+            {
+                await Recreate(player, area, monolith);
+                return;
+            }
             await SendWorldRecord(player, monolith.Id, InstanceEntities.TransitionableUpdate(monolith.Id, 4, monolith.Stage), null);
             await SendWorldRecord(player, monolith.Id,
                 InstanceEntities.StateMachineUpdate(monolith.Id, 6, MonolithObject.States(monolith.Stage)), null);
@@ -457,7 +567,8 @@ public static partial class MapEssences
                 || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (monolith.X, monolith.Y), 20)) return true;
             if (monolith.Stage == 3)
             {
-                await Release(player, area, monolith);
+                if (monolith.Boss) await ReleaseBoss(player, area, monolith);
+                else await Release(player, area, monolith);
                 return true;
             }
             monolith = monolith with { Stage = (byte)(monolith.Stage + 1) };

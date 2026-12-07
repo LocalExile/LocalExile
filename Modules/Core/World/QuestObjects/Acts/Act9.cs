@@ -87,6 +87,11 @@ sealed class Act9 : Act
                 On.Forms(RottingCore, [Act9Monsters.DoedreSoul, Act9Monsters.MaligaroSoul, Act9Monsters.ShavronneSoul], Act9Monsters.DepravedTrinity),
                 On.Killed(RottingCore, Act9Monsters.DepravedTrinity, "a9q1-KilledBoss", "AfterBanditFight"),
                 On.Npc(RottingCore, Act9Objects.Lilly, null, shownBy: "a9q1-KilledBoss"),
+                // weylam.arm's entrance2 leads to the Oriath Docks (2_10_town) without an object of its own, and the room
+                // is not connected to the rest of the area by walking or by any in-area gate (the offline exit audit: the
+                // exit is unreachable at every seed). It stands for the game's own way out of Act 9, which is Lilly's
+                // voyage, so it opens with the Trinity's death: nothing may carry a player into Act 10 before that.
+                On.Exit(RottingCore, "2_10_town", "a9q1-KilledBoss"),
             },
             // a9q2 "The Ruler of Highgate" (act9.md a9q2): Tasuni's or Irasha's "Oyun" starts it (a9q2-QuestReceived: no row
             // sets it, their QuestFlag3 names it). Garukhan dies in The Quarry (boss_garukhan.arm mapboss): KilledBoss (her

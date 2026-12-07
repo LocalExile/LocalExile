@@ -93,7 +93,7 @@ public sealed class HeistCacheEncounter
             state.Placed = true;
             var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
             int S(uint name) => stats.GetValueOrDefault(name);
-            if (S(Stat.MapDisableLeagues) > 0 || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0
+            if ((S(Stat.MapDisableLeagues) & (1 << LeagueChances.Heist)) != 0 || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0
                 || S(Stat.MapAreaUnderlevelled) > 0 || S(Stat.MapDisableHeistFromChance) > 0)
             { state.Why = "disabled by the map's stats"; return; }
             // The encounter's own draws, apart from the packs' (the same instance gets the same caches). When the map
@@ -104,6 +104,9 @@ public sealed class HeistCacheEncounter
                 increased: S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? -100 : S(Stat.MapLeagueBaseChancePlusPctFinal),
                 added: S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapSmugglersCacheAdditionalChancePct),
                 encounterIncrease: S(Stat.MapHeistSmugglersCacheEncounterChancePlusPct));
+            if (!MapDevices.IsMapArea(layout.Hash) && layout.Id == RampartsAreaId
+                && !player.Character.QuestFlags.Contains(RampartsCacheFlag))
+                count = Math.Max(count, 1);
             state.Why = $"league roll Heist {count}";
             if (count <= 0) return;
             await PlaceBoxes(player, area.Level, area.Taken, count, rng, state);

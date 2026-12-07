@@ -84,7 +84,7 @@ public static class GarukhanKiraEncounter
         await fight.Gate.WaitAsync();
         try
         {
-            SyncGatesForPlayer(player, fight.Gates);
+            await PresentGatesForPlayer(player, fight.Gates);
             if (IsMonsterRunner(player))
                 await fight.Step(player, AreaTime(player));
         }

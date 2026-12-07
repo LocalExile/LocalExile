@@ -48,7 +48,7 @@ public static partial class MapStrongboxes
     }
 
     static AccountStash? OpenStash(Player player) =>
-        player.StashOpen || (player.GuildStashOpen && !player.Character.Ssf) ? StashOf(player) : null;
+        StashItemsUsable(player) ? StashOf(player) : null;
 
     static async Task<bool> UseItemOnCore(Player player, InstanceItems.UseItemOnObject use, string opcode, bool allowPublicStash)
     {
@@ -70,7 +70,9 @@ public static partial class MapStrongboxes
         // click on their own orb (live 2026-11-27: every orb clicked from a public currency tab was refused). The
         // open-private rule belongs to the repeat path (0x79), which spends without naming an item.
         var candidateStash = allowPublicStash ? StashOf(player) : OpenStash(player);
-        if (used is null && candidateStash is { IsTrade: false } s && s.TabOf(use.InventoryId) is int t && s.IsShownTab(t)
+        if (used is null && candidateStash is { IsTrade: false } s
+            && (!s.IsGuild || GameEvents.CanManageGuildStash(player))
+            && s.TabOf(use.InventoryId) is int t && s.IsShownTab(t)
             && (allowPublicStash || !s.IsPublic(t))
             && s.Inventory(t).Items.FirstOrDefault(i => i.Id == use.ItemId) is { } si) { stash = s; stashTab = t; used = si; }
         if (used is null)

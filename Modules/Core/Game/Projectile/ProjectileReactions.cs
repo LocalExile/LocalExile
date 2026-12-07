@@ -260,6 +260,8 @@ public static partial class Game
                 session.Packet(PassivesMessage(player).Bytes);
                 session.Enqueue(() => BroadcastLevelChange(player, level));
                 session.Enqueue(() => GameEvents.RunLevelUp(player, before, level));
+                session.Enqueue(() => CheckLevelAchievements(player, level));
+                session.Enqueue(() => GameEvents.RunPlayerLevelUp(player, level));
                 // Account-level persistence is a projection of the committed XP ledger.
                 session.Enqueue(async () => { await SynchronizeAccountLevel(player); });
             }

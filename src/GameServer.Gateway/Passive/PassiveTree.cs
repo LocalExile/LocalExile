@@ -212,15 +212,19 @@ public sealed class PassiveTree
 
     /// <summary>
     /// The gold a respec of these nodes costs at the character's level (client 0x141f019b0): GoldRespecCost of the
-    /// VillageBalancePerLevelShared.dat row for the level, times each node's multiplier (1; 0 for a multiple-choice
-    /// node; an expansion node's own value). Ascendancy nodes are not priced here: a single-node gold respec of one
-    /// costs its refund points' worth of GoldRespecCostPerPassive (ChangePassives), and the client's full cost skips
-    /// them. Unknown nodes cost nothing.
+    /// VillageBalancePerLevelShared.dat row for the level, times each node's multiplier (1 for ordinary/Wildwood;
+    /// 5 for Main Ascendancy / 3.29 Bloodlines; 0 for multiple-choice shells and starts; <c>__col26</c> for expansion
+    /// nodes). The 2-argument overload skips ascendancy nodes (for Refund All 0x0037); pass
+    /// <c>includeAscendancy: true</c> for per-node 0x0036 gold respec.
     /// </summary>
-    public long GoldRespecCost(IEnumerable<ushort> nodes, int level)
+    public long GoldRespecCost(IEnumerable<ushort> nodes, int level) =>
+        GoldRespecCost(nodes, level, includeAscendancy: false);
+
+    public long GoldRespecCost(IEnumerable<ushort> nodes, int level, bool includeAscendancy)
     {
         long perNode = GoldRespecCostPerPassive(level);
-        return nodes.Sum(n => Find(n) is { IsAscendancy: false } node ? perNode * node.RespecMultiplier : 0);
+        return nodes.Sum(n => Find(n) is { } node && (includeAscendancy || !node.IsAscendancy)
+            ? perNode * node.RespecMultiplier : 0);
     }
 
     /// <summary>The gold one ordinary passive's respec costs at this level (VillageBalancePerLevelShared.dat).</summary>
@@ -278,14 +282,19 @@ public sealed class PassiveTree
             for (int i = 0; i < keys.Length && i < 5; i++)
                 stats.Add(((uint)keys[i] + 1, r.Int($"Stat{i + 1}Value{(alternate ? "Hardmode" : "")}")));
             int masteryGroup = r.IntOrNull("MasteryGroup") ?? -1;
-            // The client's multiplier: an expansion node's own value (unnamed column at +0xb2), 0 for a multiple-choice node.
-            int respec = Flag(r, "IsExpansion") ? r.Int("__col26")
-                : Flag(r, "IsMultipleChoice") ? 0 : 1;
+            int descendancyKey = r.IntOrNull("DescendancyKey") ?? 0;
+            bool mainAscendancy = !r.IsNull("AscendancyKey");
+            // Descendancy nodes are the second ascendancy layer: not ordinary, even though they have no AscendancyKey.
+            bool ascendancyNode = mainAscendancy || descendancyKey > 0;
+            // Client 0x141f019b0 multiplier: start/multiple-choice shells cost 0; expansion nodes (cluster passives
+            // and 3.29 Bloodlines descendancy nodes) use __col26 (0/1 or 5); main Ascendancy costs 5; Wildwood
+            // descendancy and ordinary nodes cost 1.
+            int respec = Flag(r, "IsAscendancyStartingNode") || Flag(r, "IsMultipleChoice") ? 0
+                : Flag(r, "IsExpansion") ? r.Int("__col26")
+                : mainAscendancy ? AscendancyRules.RefundPointsPerAscendancyPoint
+                : 1;
             string name = r.Text("Name") ?? "";
             if (alternate && r.Text("NameHardmode") is { Length: > 0 } alternateName) name = alternateName;
-            int descendancyKey = r.IntOrNull("DescendancyKey") ?? 0;
-            // Descendancy nodes are the second ascendancy layer: not ordinary, even though they have no AscendancyKey.
-            bool ascendancyNode = !r.IsNull("AscendancyKey") || descendancyKey > 0;
             nodes.TryAdd((ushort)graphId, new Node((ushort)graphId, r.Text("Id") ?? "", name,
                 stats, r.Int(alternate ? "SkillPointsGrantedHardmode" : "SkillPointsGranted"), ascendancyNode,
                 r.Ints("Characters").Length > 0, masteryGroup, respec,

@@ -292,7 +292,7 @@ public sealed class QuestSimulator
         var appears = Quests.Appearing(area).Where(r => r.NpcType == npc).ToList();
         if (appears.Count > 0)
             return Appeared.Contains(npc) && Quests.Exists(npc, Has) && appears.All(r => r.GoneWith is null || !Has(r.GoneWith))
-                || appears.Any(r => r.GoneWith is { } gone && !Has(gone) && Quests.OnMonsterKilled(area, r.Variety).Any(Has));
+                || appears.Any(r => r.GoneWith is { } gone && !Has(gone) && Quests.SpawnEncounterFinished(area, r.Variety, Has));
         return !Quests.ManagesNpc(area, npc) || Quests.NpcPresent(area, npc, Has);
     }
 

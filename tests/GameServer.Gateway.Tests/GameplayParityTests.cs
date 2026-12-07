@@ -129,17 +129,19 @@ public sealed class GameplayParityTests
             var (px, py) = player.Walk.Position(player.Clock.Elapsed.TotalSeconds);
             var nessa = Game.Npcs.Find("Metadata/NPC/Act1/Nessa")!;
             lock (player.Npcs) player.Npcs[0x300] = new SpawnedNpc(nessa, px, py);
-            // Direct socketing must apply the same character requirements as socketing a held gem, even in the bag.
+            // The client checks a gem's own requirements only when the host is worn (0x141d6a850): a host in the bag takes
+            // any gem, so the vendor's direct socket goes through and the gem is socketed.
             using (var shopWire = new Wire(name))
             {
                 var tooHigh = ItemCatalog.Create(catalog.Find("Ball Lightning")!) with { Price = [(portal.Hash, 1)] };
                 var shopPlayer = shopWire.Player;
                 shopPlayer.Shop = new(new SpawnedNpc(nessa, px, py), new() { [42] = (1, new(42, 0, 0, tooHigh)) });
+                // The helper still reports the unmet requirement; only a worn host is refused for it.
                 Assert.NotNull(Game.GemRequirementsUnmetAt(shopPlayer, tooHigh, null, targetItemId: host.Id));
                 int currencyBefore = items.Count(PlayerInventories.MainInventory, portal.Hash);
                 await VendorsFeature.BuyAndSocketFromShop(shopPlayer, new(42, PlayerInventories.InventoryId(PlayerInventories.MainInventory), host.Id, 1, 0, 0));
-                Assert.Equal(currencyBefore, items.Count(PlayerInventories.MainInventory, portal.Hash));
-                Assert.Null(items.Items(PlayerInventories.MainInventory).Single(i => i.Id == host.Id).Item.Sockets[1].Gem);
+                Assert.Equal(currencyBefore - 1, items.Count(PlayerInventories.MainInventory, portal.Hash));
+                Assert.NotNull(items.Items(PlayerInventories.MainInventory).Single(i => i.Id == host.Id).Item.Sockets[1].Gem);
             }
             player.NpcRewardOffer = 2;
             await Game.OnUseObject(player,

@@ -225,6 +225,7 @@ public sealed class AreaTransferPreparationTests
                     bool? doneOk = null;
                     bool doneOnFrame = false;
                     uint leftTicket = 0;
+                    string? leftOp = null;
                     var transfer = new PendingTransfer(AreaLayouts.TheCoast, 0, New: true)
                     {
                         Done = r => { doneOk = r.Ok; doneOnFrame = player.Area.Owned; },
@@ -243,8 +244,9 @@ public sealed class AreaTransferPreparationTests
                     player.PendingCharacterSelectExit = false;
                     await player.Frames.Run(() => global::Game.Transfer(player, transfer, req =>
                     {
-                        if (req.Op == "leave")
+                        if (req.Op is "leave" or "release")
                         {
+                            leftOp = req.Op;
                             leftTicket = req.Ticket;
                             throw new IOException("auth unreachable");
                         }
@@ -261,6 +263,9 @@ public sealed class AreaTransferPreparationTests
                     }));
 
                     Assert.Equal(abandonedTicket, leftTicket);
+                    // The move did not happen, so the destination ticket is released, not left: Auth puts the character
+                    // back into the instance it is still playing in and keeps its login session.
+                    Assert.Equal("release", leftOp);
                     Assert.False(doneOk);
                     Assert.True(doneOnFrame);
                     Assert.Null(player.TransferredTo);

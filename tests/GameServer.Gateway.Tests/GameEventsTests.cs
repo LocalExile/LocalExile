@@ -389,6 +389,7 @@ public sealed class GameEventsTests
         var layout = new AreaLayout(1, "1_1_town", 100, 100, 50, 50, (_, _) => true, []);
         var player = new Player(layout, 0, 1)
         {
+            PlayerLife = 50,
             Instance = new(),
             Character = { Name = character, Id = created.Id, Account = accountName, League = "Standard", ClassRow = Program.Skills.RowOfClass((int)GameServer.Core.Accounts.CharacterClass.Witch) },
             LeagueModule = new(new League("Standard", "Standard", false, false), new HashSet<string>([owner, vendorsOwner])),

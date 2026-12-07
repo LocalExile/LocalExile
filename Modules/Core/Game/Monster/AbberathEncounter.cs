@@ -61,7 +61,7 @@ public static class AbberathEncounter
         await fight.Gate.WaitAsync();
         try
         {
-            SyncGatesForPlayer(player, fight.AllGates);
+            await PresentGatesForPlayer(player, fight.AllGates);
             if (fight.JumpOutMarkers.Count > 0)
                 await BindSceneMarkers(player, fight.JumpOutMarkers, "[Abberath] jump-out marker");
             if (IsMonsterRunner(player))

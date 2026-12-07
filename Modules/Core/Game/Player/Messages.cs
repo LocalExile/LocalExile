@@ -725,6 +725,7 @@ public static partial class Game
                 else if (command.Id == InstanceItems.WarpToHideoutCommand) await WarpToHideout(player, "/hideout");
                 else if (command.Id == InstanceItems.WarpToSanctumCommand)
                 {
+                    if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
                     if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
                         await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                     else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
@@ -743,6 +744,7 @@ public static partial class Game
             else if (id == InstanceWaypoints.VisitSanctumId)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017e World panel Forbidden Sanctum pin");
+                if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
                 if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
                     await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                 else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
@@ -776,16 +778,42 @@ public static partial class Game
                 await UseItemOnTwo(player, InstanceItems.ReadUseItemOnTwo(bytes), Convert.ToHexString(bytes));
             else if (id == InstanceItems.UseItemTypeOnId)
             {
-                // Shift held: empty the most recently added matching stack in the inventory before moving to another.
+                // Shift held: when crafting inside an open non-public stash tab, take from that tab first; otherwise
+                // empty the most recently added unoffered matching stack in MainInventory / ExpandedInventory (never Cursor),
+                // then fall back to open non-public stash tabs.
                 var again = InstanceItems.ReadUseItemTypeOn(bytes);
                 var items = ItemsOf(player);
-                byte[] rows = [PlayerInventories.MainInventory, .. Enumerable.Range(0, InstanceInventories.PlayerDefaults.Length).Select(r => (byte)r)];
-                var stack = rows.Select(r => (Row: r, Item: items.Items(r).LastOrDefault(i => i.Item.TypeHash == again.TypeHash))).FirstOrDefault(s => s.Item is not null);
-                // None in the inventories: the currency was taken from the open stash, so use a stack of it from a stash tab.
                 var stash = StashOf(player);
+                bool stashUsable = StashItemsUsable(player);
                 (int Tab, InventoryItem Item)? inStash = null;
-                for (int t = 0; stack.Item is null && inStash is null && t < stash.Count; t++)
-                    if (!stash.IsPublic(t) && stash.Inventory(t).Items.FirstOrDefault(i => i.Item.TypeHash == again.TypeHash) is { } found) inStash = (t, found);
+                if (stashUsable && stash.TabOf(again.TargetInventoryId) is int targetTab && !stash.IsPublic(targetTab)
+                    && stash.Inventory(targetTab).Items.FirstOrDefault(i => i.Item.TypeHash == again.TypeHash && i.Id != again.TargetId) is { } sameTabFound)
+                    inStash = (targetTab, sameTabFound);
+                (byte Row, InventoryItem? Item) stack = default;
+                if (inStash is null)
+                {
+                    byte[] rows = ExpandedInventoryGranted(player)
+                        ? [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory]
+                        : [PlayerInventories.MainInventory];
+                    foreach (byte r in rows)
+                    {
+                        if (items.Items(r).LastOrDefault(i => i.Item.TypeHash == again.TypeHash
+                            && !items.IsOffered(i.Id)
+                            && (PlayerInventories.InventoryId(r) != again.TargetInventoryId || i.Id != again.TargetId)) is { } found)
+                        {
+                            stack = (r, found);
+                            break;
+                        }
+                    }
+                }
+                if (inStash is null && stack.Item is null && stashUsable)
+                    for (int t = 0; t < stash.Count; t++)
+                        if (!stash.IsPublic(t) && stash.Inventory(t).Items.FirstOrDefault(i => i.Item.TypeHash == again.TypeHash
+                            && (stash.InventoryOf(t) != again.TargetInventoryId || i.Id != again.TargetId)) is { } found)
+                        {
+                            inStash = (t, found);
+                            break;
+                        }
                 if (inStash is var (stashTab, stashItem))
                     await UseItemOn(player, new InstanceItems.UseItemOn(stash.InventoryOf(stashTab), stashItem.Id,
                         again.TargetInventoryId, again.TargetId), Convert.ToHexString(bytes));
@@ -953,6 +981,7 @@ public static partial class Game
                 await Send(player, InstanceProtocol.WeaponSet(finalWeaponSet == 1),
                     $"0x00de weapon set {finalWeaponSet + 1}");
                 await SendEquipment(player, swapItems);
+                await RestoreSkillBarAfterActorUpdate(player, force: true);
                 await RunMinionDeathHits(player);
             }
             else if (id == InstanceStash.RenameTabId)
@@ -1003,7 +1032,8 @@ public static partial class Game
                     targetStash = trade;
                 else if (player.StashOpen && PersonalStashOf(player) is var personal && personal.TabOf(req.InventoryId) is int)
                     targetStash = personal;
-                else if (player.GuildStashOpen && !player.Character.Ssf && GuildStashOf(player) is var guild && guild.TabOf(req.InventoryId) is int)
+                else if (player.GuildStashOpen && !player.Character.Ssf && GameEvents.CanManageGuildStash(player)
+                    && GuildStashOf(player) is var guild && guild.TabOf(req.InventoryId) is int)
                     targetStash = guild;
                 if (targetStash is not null && targetStash.TabOf(req.InventoryId) is int noteTab)
                 {
@@ -1102,6 +1132,7 @@ public static partial class Game
                 byte row = bytes[2];
                 if (player.Chooser is not { } chooser) { Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00af row {row} without a list"); continue; }
                 player.Chooser = null;
+                if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
                 bool isNew = row == InstanceTransfer.NewInstanceRow;
                 if (!isNew && row >= chooser.Ids.Count) { Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00af row {row} out of range"); continue; }
                 ulong instance = isNew ? 0 : chooser.Ids[row];
@@ -1136,6 +1167,7 @@ public static partial class Game
                     // player then enters it.
                     bool generates = !player.Area.Generated;
                     player.Area.Generated = true;
+                    if (generates) player.Area.GeneratedBy = player;
                     // First visit with scripts/walkmaps running: the map is written while the client generates the area.
                     if (player.Layout.Walkable is null && await AreaLayouts.WaitFor(player.Layout, player.Seed) is { } fresh)
                     {
@@ -1196,6 +1228,9 @@ public static partial class Game
                     {
                         if (!player.Closed && !player.LeavingArea) Program.ActivatePlayerUpdates(player);
                     });
+                    // The Grace Period covers the whole entry: it starts once the player object exists and before the
+                    // monsters are spawned (Agents/docs/protocol/11-skills.md, "Grace Period on combat-area entry").
+                    await StartGracePeriod(player);
                     await PopulateArea(player);
                     // The map overlay's "X monsters remain" (S→C 0x1a0), once the whole area is placed and long after S→C
                     // 0x21 activated it (SendPlayer, above): a new instance's byte is 0xff, so without this the line
@@ -1207,6 +1242,9 @@ public static partial class Game
                     if (generates) await SpawnTownStash(player);
                     // All stationary objects must exist before validating the arrival cell.
                     await PushOutOfCollision(player, tell: true);
+                    // The protection compares the player's position with the origin it was granted at, so the origin
+                    // follows the push-out to the final standing cell.
+                    { double at = AreaTime(player); player.EntryProtection.Reanchor(player.Walk.Position(at)); }
                     await player.Commands!.Reply($"Area generated at Seed: {player.Seed}");
                     if (tileHashMismatch && player.Commands is { } desyncCommands)
                         await desyncCommands.Reply($"Warning: client terrain hash differs from server generation (client {clientTileHash}, server {serverTileHash}); area layout may be desynchronised.");
@@ -1214,14 +1252,12 @@ public static partial class Game
                     if (!ServerLevels.IsSupported(player.Layout.Id) && !CaptureTour.Active(CharacterName(player)))
                         await player.Commands!.Reply(ServerLevels.UnsupportedMessage);
                     if (generates) await GameEvents.RunAreaGenerated(player);
+                    if (generates) player.Area.GeneratedBy = null;
                     await EnterAreaFixtures(player);
                     player.Instance.AddPlayer(player);
                     await GameEvents.RunPlayerEntered(player);
                     _ = player.RampageWorld;
                     if (player.OwnedCombatState is RampageWorld world) EnsureRampageWorker(player, world);
-                    // Start Grace Period after frames, collision push, and combat runtime setup settle so the origin
-                    // matches the final standing cell and AreaBuffs.Set is never cleared during entry.
-                    await StartGracePeriod(player);
                     if (!player.Closed && !player.LeavingArea) await GameEvents.RunClientReady(player);
                 }
             }
@@ -1297,11 +1333,11 @@ public static partial class Game
                 raw = currencyContext.Refusal is not null ? null : currencyContext.Result;
             else
                 raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
-                    : CurrencyResult(player, target.Item, currency.Item.TypeHash, random);
+                    : CurrencyResult(player, target.Item, currency.Item, random);
         }
         else
             raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
-                : CurrencyResult(player, target.Item, currency.Item.TypeHash, random);
+                : CurrencyResult(player, target.Item, currency.Item, random);
         // A destruction (a double corruption) has no item to preview.
         if (ReferenceEquals(raw, VaalCorruption.Destroyed)) return null;
         if (raw is not null && currencyId != CurrencyEffects.HinekorasLock)
@@ -1314,7 +1350,7 @@ public static partial class Game
         if (player.Closed || player.LeavingArea) return (0, 0);
         var items = ItemsOf(player);
         var stash = StashOf(player);
-        bool stashAllowed = player.StashOpen || player.GuildStashOpen;
+        bool stashAllowed = StashItemsUsable(player);
         bool expandedAllowed = ExpandedInventoryGranted(player);
         if (preferredInventoryId != 0)
         {
@@ -1326,14 +1362,14 @@ public static partial class Game
             }
             else if (PlayerInventories.Row(preferredInventoryId) is byte prefRow
                 && (prefRow == PlayerInventories.MainInventory || (expandedAllowed && prefRow == PlayerInventories.ExpandedInventory))
-                && items.Items(prefRow).LastOrDefault(i => i.Item.TypeHash == typeHash) is { } prefInvHit)
+                && items.Items(prefRow).LastOrDefault(i => i.Item.TypeHash == typeHash && !items.IsOffered(i.Id)) is { } prefInvHit)
                 return (preferredInventoryId, prefInvHit.Id);
         }
         byte[] rows = expandedAllowed
             ? [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory]
             : [PlayerInventories.MainInventory];
         foreach (byte row in rows)
-            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == typeHash) is { } hit)
+            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == typeHash && !items.IsOffered(i.Id)) is { } hit)
                 return (PlayerInventories.InventoryId(row), hit.Id);
         if (stashAllowed)
             for (int t = 0; t < stash.Count; t++)

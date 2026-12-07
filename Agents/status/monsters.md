@@ -450,6 +450,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §6, [Surfcaster](../docs/game/surfcaster.md).
 
 
+- Boss and encounter presentation: the Brine King's and Doedre's/Trinity's player-stat debuffs publish at once; a
+  player who joins a Grand Arena (or an Abberath, Garukhan/Kira, Vilenta, Adus/Basilisk or early-act arena) is sent
+  the doors and their state instead of being stopped by a barrier they never received; a strongbox whose guard spawn
+  fails still drops; a released Essence monolith leaves no origin record; league encounters are placed only in cells
+  reachable from the arrival; barrels, pots and urns break when a projectile lands or a swing reaches them.
+  Code: `BrineKing.cs`, `CampaignBossHelpers.cs`, `MapStrongboxes.cs`, `EssenceEncased.cs`, `MonsterPacks.cs`,
+  `CampaignChests.cs`.
+
 ## Not working yet
 
 - Area monsters: pack counts, magic/rare chances (maps: 30% rare, 20% magic, at least a quarter rare) and rare mod

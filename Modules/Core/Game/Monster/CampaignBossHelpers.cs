@@ -18,6 +18,7 @@ internal static class CampaignBossHelpers
     sealed class DeathStamp { public int Deaths; public int Epoch = -1; }
 
     static readonly RuleTable<Player, Dictionary<uint, bool>> SyncedGateStates = new();
+    static readonly RuleTable<Player, HashSet<uint>> PresentedGates = new();
     static readonly RuleTable<InstanceState, QuestObjectTypes.AreaPlacements> CachedAreaPlacements = new();
     static readonly RuleTable<Player, DeathStamp> HandledPlayerDeaths = new();
 
@@ -29,6 +30,8 @@ internal static class CampaignBossHelpers
         int TransitionableIndex, int Size, bool HasBlockage, byte LockedState, byte UnlockedState)
     {
         public bool Locked;
+        /// <summary>The type's deserialized components, for the door's create (<see cref="GateCreate"/>).</summary>
+        public IReadOnlyList<string> Components { get; init; } = [];
     }
 
     public sealed record ArenaMarker(uint Id, string Key, string Type, int X, int Y, float Rotation, float? Z);
@@ -368,28 +371,103 @@ internal static class CampaignBossHelpers
         var gate = new ArenaGate(id, objectType, model, at.X, at.Y, at.Rotation, at.Z, trIdx, size, hasBlockage, lockedState, unlockedState)
         {
             Locked = startLocked,
+            Components = info.Components,
         };
-        byte state = startLocked ? lockedState : unlockedState;
-        // Always pass blockage: true so Positioned uses dynamic + blocksNoWalker and never stamps a permanent static Hull.
-        var blob = LabyrinthTrials.Blob(info.Components, model ?? "", at.X, at.Y, at.Rotation, 1f, state, at.Z,
-            blockage: true, blocked: startLocked);
-        await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(objectType), blob),
+        // The instance's own record of the object, as the arena markers have (RegisterSceneMarkers).
+        SaveGateSceneObject(runner.Instance, gate);
+        await SendWorldCreate(runner, id, () => GateCreate(gate),
             null, wake: true, awaitBirth: false);
+        PresentedGates.GetValue(runner, _ => []).Add(id);
         foreach (var p in ActivePlayers(runner))
-            SyncGateForPlayer(p, gate);
+            await PresentGateForPlayer(p, gate);
         return gate;
+    }
+
+    static string GateSceneKey(ArenaGate gate) => $"ArenaGate/{gate.Type}:{gate.X},{gate.Y}";
+
+    static void SaveGateSceneObject(InstanceState instance, ArenaGate gate) =>
+        instance.World.SceneObjects[GateSceneKey(gate)] = (gate.Id, gate.Type, new QuestObject(
+            gate.X, gate.Y, gate.Components, gate.Rotation, gate.Z, gate.Model,
+            TransitionState: gate.Locked ? gate.LockedState : gate.UnlockedState,
+            Blocked: gate.HasBlockage && gate.Locked));
+
+    /// <summary>The door's create as it stands now: its Transitionable state and its blockage as the gate is locked or not.</summary>
+    static byte[] GateCreate(ArenaGate gate)
+    {
+        bool locked = gate.Locked;
+        // Always pass blockage: true so Positioned uses dynamic + blocksNoWalker and never stamps a permanent static Hull.
+        var blob = LabyrinthTrials.Blob(gate.Components, gate.Model ?? "", gate.X, gate.Y, gate.Rotation, 1f,
+            locked ? gate.LockedState : gate.UnlockedState, gate.Z, blockage: true, blocked: locked);
+        return InstanceEntities.CreateObject(gate.Id, InstanceEntities.ObjectTypeHash(gate.Type), blob);
+    }
+
+    /// <summary>The gate's door for a player who has not been sent it, then its walk barrier: the create goes to the
+    /// runner alone when the area has no frame yet, so a player who was there (or joins) without it is stopped by a
+    /// barrier whose door they never received. Skipped while the area retains the create (AreaObjectRecords.Join writes
+    /// it to a joiner) or this frame already carries one for them, so no client is ever sent a second 0x02bb.</summary>
+    public static async Task PresentGateForPlayer(Player player, ArenaGate gate)
+    {
+        var presented = PresentedGates.GetValue(player, _ => []);
+        if (!presented.Contains(gate.Id) && !player.Area.Objects.Has(gate.Id)
+            && !player.Area.Delta.HasCreateFor(gate.Id, player))
+        {
+            presented.Add(gate.Id);
+            await Private(player, () => SendWorldCreate(player, gate.Id, () => GateCreate(gate), null, wake: true, awaitBirth: false));
+        }
+        SyncGateForPlayer(player, gate);
+    }
+
+    public static async Task PresentGatesForPlayer(Player player, IEnumerable<ArenaGate> gates)
+    {
+        foreach (var gate in gates)
+            await PresentGateForPlayer(player, gate);
     }
 
     public static async Task SetGateLocked(Player runner, ArenaGate gate, bool locked)
     {
         if (gate.Locked == locked) return;
         gate.Locked = locked;
+        SaveGateSceneObject(runner.Instance, gate);
         byte state = locked ? gate.LockedState : gate.UnlockedState;
         await SendWorldRecord(runner, gate.Id, InstanceEntities.TransitionableUpdate(gate.Id, (byte)gate.TransitionableIndex, state), null);
         if (gate.HasBlockage)
             await SendWorldRecord(runner, gate.Id, InstanceEntities.BlockageUpdate(gate.Id, locked), null);
         foreach (var p in ActivePlayers(runner))
             SyncGateForPlayer(p, gate);
+    }
+
+    /// <summary>Locks or unlocks a one-way door whose <c>.ot</c> defines <c>on_transition</c> (open) without
+    /// <c>on_untransition</c> (close): unlocking uses <see cref="SetGateLocked"/>, while re-locking removes the open
+    /// entity and recreates it in <c>LockedState</c> so <c>create_untransitioned</c> renders its closed state cleanly
+    /// on every client.</summary>
+    public static async Task<ArenaGate> SetOneWayGateLocked(Player runner, ArenaGate gate, bool locked)
+    {
+        if (gate.Locked == locked) return gate;
+        if (!locked)
+        {
+            await SetGateLocked(runner, gate, false);
+            return gate;
+        }
+        uint oldId = gate.Id;
+        foreach (var p in ActivePlayers(runner))
+        {
+            if (SyncedGateStates.TryGetValue(p, out var map)) map.Remove(oldId);
+            if (PresentedGates.TryGetValue(p, out var presented)) presented.Remove(oldId);
+            ApplyGateBlocking(p, gate, locked: false);
+        }
+        int miIdx = gate.Components.ToList().IndexOf("MinimapIcon");
+        if (miIdx >= 0)
+            await SendWorldRecord(runner, oldId, InstanceEntities.HideMinimapIcon(oldId, (byte)miIdx), null);
+        await SendWorldRemoval(runner, oldId, null);
+
+        uint nextId = runner.TakeObjectId();
+        var next = gate with { Id = nextId, Locked = true };
+        SaveGateSceneObject(runner.Instance, next);
+        await SendWorldCreate(runner, nextId, () => GateCreate(next), null, wake: true, awaitBirth: false);
+        PresentedGates.GetValue(runner, _ => []).Add(nextId);
+        foreach (var p in ActivePlayers(runner))
+            await PresentGateForPlayer(p, next);
+        return next;
     }
 
     static HashSet<(int X, int Y)> GateBarrierCells(Player player, ArenaGate gate)
@@ -427,6 +505,8 @@ internal static class CampaignBossHelpers
     public static void ReleaseGatesForPlayer(Player player, IEnumerable<ArenaGate> gates)
     {
         SyncedGateStates.TryGetValue(player, out var map);
+        // The client loses the doors with the area: a later entry is presented them again.
+        if (PresentedGates.TryGetValue(player, out var presented)) presented.Clear();
         foreach (var gate in gates)
         {
             map?.Remove(gate.Id);
@@ -448,11 +528,12 @@ internal static class CampaignBossHelpers
             pair.Value.Clear();
             if (dirty) player.UpdateBarrier();
         }
+        foreach (var pair in PresentedGates) pair.Value.Clear();
     }
 
     static void ApplyGateBlocking(Player player, ArenaGate gate, bool locked)
     {
-        if (!locked)
+        if (!locked || !gate.HasBlockage)
         {
             player.RemoveBlocker(gate.Id);
             if (player.DoorBarriers.Remove(gate.Id)) player.UpdateBarrier();

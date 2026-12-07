@@ -26,7 +26,7 @@ public class StashTabReloadTests : IDisposable
             i => catalog.ByHash(i.TypeHash) is { } t ? new(t.Width, t.Height, t.Class, t.MaxStack) : null, out _));
         uint stack = stash.Inventory(0).Items.Single().Id;
         var player = new Player(new(ushort.MaxValue, "StashReloadTest", 128, 128, 32, 32, null, []), 0, 1)
-            { Character = { Account = account, Name = account, League = "Standard" } };
+            { Character = { Account = account, Name = account, League = "Standard" }, PlayerLife = 50, StashOpen = true };
         uint inventory = stash.InventoryOf(0);
         using var wire = new Wire();
         player.Connection.Session = new("stash-test", wire.Stream, wire.Ciphers);
@@ -69,7 +69,7 @@ public class StashTabReloadTests : IDisposable
         string account = "Affinities" + Guid.NewGuid().ToString("N");
         string personalKey = AccountStash.Key(account, "Standard"), guildKey = "guild:" + personalKey;
         var player = new Player(new(ushort.MaxValue, "AffinitiesTest", 128, 128, 32, 32, null, []), 0, 1)
-            { Character = { Account = account, Name = account, League = "Standard" }, GuildStashOpen = true };
+            { Character = { Account = account, Name = account, League = "Standard" }, PlayerLife = 50, GuildStashOpen = true };
         using var wire = new Wire();
         player.Connection.Session = new("stash-test", wire.Stream, wire.Ciphers);
         try
@@ -197,6 +197,8 @@ public class StashTabReloadTests : IDisposable
             var player = new Player(new(ushort.MaxValue, "UniqueReopenTest", 128, 128, 32, 32, null, []), 0, 1)
             {
                 Character = { Account = account, Name = account, League = "Standard" },
+                PlayerLife = 50,
+                StashOpen = true,
                 StashForcedTab = parent,
                 StashForcedUntil = double.PositiveInfinity
             };
@@ -294,7 +296,7 @@ public class StashTabReloadTests : IDisposable
             Assert.True(children.Length > 1);
             int knownChild = children[^1];
             var player = new Player(new(ushort.MaxValue, "UniqueRefreshTest", 128, 128, 32, 32, null, []), 0, 1)
-                { Character = { Account = account, Name = account, League = "Standard" } };
+                { Character = { Account = account, Name = account, League = "Standard" }, PlayerLife = 50, StashOpen = true };
             using var wire = new Wire();
             player.Connection.Session = new("stash-test", wire.Stream, wire.Ciphers);
             // Establish the known inventory by the actual child request, not by seeding StashTabsSent.

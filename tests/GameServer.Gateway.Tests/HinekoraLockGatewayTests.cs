@@ -208,6 +208,8 @@ public class HinekoraLockGatewayTests
         string name = "Hinekora" + Guid.NewGuid().ToString("N");
         var player = new Player(new(ushort.MaxValue, "HinekoraTest", 128, 128, 32, 32, null, []), 0, 1)
         { Character = { Name = name, Account = name, League = "Standard" } };
+        // These sessions use stash tabs, and stash items are only reachable with the panel open (Game.StashItemsUsable).
+        player.StashOpen = true;
         var items = PlayerInventories.For(name, Program.Items);
         var stash = AccountStash.For(name, Program.Items);
         using var listener = new TcpListener(IPAddress.Loopback, 0);

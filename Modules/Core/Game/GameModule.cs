@@ -252,7 +252,10 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaGenerated.Add(module.Manifest.Id, CampaignChests.OnAreaGenerated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, CampaignChests.OnPlayerEntered);
         GameEvents.ObjectUse.Add(module.Manifest.Id, CampaignChests.Use);
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, global::VaalSideAreas.Entered);
+        GameEvents.ObjectUse.Add(module.Manifest.Id, global::VaalSideAreas.Use);
         GameEvents.ChestsOpened.Add(module.Manifest.Id, CampaignChests.OpenNear);
+        GameEvents.BreakablesHit.Add(module.Manifest.Id, CampaignChests.BreakablesHit);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { CampaignChests.Leave(player); return Task.CompletedTask; });
         LeagueLockers.Register(module);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapEssences.Opening);
@@ -613,6 +616,15 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
 
     public void Left(Player player)
     {
+        // A connection that died or was refused while it generated the area (0x7d) leaves the latch set with nothing
+        // placed: clear it so the next player generates the area instead of entering one without chests, shrines, doors
+        // or quest objects for the rest of the instance's life.
+        var area = player.Area;
+        if (area is not null && ReferenceEquals(area.GeneratedBy, player))
+        {
+            area.Generated = false;
+            area.GeneratedBy = null;
+        }
         Rules.ReleaseCharacter(player);
         Rules.ForgetVitalsAdmission(player);
         Rules.ClearEnemyMineAuras(player);

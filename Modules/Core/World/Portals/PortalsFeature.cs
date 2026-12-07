@@ -27,7 +27,7 @@ static class PortalsFeature
         if (!device.Value.Campaign && !endgameTown && !OwnHideout(player)) return null;
         var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
         var open = MapDevice.Activate(CharacterName(player), area, mods ?? MapMods.None, itemRow: 0,
-            returnTo: device.Value.Campaign || endgameTown ? new(player.Layout.Hash, player.InstanceNumber, device.Value.X, device.Value.Y) : null,
+            returnTo: device.Value.Campaign || endgameTown ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
             entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y),
             bossOption: 0, pantheonSoul: null, portalCount: portalCount, contentData: contentData);
         IEnumerable<Player> recipients = endgameTown ? [player] : DeviceVisitors(player);
@@ -52,12 +52,15 @@ static class PortalsFeature
         MapDevice.ForInstance(player) is { } map ? map.ReturnTo ?? map.Entrance : null;
 
     // A click on a portal back: at its cell by the device, in the instance the portal was opened from while that instance
-    // is live, else in a new one of the area when it is gone and the area is recreated on entry (a hideout is always seed 1,
-    // so the cell is the same, and the run's portals follow to its device: FollowDeviceToThisInstance). A transfer to an
+    // is live, else in a new one of the area when it is gone (a hideout is always seed 1, so the cell is the same, and the
+    // run's portals follow to its device: FollowDeviceToThisInstance; any other area is generated anew, so the recorded
+    // device cell is not where anything stands now and the player arrives at the area's own arrival point). A transfer to an
     // instance Auth no longer has is refused ("instance N unavailable in this league") and leaves the player in the map
     // with a portal that does nothing (live 2026-11-18: the Simulacrum, six minutes after its hideout stood empty).
-    internal static PendingTransfer ReturnTransfer(MapDevice.Origin origin, bool instanceGone) =>
-        new(origin.Area, instanceGone ? 0 : origin.Instance, false, ArriveAt: (origin.X, origin.Y));
+    internal static PendingTransfer ReturnTransfer(MapDevice.Origin origin, bool instanceGone, string? instanceOwner = null) =>
+        instanceGone && !AreaInstances.RecreatedOnEntry(origin.Area)
+            ? new(origin.Area, 0, false)
+            : new(origin.Area, instanceGone ? 0 : origin.Instance, false, ArriveAt: (origin.X, origin.Y)) { InstanceOwner = instanceOwner };
 
     // In a map's area (one a map item opens): a portal back to the hideout next to the arrival point, listed in 0x8f without
     // a device once the world is active (21-hideouts.md §5). It is not used up.
@@ -94,6 +97,11 @@ static class PortalsFeature
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 map portal 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action) || player.PendingTransfer is not null) return;
+        if (!PlayerWalk.InWalkUpRange(stop, (at.X, at.Y), AreaTransitionObjectSize))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} map portal 0x{use.TargetId:x} out of reach from ({stop.X}, {stop.Y})");
+            return;
+        }
         lock (player.MapPortals)
             if (!player.MapPortals.ContainsKey(use.TargetId) || player.MapPortalRun?.Run != run.Run) return;
         string character = run.Owner;
@@ -401,26 +409,43 @@ static class PortalsFeature
     // waypoint, or to the town the scroll's portal leads to (ReturnPortalTo), at its spawn.
     internal static async Task UseMapReturnPortal(Player player,
         InstanceTransfer.UseSkillOnObject use, (int X, int Y) at, double requestedAt, ushort? returnToTown = null,
-        Func<bool>? portalStillOpen = null)
+        Func<bool>? portalStillOpen = null, string? portalOwner = null)
     {
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, AreaTransitionObjectSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 portal back 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action) || portalStillOpen is not null && !portalStillOpen()) return;
-        ushort town = returnToTown ?? player.ReturnPortalTo;
-        if (MapReturnOrigin(player) is { } origin)
+        // A portal is used from where the walk ended, as an exit is (Travel.OnUseObject): one the walk could not reach
+        // (a portal placed off the floor, or across a gap) must not carry the player through.
+        if (!PlayerWalk.InWalkUpRange(stop, (at.X, at.Y), AreaTransitionObjectSize))
         {
-            bool gone = false;
-            if (AreaInstances.RecreatedOnEntry(origin.Area) && origin.Instance != 0)
-                gone = await AreaInstances.Gone(player, origin.Area, origin.Instance);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} portal back 0x{use.TargetId:x} out of reach from ({stop.X}, {stop.Y})");
+            return;
+        }
+        ushort town = returnToTown ?? player.ReturnPortalTo;
+        if (MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin)
+        {
+            // Any origin's instance expires while the player is in the map (six minutes after it stood empty), and Auth
+            // refuses a transfer to an instance it no longer has: the portal would then do nothing. A town or a hideout is
+            // made again at the same cells; any other area (the campaign map's Crypt, a map's own device area) is generated
+            // anew, so ReturnTransfer drops the recorded device cell for it.
+            bool gone = origin.Instance != 0 && await AreaInstances.Gone(player, origin.Area, origin.Instance);
             if (!PlayerActionCurrent(player, action)) return;   // the instance list took a moment
-            await ChangeArea(player, ReturnTransfer(origin, gone) with { TransitionType = InstanceTransfer.TransitionMapPortal },
+            // A guest goes back to the run owner's hideout, not to one of its own: once that instance is gone Auth keys a
+            // personal area on InstanceOwner (EnterPersonal), and without it the guest got a hideout of its own.
+            string? owner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? map.Owner : null;
+            await ChangeArea(player, ReturnTransfer(origin, gone, owner) with { TransitionType = InstanceTransfer.TransitionMapPortal },
                 gone ? "return to the map device: its instance is gone, a new one" : "return to the map device");
         }
         else if (town != 0)
-            await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionTownPortal },
-                "portal to town");
+        {
+            // Area -> Town never consumes a campaign town portal; it stays open in town until the owner returns through it.
+            await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true)
+            {
+                TransitionType = InstanceTransfer.TransitionTownPortal,
+            }, "portal to town");
+        }
         else if (HasPersonalHideout(player))
             await WarpToHideout(player, "map portal back", InstanceTransfer.TransitionMapPortal);
         else
@@ -511,12 +536,15 @@ static class PortalsFeature
         await Send(player, InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
     }
 
-    // Drops the character's town portal whose source instance Auth no longer has: the area it leads to then gets no
+    // Drops the owner's town portal whose source instance Auth no longer has: the area it leads to then gets no
     // portal back to an instance that is gone.
-    internal static async Task<bool> ExpireTownPortal(Player player, OpenPortal portal)
+    internal static Task<bool> ExpireTownPortal(Player player, OpenPortal portal) =>
+        ExpireTownPortal(player, CharacterName(player), portal);
+
+    internal static async Task<bool> ExpireTownPortal(Player player, string owner, OpenPortal portal)
     {
         if (!await AreaInstances.Gone(player, portal.Area, portal.Instance)) return false;
-        OpenPortals.TryRemove(new KeyValuePair<string, OpenPortal>(CharacterName(player), portal));
+        OpenPortals.TryRemove(new KeyValuePair<string, OpenPortal>(owner, portal));
         return true;
     }
 
@@ -570,10 +598,36 @@ static class PortalsFeature
                 await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
                 player.BackPortal = (id, x, y);
                 global::Game.ListPortal(player, id, open.Area, "the portal back", MapPortalListMs);
+                // The portal back is shared only with non-SSF party members in this town.
+                if (!player.Character.Ssf && player.Instance is { } town)
+                    foreach (var other in GameEvents.ResolvePartyMembers(player))
+                    {
+                        if (ReferenceEquals(other, player) || other.Character.Ssf
+                            || other.Closed || other.LeavingArea || !other.Connection.PlayerSent
+                            || !ReferenceEquals(other.Instance, town) || other.Layout.Hash != player.Layout.Hash) continue;
+                        try { await ShowPeerPortal(other, self, open, toHideout: false, replace: true, backAt: (x, y)); }
+                        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+                    }
             }
         }
         foreach (var peer in PeerOpenPortalsInArea(player.Layout.Hash, player.InstanceNumber, self))
             await ShowPeerPortal(player, peer.Owner, peer.Portal, peer.ToHideout, replace: false);
+        // Party members' open town portals leading to this town stand here (whether or not the owner has entered town).
+        if (!player.Character.Ssf && WaypointCatalog.Areas.IsTown(player.Layout.Hash))
+            foreach (var other in GameEvents.ResolvePartyMembers(player))
+            {
+                if (ReferenceEquals(other, player) || other.Character.Ssf || other.Closed) continue;
+                string ownerName = CharacterName(other);
+                if (!OpenPortals.TryGetValue(ownerName, out var theirs) || theirs.LeadsTo != player.Layout.Hash) continue;
+                if (await ExpireTownPortal(player, ownerName, theirs)) continue;
+                if (player.Closed || player.LeavingArea) return;
+                if (!OpenPortals.TryGetValue(ownerName, out var current) || current != theirs) continue;
+                var backAt = ReferenceEquals(other.Instance, player.Instance) && other.BackPortal is { } back
+                    ? (back.X, back.Y)
+                    : TownPortalPosition(player);
+                try { await ShowPeerPortal(player, ownerName, theirs, toHideout: false, replace: false, backAt: backAt); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            }
     }
 
     // The player's spawn follows its latest entrance or waypoint arrival; the standing portal does not.
@@ -587,6 +641,9 @@ static class PortalsFeature
     internal static async Task UsePortalScroll(Player player, byte row, InventoryItem item,
         ItemCatalog.BaseType type)
     {
+        // A dead player uses nothing: the scroll must not be spent on a portal that opens at the corpse (the death screen
+        // owns the client; a 0x58 that arrives meanwhile is dropped, not queued).
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         if (!PortalAllowed(player))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name}: in a town or hideout, or {player.Layout.Id} forbids portals: nothing happens");
@@ -603,14 +660,19 @@ static class PortalsFeature
         await OpenTownPortal(player, px, py, type.Name);
     }
 
-    // Whether a town portal can open here: not in a town or a hideout, and not where the area's own mods forbid portals.
+    // Whether a town portal can open here: not in a town, hideout, or non-combat safe foyer, not in Sanctum/Heist
+    // areas, not where the area's own mods or a module forbid portals, and not inside a Labyrinth run.
     internal static bool PortalAllowed(Player player) =>
-        WaypointCatalog.Areas.Find(player.Layout.Hash) is not { IsTown: true } && HideoutCatalog.Hideouts.All(h => h.AreaHash16 != player.Layout.Hash)
-        && !AreaMods.DisablesPortals(player.Layout.Id);
+        !WaypointCatalog.Areas.IsTown(player.Layout.Hash) && HideoutCatalog.Hideouts.All(h => h.AreaHash16 != player.Layout.Hash)
+        && !global::Game.IsNonCombatHub(player)
+        && !player.Layout.Id.StartsWith("Sanctum", StringComparison.OrdinalIgnoreCase)
+        && !player.Layout.Id.StartsWith("Heist", StringComparison.OrdinalIgnoreCase)
+        && !AreaMods.DisablesPortals(player.Layout.Id) && LabyrinthDay.DifficultyOf(player.Layout.Id) is null
+        && !GameEvents.IsPortalBlocked(player);
 
     // A town portal (Portal Scroll, the Portal skill) beside (px, py): from a map to the hideout, anywhere else to the
-    // character's last town. It replaces the one there was, and the character's town / hideout gets a portal back to it
-    // (OpenPortals, SpawnBackPortal), which brings the player back to this cell of this instance.
+    // area's parent town (or the character's last town). It replaces the one there was, and the town gets a portal back
+    // to it (OpenPortals, SpawnTownPortals), which brings the player back to this cell of this instance.
     internal static async Task OpenTownPortal(Player player, int px, int py, string why,
         bool replace = true)
     {
@@ -618,7 +680,8 @@ static class PortalsFeature
         var home = HomeHideout(player);
         var mapOrigin = MapReturnOrigin(player);
         bool toHideout = mapOrigin is not null || MapDevices.IsMapArea(here) && home is not null;
-        ushort town = player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch;
+        ushort town = WaypointCatalog.Areas.ParentTown(here)
+            ?? (player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch);
         // Beside the player, so the click that opens it is not on the player (a reopened portal stands where it stood).
         var (x, y) = !replace || player.Layout.Walkable is not { } walkable || !walkable(px + 3, py) ? (px, py) : (px + 3, py);
         uint id = player.TakeObjectId();
@@ -646,22 +709,41 @@ static class PortalsFeature
         player.ReturnPortal = (id, x, y);
         player.ReturnPortalTo = toHideout ? (ushort)0 : town;
         string owner = CharacterName(player);
-        // Remove the owner's stale peer portal from viewers still in the previous (area, instance) before replacing it.
+        // Remove the owner's stale peer portal from viewers still in the previous (area, instance) and destination town
+        // before replacing it.
+        IReadOnlyList<Player> partyMembers = replace && !toHideout && !player.Character.Ssf
+            ? GameEvents.ResolvePartyMembers(player)
+            : [];
         if (replace)
         {
             List<(ushort Area, ulong Instance)> staleAreas = [];
-            void CollectPrevious(OpenPortal? prev)
+            HashSet<ushort> staleTowns = [];
+            void CollectPrevious(OpenPortal? prev, bool isTownPortal)
             {
-                if (prev is { } p && (p.Area != here || p.Instance != player.InstanceNumber) && !staleAreas.Contains((p.Area, p.Instance)))
+                if (prev is not { } p) return;
+                if ((p.Area != here || p.Instance != player.InstanceNumber) && !staleAreas.Contains((p.Area, p.Instance)))
                     staleAreas.Add((p.Area, p.Instance));
+                if (isTownPortal && p.LeadsTo != 0)
+                    staleTowns.Add(p.LeadsTo);
             }
-            if (MapTownPortals.TryGetValue(owner, out var prevMap)) CollectPrevious(prevMap);
-            if (OpenPortals.TryGetValue(owner, out var prevOpen)) CollectPrevious(prevOpen);
+            if (MapTownPortals.TryGetValue(owner, out var prevMap)) CollectPrevious(prevMap, isTownPortal: false);
+            if (OpenPortals.TryGetValue(owner, out var prevOpen)) CollectPrevious(prevOpen, isTownPortal: true);
             foreach (var (oldArea, oldInstance) in staleAreas)
                 foreach (var other in InGame.Keys)
                 {
                     if (ReferenceEquals(other, player) || other.Closed || other.LeavingArea || !other.Connection.PlayerSent
                         || other.Layout.Hash != oldArea || other.InstanceNumber != oldInstance) continue;
+                    try { await RemovePeerPortal(other, owner); }
+                    catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+                }
+            foreach (ushort oldTown in staleTowns)
+                foreach (var other in InGame.Keys)
+                {
+                    if (ReferenceEquals(other, player) || other.Closed || other.LeavingArea || !other.Connection.PlayerSent
+                        || other.Layout.Hash != oldTown) continue;
+                    // Party members standing in the new destination town will have their peer portal replaced below.
+                    if (!toHideout && oldTown == leadsTo && !other.Character.Ssf
+                        && partyMembers.Any(m => ReferenceEquals(m, other))) continue;
                     try { await RemovePeerPortal(other, owner); }
                     catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
                 }
@@ -687,6 +769,18 @@ static class PortalsFeature
                 catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
             }
         }
+        // Notify same-party members currently standing in the destination town so they see the portal immediately.
+        if (replace && !toHideout && !player.Character.Ssf)
+        {
+            foreach (var other in partyMembers)
+            {
+                if (ReferenceEquals(other, player) || other.Character.Ssf
+                    || other.Closed || other.LeavingArea || !other.Connection.PlayerSent
+                    || other.Layout.Hash != leadsTo) continue;
+                try { await ShowPeerPortal(other, owner, portal, toHideout: false, replace: true, backAt: TownPortalPosition(other)); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            }
+        }
     }
 
     static List<(string Owner, OpenPortal Portal, bool ToHideout)> PeerOpenPortalsInArea(ushort area, ulong instance, string exclude)
@@ -701,6 +795,41 @@ static class PortalsFeature
             if (kv.Value.Area == area && kv.Value.Instance == instance && seen.Add(kv.Key))
                 list.Add((kv.Key, kv.Value, false));
         return list;
+    }
+
+    // The character is at rest (logged out, or gone from the game for good): its portals go with it. An entry that stayed
+    // would keep a portal standing in a live instance for an offline character, which anyone there could click (and be
+    // sent to that character's town), would let the character re-enter the area through it for as long as the process
+    // runs, and in a map instance would keep suppressing the map's own portal back.
+    internal static async Task ForgetPortals(Player player)
+    {
+        string owner = CharacterName(player);
+        var stale = new List<(ushort Area, ulong Instance)>();
+        ushort staleTown = 0;
+        if (OpenPortals.TryRemove(owner, out var open))
+        {
+            stale.Add((open.Area, open.Instance));
+            staleTown = open.LeadsTo;
+        }
+        if (MapTownPortals.TryRemove(owner, out var map)) stale.Add((map.Area, map.Instance));
+        foreach (var (area, instance) in stale)
+            foreach (var other in InGame.Keys)
+            {
+                if (ReferenceEquals(other, player) || other.Closed || other.LeavingArea || !other.Connection.PlayerSent
+                    || other.Layout.Hash != area || other.InstanceNumber != instance) continue;
+                try { await RemovePeerPortal(other, owner); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            }
+        if (staleTown != 0)
+            foreach (var other in InGame.Keys)
+            {
+                if (ReferenceEquals(other, player) || other.Closed || other.LeavingArea || !other.Connection.PlayerSent
+                    || other.Layout.Hash != staleTown) continue;
+                try { await RemovePeerPortal(other, owner); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            }
+        if (stale.Count > 0)
+            Console.WriteLine($"[gateway] {owner}: at rest; {stale.Count} portal entr{(stale.Count == 1 ? "y" : "ies")} dropped");
     }
 
     static async Task RemovePeerPortal(Player viewer, string owner)
@@ -718,22 +847,111 @@ static class PortalsFeature
             }
         }
         if (staleId is not uint stale) return;
+        await ClosePortalObject(viewer, stale);
+    }
+
+    // The client closes a portal (0x8f with area 0) and its object goes after the close VFX has played.
+    static async Task ClosePortalObject(Player viewer, uint id)
+    {
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = viewer;
         try
         {
-            await Send(viewer, InstanceMapDevice.Portals(0, [new(stale, 0)]), null);
-            global::Game.RemoveAfterDelay(viewer, stale, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
+            await Send(viewer, InstanceMapDevice.Portals(0, [new(id, 0)]), null);
+            global::Game.RemoveAfterDelay(viewer, id, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old portal 0x{id:x}");
         }
         finally { Program.ViewOf.Value = previousView; }
     }
 
-    static async Task ShowPeerPortal(Player viewer, string owner, OpenPortal portal, bool toHideout, bool replace)
+    // A town portal is used up when it is taken, by its owner or by a partner (retail: one use): the owner's entry goes,
+    // so neither the area it stood in nor the town it led to shows it any more. Called once the transfer was accepted.
+    internal static void ConsumeTownPortal(string owner, OpenPortal portal)
+    {
+        if (!OpenPortals.TryRemove(new KeyValuePair<string, OpenPortal>(owner, portal))) return;
+        Console.WriteLine($"[gateway] {owner}: the town portal of 0x{portal.Area:x4} instance {portal.Instance} is used up");
+        _ = CloseShownTownPortal(owner, portal);
+    }
+
+    static async Task CloseShownTownPortal(string owner, OpenPortal portal)
+    {
+        foreach (var other in InGame.Keys)
+        {
+            if (other.Closed || !other.Connection.PlayerSent) continue;
+            if (!string.Equals(CharacterName(other), owner, StringComparison.OrdinalIgnoreCase))
+            {
+                if (other.LeavingArea) continue;
+                try { await RemovePeerPortal(other, owner); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+                continue;
+            }
+            // The owner who took it is on its way out: only its bookkeeping is cleared, nothing is sent to a connection
+            // that is leaving. An owner who stayed loses the object.
+            if (other.Layout.Hash == portal.Area && other.InstanceNumber == portal.Instance && other.ReturnPortal is { } own)
+            {
+                other.ReturnPortal = null;
+                other.ReturnPortalTo = 0;
+                if (other.LeavingArea) continue;
+                try { await ClosePortalObject(other, own.Id); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            }
+            else if (other.Layout.Hash == portal.LeadsTo && other.BackPortal is { } back)
+            {
+                other.BackPortal = null;
+                if (other.LeavingArea) continue;
+                try { await ClosePortalObject(other, back.Id); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            }
+        }
+    }
+
+    // A party member takes the portal back that stands in the town the owner's portal leads to: into the area instance it
+    // was opened in, at its cell. Only the owner taking their own BackPortal consumes a campaign town portal.
+    internal static async Task UsePeerBackPortal(Player player, InstanceTransfer.UseSkillOnObject use,
+        (string Owner, int X, int Y, ushort ReturnToTown, ushort BackArea, ulong BackInstance) clicked, double requestedAt)
+    {
+        if (player.Character.Ssf) return;
+        if (!GameEvents.ResolvePartyMembers(player).Any(m => !m.Character.Ssf
+            && string.Equals(CharacterName(m), clicked.Owner, StringComparison.OrdinalIgnoreCase)))
+        {
+            await RemovePeerPortal(player, clicked.Owner);
+            return;
+        }
+        if (!TryBeginObjectWalk(player, requestedAt, clicked.X, clicked.Y, AreaTransitionObjectSize, out var objectWalk)) return;
+        var (action, now, here, stop, arrive) = objectWalk;
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 {clicked.Owner}'s portal back 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
+        if (arrive > now) await AreaDelay(player, arrive - now);
+        if (!PlayerActionCurrent(player, action)) return;
+        if (!PlayerWalk.InWalkUpRange(stop, (clicked.X, clicked.Y), AreaTransitionObjectSize))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {clicked.Owner}'s portal back 0x{use.TargetId:x} out of reach from ({stop.X}, {stop.Y})");
+            return;
+        }
+        if (!OpenPortals.TryGetValue(clicked.Owner, out var portal)
+            || portal.Area != clicked.BackArea || portal.Instance != clicked.BackInstance) return;   // taken, or replaced
+        if (await ExpireTownPortal(player, clicked.Owner, portal))
+        {
+            await RemovePeerPortal(player, clicked.Owner);
+            return;                                                                                   // its instance is gone
+        }
+        if (!OpenPortals.TryGetValue(clicked.Owner, out var current) || current != portal) return;     // owner consumed or replaced it
+        await ChangeArea(player, new PendingTransfer(portal.Area, portal.Instance, false, ArriveAt: (portal.X, portal.Y))
+        {
+            TransitionType = InstanceTransfer.TransitionTownPortal,
+        }, $"back through {clicked.Owner}'s town portal");
+    }
+
+    // <paramref name="backAt"/>: the portal back in the town <paramref name="portal"/> leads to, standing at the owner's cell
+    // there and leading into the area instance it was opened in. Without it, the portal where it stands in its own area.
+    static async Task ShowPeerPortal(Player viewer, string owner, OpenPortal portal, bool toHideout, bool replace,
+        (int X, int Y)? backAt = null)
     {
         if (viewer.Closed || viewer.LeavingArea) return;
+        bool back = backAt is not null;
+        var (px, py) = backAt ?? (portal.X, portal.Y);
+        ushort leadsTo = back ? portal.Area : portal.LeadsTo;
         uint id;
         uint? oldId = null;
-        var entry = (owner, portal.X, portal.Y, toHideout ? (ushort)0 : portal.LeadsTo);
+        var entry = (owner, px, py, back || toHideout ? (ushort)0 : portal.LeadsTo, back ? portal.Area : (ushort)0, back ? portal.Instance : 0UL);
         lock (viewer.PeerPortals)
         {
             foreach (var kv in viewer.PeerPortals)
@@ -753,16 +971,12 @@ static class PortalsFeature
         Program.ViewOf.Value = viewer;
         try
         {
-            if (oldId is uint stale)
-            {
-                await Send(viewer, InstanceMapDevice.Portals(0, [new(stale, 0)]), null);
-                global::Game.RemoveAfterDelay(viewer, stale, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
-            }
+            if (oldId is uint stale) await ClosePortalObject(viewer, stale);
             if (!replace)
-                await global::Game.ListStandingPortal(viewer, id, portal.LeadsTo, $"{owner}'s town portal", owner, variation);
+                await global::Game.ListStandingPortal(viewer, id, leadsTo, back ? $"{owner}'s portal back" : $"{owner}'s town portal", owner, variation);
             if (!await global::Game.SendWorldCreate(viewer, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
-                new MapPortalObject(portal.X, portal.Y, -1, MapPortalType, Open: 1).Blob()),
-                $"0x02bb create {owner}'s portal 0x{id:x} at ({portal.X}, {portal.Y})", wake: true, awaitBirth: false)) return;
+                new MapPortalObject(px, py, -1, MapPortalType, Open: 1).Blob()),
+                $"0x02bb create {owner}'s portal 0x{id:x} at ({px}, {py})", wake: true, awaitBirth: false)) return;
             created = true;
         }
         finally
@@ -771,8 +985,9 @@ static class PortalsFeature
             if (!created)
                 lock (viewer.PeerPortals) viewer.PeerPortals.Remove(id);
         }
-        global::Game.ListPortal(viewer, id, portal.LeadsTo,
-            $"{owner}'s portal, to {(toHideout ? "the hideout" : "the last town")}",
+        global::Game.ListPortal(viewer, id, leadsTo,
+            back ? $"{owner}'s portal back, to the area it was opened in"
+                : $"{owner}'s portal, to {(toHideout ? "the hideout" : "the last town")}",
             replace ? global::Game.PortalScrollListMs : global::Game.MapPortalListMs,
             replace ? global::Game.PortalScrollRelistMs : null,
             owner);

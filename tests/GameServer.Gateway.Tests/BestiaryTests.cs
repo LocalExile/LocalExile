@@ -68,7 +68,7 @@ public class BestiaryTests
             Assert.NotEmpty(mapPlan.YellowPool);
         }
         Assert.True(maps > 0);
-        Assert.Empty(BestiaryTables.PlanFor("MapAtziri1", 30, new Random(1))!.Reds);
+        Assert.Single(BestiaryTables.PlanFor("MapAtziri1", 30, new Random(1))!.Reds);
     }
 
     /// <summary>One instance's mission from its first kill to its last: Einhar comes once, at the first capture; a kill of

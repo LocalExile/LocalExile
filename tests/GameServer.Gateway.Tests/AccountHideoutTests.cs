@@ -27,7 +27,9 @@ public sealed class AccountHideoutTests : IDisposable
         var created = DateTimeOffset.UnixEpoch.AddMinutes(order);
         store.AddCharacter(new(Guid.NewGuid(), account.Id, name, CharacterClass.Witch, 1, league,
             AccountService.StartingArea, created, created));
-        CharacterSaves.Write(name, new([], Experience: 123, SelectedHideout: area));
+        // A character that has reached a town (unlocked a waypoint): the account's home is only given to those, so that
+        // a never-logged-in or pre-town Twilight Strand alt is not started in a hideout it cannot leave.
+        CharacterSaves.Write(name, new([], Experience: 123, SelectedHideout: area, Waypoints: ["1_1_town"], Visited: ["1_1_town"]));
         var home = HideoutCatalog.Selected(area)!;
         return new(new(home.AreaHash16, home.AreaId, 100, 100, 20, 20, null, []), 1, 1)
             { Character = { Account = account.Name, Name = name, League = league } };
@@ -72,6 +74,15 @@ public sealed class AccountHideoutTests : IDisposable
         store.DeleteCharacter(store.FindCharacter(founder.Character.Name!)!.Id);
         Assert.Equal(home.AreaId, Game.HomeHideout(oldest)!.AreaId);
         Assert.Equal(moved, Game.SavedHideoutPlacements(alternate)!["stash"]);
+
+        // A Twilight Strand alt with a start kit / Strand visit but no activated waypoint must not receive SelectedHideout.
+        store.AddCharacter(new(Guid.NewGuid(), account.Id, "StrandAlt", CharacterClass.Witch, 1, "Standard",
+            AccountService.StartingArea, DateTimeOffset.UnixEpoch.AddMinutes(5), DateTimeOffset.UnixEpoch.AddMinutes(5)));
+        CharacterSaves.Write("StrandAlt", new(new Dictionary<byte, List<CharacterSaves.SavedPlacement>> { [1] = [] },
+            Experience: 10, Visited: [AccountService.StartingArea]));
+        Game.SelectAccountHideout(oldest, home.AreaId);
+        Assert.Null(CharacterHome.SelectedHideout(Saves.Db, "StrandAlt"));
+        Assert.Null(CharacterSaves.Load("StrandAlt")!.SelectedHideout);
     }
 
     [Fact]

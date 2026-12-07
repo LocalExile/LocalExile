@@ -112,6 +112,8 @@ public class MirrorFlaskMapTests
         string name = "MirrorStash" + Guid.NewGuid().ToString("N");
         var c = runtime.PlayerOf(new(), wire, name);
         var items = Game.ItemsOf(c);
+        // Stash currency is only usable with the panel open (Game.StashItemsUsable).
+        c.StashOpen = true;
         const byte main = PlayerInventories.MainInventory;
         uint inventory = PlayerInventories.InventoryId(main);
         // The key the server uses for this player's stash (it depends on the league catalog other tests may load).

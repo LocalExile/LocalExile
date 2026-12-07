@@ -78,7 +78,7 @@ public static class SaveRows
         "refund_points", "portal_cosmetic", "active_auras", "petrified_blood", "selected_hideout", "life", "mana",
         "vitals_character", "vitals_session", "vitals_retired", "cluster_passives", "sulphite", "atlas_passive_presets",
         "atlas_passive_points", "selected_atlas_layout", "quest_refunds_credited", "pantheon_major", "pantheon_minor",
-        "attack_in_place_slots", "skill_bar_mask52", "stance", "descendancy", "descendancy_nodes", "unknown",
+        "attack_in_place_slots", "skill_bar_mask52", "stance", "descendancy", "descendancy_nodes", "unknown", "killed_varieties",
     ];
 
     static readonly string[] CharacterChildren =
@@ -97,7 +97,7 @@ public static class SaveRows
             s.SelectedHideout, s.Life, s.Mana, s.VitalsOwner?.CharacterId.ToString(), s.VitalsOwner?.SessionId.ToString(),
             s.VitalsOwner?.Retired, JsonOf(s.ClusterPassives), s.Sulphite, JsonOf(s.AtlasPassivePresets), s.AtlasPassivePoints,
             s.SelectedAtlasLayout, JsonOf(s.QuestRefundsCredited), s.PantheonMajor, s.PantheonMinor, s.AttackInPlaceSlots,
-            s.SkillBarMask52, s.Stance, s.Descendancy, JsonOf(s.DescendancyNodes), JsonOf(s.Unknown),
+            s.SkillBarMask52, s.Stance, s.Descendancy, JsonOf(s.DescendancyNodes), JsonOf(s.Unknown), JsonOf(s.KilledVarieties),
         ];
         using (var update = db.Command($"UPDATE character_saves SET {string.Join(", ", CharacterColumns.Select((c, i) => $"{c} = $p{i}"))} WHERE id = $id",
                    [("$id", id), .. values.Select((v, i) => ($"$p{i}", Value(v)))]))
@@ -206,7 +206,8 @@ public static class SaveRows
             NullIfEmpty(Rows(db, "SELECT key, value FROM character_module_data WHERE save = $s ORDER BY key", id)
                 .ToDictionary(x => x.Text("key")!, x => x.Text("value")!)),
             row.Json<List<string>>("quest_refunds_credited"), row.Text("pantheon_major"), row.Text("pantheon_minor"),
-            (ushort?)row.Long("attack_in_place_slots"), (ushort?)row.Long("skill_bar_mask52"), row.Text("stance"))
+            (ushort?)row.Long("attack_in_place_slots"), (ushort?)row.Long("skill_bar_mask52"), row.Text("stance"),
+            row.Json<List<string>>("killed_varieties"))
         {
             Unknown = row.Json<Dictionary<string, JsonElement>>("unknown"),
         };

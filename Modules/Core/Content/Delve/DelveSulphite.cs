@@ -248,7 +248,7 @@ public sealed partial class DelveModule
     static async Task ShowDeposit(IModuleContext module, IPlayer modPlayer, SulphiteEncounter encounter, Deposit deposit, bool replace)
     {
         var player = PlayerOf(modPlayer); var world = WorldOf(modPlayer);
-        if (replace) await RemoveSceneObject(modPlayer, deposit.Id);
+        if (replace) await RemoveSceneObject(modPlayer, deposit.Id, minimapIconComponent: 4);
         bool mined = player.Instance.HasState(MinedKey(deposit.Index));
         await global::Game.SendWorldCreate(modPlayer, deposit.Id, InstanceEntities.CreateObject(deposit.Id, InstanceEntities.ObjectTypeHash(deposit.Type),
             MapSulphite.Blob(deposit.X, deposit.Y, player.Layout.GroundHeight(deposit.X, deposit.Y), mined, MapSulphite.Fumes(encounter.Mods))),
@@ -316,7 +316,11 @@ public sealed partial class DelveModule
                 await Send(peer, InstanceNpcs.Talk(0), "0x0084 close Wild Niko dialogue before move");
             peer.RemoveBlocker(WildNikoId);
         }
-        await RemoveSceneObject(modPlayer, WildNikoId);
+        byte? minimapIdx = null;
+        if (npc.Components is { Count: > 0 } comps)
+            for (int i = 0; i < comps.Count; i++)
+                if (comps[i] == "MinimapIcon") { minimapIdx = (byte)i; break; }
+        await RemoveSceneObject(modPlayer, WildNikoId, minimapIdx);
         // Let Positioned follow the client's ground, as town NPCs do; a fixed Z pins Wild Niko above uneven terrain.
         var obj = new NpcObject(at.X, at.Y, npc.Components!, rotation, npc.StateMachine, npc.TransitionState, npc.Model);
         await global::Game.SendWorldCreate(modPlayer, WildNikoId, InstanceEntities.CreateObject(WildNikoId, InstanceEntities.ObjectTypeHash(type), obj.Blob()), "Niko at sulphite deposit");

@@ -47,12 +47,12 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
                 var home = _instances.Values.FirstOrDefault(i => i.AreaHash == area && i.League == LeagueKey(league)
                     && string.Equals(i.Owner, character, StringComparison.OrdinalIgnoreCase)
                     && CanEnter(i, soloIdentity ?? character, league, solo));
-                return Join(home ?? CreateLocked(area, league, solo ? soloIdentity ?? character : null, owner: character), character);
+                return Join(home ?? CreateLocked(area, league, solo ? soloIdentity ?? character : null, owner: character, creator: character), character);
             }
             if (_last.TryGetValue((character.ToUpperInvariant(), LeagueKey(league), area), out ulong id)
                 && _instances.TryGetValue(id, out var previous) && CanEnter(previous, soloIdentity ?? character, league, solo))
                 return Join(previous, character);
-            return Join(CreateLocked(area, league, solo ? soloIdentity ?? character : null), character);
+            return Join(CreateLocked(area, league, solo ? soloIdentity ?? character : null, creator: character), character);
         }
     }
 
@@ -69,20 +69,42 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
             var existing = _instances.Values.FirstOrDefault(i => i.AreaHash == area && i.League == LeagueKey(league)
                 && string.Equals(i.Owner, owner, StringComparison.OrdinalIgnoreCase)
                 && CanEnter(i, soloIdentity ?? visitor, league, solo: false));
-            return Join(existing ?? CreateLocked(area, league, soloOwner: null, owner: owner), visitor);
+            return Join(existing ?? CreateLocked(area, league, soloOwner: null, owner: owner, creator: visitor), visitor);
         }
     }
 
-    /// <summary>Joins a specific live instance (chooser), or null if it expired. Towns ignore the id (there is only one).</summary>
+    /// <summary>Joins a specific live instance (chooser, portal, party travel), or null if it expired. Towns ignore the id (there is only one).</summary>
     public AreaInstanceState? EnterExisting(ulong id, string character, string? league = null, bool solo = false,
-        ushort? expectedArea = null, string? soloIdentity = null)
+        ushort? expectedArea = null, string? soloIdentity = null) =>
+        EnterExisting(id, character, league, solo, expectedArea, soloIdentity, party: null, checkVisibility: false);
+
+    /// <summary>Joins a specific live instance, optionally enforcing <see cref="VisibleTo"/> privacy (for chooser joins,
+    /// where the character must own/have created the instance, occupy it, or share a party with its owner or an occupant).</summary>
+    public AreaInstanceState? EnterExisting(ulong id, string character, string? league, bool solo,
+        ushort? expectedArea, string? soloIdentity, IReadOnlyCollection<string>? party, bool checkVisibility = true)
     {
         lock (_lock)
         {
             Prune();
             if (!_instances.TryGetValue(id, out var inst) || (expectedArea is { } area && inst.AreaHash != area)
                 || !CanEnter(inst, soloIdentity ?? character, league, solo)) return null;
+            if (checkVisibility && !VisibleTo(inst, character, party)) return null;
             return Join(inst, character);
+        }
+    }
+
+    /// <summary>Whether <paramref name="id"/> is a live instance enterable in <paramref name="league"/> (matching
+    /// <paramref name="expectedArea"/> when non-zero, and respecting SSF ownership), independently of chooser visibility.</summary>
+    public bool Exists(ulong id, ushort expectedArea = 0, string? character = null, string? league = null, bool solo = false,
+        string? soloIdentity = null)
+    {
+        if (id == 0) return false;
+        lock (_lock)
+        {
+            Prune();
+            return _instances.TryGetValue(id, out var inst)
+                && (expectedArea == 0 || inst.AreaHash == expectedArea)
+                && CanEnter(inst, soloIdentity ?? character, league, solo);
         }
     }
 
@@ -96,7 +118,7 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
             Prune();
             return Join(IsTown(area) ? TownLocked(area, league)
                 : CreateLocked(area, league, solo ? soloIdentity ?? character : null, seed,
-                    PersonalAreas.Contains(area) ? character : null), character);
+                    PersonalAreas.Contains(area) ? character : null, creator: character), character);
         }
     }
 
@@ -130,14 +152,38 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
 
     /// <summary>Live instances of an area, newest first.</summary>
     public IReadOnlyList<AreaInstanceState> List(ushort area, string? character = null, string? league = null, bool solo = false,
-        string? soloIdentity = null)
+        string? soloIdentity = null, IReadOnlyCollection<string>? party = null)
     {
         lock (_lock)
         {
             Prune();
-            return [.. _instances.Values.Where(i => i.AreaHash == area && CanEnter(i, soloIdentity ?? character, league, solo))
+            return [.. _instances.Values.Where(i => i.AreaHash == area && CanEnter(i, soloIdentity ?? character, league, solo)
+                    && VisibleTo(i, character, party))
                 .OrderByDescending(i => i.Created)];
         }
+    }
+
+    /// <summary>The instance chooser shows a character its own instances, its party's instances, and instances occupied
+    /// by the character or its party, as the official servers' instance manager does: another character's instance
+    /// (a hideout, a campaign area someone else opened) is never listed, so a stranger cannot pick it. An instance made
+    /// before the creator was recorded stays visible.</summary>
+    private static bool VisibleTo(AreaInstanceState inst, string? character, IReadOnlyCollection<string>? party)
+    {
+        // Without an identity (an internal listing) nothing is filtered.
+        if (inst.IsTown || character is null) return true;
+        string? owner = inst.Owner ?? inst.Creator;
+        if (owner is null) return true;
+        if (string.Equals(owner, character, StringComparison.OrdinalIgnoreCase)) return true;
+        if (inst.Players.Contains(character)) return true;
+        if (party is not null)
+        {
+            foreach (var member in party)
+            {
+                if (string.Equals(member, owner, StringComparison.OrdinalIgnoreCase) || inst.Players.Contains(member))
+                    return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>How long until an instance expires: the full <see cref="Lifetime"/> while someone is in it.</summary>
@@ -166,12 +212,14 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
     private AreaInstanceState TownLocked(ushort area, string? league) =>
         _instances.Values.FirstOrDefault(i => i.AreaHash == area && i.League == LeagueKey(league)) ?? CreateLocked(area, league);
 
-    private AreaInstanceState CreateLocked(ushort area, string? league, string? soloOwner = null, uint requested = 0, string? owner = null)
+    private AreaInstanceState CreateLocked(ushort area, string? league, string? soloOwner = null, uint requested = 0, string? owner = null,
+        string? creator = null)
     {
         bool town = IsTown(area);
         // Towns use seed 1 (their layout is fixed anyway); other areas the requested seed, else SeedFor's, else random.
         uint seed = town ? 1u : requested != 0 ? requested : SeedFor?.Invoke(area) ?? (uint)Random.Shared.Next(1, int.MaxValue);
-        var inst = new AreaInstanceState(_nextId++, area, town, seed, _clock.GetUtcNow(), LeagueKey(league), soloOwner) { Owner = owner };
+        var inst = new AreaInstanceState(_nextId++, area, town, seed, _clock.GetUtcNow(), LeagueKey(league), soloOwner)
+        { Owner = owner, Creator = creator };
         _instances[inst.Id] = inst;
         return inst;
     }
@@ -211,6 +259,8 @@ public sealed class AreaInstanceState(ulong id, ushort areaHash, bool isTown, ui
     /// <summary>SSF non-town instances are private to this character, including after leaving and re-entering.</summary>
     public string? SoloOwner { get; } = soloOwner;
     public string? Owner { get; init; }
+    /// <summary>The character that created the instance (the chooser lists an instance to its creator and party only).</summary>
+    public string? Creator { get; init; }
     /// <summary>When the last player left (expiry starts), or null while someone is in it.</summary>
     public DateTimeOffset? EmptySince { get; internal set; }
     public HashSet<string> Players { get; } = new(StringComparer.OrdinalIgnoreCase);

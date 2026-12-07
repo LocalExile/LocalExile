@@ -173,6 +173,7 @@ public static partial class Game
         }
         readonly Dictionary<long, Visual> visuals = [];
         readonly Dictionary<long, ProjectileAimHeight.Ray> flightRays = [];
+        readonly Dictionary<long, (int X, int Y)> breakSegmentOrigin = [];
         readonly Dictionary<SpawnedMonster, int> generations = new(ReferenceEqualityComparer.Instance);
         Func<ProjectileActorKey, long, int>? curseTargetSplit;
         int generation, seed;
@@ -1584,10 +1585,28 @@ public static partial class Game
             var p = value.Projectile;
             bool valid = p.Use.Payload is not ProjectileOffense owned || owned.Valid?.Invoke() != false;
             if (!valid && value.Kind != ProjectileEventKind.End) return;
+            if (value.Kind == ProjectileEventKind.End && !valid) breakSegmentOrigin.Remove(p.Id);
             if (value.Kind == ProjectileEventKind.Spawn && p.ParentId == 0
                 && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge)
                 ScheduleScourgePods(p, scourge);
             int x = (int)Math.Round(value.Position.X), y = (int)Math.Round(value.Position.Y);
+            if (valid && p.Use.Payload is ProjectileOffense && CampaignChests.HasBreakables(Player))
+            {
+                if (value.Kind == ProjectileEventKind.Spawn)
+                    breakSegmentOrigin[p.Id] = (x, y);
+                else if (value.Kind == ProjectileEventKind.Area)
+                {
+                    int areaRadius = Math.Max(3, (int)Math.Ceiling(value.Radius));
+                    Enqueue(() => GameEvents.RunBreakablesHit(Player, (x, y), areaRadius));
+                }
+                else if (value.Kind == ProjectileEventKind.Redirect)
+                {
+                    var segFrom = breakSegmentOrigin.TryGetValue(p.Id, out var prev)
+                        ? prev : ((int)Math.Round(p.Use.Origin.X), (int)Math.Round(p.Use.Origin.Y));
+                    breakSegmentOrigin[p.Id] = (x, y);
+                    Enqueue(() => CampaignChests.BreakablesAlongSegment(Player, segFrom, (x, y), 3));
+                }
+            }
             var presentation = PresentationFor(p);
             // A gem skill's server-drawn projectile plays its rig's impact clip where it stops (Projectiles.dat
             // ImpactAnimationIds: Fireball's fireball_explode), as a monster's does. Without one the object was only
@@ -1609,6 +1628,37 @@ public static partial class Game
                 ExplosiveArrowAtEnd(value);
                 EnsnaringArrowAtEnd(value);
                 ElectrocutionAtEnd(value);
+                // A player projectile that flies and lands breaks breakables and smashables along its flight segment
+                // and around its impact (stepping back from terrain wall stops so adjacent containers pass LOS).
+                bool hadSegment = breakSegmentOrigin.Remove(p.Id, out var prevSegment);
+                if (p.Use.Payload is ProjectileOffense && CampaignChests.HasBreakables(Player))
+                {
+                    var segFrom = hadSegment ? prevSegment : ((int)Math.Round(p.Use.Origin.X), (int)Math.Round(p.Use.Origin.Y));
+                    int bx = x, by = y;
+                    if (value.Reason == ProjectileEndReason.Terrain)
+                    {
+                        var dir = p.Direction.Unit;
+                        int sx = (int)Math.Round(value.Position.X - dir.X * 1.5);
+                        int sy = (int)Math.Round(value.Position.Y - dir.Y * 1.5);
+                        if (Player.Layout.Sight is not { } sight
+                            || (sx >= 0 && sy >= 0 && sx < Player.Layout.GridW && sy < Player.Layout.GridH && sight(sx, sy) >= 1))
+                        {
+                            bx = sx;
+                            by = sy;
+                        }
+                        else
+                        {
+                            var near = Player.Layout.Near((sx, sy));
+                            bx = near.X;
+                            by = near.Y;
+                        }
+                    }
+                    Enqueue(async () =>
+                    {
+                        await CampaignChests.BreakablesAlongSegment(Player, segFrom, (bx, by), 3);
+                        await GameEvents.RunBreakablesHit(Player, (bx, by), 3);
+                    });
+                }
                 if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is ProjectileOffense { VenomGyre: { } caught })
                     CatchVenomGyre(p.Use, caught);
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ProjectileOffense { Unearth: { } corpse })
