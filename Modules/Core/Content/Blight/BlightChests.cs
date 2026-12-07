@@ -62,7 +62,6 @@ public static class BlightChests
         ("Abyss", 4),
         ("Harbinger", 4),
         ("Breach", 4),
-        ("Legion", 4),
     ];
 
     static readonly (string Id, int Weight)[] HardModeRewards =
@@ -164,7 +163,6 @@ public static class BlightChests
             "Scarabs" => "Metadata/Chests/BlightScarab",
             "Fossils" => "Metadata/Chests/BlightDelve",
             "DivinationCards" => "Metadata/Chests/BlightDivination",
-            "Legion" => "Metadata/Chests/BlightLegion",
             _ => "Metadata/Chests/BlightGeneric",
         };
         var matching = BlightTables.Chests.Where(c => c.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -612,7 +610,6 @@ public static class BlightChests
             case "Abyss":
             case "Harbinger":
             case "Fragments":
-            case "Legion":
             {
                 var pool = PoolFor(catalog, kind, level);
                 for (int i = 0; i < baseCount && pool.Count > 0; i++)
@@ -694,9 +691,10 @@ public static class BlightChests
         "Breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
         "Abyss" => t.Id.EndsWith("/BeltAbyss", StringComparison.Ordinal)
             || (t.Id.Contains("/JewelAbyss", StringComparison.Ordinal) && !t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal)),
-        "Harbinger" => t.Id.Contains("/Currency", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
+        // Timeless (Legion) Splinters drop only from Legion encounters since 3.29.0, so they are not Harbinger shards here.
+        "Harbinger" => t.Id.Contains("/Currency", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal)
+            && !t.Id.Contains("/CurrencyLegion", StringComparison.Ordinal),
         "Fragments" => t.Id.Contains("/CurrencyVaalFragment1_", StringComparison.Ordinal) || t.Id.EndsWith("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
-        "Legion" => t.Id.Contains("/CurrencyLegion", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
         _ => false,
     };
 

@@ -53,7 +53,12 @@ public sealed partial class UltimatumModule
                 "essence" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal),
                 "fragments" => t.Class == "MapFragment" && t.Id.StartsWith("Metadata/Items/MapFragments/", StringComparison.Ordinal),
                 "fossils" => t.Id.Contains("DelveCrafting", StringComparison.Ordinal) || t.Id.Contains("DelveFossil", StringComparison.Ordinal),
-                "legion" => t.Id.Contains("Legion", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
+                // 3.29.0: Timeless Splinters (Legion encounters only), Unrelenting emblems (removed) and Enshrouding Crystals
+                // (Generals in maps only) do not drop here.
+                "legion" => t.Id.Contains("Legion", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment"
+                    && !t.Id.StartsWith("Metadata/Items/Currency/CurrencyLegion", StringComparison.Ordinal)
+                    && !t.Id.Contains("LegionCocoon", StringComparison.Ordinal)
+                    && !t.Id.EndsWith("Uber", StringComparison.Ordinal),
                 "blight" => t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal),
                 "delirium" => t.Id.Contains("Delirium", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
                 "heist" => t.Id == "Metadata/Items/Heist/HeistCoin"
