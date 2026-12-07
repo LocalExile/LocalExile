@@ -238,9 +238,10 @@ public static partial class Game
     /// off-hand-only increased attack speed scaled by the inherent dual-wield more multiplier. Neither hand strips
     /// <c>local_attack_speed_+%</c>, because <c>main_hand_attack_speed_+%</c> does not carry it.</summary>
     internal static int DefaultOffHandAttackSpeedPct(CharacterStats.Pools pools, WeaponProfile weapons,
-        IReadOnlyDictionary<uint, int> stats, int mainHandSpeedPct)
+        IReadOnlyDictionary<uint, int> stats, int mainHandSpeedPct, int accuracySpeedDelta = 0)
     {
-        int bonus = OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault);
+        // accuracySpeedDelta: Undeniable's increase from the off hand's own accuracy (AccuracyAttackSpeedDelta).
+        int bonus = ActorScale.Saturate((long)OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault) + accuracySpeedDelta);
         if (bonus == 0) return mainHandSpeedPct;
         long delta = pools.AttackSpeedIncreasedPct is not null
             ? (long)pools.AttackSpeedWithIncrease(bonus) - pools.AttackSpeedPct
@@ -259,7 +260,7 @@ public static partial class Game
             return Math.Max(TickSeconds, main.AttackMs / 1000d / Math.Max(0.01, 1 + speed / 100d));
         }
         int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-            playerStats, main.IncreasedAttackSpeed(playerStats));
+            playerStats, main.IncreasedAttackSpeed(playerStats), AccuracyAttackSpeedDelta(player, playerStats, off, null, effect: -1));
         return DualWieldPanel.OffHandSeconds(off, offSpeed);
     }
 

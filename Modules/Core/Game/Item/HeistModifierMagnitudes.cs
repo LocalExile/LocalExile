@@ -10,6 +10,7 @@ static class HeistModifierMagnitudes
         var catalyst = CatalystQuality.For(item);
         long enchantEffect = 0;
         long implicitEffect = 0;
+        int implicitMore = 1;
         bool hasEffectStat = false;
         foreach (var mod in ItemModStats.AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
@@ -22,6 +23,14 @@ static class HeistModifierMagnitudes
                     // here, like the enchant stat: the value itself is never scaled.
                     if (row.Stats[index].Id == Stat.LocalImplicitStatMagnitudePlusPct)
                     { implicitEffect += mod.Values[index]; hasEffectStat = true; continue; }
+                    // "Implicit Modifier magnitudes are doubled / tripled" (The Grey Spire, String of Servitude): a more
+                    // multiplier on the implicit section, after the increased effects (catalyst quality, the stat above).
+                    if (IsImplicitMore(row.Stats[index].Id))
+                    {
+                        if (mod.Values[index] != 0)
+                            implicitMore *= row.Stats[index].Id == Stat.LocalImplicitModifierMagnitudesTripled ? 3 : 2;
+                        hasEffectStat = true; continue;
+                    }
                     if (Tag(row.Stats[index].Name) is not { } tag) continue;
                     hasEffectStat = true;
                     if (mod.Section != ModSection.Enchant) continue;
@@ -35,7 +44,7 @@ static class HeistModifierMagnitudes
             var stat = row.Stats[index];
             int value = mod.Values[index];
             if (Tag(stat.Name) is not null || stat.Id == Stat.LocalEnchantStatMagnitudePlusPct
-                || stat.Id == Stat.LocalImplicitStatMagnitudePlusPct) return value;
+                || stat.Id == Stat.LocalImplicitStatMagnitudePlusPct || IsImplicitMore(stat.Id)) return value;
             if (row.Unscalable
                 || row.GrantedEffects != 0 || !stat.Scalable) return null;
 
@@ -46,12 +55,18 @@ static class HeistModifierMagnitudes
             if (catalyst?.Matches(mod, row) == true) effect += item.Quality;
             if (mod.Section == ModSection.Enchant) effect += enchantEffect;
             if (mod.Section == ModSection.Implicit) effect += implicitEffect;
-            if (effect == 0) return null;
+            int more = mod.Section == ModSection.Implicit ? implicitMore : 1;
+            if (effect == 0 && more == 1) return null;
 
-            decimal scaled = (decimal)value * (100 + ordinaryEffect + effect) / 100;
+            // Increased first, then the more multiplier, then one rounding toward zero (local rule: the order is not
+            // published; the wiki only calls the doubling "more", multiplying with catalyst quality).
+            decimal scaled = (decimal)value * (100 + ordinaryEffect + effect) / 100 * more;
             return (int)Math.Clamp(decimal.Truncate(scaled), int.MinValue, int.MaxValue);
         }
     }
+
+    static bool IsImplicitMore(uint id) =>
+        id == Stat.LocalImplicitModifierMagnitudesDoubled || id == Stat.LocalImplicitModifierMagnitudesTripled;
 
     // The category in the stat id is also the native modifier tag, with two spelling differences.
     static string? Tag(string id)

@@ -54,6 +54,33 @@ mirrored nor already fractured, have a supported base with `Mods`, not be `Unmod
 explicits, and counted by `Item.FracturedCount`. Influenced and synthesised items are refused; veiled modifiers are not modelled by
 LocalExile, so those refusals cannot be exercised locally.
 
+## Fractured drops
+
+The Fractured item revision above says `Most fractured items will have one fractured modifier, dropped or crafted`,
+names the monster mods' item conversion among the sources, and notes flasks drop fractured through Empowered Elements
+(3.19.1b). Local rule (`ItemRolls.FractureDropped`): a magic or rare item with an explicit mod, not influenced,
+synthesised, corrupted, mirrored, vestigial or already fractured, on a base that is not `Unmodifiable` and of a class
+with `CanBeFractured`, has one random explicit
+fractured as the orb does; the orb's rare-only and four-mod limits do not apply.
+
+The 3.29.3c `Mods` rows that carry a fractured-drop stat, and what rolls each:
+
+| Stat | Rows | Rolled by |
+|---|---|---|
+| `dropped_items_are_fractured` | `MonsterArchnemesisCycleOfElements` (Empowered Elements); `ChestDroppedItemsFractured`, only on Betrayal's Safehouse Stashes (`Chests` `BetrayalChests/HardModeFractured1`–`4`) | `FracturedDrops`, every item the monster drops; the stashes are not modelled |
+| `dropped_items_are_fractured_per_item_chance_%` | `NecropolisConvertToFracturedChance1`, `2` | `FracturedDrops` |
+| `map_weapon_and_shields_drop_fractured_%_chance` | `CrucibleMapWeaponAndShieldDropFracturedChance`, `…Uber` | `FracturedDrops`, weapons and shields |
+| `map_magic_items_chance_to_drop_with_fractured_mod_permillage` | `WatchstoneMagicItemFracturedModChance1`–`3` | `FracturedDrops`, magic items |
+| `map_disallow_fractured_item_drops` | `MapSynthesisedCannotDropFractured`, `SynthesisDisallowFracturedItemsMod` | turns the `FracturedDrops` sources off |
+| `map_dropped_items_are_fractured_chance_%` | `MapDeepwaterChartAdjacentFractured` | Deepwater, per chart cell |
+| `expedition_elite_%_to_drop_fractured_item`, `expedition_chest_%_to_drop_fractured_item` | `ExpeditionRelicModifierExpeditionFracturedItemsElite`, `…Chest` (35) | Expedition: an additional rare equipment item, fractured |
+
+The Necropolis, Crucible, watchstone and Synthesis rows belong to past leagues: no 3.29 content or atlas passive grants
+them, but a mod can. The Deepwater stat is also in the chart run's map mods, so `FracturedDrops` leaves it to
+Deepwater, which rolls it per cell. Rogue Exiles (`map_rogue_exiles_dropped_items_are_fractured_chance_%`) and the
+Genesis Tree's Solid Cysts use the same rule. Not modelled: Heist chests, the Azurite Mine's drop-only mods, Grand
+Dreams, the Maven's Invitations and Betrayal (its Safehouse Stashes and Pillage and Plunder).
+
 ## Mirror of Kalandra
 
 The wiki says the Mirror creates a mirrored duplicate of `any piece of non-unique equipment, non-corrupted item that

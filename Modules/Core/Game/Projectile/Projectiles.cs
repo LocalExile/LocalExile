@@ -1283,6 +1283,12 @@ public static partial class Game
             if (shot.ShatteringSteelAmmoHitBonus > 0)
                 more *= 1 + shot.ShatteringSteelAmmoHitBonus * Math.Clamp((70 - contact.Projectile.Distance) / 60, 0, 1);
             var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
+            // The Reliquarian's Gloomfang: "Projectiles that have Chained gain {0}% of Non-Chaos Damage as extra Chaos
+            // Damage": that share of the chaos a 100% gain adds, which PlayerHitDamage.Resolve put on the packet at
+            // release with chaos modifiers and prohibitions applied (DamagePacket.PendingChaosGain).
+            if (contact.Projectile.CompletedChains > 0
+                && player.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) is > 0 and var chainedChaosPct)
+                baseHit = baseHit.WithPendingChaosShare(chainedChaosPct);
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Hit(baseHit).Scale(more * chainsMore);
             var hitRolls = HitRollsFor(player);
             var damageRoll = WithExertedAttackRollModifiers((hitRolls.WithoutDamageScaling())

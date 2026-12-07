@@ -12,6 +12,9 @@ public static class ItemModStats
     /// <summary>A rule's replacement for one modifier value, or null to use the existing effect calculation.</summary>
     public delegate int? ModifierValueRule(ItemMod mod, ModCatalog.Mod row, int statIndex, long ordinaryEffect);
 
+    /// <summary>A stat an item gives beyond its modifiers' own values (<see cref="IGameLogic.ItemDerivedValues"/>).</summary>
+    public readonly record struct DerivedValue(uint Id, int Value, bool Local);
+
     /// <summary>Zero-allocation view over an item's own <see cref="Item.Mods"/> followed by any
     /// <see cref="GameEvents.ItemExtraMods"/> derived for it.</summary>
     public readonly struct ItemModList(IReadOnlyList<ItemMod> primary, IReadOnlyList<ItemMod>? extra)
@@ -158,6 +161,9 @@ public static class ItemModStats
                         else foreach (string target in targets) yield return (Stat.Of(target), value);
                     }
             }
+        if (game?.ItemDerivedValues(item, mods) is { } derived)
+            for (int i = 0; i < derived.Length; i++)
+                if (derived[i].Local == local) yield return (derived[i].Id, derived[i].Value);
     }
 
     /// <summary>The item's own increased-effect stats, summed raw: explicit (every explicit modifier), prefix,
@@ -462,6 +468,14 @@ public static class ItemModStats
                 required = Math.Max(required, row.Level * 4 / 5);
         return Math.Max(0, required + local.GetValueOrDefault(Stat.LocalLevelRequirementPlus));
     }
+
+    /// <summary>True when a local modifier permits ordinary crafting on a corrupted item.</summary>
+    public static bool AllowsModificationWhileCorrupted(Item item, ModCatalog mods) =>
+        LocalValue(item, mods, Stat.LocalItemAllowModificationWhileCorrupted) != 0;
+
+    /// <summary>True when the item's corrupted state blocks ordinary modification.</summary>
+    public static bool IsLockedByCorruption(Item item, ModCatalog mods) =>
+        item.Corrupted && !AllowsModificationWhileCorrupted(item, mods);
 
     /// <summary>Two stat dictionaries added together (passives + items).</summary>
     public static Dictionary<uint, int> Plus(Dictionary<uint, int> a, Dictionary<uint, int> b)

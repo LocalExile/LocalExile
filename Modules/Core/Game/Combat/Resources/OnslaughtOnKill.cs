@@ -197,6 +197,16 @@ public static partial class Game
 
     public static bool OnslaughtOnKill(Player player) => OnslaughtOnKill(player, AreaTime(player), taunted: false);
 
+    // The Reliquarian's Vaal Caress: "You gain Onslaught for {0} seconds on using a Vaal Skill"
+    // (onslaught_on_vaal_skill_use_duration_ms), the same timed Onslaught as the kill one.
+    public static bool OnslaughtOnVaalUse(Player player)
+    {
+        if (player.PlayerLife == 0) return false;
+        int ms = CharacterPlayerStats(player).GetValueOrDefault(Stat.OnslaughtOnVaalSkillUseDurationMs);
+        return ms > 0 && KillOnslaughtOf(player).Gain(AreaTime(player), ms / 1000d)
+            && Marked(player, PlayerStatStep.Onslaught);
+    }
+
     static bool OnslaughtOnKill(Player player, double now, bool taunted)
     {
         if (player.PlayerLife == 0) return false;

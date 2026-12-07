@@ -192,6 +192,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mana costs follow the paid effects' clocks, including linked and continuous skill costs at recovery expiry.
 - Missing Energy Shield can grant 150% armour to eligible hits. Docs: [20](../docs/protocol/20-damage.md).
 - Righteous Providence scales attack and spell critical chance. Docs: [11](../docs/protocol/11-skills.md).
+- Random-element physical conversion, Focus modifiers and triggers, and counted-maximum charge parity with
+  Maven conversion belts resolve on the server (offline verified; live client check pending).
 - Frost Shield and Sigil of Power run staged areas. Docs: [11](../docs/protocol/11-skills.md).
 - Supreme Ego changes the caster's aura reservation, effect and recipients. Docs: [11](../docs/protocol/11-skills.md).
 - Native keystone damage shifts, charge replacement and Ward rules have server consumers (live combat checks pending).
@@ -801,7 +803,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Combat: server-side damage, monster AI and player hit recovery. Real and synthetic enemy hits share recent-hit,
   attack/spell block, suppression, charge and automatic-flask event bookkeeping.
   Blocked monster hits retain flask charge gain from being hit.
-  Real and synthetic blocks recover Life, Mana and Energy Shield before damage, with shared recovery caps.
+  Real and synthetic blocks recover Life, Mana and Energy Shield before damage, with shared recovery caps
+  (Safeguard's flat Energy Shield on spell block included; live check pending).
   Incoming player stuns and block recovery cover melee, ranged, spell and non-physical hits with 50% ES stun avoidance.
   Melee thorns return damage to melee attackers, and Ring 3 equipping and stats require `enable_ring_slot_3`.
   Docs: [11](../docs/protocol/11-skills.md) Â§5â€“6.
@@ -889,7 +892,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - Spirit of Utula's Leadership and Rakiata's Mark trigger need their own chieftain executors.
   Docs: [11](../docs/protocol/11-skills.md) Â§10f.
-- Where Flicker Strike lands beside the monster is the server's guess.
+- Where Flicker Strike lands beside the monster is the server's own rule (a random reachable cell around it, clear of
+  stationary objects, in sight and strike reach; unpublished, not checked live).
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Effects attached to bones (Righteous Fire's orbs) are not sent.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.
