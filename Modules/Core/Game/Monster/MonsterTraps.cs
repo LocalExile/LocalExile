@@ -29,6 +29,7 @@ public static partial class Game
         var payload = new Dictionary<uint, int>(stats);
         foreach (uint flag in new[] { Stat.IsTrap, Stat.IsRemoteMine, Stat.BaseSkillIsTrapped, Stat.BaseSkillIsMined })
             payload[flag] = 0;
+        payload.Remove(Stat.CreateTrapAtTargetLocation);
         var catalog = SkillsFor(player);
         return catalog.FindByRow(0x4000, effect, catalog.MaxLevelAt(effect, level), [.. payload.Select(p => (p.Key, p.Value))]) is { } skill
             ? skill with { Parent = (owner, a.SkillId) } : null;
@@ -45,7 +46,8 @@ public static partial class Game
         int count = Math.Clamp(1 + Get(Stat.NumberOfAdditionalTrapsToThrow), 1, 20);
         int circle = Get(Stat.ThrowTrapsInCircleRadius);
         int limit = Math.Max(1, MonsterTrapsAllowed + Get(Stat.NumberOfAdditionalTrapsAllowed));
-        double flight = PlacedFlightSeconds(false, Get);
+        bool directlyPlaced = Get(Stat.CreateTrapAtTargetLocation) != 0;
+        double flight = directlyPlaced ? 0 : PlacedFlightSeconds(false, Get);
         string path = PlacedObjectPath(false, Get);
         int powerChance = Get(Stat.GainPowerChargeWhenThrowingTrapPct);
         if (MonsterTrapSkill(player, id, a, effect, m.Level, stats) is not { } skill) return;
@@ -73,7 +75,7 @@ public static partial class Game
                 }
                 else if (!player.Layout.WalkableFor(spot.X, spot.Y, 0)) return null;
                 double now = AreaTime(player);
-                from = m.Walk.Position(now);
+                from = directlyPlaced ? spot : m.Walk.Position(now);
                 var bytes = new WorldRecordBuilder(player, admission);
                 var owned = player.MonsterPlaced.Traps.Values.Where(t => t.Owner == id).OrderBy(t => t.Armed).ToList();
                 for (int k = 0; k + limit <= owned.Count; k++)
@@ -99,7 +101,7 @@ public static partial class Game
                 bytes.Create(trap, InstanceEntities.CreateObject(trap, InstanceEntities.ObjectTypeHash(path),
                     new TrapMineObject(from.X, from.Y, false, [skill], PlacedObjectStats(false, flight), Team: 1).Blob()));
                 bytes.Presentation(trap, InstanceProtocol.EnterWakeZone(trap));
-                if (!player.Connection.LockstepClient)
+                if (!directlyPlaced && !player.Connection.LockstepClient)
                     foreach (var record in PlacedThrowRecords(player, trap, from, spot, flight)) bytes.Presentation(trap, record);
                 born = trap;
                 return bytes.Build();
@@ -109,7 +111,7 @@ public static partial class Game
                 if (selected is null) return;
                 continue;
             }
-            if (player.Connection.LockstepClient)
+            if (!directlyPlaced && player.Connection.LockstepClient)
                 await SendWorldRecords(player, born, () =>
                 {
                     return player.MonsterPlaced.Traps.ContainsKey(born) && !player.Closed && !player.LeavingArea
