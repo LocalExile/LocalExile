@@ -516,8 +516,8 @@ public sealed class ItemRolls
     /// <summary>Orb of Conflict (CurrencyItems row 1204, Action conflict_orb): a non-unique item carrying both a
     /// Searing Exarch and an Eater of Worlds implicit has one raised a tier and the other lowered a tier; a tier 1
     /// (Lesser) implicit lowered below 1 is removed. The table only says the chance of raising or lowering depends on
-    /// the relative strength, so the direction is a local rule: the weaker implicit is the likelier to rise (its weight
-    /// is the other implicit's tier). A tier at 6 cannot rise, so a 6/6 pair is refused. Corrupted and mirrored items
+    /// the relative strength, so the direction follows the wiki: equal tiers 50/50, +11% per tier of difference for the
+    /// lower implicit to rise. A tier at 6 cannot rise, so a 6/6 pair is refused. Corrupted and mirrored items
     /// are refused, and so is an item whose new tier has no Mods.dat row.</summary>
     public Item? Conflict(Item item, Random random)
     {
@@ -527,8 +527,13 @@ public sealed class ItemRolls
         bool eaterCanRise = eaterTier < 6;
         bool exarchCanRise = exarchTier < 6;
         if (!eaterCanRise && !exarchCanRise) return null;
+        // Wiki: equal tiers 50/50, each tier of difference shifts about 11% toward raising the lower one (5 vs 3: the higher
+        // one rises ~28%). Both rise only below tier 6, so the difference is at most 4 (94%); a 6 takes the forced branch.
+        double raiseLower = 0.5 + 0.11 * Math.Abs(eaterTier - exarchTier);
         bool raiseEater = eaterCanRise && exarchCanRise
-            ? random.Next(eaterTier + exarchTier) < exarchTier : eaterCanRise;
+            ? eaterTier == exarchTier ? random.Next(2) == 0
+                : (random.NextDouble() < raiseLower) == (eaterTier < exarchTier)
+            : eaterCanRise;
         var eaterMod = catalog.Mods.ByHash(item.Mods[eaterAt].Hash)!;
         var exarchMod = catalog.Mods.ByHash(item.Mods[exarchAt].Hash)!;
         int newEaterTier = raiseEater ? eaterTier + 1 : eaterTier - 1;
