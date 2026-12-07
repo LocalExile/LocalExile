@@ -101,6 +101,8 @@ public static partial class Game
 
         var basePacket = matchingWeapon.LocalDamage
             ?? DamagePacket.Of(DamageType.Physical, matchingWeapon.MinDamage, Math.Max(matchingWeapon.MinDamage, matchingWeapon.MaxDamage));
+        int baseMultiplier = skills.DamageCoefficients(gem.Effect, gem.Level).Base;
+        if (baseMultiplier > 0) basePacket = basePacket.Scale(baseMultiplier / 10000d);
         var packet = PlayerHitDamage.Resolve(basePacket, stats.GetValueOrDefault,
             DamageStats.Conversion(stats, Stats, attack: true), spell: false, projectile: true);
 
