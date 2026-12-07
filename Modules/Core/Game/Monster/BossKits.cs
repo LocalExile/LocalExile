@@ -726,6 +726,66 @@ public static class BossKits
         int Get(uint key) => stats.GetValueOrDefault(key);
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
         var kind = ActionClasses.OfEffect(effect);
+        if (effect == SpectralSawblade && catalog.Projectile("Metadata/Projectiles/SpectralSawbladeProjectile") is { } saw)
+            return attack with
+            {
+                Projectile = new(saw.Id, saw.Speed, false, 2), Use = null, Ranged = true,
+                Range = Math.Max(attack.Range, 55),
+            };
+        if (variety.Row == 5312 && effect == 6655 && catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is { } fireMortar)
+        {
+            int radius = ClientTables.TableOrEmpty("Projectiles").First("Id", fireMortar.Id)?.IntOrNull("CollisionRadius") ?? 1;
+            var mortar = new SkillCatalog.MonsterProjectileInfo(fireMortar.Id, fireMortar.Speed, true, radius)
+            {
+                AnimationKey = "SpellProjectile",
+                AreaRadius = SkillArea.Radius(12, Get, spell: true),
+            };
+            return attack with { Projectile = mortar, Ranged = true, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, mortar) };
+        }
+        string? effectId = catalog.EffectId(effect);
+        var groundSpec = ActionGround(effectId, kind);
+        if (variety.Row == 6087 && effect == BoneHuskConeMortar && catalog.Projectile("Metadata/Projectiles/BoneMortar") is { } bone)
+        {
+            var mortar = new SkillCatalog.MonsterProjectileInfo(bone.Id, bone.Speed, true, 2)
+            {
+                AnimationKey = "SpellProjectile",
+                Count = 1 + Get(Stat.NumberOfAdditionalProjectiles),
+                MinimumRange = Get(Stat.ProjectileMinimumRange),
+                SpreadRadius = Get(Stat.ProjectileSpreadRadius),
+                AreaRadius = SkillArea.Radius(12, Get, spell: true),
+                LandingArt = "Metadata/Effects/Spells/monsters_effects/breach/bone/bone_mortar/bonemortar_impact.ao",
+            };
+            return attack with { Ranged = true, Projectile = mortar, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, mortar) };
+        }
+        if (variety.Row == 4692 && effect == GladiatorIceCrash)
+            return attack with { StationaryAttack = true, Range = Math.Max(attack.Range, 18) };
+        if (variety.Row == 520 && effect == MonsterDirectedAttacks.AmarissaLance)
+            return attack with { Ranged = true, Range = ActionClasses.SpellActionDistance(effect, Get) };
+        if (variety.Row == 518 && effect == MonsterDirectedAttacks.AmbrosiaIncinerate)
+            return attack with { Ranged = true, Range = 25 };
+        if (variety.Row == 4281 && effect == 4746)
+        {
+            double radius = AreaRadius(catalog, effect, level) ?? 16;
+            return attack with { Range = radius, AreaRadius = radius, AreaAtSelf = true, AreaHitsAllPlayers = true };
+        }
+        if (variety.Row == 4409 && effect == MonsterDirectedAttacks.MalachaiWave
+            && ClientTables.TableOrNull("GeometryAttack")?.Row(405) is { } wave)
+            return attack with { Ranged = true, Range = wave.Int("__col6") };
+        if (catalog.EffectId(effect) == "MonsterShockNova")
+        {
+            int radius = SkillArea.Radius(26, Get, spell: true);
+            return attack with
+            {
+                AreaAtSelf = true,
+                AreaHitsAllPlayers = true,
+                AreaRadius = radius,
+                Range = radius,
+                ShockNovaRing = (SkillArea.Radius(13, Get, spell: true), SkillArea.Radius(20, Get, spell: true),
+                    Math.Max(0, 1 + Get(Stat.NewshocknovaFirstRingDamagePlusPctFinal) / 100d)),
+            };
+        }
         // The Sentry's Blast Rain uses the action radius and delayed ground impacts, not a direct weapon contact.
         if (effect == Game.KraitynSentryBlastRain && kind?.BaseRadius is int blastRainRadius && blastRainRadius > 0)
             return attack with

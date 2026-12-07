@@ -6,6 +6,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int BoneHuskConeMortar = 6336;
+    internal const int SpectralSawblade = 6577;
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
@@ -127,6 +129,22 @@ public static partial class Game
         // Retain the legacy landing model for server-created lobbed skills. Native straight mortar attacks use
         // their cell-based minimum range and scattered destinations above, not this untraced lob model.
         double landing = Math.Max(0.5, Math.Max((aim - origin).Length, projectile.MinimumRange / WorldUnits.PerCell - ahead));
+        if (nativeEffect == BoneHuskConeMortar && projectile.Lobbed && SkillStat(Stat.MortarConeAngle) is > 0 and var coneDegrees)
+        {
+            double cone = Math.Clamp(coneDegrees, 1, 360) * Math.PI / 180;
+            double minimum = projectile.MinimumRange / WorldUnits.PerCell;
+            double maximum = Math.Max(minimum, projectile.SpreadRadius / WorldUnits.PerCell);
+            double range = Math.Clamp((aim - from).Length, minimum, maximum);
+            var forward = (aim - from).Unit;
+            var rng = AreaRng(player);
+            nativeTargets = new ProjectileVector[projectile.Count];
+            for (int i = 0; i < projectile.Count; i++)
+            {
+                double angle = ((i + rng.NextDouble()) / projectile.Count - .5) * cone;
+                nativeTargets[i] = from + forward.Rotate(angle) * range;
+            }
+            origin = from;
+        }
         var target = projectile.Lobbed ? origin + toward * landing : aim;
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
         profile = profile with
