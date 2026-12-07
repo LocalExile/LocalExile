@@ -551,11 +551,17 @@ public static partial class Game
             lifePercent, movement, attachTo, instanceOwned, bulk, nonBlocking, shape, ownedBaseData);
 
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
-        MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods)
+        MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet? extraMods,
+        Func<bool>? current = null, Func<bool>? admission = null, Action<SpawnedMonster>? onRevived = null)
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
-            mods: affixes, extraMods: extraMods, owned: (_, monster) => MonsterBrains.SetAggro(monster, true), revivedFrom: original);
+            mods: affixes, extraMods: extraMods, ownedCurrent: current, ownedAdmission: admission,
+            owned: (_, monster) =>
+            {
+                MonsterBrains.SetAggro(monster, true);
+                onRevived?.Invoke(monster);
+            }, revivedFrom: original);
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>

@@ -233,6 +233,21 @@ public static partial class MonsterSkills
             Corpses: corpses, Pulses: pulses, PulseSeconds: every / 1000.0);
     }
 
+    const string ActonsNightmare = "MapWorldsOvergrownShrineUnique";
+    const string ActonTwinOne = "Metadata/Monsters/Necromancer/NecromancerTwinUniqueMapBoss1";
+    const string ActonTwinTwo = "Metadata/Monsters/Necromancer/NecromancerTwinUniqueMapBoss2";
+
+    internal static bool IsActonTwinRevive(MonsterCatalog.Variety? caster, int effect) =>
+        effect == 2189 && caster?.Id is ActonTwinOne or ActonTwinTwo;
+
+    internal static bool IsActonPartner(string area, string? caster, string? corpse) =>
+        area == ActonsNightmare && (caster, corpse) is (ActonTwinOne, ActonTwinTwo) or (ActonTwinTwo, ActonTwinOne);
+
+    static bool CanReviveActonPartner(Player player, SpawnedMonster caster, SpawnedMonster corpse) =>
+        corpse.Dead && corpse.Life == 0 && corpse.Hostile && corpse.OwnerId is null
+        && !corpse.CorpseConsumed && !corpse.Ailments.Shattered
+        && IsActonPartner(player.Layout.Id, caster.Variety?.Id, corpse.Variety?.Id);
+
     static bool IsCorpse(SpawnedMonster m) =>
         m.Dead && m.Life == 0 && !m.CorpseConsumed && CorpseTypeAllowsUse(m);
 
@@ -258,12 +273,16 @@ public static partial class MonsterSkills
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
-            if (raises ? !FleshrendCorpse(corpse) : !IsCorpse(corpse)) continue;
+            if (revivesTwin)
+            {
+                if (!CanReviveActonPartner(player, m, corpse)) continue;
+            }
+            else if (raises ? !CanRaiseCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
                 ? fromMonster <= a.Range && fromPlayer < near - use.MinRange / 2
-                : fromMonster <= a.Range && (raises || fromPlayer <= use.Reach);
+                : fromMonster <= a.Range && (raises || revivesTwin || fromPlayer <= use.Reach);
             if (!fits || fromPlayer >= bestDistance) continue;
             (best, bestDistance) = ((id, corpse, at), fromPlayer);
         }
@@ -354,6 +373,27 @@ public static partial class MonsterSkills
             if (spawned != 0)
                 await SendWorldRemoval(player, bodyId, $"0x02bd corpse 0x{bodyId:x} raised by 0x{id:x}");
         }
+    }
+
+    static async Task ReviveActonPartner(Player player, uint id, SpawnedMonster caster, int action, uint corpseId)
+    {
+        var area = player.Area;
+        if (!area.Monsters.TryGetValue(corpseId, out var corpse) || corpse.Variety is not { Supported: true } variety
+            || !CanReviveActonPartner(player, caster, corpse)) return;
+
+        bool Current() => ReferenceEquals(player.Area, area) && MonsterActionCurrent(player, id, caster, action);
+        uint revived = await ReviveMonster(player, variety, corpse.Level, corpse.Rarity,
+            corpse.Walk.Position(AreaTime(player)), corpse.Mods, extraMods: null, current: Current,
+            admission: () => area.Monsters.TryGetValue(corpseId, out var held) && ReferenceEquals(held, corpse)
+                && CanReviveActonPartner(player, caster, corpse),
+            onRevived: monster =>
+            {
+                monster.NoRewards = true;
+                corpse.CorpseConsumed = true;
+                area.Monsters.Remove(corpseId);
+            });
+        if (revived != 0)
+            await SendWorldRemoval(player, corpseId, $"0x02bd corpse 0x{corpseId:x} revived by 0x{id:x}");
     }
 
     static bool HasAnyMonsterCharge(SpawnedMonster m)
