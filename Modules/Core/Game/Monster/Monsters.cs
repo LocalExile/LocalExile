@@ -3992,7 +3992,7 @@ public static partial class Game
                     var zero = m.ZeroElementalResistanceUntil ??= new double[Enum.GetValues<DamageType>().Length];
                     zero[(int)type] = Math.Max(zero[(int)type], now + 4);
                 }
-        if (blocked) RecoverOnBlockLocked(player, stats, now, attackHit);
+        if (blocked) RecoverOnBlockLocked(player, stats, now, attackHit, attacker: m);
         // A blocked hit recoups the share it deals (ailmentTaken holds it).
         var recoup = ailmentTaken.Select((_, r) =>
             new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));

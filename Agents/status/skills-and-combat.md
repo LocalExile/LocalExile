@@ -797,10 +797,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Energy Shield when the player kills an enemy, Onslaught and basic percentage-based charge gains on kill and their
   shield, dual-wield, frozen-enemy and poison-count variants, item-granted marks on hit and Svalinn's socketed spell on
   block.
-  Recovery rules also cover enemies that were ignited, chilled, shocked or frozen at death.
+  Recovery rules also cover ignited, chilled, shocked, frozen, poisoned, cursed and Withered deaths, pool losses on
+  kill, and on-block recovery, buffs and debuffs with per-actor active rule sets.
   Player and hostile monster skill hits share the Frenzy and Power charge rules.
   The separate Power-on-hit roll is player-only.
   Ice Bite uses the same frozen-kill rule for a player and a supported minion; the killer gains the Frenzy Charge.
+- Skill casts and AoE sweeps run through the decomposed `SkillCastContext` pipeline reusing scoped gem/player stats.
+  Fourteen Harvest alt-quality weapon and armour enchants are wired with per-hand local weapon crit and range.
 - Onslaught on kill and from a Silver Flask. Docs: [13](../docs/protocol/13-items.md) Â§8a.
 - Rampage and Soul Eater from item stats, with Soul Ascension's souls from hits on rare and unique enemies.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.

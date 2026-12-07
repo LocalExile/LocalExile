@@ -106,7 +106,8 @@ public static class ServerLevels
     // The area level an (area, seed) is played at when 0x1d sends one (an opened map's item level): the client generates
     // at it, and the topology and room picks depend on it (MapWorldsChateau seed 1174023763 is chateau_1.dgr at its
     // WorldAreas level 71, chateau_2.dgr at a tier-16 map's 83). Lookups without a level (monster packs, heights,
-    // projectiles) get that generation. Never trimmed: one entry per map instance opened.
+    // projectiles) get that generation. Bounded by MaxPlayed LRU while always preserving active instances.
+    const int MaxPlayed = 256;
     static readonly ConcurrentDictionary<(string Area, uint Seed), int> PlayedLevels = new();
     // The area stats an (area, seed) is played with (0x1d's first list, 1-based Stats ids; InstanceEvents.AreaStats): the
     // generator's extra terrain feature roll reads them as the client's does, so the level is generated with the same list.
@@ -127,23 +128,103 @@ public static class ServerLevels
     static readonly ConcurrentDictionary<string, bool> HardModeAreas = new(StringComparer.Ordinal);
     static readonly ConcurrentDictionary<(string Area, uint Seed), string> PlayedStatsKeys = new();
     static readonly Dictionary<(string Area, uint Seed), (int Level, string Stats, int Category, string States, bool HardMode)> PlayedContexts = new();
+    static readonly ConcurrentDictionary<(string Area, uint Seed), long> PlayedUsedAt = new();
     static readonly ConcurrentDictionary<uint, byte[]> DelveTerrains = new();
 
     public static byte[]? DelveTerrain(uint seed) => DelveTerrains.GetValueOrDefault(seed);
     public static Level? PrepareDelve(uint seed, byte level, byte[] terrain)
     {
         if (!DelveTerrains.TryAdd(seed, (byte[])terrain.Clone())) return null;
-        PlayedLevels[("Delve_Main", seed)] = level;
+        lock (Gate)
+        {
+            PlayedLevels[("Delve_Main", seed)] = level;
+            PlayedUsedAt[("Delve_Main", seed)] = Stopwatch.GetTimestamp();
+            TrimPlayedLocked(("Delve_Main", seed));
+        }
         var generated = For("Delve_Main", seed, level);
         if (generated is null) ForgetDelve(seed);
         return generated;
     }
     public static void ForgetDelve(uint seed)
     {
-        DelveTerrains.TryRemove(seed, out _);
-        PlayedLevels.TryRemove(("Delve_Main", seed), out _);
-        foreach (var key in Generated.Keys.Where(k => k.Area == "Delve_Main" && k.Seed == seed))
-        { Generated.TryRemove(key, out _); Live.TryRemove(key, out _); Errors.TryRemove(key, out _); }
+        lock (Gate)
+        {
+            DelveTerrains.TryRemove(seed, out _);
+            EvictPlayedLocked(("Delve_Main", seed));
+            foreach (var key in Generated.Keys.Where(k => k.Area == "Delve_Main" && k.Seed == seed).ToList())
+            { Generated.TryRemove(key, out _); Live.TryRemove(key, out _); Errors.TryRemove(key, out _); }
+        }
+    }
+
+    static string BaseAreaId(string cacheArea)
+    {
+        int cut = cacheArea.IndexOfAny(['@', '#', '~']);
+        return cut < 0 ? cacheArea : cacheArea[..cut];
+    }
+
+    static void TouchPlayed(string areaId, uint seed)
+    {
+        var key = (areaId, seed);
+        if (PlayedUsedAt.ContainsKey(key)) PlayedUsedAt[key] = Stopwatch.GetTimestamp();
+    }
+
+    // Under Gate.
+    static void EvictPlayedLocked((string Area, uint Seed) key)
+    {
+        PlayedContexts.Remove(key);
+        PlayedLevels.TryRemove(key, out _);
+        PlayedStats.TryRemove(key, out _);
+        PlayedCategories.TryRemove(key, out _);
+        PlayedPluginStates.TryRemove(key, out _);
+        PlayedStatsKeys.TryRemove(key, out _);
+        PlayedUsedAt.TryRemove(key, out _);
+    }
+
+    // Under Gate: evicts the least-recently-used inactive entries once any Played* table grows past MaxPlayed,
+    // while preserving every entry held by Generated, Live, active players, live instances (including idle instances
+    // within their lifetime), or active Delve terrains.
+    static void TrimPlayedLocked((string Area, uint Seed)? protect = null)
+    {
+        if (PlayedContexts.Count <= MaxPlayed && PlayedLevels.Count <= MaxPlayed
+            && PlayedStats.Count <= MaxPlayed && PlayedCategories.Count <= MaxPlayed
+            && PlayedPluginStates.Count <= MaxPlayed && PlayedStatsKeys.Count <= MaxPlayed
+            && PlayedUsedAt.Count <= MaxPlayed)
+            return;
+
+        var allKeys = new HashSet<(string Area, uint Seed)>(PlayedContexts.Keys);
+        foreach (var k in PlayedLevels.Keys) allKeys.Add(k);
+        foreach (var k in PlayedStats.Keys) allKeys.Add(k);
+        foreach (var k in PlayedCategories.Keys) allKeys.Add(k);
+        foreach (var k in PlayedPluginStates.Keys) allKeys.Add(k);
+        foreach (var k in PlayedStatsKeys.Keys) allKeys.Add(k);
+        foreach (var k in PlayedUsedAt.Keys) allKeys.Add(k);
+        int excess = allKeys.Count - MaxPlayed;
+        if (excess <= 0) return;
+
+        var protectedKeys = new HashSet<(string Area, uint Seed)>();
+        if (protect is { } p) protectedKeys.Add(p);
+        foreach (var k in Generated.Keys) protectedKeys.Add((BaseAreaId(k.Area), k.Seed));
+        foreach (var (k, weak) in Live)
+            if (weak.TryGetTarget(out _)) protectedKeys.Add((BaseAreaId(k.Area), k.Seed));
+        foreach (var player in Program.InGame.Keys)
+            if (!player.Closed) protectedKeys.Add((player.Layout.Id, player.Seed));
+        foreach (var delveSeed in DelveTerrains.Keys) protectedKeys.Add(("Delve_Main", delveSeed));
+
+        var activeInstanceSeeds = new HashSet<uint>();
+        foreach (var instance in Program.Instances.Snapshot())
+            if (instance.World.Frames.Area is { Seed: > 0 } area)
+                activeInstanceSeeds.Add((uint)area.Seed);
+
+        var evictable = new List<((string Area, uint Seed) Key, long UsedAt)>();
+        foreach (var key in allKeys)
+            if (!protectedKeys.Contains(key) && !activeInstanceSeeds.Contains(key.Seed))
+                evictable.Add((key, PlayedUsedAt.GetValueOrDefault(key)));
+
+        if (evictable.Count == 0) return;
+        evictable.Sort(static (a, b) => a.UsedAt.CompareTo(b.UsedAt));
+        int toEvict = Math.Min(excess, evictable.Count);
+        for (int i = 0; i < toEvict; i++)
+            EvictPlayedLocked(evictable[i].Key);
     }
 
     /// <summary>The exception of a failed generation of (area, seed), while it is among the last ones asked for.</summary>
@@ -191,6 +272,7 @@ public static class ServerLevels
             {
                 PlayedContexts[(areaId, seed)] = played with { States = "" };
                 StoreStatsKey(areaId, seed, FormatStatsKey(played.Stats, played.Category, "", played.HardMode));
+                PlayedUsedAt[(areaId, seed)] = Stopwatch.GetTimestamp();
             }
             else PlayedStatsKeys.TryRemove((areaId, seed), out _);
         }
@@ -204,8 +286,10 @@ public static class ServerLevels
         lock (Gate)
         {
             PlayedLevels[(areaId, seed)] = areaLevel;
+            PlayedUsedAt[(areaId, seed)] = Stopwatch.GetTimestamp();
             if (PlayedContexts.TryGetValue((areaId, seed), out var played))
                 PlayedContexts[(areaId, seed)] = played with { Level = areaLevel };
+            TrimPlayedLocked((areaId, seed));
         }
     }
 
@@ -317,13 +401,14 @@ public static class ServerLevels
         int at = LevelOf(areaId, seed, areaLevel);
         var node = LabyrinthDay.NodeFor(areaId, seed);
         var key = (CacheArea(areaId, node) + StatsKey(areaId, seed), seed, at);
-        if (Known(key, out var known)) return known;
+        if (Known(key, out var known)) { TouchPlayed(areaId, seed); return known; }
         lock (Gate)
         {
-            if (Known(key, out known)) return known;
+            if (Known(key, out known)) { TouchPlayed(areaId, seed); return known; }
             var level = Generate(areaId, seed, at, node);
             Generated[key] = new(level);
             if (level is not null) Live[key] = new(level);
+            TouchPlayed(areaId, seed);
             Trim(key);
             return level;
         }
@@ -362,8 +447,9 @@ public static class ServerLevels
             {
                 Live.TryRemove(key, out _);
                 if (key.Area == "Delve_Main" && !Generated.ContainsKey(key))
-                { DelveTerrains.TryRemove(key.Seed, out _); PlayedLevels.TryRemove(("Delve_Main", key.Seed), out _); }
+                { DelveTerrains.TryRemove(key.Seed, out _); EvictPlayedLocked(("Delve_Main", key.Seed)); }
             }
+        TrimPlayedLocked((BaseAreaId(newest.Area), newest.Seed));
     }
 
     /// <summary>The seed an instance is played at (sent in 0x1d). Seed 1 of an area whose seed-1 load the client fails
@@ -430,17 +516,24 @@ public static class ServerLevels
                 PlayedLevels[(areaId, candidate)] = level;
                 PlayedStats[(areaId, candidate)] = snapshot;
                 StoreStatsKey(areaId, candidate, FormatStatsKey(statsKey, category, statesKey, hardMode));
+                PlayedUsedAt[(areaId, candidate)] = Stopwatch.GetTimestamp();
                 return candidate;
             }
             seed = Reserve(seed);
-            if (exact || !IsSupported(areaId) || For(areaId, seed, level) is not null) return seed;
+            if (exact || !IsSupported(areaId) || For(areaId, seed, level) is not null)
+            {
+                TrimPlayedLocked((areaId, seed));
+                return seed;
+            }
             foreach (uint replacement in Replacements(seed))
             {
                 uint other = Reserve(replacement);
                 if (For(areaId, other, level) is null) continue;
                 Console.WriteLine($"[gateway] server levels: {areaId} seed {seed} not generated; played at seed {other}");
+                TrimPlayedLocked((areaId, other));
                 return other;
             }
+            TrimPlayedLocked((areaId, seed));
             return seed;
         }
     }
