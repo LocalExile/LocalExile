@@ -162,7 +162,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   falling projectiles are not right yet: Firestorm and Lightning Storm show only the client's first meteor/bolt, and
   Putrifying's single delayed corpse explosion finds nothing unless corpses already lie within 21 cells (the "Strongbox
   daemon spells" issue). Gems with experience drop at a random level up to 20; Deshret's weapons drop identified; the
-  party's currency bonus applies (not to Diviner's or Cartographer's). Strongbox
+  party's currency bonus applies (not to Diviner's or Cartographer's).
+  Arcanist's holds no quality currency (3.29, not checked in the client). Strongbox
   Rogue Exiles spawn on ambush; Vaalsmithed daemons remain open (roadmap, "Vaal Vessels"). Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
@@ -419,6 +420,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
+  3.29 (not checked in the client): kill progress x1.25, held loot released in a spiral, a physical blockable
+  Hive Fortress pulse (15% ESTIMATED), and no Abyss in a Hive.
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
   Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin

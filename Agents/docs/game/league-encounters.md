@@ -155,6 +155,12 @@ Transitionable 3, and drops 4 items (its row's `chest_item_quantity_+%` is 300).
 The encounter belongs to the instance; the area's object records give a late joiner the pieces. Walking on a crack did not
 start an arm; kills of monsters created 62 to 85 cells from a piece did, one created 91 away did not.
 
+3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, 5% ESTIMATED), so no other
+reward pool rolls them. An area with a Breach Hive spawns no Abyss (3.29.2): the Breach module answers the general
+`GameEvents.LeagueContentKindBlocked` for the kind "Abyss". Without a scarab, the final pit of an area of level 78 or more can open
+the Abyssal Depths ("rarely" on the wiki; 10% ESTIMATED, `abyss.natural_depths.chance_pct`), rolled once per encounter and
+following its monster family (Lich). Not checked in the client.
+
 **Testing:** `Game_LEAGUE_CHANCES=Anarchy=100` (CoreLeagues ids, comma-separated) gives that chance in every area the
 Gateway populates. `Game_ENCOUNTERS_AT_ARRIVAL=1` places each encounter about 12 cells from where the player arrives.
 
