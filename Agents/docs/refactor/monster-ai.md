@@ -80,8 +80,8 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## Evidence
 
-- Integration head (merge `d64ec9973` plus the branch): Release build 0 warnings/0 errors;
-  Data 47/47; Core 568/568; Gateway 1517 passed, 1 skipped (1518);
+- Integration head (merge `d63695dbc` plus the branch): Release build 0 warnings/0 errors;
+  Data 47/47; Core 568/568; Gateway 1522 passed, 1 skipped (1523);
   `mod-compat` 8 published mods, 0 missing (upstream removed `pob-1.0.5`).
 - One-hour flagless soak on the refactor head: `started=39207 completed=39206
   rejected=0 cancelled=0 invariant=ok`; continuous melee and ranged attacks.

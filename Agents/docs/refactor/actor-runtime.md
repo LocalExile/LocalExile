@@ -90,13 +90,13 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   temporary copied-oracle evidence with a retirement condition; `known-gap` records a documented residual.
   Boss-named runtime/integration tests are seams, not a general runtime specification, and the legacy
   selector/registry parity classes are deleted when their legacy paths are removed.
-- Full suites on the integration head (merge `d64ec9973`): Release build; Data 47/47; Core 568/568;
-  Gateway **1517 passed, 1 skipped, 0 failed** (1518); `mod-compat` 8 published mods, 0 missing
+- Full suites on the integration head (merge `d63695dbc`): Release build; Data 47/47; Core 568/568;
+  Gateway **1522 passed, 1 skipped, 0 failed** (1523); `mod-compat` 8 published mods, 0 missing
   (upstream removed the old `pob-1.0.5` asset).
 - `PerfBench boss` (The Shaper, `MapWorldsShapersRealm`, seed 1, fixed adds; 75% intermission warmed,
-  50% measured): host pass **0.029 ms average / 0.816 ms peak**, area frame 0.559/2.503 ms against
-  the 4 ms per-area-frame budget; executor invariant `ok`; phases 2. `PerfBench busy` **185.933
-  ms/game second** (the same machine's upstream alone: 196.778). `PerfBench planner` **735.987 µs/step
+  50% measured): host pass **0.023 ms average / 0.693 ms peak**, area frame 0.466/1.491 ms against
+  the 4 ms per-area-frame budget; executor invariant `ok`; phases 2. `PerfBench busy` **173.367
+  ms/game second** (an earlier same-machine upstream run: 196.778). `PerfBench planner` **734.078 µs/step
   and 80.086 KB/step** against upstream `c23dcebab` alone at 881.195 µs/step and 80.109 KB/step, in
   the shared machine's ±20% band. An earlier merge port built the stealth notice range for every
   monster, aggroed or not (262.5 KB/step); it is now built only when a hostile monster has not noticed
@@ -120,6 +120,10 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   launching, and `IntentExecutor.Run` observes faults; `Leaving` drops the per-player encounter entries, including
   `Act6To8SideBossPolish`'s magma exposure; the encounter host creates one context per live object and allocates
   its scan list and viewers only when a boss is found; `Monsters.cs` UTF-8 is restored.
+- Second review round (2026-12-07, integration base `d63695dbc`): `StepRows` skips the viewer scan and
+  `Bind` for an encounter whose `NeedsBind` is false (the Atlas family), the live registry is a
+  `ConcurrentDictionary` that module cleanup snapshots before clearing, and `AbberathEncounter.Fight` drops
+  its unused `JumpOutMarkers` accessor. No packet, rotation or authored-boss behavior change.
 - Parity pass (2026-12-06, after the architecture audit): `AiTimingMode` defaults to `Base` and
   `Budgeted` is opt-in; `PathRequestQueue`/`MonsterAiCadence.Paths`/`KingInMists.CleanupOnUnload` are
   internal; SideBoss selects the giant trigger from the event that saw all aberrations dead at report
