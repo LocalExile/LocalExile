@@ -29,19 +29,29 @@ public static class ResistanceOvercap
 
     /// <summary>The increased values the flags grant while set, additive with the other increased modifiers (not a
     /// final multiplier): 1% per 1% of overcap. A missing flag leaves its value at 0.</summary>
-    public readonly record struct Derived(int EvasionPct, int CriticalStrikeChancePct, int ArmourPct = 0)
+    public readonly record struct Derived(int EvasionPct, int CriticalStrikeChancePct)
     {
+        public int ArmourPct { get; init; }
         public static readonly Derived None = new();
     }
 
     /// <summary>The two flags' derived increases for these raw inputs (uncapped resistance after the campaign
     /// penalty, per-type maximum); <see cref="GameServer.Core.World.DamageModel.Overcap"/> caps the maximum at 90.</summary>
     public static Derived Increases(int coldUncapped, int coldMaximum, bool evasionFlag,
+        int lightningUncapped, int lightningMaximum, bool criticalFlag) =>
+        Increases(coldUncapped, coldMaximum, evasionFlag, lightningUncapped, lightningMaximum, criticalFlag,
+            fireUncapped: 0, fireMaximum: 0, armourFlag: false);
+
+    /// <summary>The three flags' derived increases for these raw inputs (uncapped resistance after the campaign
+    /// penalty, per-type maximum); <see cref="GameServer.Core.World.DamageModel.Overcap"/> caps the maximum at 90.</summary>
+    public static Derived Increases(int coldUncapped, int coldMaximum, bool evasionFlag,
         int lightningUncapped, int lightningMaximum, bool criticalFlag,
-        int fireUncapped = 0, int fireMaximum = 0, bool armourFlag = false) => new(
+        int fireUncapped, int fireMaximum, bool armourFlag) => new(
         EvasionPct: evasionFlag ? GameServer.Core.World.DamageModel.Overcap(coldUncapped, coldMaximum) : 0,
-        CriticalStrikeChancePct: criticalFlag ? GameServer.Core.World.DamageModel.Overcap(lightningUncapped, lightningMaximum) : 0,
-        ArmourPct: armourFlag ? GameServer.Core.World.DamageModel.Overcap(fireUncapped, fireMaximum) : 0);
+        CriticalStrikeChancePct: criticalFlag ? GameServer.Core.World.DamageModel.Overcap(lightningUncapped, lightningMaximum) : 0)
+    {
+        ArmourPct = armourFlag ? GameServer.Core.World.DamageModel.Overcap(fireUncapped, fireMaximum) : 0,
+    };
 
     /// <summary>
     /// The one derived source for a pool build: the raw cold and lightning resistances and maxima from the aggregated
@@ -65,7 +75,8 @@ public static class ResistanceOvercap
         bool zeroElemental = StatOf(Stat.ZeroElementalResistance) != 0;
         int coldForOvercap = tempered ? (coldRaw + penalty) / 2 : coldRaw + penalty;
         int lightningForOvercap = tempered ? (lightningRaw + penalty) / 2 : lightningRaw + penalty;
-        int fireForOvercap = tempered ? (bonus.FireResistance + penalty) / 2 : bonus.FireResistance + penalty;
+        // Tempered by War halves only Cold and Lightning resistance, never Fire.
+        int fireForOvercap = bonus.FireResistance + penalty;
         var derived = zeroElemental ? Derived.None : Increases(coldForOvercap, coldMax,
             Enabled(stats, sources, ColdEvasionFlag), lightningForOvercap, lightningMax,
             Enabled(stats, sources, LightningCritFlag), fireForOvercap, fireMax, Enabled(stats, sources, FireArmourFlag));
@@ -93,6 +104,7 @@ public static class ResistanceOvercap
     public static bool IsInput(uint name) => name is ColdEvasionFlag or LightningCritFlag or FireArmourFlag
         or ColdAndLightningResistance
         or Stat.FireAndColdDamageResistancePct or Stat.FireAndLightningDamageResistancePct
+        or Stat.BaseFireDamageResistancePct or Stat.FireDamageResistancePlusPct or Stat.FireAndChaosDamageResistancePct
         or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct or Stat.BaseResistAllElementsPct
         or Stat.BaseChaosDamageResistancePct or Stat.BaseMaximumChaosDamageResistancePct
         or Stat.ElementalResistancesAreLimitedByHighestMaximumElementalResistance or Stat.BaseMaximumFireDamageResistancePct

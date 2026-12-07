@@ -60,7 +60,7 @@ public static class PowerOfPurpose
                 (long)b.ShieldArmourPct + b.ShieldEvasionPct + b.SharedShieldDefencesPct,
                 (long)b.BodyArmourPct + b.BodyEvasionPct, b.GlovesBootsEvasion)
                 * ((100m + b.EvasionMorePct) / 100m) * armourMore;
-        Exact convertedArmour = manaBase * 1.6m * ((100m + b.ManaPct + b.ArmourPct) / 100m) * armourMore;
+        Exact convertedArmour = manaBase * 1.6m * ((100m + b.ManaPct + b.ArmourPct + b.FireOvercapArmourPct) / 100m) * armourMore;
         return ((uint)(manaBase * .2m * ((100m + b.ManaPct) / 100m)).Native(), (armour + convertedArmour).Native());
     }
 }

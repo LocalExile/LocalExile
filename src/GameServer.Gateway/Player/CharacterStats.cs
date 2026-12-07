@@ -51,7 +51,7 @@ public static class CharacterStats
         int AccuracyMoreVsUniquePct = 0, int AccuracyMoreInCloseRangePct = 0,
         int ManaReservationEfficiencyPct = 0, int LifeReservationEfficiencyPct = 0,
         int AuraEffectPct = 0, int AuraAreaPct = 0, uint EnergyShield = 0,
-        int ColdOvercapEvasionPct = 0, int LightningOvercapCritPct = 0, int FireOvercapArmourPct = 0,
+        int ColdOvercapEvasionPct = 0, int LightningOvercapCritPct = 0,
         int SpellSuppressionWhileFullEnergyShield = 0, int? SpellSuppressionChanceUncapped = null,
         bool ArmourAppliesToChaosDamage = false, uint Ward = 0,
         bool AttackBlockAtMaximum = false, bool SpellBlockAtMaximum = false,
@@ -61,6 +61,7 @@ public static class CharacterStats
         // Identifies the transient source snapshot used by this immutable pool calculation, including with-clones.
         public long FortificationRevision { get; init; }
         public int? ArmourWhileMoving { get; init; }
+        public int FireOvercapArmourPct { get; init; }
         public int SpellBlockEnergyShieldIncrease { get; init; }
         public int ArmourAt(bool moving) => moving ? ArmourWhileMoving ?? Armour : Armour;
         // Calculated zero attributes are valid; legacy partial pool records may still need class defaults.
@@ -136,9 +137,8 @@ public static class CharacterStats
         int ManaReservationEfficiencyPct = 0, int LifeReservationEfficiencyPct = 0,
         int AuraEffectPct = 0, int AuraAreaPct = 0, decimal ArmourMorePct = 0, decimal EvasionMorePct = 0, decimal ExtraDefenceMorePct = 0, int EnergyShield = 0,
         // The overcapped-resistance flags' derived increases (ResistanceOvercap), computed once in PoolsFor from the
-        // final raw resistances and maxima: +1% per 1% of cold overcap on evasion, lightning overcap on crit chance,
-        // fire overcap on armour.
-        int ColdOvercapEvasionPct = 0, int LightningOvercapCritPct = 0, int FireOvercapArmourPct = 0,
+        // final raw resistances and maxima: +1% per 1% of cold overcap on evasion, lightning overcap on crit chance.
+        int ColdOvercapEvasionPct = 0, int LightningOvercapCritPct = 0,
         int ManaPerFourStrength = 0,
         // These local shield values are already included in Armour/Evasion/EnergyShield. Keep their identity so
         // shield-only increases can add to the global increase bucket without scaling other flat sources.
@@ -196,6 +196,7 @@ public static class CharacterStats
         public decimal GlovesBootsWard { get; init; }
         public int EquipmentWardPct { get; init; }
         public decimal WardMorePct { get; init; }
+        public int FireOvercapArmourPct { get; init; }
         public static readonly Bonus None = new();
     }
 
@@ -476,12 +477,12 @@ public static class CharacterStats
             LifeReservationEfficiencyPct: b.LifeReservationEfficiencyPct,
             AuraEffectPct: b.AuraEffectPct, AuraAreaPct: b.AuraAreaPct,
             ColdOvercapEvasionPct: b.ColdOvercapEvasionPct, LightningOvercapCritPct: b.LightningOvercapCritPct,
-            FireOvercapArmourPct: b.FireOvercapArmourPct,
             ArmourAppliesToChaosDamage: b.ArmourAppliesToChaosDamage,
             Ward: ward,
             EvasionWhileMoving: evasionWhileMoving)
             {
                 ArmourWhileMoving = armourWhileMoving,
+                FireOvercapArmourPct = b.FireOvercapArmourPct,
                 AttributesResolved = true, AccuracyBase = accuracyBase,
                 LifeBeforeChaosInoculation = b.ChaosInoculation ? ordinaryLife : null,
                 AttackSpeedIncreasedPct = attackSpeedIncreased, AttackSpeedMorePct = b.AttackSpeedMorePct,
