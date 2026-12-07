@@ -573,8 +573,24 @@ is taken to stretch to the attack (the wand's 300 of 600 ms contact played 0.333
 1066 ms clip played at 1.49 throughout a 0.714 s attack). A Move the client holds during the swing runs at the clip's
 `lock_cancelling` keyframe where it has one (`attack1_bow`: 600 ms, after the contact at 399; live 2026-11-03, Moves
 0.37 to 0.40 s into a 0.714 s attack ran at 0.40 to 0.43 s, later ones at once), else at the contact (the wand's and the
-sword's clips carry none): `DefaultAttackClip.CutInSeconds`. Many skill clips carry one too (Cleave's at 633 of
-1133 ms, Puncture's at 600 of 1066); attack gems do not use them yet.
+sword's clips carry none): `DefaultAttackClip.CutInSeconds`.
+An attack gem plays the clip its class ACT gives its action's row in the weapon's stance (`SkillAnimations.Key`,
+`AnimationContacts.ActionClip`): a rig clip or an .ao view, played over its `attack_time` budget.
+A `then` pool is a combo the client plays in turn, starting over after a pause (a mace's Glacial Hammer:
+`attack_maul_01a`, `attack_maul_01b`, `bash1_mace`).
+Its Move runs at its `lock_cancelling` keyframe, else its contact (Cleave's at 633 of 1133 ms), but not while the clip
+is inside a damage window of the .ao's Melee block (`damage_patterns` key frames, one 1/30 s frame added:
+`0x141ca21a0` → `0x141e093c0`).
+`attack_maul_01a`, contact 499 of 566 ms with a window to 530, runs it only at its end
+(`ActionClip.AttackCutInSeconds`).
+The actor keeps a combo's next step per Animation row and moves it on when the action ends (`0x141e9e8d0`,
+`0x141e952d0`).
+When another animation starts (idle, a walk, another skill) it keeps the combo aside for one second of frame time
+(`0x141e9ee20` sets the countdown to 1.0, the actor's tick `0x141e957f0` runs it down): a use of the same row in that
+second goes on with it, a later one starts over.
+It keeps only one: another combo row starts the earlier one over; an action without a combo leaves it.
+Combos (`then` pools) exist only for attacks: Glacial Hammer, Ground Slam, Heavy Strike, Holy Slam, Coiling Assault,
+Slice and Dice, and `Melee` with swords, claws, daggers, staves, two-hand maces and unarmed (not bows or wands).
 One-hand maces use the sword stance pool too: the Marauder's Driftwood Club plays `attack_sword_01a`,
 the 0..387 ms view of `doublestrike_sword`, with a 0.5 s budget.
 Falling back to `attack1_maul` releases the server's next Move while the client still queues it;
