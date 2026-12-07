@@ -2559,7 +2559,10 @@ public static partial class Game
             var movementStats = activated ? PlayerStatValues(player) : null;
             if (movementStats?.GetValueOrDefault(Stat.GainArcaneSurgeOnMovementSkillUse) > 0)
                 GainArcaneSurgeLocked(player, acceptedAt);
-            if (movementStats?.GetValueOrDefault(Stat.SelfPhysicalDamageOnMovementSkillUse) is > 0 and int physical)
+            // Also the Labyrinth hazard totem's aura (MapLabyrinthTotems): a share of life and energy shield, through the same self hit.
+            int physical = (movementStats?.GetValueOrDefault(Stat.SelfPhysicalDamageOnMovementSkillUse) ?? 0)
+                + (activated ? MapLabyrinthTotems.MovementDamage(player, acceptedAt) : 0);
+            if (physical > 0)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
                 if (player.PlayerLife == 0) return null;
@@ -7034,7 +7037,12 @@ public static partial class Game
         // the maze/treant phase before the treant form takes over; a burst cannot skip it. Its floor is 50% life (the
         // phase 2 trigger), while the treant's emergence grace refuses all damage. A Mystic Fetish is immune until the
         // King's ritual reaches it.
-        if (m.Invulnerable) return (m.Life, false);
+        if (m.Invulnerable)
+        {
+            // A Final Gasp ghost hit again: this call did not start its window, so it does not name the killer.
+            MapFinalGasp.Settled(m);
+            return (m.Life, false);
+        }
         // An earlier aura tick cannot keep an ally alive after the totem dies or the ally leaves its range.
         if (m.Life > 0 && damage >= m.Life && area is not null && UndyingTotemProtectsLocked(area, m))
             damage = (int)(m.Life - 1);
@@ -7049,6 +7057,14 @@ public static partial class Game
             long left = Math.Max(floor, (long)m.Life - damage);
             if (left * 100 <= (long)m.MaxLife * threshold.LifePct) { m.ThresholdReached = true; m.PresentationChanged?.Invoke(); }
             return ((uint)left, false);
+        }
+        // A one-shot lethal hook (Final Gasp): the first lethal hit leaves 1 life and hands the death to its owner.
+        if (m.OnFirstLethal is { } firstLethal && m.Life > 0 && damage >= m.Life)
+        {
+            m.OnFirstLethal = null;
+            m.Life = 1;
+            firstLethal(m);
+            return (1, false);
         }
         // Encounter-owned non-lethal life floor: damage lowers life normally, stops at 1 instead of killing, and notifies
         // the controller once in the area's frame.

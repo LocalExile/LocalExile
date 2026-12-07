@@ -1,3 +1,4 @@
+using GameServer.Core;
 namespace GameServer.Gateway.Tests;
 
 // The Atlas pinnacle bosses played one granted effect as a plain swing, because nothing took their kit: their varieties
@@ -165,5 +166,33 @@ public class AtlasBossSkillTests
             Assert.DoesNotContain("doom_transition.ao", art, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("drown.ao", art, StringComparison.OrdinalIgnoreCase);
         });
+
+        // The Drowning Orbs map ambush finds its InfluenceAmbushVariations row (17: 10 s, 20 units, one orb 9597) by the
+        // table's Stat column and shares the Eater's orb chase constants.
+        MapAmbushes.LoadGameData();
+        var orbs = MapAmbushes.VariationOf(Stat.MapUberDrowningOrbAmbush);
+        Assert.NotNull(orbs);
+        Assert.Equal((17, 10d, 20, 20, 1), (orbs!.Row, orbs.IntervalSeconds, orbs.MinDistance, orbs.MaxDistance, orbs.Count));
+        Assert.Equal([9597], orbs.Monsters);
+        Assert.True(DrownOrbs.Touches((0, 0), (4, 4)) && !DrownOrbs.Touches((0, 0), (6, 6)));
+        // Marked Ground is the second kind on the runner: stat 22555 finds row 20 (12 s, 10 units, one daemon 3017), and
+        // that daemon carries the shared state "mark" the client draws the zone from.
+        var marks = MapAmbushes.VariationOf(Stat.MapPlayerPeriodicallyAffectedByRandomMarks);
+        Assert.NotNull(marks);
+        Assert.Equal((20, 12d, 10, 10, 1), (marks!.Row, marks.IntervalSeconds, marks.MinDistance, marks.MaxDistance, marks.Count));
+        Assert.Equal([3017], marks.Monsters);
+        Assert.True(monsters.Find("Metadata/Monsters/Daemon/UberMapModMarkCurseDaemon_")!.StateMachine!.IndexOf("mark") >= 0);
+        // Bloodstained Sawblades is the third kind: stat 19969 finds row 16 (12 s, 10 units, one daemon 9212) whose move_daemon
+        // skill (MoveDaemon row 94) leads to blade variety 4885 with the geometry hit 11919 and the blood ground 5757.
+        var saws = MapAmbushes.VariationOf(Stat.MapUberSawbladesAmbush);
+        Assert.NotNull(saws);
+        Assert.Equal((16, 12d, 10, 10, 1), (saws!.Row, saws.IntervalSeconds, saws.MinDistance, saws.MaxDistance, saws.Count));
+        Assert.Equal([9212], saws.Monsters);
+        int sawSkill = ClientTables.Table("GrantedEffects")[monsters.All[9212].GrantedEffects![0]].Int("SkillID");
+        var sawMove = ClientTables.Table("MoveDaemon").First(r => r.Int("__col0") == sawSkill);
+        Assert.Equal((96, 94, 3, 4885), (sawSkill, sawMove.Index, sawMove.Int("__col1"), sawMove.Int("MonsterVarietiesKeys")));
+        Assert.Equal([11919, 5757], monsters.Find("Metadata/Monsters/MoveDaemon/MoveDaemonSawbladeBloodGroundUberMaps")!.GrantedEffects);
+        // Final Gasp's ghost nova daemon (variety 6705) carries GrantedEffects 2797 and is a supported actor.
+        Assert.True(monsters.Find("Metadata/Monsters/Daemon/GodmodeGhostNovaDaemon") is { Supported: true });
     }
 }
