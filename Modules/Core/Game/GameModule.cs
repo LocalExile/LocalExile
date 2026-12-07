@@ -71,7 +71,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.Mtx = new();
         Rules.MtxEffects = new();
         Rules.Art = new();
-        Rules.Uniques = new(Program.Items, implicitRolls: Program.Rolls);
+        Rules.Uniques = Program.UniqueItems ?? new(Program.Items, implicitRolls: Program.Rolls);
         Rules.Essences = new(Program.Items, Program.Rolls);
         Rules.Drops = new(Program.Items, Program.Rolls, maps: Rules.MapDevices.Atlas, uniques: Rules.Uniques);
         Rules.AtlasPassiveNodes = new();

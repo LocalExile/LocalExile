@@ -507,6 +507,7 @@ public sealed class ItemRolls
 
     Item? TryChanceUnique(Item item, ItemCatalog.BaseType type, Random random, UniqueCatalog? uniques, bool hardMode)
     {
+        if (item.Synthesised || item.FracturedCount > 0) return null;
         var catalogUniques = uniques ?? _uniques ?? (ReferenceEquals(catalog, Program.Items) ? Program.UniqueItems : null);
         if (catalogUniques is null) return null;
         var byBase = catalogUniques.ForBaseType(type.Id);
@@ -537,31 +538,49 @@ public sealed class ItemRolls
             pick -= candidates[i].Weight;
         }
         if (catalogUniques.Create(chosen, random) is not { } created) return null;
+        var mods = created.Mods;
+        bool hasEnchants = false;
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (item.Mods[i].Section == ModSection.Enchant) { hasEnchants = true; break; }
+        if (hasEnchants)
+        {
+            var merged = new List<ItemMod>(item.Mods.Count + created.Mods.Count);
+            for (int i = 0; i < item.Mods.Count; i++)
+                if (item.Mods[i].Section == ModSection.Enchant) merged.Add(item.Mods[i]);
+            merged.AddRange(created.Mods);
+            mods = merged;
+        }
         var result = created with
         {
             ItemLevel = item.ItemLevel,
             Quality = item.Quality,
+            AlternateQualityType = item.AlternateQualityType,
+            DefenceBaseRoll = item.DefenceBaseRoll,
+            MemoryStrands = item.MemoryStrands,
+            Intangibility = item.Intangibility,
+            Split = item.Split,
             Sockets = item.Sockets,
             Links = item.Links,
             Influences = item.Influences,
             Identified = true,
             SkinTransferSource = item.SkinTransferSource,
+            Mods = mods,
         };
         return item.Sockets.Any(s => s.Gem is not null)
             ? result
             : UniqueCatalog.WithUniqueSockets(result, type, catalog, random, fixedOnly: true);
     }
 
-    /// <summary>Orb of Chance: a modifiable normal non-magic-only item (weapon, armour, jewellery, jewel, map, etc. —
-    /// excluding flasks and tinctures) can upgrade to an eligible world.db unique on the same base weighted by
-    /// <c>unique_weights</c> (excluding encounter-only, corrupted, mirrored, and Replica uniques), otherwise rare
-    /// (30%, 4-6 affixes and a rare name) or magic (2-4 affixes, at most two of each side). Refused targets return
-    /// null before rolling or spending, including missing/empty pools.</summary>
+    /// <summary>Orb of Chance: a modifiable normal non-magic-only item without Eldritch implicits (weapon, armour,
+    /// jewellery, jewel, map, etc. — excluding flasks and tinctures) can upgrade to an eligible world.db unique on the
+    /// same non-synthesised base weighted by <c>unique_weights</c> (excluding encounter-only, corrupted, mirrored, and
+    /// Replica uniques), otherwise rare (30%, 4-6 affixes and a rare name) or magic (2-4 affixes, at most two of each
+    /// side). Refused targets return null before rolling or spending, including Eldritch implicits and empty pools.</summary>
     public Item? Chance(Item item, Random random) => Chance(item, random, uniques: null, hardMode: false);
 
     public Item? Chance(Item item, Random random, UniqueCatalog? uniques, bool hardMode)
     {
-        if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) ||
+        if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) || HasEldritchImplicit(item) ||
             !TryModifiable(item, out var type) || Pool(type, item).Count == 0) return null;
         if (TryChanceUnique(item, type, random, uniques, hardMode) is { } unique) return unique;
         return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random)

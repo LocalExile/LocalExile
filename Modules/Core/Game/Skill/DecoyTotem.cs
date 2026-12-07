@@ -124,7 +124,7 @@ public static partial class Game
                 monster.LastTarget = to;
                 monster.SwingGeneration = null;
                 plan.Moves.Add((asker.Id, monster, NextPlannedAction(monster), PlaceMove(plan, monster, to, now), to,
-                    "chases Decoy Totem"));
+                    totem.DecoyRadius > 0 ? "chases Decoy Totem" : "chases totem"));
             }
         }
     }
@@ -134,55 +134,61 @@ public static partial class Game
     {
         try
         {
-            if (attacker.Attack is not { } attack) return;
-            double startedAt = 0, contact = 0;
-            ushort sequence = 0;
-            if (!await SendMonsterAction(player, id, attacker, action, () =>
-            {
-                double now = AreaTime(player);
-                // The ordinary swing's order: its start on a lockstep frame, the chilled attack time, the busy time and
-                // a lockstep client's walk stop.
-                if (!totem.Alive(now) || DecoyTarget(attacker, now)?.Source != totem
-                    || MonsterSwingOrderLocked(player, attacker, attack, action, true, attack.Seconds, now) is not { } order) return null;
-                sequence = player.Connection.LockstepClient ? order.Sequence : attacker.NextSequence();
-                // The clip, and so the release, the action's sequence picks (the Sand Spitter's attack1 or attack2).
-                attack = MonsterFrenzyAttackDamage(attacker, MonsterAttackForSequence(player, attacker, attack, sequence));
-                (startedAt, contact) = (order.StartedAt, MonsterLaunchDelay(attack, attack.Release?.Fraction ?? .5, order.Seconds));
-                var from = order.From;
-                // An in-place attack leaves a walk going under it, as the client does; a melee one stands to swing and
-                // needs the 0x1ac to begin (MonsterSwing).
-                if (attack.InPlace)
-                    return InstanceProtocol.ActionStarted(id, from.X, from.Y, totem.At.X, totem.At.Y, attack.SkillId,
-                        sequence, player.MonsterOrderFlags, targetObjectId: totem.Id);
-                attacker.Walk.Order(from.X, from.Y, order.StartedAt);
-                return InstanceProtocol.ActionStartedNow(id, from.X, from.Y, totem.At.X, totem.At.Y, attack.SkillId,
-                    sequence, 0, totem.Id);
-            }, ServerTrace.Ai ? $"Monster 0x{id:x} attacks Decoy Totem 0x{totem.Id:x}" : null)) return;
-            if (player.Connection.LockstepClient && attack.Projectile is { Variation: > 0, Lobbed: false } native)
-            {
-                // As at the player (MonsterSwing): a native shot leaves at the end of the frame that crosses the contact.
-                LaunchMonsterProjectile(player, id, attacker, attack, native, action, totem.At,
-                    LockstepShotAt(startedAt, contact), sequence);
-                return;
-            }
-            if (!await WaitMonsterActionTime(player, id, attacker, action, startedAt + contact)) return;
-            if (attack.Projectile is { } shot)
-            {
-                LaunchMonsterProjectile(player, id, attacker, attack, shot, action, totem.At, sequence: sequence);
-                return;
-            }
-            await SendMonsterAction(player, id, attacker, action, () =>
-            {
-                double now = AreaTime(player);
-                var from = attacker.Walk.Position(now);
-                if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
-                    || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1)) return null;
-                return InstanceProtocol.ActionHit(id, sequence, totem.Id, flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
-                    code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
-            });
+            await RunTotemSwing(player, id, attacker, action, totem, requireDecoyTaunt: true, label: "Decoy Totem");
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         finally { cadence.CompleteSwing(attacker, action); }
+    }
+
+    static async Task RunTotemSwing(Player player, uint id, SpawnedMonster attacker, int action, TotemState.Totem totem,
+        bool requireDecoyTaunt, string label)
+    {
+        if (attacker.Attack is not { } attack) return;
+        double startedAt = 0, contact = 0;
+        ushort sequence = 0;
+        if (!await SendMonsterAction(player, id, attacker, action, () =>
+        {
+            double now = AreaTime(player);
+            // The ordinary swing's order: its start on a lockstep frame, the chilled attack time, the busy time and
+            // a lockstep client's walk stop.
+            if (!totem.Alive(now) || (requireDecoyTaunt && DecoyTarget(attacker, now)?.Source != totem)
+                || MonsterSwingOrderLocked(player, attacker, attack, action, true, attack.Seconds, now) is not { } order) return null;
+            sequence = player.Connection.LockstepClient ? order.Sequence : attacker.NextSequence();
+            // The clip, and so the release, the action's sequence picks (the Sand Spitter's attack1 or attack2).
+            attack = MonsterFrenzyAttackDamage(attacker, MonsterAttackForSequence(player, attacker, attack, sequence));
+            (startedAt, contact) = (order.StartedAt, MonsterLaunchDelay(attack, attack.Release?.Fraction ?? .5, order.Seconds));
+            var from = order.From;
+            // An in-place attack leaves a walk going under it, as the client does; a melee one stands to swing and
+            // needs the 0x1ac to begin (MonsterSwing).
+            if (attack.InPlace)
+                return InstanceProtocol.ActionStarted(id, from.X, from.Y, totem.At.X, totem.At.Y, attack.SkillId,
+                    sequence, player.MonsterOrderFlags, targetObjectId: totem.Id);
+            attacker.Walk.Order(from.X, from.Y, order.StartedAt);
+            return InstanceProtocol.ActionStartedNow(id, from.X, from.Y, totem.At.X, totem.At.Y, attack.SkillId,
+                sequence, 0, totem.Id);
+        }, ServerTrace.Ai ? $"Monster 0x{id:x} attacks {label} 0x{totem.Id:x}" : null)) return;
+        if (player.Connection.LockstepClient && attack.Projectile is { Variation: > 0, Lobbed: false } native)
+        {
+            // As at the player (MonsterSwing): a native shot leaves at the end of the frame that crosses the contact.
+            LaunchMonsterProjectile(player, id, attacker, attack, native, action, totem.At,
+                LockstepShotAt(startedAt, contact), sequence);
+            return;
+        }
+        if (!await WaitMonsterActionTime(player, id, attacker, action, startedAt + contact)) return;
+        if (attack.Projectile is { } shot)
+        {
+            LaunchMonsterProjectile(player, id, attacker, attack, shot, action, totem.At, sequence: sequence);
+            return;
+        }
+        await SendMonsterAction(player, id, attacker, action, () =>
+        {
+            double now = AreaTime(player);
+            var from = attacker.Walk.Position(now);
+            if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
+                || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1)) return null;
+            return InstanceProtocol.ActionHit(id, sequence, totem.Id, flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
+                code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
+        });
     }
 
     public static bool DecoyTakeHitLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,

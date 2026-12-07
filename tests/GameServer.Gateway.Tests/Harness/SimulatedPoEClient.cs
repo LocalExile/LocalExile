@@ -335,9 +335,6 @@ internal sealed class SimulatedPoEClient(InProcessServerStack stack) : IAsyncDis
     public Task SendBindSkillAsync(byte slot, ushort skillId) =>
         SendEncryptedAsync(new LoginWriter().U16(InstanceProtocol.BindSkillId).U8(slot).U16(skillId).ToArray());
 
-    public Task SendUseFlaskAsync(uint slot) =>
-        SendEncryptedAsync(new LoginWriter().U16(InstanceItems.UseFlaskId).U32(slot).ToArray());
-
     public Task SendRequestStashTabAsync(ushort tabIndex, byte kind = 0) =>
         SendEncryptedAsync(new LoginWriter().U16(InstanceStash.RequestTabId).U16(tabIndex).U8(kind).ToArray());
 

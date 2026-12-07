@@ -305,6 +305,71 @@ public sealed class TotemTests
         Assert.Null(Game.DecoyTarget(near, now));
 
         CheckDecoyIncomingCriticalHits(conn);
+        CheckOrdinaryTotemMeleeTargeting();
+    }
+
+    static void CheckOrdinaryTotemMeleeTargeting()
+    {
+        var player = new Player(new AreaLayout(1, "ordinary_totem_arena", 300, 300, 100, 100, (_, _) => true, []), 10, 1)
+        {
+            Character = { Name = "OrdinaryTotemTester", League = "Standard", ClassRow = 0 },
+            Instance = new(),
+            Connection = { PlayerSent = true, LockstepClient = false },
+            PlayerLife = 1000,
+            PlayerMana = 500,
+        };
+        player.Walk.Teleport(10, 100, 0);
+
+        // Place an ordinary (non-Decoy) totem within notice range of a monster while the player stands beyond notice range.
+        var totem = new TotemState.Totem(0x5001, 0x0103, (112, 100), maxLife: 200, until: 1000, aura: null)
+        {
+            DecoyRadius = 0,
+            BodySize = 2,
+        };
+        player.Totems.Place(totem, 2, 10);
+
+        var meleeAttack = new MonsterAttack(0x3188, 1.0, 8, DamagePacket.Of(DamageType.Physical, 50, 50))
+        {
+            CooldownSeconds = 5.0,
+        };
+        var enemy = new SpawnedMonster("zombie", new(118, 100, 8), 40, 2, 100)
+        {
+            Attack = meleeAttack,
+            Hostile = true,
+            Aggro = false,
+            Target = null,
+        };
+        player.Area.Monsters[0x6001] = enemy;
+
+        // 1. MonsterTargetsLocked + aggro acquisition notices the closer ordinary totem even with the player out of notice range.
+        var cadence = new MonsterAiCadence();
+        var plan = Game.PlanMonsterAi(player, cadence, now: 10);
+        Assert.True(enemy.Aggro);
+        Assert.Same(player, enemy.Target);
+        Assert.Empty(plan.DecoySwings);
+        var swing = Assert.Single(plan.Swings);
+        Assert.Same(enemy, swing.Monster);
+
+        // 2. Predictive client does not cancel an active ordinary-totem swing when the player is beyond ordered.Range.
+        enemy.SwingOrderedAt = 10;
+        int genBefore = enemy.ActionGeneration;
+        _ = Game.PlanMonsterAi(player, cadence, now: 10.05);
+        Assert.Equal(genBefore, enemy.ActionGeneration);
+        Assert.Equal(genBefore, enemy.SwingGeneration);
+
+        // 3. Cooldown-gated melee skill waits on CooldownReadyAt instead of spamming ordinary totems.
+        cadence.CompleteSwing(enemy, swing.Action);
+        enemy.BusyUntil = 11.0;
+        enemy.CooldownReadyAt = 15.0;
+        var cooldownPlan = Game.PlanMonsterAi(player, cadence, now: 12.0);
+        Assert.Empty(cooldownPlan.Swings);
+
+        // 4. Totem absorbs the melee hit without touching player life.
+        Game.RecomputePoolsAndSpeed(player);
+        uint lifeBefore = player.PlayerLife;
+        Assert.True(Game.DecoyTakeHitLocked(player, totem, enemy, meleeAttack, 10, 1));
+        Assert.True(totem.Life < totem.MaxLife);
+        Assert.Equal(lifeBefore, player.PlayerLife);
     }
 
     static void CheckDecoyIncomingCriticalHits(Player player)
