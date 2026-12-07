@@ -1,3 +1,8 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using GameServer.Core;
+using GameServer.Core.World;
+using GameServer.Core.Protocol.Instance;
 using static Game;
 
 internal static class MonsterDirectedAttacks
@@ -8,7 +13,7 @@ internal static class MonsterDirectedAttacks
     internal static bool Handles(int effect) => effect is BeastCleave or DjinnWaterBeam;
 
     internal static async Task Run(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
-        double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim)
+        double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim, ushort sequence)
     {
         bool beam = attack.Effect == DjinnWaterBeam;
         double dx = aim.X - origin.X, dy = aim.Y - origin.Y;

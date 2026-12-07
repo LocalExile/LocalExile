@@ -2496,7 +2496,7 @@ public static partial class Game
         }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
         {
-            await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
             return false;
         }
         ushort? actionType = a.Effect is int activeEff ? SkillsFor(player).ActionHash(activeEff) : null;
