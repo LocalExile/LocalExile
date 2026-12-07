@@ -175,6 +175,25 @@ public static class BossKits
         if (variety.Row == 1402 && effect == MonsterSkills.GraviciusFirePayload
             || variety.Row == 526 && effect == MonsterSkills.BroodLarvaPayload) return false;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
+        if (variety.Row == PurunaVariety && effect == PurunaNova) return false;
+        if (variety.Row == TituciusCharge.MapVariety && TituciusCharge.IsCharge(effect)) return true;
+        if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot) return true;
+        if (variety.Row == 9377 && effect is MonsterDirectedAttacks.KtashFissureSlam or MonsterDirectedAttacks.KtashTeeth)
+            return true;
+        if (GhorrAttacks.Handles(variety, effect) || BeidatLeap.Handles(variety, effect)) return true;
+        if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
+        if (variety.Row == 5215 && effect == BloodwingRavenEffect) return true;
+        if (effect == SpectralSawblade || SentinelCascade.Handles(variety, effect)) return true;
+        if (SentinelCascade.IsChild(variety, effect)) return false;
+        if (TowerPair.EmpowerSkill(variety, effect) || TowerPair.EmpoweredSkill(variety, effect) || TowerProjectiles(variety, effect)
+            || TowerWallHook(variety, effect) || variety.Row == TowerPair.Bazur && effect == 6710) return true;
+        if (JeineiCloneArrows.Handles(variety, effect) || CellsGhostBrutus(variety, effect) || CariusEarthquake(variety, effect) || StrandBladeFlurry(variety, effect) || GorulisSlide(variety, effect)) return true;
+        if (CalderaSupport(variety, effect) || ThornmaulWall(variety, effect)) return true;
+        if (variety.Row == 4144 && effect == MineBatRain || LithomancerGeyser(variety, effect) && effect == GeyserCast) return true;
+        if (IsMapDamageBeam(variety, effect) || variety.Row == 1092 && effect == MonsterSkills.PoporoLightningPulse
+            || variety.Row == 2606 && effect == MonsterSkills.HybridWidowWeb
+            || variety.Row == 4907 && effect == MonsterSkills.LyciusWolfCast)
+            return true;
         if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || IsUnsafeGenericTarget(effect) || IsMissingContactAnimationPool(catalog, variety, effect)
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
