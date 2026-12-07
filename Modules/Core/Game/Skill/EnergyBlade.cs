@@ -149,7 +149,7 @@ public static partial class Game
         await SendCharacterStats(player, PlayerStatChange.Build);
     }
 
-    static Task SendEnergyBladeInventories(Player player)
+    internal static Task SendEnergyBladeInventories(Player player)
     {
         var items = ItemsOf(player);
         return Send(player, [], "0x00bf Energy Blade equipment", atGate: () =>

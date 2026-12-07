@@ -77,9 +77,7 @@ public sealed class MinionUtilityTests
             // The resent weapon row already holds the kill's experience: the queued kill goes out as that row, not 0x00c3.
             Assert.Equal(new[] { InstanceItems.InventoryChangeId }, await KillThen(() =>
                 Game.NativeReclaimSkin(player, new(PlayerInventories.InventoryId(PlayerInventories.Weapon1), weapon.Id))));
-            Assert.Equal(new[] { InstanceItems.InventoryChangeId }, await KillThen(() => (Task)typeof(Game)
-                .GetMethod("SendEnergyBladeInventories", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
-                .Invoke(null, [player])!));
+            Assert.Equal(new[] { InstanceItems.InventoryChangeId }, await KillThen(() => Game.SendEnergyBladeInventories(player)));
         }
         finally { Program.Outgoing = previous; }
     }
