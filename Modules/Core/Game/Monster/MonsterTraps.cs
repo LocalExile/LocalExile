@@ -227,7 +227,7 @@ public static partial class Game
         int areaLevel = Packs.For(player.Layout.Id)?.AreaLevel ?? owner.Level;
         byte level = (byte)Math.Clamp(Math.Min(stats.GetValueOrDefault(Stat.DesecrateCorpseLevel), areaLevel), 1, 100);
         var pool = player.Area.Monsters.Values.Where(m => m.Hostile && m.Rarity != MonsterRarity.Unique
-                && m.Variety is { Supported: true } v && v.LifeData.IsUsableAsCorpse(0) && !ItemisedCorpses.Bodies.Contains(v.Row))
+                && m.Variety is { Supported: true } v && v.LifeData.IsUsableAsCorpse(0) && !IsItemisedCorpseBody(v))
             .Select(m => m.Variety!).DistinctBy(v => v.Row).ToArray();
         if (pool.Length == 0 && Monsters.Find("Metadata/Monsters/Zombies/Zombie") is { Supported: true } fallback)
             pool = [fallback];
