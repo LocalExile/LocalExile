@@ -49,6 +49,11 @@ public sealed class MonsterEssenceDrain
 
     public bool Idle => instances.Count == 0;
 
+    /// <summary>The debuff shown on the monster: its buff row, source object and the expiry it was shown with.</summary>
+    public ushort? Buff;
+    public uint BuffSource;
+    public double BuffUntil;
+
     /// <summary>When the last instance ends.</summary>
     public double Until => instances.Count == 0 ? 0 : instances.Max(i => i.Until);
 

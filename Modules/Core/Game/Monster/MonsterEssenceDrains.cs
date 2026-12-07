@@ -6,6 +6,9 @@ using GameServer.Core.World;
 
 static partial class Game
 {
+    /// <summary>BuffDefinitions row 503 <c>siphon_damage</c>.</summary>
+    internal const ushort EssenceDrainBuffRow = 503;
+
     // The "more" support stats that scale Essence Drain's debuff: a projectile spell's chaos damage over time.
     static readonly uint[] EssenceDrainSupportMore =
     [
@@ -120,6 +123,20 @@ static partial class Game
         TrimLeechLocked(player);
     }
 
+    // Shows the debuff while the monster has it, with the time left of its last instance, and ends it after.
+    static void ShowEssenceDrain(Player player, uint id, SpawnedMonster m)
+    {
+        var drain = m.EssenceDrain;
+        if (m.Dead || m.Life == 0 || drain.Idle || drain.Active is not { } active)
+            EndDot(player, id, ref drain.Buff, drain.BuffSource);
+        else if (drain.Buff is null || drain.Until > drain.BuffUntil)
+        {
+            drain.BuffUntil = drain.Until;
+            ShowDot(player, id, ref drain.Buff, ref drain.BuffSource, new(EssenceDrainBuffRow, player.Id, active.SkillId,
+                U68: Buff.Seconds(drain.Until - ProjectileWorldTime(player))));
+        }
+    }
+
     sealed class EssenceDrainLoss { public double Fraction; }
     static readonly RuleTable<Player, EssenceDrainLoss> EssenceDrainLosses = new();
 
@@ -180,10 +197,15 @@ static partial class Game
             double now = ProjectileWorldTime(player);
             foreach (var (id, m) in player.Area.Monsters)
             {
-                if (m.EssenceDrain.Idle) continue;
+                if (m.EssenceDrain.Idle)
+                {
+                    ShowEssenceDrain(player, id, m);
+                    continue;
+                }
                 if (m.Dead || m.Life == 0)
                 {
                     m.EssenceDrain.Clear();
+                    ShowEssenceDrain(player, id, m);
                     continue;
                 }
                 // The kill belongs to the instance whose damage crossed the monster's remaining life.
@@ -206,6 +228,7 @@ static partial class Game
                     }, MaimDotTaken.TryGetValue(m, out _)
                         ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
                         : null, damageToKill);
+                ShowEssenceDrain(player, id, m);
                 if (damage <= 0)
                 {
                     ApplyLosses(1);

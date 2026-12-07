@@ -15,8 +15,6 @@ static partial class Game
     /// <summary>BuffDefinitions row 504 <c>contagion</c> ("You are taking Chaos Damage Over Time").</summary>
     internal const ushort ContagionBuffRow = 504;
 
-    /// <summary>Whether the debuff icon is shown on affected monsters (false: the damage and spread only).</summary>
-    const bool ContagionBuffShown = false;
     sealed record AreaChaosDot(SpawnedMonster Monster, MonsterContagion Damage);
 
     static DegenLootSource? EarliestChaosDebuffLootAt(GameArea area, SpawnedMonster monster, double at)
@@ -484,7 +482,7 @@ static partial class Game
                 {
                     EndDot(player, id, ref dot.Buff, dot.BuffSource);
                 }
-                else if (ContagionBuffShown && dot.Buff is null)
+                else if (dot.Buff is null)
                 {
                     // One buff for the debuff's life: shown once with its remaining time, replaced only when it ends.
                     ShowDot(player, id, ref dot.Buff, ref dot.BuffSource, new(ContagionBuffRow, player.Id,

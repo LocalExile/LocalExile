@@ -55,6 +55,9 @@ public static class BuffRows
             "IceSiphonTrapDebuff" => OneZero,
             // RecordSkillUseLocations (0x142060950): [sequence, playerX, playerY, targetX, targetY] read unchecked.
             "RecordSkillUseLocations" => FiveZeros,
+            // ContagionDebuff: the client drops the connection about 3 s after one with an empty list. SiphonDebuff
+            // (Essence Drain) is given the same.
+            "ContagionDebuff" or "SiphonDebuff" => TwoZeros,
             // ActiveSigil (0x1415c6860 / 0x1415c6d60): [miscAnimatedRow, phase] read unchecked.
             "ActiveSigil" => TwoZeros,
             // PenanceBrandCharge: [maxEnergy] read when updating the effect.
