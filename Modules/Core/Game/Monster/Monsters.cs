@@ -2919,6 +2919,31 @@ public static partial class Game
     public const byte SummonAnimation = 22;
     const byte DwellerSummonAnimation = 62; // Animation.dat Taunt, assigned by EASDwellerSummon.
 
+    static async Task ReleaseCariusEarthquake(Player player, uint id, SpawnedMonster boss, MonsterAttack attack,
+        int action, ushort sequence, (int X, int Y) from, (int X, int Y) aim)
+    {
+        const string art = "Metadata/Effects/Spells/quake_slam/";
+        double radius = attack.AreaRadius * boss.Effects.AreaScaleFactor;
+        var stats = GolemData.Skill(SkillsFor(player), attack.Effect!.Value, boss.Level).Stats;
+        int count = Math.Clamp(stats.GetValueOrDefault(Stat.UpheavalNumberOfSpikes), 0, 32);
+        double delay = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+        double interval = stats.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) / 1000d;
+        var direction = GroundSlamWave.Direction(from, aim);
+        await MonsterAreaHit(player, id, boss, attack, action, from, radius, sequence);
+        if (direction == default || count == 0 || delay <= 0 || interval <= 0) return;
+        double damage = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal) / 100d);
+        var spike = attack with { Damage = attack.Damage.Scale(damage), AreaRadius = radius };
+        for (int stage = 1; stage <= count; stage++)
+        {
+            double reach = stage * radius / 1.15;
+            var at = (from.X + (int)Math.Round(direction.X * reach), from.Y + (int)Math.Round(direction.Y * reach));
+            if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0) || player.Barrier.Contains(at)) break;
+            await PlaceMonsterMarker(player, id, boss, spike,
+                new(delay + (stage - 1) * interval, art + "marker_animations.ao",
+                    art + "quakeslam_second.ao", .5, StrikesTogether: false), at);
+        }
+    }
+
     internal const int DwellerGroundSlamEffect = 12112;
 
     static async Task DwellerGroundSlam(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
