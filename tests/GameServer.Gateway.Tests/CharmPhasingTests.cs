@@ -5,7 +5,13 @@ namespace GameServer.Gateway.Tests;
 public sealed class CharmPhasingTests
 {
     [Fact]
-    public void Phasing_on_kill_preserves_rolls_refresh_and_survival_through_recovery()
+    public void Phasing_on_kill_preserves_gameplay_and_tracks_valid_world_edits()
+    {
+        CheckRollsRefreshAndSurvival();
+        CheckWorldEdits();
+    }
+
+    static void CheckRollsRefreshAndSurvival()
     {
         using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
         var player = battle.Player;
@@ -61,8 +67,7 @@ public sealed class CharmPhasingTests
         Assert.Equal(expected.Next(), Game.AreaRng(player).Next());
     }
 
-    [Fact]
-    public void Phasing_reads_the_shipped_duration_and_enabled_flag_after_world_reload()
+    static void CheckWorldEdits()
     {
         ChargeWorldRuleTests.InTestWorld(edit =>
         {
