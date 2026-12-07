@@ -18,7 +18,7 @@ public static partial class Game
     sealed class GhostCannonCooldown
     {
         public int Epoch;
-        public double ReadyAt;
+        public SingleUseCooldownState? Use;
     }
     static readonly RuleTable<Player, GhostCannonCooldown> GhostCannonCooldowns = new();
 
@@ -56,9 +56,6 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return 0;
 
-        var cd = GhostCannonCooldowns.GetOrCreateValue(player);
-        if (cd.Epoch == player.ProjectileEpoch && now < cd.ReadyAt) return 0;
-
         uint matchingHost = 0;
         SkillCatalog.Unarmed? matchingWeapon = null;
         CheckHand(hand == AttackHand.Off ? PlayerInventories.Offhand1 : PlayerInventories.Weapon1, weapon);
@@ -74,11 +71,17 @@ public static partial class Game
             return 0;
 
         var skills = SkillsFor(player);
-        int cdMs = skills.CooldownMs(gem.Effect, gem.Level);
-        cd.Epoch = player.ProjectileEpoch;
-        cd.ReadyAt = now + (cdMs > 0 ? cdMs : GhostCannonsCooldownMs) / 1000.0;
-
         var playerStats = CharacterPlayerStats(player);
+        var cooldown = CooldownPlan(player, gem, playerStats)
+            ?? new SingleUseCooldown(GhostCannonsCooldownMs, playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct));
+        var cd = GhostCannonCooldowns.GetOrCreateValue(player);
+        if (cd.Epoch != player.ProjectileEpoch || cd.Use is null)
+        {
+            cd.Epoch = player.ProjectileEpoch;
+            cd.Use = new(now, cooldown.RecoveryRate);
+        }
+        if (!cd.Use.TryUse(now, cooldown with { Uses = 1 })) return 0;
+
         int baseCannons = gem.Stats.GetValueOrDefault(Stat.TriggeredGhostCannonsBaseNumberOfCannonsToFire);
         if (baseCannons <= 0) baseCannons = GhostCannonsBaseCount;
         int extraProj = Math.Max(0,
