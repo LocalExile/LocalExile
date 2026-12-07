@@ -71,6 +71,7 @@ public static class MonsterKits
         // Skip skills flagged skill_unusable (they are script/death-only), combo parents included.
         if (catalog.EffectStats(effect, 1).Any(s => s.Item1 == Stat.SkillUnusable && s.Item2 != 0))
             return true;
+        if (variety.Row == 6146 && effect == MonsterSkills.PredatoryScorpionBurrow) return false;
         if (id == "DelayedBlastSpectre" || MonsterDirectedAttacks.Handles(effect))
             return false;
         // A bound EmptyAction* combo parent is a castable combo opener; one without a combo plays as it did before.

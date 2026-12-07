@@ -749,7 +749,14 @@ public static partial class MonsterSkills
             ? SkillsFor(player).EffectId(effectRow) : null;
         bool delayedWarp = use.Shape == MonsterSkillShape.Travel && a.Effect is int warpEffect
             && SkillCatalog.ActionTypeId(warpEffect) == "LightningWarp";
-        double startedAt = 0, seconds = a.Seconds, warpDelay = 0;
+        bool oshabiSlam = use.Shape == MonsterSkillShape.Travel && m.Variety?.Row == 8658
+            && a.Effect == BossMoves.OshabiTeleportSlam;
+        bool kosisTeleport = m.Variety?.Row == 8446 && a.Effect == KosisTeleport.Cast;
+        bool beidatLeap = use.Shape == MonsterSkillShape.Travel && BeidatLeap.Handles(m.Variety, a.Effect);
+        bool eshSpiderDash = use.Shape == MonsterSkillShape.Travel && m.Variety?.Row == 10482
+            && a.Effect == EshSpiderMines.Dash;
+        bool scorpionBurrow = m.Variety?.Row == 6146 && a.Effect == PredatoryScorpionBurrow;
+        double startedAt = 0, seconds = a.Seconds, warpDelay = 0, burrowSeconds = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default, teleportAim = default;
         (uint Id, SpawnedMonster Monster)? recipient = null;
@@ -782,7 +789,7 @@ public static partial class MonsterSkills
                 if (player.Layout.Sight is { } sight
                     && GameServer.Core.World.ClientPathfinder.LineBelow(preFrom, preTarget, sight, 1))
                     return null;
-                bool groundSlide = a.Effect is int slideEffect
+                bool groundSlide = scorpionBurrow || a.Effect is int slideEffect
                     && SkillCatalog.ActionTypeId(slideEffect) is "BladeFlurry" or "WhirlingBlades"
                         or "ShieldCharge" or "NewShieldCharge" or "NewNewShieldCharge";
                 var travelBarrier = isDash ? player.SightBarrier : player.Barrier;
@@ -791,7 +798,7 @@ public static partial class MonsterSkills
                     if (travelBarrier.Contains(cell)) return null;
                     if (groundSlide && cell != preFrom && !m.Walk.Floor(cell.X, cell.Y)) return null;
                 }
-                if (delayedWarp && (m.Walk.Speed <= 0 || preFrom == preTarget)) return null;
+                if ((delayedWarp || scorpionBurrow) && (m.Walk.Speed <= 0 || preFrom == preTarget)) return null;
             }
             if (MonsterSwingOrderLocked(player, m, a, action, false, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
@@ -812,7 +819,16 @@ public static partial class MonsterSkills
                 warpDelay = .1 + SkillDurationModifiers.Seconds(walkMs, key => m.Effects[key], key => own.GetValueOrDefault(key));
             }
             else if (isDash) m.Walk.Slide(target.X, target.Y, seconds, startedAt);
-            else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
+            else if (eshSpiderDash) m.Walk.Slide(target.X, target.Y, seconds * EshSpiderMines.DashFraction, startedAt);
+            else if (scorpionBurrow)
+            {
+                var stats = GolemData.Skill(SkillsFor(player), PredatoryScorpionBurrow, m.Level).Stats;
+                double emergeSpeed = Math.Max(.01, 1 + stats.GetValueOrDefault(Stat.EmergeSpeedPlusPct) / 100d);
+                burrowSeconds = Dist(from, target) / Math.Max(.1, m.Walk.Speed * emergeSpeed);
+                m.Walk.Slide(target.X, target.Y, burrowSeconds, startedAt);
+                m.BusyUntil = Math.Max(m.BusyUntil, startedAt + burrowSeconds + seconds / emergeSpeed);
+            }
+            else if (use.Shape == MonsterSkillShape.Travel && !oshabiSlam && !kosisTeleport && !beidatLeap) m.Walk.Teleport(target.X, target.Y, startedAt);
             uint? targetObject = recipient?.Id
                 ?? (use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.TargetDebuff || corpseWarp ? player.Id : (uint?)null);
             if (a.Effect is int zoneEffect && KosisDeathZones.Handles(m.Variety, zoneEffect))
@@ -837,6 +853,134 @@ public static partial class MonsterSkills
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
                 targetObjectId: targetObject);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4}, {seconds:0.00} s")) return;
+        if (beidatLeap)
+        {
+            await BeidatLeap.Land(player, id, m, action, target, startedAt, seconds, seq);
+            return;
+        }
+        if (m.Variety?.Row == 5176 && a.Effect == HydraTeleportShot && from != target && player.Layout.Id == "MapWorldsHydra")
+        {
+            // The movement is committed by ActionStarted. The reflection occupies the departure cell.
+            var reflection = new SkillCatalog.MonsterSummonInfo(5181, 1, 0, NoRewards: true, 0, 0)
+            {
+                DiesWithParent = true,
+                DiesWhenParentDeleted = true,
+            };
+            await MonsterSummon(player, id, m, reflection, from);
+            return;
+        }
+        if (a.Effect is int volatileEffect && SyntheteVolatiles.Handles(m.Variety, volatileEffect))
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                await SyntheteVolatiles.Execute(player, id, m, action, volatileEffect);
+            return;
+        }
+        if (m.Variety is { } variety && DistantMemory.PhaseFor(player.Layout.Id, variety.Row) is { } phase
+            && a.Effect == phase.Action)
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                await DistantMemory.BeginWave(player, id, m, phase);
+            return;
+        }
+        if (m.Variety?.Row == 4907 && a.Effect == LyciusWolfCast)
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                await Game.BeginLyciusWolfForm(player, id, m, action);
+            return;
+        }
+        if (m.Variety?.Row == 2606 && a.Effect == HybridWidowWeb)
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                await Game.BeginHybridWidowForm(player, id, m, action);
+            return;
+        }
+        if (m.Variety?.Row == 1092 && a.Effect == PoporoLightningPulse)
+        {
+            await PlayPoporoPulses(player, id, m, action, use, startedAt, seconds);
+            return;
+        }
+        if (m.Variety?.Row == 1402 && a.Effect == GraviciusFireTrigger)
+        {
+            await CastGraviciusFire(player, id, m, action, from, target, startedAt, seconds, seq);
+            return;
+        }
+        if (m.Variety?.Row == 526 && a.Effect == BroodLarvaTrigger)
+        {
+            await CastBroodLarvae(player, id, m, action, from, target, startedAt, seconds, seq);
+            return;
+        }
+        if (m.Variety?.Row == 8444 && a.Effect == OmniphobiaVomit.Cast)
+        {
+            await OmniphobiaVomit.Play(player, id, m, action, from, target, startedAt, seconds, seq);
+            return;
+        }
+        if (a.Effect is int melee && OmniphobiaMelee.Handles(m.Variety, melee) && OmniphobiaMelee.IsCast(melee))
+        {
+            await OmniphobiaMelee.Play(player, id, m, action, melee, from, target, startedAt, seconds, seq);
+            return;
+        }
+        if (a.Effect is int lightning && KosisLightning.Handles(m.Variety, lightning))
+        {
+            await KosisLightning.Fire(player, id, m, action, lightning, target, startedAt, seq);
+            return;
+        }
+        if (a.Effect is int zoneCast && KosisDeathZones.Handles(m.Variety, zoneCast))
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + 0.7))
+                await KosisDeathZones.Grow(player, id, m, action, zoneCast, target, seconds);
+            return;
+        }
+        if (m.Variety?.Row == 10536 && a.Effect == SareshCleaveOrbs.Cast)
+        {
+            await PlaySareshCleaveOrbs(player, id, m, action, from, player.Walk.Position(startedAt), startedAt, seq);
+            return;
+        }
+        if (m.Variety?.Row == 10536 && a.Effect == SareshPillars.Start)
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * .65))
+                await SpawnSareshPillar(player, id, m, player.Walk.Position(startedAt));
+            return;
+        }
+        if (m.Variety is { } saresh && a.Effect is int groundBeam && SareshGroundBeam.Handles(saresh, groundBeam))
+        {
+            await PlaySareshGroundBeam(player, id, m, action, groundBeam, startedAt, seconds, seq);
+            return;
+        }
+        if (m.Variety?.Row == 10482 && a.Effect == EshEnergyEruption.Start)
+        {
+            await PlayEshEnergyEruption(player, id, m, action, startedAt, seconds, seq);
+            return;
+        }
+        if (eshSpiderDash)
+        {
+            await PlayEshSpiderMines(player, id, m, action, startedAt, seconds, seq);
+            return;
+        }
+        if (m.Variety?.Row == 10485 && a.Effect == TulIceShower.Start)
+        {
+            await TulIceShowerAt(player, id, m, action, startedAt, seconds, seq);
+            return;
+        }
+        if (kosisTeleport)
+        {
+            await KosisTeleport.Land(player, id, m, action, from, target, teleportAim, startedAt, seconds, seq);
+            return;
+        }
+        if (oshabiSlam)
+        {
+            await OshabiSlamAtLanding(player, id, m, action, a, target, startedAt, seconds, seq);
+            return;
+        }
+        if (scorpionBurrow)
+        {
+            if (!await WaitMonsterActionTime(player, id, m, action, startedAt + burrowSeconds)) return;
+            var stats = GolemData.Skill(SkillsFor(player), PredatoryScorpionBurrow, m.Level).Stats;
+            double radius = SkillArea.Radius(25, key => stats.GetValueOrDefault(key), spell: false) * m.Effects.AreaScaleFactor;
+            var area = player.Area;
+            foreach (var peer in player.Frames.Players().Where(peer => ReferenceEquals(peer.Area, area)).ToArray())
+                await MonsterAreaHit(peer, id, m, a with { Use = null }, action, target, radius, seq);
+            return;
+        }
         if (!await WaitMonsterActionTime(player, id, m, action,
             startedAt + seconds * (StanceContact(player, m, a, seq) ?? .6) + warpDelay)) return;
         switch (use.Shape)
