@@ -1011,6 +1011,8 @@ public sealed record RighteousFireState(ushort Buff, ushort SelfAura, ushort Ski
     /// <summary>The current gem's neutral righteous_fire_spell_damage_+%_final value, refreshed from its own stats.</summary>
     public int SpellDamageMore { get; set; }
     public int CastSpeedMore { get; set; }
+    public bool IsOrdinaryGem { get; init; }
+    public bool SelfBurnOnly { get; set; }
     public int ManaBurnPctPerMinute { get; init; }
     public int ManaDamagePctPerMinute { get; init; }
     /// <summary>The retained skill's two conditional support values and its pending changes in added damage factor.</summary>

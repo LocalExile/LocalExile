@@ -396,7 +396,7 @@ public static partial class Game
                 done = items.Unsocket(row, s.ItemId, (int)s.Socket, items.NewItemId, out why);
                 if (done is not null && ItemModStats.EquipmentRows.Contains(row))
                 {
-                    RetireDirectMinionSourcesLocked(player, removedSources);
+                    RetireDirectMinionSourcesLocked(player, removedSources, manuallyUnsocketed: true);
                     ForgetGemActivation(player, done.Value.Held.Item);
                     RecomputePoolsAndSpeed(player);
                     ReconcileBeastCompanionsLocked(player);

@@ -934,11 +934,11 @@ public static partial class Game
     sealed record RighteousFireDetachRecord(uint Id, byte[] Packet, bool RemovesObject = false);
     sealed record RighteousFireDetachPlan(RighteousFireState State, IReadOnlyList<RighteousFireDetachRecord> Packets);
 
-    // The committed owner identity and physical source lease, without an outgoing-work or supported-skill query.
+    // The applied self burn can outlive the physical gem after a manual unsocket.
     private static bool RighteousFireOwnerCurrentLocked(Player player, RighteousFireState rf) =>
         ReferenceEquals(player.RighteousFire, rf) && CurrentGameRules && !player.Closed && !player.LeavingArea
         && ReferenceEquals(player.Instance, rf.Instance) && player.PlayerLife != 0
-        && rf.SourceLifetime is { } lifetime && player.GemSourceLifetimes.IsCurrent(lifetime);
+        && (rf.SelfBurnOnly || rf.SourceLifetime is { } lifetime && player.GemSourceLifetimes.IsCurrent(lifetime));
 
     // A raw player-stat projection, not another RF owner: read only the committed neutral scalar and owner guards.
     // Calling SupportedSkill/CharacterPlayerStats here would recursively rebuild the sources it is projecting.
@@ -954,7 +954,7 @@ public static partial class Game
         {
             if (value != 0) projected[stat] = ActorScale.Add(stat, projected.GetValueOrDefault(stat), value);
         }
-        if (righteousFire)
+        if (righteousFire && !rf!.SelfBurnOnly)
         {
             int effect = sources.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
             Add(Stat.RighteousFireSpellDamagePlusPctFinal, ScaleReceivedBuff(rf!.SpellDamageMore, effect));
@@ -967,7 +967,8 @@ public static partial class Game
     // Resolve the supported skill once for the physical source that owns the active burn.
     private static SupportedGem? CurrentRighteousFireSkillLocked(Player player, RighteousFireState rf)
     {
-        if (!RighteousFireOwnerCurrentLocked(player, rf) || rf.SourceLifetime is not { } lifetime) return null;
+        if (rf.SelfBurnOnly || !RighteousFireOwnerCurrentLocked(player, rf)
+            || rf.SourceLifetime is not { } lifetime) return null;
         using var scope = new PlayerStatScope(player, fresh: true);
         var supported = SupportedSkill(player, rf.Skill);
         var source = CurrentPlayerSkillSourceLocked(player, rf.Skill);
@@ -976,6 +977,9 @@ public static partial class Game
             && source is { Active: true } && source.Effect == supported.Effect
             && source.Identity == lifetime.Key ? supported : null;
     }
+
+    internal static bool RighteousFireSelfCurrentLocked(Player player, RighteousFireState rf) =>
+        rf.SelfBurnOnly ? RighteousFireOwnerCurrentLocked(player, rf) : CurrentRighteousFireSkillLocked(player, rf) is not null;
 
     // The canonical row named by the still-current owner and lease, for profile refreshes that are not output work.
     private static bool RighteousFireSourceCurrentLocked(Player player, RighteousFireState rf) =>
@@ -1032,7 +1036,7 @@ public static partial class Game
     // detach plan. A radius change replaces only the ring and queues neutral exact-receipt presentation.
     private static void RefreshRighteousFireProfileLocked(Player player)
     {
-        if (player.RighteousFire is not { } rf) return;
+        if (player.RighteousFire is not { SelfBurnOnly: false } rf) return;
         if (CurrentRighteousFireSkillLocked(player, rf) is not { } supported)
         {
             if (PlanRighteousFireDetachLocked(player, rf) is { } stale)
@@ -1078,13 +1082,19 @@ public static partial class Game
     {
         if (player.RighteousFire is not { } rf || expected is not null && !ReferenceEquals(rf, expected)) return null;
         player.RighteousFire = null;
+        player.Area.Buffs.Clear(player.Id, RighteousFireBuffRow, player.Id);
+        return ClearRighteousFireAuraLocked(player, rf);
+    }
+
+    private static RighteousFireDetachPlan ClearRighteousFireAuraLocked(Player player, RighteousFireState rf)
+    {
         var buffs = player.Area.Buffs;
-        buffs.Clear(player.Id, RighteousFireBuffRow, player.Id);
         buffs.Clear(player.Id, RighteousFireAuraBuffRow, player.Id);
         foreach (uint monster in rf.Auras.Keys) buffs.Clear(monster, RighteousFireAuraBuffRow, player.Id);
         rf.Auras.Clear();
         var packets = new List<RighteousFireDetachRecord>();
         if (rf.Ring is uint ring) packets.Add(new(ring, InstanceProtocol.RemoveObject(ring), RemovesObject: true));
+        rf.Ring = null;
         player.Minions.StatRevision++;
         return new(rf, packets);
     }
@@ -1152,7 +1162,7 @@ public static partial class Game
                         || expectedRelight.Skill != expectedRelightSource.Id))
                     return;
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
-                    || player.RighteousFire is not null)
+                    || player.RighteousFire is { SelfBurnOnly: false })
                     return;
                 var source = CurrentPlayerSkillSourceLocked(player, skillId);
                 if (!supported.RequirementsMet || supported.Effect < 0
@@ -1179,11 +1189,14 @@ public static partial class Game
                 at = player.Walk.Position(AreaTime(player));
                 area = player.Instance;
                 bool scalesWithMana = SkillsFor(player).EffectId(supported.Effect) == "RighteousFireAltX";
+                if (player.RighteousFire is { SelfBurnOnly: true } retained)
+                    PlanRighteousFireDetachLocked(player, retained);
                 state = new RighteousFireState(buff, aura, skillId,
                     DamagePctPerMinute: Get(Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute, scalesWithMana ? 0 : 4200),
                     BurnPctPerMinute: Get(Stat.BaseNonlethalFireDamagePctOfMaximumLifeTakenPerMinute, scalesWithMana ? 0 : 5400))
                 {
                     Ring = ring,
+                    IsOrdinaryGem = !scalesWithMana,
                     Radius = radius,
                     RingArt = ringAo,
                     SpellDamageMore = Stat.RighteousFireSpellDamagePlusPctFinal is var key
@@ -1216,7 +1229,7 @@ public static partial class Game
         }
         if (state is null) return;
         StartRighteousFireBurn(player, state);
-        EveryAsPlayer(player, PlayerTickMs, () => RighteousFireOwnerCurrentLocked(player, state),
+        EveryAsPlayer(player, PlayerTickMs, () => !state.SelfBurnOnly && RighteousFireOwnerCurrentLocked(player, state),
             p => CampaignChests.BreakWoodenBarrels(p,
                 () => !p.Paused && !InGracePeriod(p) && RighteousFireCurrentLocked(p, state), () => state.Radius),
             () => !InGracePeriod(player));
@@ -1376,15 +1389,17 @@ public static partial class Game
         double effectSeconds = lethe.Seconds(recoveryFrom, now);
         double groundSeconds = lethe.Seconds(now - seconds, now);
         double elementalEffectSeconds = DegenSeconds(elementalWindow, lethe, recoveryFrom, now);
+        double fireSeconds = DegenSeconds(FireDamageTime(player, incomingStat, elementalWindow), lethe, recoveryFrom, now);
         bool observe = GameEvents.PlayerDamageOverTime.Any && !player.Immune && trapTakenFactor > 0
             && (player.Degens.Elemental > 0 || player.Degens.Other > 0);
         bool typedLightning = player.Degens.Elemental > 0
             && incomingStat(Stat.LightningDamagePctTakenFromManaBeforeLife) != 0;
         Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
-        if (observe || typedLightning) player.Degens.GetTypedRates(amounts);
+        if (observe || typedLightning || fireSeconds != elementalEffectSeconds) player.Degens.GetTypedRates(amounts);
         double legacyChaos = player.Degens.Other * groundSeconds * trapTakenFactor;
         chaosGroundDamage = healsChaos ? legacyChaos : 0;
-        elementalGroundDamage = player.Degens.Elemental * elementalEffectSeconds;
+        elementalGroundDamage = player.Degens.Elemental * elementalEffectSeconds
+            - (fireSeconds != elementalEffectSeconds ? amounts[(int)DamageType.Fire] * (elementalEffectSeconds - fireSeconds) : 0);
         double elementalDamage = healsElemental ? 0 : elementalGroundDamage * trapTakenFactor;
         double legacyChaosDamage = healsChaos ? 0 : legacyChaos;
         // Only Lightning has a distinct elemental Mana-before-Life stat. Keep the normal shared carry otherwise.
@@ -1407,7 +1422,6 @@ public static partial class Game
         if (observe && (elementalDamage > 0 || legacyChaosDamage > 0))
         {
             amounts[(int)DamageType.Physical] = 0; // paid separately below
-            double elementalSeconds = healsElemental ? 0 : elementalEffectSeconds;
             double known = 0;
             for (int i = 0; i < 5; i++)
             {
@@ -1519,7 +1533,7 @@ public static partial class Game
                 now = updates.Schedule.ResourceNow(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
                 rf = player.RighteousFire;
-                if (rf is not null && CurrentRighteousFireSkillLocked(player, rf) is null)
+                if (rf is not null && !RighteousFireSelfCurrentLocked(player, rf))
                 {
                     if (PlanRighteousFireDetachLocked(player, rf) is { } stale)
                         QueueRighteousFireCleanupLocked(player, stale, "Righteous Fire source became invalid at resource commit");
@@ -1757,7 +1771,7 @@ public static partial class Game
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
                     burnCarry += (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
-                        * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * takenFactor;
+                        * DegenSeconds(FireDamageTime(player, RecoveryStat, elementalWindow), lethe, recoveryFrom, now) * takenFactor;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
                     int lifeBurn = healsElemental ? 0 : DamagePlayerNonChaosOverTime(player, DamageType.Fire, burnWhole, now, RecoveryStat);
@@ -2152,13 +2166,14 @@ public static partial class Game
         Running = () => RighteousFireCurrentLocked(player, rf),
         Valid = () =>
         {
+            if (rf.SelfBurnOnly) return false;
             if (CurrentRighteousFireSkillLocked(player, rf) is not null) return true;
             if (PlanRighteousFireDetachLocked(player, rf) is { } stale)
                 QueueRighteousFireCleanupLocked(player, stale, "stale Righteous Fire consumer retired");
             return false;
         },
         Active = () => player.PlayerLife > 0 && !InGracePeriod(player),
-        SourceCurrent = () => RighteousFireOwnerCurrentLocked(player, rf) && !InGracePeriod(player),
+        SourceCurrent = () => !rf.SelfBurnOnly && RighteousFireOwnerCurrentLocked(player, rf) && !InGracePeriod(player),
         Damage = seconds =>
         {
             using var scope = new PlayerStatScope(player, fresh: true);

@@ -2074,13 +2074,13 @@ public static partial class Game
             ending = EndNonRighteousFireSkillEffectsLocked(player, ended);
             // Non-Righteous-Fire cleanup can change the stats that qualify RF, so evaluate its exact lease after that
             // dependency. The check still uses the original gone id, independently of the current-row filter.
-            if (player.RighteousFire is { } rf && gone.Contains(rf.Skill) && !RighteousFireCurrentLocked(player, rf))
+            if (player.RighteousFire is { SelfBurnOnly: false } rf && gone.Contains(rf.Skill) && !RighteousFireCurrentLocked(player, rf))
                 expectedRf = rf;
         }
         else
         {
             // RF-only stale cleanup must not call the shared helper: it also reconciles unrelated owners.
-            if (player.RighteousFire is { } rf && gone.Contains(rf.Skill) && !RighteousFireCurrentLocked(player, rf))
+            if (player.RighteousFire is { SelfBurnOnly: false } rf && gone.Contains(rf.Skill) && !RighteousFireCurrentLocked(player, rf))
                 expectedRf = rf;
             if (expectedRf is null) return;
             ending = (new List<AuraCatalog.Aura>(), false);
