@@ -323,6 +323,15 @@ public sealed class MapRunCatalog
                     explicitMods.Add(own);
                     explicitModKinds.Add(mods.ByHash(mod.Hash)?.GenerationType ?? 0);
                 }
+                // Maps created before the fixed affix was recorded still open with their named map rules.
+                if (rarity == ItemRarity.Unique && slot.NameWords.Contains(NessaMapStock.HallowedGroundWord)
+                    && NessaMapStock.FixedMod(NessaMapStock.HallowedGroundWord, mods) is { } fixedMod
+                    && !slot.Mods.Any(m => m.Hash == fixedMod.Hash))
+                {
+                    var own = new Dictionary<uint, int>();
+                    AddItemMods(own, [fixedMod.Roll(ModSection.Explicit, Random.Shared)], mods);
+                    explicitMods.Add(own);
+                }
                 AddItemMods(implicitStats, [.. slot.Mods.Where(m => m.Section != ModSection.Explicit)], mods);
                 AddQuality(implicitStats, slot.Quality, slot.AlternateQualityType);
             }

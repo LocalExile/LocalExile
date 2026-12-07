@@ -14,6 +14,12 @@ public static class NessaMapStock
         public bool UniqueDropEnabled { get; init; }
     }
 
+    // UniqueMaps[16] names Words[810]; the fixed mod is on the item rather than WorldAreas[1149].
+    internal const uint HallowedGroundWord = 3164199765;
+
+    internal static ModCatalog.Mod? FixedMod(uint nameWord, ModCatalog catalog) =>
+        nameWord == HallowedGroundWord ? catalog.ById("HallowedGroundExperienceQuantity") : null;
+
     /// <summary>Built once by the item catalog (<see cref="ItemCatalog.MapStock"/>), when it is made.</summary>
     internal static List<Entry> Build(ItemCatalog items)
     {

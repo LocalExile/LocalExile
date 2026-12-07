@@ -87,10 +87,14 @@ public static partial class Game
         int xpMultiplier = speciesXpBonus > 0
             ? (int)Math.Round(variety.ExperienceMultiplier * (1 + speciesXpBonus / 100.0))
             : variety.ExperienceMultiplier;
+        var mapMods = MapModsOf(player);
+        int mapBossXp = mapMods?.Get(Stat.DisplayMapBossGivesExperiencePlusPct) ?? 0;
+        if (mapBossXp != 0 && MapEssences.IsMapBoss(player, variety))
+            xpMultiplier = (int)Math.Clamp(Math.Round(xpMultiplier * Math.Max(0, 1 + mapBossXp / 100d)), 0, int.MaxValue);
         var experience = KillExperience(PlayerOf(player), modMonster, baseXp, xpMultiplier, m.Rarity,
             player.Pools.Level, m.Level, partyShare);
         return NativeAreaRule(player.Layout.Hash, Stat.MapNoExperienceGain) > 0
-            || MapModsOf(player)?.Get(Stat.MapNoExperienceGain) > 0
+            || mapMods?.Get(Stat.MapNoExperienceGain) > 0
             ? (0u, experience.Gems) : experience;
     }
 
