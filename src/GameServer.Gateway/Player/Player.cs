@@ -82,6 +82,7 @@ public sealed record MonsterKitSkill(int Effect, MonsterAttack Attack, double Co
     /// picks).</summary>
     public int TriggerThreshold { get; init; }
     public bool TriggerTracksDot { get; init; }
+    public bool ContinuationOnly { get; init; }
     /// <summary>Whether this kit skill is a boss teleport (<c>BossMoves.IsTeleport</c>).</summary>
     public bool IsTeleport { get; init; }
     /// <summary>Whether one cast of this kit skill fires a barrage of shots (<c>BossMoves.BarrageOf</c>).</summary>

@@ -176,13 +176,20 @@ public static class BossKits
             || IsUnsafeGenericTarget(effect) || IsMissingContactAnimationPool(catalog, variety, effect)
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
             // keeps only its non-movement skills.
-            || (catalog.IsMovement(effect) && !(forSummon && catalog.IsAttack(effect)))
+            || (catalog.IsMovement(effect) && !ClayborneCyclone.Handles(variety, effect) && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
         string? id = catalog.EffectId(effect);
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
         if (id == MercenaryPortalOut || effect == MonsterSkills.FleshrendRaisePayload) return false;
-        if (MonsterSkills.IsFleshrendRaise(effect)) return true;
+        if (variety.Row == 5312 && effect == 6655)
+            return catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is not null;
+        if (ClayborneCyclone.Handles(variety, effect) || PillarsOfArun.IsTalinBlast(variety, effect)
+            || DistantMemory.IsPhaseEffect(variety, effect) || DistantMemory.IsQuicksandEffect(variety, effect)
+            || SyntheteMark.Handles(variety, effect) || SyntheteVolatiles.Handles(variety, effect)
+            || variety.Row == 1402 && effect == MonsterSkills.GraviciusFireTrigger
+            || variety.Row == 526 && effect == MonsterSkills.BroodLarvaTrigger
+            || MonsterSkills.IsHostileRaiseZombie(effect) || MonsterSkills.IsActonTwinRevive(variety, effect)) return true;
         if (id is not null && (id.Contains("Teleport", StringComparison.Ordinal)
             || (!forSummon && id.Contains("Daemon", StringComparison.Ordinal))
             || id.Contains("MemoryGame", StringComparison.Ordinal)
@@ -264,7 +271,7 @@ public static class BossKits
         // the actor's default attack, so a build whose Skills1 starts with a hex or buff must not leave a Use skill there.
         int primary = -1;
         for (int i = 0; i < kit.Count; i++)
-            if (kit[i].Attack.Use is null && kit[i].TriggerThreshold == 0)
+            if (!kit[i].ContinuationOnly && kit[i].Attack.Use is null && kit[i].TriggerThreshold == 0)
             {
                 if (kit[i].CooldownSeconds <= 0) { primary = i; break; }
                 if (primary < 0) primary = i;
