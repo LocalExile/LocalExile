@@ -30,6 +30,20 @@ internal sealed class ConditionsAndMasteriesPass3Tests
     {
         bool Exists(string name) => Program.Stats.Has(name);
 
+        // Spellbreaker reads shield at the hit. A second hit in the same frame can see a different shield total.
+        var trickster = NewPlayer("Spellbreaker");
+        trickster.Character.Passives.Add(17236);
+        trickster.Character.MainAscendancy = new(new AscendancyIdentity(AscendancyFamily.Normal, "Trickster",
+            AscendancyCatalog.Revision), [41891]);
+        trickster.Pools = Game.PoolsFor(trickster, 70);
+        Assert.True(trickster.Pools.EnergyShield > 0);
+        trickster.EnergyShield.SetMaximum(trickster.Pools.EnergyShield, true);
+        Assert.Equal(55, Game.Suppression(trickster).Effect);
+        trickster.EnergyShield.Spend(1);
+        Assert.Equal(40, Game.Suppression(trickster).Effect);
+        trickster.EnergyShield.SetMaximum(trickster.Pools.EnergyShield, true);
+        Assert.Equal(55, Game.Suppression(trickster).Effect);
+
         // 1. All 9 fold fixes + collateral exemptions.
         Assert.Equal("dot_multiplier_+", StatConditions.Fold("damage_over_time_multiplier_+_if_enemy_killed_recently", Exists));
         Assert.Equal("critical_strike_chance_+%", StatConditions.Fold("global_critical_strike_chance_while_dual_wielding_+%", Exists));

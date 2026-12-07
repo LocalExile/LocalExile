@@ -855,6 +855,9 @@ public static class StatConditions
         var table = new Dictionary<string, TableEntry>(StringComparer.Ordinal);
         foreach (var group in all.GroupBy(r => r.Stat, StringComparer.Ordinal))
         {
+            // These stats are read by a mechanic at its own point in combat (e.g. Spellbreaker on each hit).
+            // Preserve the same condition and folding behavior as the dedicated consumer on main.
+            if (DedicatedConsumers.Contains(group.Key)) continue;
             var first = group.First();
             Func<Subject, State>? condition = null;
             try { condition = TableCondition(first.Conditions); }
