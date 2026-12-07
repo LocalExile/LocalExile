@@ -948,6 +948,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Suspend in Time records up to three manual non-channelled spell casts and replays them from sand mirages.
 - Flame Dash deals direct spell hits along its departure, travel segment, and landing.
 - Hexblast prioritizes hexed enemies when untargeted/triggered and removes a hex only from the primary target.
+- Hexblast and Hexblast of Contradiction (`all_damage_can_ignite_freeze_shock`) can ignite, freeze and shock with
+  their chaos damage; the chaos damage counts toward the ignite's burning damage.
 - Spell Cascade applies flanking curse waves in staggered steps (0.10 s / 0.20 s) for overlap and Vixen's timing.
 - Leech per-minute display truncates integer rates and shares fractional carry between instant and periodic recovery.
 - Triumvirate Authority rolls three distinct modifiers from its 13-modifier Vaal support pool.
