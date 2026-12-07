@@ -92,6 +92,33 @@ public sealed class AtlasProgressTests
     }
 
     [Fact]
+    public void AnAdjacentCompletionOrSocketedVoidstoneRevealsTheCornerWithoutBonusCredit()
+    {
+        // Primordial Pool can be completed without its bonus (for example, on an uncorrupted red map).
+        var approach = AtlasProgress.Find("MapWorldsPrimordialPool")!;
+        byte[] packet = AtlasProgress.FullMessage(new HashSet<string> { approach.Id }, new HashSet<string>());
+        static bool Revealed(byte[] message, int row) => (message[7 + row / 8] & (1 << (row % 8))) != 0;
+
+        Assert.True(Revealed(packet, 137)); // Tangled Watchstone slot, the entrance to Eater and Exarch.
+        Assert.False(Revealed(packet, 136));
+        Assert.False(Revealed(packet, 138));
+        Assert.False(Revealed(packet, 139));
+        Assert.False(Revealed(packet, 151)); // The bosses have not been defeated.
+        Assert.False(Revealed(packet, 152));
+        Assert.All(packet[(7 + 22)..], b => Assert.Equal(0, b));
+
+        // The Originator's Voidstone does not require completing either of its socket node's neighbours.
+        var noCompletions = new HashSet<string>();
+        byte[] socketed = AtlasProgress.FullMessage(noCompletions, noCompletions,
+            AtlasProgress.VoidstoneMask(new HashSet<int> { 3 }));
+        Assert.True(Revealed(socketed, 136));
+        Assert.False(Revealed(socketed, 137));
+        Assert.False(Revealed(socketed, 138));
+        Assert.False(Revealed(socketed, 139));
+        Assert.All(socketed[(7 + 22)..], b => Assert.Equal(0, b));
+    }
+
+    [Fact]
     public void Multi_boss_maps_require_all_final_bosses_and_lookup_by_area()
     {
         AtlasProgress.LoadAtlasProgressData();

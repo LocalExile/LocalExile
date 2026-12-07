@@ -46,11 +46,32 @@ public sealed class NpcCatalog
         /// <summary>The keys that pick this row on the click itself (NPCTalk <c>__col22</c>).</summary>
         public Shortcut Shortcut { get; init; }
         public bool Automatic { get; init; }
+        /// <summary>The narrower automatic context the server used before it mirrored the client's "!" picker: no league,
+        /// area, character, level, item or music condition. Kept for mods; <see cref="NextConversationOf(Npc,
+        /// IReadOnlySet{string}, IReadOnlySet{int}, IReadOnlySet{int}?, int, Func{int, bool}?)"/> no longer reads it.</summary>
         public bool AutomaticContextSupported { get; init; }
         /// <summary>Like <see cref="AutomaticContextSupported"/>, but permits league quest flag columns (<c>__col15</c>,
         /// <c>__col16</c>, <c>__col17</c> != 1, <c>__col18</c>, <c>__col19</c>) for NPCs that opt into league-flag filtering.</summary>
         public bool AutomaticLeagueContextSupported { get; init; }
         public int Priority { get; init; }
+        /// <summary>NPCTalk QuestFlag4 is <c>NEVER_SET</c>: the row is always unheard, and the client draws no "!" for it.</summary>
+        public bool StartNeverSet { get; init; }
+        /// <summary>NPCTalk <c>__col19</c> as the client's picker reads it (row +0xe2): an unset league flag makes the row
+        /// pending; 1 keeps it off the "!" (null for 0 and 1911, the none values).</summary>
+        public int? MarkerLeagueFlag { get; init; }
+        /// <summary>NPCTalk <c>__col23</c> (row +0xfb): the client marks the row with "!" while it is available, whatever its
+        /// flags (Helena's Create Hideout, Kirac's invitations, Lilly's Set Sail, reclaimable rewards). A click does not play
+        /// such a row: it stays an option in the list, as in retail.</summary>
+        public bool PendingWhileAvailable { get; init; }
+        /// <summary>NPCTalk <c>__col31</c> (row +0x14c): the character level the row needs.</summary>
+        public int MinimumLevel { get; init; }
+        /// <summary>NPCTalk BaseItemTypes (row +0xe7): the item the character must carry in the main or expanded inventory.</summary>
+        public int? RequiredItemRow { get; init; }
+        /// <summary>The row has client conditions the server does not mirror (area kind <c>__col27/__col29</c>, character list
+        /// <c>__col28</c>, <c>Music1/Music2</c> keys, a <c>__col32</c> flag, an inventory): it stays a manual option.</summary>
+        public bool ClientOnlyConditions { get; init; }
+        /// <summary>The row reads or writes league quest flags (<c>__col15</c>-<c>__col19</c>).</summary>
+        public bool HasLeagueColumns { get; init; }
         public IReadOnlyList<string> RequiredFlags { get; init; } = [];
         public IReadOnlyList<string> ExcludedFlags { get; init; } = [];
         /// <summary>NPCTalk QuestFlag3: the flags that mark the row as heard (they are the row's own QuestFlag4/5 or its
@@ -482,19 +503,46 @@ public sealed class NpcCatalog
         return snap.Talk.Values.Where(t => t.Npc == source).OrderBy(t => t.Index);
     }
 
-    public Talk? NextConversationOf(Npc npc, IReadOnlySet<string> flags, IReadOnlySet<int> visited) => TalksOf(npc)
-        .Where(t => t.Automatic && t.AutomaticContextSupported && !visited.Contains(t.Row)
-            && (t.Introduction || t.Category is "Quests" or "QuestReward")
-            && t.StartFlag is { } start && !flags.Contains(start) && t.Available(flags))
-        .OrderByDescending(t => t.Priority).FirstOrDefault();
+    /// <summary>
+    /// The talk the client marks with "!" over the NPC, which a click plays at once (Continue the next one): the client's
+    /// picker <c>0x141e7d430</c> as its marker caller <c>0x1415e0a17</c> runs it. Of the NPC's automatic rows (<c>__col33</c>)
+    /// that are available and pending, the greatest <c>__col34</c> priority wins, the first on ties. A row is pending while
+    /// its QuestFlag4 is unset (none counts as set), else while its <c>__col19</c> league flag is unset or 1. No "!" (and
+    /// no talk) when the winner's QuestFlag4 is <c>NEVER_SET</c> or its <c>__col19</c> is 1. Rows the client marks only
+    /// through <c>__col23</c> (<see cref="Talk.PendingWhileAvailable"/>) stay options: a click never plays them. <paramref name="leagueFlags"/> null: the NPC's league flags are not kept by the server, so
+    /// rows that use them are left out. Rows played in this conversation (<paramref name="visited"/>), rows with conditions
+    /// the server does not mirror, and categories other than Gossip, Quests and QuestReward stay manual.
+    /// </summary>
+    public Talk? NextConversationOf(Npc npc, IReadOnlySet<string> flags, IReadOnlySet<int> visited,
+        IReadOnlySet<int>? leagueFlags, int level, Func<int, bool>? carries)
+    {
+        Talk? best = null;
+        foreach (var t in TalksOf(npc))
+        {
+            if (!t.Automatic || visited.Contains(t.Row) || t.ClientOnlyConditions || level < t.MinimumLevel
+                || t.Category is not ("Gossip" or "Quests" or "QuestReward")
+                || leagueFlags is null && t.HasLeagueColumns
+                || t.RequiredItemRow is int item && carries?.Invoke(item) != true
+                || !(leagueFlags is null ? t.Available(flags) : t.Available(flags, leagueFlags))) continue;
+            // __col23 rows (PendingWhileAvailable) are left out: they only draw the "!", and a click on the NPC opens its
+            // list with them as options. Playing one would warp (Lilly's Set Sail), run its action or re-offer a reward.
+            if (t.PendingWhileAvailable) continue;
+            bool pending = t.StartNeverSet || t.StartFlag is { } start && !flags.Contains(start)
+                || t.MarkerLeagueFlag == 1
+                || leagueFlags is not null && t.MarkerLeagueFlag is int marker and > 1 and <= Quests.League.Count
+                    && !leagueFlags.Contains(marker);
+            if (pending && (best is null || t.Priority > best.Priority)) best = t;
+        }
+        return best is null || best.StartNeverSet || best.MarkerLeagueFlag == 1 ? null : best;
+    }
 
-    public Talk? NextConversationOf(Npc npc, IReadOnlySet<string> flags, IReadOnlySet<int> visited, IReadOnlySet<int> leagueFlags) => TalksOf(npc)
-        .Where(t => t.Automatic && (t.AutomaticContextSupported || t.AutomaticLeagueContextSupported) && !visited.Contains(t.Row)
-            && (t.Introduction || t.Category is "Quests" or "QuestReward")
-            && (t.StartFlag is { } start && !flags.Contains(start)
-                || t.StartLeagueFlag is int startLeague && !leagueFlags.Contains(startLeague))
-            && t.Available(flags, leagueFlags))
-        .OrderByDescending(t => t.Priority).FirstOrDefault();
+    /// <summary>The NPC's next automatic talk, without the NPC's league flags, level or inventory checks.</summary>
+    public Talk? NextConversationOf(Npc npc, IReadOnlySet<string> flags, IReadOnlySet<int> visited) =>
+        NextConversationOf(npc, flags, visited, null, int.MaxValue, null);
+
+    /// <summary>The NPC's next automatic talk with the NPC's league flags, without level or inventory checks.</summary>
+    public Talk? NextConversationOf(Npc npc, IReadOnlySet<string> flags, IReadOnlySet<int> visited, IReadOnlySet<int> leagueFlags) =>
+        NextConversationOf(npc, flags, visited, leagueFlags, int.MaxValue, null);
 
     /// <summary>The option a click with <paramref name="keys"/> held picks: the NPC's first row with that shortcut whose
     /// quest flags the character meets (rows that share one differ in them: Alva's "View Temple" in the player's own
@@ -686,9 +734,10 @@ public sealed class NpcCatalog
             int OptionalInt(string name) => (r.IntOrNull(name) ?? -1);
             string[] FlagList(string name) => [.. r.Ints(name).Where(i => i >= 0 && i < flags.Count).Select(i => flags[i])];
             int col17 = OptionalInt("__col17"), col19 = OptionalInt("__col19");
+            bool HasInts(string name) => r.Has(name) && !r.IsNull(name) && r.Ints(name).Length > 0;
             bool nonLeagueAutoContext = !r.IsNull("__col28") && r.Ints("__col28").Length == 0
                 && OptionalInt("__col27") == 60 && OptionalInt("__col29") == 60
-                && OptionalInt("__col31") == 0 && OptionalInt("__col32") < 0
+                && OptionalInt("__col31") == 0 && !HasInts("__col32")
                 && r.Has("BaseItemTypes") && r.IsNull("BaseItemTypes")
                 && r.BoolOrNull("__col14") == false
                 && r.BoolOrNull("__col20") == false;
@@ -706,6 +755,18 @@ public sealed class NpcCatalog
                 AutomaticLeagueContextSupported = nonLeagueAutoContext
                     && (col17 == 0x777 || col17 is > 1 and <= Quests.League.Count)
                     && (col19 == 0x777 || col19 is > 1 and <= Quests.League.Count),
+                StartNeverSet = OptionalInt("QuestFlag4") is int startRow && startRow >= 0 && startRow < flags.Count
+                    && flags[startRow] == "NEVER_SET",
+                MarkerLeagueFlag = col19 is 0 or 0x777 or < 0 ? null : col19,
+                PendingWhileAvailable = r.BoolOrNull("__col23") == true,
+                MinimumLevel = Math.Max(0, OptionalInt("__col31")),
+                RequiredItemRow = r.IntOrNull("BaseItemTypes") is int itemRow and >= 0 ? itemRow : null,
+                ClientOnlyConditions = OptionalInt("__col27") is not (60 or -1) || OptionalInt("__col29") is not (60 or -1)
+                    || r.Has("__col28") && !r.IsNull("__col28") && r.Ints("__col28").Length > 0
+                    || new[] { "Music1", "Music2", "Inventory" }.Any(k => r.Has(k) && r.IntOrNull(k) is >= 0)
+                    || HasInts("__col32"), // a JSON list column
+                HasLeagueColumns = new[] { "__col15", "__col16", "__col18" }.Any(k => !r.IsNull(k) && r.Ints(k).Length > 0)
+                    || col17 is not (0x777 or 0 or -1) || col19 is not (0x777 or 0 or -1),
                 RequiredFlags = FlagList("QuestFlag1"), ExcludedFlags = FlagList("QuestFlag2"), HeardFlags = FlagList("QuestFlag3"),
                 HeardLeagueFlags = [.. r.Ints("__col15").Where(i => i is > 0 and < 0x777)],
                 StartFlag = Flag(OptionalInt("QuestFlag4")), FinishFlag = Flag(OptionalInt("QuestFlag5")),
