@@ -85,6 +85,8 @@ const loginObject = () => app().add(0x358).readPointer();
 const instance = () => app().add(0x348).readPointer();
 rpc.exports.identity = () => ({pid: Process.id, path: module.path, build: BUILD});
 let lastLoginResult = null, lastCreateResult = null, lastDeleteResult = null;
+// The party id from the last S->C 0xa9 invitation (a9 +0x68, +0x6d != 0); 0xab clears it.
+let pendingPartyInvite = 0;
 // The bridge's own create is waiting for its 0x13 result (createSent), then for the Play its successful create needs
 // (createdAwaitingPlay): only that loading state is the one after a create. playSent: this script's Play went out (that
 // loading state stays [7, 11] until the instance connection starts), so a second one is refused.
@@ -187,7 +189,7 @@ function status() {
     account: loginState === 3 ? text(l.add(0xe10)) : null,
     character: instanceState !== 3 ? null : text(l.add(0xdf0)),
     ...(instanceState === 3 ? currentArea(i) : {area: null, areaHash: null}),
-    lastLoginResult, lastCreateResult, lastDeleteResult, loginSubmitted};
+    lastLoginResult, lastCreateResult, lastDeleteResult, loginSubmitted, partyInvite: pendingPartyInvite};
 }
 function state(id) {
   const sm = stack(), entry = sm.add(0x48 + id * 16);
@@ -277,6 +279,14 @@ function execute(request) {
       if (current.screen === 'characters') return {alreadySelected: true};
       if (current.screen !== 'game' || current.instanceState !== 3) throw new Error('Not playing a character');
       playSent = false; sendPacket([0x01,0x53], 'instance'); return {submitted: true};
+    case 'party:accept': {
+      // C->S 0x95 (6 bytes): opcode + u32 BE party id. Explicit id for a known invite, else the captured 0xa9.
+      const id = Number(request.party) || pendingPartyInvite;
+      if (!id) throw new Error('No pending party invite');
+      sendPacket([0x00,0x95,(id>>>24)&0xff,(id>>>16)&0xff,(id>>>8)&0xff,id&0xff],'instance');
+      pendingPartyInvite = 0;
+      return {submitted: true, party: id};
+    }
     case 'logout':
       if (current.screen === 'game') throw new Error('Return to character selection before logging out');
       // Logging out under the loading state a create left keeps the client on that screen, connecting forever (live
@@ -324,6 +334,11 @@ Interceptor.attach(addresses.dispatch, {onEnter(args) {
       if (createSent) { createSent = false; createdAwaitingPlay = lastCreateResult === 0; }
     }
     else if (id === 0x0d) lastDeleteResult = message.add(0x10).readU16();
+    else if (id === 0xa9) {
+      // 28-player-trade.md 5: u32 party id at +0x68, +0x6d = 1 on an invitation.
+      if (message.add(0x6d).readU8() !== 0) pendingPartyInvite = message.add(0x68).readU32();
+    }
+    else if (id === 0xab) pendingPartyInvite = 0;
   } catch (_) {}
 }});
 Interceptor.attach(addresses.loginWriter, {onEnter(args) {

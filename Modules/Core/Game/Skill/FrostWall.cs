@@ -247,7 +247,7 @@ public static partial class Game
                 var cell = (X: (int)Math.Round(to.X), Y: (int)Math.Round(to.Y));
                 if (!player.Layout.WalkableFor(cell.X, cell.Y, body) || player.Barrier.Contains(cell)
                     || ClientPathfinder.ObjectBlocks(player.StationaryBlockers, cell.X, cell.Y, body + 1, reach + 4)) continue;
-                KnockbackCommitLocked(monster, cell, now);
+                KnockbackCommitLocked(monster, cell, now, player.Area);
                 return;
             }
         }

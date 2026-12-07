@@ -1,6 +1,14 @@
 {
   "version": 1,
   "settings": {
+    "aiTimingMode": {
+      "type": "choice",
+      "options": ["base", "budgeted"],
+      "default": "base",
+      "label": "Monster AI timing",
+      "description": "Base thinks for every monster every step, as before the scheduler. Budgeted lets idle monsters far from players think less often and caps each frame's AI planning and path work. Applies to areas entered after the change.",
+      "applies": "nextArea"
+    },
     "legacySourceCharacter": {
       "type": "text",
       "default": "",

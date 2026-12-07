@@ -67,6 +67,7 @@ public static partial class Game
             m.Walk = player.NewMonsterWalk(id, at.X, at.Y, m.Walk.Speed, Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127),
                 m.Rarity == MonsterRarity.Unique);
             (m.Aggro, m.Leg, m.LastTarget) = (m.TemporarilyAllied, null, null);
+            if (MonsterBrains.Find(m) is { } brain) brain.Aggro = m.TemporarilyAllied;
             count++;
         }
         string from = old is not null ? $"{CharacterName(old)} left" : "instance resumed";
@@ -82,7 +83,10 @@ public static partial class Game
         if (ReferenceEquals(world.PausedBy, left)) world.PausedBy = null;
         if (left.Frames.Area is { } area)
             foreach (var (_, m) in area.Monsters.Concat(area.DormantMonsters))
+            {
                 if (ReferenceEquals(m.Target, left)) m.Target = null;
+                if (MonsterBrains.Find(m) is { } brain && ReferenceEquals(brain.Target, left)) brain.Target = null;
+            }
         if (!ReferenceEquals(world.Runner, left)) return;
         var next = left.Frames.Players().FirstOrDefault(p => !ReferenceEquals(p, left) && !p.Closed && !p.LeavingArea);
         if (next is not null)
@@ -99,6 +103,7 @@ public static partial class Game
             var at = m.Walk.Position(now);
             m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
             (m.Aggro, m.Leg, m.LastTarget, m.Target) = (m.TemporarilyAllied, null, null, null);
+            if (MonsterBrains.Find(m) is { } brain) { brain.Aggro = m.TemporarilyAllied; brain.Target = null; }
         }
     }
 
@@ -106,88 +111,14 @@ public static partial class Game
     // live target takes this player when in its reach; another player's takes this one only when nearer by
     // TargetMargin and in its reach, so it does not flip between two standing side by side. A dead, gone or other-area
     // target leaves it to whoever is near.
-    public static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d, double now)
-        => MonsterTargetsLocked(player, id, m, at, d, now, m.Aggro ? 1 : PlayerNoticeRangeFactor(player, now));
+    public static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d, double now) =>
+        MonsterTargetsLocked(player, id, m, at, d, now, m.Aggro ? 1 : PlayerNoticeRangeFactor(player, now));
 
     static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d,
-        double now, double playerNoticeFactor)
-    {
-        double noticeRange = Math.Max(1, MonsterNoticeRange(m));
-        (double Distance, bool Taunted) TargetPriority(Player owner, double distance, double noticeFactor)
-        {
-            double best = m.Aggro || noticeFactor == 1 || distance <= noticeRange * noticeFactor
-                ? distance : double.PositiveInfinity;
-            if (m.Attack is null || InTown(owner) || InGracePeriod(owner)) return (best, false);
-            var minion = GolemTargetLocked(owner, id, m, at, now, distance);
-            if (minion.G is not null) best = Math.Min(best, minion.Distance);
-            bool taunted = minion.G is not null && minion.G.Taunts.GetValueOrDefault(id) > now;
-            if (owner.Companion is { } comp && CompanionAliveInArea(owner, comp)
-                && !comp.Monster.Invulnerable && comp.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
-            {
-                double compDist = Dist(at, comp.Monster.Walk.Position(now));
-                if (compDist <= m.AggroRange)
-                {
-                    if (compDist < best) best = compDist;
-                    if (IsTauntedByPlayerCompanion(owner, m, now)) taunted = true;
-                }
-            }
-            if (MonsterCanTargetOrdinaryTotem(m))
-            {
-                double totemDist = ClosestLivingTotemDistanceLocked(owner, at, now);
-                if (totemDist <= (m.Aggro ? MonsterLeashRange(m) : noticeRange))
-                    best = Math.Min(best, totemDist);
-            }
-            return (best, taunted);
-        }
-        var forcedOwner = DecoyTarget(m, now)?.Owner;
-        if (forcedOwner is null && m.TauntedUntil > now && m.TauntingPlayerId is uint source)
-        {
-            var taunter = source == player.Id ? player : player.Instance.Player(source);
-            if (taunter is not null && TargetLive(taunter, player) && ReferenceEquals(taunter.Area, player.Area)
-                && !InGracePeriod(taunter)) forcedOwner = taunter;
-        }
-        if (forcedOwner is not null)
-        {
-            if (!ReferenceEquals(player, forcedOwner)) return false;
-            if (!ReferenceEquals(m.Target, player))
-            {
-                (m.LastTarget, m.SwingGeneration) = (null, null);
-                m.ActionGeneration++;
-                if (double.IsPositiveInfinity(m.BusyUntil) && !(m.ScriptHeld && m.EntranceGrace)) (m.BusyUntil, m.ScriptHeld) = (now, false);
-                m.Target = player;
-            }
-            return true;
-        }
-        var candidate = TargetPriority(player, d, playerNoticeFactor);
-        var t = m.Target;
-        bool live = TargetLive(t, player);
-        if (live && ReferenceEquals(t, player))
-        {
-            if (!m.Aggro && candidate.Distance > MonsterNoticeRange(m)) m.Target = null; // gave up: free for whoever comes
-            return true;
-        }
-        // In its reach, or still chasing (the AI gives up beyond its leash range).
-        double reach = !m.Aggro ? noticeRange : Math.Max(1, live ? m.AggroRange : MonsterLeashRange(m));
-        if (player.PlayerLife == 0 || candidate.Distance > reach) return false;
-        if (live)
-        {
-            var there = t!.Walk.Position(now);
-            double dt = Math.Sqrt((double)(at.X - there.X) * (at.X - there.X) + (double)(at.Y - there.Y) * (at.Y - there.Y));
-            var incumbent = TargetPriority(t, dt, m.Aggro || dt > noticeRange ? 1 : PlayerNoticeRangeFactor(t, now));
-            if (incumbent.Taunted || (!candidate.Taunted && candidate.Distance + TargetMargin >= incumbent.Distance)) return false;
-        }
-        // From another player: what it did for that one ends (its next pass orders after this one).
-        if (t is not null)
-        {
-            (m.LastTarget, m.SwingGeneration) = (null, null);
-            m.ActionGeneration++;
-            if (double.IsPositiveInfinity(m.BusyUntil) && !(m.ScriptHeld && m.EntranceGrace)) (m.BusyUntil, m.ScriptHeld) = (now, false);
-        }
-        m.Target = player;
-        return true;
-    }
+        double now, double playerNoticeFactor) =>
+        DefaultTargetSelector.Evaluate(new(player, id, m, at, d, now, playerNoticeFactor)) == TargetDecision.Accept;
 
-    const double TargetMargin = 15;
+    internal const double TargetMargin = 15;
 
     // Whether a monster's target still counts: a live player of this connection's instance, in the area.
     static bool TargetLive(Player? t, Player player) =>
@@ -282,14 +213,15 @@ public static partial class Game
                 m.Leg = null;
                 m.ClientChase = null;
                 m.LastTarget = null;
-                m.SwingGeneration = null;
                 m.ActionGeneration++;
+                CancelMonsterAction(area, m);
             }
             area.Delta.Add(id, InstanceProtocol.LeaveWakeZone(id), $"0x01aa monster 0x{id:x} leaves the area's wake zone");
         }
         else if (m.Asleep && nearest <= WakeZoneHalfSide)
         {
             m.Asleep = false;
+            MonsterBrains.Wake(m, now);
             area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 monster 0x{id:x} enters the area's wake zone");
             if (!corpse)
             {
