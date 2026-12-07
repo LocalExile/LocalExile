@@ -206,6 +206,13 @@ public static class InstanceEntities
     public static (uint Node, bool Expansion, bool Gold) ReadRefundPassive(ReadOnlySpan<byte> m) =>
         ((uint)(m[2] << 24 | m[3] << 16 | m[4] << 8 | m[5]), m[6] != 0, m[7] != 0);
 
+    // The signature compiled mods call, from before grantedNodes.
+    public static byte[] CharacterPassives(byte level, byte classByte, IReadOnlyList<ushort>? nodes, ushort questPoints,
+        ushort refundPoints, ushort ascendancyPoints, IReadOnlyDictionary<ushort, ushort>? masteryEffects,
+        IReadOnlyList<ushort>? clusterNodes, IReadOnlyDictionary<ushort, ushort>? tattoos, byte descendancy, bool freeReset) =>
+        CharacterPassives(level, classByte, nodes, questPoints, refundPoints, ascendancyPoints, masteryEffects, clusterNodes,
+            tattoos, descendancy, freeReset, null);
+
     /// <summary>
     /// S→C 0x33 (dispatcher case 0xf, class 0x1435e7940, read 0x1421a4d60): the character's passive skill tree, at
     /// instance+0xc2d8 (handler 0x141ef8f70). u16 +0x88 → tree +0x270 (probably refund points), u16 +0x8a → +0x274

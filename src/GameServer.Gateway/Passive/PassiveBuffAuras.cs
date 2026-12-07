@@ -231,6 +231,9 @@ public static class PassiveBuffAuras
         return stats;
     }
 
+    // The signature compiled mods call, from before granted.
+    public static byte[]? Presentation(Player player) => Presentation(player, null);
+
     /// <summary>The 0x1c1/0x1c2 that bring the player's published self buffs to the allocated ones, or null. Run at the
     /// send gate; a new area's connection starts with none, so area entry publishes them again. <paramref name="granted"/>
     /// are passives a module grants without allocating them (an item that grants a notable), whose buffs show too.</summary>

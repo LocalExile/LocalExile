@@ -465,6 +465,20 @@ public static partial class Game
         return ClusterSize(item) is int size && size <= Passives.ClusterCellSize(cell);
     }
 
+    // The signature compiled mods call, from before refundSubtree.
+    public static string? ClusterRemovalRefusal(Player player, InventoryItem leaving) => ClusterRemovalRefusal(player, leaving, false);
+
+    /// <summary>Spends one refund point, as a cluster jewel's removal did before Refund Subtree. The game no longer
+    /// calls it; kept for compiled mods that do.</summary>
+    public static void SpendClusterRemoval(Player player)
+    {
+        if (player.Character.RefundPoints == 0) return;
+        player.Character.RefundPoints--;
+        CharacterSaves.SetRefundPoints(CharacterName(player), player.Character.RefundPoints);
+        player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
+            player.Character.Passives, player.Character.MasteryEffects, player.Character.RefundPoints);
+    }
+
     /// <summary>Why this cluster jewel cannot leave its socket, or null: jewels socketed inside it (in its own sockets,
     /// at any depth) must come out first. With its own passives allocated it leaves only by the client's Refund Subtree
     /// (<paramref name="refundSubtree"/>: a right-click pick-up the player confirmed), which needs the refund points

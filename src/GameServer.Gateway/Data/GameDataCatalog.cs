@@ -104,8 +104,8 @@ public static class GameDataCatalog
                 groups[key].Any() ? [.. groups[key].Select(g => new UniqueCatalog.RollGroup((int)Int(g, "count"),
                     [.. options[Key(g, "name", "base_type", "grp")].Select(o => Text(o, "mod"))],
                     IntOrNull(g, "high_level"), IntOrNull(g, "high_level_count"),
-                    [.. options[Key(g, "name", "base_type", "grp")].Select(o => o.ContainsKey("weight") ? (int)Int(o, "weight") : 1)],
-                    g.ContainsKey("section") ? (ModSection)(byte)Int(g, "section") : ModSection.Explicit))] : null,
+                    [.. options[Key(g, "name", "base_type", "grp")].Select(o => o.ContainsKey("weight") ? (int)Int(o, "weight") : 1)])
+                    { Section = g.ContainsKey("section") ? (ModSection)(byte)Int(g, "section") : ModSection.Explicit })] : null,
                 (int)Int(row, "jewel_limit")) { EncounterItemLevelBonus = IntOrNull(row, "encounter_item_level_bonus"),
                     RollCorruptedImplicit = row.ContainsKey("roll_corrupted_implicit") && Bool(row, "roll_corrupted_implicit"),
                     VisualIdentityId = identities.GetValueOrDefault(key),

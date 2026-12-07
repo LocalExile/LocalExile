@@ -71,6 +71,10 @@ public static class CurrencyEffects
 
     public const string OrbOfBinding = "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets";
 
+    // The signature compiled mods call, from before mods.
+    public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
+        (int Str, int Dex, int Int) requirements, Random random) => Binding(item, type, rolls, requirements, random, null);
+
     /// <summary>Orb of Binding makes a normal map rare, or upgrades eligible equipment with four linked sockets.
     /// Existing socket colours stay. Newly added sockets are white.</summary>
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
@@ -300,6 +304,9 @@ public static class CurrencyEffects
 
     public const string SacredOrb = "Metadata/Items/Currency/CurrencyRerollDefences";
 
+    // The signature compiled mods call, from before mods.
+    public static Item? Sacred(Item item, ItemCatalog.BaseDefences? defences, Random random) => Sacred(item, defences, random, null);
+
     /// <summary>Reroll only the shared base-defence roll of uncorrupted, unmirrored armour with a variable native range.
     /// A successful roll can repeat the old value; all other item state stays intact.</summary>
     public static Item? Sacred(Item item, ItemCatalog.BaseDefences? defences, Random random, ModCatalog? mods = null) =>
@@ -454,6 +461,9 @@ public static class CurrencyEffects
     /// <summary>Whether the base type is jewellery (ring, amulet or belt) that accepts Catalysts.</summary>
     public static bool IsJewellery(ItemCatalog.BaseType type) =>
         type.Class is "Ring" or "Amulet" or "Belt";
+
+    // The signature compiled mods call, from before mods.
+    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType) => Catalyst(item, type, qualityType, null);
 
     /// <summary>Any jewellery Catalyst (CurrencyItems Action add_jewellery_quality): adds 5% quality to normal,
     /// 2% to magic, and 1% to rare/unique rings, amulets and belts, up to 20%. Switching to a different catalyst type

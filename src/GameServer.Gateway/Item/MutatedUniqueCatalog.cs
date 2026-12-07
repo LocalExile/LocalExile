@@ -8,6 +8,10 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class MutatedUniqueCatalog
 {
+    /// <summary>Nothing to build: the pairs load with the game data (<see cref="GameDataCatalog.FoulbornMods"/>). Kept
+    /// for compiled mods that call it.</summary>
+    public static void LoadGameData(ModCatalog mods) { }
+
     /// <summary>The uniques that have a Foulborn version: those world.db's unique_item_foulborn_mods names (keys of
     /// <see cref="GameDataCatalog.FoulbornMods"/>, by <see cref="UniqueCatalog.NameKey"/>).</summary>
     public static IReadOnlyList<string> EligibleUniques(ModCatalog mods) => [.. GameDataCatalog.FoulbornMods.Keys.Order(StringComparer.OrdinalIgnoreCase)];

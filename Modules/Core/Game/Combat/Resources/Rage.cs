@@ -222,11 +222,12 @@ public static partial class Game
         SkillSnapshotInputs? Inputs = null);
 
     // A Rage value alone cannot identify a skill list: gems, equipment, conditional stats, pools, art and client mode also matter.
-    // Life is kept as the states a build reads (none, low, full), not the amount: the skill records read the current life
-    // only through those (low life: a life cost or crit modifier, Blood Price; none: Cast on Death), and their threshold
-    // stats are in Stats. Petrified Blood's own threshold is read when a use pays, not by the records. A degeneration,
-    // regeneration or leech tick that moves the amount within a state keeps the list (2026-12-05: a Blood Rage Slayer
-    // built all its skills again on every tick, 18 ms and 9.9 MB a build in PerfBench skills).
+    // A match reads life as the states a build reads (LifeStatus: none, low, full), not the amount (Life, which keeps
+    // its place in the constructor compiled mods call): the skill records read the current life only through those
+    // (low life: a life cost or crit modifier, Blood Price; none: Cast on Death), and their threshold stats are in
+    // Stats. Petrified Blood's own threshold is read when a use pays, not by the records. A degeneration, regeneration
+    // or leech tick that moves the amount within a state keeps the list (2026-12-05: a Blood Rage Slayer built all its
+    // skills again on every tick, 18 ms and 9.9 MB a build in PerfBench skills).
     public readonly record struct LifeState(bool None, bool Low, bool Full)
     {
         public static LifeState Of(Player player, IReadOnlyDictionary<uint, int> stats) => new(player.PlayerLife == 0,
@@ -236,8 +237,9 @@ public static partial class Game
 
     public sealed record SkillSnapshotInputs(Dictionary<uint, int> Stats,
         InventoryItem[] Equipment, Dictionary<string, CharacterSaves.SavedCosmetic> Cosmetics,
-        CharacterStats.Pools Pools, LifeState Life, bool LockstepClient)
+        CharacterStats.Pools Pools, uint Life, bool LockstepClient)
     {
+        public LifeState LifeStatus { get; init; }
         public string Stance { get; init; } = StanceCatalog.BloodSelection;
         public bool RecoveryWaivesManaCost { get; init; }
         public long ItemExtraModsRevision { get; init; }
@@ -246,14 +248,14 @@ public static partial class Game
 
         public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats) =>
             new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
-                new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, LifeState.Of(player, stats), player.Connection.LockstepClient)
-            { Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
+                new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
+            { LifeStatus = LifeState.Of(player, stats), Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
               SkillHooksRevision = GameHooks.SkillHooksRevision, SeismicSlamArea = Game.SeismicSlamArea(player) };
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
         {
             if (LockstepClient != player.Connection.LockstepClient || Stance != player.Stance || Pools != player.Pools
-                || Life != LifeState.Of(player, stats) || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
+                || LifeStatus != LifeState.Of(player, stats) || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
                 || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SkillHooksRevision != GameHooks.SkillHooksRevision
                 || SeismicSlamArea != Game.SeismicSlamArea(player)
                 || Stats.Count != stats.Count

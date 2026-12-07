@@ -34,9 +34,12 @@ public sealed class PassiveTree
     public sealed record Node(ushort GraphId, string Id, string Name, IReadOnlyList<(uint Key, int Value)> Stats, int PointsGranted,
         bool IsAscendancy, bool IsStart, int MasteryGroup, int RespecMultiplier = 1, bool IsKeystone = false,
         bool IsNotable = false, bool IsJewelSocket = false, bool IsProxy = false, bool IsExpansion = false,
-        int DescendancyKey = 0, bool IsAnointmentOnly = false)
+        int DescendancyKey = 0)
     {
         public bool IsMastery => MasteryGroup >= 0;
+        // A property, not a positional parameter, so the constructor and Deconstruct compiled mods call stay as they
+        // were.
+        public bool IsAnointmentOnly { get; init; }
     }
 
     public sealed record MasteryEffect(int Row, ushort Hash, string Id, IReadOnlyList<(uint Key, int Value)> Stats);
@@ -291,8 +294,7 @@ public sealed class PassiveTree
                 IsJewelSocket: Flag(r, "IsJewelSocket"),
                 IsProxy: Flag(r, "IsProxyPassive"),
                 IsExpansion: Flag(r, "IsExpansion"),
-                DescendancyKey: descendancyKey,
-                IsAnointmentOnly: Flag(r, "IsAnointmentOnly")));
+                DescendancyKey: descendancyKey) { IsAnointmentOnly = Flag(r, "IsAnointmentOnly") });
         }
         return nodes;
     }

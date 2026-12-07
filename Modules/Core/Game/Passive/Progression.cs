@@ -3090,6 +3090,10 @@ public static partial class Game
             atGate: () => PassivesMessage(player).Bytes);
     }
 
+    // The signature compiled mods call, from before goldRespec.
+    public static Task ChangeClusterPassive(Player player, ushort node, bool allocate) =>
+        ChangeClusterPassive(player, node, allocate, false);
+
     /// <summary>
     /// Allocates or refunds one cluster jewel node: the client's own expansion id, sent with the expansion flag
     /// (C->S 0x34/0x36). The client's layout decides which ids it offers, so the server keeps the set and answers with

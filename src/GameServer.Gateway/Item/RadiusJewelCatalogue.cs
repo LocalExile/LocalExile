@@ -82,10 +82,13 @@ public static class RadiusJewelCatalogue
         int Ring = 0,
         bool SuppressAllocatedSmalls = false,
         bool CopyUnallocatedSmalls = false,
-        bool StrengthMeleeBonus = false, int TattooEffectPct = 0, bool KeystonesOnly = false,
-        bool SuppressAllocatedNotables = false, bool CopyUnallocatedNotables = false,
-        IReadOnlyList<ResistanceAddition>? ExtraResistances = null)
+        bool StrengthMeleeBonus = false, int TattooEffectPct = 0, bool KeystonesOnly = false)
     {
+        // Properties, not positional parameters, so the constructor and Deconstruct compiled mods call stay as they
+        // were.
+        public bool SuppressAllocatedNotables { get; init; }
+        public bool CopyUnallocatedNotables { get; init; }
+        public IReadOnlyList<ResistanceAddition>? ExtraResistances { get; init; }
         public uint? From => Moves.Count > 0 ? Moves[0].From : Swap?.From;
         public uint? To => Moves.Count > 0 ? Moves[0].To : Swap?.To;
     }
@@ -440,10 +443,12 @@ public static class RadiusJewelCatalogue
             ring,
             suppressAllocatedSmalls,
             copyUnallocatedSmalls,
-            strengthMeleeBonus, tattooEffectPct, keystonesOnly,
-            suppressAllocatedNotables,
-            copyUnallocatedNotables,
-            resistances.Count > 1 ? resistances.Skip(1).ToArray() : null);
+            strengthMeleeBonus, tattooEffectPct, keystonesOnly)
+        {
+            SuppressAllocatedNotables = suppressAllocatedNotables,
+            CopyUnallocatedNotables = copyUnallocatedNotables,
+            ExtraResistances = resistances.Count > 1 ? resistances.Skip(1).ToArray() : null,
+        };
     }
 
     /// <summary>Path of Building's <c>ScaleAddList</c> scales integer stats and truncates toward zero; 50% on 5
