@@ -43,29 +43,35 @@ public static partial class Game
         var ascended = living.Where(g => g.Definition.Kind == family).ToArray();
         // The ascended limit belongs to the character; an unascended body still comes from this gem.
         if (ascended.Length >= limit)
-            return (null, ascended.MinBy(g => player.Summons.Until.GetValueOrDefault(g.Id, double.PositiveInfinity)), family, limit);
+        {
+            var refresh = ascended.FirstOrDefault(g => g.Id == target && SameSummonGem(player, g, gem))
+                ?? ascended.MinBy(g => player.Summons.Until.GetValueOrDefault(g.Id, double.PositiveInfinity));
+            return (null, refresh, family, limit);
+        }
         var body = living.Where(g => absolution ? g.Definition.Kind == regular
                 : g.Definition.Kind.StartsWith(regular, StringComparison.Ordinal))
             .OrderByDescending(g => g.Id == target).FirstOrDefault(g => SameSummonGem(player, g, gem));
         return (body, null, family, limit);
     }
 
-    static bool VaalMinionAvailable(Player player, ushort source)
-    {
-        var gem=SupportedSkill(player,source);
-        if (SkillsFor(player).EffectId(gem.Effect) is not ("VaalAbsolution" or "VaalDomination")) return true;
-        var plan=VaalAscension(player,gem);
-        return plan.Limit > 0 && (plan.Body is not null || plan.Refresh is not null);
-    }
+    static bool VaalMinionAvailable(Player player, ushort source) =>
+        VaalMinionTargetAvailable(player, source, 0);
 
     static bool VaalMinionTargetAvailable(Player player, ushort source, uint target)
     {
         var gem = SupportedSkill(player, source);
-        if (SkillsFor(player).EffectId(gem.Effect) is not ("VaalAbsolution" or "VaalDomination")) return true;
-        if (target == 0 || target == player.Id) return VaalMinionAvailable(player, source);
+        string? effect = SkillsFor(player).EffectId(gem.Effect);
+        if (effect is not ("VaalAbsolution" or "VaalDomination")) return true;
+        if (!VaalMinionTargetMatches(player, gem, effect == "VaalAbsolution", target)) return false;
+        var plan = VaalAscension(player, gem, target);
+        return plan.Limit > 0 && (plan.Body is not null || plan.Refresh is not null);
+    }
+
+    static bool VaalMinionTargetMatches(Player player, SupportedGem gem, bool absolution, uint target)
+    {
+        if (target == 0 || target == player.Id) return true;
         if (!player.Summons.Fighters.TryGetValue(target, out var minion) || minion.Monster.Dead || minion.Monster.Life == 0
             || !SameSummonGem(player, minion, gem)) return false;
-        bool absolution = SkillsFor(player).EffectId(gem.Effect) == "VaalAbsolution";
         return absolution ? minion.Definition.Kind is "Absolution" or "VaalAbsolution"
             : minion.Definition.Kind.StartsWith("Dominating", StringComparison.Ordinal) || minion.Definition.Kind == "VaalDomination";
     }
@@ -97,6 +103,7 @@ public static partial class Game
                 }
             return true;
         }
+        if (!VaalMinionTargetMatches(player, gem, effect == "VaalAbsolution", target)) return false;
         var plan = VaalAscension(player, gem, target);
         if (plan.Limit<=0) return false;
         if (plan.Refresh is { } refreshed)

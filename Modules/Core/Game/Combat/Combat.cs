@@ -1220,8 +1220,9 @@ public static partial class Game
     public static async Task CastOn(Player player,
         InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt)
     {
-        if (m.OwnerId is not null) return;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
+        bool vaalAscension = SkillsFor(player).EffectId(gem.Effect) is "VaalAbsolution" or "VaalDomination";
+        if (m.OwnerId is not null && (m.OwnerId != player.Id || !vaalAscension)) return;
         if (gem.Name is null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4}: unknown dynamic skill id (action not started)");
@@ -1234,7 +1235,7 @@ public static partial class Game
         // without moving" (Flags bit 0) swings from where the player stands: both keep the immediate cast.
         // A trapped or mined attack is thrown from where the player stands, at the throwing time (Messages.cs).
         bool thrown = gem.Name is not null && PlacedKind(SupportedSkill(player, use.SkillId)) is not { Trap: false, Mine: false };
-        if (gem.Name is not null && !thrown && !IsTotemSkill(player, use.SkillId)
+        if (gem.Name is not null && !vaalAscension && !thrown && !IsTotemSkill(player, use.SkillId)
             && SkillsFor(player).IsAttack(gem.Effect) && AttackUsesWalkUp(player, gem.Effect) && (use.Flags & 0x1) == 0)
         {
             if (!AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double attackSeconds, use.Sequence))
@@ -1334,7 +1335,7 @@ public static partial class Game
         bool leapSkill = gem.Name is not null && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
         int chargeBonus = gem.Name is null ? 0 : ShieldChargeBonusPct(player, use.SkillId, gem.Effect);
         bool shieldCharge = chargeBonus != 0;
-        bool immediateAttack = gem.Name is not null && !thrown && !IsTotemSkill(player, use.SkillId)
+        bool immediateAttack = !vaalAscension && !thrown && !IsTotemSkill(player, use.SkillId)
             && SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsMovement(gem.Effect)
                 || shieldCharge || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
@@ -4000,6 +4001,10 @@ public static partial class Game
 
             (int X, int Y) aim;
             bool isMonster = false;
+            int heldEffect = player.LockstepSkill.Held
+                ? GemSkillEffects(player).FirstOrDefault(g => g.Id == player.LockstepSkill.Skill).Effect : -1;
+            var animated = AnimatedCastDefinition(player, heldEffect);
+            bool keepTarget = animated is null && player.LockstepSkill.KeepObjectTarget;
             if (player.Area.Monsters.TryGetValue(targetId, out var monster))
             {
                 if (monster.Dead || monster.Life == 0) return;
@@ -4008,6 +4013,11 @@ public static partial class Game
             }
             else if (targetId == player.Id)
                 aim = player.Walk.Position(at);
+            else if (animated is not null && AnimatedObjectAim(player, animated, targetId) is { } animatedAim)
+            {
+                keepTarget = true;
+                aim = animatedAim;
+            }
             else if (fallbackPos is { } pos)
                 aim = pos;
             else
@@ -4019,7 +4029,7 @@ public static partial class Game
                 player.LockstepHold.Update(aim);
                 if (player.LockstepSkill.Held)
                 {
-                    player.LockstepSkill.Retarget(isMonster ? targetId : null, aim);
+                    player.LockstepSkill.Retarget(isMonster || animated is not null && keepTarget ? targetId : null, aim, keepTarget);
                     if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
                     {
                         ChannelAimedAt(player, aim.X, aim.Y, at);

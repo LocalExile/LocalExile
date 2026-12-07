@@ -94,14 +94,17 @@ public static partial class Game
                         player.LockstepSkill.Press(cell, null, skill, flags, target != player.Id && LockstepRepeats(player, skill));
                     return;
                 }
-                var aim = m?.Walk.Position(AreaTime(player)) ?? here;
-                bool keepCorpse = target != player.Id && m is (null or { Dead: true })
-                    && GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem
-                    && (SkillsFor(player).EffectId(gem.Effect) is RavenousEffect
-                        || DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect)));
+                int effect = SkillsFor(player).IsGemSkill(skill)
+                    ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
+                var animatedAim = AnimatedCastDefinition(player, effect) is { } animated
+                    ? AnimatedObjectAim(player, animated, target) : null;
+                var aim = m?.Walk.Position(AreaTime(player)) ?? animatedAim ?? here;
+                bool keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })
+                    && (SkillsFor(player).EffectId(effect) is RavenousEffect
+                        || DetonateDeadEffect(SkillsFor(player).EffectId(effect)));
                 player.LockstepSkill.Press(aim, target, skill, flags,
                     (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
-                    keepObjectTarget: keepCorpse);
+                    keepObjectTarget: keepTarget);
             }
             else
             {
@@ -285,9 +288,14 @@ public static partial class Game
                     && !(player.Area.Monsters.TryGetValue(aimedAt, out var m) && !m.Dead && m.Life > 0)
                     && LivePlayerLinkTarget(player, aimedAt, request.Skill) is null)
                 {
-                    // A skill aimed at an explicit corpse keeps that target until the corpse is gone.
                     if (!request.KeepObjectTarget) request.LoseTarget();
-                    else if (m is null) request.Clear(finishChannel: true);
+                    else if (m is null || m.CorpseConsumed)
+                    {
+                        int heldEffect = GemSkillEffects(player).FirstOrDefault(g => g.Id == request.Skill).Effect;
+                        if (AnimatedCastDefinition(player, heldEffect) is not { } animated
+                            || AnimatedObjectAim(player, animated, aimedAt) is null)
+                            request.Clear(finishChannel: true);
+                    }
                 }
                 // Actor's gate (0x141e941a0 -> 0x141e9479e / 0x141e947aa) lets only Move (0x2909 / 0xc266) cut in after
                 // an attack's contact or while its cancelled backswing lockout (+0x2a0) runs; non-Move uses (object
