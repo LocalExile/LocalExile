@@ -869,6 +869,8 @@ public static partial class Game
             if (BossKits.IsDelayedBlast(effectId) || BossKits.ActionGround(effectId, ActionClasses.OfEffect(effect)) is not null)
                 attack = BossKits.Shaped(player, variety, level, effect, attack) ?? attack;
         }
+        if (variety.Row == 3414 && effect == KaomsCacheFlameblast)
+            attack = attack with { Stationary = true };
         if (uberMapCore) attack = UberMapCoreAttack(player, variety, level, skillId, mods.Effects);
         else if (IsEssenceExplosiveInsect(variety.Id)) attack = EssenceInsectAttack(player, level, skillId, mods.Effects, EssenceInsectEffectFor(variety.Id));
         else if (effect == TempleScholarIncinerate && BossKits.Shaped(player, variety, level, effect, attack) is { } incinerate)
