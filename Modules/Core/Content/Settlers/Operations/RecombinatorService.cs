@@ -623,6 +623,21 @@ public sealed class RecombinatorService(IOperationsHost host)
         ItemRolls rolls,
         Random rng)
     {
+        // Fractured mods survive only from the chosen base (never more than it had) and lead the explicits, as
+        // Item.FracturedIndexes counts the first FracturedCount explicits. The other input's fractured mods come out ordinary.
+        // Matched by the base's own roll (the same Values list, which `with { Section = ... }` keeps), not by hash:
+        // the other input's same-tier roll of that mod must not take the fractured mark.
+        var fracturedLeft = chosenBase.FracturedIndexes().Select(i => chosenBase.Mods[i].Values).ToList();
+        var fracturedKept = new List<ItemMod>();
+        var ordinary = new List<ItemMod>(explicits.Count);
+        foreach (var m in explicits)
+        {
+            int at = fracturedLeft.FindIndex(v => ReferenceEquals(v, m.Values));
+            if (at >= 0) { fracturedLeft.RemoveAt(at); fracturedKept.Add(m); }
+            else ordinary.Add(m);
+        }
+        explicits = [.. fracturedKept, .. ordinary];
+
         var allMods = new List<ItemMod>(implicits.Count + explicits.Count);
         allMods.AddRange(implicits);
         allMods.AddRange(explicits);
@@ -654,7 +669,7 @@ public sealed class RecombinatorService(IOperationsHost host)
             ItemLevel = outIlvl,
             Rarity = rarity,
             Identified = true,
-            FracturedCount = 0,
+            FracturedCount = (byte)fracturedKept.Count,
             Foreseeing = false,
             ForeseeSeed = 0,
             Note = null,
