@@ -2494,6 +2494,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (a.Effect == GladiatorIceCrash && m.Variety?.Row == 4692)
+        {
+            await RunGladiatorIceCrash(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
+            return false;
+        }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
         {
             await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
