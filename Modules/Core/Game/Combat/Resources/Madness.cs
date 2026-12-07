@@ -63,6 +63,7 @@ public static partial class Game
     {
         long before = player.Madness.Revision;
         var state = MadnessAt(player);
+        ManiaReconcileLocked(player, now, state.Active);
         if (!state.Active) return before != state.Revision;
         double interval = Math.Max(.001, MadnessSkillValue(player, Stat.GloriousMadnessTimerMs) / 1000d);
         double duration = MadnessTouchSeconds / state.ExpiryRate;
@@ -100,6 +101,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> raw)
     {
         var state = MadnessAt(player);
+        ManiaEnable(player, state.Active && AspectInput(player, raw, ManiaStat) != 0);
         if (!state.Active) return [];
         int Get(uint name) => AspectInput(player, raw, name);
         if (Get(Stat.YourSpellsAreDisabled) != 0)

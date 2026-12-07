@@ -124,6 +124,7 @@ public static partial class Game
             m.ForgetSource(player.Id);
             RemovePhysicalEnemyAuras(m, player);
             ForgetMalignantMadnessSource(player, m, now);
+            ForgetManiaSource(player, m, now);
             RemovePassiveEnemyAuraStats(m, player.Id);
             if (SetPlayerTakenDebuffs(m, player.Id, 0, 0, out int maxElem, out int maxCons))
             {
@@ -994,6 +995,7 @@ public static partial class Game
         Next(m.CoveredInFrostUntil);
         foreach (double until in m.ExposureUntil) Next(until);
         foreach (var stack in m.Withered) Next(stack.Until);
+        Next(ManiaStepLocked(id, m, now));
         if (impaleStacks > 0) Next(impaleEarliest);
         foreach (var curse in m.Curses.All.Values)
         {
