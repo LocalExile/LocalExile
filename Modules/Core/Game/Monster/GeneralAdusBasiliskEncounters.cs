@@ -55,7 +55,7 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
 
     const int BasiliskMelee = 420;           // MeleeAtAnimationSpeedUnique
     const int BasiliskSpit = 2748;           // IguanaProjectileBasilisk
-    const int BasiliskGaze = 7871;           // EmptyActionSpellBasilisk
+    internal const int BasiliskGaze = 7871;           // EmptyActionSpellBasilisk
     const int BasiliskFlameLR = 8731;        // IguanaFlamethrowerLeftToRight
     const int BasiliskFlameRL = 8732;        // IguanaFlamethrowerRightToLeft
     static readonly int[] BasiliskEffects = [BasiliskMelee, BasiliskSpit, BasiliskGaze, BasiliskFlameLR, BasiliskFlameRL];
@@ -70,7 +70,7 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
     const string AdusBeamArt = "Metadata/Effects/Spells/monsters_effects/general_adus/generaladusbuffbeam.ao";
     const string AdusImpactArt = "Metadata/Effects/Spells/monsters_effects/general_adus/generaladusbuffimpact.ao";
     const string ShockNovaArt = "Metadata/Effects/Spells/shock_nova/new/shock_nova.ao";
-    const string StoneGazeArt = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/petrification_statue/on_act/stonegaze_start_01.ao";
+    internal const string StoneGazeArt = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/petrification_statue/on_act/stonegaze_start_01.ao";
     const string FireSpineArt = "Metadata/Effects/Spells/monsters_effects/act9/basilisk/fire_spine.ao";
     const string BanditBreakoutArt = "Metadata/Effects/Spells/monsters_effects/act9/basilisk/banditbreakout.ao";
     const string CausticPoolArt = "Metadata/Effects/Spells/ground_effects/caustic/caustic_02.ao";
@@ -93,6 +93,21 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
     {
         [Stat.BaseMovementVelocityPlusPct] = -35,
     };
+
+    internal const double StoneGazeRange = 42;
+    internal static bool InStoneGaze((int X, int Y) at, (int X, int Y) origin, double facing)
+    {
+        double distance = Distance(at, origin);
+        double direction = Math.Atan2(at.Y - origin.Y, at.X - origin.X);
+        return distance <= StoneGazeRange && (distance <= 5
+            || Math.Abs(Math.IEEERemainder(direction - facing, Math.Tau)) <= .58);
+    }
+
+    internal static async Task ApplyStoneGaze(Player player, uint source)
+    {
+        await Game.AddPlayerDebuff(player, PetrifiedBuff, source, PetrifiedFreezeStats, 2.2);
+        await Game.AddPlayerDebuff(player, StoneGazeSlowBuff, source, StoneGazeSlowStats, 4.5);
+    }
 
     // Per-instance state: the host owns one encounter object per area instance.
     readonly EncounterContext context;
@@ -664,15 +679,8 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
                 foreach (var p in ActivePlayers(runner))
                 {
                     if (p.PlayerLife == 0 || p.Paused || Game.InGracePeriod(p)) continue;
-                    var at = p.Walk.Position(now);
-                    double d = Distance(at, g.Origin);
-                    if (d > 42) continue;
-                    double angle = Math.Atan2(at.Y - g.Origin.Y, at.X - g.Origin.X);
-                    if (d <= 5 || Math.Abs(Math.IEEERemainder(angle - g.Facing, Math.Tau)) <= 0.58)
-                    {
-                        await Combat.AddPlayerDebuff(p, PetrifiedBuff, g.SourceId, PetrifiedFreezeStats, 2.2);
-                        await Combat.AddPlayerDebuff(p, StoneGazeSlowBuff, g.SourceId, StoneGazeSlowStats, 4.5);
-                    }
+                    if (InStoneGaze(p.Walk.Position(now), g.Origin, g.Facing))
+                        await ApplyStoneGaze(p, g.SourceId);
                 }
             }
         }
