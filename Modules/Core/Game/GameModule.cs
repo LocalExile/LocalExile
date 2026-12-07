@@ -119,6 +119,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadMonsterMinionsData();
         Rules.LoadHostileGroundsData();
         global::MonsterSkills.LoadMonsterSkillsData();
+        global::MonsterCombos.LoadMonsterCombosData();
         // Passives and the player.
         global::ClusterJewelLayout.LoadClusterJewelLayoutData();
         global::ClusterJewelStats.LoadClusterJewelStatsData();

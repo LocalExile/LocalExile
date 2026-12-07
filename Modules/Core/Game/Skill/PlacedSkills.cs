@@ -1723,9 +1723,9 @@ public static partial class Game
                     playerOwned: false, physicalHit: physicalBleedHit, attackHit: true) ?? [])
                     player.Minions.OutputQueue.Add(new(packet, "trap/mine bleed", id, m));
             }
-            if (hex is not null)
+            if (hex is not null && id == hexblastTarget!.Value.Key)
             {
-                if (id == hexblastTarget!.Value.Key) hexblastSplash = true;
+                hexblastSplash = true;
                 TryConsumeHexblastHex(player, id, m, hex, GolemStat(placed.Own, Stat.HexblastPctChanceToNotConsumeHex));
             }
             if (arcSplit is not null)
