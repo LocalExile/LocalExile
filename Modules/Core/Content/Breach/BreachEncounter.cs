@@ -579,7 +579,15 @@ public sealed class BreachEncounter
         // The kept currency falls in stacks (e.g. twenty-one Chaos Orbs as 20 and 1), not one world item each.
         lock (breach.HeldLoot) { held = ItemDrops.Stacked(breach.HeldLoot); breach.HeldLoot.Clear(); }
         var at = player.Walk.Position(now);
-        foreach (var drop in held) await DropGroundItem(player, at, drop.Item, "Unstable Breach monster loot");
+        // A spiral (golden-angle, radius 3 + 2*sqrt(i) cells) so the items fan out instead of piling on one cell.
+        int i = 0;
+        foreach (var drop in held)
+        {
+            double angle = i * 2.399963229728653, radius = 3 + 2 * Math.Sqrt(i);
+            i++;
+            var spot = player.Layout.Near(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
+            await DropGroundItem(player, spot, drop.Item, "Unstable Breach monster loot");
+        }
         if (held.Count > 0) Console.WriteLine($"[breach] Breach {breach.Index}: {held.Count} held item(s) dropped around the player ({at.X}, {at.Y})");
     }
 
