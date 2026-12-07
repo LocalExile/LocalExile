@@ -74,12 +74,12 @@ public static partial class Game
 
     static void ScheduleTriggeredArc(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget)
+        (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget, double damageMore = 1)
     {
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: true);
         var critical = CaptureSkillCriticalRoll(player, gem.Id);
         ScheduleArcContact(player, session, gem, aim, brandOrigin, current, triggerTarget, session.Runtime.Now,
-            0xffff, critical, sacrifice);
+            0xffff, critical, sacrifice, damageMore);
     }
 
     static void ScheduleArcContact(Player player, ProjectileSession session,
@@ -221,7 +221,8 @@ public static partial class Game
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
-            var cull = Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill };
+            var cull = Cull.Of(null, skill.Stats, crit, spell: true) with
+                { RecoverLifePct = 0, CannotKill = cannotKill };
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, skillId, effect, ownerStats, crit) is { } overload)
                 session.Packet(overload);

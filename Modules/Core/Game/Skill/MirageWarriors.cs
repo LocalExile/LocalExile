@@ -297,6 +297,7 @@ public static partial class Game
     /// <summary>Death, area change or combat retirement: drops Mirage Warriors and queues removals.</summary>
     internal static void MirageWarriorsRetire(Player player)
     {
+        RetireSuspendedMirages(player);
         if (!MirageWarriors.TryGetValue(player, out var state)) return;
         foreach (var w in state.Warriors)
         {

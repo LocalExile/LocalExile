@@ -761,6 +761,9 @@ public static partial class Game
         }
         // The Portal skill: a town portal, as the Portal Scroll's, once its cast (2.5 s) is over.
         if (state.ActionToken is not null && !PlayerActionCurrent(player, state.Action)) return false;
+        if (gem.Name is not null && state.SpellCastMs is > 0 and int mirageCast && state.CooldownUse?.Instant != true && !state.VaalCast)
+            ScheduleSuspendedMirage(player, skillId, gem.Effect, state.To, state.TargetId, mirageCast, context.SwingAt ?? AreaTime(player),
+                () => state.Current() && (state.ActionToken is null || PlayerActionCurrent(player, state.Action)));
         if (gem.Name is not null)
             foreach (var handler in GameEvents.SkillCastAt.For(player))
                 if (handler(player, SkillsFor(player).EffectId(gem.Effect), skillId, state.To,
