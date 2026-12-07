@@ -66,8 +66,11 @@ static partial class QuestobjectsRules
     internal static void ArgusKilled(KillContext kill)
     {
         if (kill.VarietyId != ArgusVariety || kill.CreditedByGravebind || LabyrinthDay.DifficultyOf(kill.Player.Layout.Id) is null
-            || !kill.Player.Instance.SetState(ArgusKeyDropped)) return;
+            || kill.Player.Instance is not { } instance || !instance.SetState(ArgusKeyDropped)) return;
         var player = kill.Player;
-        kill.Later(() => DropTreasureKeysAt(player, kill.At, 1, "Argus drops a Treasure Key"));
+        var at = kill.At;
+        kill.Later(() => LiveAreaPlayer(player, instance) is { } live
+            ? DropTreasureKeysAt(live, at, 1, "Argus drops a Treasure Key")
+            : Task.CompletedTask);
     }
 }

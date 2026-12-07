@@ -183,6 +183,7 @@ public sealed class QuestObjectsModule : IModule
                     await AreaEnvironments.Sync(player, "0x00df sync Act 2 Ancient Seal darkness");
             }
             finally { Program.ViewOf.Value = null; }
+            QuestobjectsRules.RestoreIzaroChests(player);
             await BanditChoices.OnAreaGenerated(player);
         });
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => QuestobjectsRules.TickHideoutClaim(player)));

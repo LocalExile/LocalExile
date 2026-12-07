@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -10,7 +12,10 @@ static partial class QuestobjectsRules
     // treasure_keys. The chests' themed contents are not modelled: a chest drops a rich chest's roll (CampaignChests).
     const string IzaroChestMarker = "Metadata/Terrain/Labyrinth/Objects/IzaroChestMarker";
     const string TreasureKeyType = "Metadata/Items/Labyrinth/BronzeKey";
+    const string IzaroChestsStateKey = "Labyrinth/IzaroChests";
     const int IzaroChestReach = 4;
+
+    sealed record SavedIzaroChest(uint Id, string Type, int X, int Y, float Rotation, bool Opened);
 
     sealed class IzaroChest
     {
@@ -23,6 +28,34 @@ static partial class QuestobjectsRules
     }
 
     static readonly RuleTable<InstanceState, List<IzaroChest>> IzaroChests = new();
+
+    static void SaveIzaroChestsLocked(InstanceState instance, List<IzaroChest> chests) =>
+        instance.ContentState[IzaroChestsStateKey] = JsonSerializer.Serialize(
+            chests.Select(c => new SavedIzaroChest(c.Id, c.Type, c.X, c.Y, c.Rotation, c.Opened)).ToArray());
+
+    static List<IzaroChest>? EnsureIzaroChestsLoaded(InstanceState instance)
+    {
+        lock (IzaroChests)
+        {
+            if (IzaroChests.TryGetValue(instance, out var existing)) return existing;
+            if (!instance.ContentState.TryGetValue(IzaroChestsStateKey, out var json)) return null;
+            SavedIzaroChest[]? saved;
+            try { saved = JsonSerializer.Deserialize<SavedIzaroChest[]>(json); }
+            catch (JsonException) { return null; }
+            if (saved is null) return null;
+            var restored = saved.Select(s => new IzaroChest
+            {
+                Id = s.Id, Type = s.Type, X = s.X, Y = s.Y, Rotation = s.Rotation, Opened = s.Opened,
+            }).ToList();
+            IzaroChests.AddOrUpdate(instance, restored);
+            return restored;
+        }
+    }
+
+    internal static void RestoreIzaroChests(Player player)
+    {
+        if (player.Instance is { } instance) EnsureIzaroChestsLoaded(instance);
+    }
 
     static List<string> RollIzaroChestTypes(int tier, bool hardMode, int count, Random rng)
     {
@@ -56,7 +89,7 @@ static partial class QuestobjectsRules
         List<IzaroChest> placed;
         lock (IzaroChests)
         {
-            if (IzaroChests.TryGetValue(instance, out _)) return;
+            if (IzaroChests.TryGetValue(instance, out _) || instance.ContentState.ContainsKey(IzaroChestsStateKey)) return;
             var markers = player.Layout.Level?.RoomObjects.Where(o => o.Type == IzaroChestMarker).ToList() ?? [];
             var types = RollIzaroChestTypes(tier, LeagueFor(player).HardMode, markers.Count, AreaRng(player));
             placed = [.. markers.Zip(types, (m, type) => new IzaroChest
@@ -64,6 +97,7 @@ static partial class QuestobjectsRules
                 Id = player.TakeObjectId(), Type = type, X = m.X, Y = m.Y, Rotation = m.Rotation,
             })];
             IzaroChests.AddOrUpdate(instance, placed);
+            SaveIzaroChestsLocked(instance, placed);
             Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's Treasure: {placed.Count} chest(s) of tier {tier} "
                 + $"on {markers.Count} marker(s): {string.Join(", ", placed.Select(c => c.Type[(c.Type.LastIndexOf('/') + 1)..]))}");
         }
@@ -76,7 +110,7 @@ static partial class QuestobjectsRules
             return Task.CompletedTask;
         var obj = new QuestObject(chest.X, chest.Y, info.Components, chest.Rotation, Opened: chest.Opened)
         {
-            Model = info.AnimatedModel,
+            Model = info.AnimatedModel ?? info.Model,
         };
         return SendWorldCreate(player, chest.Id,
             () => InstanceEntities.CreateObject(chest.Id, InstanceEntities.ObjectTypeHash(chest.Type), obj.Blob()),
@@ -88,7 +122,7 @@ static partial class QuestobjectsRules
     // clicking it at once spend one key; the opening finishes for the party even if the opener leaves meanwhile.
     internal static async Task<bool> OpenIzaroChest(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (player.Instance is not { } instance || !IzaroChests.TryGetValue(instance, out var chests)) return false;
+        if (player.Instance is not { } instance || EnsureIzaroChestsLoaded(instance) is not { } chests) return false;
         IzaroChest? chest;
         lock (IzaroChests) chest = chests.FirstOrDefault(c => c.Id == use.TargetId);
         if (chest is null) return false;
@@ -112,16 +146,24 @@ static partial class QuestobjectsRules
             }
             // The key is spent and the chest marked opened before anything is sent, so a disconnect cannot leave it
             // reserved with the key gone.
-            byte[]? keyUsed = TakeTreasureKey(player);
-            uint oldId;
-            lock (IzaroChests)
+            byte[]? keyUsed = null;
+            uint oldId = 0;
+            try
             {
-                chest.Opening = false;
-                oldId = chest.Id;
-                if (keyUsed is not null)
+                keyUsed = TakeTreasureKey(player);
+            }
+            finally
+            {
+                lock (IzaroChests)
                 {
-                    chest.Opened = true;
-                    chest.Id = player.TakeObjectId();
+                    chest.Opening = false;
+                    oldId = chest.Id;
+                    if (keyUsed is not null)
+                    {
+                        chest.Opened = true;
+                        chest.Id = player.TakeObjectId();
+                        SaveIzaroChestsLocked(instance, chests);
+                    }
                 }
             }
             if (keyUsed is null)
@@ -130,10 +172,11 @@ static partial class QuestobjectsRules
                 return true;
             }
             try { await Send(player, keyUsed, "0x00bf Treasure Key used on Izaro's Treasure"); }
-            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
-            await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1), $"0x02bc Izaro's Treasure 0x{oldId:x} opens");
-            await AreaDelay(player, 0.6);
-            if (LiveAreaPlayer(player, instance) is not { } live) return true;
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+            if (LiveAreaPlayer(player, instance) is not { } carrier) return true;
+            await SendWorldRecord(carrier, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1), $"0x02bc Izaro's Treasure 0x{oldId:x} opens");
+            await AreaDelay(carrier, 0.6);
+            if (LiveAreaPlayer(carrier, instance) is not { } live) return true;
             await SendWorldRemoval(live, oldId, null);
             await SendIzaroChest(live, chest, "opened");
             await DropIzaroChestLoot(live, chest);
@@ -186,8 +229,12 @@ static partial class QuestobjectsRules
     // Izaro's last trial: his Treasure Keys fall where the winner stands.
     static async Task DropTreasureKeys(Player player)
     {
-        int count = 1 + Math.Max(0, CharacterPlayerStats(player).GetValueOrDefault(Stat.LabyrinthDarkshrineIzaroDropsXAdditionalTreasureKeys));
-        await DropTreasureKeysAt(player, player.Walk.Position(AreaTime(player)), count, "Izaro drops a Treasure Key");
+        if (player.Instance is not { } instance || LiveAreaPlayer(player, instance) is not { } live) return;
+        int bonus = 0;
+        foreach (var peer in IzaroClients(live))
+            bonus = Math.Max(bonus, CharacterPlayerStats(peer).GetValueOrDefault(Stat.LabyrinthDarkshrineIzaroDropsXAdditionalTreasureKeys));
+        int count = 1 + bonus;
+        await DropTreasureKeysAt(live, live.Walk.Position(AreaTime(live)), count, "Izaro drops a Treasure Key");
     }
 
     static async Task DropTreasureKeysAt(Player player, (int X, int Y) where, int count, string what)
