@@ -2985,9 +2985,18 @@ StateMachine only for RemoteMine. Trap metadata comes from `SkillTrapVariations`
 skill list at `0x4000` and subsequent action packets without client-data changes.
 Their payload skill's record flag 1 carries the parent object's u32 and source skill's u16, both blob-endian.
 Use object stats `is_trap_object` / `is_remote_mine`, not the skill's `is_trap` or a nonexistent `is_mine`.
-`BeThrown` (`0x141c11350`) selects the native throw animation; a 0x1ba glide supplies horizontal travel in seconds,
-followed by `Arm` at landing. Actor update flag0 bit7 publishes detonation availability (Actor +0x219 bit3);
-`DetonateMines` admission (`0x141d26730`) reads this bit, not the active-mine stat. Every Actor refresh must retain it.
+`BeThrown` (`0x141c11350`) selects the native throw+arm animation and calls `Positioned::StartMove` directly (a trailing
+0x1ba would overwrite its flight speed); `Arm` is reserved for rearming. Placed-object `0x1ab` actions (`BeThrown`,
+`Arm` and `0x4000` triggers) pair with `0x1ac` in the same frame so predictive clients release the queued non-local
+action immediately (`0x141e9afc0` / `0x14219aa10`) instead of stalling until landing. Actor update flag0 bit7 publishes
+detonation availability (Actor +0x219 bit3); `DetonateMines` admission (`0x141d26730`) reads this bit, not the
+active-mine stat. Every Actor refresh must retain it. Official live captures show `canDetonateMines` flips `0 -> 1` in
+the same packet as `BeThrown`, landing `Teleport` (`0x1b7`) arrives ~0.2 s after `BeThrown` (at `hit_ground`), and mines
+can detonate immediately mid-air at their interpolated flight position. Server-side `DetonateMines` admission gates on
+`CanDetonateMines` so empty presses do not emit a rejected `0x1ce`, and Skitterbots wait for landing and yield to mines
+already scheduled for player detonation. Placed traps and mines also publish incremental `PlayerMinionsChange` roster
+entries (`Actor` flag `0x0100`, `MinionType` rows `6` `TrapMinion` and `12` `RemoteMineMinion`) on spawn and remove them
+on retirement or removal so the top-left HUD counter tracks live undetonated counts.
 A throw takes the trap or mine throwing time (0.6 s and 0.3 s over throwing speed), not the spell's cast time.
 With the button held, the 3.29.3c client sent its next use about 0.39 s after the last (live 2026-11-17, Fireball with
 Trap Support). Under a 0.75 s cast-time wait every held throw but the last was dropped after its cost was paid, so a
@@ -2999,6 +3008,9 @@ An attack thrown as a trap or mine is paced by the throw, not by the weapon's at
 A trap goes off when its duration ends (a Conversion Trap that was never set off only leaves); a mine is removed.
 Stormblast Mine's aura applies from arming to retirement. Its base range is 35 grid cells, and the increased
 damage taken from overlapping mines caps at 150% before combining with other damage-taken modifiers.
+Icicle Mine variants apply `cold_projectile_mine_aura` (`BuffDefinitions` row 1400, stat `0x28d4`) over the same 35-cell
+base aura range while armed; overlapping mines stack additively and cap at 500% increased critical strike chance against
+affected enemies (`0x142895200`).
 [GGG mine aura range](https://www.pathofexile.com/forum/view-thread/3324396/page/2#p24823327) ·
 [GGG Stormblast Mine behaviour](https://www.pathofexile.com/forum/view-thread/2627574).
 A trap or mine removed in the packet that starts its action vanishes without showing it, and one removed in the packet

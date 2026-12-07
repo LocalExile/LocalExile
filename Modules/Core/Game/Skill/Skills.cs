@@ -2105,6 +2105,7 @@ public static partial class Game
             RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
             RetireGolemWithDeathEffectsLocked(player, golem, now);
+        List<MinionOwnershipChange>? removedPlaced = null;
         foreach (var placed in player.Placed.All.Values.Where(p => gone.Contains(p.Skill)).ToArray())
         {
             player.Placed.All.Remove(placed.Id);
@@ -2114,8 +2115,16 @@ public static partial class Game
             SpectralTrapHands.Remove(placed);
             if (!player.Placed.Grounds.Any(g => g.Object == placed.Id))
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(placed.Id), "placed skill source removed", WorldId: placed.Id, RemovesObject: true));
+            (removedPlaced ??= []).Add(new(placed.Id, 0, PlacedMinionType(placed.Mine)));
             player.Placed.Dirty = true;
             player.Minions.StatRevision++;
+        }
+        if (removedPlaced is not null)
+        {
+            bool detonation = CanDetonateMines(player);
+            player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerMinionsChange(player.Id, removedPlaced, detonation),
+                "placed skill source removed from roster", WorldId: player.Id));
+            player.Placed.DetonationPublished = detonation;
         }
         foreach (var ground in player.Placed.Grounds.Where(g => gone.Contains(g.Source)).ToArray())
         {

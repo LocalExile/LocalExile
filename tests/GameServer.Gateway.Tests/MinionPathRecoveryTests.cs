@@ -49,11 +49,14 @@ public sealed class MinionPathRecoveryTests
         };
         Assert.Equal(40, Game.SkitterAilmentStat(skitter, Stat.VirtualChillEffectPlusPct));
 
-        // PlacedThrowRecords must let BeThrown drive flight natively without appending an overwriting 0x01ba MoveTo.
+        // PlacedThrowRecords must let BeThrown drive flight natively without appending an overwriting 0x01ba MoveTo,
+        // and pair 0x01ab with 0x01ac so predictive clients release the queued action immediately (0x141e9afc0).
         var records = Game.PlacedThrowRecords(f.Player, 903, (100, 100), (125, 100), 0.975);
-        Assert.Single(records);
+        Assert.Equal(2, records.Count);
         Assert.Equal(0x01, records[0][0]);
         Assert.Equal(0xab, records[0][1]);
+        Assert.Equal(0x01, records[1][0]);
+        Assert.Equal(0xac, records[1][1]);
         Assert.DoesNotContain(records, r => r.Length >= 2 && r[0] == 0x01 && r[1] == 0xba);
 
         // Fire Trap uses the 15-cell radius observed in the native 3.29.3c client.

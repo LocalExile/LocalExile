@@ -228,7 +228,7 @@ public sealed class PlacedSupportsTests(ITestOutputHelper output)
                     const uint Target = 750;
                     var monster = new SpawnedMonster("invention target", new(placed.At.X, placed.At.Y, 0), 0, 0, 1_000_000);
                     player.Area.Monsters.Add(Target, monster);
-                    clock.At = placed.Armed + .01 + wait;
+                    clock.At = placed.LandAt + .01 + wait;
                     Assert.True(clock.At < placed.Until);
                     if (placed.Mine) Game.DetonateMinesLocked(player, clock.At);
                     await Game.PlayerMinionsTick(player, clock.At);

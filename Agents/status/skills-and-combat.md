@@ -681,7 +681,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Invention scales trap and mine area and damage for each whole second before triggering, including placed Contagion.
   High-Impact Mine applies stacking double-damage chance against enemies in range of armed mines.
   Mine throws check reservation before paying or spending a cooldown. Multi-mine throws use the available room and replace the oldest mines only as needed.
-  A sequence starts at the armed mine nearest the targeted point. Each detonation selects the next armed mine in range.
+  A sequence starts at the nearest ready mine (including newly thrown mines mid-air), chains in range, and Skitterbots
+  yield to mines already scheduled for player detonation. Active traps and mines report their live HUD counter.
   Blastchain scales damage by the number of mines already detonated in the same sequence.
   Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.
   Reservation efficiency applies to those mines separately from the cost of throwing them.
