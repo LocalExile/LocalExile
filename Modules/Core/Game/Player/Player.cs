@@ -2068,7 +2068,8 @@ public static partial class Game
         bool arcaneSurgeEnded = ended.Any(e => e.RestoresMana) && !player.FlaskEffects.AnyMana
             && StatSourceValues(player).GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0;
         if (changed || arcaneSurgeEnded) RecomputePoolsAndSpeed(player);
-        bool conditionalChanged = !changed && !player.FlaskEffects.Any && ended.Count > 0 && EnsureConditionalItemPools(player);
+        bool endedLifeFlask = ended.Any(e => e.LifePerSecond > 0 && e.BuffRow != 0) && !player.FlaskEffects.AnyLife;
+        bool conditionalChanged = !changed && (!player.FlaskEffects.Any || endedLifeFlask) && ended.Count > 0 && EnsureConditionalItemPools(player);
         if (changed) Console.WriteLine($"[gateway] {player.Connection.Remote} recovery flask during effect ends ({why})");
         return changed || conditionalChanged || arcaneSurgeEnded;
     }

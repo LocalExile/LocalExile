@@ -51,16 +51,16 @@ public static class PowerOfPurpose
         }
         Exact manaBase = rawFlatManaTwice / 2m;
         Exact armourMore = (100m + b.ArmourMorePct) / 100m;
-        Exact armour = Slots(b.Armour, b.ShieldArmour, b.BodyArmour, b.ArmourPct,
+        Exact armour = Slots(b.Armour, b.ShieldArmour, b.BodyArmour, (long)b.ArmourPct + b.FireOvercapArmourPct,
             (long)b.ShieldArmourPct + b.SharedShieldDefencesPct, b.BodyArmourPct, b.GlovesBootsArmour) * armourMore;
         if (b.IronReflexes)
             armour += Slots(CharacterStats.BaseEvasion + b.Evasion, b.ShieldEvasion, b.BodyEvasion,
-                (long)b.ArmourPct + b.EvasionPct + b.ColdOvercapEvasionPct - b.SharedDefencesPct
+                (long)b.ArmourPct + b.FireOvercapArmourPct + b.EvasionPct + b.ColdOvercapEvasionPct - b.SharedDefencesPct
                     + (long)b.EvasionPctPerTenIntelligence * (intelligence / 10),
                 (long)b.ShieldArmourPct + b.ShieldEvasionPct + b.SharedShieldDefencesPct,
                 (long)b.BodyArmourPct + b.BodyEvasionPct, b.GlovesBootsEvasion)
                 * ((100m + b.EvasionMorePct) / 100m) * armourMore;
-        Exact convertedArmour = manaBase * 1.6m * ((100m + b.ManaPct + b.ArmourPct) / 100m) * armourMore;
+        Exact convertedArmour = manaBase * 1.6m * ((100m + b.ManaPct + b.ArmourPct + b.FireOvercapArmourPct) / 100m) * armourMore;
         return ((uint)(manaBase * .2m * ((100m + b.ManaPct) / 100m)).Native(), (armour + convertedArmour).Native());
     }
 }

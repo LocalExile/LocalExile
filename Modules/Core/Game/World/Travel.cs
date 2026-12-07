@@ -1244,7 +1244,7 @@ public static partial class Game
         if (player.Closed || player.Character.HardcoreDeathRecorded || !ReferenceEquals(player.PendingTransfer, t)) return;
         await Send(player, InstanceTransfer.ChangeArea(t.Area), $"0x02b4 change area to 0x{t.Area:x4} ({why})");
         // If the client never acknowledges, move it anyway after a moment.
-        _ = AreaFrames.Start(async () => { await AreaDelay(player, 2); if (ReferenceEquals(player.PendingTransfer, t)) await RunTransfer(player, t); });
+        _ = AreaFrames.Start(async () => { await AreaDelayCore(player, 2, default, playerOwned: true); if (ReferenceEquals(player.PendingTransfer, t)) await RunTransfer(player, t); });
     }
 
     static async Task RunTransfer(Player player, PendingTransfer t)

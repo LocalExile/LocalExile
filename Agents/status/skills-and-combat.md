@@ -182,6 +182,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Bladestorm swings around the player and creates timed Blood or Sand storms with their respective buffs.
   A lockstep player stays in its swing for the whole attack time, as the client does (no walk-order snap after it).
+- A lockstep attack or spell holds the player as long as the clip its class plays, including combos and Melee damage
+  windows. Docs: [11](../docs/protocol/11-skills.md) §4.
 - Chain Hook pulls and hits at beam contact at range, and uses the weapon stance's swing at close range.
 - Chain Hook of Trarthus attaches, grants Rage on attack hits and deals area damage when a chain breaks.
 
@@ -214,7 +216,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Witchbane grants its timed immunity on player kills, and minion curse explosions use the killing minion's damage.
 - Hit-kill corpse destruction (`enemies_explode_on_kill` from Axe Mastery / Kitava's Feast, Unhinged, and ignited corpse
   destruction from Pyre / Cremator) removes corpses on lethal hits before death skills or corpse consumers run.
-  The destroyed corpse shows a gore burst (Deathrattle's corpse explosion art) for two seconds.
+  The destroyed corpse shows a gore burst (Deathrattle's corpse explosion art) for two seconds. A shattered kill
+  also sends zero life to viewers when the corpse leaves the monster table before the end of the frame.
 - Hex Master and Defiled Forces govern curse duration and ailment refresh.
   A completed manual curse can remove the player's active alternative elemental ailments as well.
   Firestorm schedules timed hits.
@@ -595,6 +598,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   its item-local Assassin's Mark level for qualifying hits by the wearer, and
   Mask of the Stitched Demon uses full maximum Energy Shield for Life regeneration.
   Deathmarked triggers level 30 Assassin's Mark from the player's qualifying attack critical strikes.
+- Eldritch combat implicits: Extinguish on hit (`extinguished` row 2055, blocks all Elemental Ailments for 4 s),
+  glove Rage on attack hit (shared 0.5 s on-hit cadence), Unholy Might 3 s on kill, retaliation AoE Fire on hit,
+  Tempest Shield buff effect, 50% more Global Accuracy Rating, and attribute/Fortify/during-flask stat implicits.
 - Blink Arrow and Mirror Arrow create their clones at arrow contact, with the native attack and projectile timing.
   Blink Arrow, including the Royale gem in an existing save, moves the player in the same update and leaves its clone
   at departure.

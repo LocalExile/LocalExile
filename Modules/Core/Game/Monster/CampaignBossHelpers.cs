@@ -106,27 +106,9 @@ internal static class CampaignBossHelpers
         [.. runner.Frames.Players().Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent
             && ReferenceEquals(p.Instance, runner.Instance))];
 
-    public static Player? NearestLivingTarget(Player runner, (int X, int Y) origin, double now, double maxRange = 140, uint? awakeId = null)
-    {
-        Player? best = null;
-        double bestDist = maxRange;
-        foreach (var p in runner.Frames.Players())
-        {
-            if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent || !ReferenceEquals(p.Instance, runner.Instance))
-                continue;
-            if (p.PlayerLife == 0 || p.Paused || InGracePeriod(p))
-                continue;
-            if (awakeId is uint mid && (!MonsterShown(p, mid) || MonsterAsleep(p, mid)))
-                continue;
-            double d = Distance(origin, p.Walk.Position(now));
-            if (d <= bestDist)
-            {
-                bestDist = d;
-                best = p;
-            }
-        }
-        return best;
-    }
+    public static Player? NearestLivingTarget(Player runner, (int X, int Y) origin, double now, double maxRange = 140, uint? awakeId = null) =>
+        MonsterPerception.NearestLiving(runner, runner.Frames.Players(), origin, now, maxRange,
+            awakeId is uint mid ? p => MonsterShown(p, mid) && !MonsterAsleep(p, mid) : null);
 
     public static (int X, int Y) WalkableNear(Player runner, (int X, int Y) at) =>
         runner.Layout.Walkable is { } w && !w(at.X, at.Y) ? runner.Layout.Near(at) : at;
@@ -288,6 +270,7 @@ internal static class CampaignBossHelpers
                 m.Life = 0;
                 m.Aggro = false;
                 m.ActionGeneration++;
+                Game.ForgetMonsterAction(runner.Area, m);
                 ClearMonsterAuraCarrier(runner.Area, m);
                 runner.Area.Monsters.Remove(id);
                 runner.Instance.World.MonsterOrigins.TryRemove(id, out _);
@@ -512,6 +495,24 @@ internal static class CampaignBossHelpers
             map?.Remove(gate.Id);
             ApplyGateBlocking(player, gate, locked: false);
         }
+    }
+
+    public static void ReleaseGatesForArea(GameArea area, IEnumerable<ArenaGate> gates)
+    {
+        var gateList = gates as IReadOnlyCollection<ArenaGate> ?? [.. gates];
+        if (gateList.Count == 0) return;
+        foreach (var pair in SyncedGateStates)
+        {
+            if (ReferenceEquals(pair.Key.Area, area))
+                ReleaseGatesForPlayer(pair.Key, gateList);
+        }
+    }
+
+    public static IDisposable CleanupOnUnload() => new UnloadCleanup();
+
+    sealed class UnloadCleanup : IDisposable
+    {
+        public void Dispose() => ReleaseAllGatesOnUnload();
     }
 
     public static void ReleaseAllGatesOnUnload()

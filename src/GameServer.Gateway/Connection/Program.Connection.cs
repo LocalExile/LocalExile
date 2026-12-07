@@ -490,6 +490,7 @@ public partial class Program
                     try { if (!left.BuildFinalized) Logic.Left(left); }
                     catch (Exception e) { Console.WriteLine($"[gateway] {remote} leaving failed: {ServerLog.Describe(e)}"); }
                     left.Instance.RemovePlayer(left.Id);
+                    left.Instance.Ground.ReleaseOwner(left);
                 }
                 if (attached is not null) await attached.Run(Leave); else Leave();
                 // The character has left the game with its save written (not an area change, whose next connection holds
@@ -522,6 +523,10 @@ public partial class Program
                     try { Saves.UnpinAndFlushSession(pin.Character, pin.Account, pin.League); }
                     catch (Exception e) { Console.WriteLine($"[gateway] {remote} session save flush failed: {ServerLog.Describe(e)}"); }
                 }
+                left.RetirePlayerUpdates();
+                left.RetireOwnedCombat();
+                left.RetireResourceEffects();
+                if (left.Connection.Session.Ciphers is { } leftCiphers) PlayersByCiphers.Remove(leftCiphers);
                 attached?.Detach(left);
                 // The connection has ended and its save is written: whoever ended it for another connection goes on. Set
                 // whatever threw above, or that login (and every later one of the character) would wait for ever.

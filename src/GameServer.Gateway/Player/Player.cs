@@ -1253,7 +1253,14 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     }
 
     // Successful transfers retire all source-area workers independently of any particular carried mechanic.
-    public void Retire() { RageRetired = true; Connection.WorldOutput.Close(); }
+    public void Retire()
+    {
+        RageRetired = true;
+        Connection.WorldOutput.Close();
+        RetirePlayerUpdates();
+        RetireOwnedCombat();
+        RetireResourceEffects();
+    }
 
     /// <summary>The <see cref="Clock"/> time of a Stopwatch timestamp in the past (a socket read); now when 0 or paused.</summary>
     public double ClockAt(long timestamp)

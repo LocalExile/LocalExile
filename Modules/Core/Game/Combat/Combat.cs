@@ -759,7 +759,7 @@ public static partial class Game
             SpawnedMonster.NativeKnockback? nativeKnockback = null;
             using (ProjectileMutation(player))
             {
-                if (m.Life == 0) return true;
+                if (m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return true;
                 if (!PlayerActionCurrent(player, action) || player.Paused)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} cancelled by a later action");
@@ -3911,7 +3911,7 @@ public static partial class Game
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
         Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null)
     {
-        if (m.Dead || m.Life == 0) return null;
+        if (m.Dead || m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
         // EncounterStats, whether it was there when the shrine spawned or walked in later) takes no hit at all, so every
         // path through this funnel leaves its life alone.
@@ -4301,6 +4301,7 @@ public static partial class Game
             m.StageTaken = m.StageRunning = true;
             m.SwingGeneration = null;
             m.ActionGeneration++;   // no queued ordinary order may revive after this stage finishes
+            if ((area ?? m.Target?.Area) is { } stageArea) CancelMonsterAction(stageArea, m);
         }
         return (life, starts);
     }

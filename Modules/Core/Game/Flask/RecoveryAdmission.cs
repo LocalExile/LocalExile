@@ -77,6 +77,7 @@ public static partial class Game
             life = VaalImmortalCallLife(player, life - removed, now);
         }
         (player.PlayerLife, player.PlayerMana) = (life, mana);
+        if (life > 0) ApplyRecoverMaxLifeOnManaFlaskUseLocked(player, use.ManaPerUse > 0, character);
         if (life == 0)
         {
             player.InvalidateIncomingHits();
@@ -109,6 +110,7 @@ public static partial class Game
             !CountsAsFullLife(lifeBefore, player.PlayerMaxLife, character),
             manaBefore < player.Pools.Mana, now);
         bool hadRecoveryFlask = player.FlaskEffects.Any;
+        bool hadLifeFlask = player.FlaskEffects.AnyLife;
         if (recovery.ExtraLife > 0)
             player.FlaskEffects.Start(new((byte)slot, 0, 0, recovery.ExtraLife / FlaskRecovery.ExtraLifeSeconds, 0, now, now + FlaskRecovery.ExtraLifeSeconds,
                 LifeStays: recovery.LifeStaysAtFull)
@@ -121,7 +123,8 @@ public static partial class Game
         bool startedDuring = during is { Count: > 0 } && effects.Count > 0;
         if (startedDuring) player.RecoveryFlaskStats.Start(effects, during!);
         bool grantedArcaneSurge = character(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && effects.Any(e => e.RestoresMana);
-        if (startedDuring || grantedArcaneSurge || !hadRecoveryFlask && player.FlaskEffects.Any)
+        if (startedDuring || grantedArcaneSurge || !hadRecoveryFlask && player.FlaskEffects.Any
+            || !hadLifeFlask && player.FlaskEffects.AnyLife)
         {
             RecomputePoolsAndSpeed(player);
             state.StatRevision++;   // PublishFlaskChanges sends the character's stats
@@ -240,6 +243,7 @@ public static partial class Game
         }
         if (stats.GetValueOrDefault(Stat.RemoveChillAndFreezeOnFlaskUse) != 0)
             RemoveFlaskChillFreezeLocked(player, now, 0);
+        ApplyCombatFlaskUseCleansesLocked(player, stats.GetValueOrDefault, now);
     }
 
     static bool RemoveFlaskChillFreezeLocked(Player player, double now, int protectSeconds)

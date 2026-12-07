@@ -3,7 +3,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act9To10Encounters;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -23,7 +22,7 @@ using static Program;
 /// dropping <c>StormSword</c>.</item>
 /// </list>
 /// </summary>
-public static class GeneralAdusBasiliskEncounters
+internal sealed class GeneralAdusBasiliskEncounters : IEncounter
 {
     public const string Refinery = "2_9_9";
     public const string BoilingLake = "2_9_6";
@@ -95,70 +94,87 @@ public static class GeneralAdusBasiliskEncounters
         [Stat.BaseMovementVelocityPlusPct] = -35,
     };
 
-    static readonly RuleTable<InstanceState, AreaState> States = new();
+    // Per-instance state: the host owns one encounter object per area instance.
+    readonly EncounterContext context;
+    readonly string area;
+    AreaState? state;
 
-    public static async Task OnPlayerEntered(Player player)
+    public GeneralAdusBasiliskEncounters(EncounterContext context, string area)
     {
-        if (player.Layout.Id != VastiriDesert || !CurrentGameWork || player.Closed || player.LeavingArea) return;
-        var state = States.GetValue(player.Instance, _ => new AreaState(player));
-        await state.Gate.WaitAsync();
-        try { await state.EnsureMummyChest(player); }
-        finally { state.Gate.Release(); }
+        this.context = context;
+        this.area = area;
     }
 
-    public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    BossCombat Combat => context.Combat;
+    EncounterRng Rng => context.Rng;
+
+    /// <summary>Per-viewer Refinery gates, synced before the one host step.</summary>
+    public async Task Bind(Player player)
     {
-        if (player.Layout.Id != VastiriDesert || !States.TryGetValue(player.Instance, out var state)
-            || state.ChestId == 0 || use.TargetId != state.ChestId)
-            return false;
-        var at = state.ChestAt;
-        if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, 6, out var walk)) return true;
-        var (action, now, here, stop, arrive) = walk;
-        if (!use.Started)
-            await SendWorldRecord(player, player.Id,
-                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, at.X, at.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
-                null, still: () => PlayerActionCurrent(player, action));
-        if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return true;
-        try
-        {
-            if (!PlayerWalk.InReach(stop, at, 8, player.Layout.Walkable)) return true;
-            await state.Gate.WaitAsync();
-            try { await state.BeginMummyEvent(player, AreaTime(player)); }
-            finally { state.Gate.Release(); }
-        }
-        finally { await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null); }
-        return true;
+        if (player.Layout.Id == Refinery && state is not null)
+            await PresentGatesForPlayer(player, state.Gates);
     }
 
-    public static async Task Tick(Player player)
+    public async Task Step(Player runner, double now)
     {
-        if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        string area = player.Layout.Id;
-        if (area is not (Refinery or BoilingLake or VastiriDesert)) return;
-        var state = States.GetValue(player.Instance, _ => new AreaState(player));
-        await state.Gate.WaitAsync();
-        try
-        {
-            if (area == VastiriDesert)
-                await state.EnsureMummyChest(player);
-            if (area == Refinery)
-                await PresentGatesForPlayer(player, state.Gates);
-            if (IsMonsterRunner(player))
-                await state.Step(player, AreaTime(player));
-        }
-        finally { state.Gate.Release(); }
+        if (!Current(runner)) return;
+        state ??= new AreaState(this, runner, area);
+        if (area == VastiriDesert)
+            await state.EnsureMummyChest(runner);
+        await state.Step(runner, now);
     }
 
-    public static async Task Leaving(Player player)
+    public async Task Leaving(Player player)
     {
         if (player.Layout.Id is not (Refinery or BoilingLake or VastiriDesert)) return;
-        if (States.TryGetValue(player.Instance, out var state))
+        if (state is not null)
         {
             ReleaseGatesForPlayer(player, state.Gates);
             await state.ReleasePlayerDebuffs(player);
         }
+    }
+
+    public void Stop()
+    {
+        if (state is not null)
+        {
+            state.StopAndClear();
+            ReleaseGatesForArea(context.Area, state.Gates);
+            state = null;
+        }
+    }
+
+    bool Current(Player player) =>
+        player.Layout.Id == area && Game.CurrentGameWork
+        && player.Connection.PlayerSent && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (player.Layout.Id != VastiriDesert
+            || !Game.TryGetLiveEncounter(player.Area, nameof(GeneralAdusBasiliskEncounters), out var live)
+            || live is not GeneralAdusBasiliskEncounters encounter
+            || encounter.state is not { } state
+            || state.ChestId == 0 || use.TargetId != state.ChestId)
+            return false;
+        var at = state.ChestAt;
+        if (!Game.TryBeginObjectWalk(player, requestedAt, at.X, at.Y, 6, out var walk)) return true;
+        var (action, now, here, stop, arrive) = walk;
+        if (!use.Started)
+            await Game.SendWorldRecord(player, player.Id,
+                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, at.X, at.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
+                null, still: () => Game.PlayerActionCurrent(player, action));
+        if (arrive > now) await Game.AreaDelay(player, arrive - now);
+        if (!Game.PlayerActionCurrent(player, action)) return true;
+        try
+        {
+            if (!PlayerWalk.InReach(stop, at, 8, player.Layout.Walkable)) return true;
+            // The host pass owns the event state: this only asks it to start on the next step.
+            state.RequestMummyEvent();
+        }
+        finally { await Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null); }
+        return true;
     }
 
     // Projection past each Refinery_Boss_Door along the gate->boss axis required to count as inside the Voltaic
@@ -190,9 +206,9 @@ public static class GeneralAdusBasiliskEncounters
         {
             if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent || !ReferenceEquals(p.Instance, runner.Instance))
                 continue;
-            if (p.PlayerLife == 0 || p.Paused || InGracePeriod(p))
+            if (p.PlayerLife == 0 || p.Paused || Game.InGracePeriod(p))
                 continue;
-            if (!MonsterShown(p, awakeId) || MonsterAsleep(p, awakeId))
+            if (!Game.MonsterShown(p, awakeId) || Game.MonsterAsleep(p, awakeId))
                 continue;
             var pPos = p.Walk.Position(now);
             bool inside = true;
@@ -215,16 +231,6 @@ public static class GeneralAdusBasiliskEncounters
         return best;
     }
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
-    {
-        public void Dispose()
-        {
-            foreach (var pair in States) pair.Value.StopAndClear();
-            ReleaseAllGatesOnUnload();
-        }
-    }
-
     sealed record DelayedBurst(double At, int Gen, uint SourceId, SpawnedMonster Source, MonsterAttack Attack,
         (int X, int Y) Spot, double Radius, string? BurstAo, bool LeavesAcid = false);
     sealed record GazeTelegraph(double At, int Gen, uint SourceId, SpawnedMonster Source, (int X, int Y) Origin, double Facing);
@@ -243,7 +249,11 @@ public static class GeneralAdusBasiliskEncounters
 
     sealed class AreaState
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
+        readonly GeneralAdusBasiliskEncounters encounter;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
         public readonly List<ArenaGate> Gates = [];
         public uint ChestId;
         public (int X, int Y) ChestAt;
@@ -281,14 +291,16 @@ public static class GeneralAdusBasiliskEncounters
         StateMachineData? chestStateMachine;
         int chestOpenState; // 0 = ready, 1 = active ambush, 2 = opened
         int mummyWave;
+        int beginMummyEventRequested;
         double nextMummyWaveAt;
         readonly HashSet<uint> mummyWaveAdds = [];
         bool stopped;
 
-        public AreaState(Player owner)
+        public AreaState(GeneralAdusBasiliskEncounters encounter, Player owner, string area)
         {
+            this.encounter = encounter;
             gameArea = owner.Area;
-            areaId = owner.Layout.Id;
+            areaId = area;
             var placed = AreaPlacements(owner);
             if (areaId == Refinery)
             {
@@ -322,21 +334,24 @@ public static class GeneralAdusBasiliskEncounters
                 gameArea.Buffs.Clear(adusId, SuperchargedBuff, adusId);
             }
             foreach (var p in acidExposures.Keys.ToArray())
-                _ = ReleasePlayerDebuff(p, acidHolder);
+                _ = Combat.ReleasePlayerDebuff(p, acidHolder);
             acidExposures.Clear();
         }
 
         public async Task ReleasePlayerDebuffs(Player p)
         {
             acidExposures.Remove(p);
-            await ReleasePlayerDebuff(p, acidHolder);
+            await Combat.ReleasePlayerDebuff(p, acidHolder);
         }
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await StepBursts(runner, now);
+
+            if (areaId == VastiriDesert && System.Threading.Interlocked.Exchange(ref beginMummyEventRequested, 0) != 0)
+                await BeginMummyEvent(runner, now);
 
             switch (areaId)
             {
@@ -449,7 +464,7 @@ public static class GeneralAdusBasiliskEncounters
                 }
             }
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
@@ -460,7 +475,7 @@ public static class GeneralAdusBasiliskEncounters
                 nextBombAt = now + (supercharged ? 6.5 : 8.5);
                 if (await CastAction(runner, bossId, boss, AdusEffects, AdusLivingBomb, aim, now, DamageType.Lightning, 1.35, 14, "GeneralAdus", forceSpell: true) is { } bombCast)
                 {
-                    var rng = AreaRng(runner);
+                    var rng = Rng;
                     int orbCount = supercharged ? 3 : 2;
                     for (int i = 0; i < orbCount; i++)
                     {
@@ -562,7 +577,7 @@ public static class GeneralAdusBasiliskEncounters
 
             await StepAcidPools(runner, bossId, boss, now);
 
-            if (activeBreath is not null || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0)
+            if (activeBreath is not null || now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0)
                 return;
 
             var aim = target.Walk.Position(now);
@@ -585,7 +600,7 @@ public static class GeneralAdusBasiliskEncounters
             // Sweeping acid-flame breath (8731 LeftToRight / 8732 RightToLeft).
             if (now >= nextBreathAt)
             {
-                bool leftToRight = AreaRng(runner).Next(2) == 0;
+                bool leftToRight = Rng.Next(2) == 0;
                 int breathEffect = leftToRight ? BasiliskFlameLR : BasiliskFlameRL;
                 nextBreathAt = now + 10.5;
                 if (await CastAction(runner, bossId, boss, BasiliskEffects, breathEffect, aim, now, DamageType.Fire, 1.0, 38, "Basilisk", forceSpell: true) is not null)
@@ -624,7 +639,7 @@ public static class GeneralAdusBasiliskEncounters
         async Task AwakenPetrifiedGuards(Player runner, uint bossId, byte level, (int X, int Y) center, double now)
         {
             int living = adds.Count(id => runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
-            var rng = AreaRng(runner);
+            var rng = Rng;
             for (int i = 0; i < 3 && living + i < 6; i++)
             {
                 var spot = petrifiedSpots.Count > 0
@@ -647,15 +662,15 @@ public static class GeneralAdusBasiliskEncounters
                 if (!Alive(g.Source)) continue;
                 foreach (var p in ActivePlayers(runner))
                 {
-                    if (p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
+                    if (p.PlayerLife == 0 || p.Paused || Game.InGracePeriod(p)) continue;
                     var at = p.Walk.Position(now);
                     double d = Distance(at, g.Origin);
                     if (d > 42) continue;
                     double angle = Math.Atan2(at.Y - g.Origin.Y, at.X - g.Origin.X);
                     if (d <= 5 || Math.Abs(Math.IEEERemainder(angle - g.Facing, Math.Tau)) <= 0.58)
                     {
-                        await AddPlayerDebuff(p, PetrifiedBuff, g.SourceId, PetrifiedFreezeStats, 2.2);
-                        await AddPlayerDebuff(p, StoneGazeSlowBuff, g.SourceId, StoneGazeSlowStats, 4.5);
+                        await Combat.AddPlayerDebuff(p, PetrifiedBuff, g.SourceId, PetrifiedFreezeStats, 2.2);
+                        await Combat.AddPlayerDebuff(p, StoneGazeSlowBuff, g.SourceId, StoneGazeSlowStats, 4.5);
                     }
                 }
             }
@@ -689,17 +704,17 @@ public static class GeneralAdusBasiliskEncounters
         {
             if (now < nextAcidTick) return;
             nextAcidTick = now + 0.25;
-            var (minDmg, maxDmg) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 40);
+            var (minDmg, maxDmg) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 40);
             double acidDps = (minDmg + maxDmg) * 0.5;
 
             foreach (var p in ActivePlayers(runner))
             {
                 var at = p.Walk.Position(now);
-                bool inAcid = p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && acidPools.Any(pool => Distance(at, pool.At) <= pool.Radius);
+                bool inAcid = p.PlayerLife > 0 && !p.Paused && !Game.InGracePeriod(p) && acidPools.Any(pool => Distance(at, pool.At) <= pool.Radius);
                 if (inAcid)
-                    await HoldPlayerDebuff(p, acidHolder, CausticCloudBuff, bossId, EmptyStats);
+                    await Combat.HoldPlayerDebuff(p, acidHolder, CausticCloudBuff, bossId, EmptyStats);
                 else
-                    await ReleasePlayerDebuff(p, acidHolder);
+                    await Combat.ReleasePlayerDebuff(p, acidHolder);
 
                 if (!acidExposures.TryGetValue(p, out var exp))
                     acidExposures[p] = exp = new();
@@ -712,6 +727,8 @@ public static class GeneralAdusBasiliskEncounters
         }
 
         // ---- Storm Blade Mummy Event (2_9_3 Vastiri Desert) ----
+
+        public void RequestMummyEvent() => System.Threading.Interlocked.Exchange(ref beginMummyEventRequested, 1);
 
         public async Task EnsureMummyChest(Player player)
         {
@@ -728,7 +745,7 @@ public static class GeneralAdusBasiliskEncounters
             ChestAt = (cp.X, cp.Y);
             ChestId = player.TakeObjectId();
             bool alreadyDone = player.Instance.HasState(Quests.InstanceFlag("mummy-event-done"))
-                || ClientHasQuestFlag(player, StormFinishFlag);
+                || Game.ClientHasQuestFlag(player, StormFinishFlag);
             chestOpenState = alreadyDone ? 2 : 0;
 
             string? model = info.OwnModel ? null : (string.IsNullOrEmpty(cp.Model) ? info.Model : cp.Model);
@@ -737,7 +754,7 @@ public static class GeneralAdusBasiliskEncounters
                 StateMachine = sm.Set("open", chestOpenState),
             };
             var blob = obj.Blob();
-            await SendWorldCreate(player, ChestId,
+            await Output.SendWorldCreate(player, ChestId,
                 () => InstanceEntities.CreateObject(ChestId, InstanceEntities.ObjectTypeHash(MummyEventChestType), blob),
                 $"0x02bb MummyEventChest 0x{ChestId:x} at {ChestAt} (open={chestOpenState})", wake: true, awaitBirth: false);
         }
@@ -748,13 +765,13 @@ public static class GeneralAdusBasiliskEncounters
             chestOpenState = 1;
             mummyWave = 0;
             nextMummyWaveAt = now + 0.5;
-            await SendWorldRecord(player, ChestId,
+            await Output.SendWorldRecord(player, ChestId,
                 InstanceEntities.StateMachineUpdate(ChestId, (byte)chestStateMachineIdx, chestStateMachine.Set("open", 1)),
                 "[Vastiri Desert] MummyEventChest activated (open=1)");
             await SpawnTimedEffect(player, effects, ChestAt, SwirlingSandArt, now + 40, scale: 1.35f);
             foreach (var p in ActivePlayers(player))
-                if (!ClientHasQuestFlag(p, StormBeginFlag))
-                    await SetQuestFlags(p, [StormBeginFlag]);
+                if (!Game.ClientHasQuestFlag(p, StormBeginFlag))
+                    await Game.SetQuestFlags(p, [StormBeginFlag]);
             Console.WriteLine("[gateway] Vastiri Desert: Storm Blade Mummy Event started (3 waves)");
         }
 
@@ -771,7 +788,7 @@ public static class GeneralAdusBasiliskEncounters
                 byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(runner.Layout.Id), 1, 100);
                 int smallCount = 2 + mummyWave;
                 int largeCount = mummyWave >= 2 ? mummyWave - 1 : 0;
-                var rng = AreaRng(runner);
+                var rng = Rng;
                 for (int i = 0; i < smallCount; i++)
                 {
                     var spot = mummySpawners.Count > 0
@@ -795,19 +812,19 @@ public static class GeneralAdusBasiliskEncounters
             // All 3 waves cleared: open chest (open=2) and drop Storm Blade!
             chestOpenState = 2;
             runner.Instance.SetState(Quests.InstanceFlag("mummy-event-done"));
-            await SendWorldRecord(runner, ChestId,
+            await Output.SendWorldRecord(runner, ChestId,
                 InstanceEntities.StateMachineUpdate(ChestId, (byte)chestStateMachineIdx, chestStateMachine.Set("open", 2)),
                 "[Vastiri Desert] MummyEventChest opened (open=2)");
             await SpawnTimedEffect(runner, effects, ChestAt, ReleaseSandArt, now + 2.5, scale: 1.3f);
 
             foreach (var p in ActivePlayers(runner))
             {
-                if (!ClientHasQuestFlag(p, StormFinishFlag))
+                if (!Game.ClientHasQuestFlag(p, StormFinishFlag))
                 {
-                    await SetQuestFlags(p, [StormFinishFlag]);
-                    await UpdateQuestObjectStates(p, [StormFinishFlag]);
+                    await Game.SetQuestFlags(p, [StormFinishFlag]);
+                    await Game.UpdateQuestObjectStates(p, [StormFinishFlag]);
                 }
-                await DropQuestItem(p, StormSwordItem, ChestAt, "MummyEventChest");
+                await Game.DropQuestItem(p, StormSwordItem, ChestAt, "MummyEventChest");
             }
             Console.WriteLine("[gateway] Vastiri Desert: Mummy Event cleared; chest opened and Storm Blade dropped");
         }

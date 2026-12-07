@@ -141,6 +141,19 @@ Part of [Status](../Status.md); what to build next in this area is in
   Evidence: `artifacts/wand-ai-validation/ai-native-response-*.json`, `ai-native-turns.json`,
   `ai-native-attack-pacing.json` and `ai-native-menu-{paused,resumed}.json`.
   Docs: [11](../docs/protocol/11-skills.md) §6.
+- Monster AI: area-owned scheduler, one executor action per body and idle LOD
+  ([refactor](../docs/refactor/monster-ai.md)).
+  The planner, phase order and S23 co-op handoff match base; Budgeted keeps the area-wide chase clock.
+  The runtime suite pins the planner handoff (kept on `refactor/actor-runtime-tests`).
+  In-process traces cover the area host path.
+  Chance-on-hit knockback, an isolated Rampage cancel and the 135-cell leash held live.
+  Two-client map co-op shares one instance and gets one fight start plus one viewer-scoped bar per connection.
+- Scripted encounters (Gruthkul, Atlas, Act 6-10) are per-instance `IEncounter` objects on one area host:
+  one step per area frame, every viewer bound, no per-player `AreaTick`, no per-fight `Gate`, no static store.
+  King keeps its stored `FightHost`; Sirus keeps its home fight and `SirusFight` for the Atlas variants.
+  Authored casts, phases and bars are unchanged.
+  Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
+  Docs: [actor-runtime](../docs/refactor/actor-runtime.md), [performance](../docs/dev/performance.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;
@@ -342,7 +355,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones
   around the arena middle and curses players inside; the zones' layout follows a live-game screenshot.
 
-- Vaal Oversoul: campaign encounter; AI timing uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
+- Vaal Oversoul's burrow uses the encounter duration. Its native rise completes and it can animate subsequent attacks.
+  Its AI timing is uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
 - Act bosses' own row mods (not yet played against the real client): `ImmuneToKnockback` stops knockback;
   `MonsterNoDropsOrExperience` and `MonsterNoDrops` take a stage's rewards on the player's own melee and area kills,
   not yet on projectile or party-share kills; `StunRepeatImmunity*` sets the repeat-stun immunity (2 s for act

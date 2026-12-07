@@ -3,21 +3,12 @@
        a few seeds and checks the exits AreaTransitionCatalog creates against the area's WorldAreas connections and its
        layout's graph node descriptions. Agents/docs/protocol/08-area-transitions.md §8. Needs the game files
        (Client/Content.ggpk, Node for Oodle) and data/ (extract-data.ps1). Run from the repository root. -->
-  <PropertyGroup>
-    <RepoRoot>$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory), GameServer.slnx))</RepoRoot>
-  </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="$(RepoRoot)\src\GameServer.Gateway\GameServer.Gateway.csproj" />
-    <!-- The quests option: the act tables (Modules/Core/World/QuestObjects/Acts/), compiled into this tool rather than
-         referencing the modules, so a build here writes nothing outside its own bin/ and obj/ (a module build would
-         write the Gateway's and the modules' outputs, which a running Gateway loads and hot-reloads). -->
-    <Compile Include="$(RepoRoot)\Modules\Core\World\QuestObjects\Acts\*.cs" LinkBase="Acts" />
-    <!-- What the act tables name from Modules/Core/Game (compiled here, not referenced, for the reason above): the three
-         classes' table partials, which carry no `using static Game` / `using static Program` so this tool's own Program
-         does not clash with the Gateway's. -->
-    <Compile Include="$(RepoRoot)\Modules\Core\Game\World\Quest\BanditChoices.Table.cs" LinkBase="Game" />
-    <Compile Include="$(RepoRoot)\Modules\Core\Game\Monster\VaalOversoul.Table.cs" LinkBase="Game" />
-    <Compile Include="$(RepoRoot)\Modules\Core\Game\Monster\RyslathaEncounter.Table.cs" LinkBase="Game" />
+    <ProjectReference Include="..\..\..\src\GameServer.Gateway\GameServer.Gateway.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Core\Game\Game.csproj" />
+    <!-- The quests option: the act tables (Modules/Core/World/QuestObjects/Acts/), compiled into this tool so the
+         quests audit registers the act tables without hot-reloading QuestObjects into a running Gateway. -->
+    <Compile Include="..\..\..\Modules\Core\World\QuestObjects\Acts\*.cs" LinkBase="Acts" />
   </ItemGroup>
   <PropertyGroup>
     <OutputType>Exe</OutputType>

@@ -518,7 +518,7 @@ static partial class QuestobjectsRules
         foreach (var peer in IzaroClients(player))
         {
             BossBars(peer).Add(izaro);
-            await ShowBossLifeBar(izaro, boss, peer);
+            await global::Game.Private(peer, () => ShowBossLifeBar(izaro, boss, peer));
         }
         await StartIzaroMechanics(player, mechanics, izaro, boss, Here);
         _ = IzaroSkills.Run(player, izaro, boss, Here);

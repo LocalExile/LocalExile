@@ -490,7 +490,12 @@ public static class PartyRoster
         if (why != "disconnected" && why != "left the area") return;
         if (c.LeavingArea || c.PendingTransfer is not null)
         {
-            _ = DisconnectIfNotRebound(c);
+            bool hasPartyOrInvite;
+            lock (Gate)
+                hasPartyOrInvite = Find(c) != 0 || Invites.Values.Any(inv => Same(inv.From, c) || Same(inv.To, c));
+            if (!hasPartyOrInvite) return;
+            if (ExecutionContext.IsFlowSuppressed()) _ = DisconnectIfNotRebound(c);
+            else using (ExecutionContext.SuppressFlow()) _ = DisconnectIfNotRebound(c);
             return;
         }
         await RemoveDisconnectedHuman(c);

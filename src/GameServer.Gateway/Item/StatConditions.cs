@@ -29,6 +29,10 @@ public static class StatConditions
     /// do not count.</summary>
     public const string CelestialBossInPresence = "_while_celestial_boss_in_presence";
 
+    /// <summary>The subject flag a "while a Unique Enemy is in your Presence" mod is gated on: published by
+    /// <see cref="Game.ItemConditionFlags"/> from <c>Game.UniqueInPresenceForStatSnapshot</c>.</summary>
+    public const string UniqueEnemyInPresence = "_while_unique_enemy_in_presence";
+
 
     /// <summary>What the server can say about a stat's condition.</summary>
     public enum State

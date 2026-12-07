@@ -68,6 +68,7 @@ if (!File.Exists("AGENTS.md") || !GameServer.Core.ClientTables.Has("WorldAreas")
 // The world catalogs the Gateway builds before it listens (WorldLoader.Load), in its order: each is null until its loader
 // ran (a catalog read before its loader is a null, not a slow first use), so without these the audit reads no atlas and
 // no area levels — every exit empty and every area level 1 — and ServerLevels.AreaLevel throws on the null table.
+GameServer.Core.ClientTables.LoadAll();
 LabyrinthTrials.LoadGameData();
 AreaTerrainPlugins.LoadGameData();
 ServerLevels.LoadGameData();
