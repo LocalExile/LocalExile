@@ -59,7 +59,6 @@ public static class BlightChests
         ("Fragments", 5),
         ("Scarabs", 5),
         ("Fossils", 5),
-        ("Abyss", 4),
         ("Harbinger", 4),
         ("Breach", 4),
     ];
@@ -155,7 +154,6 @@ public static class BlightChests
             "Trinkets" => "Metadata/Chests/BlightTrinkets",
             "Armour" => "Metadata/Chests/BlightArmour",
             "Weapon" => "Metadata/Chests/BlightWeapon",
-            "Abyss" => "Metadata/Chests/BlightAbyss",
             "Harbinger" => "Metadata/Chests/BlightHarbinger",
             "Breach" => "Metadata/Chests/BlightBreach",
             "Essences" or "Essences2" => "Metadata/Chests/BlightEssence",
@@ -607,7 +605,6 @@ public static class BlightChests
             case "Fossils":
             case "Gems":
             case "Breach":
-            case "Abyss":
             case "Harbinger":
             case "Fragments":
             {
@@ -641,7 +638,7 @@ public static class BlightChests
     internal static void ClearCache() => PoolCaches.Clear();
 
     /// <summary>Returns cached droppable items for a pooled Blight chest reward kind at <paramref name="level"/>,
-    /// filtering placeholders, uncreatable/removed gems, corruption-only essences, and Assembled Eye Jewel.</summary>
+    /// filtering placeholders, uncreatable/removed gems, corruption-only essences.</summary>
     public static IReadOnlyList<ItemCatalog.BaseType> PoolFor(ItemCatalog catalog, string kind, int level)
     {
         string normalizedKind = kind == "Essences2" ? "Essences" : kind;
@@ -689,8 +686,6 @@ public static class BlightChests
         "Gems" => catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }
             && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
         "Breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
-        "Abyss" => t.Id.EndsWith("/BeltAbyss", StringComparison.Ordinal)
-            || (t.Id.Contains("/JewelAbyss", StringComparison.Ordinal) && !t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal)),
         // Timeless (Legion) Splinters drop only from Legion encounters since 3.29.0, so they are not Harbinger shards here.
         "Harbinger" => t.Id.Contains("/Currency", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal)
             && !t.Id.Contains("/CurrencyLegion", StringComparison.Ordinal),

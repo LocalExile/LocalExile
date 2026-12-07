@@ -92,10 +92,10 @@ static class LegionRewards
     const string GemcuttersPrism = "Metadata/Items/Currency/CurrencyGemQuality";
     const string MirrorShard = "/CurrencyDuplicateShard";
 
-    /// <summary>THE MAPPING TABLE: LegionRewardTypeVisuals row -> what it drops. Rows 11 and 17 are never rolled (LegionArmy).</summary>
+    /// <summary>THE MAPPING TABLE: LegionRewardTypeVisuals row -> what it drops. Rows 7, 11 and 17 are never rolled (LegionArmy).</summary>
     static readonly Dictionary<int, string> Kinds = new()
     {
-        [0] = "currency", [1] = "unique", [2] = "gems", [3] = "maps", [4] = "jewellery", [5] = "armour", [6] = "weapons", [7] = "abyss",
+        [0] = "currency", [1] = "unique", [2] = "gems", [3] = "maps", [4] = "jewellery", [5] = "armour", [6] = "weapons",
         [8] = "harbinger", [9] = "breach", [10] = "essences", [12] = "fragments", [13] = "scarabs", [14] = "fossils", [15] = "divination", [16] = "generic",
     };
 
@@ -149,16 +149,6 @@ static class LegionRewards
         ("/CurrencyShaperFragment4", new LootConstant("legion.fragment.weight.shaperfragment4", 4), 84, false),           // Fragment of the Hydra
     ];
 
-    /// <summary>Real Abyss bases: the four Eye Jewels (excluding special Assembled Eye Jewel) and Stygian Vise.</summary>
-    static readonly (string Id, LootConstant Weight)[] AbyssItems =
-    [
-        ("/JewelAbyssMelee", new LootConstant("legion.abyss_pool.weight.jewelabyssmelee", 4)),
-        ("/JewelAbyssRanged", new LootConstant("legion.abyss_pool.weight.jewelabyssranged", 4)),
-        ("/JewelAbyssCaster", new LootConstant("legion.abyss_pool.weight.jewelabysscaster", 4)),
-        ("/JewelAbyssSummoner", new LootConstant("legion.abyss_pool.weight.jewelabysssummoner", 4)),
-        ("/BeltAbyss", new LootConstant("legion.abyss_pool.weight.beltabyss", 4)),
-    ];
-
     static readonly LootConstant _BreachSplinterWeight = new("legion.breach_pool.weight.splinter", 40);
     static int BreachSplinterWeight => (int)_BreachSplinterWeight.Value;
     static readonly LootConstant _BreachBlessingWeight = new("legion.breach_pool.weight.blessing", 5);
@@ -196,14 +186,8 @@ static class LegionRewards
     static int GemcutterChance => (int)_GemcutterChance.Value;
     static readonly LootConstant _GemVaalChance = new("legion.gem.vaal_chance_pct", 20);
     static int GemVaalChance => (int)_GemVaalChance.Value;
-    static readonly LootConstant _AbyssViseRarePct = new("legion.abyss.vise_magic_chance_pct_ruthless", 50);
-    static int AbyssViseRarePct => (int)_AbyssViseRarePct.Value;
-    static readonly LootConstant _AbyssJewelMagicPctRuthless = new("legion.abyss.jewel_magic_chance_pct_ruthless", 75);
-    static int AbyssJewelMagicPctRuthless => (int)_AbyssJewelMagicPctRuthless.Value;
-    static readonly LootConstant _AbyssJewelMagicPct = new("legion.abyss.jewel_magic_chance_pct", 35);
-    static int AbyssJewelMagicPct => (int)_AbyssJewelMagicPct.Value;
 
-    static bool Weighted(string kind) => kind is "harbinger" or "breach" or "fossils" or "essences" or "fragments" or "abyss";
+    static bool Weighted(string kind) => kind is "harbinger" or "breach" or "fossils" or "essences" or "fragments";
 
     static int Weight(string kind, ItemCatalog.BaseType t)
     {
@@ -214,9 +198,6 @@ static class LegionRewards
                 return 1;
             case "fragments":
                 foreach (var (id, weight, _, _) in FragmentItems) if (t.Id.EndsWith(id, StringComparison.Ordinal)) return (int)weight.Value;
-                return 1;
-            case "abyss":
-                foreach (var (id, weight) in AbyssItems) if (t.Id.EndsWith(id, StringComparison.Ordinal)) return (int)weight.Value;
                 return 1;
             case "breach":
                 return t.Id.EndsWith("UpgradeUniqueGeneral", StringComparison.Ordinal) ? BreachFleshWeight
@@ -302,7 +283,6 @@ static class LegionRewards
     {
         "gems" => t.Id != "Metadata/Items/Gems/SkillGemVaalPortal"
             && (gems!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
-        "abyss" => AbyssItems.Any(a => t.Id.EndsWith(a.Id, StringComparison.Ordinal)),
         "harbinger" => HarbingerItems.Any(h => t.Id.EndsWith(h.Id, StringComparison.Ordinal)),
         "breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && (t.Id.EndsWith("Shard", StringComparison.Ordinal) || t.Id.Contains("UpgradeUnique", StringComparison.Ordinal)),
         "essences" => t.Id.Contains("/Currency/CurrencyEssence", StringComparison.Ordinal)
@@ -358,7 +338,7 @@ static class LegionRewards
     }
 
     /// <summary>The kinds picked from the catalog's own pool, not rolled by a container (the tests read them).</summary>
-    static readonly HashSet<string> PoolKinds = ["gems", "abyss", "harbinger", "breach", "essences", "fragments", "fossils"];
+    static readonly HashSet<string> PoolKinds = ["gems", "harbinger", "breach", "essences", "fragments", "fossils"];
 
     /// <summary>The items a reward row can give at a level when it is picked from a catalog pool; null for the kinds that are rolled otherwise.</summary>
     internal static IReadOnlyList<ItemCatalog.BaseType>? Pool(ItemCatalog catalog, int row, int level)
@@ -662,11 +642,6 @@ static class LegionRewards
                 continue;
             }
             var type = PickFromPool(kind, active, rng);
-            if (kind == "abyss")
-            {
-                made.Add(RollAbyssItem(catalog, rolls, type, level, league.HardMode, rng));
-                continue;
-            }
             int stack = AllowsStack(kind, type) && !type.Id.EndsWith(MirrorShard, StringComparison.Ordinal)
                 ? rng.Next(StackMin, StackMax + 1) : 1;
             made.Add(ItemCatalog.Create(type) with { ItemLevel = (byte)level, StackSize = (ushort)Math.Min(type.MaxStack, stack) });
@@ -710,17 +685,5 @@ static class LegionRewards
         bool isVaal = picked.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal);
         byte quality = (byte)rng.Next(5, 21);
         made.Add(ItemCatalog.Create(picked) with { ItemLevel = (byte)level, Quality = quality, Corrupted = isVaal });
-    }
-
-    /// <summary>Abyss reward: Magic/Rare Abyss Eye Jewels and Rare Stygian Vise with its Abyssal Socket (never white 0-mod jewels).</summary>
-    static Item RollAbyssItem(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, int level, bool hardMode, Random rng)
-    {
-        var item = ItemCatalog.Create(type, random: rng) with { ItemLevel = (byte)level };
-        if (type.Id == AbyssJewels.StygianVise)
-            item = AbyssJewels.StygianSockets(item, ItemModStats.Local(item, catalog.Mods));
-        var rarity = type.Id == AbyssJewels.StygianVise
-            ? (hardMode && rng.Next(100) < AbyssViseRarePct ? ItemRarity.Magic : ItemRarity.Rare)
-            : (rng.Next(100) < (hardMode ? AbyssJewelMagicPctRuthless : AbyssJewelMagicPct) ? ItemRarity.Magic : ItemRarity.Rare);
-        return rolls.Roll(item, rarity, rng) with { Identified = false };
     }
 }

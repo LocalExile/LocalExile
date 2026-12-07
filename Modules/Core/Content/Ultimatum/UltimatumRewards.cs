@@ -7,7 +7,7 @@ namespace GameServer.Modules.Ultimatum;
 public sealed partial class UltimatumModule
 {
     static readonly string[] RewardCategories = ["currency_items", "divination_cards", "unique_items", "gem", "jewellery", "maps",
-        "abyss", "breach", "essence", "fragments", "fossils", "legion", "blight", "delirium", "heist", "corrupted_rares", "catalyst", "inscribed_ultimatums"];
+        "breach", "essence", "fragments", "fossils", "legion", "blight", "delirium", "heist", "corrupted_rares", "catalyst", "inscribed_ultimatums"];
 
     static readonly ConditionalWeakTable<ItemCatalog, GemRewards> GemPools = new();
 
@@ -48,7 +48,6 @@ public sealed partial class UltimatumModule
                 "divination_cards" => t.Class == "DivinationCard",
                 "jewellery" => t.Class is "Ring" or "Amulet" or "Belt" && ItemDrops.Droppable(t),
                 "maps" => t.Class == "Map" && ItemDrops.Droppable(t),
-                "abyss" => t.Class == "AbyssJewel" && !t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal),
                 "breach" => t.Id.Contains("Breach", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
                 "essence" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal),
                 "fragments" => t.Class == "MapFragment" && t.Id.StartsWith("Metadata/Items/MapFragments/", StringComparison.Ordinal),
@@ -115,7 +114,7 @@ public sealed partial class UltimatumModule
         }
         var item = (weighted?.Item ?? ItemCatalog.Create(type)) with { ItemLevel = level,
             StackSize = (ushort)Math.Clamp(stackCount, 1, Math.Max(1, (int)type.MaxStack)) };
-        if (chosen.Category is "jewellery" or "abyss" or "corrupted_rares" || type.Class == "Map")
+        if (chosen.Category is "jewellery" or "corrupted_rares" || type.Class == "Map")
             item = RollsFor(p).Alchemy(item, rng) ?? item;
         if (chosen.Category is "corrupted_rares" or "gem" || type.Class == "Map") item = item with { Corrupted = true };
         if (chosen.Category == "gem")
