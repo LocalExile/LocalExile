@@ -90,6 +90,8 @@ public sealed partial class AbyssEncounter
         public ulong DepthInstance;
         public string DepthArea = "AbyssLeagueBoss";
         public bool Consort, Spire;
+        /// <summary>The natural Depths roll (<see cref="OpensDepths"/>): 0 not rolled, 1 no, 2 the Depths open.</summary>
+        public byte NaturalDepths;
         public int MonsterIncrease, SoulIncrease, Souls, Seed;
         public List<Body> Bodies = [];
         [JsonIgnore] public double SavedAt;
@@ -886,6 +888,7 @@ public sealed partial class AbyssEncounter
     {
         if (state.WaveSpawned == 0)
         {
+            OpensDepths(player, state);
             if (state.Consort && !state.Plan.Wave.Any(w => w.Path == AbyssScarabs.Consort)) state.Plan = state.Plan with { Wave = [.. state.Plan.Wave, (AbyssScarabs.Consort, true)] };
             if (state.Final && state.Spire && AreaLeagueStats(player).GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0
                 && !state.Plan.Wave.Any(w => w.Path == AbyssScarabs.Spire)) state.Plan = state.Plan with { Wave = [.. state.Plan.Wave, (AbyssScarabs.Spire, true)] };
@@ -919,7 +922,7 @@ public sealed partial class AbyssEncounter
             state.Stage = Stage.Over;
             return;
         }
-        if (AreaLeagueStats(player).GetValueOrDefault(Stat.MapContainsAbyssDepths) > 0)
+        if (OpensDepths(player, state))
         {
             state.DepthEntrance = player.TakeObjectId();
             await ShowDepthEntrance(player, state);
