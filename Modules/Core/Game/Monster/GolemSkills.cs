@@ -626,7 +626,8 @@ public static partial class Game
                 conversion.AddGlobal(DamageType.Physical, type, mods[Stat.Of($"physical_damage_%_to_convert_to_{slug}")]
                     + mods[Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")]);
                 uint gain = Stat.Of($"physical_damage_%_to_add_as_{slug}");
-                conversion.AddGain(DamageType.Physical, type, mods[gain] + (brined ? BrineAllyStats.GetValueOrDefault(gain) : 0));
+                conversion.AddGain(DamageType.Physical, type, mods[gain] + (brined ? BrineAllyStats.GetValueOrDefault(gain) : 0)
+                    + (effect == BeastRhoaCharge ? Raw(gain) : 0));
             }
             conversion.AddGlobal(DamageType.Fire, DamageType.Chaos, mods[Stat.BaseFireDamagePctToConvertToChaos]);
             int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage);
