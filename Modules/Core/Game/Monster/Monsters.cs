@@ -2453,7 +2453,7 @@ public static partial class Game
                 return Task.CompletedTask;
             });
         }
-        if (a.Summon is null && (a.Effect == TempleScholarIncinerate && a.Projectile is not null
+        if (a.Summon is null && (IsMonsterFlamethrower(a.Effect) && a.Projectile is not null
             || BossKits.EffectOf(m, a) is int channelEffect && channelEffect >= 0 && SkillsFor(player).IsChannelled(channelEffect)))
         {
             double remaining = Math.Max(0, startedAt + seconds - AreaTime(player));
@@ -2495,7 +2495,7 @@ public static partial class Game
         {
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
-                    ScheduleTempleIncinerate(player, id, m, a, action, beamAim, seq, startedAt, seconds);
+                    ScheduleMonsterFlamethrower(player, id, m, a, action, beamAim, seq, startedAt, seconds);
             return false;
         }
         if (a.Effect == BossMoves.GreustSpearBarrageEffect && a.Projectile is { } spear)

@@ -862,14 +862,15 @@ public static class BossKits
         }
         if (effect == ExilePerforate)
             return attack with { AreaRadius = PerforateBloodBaseRadius };
-        if (effect == TempleScholarIncinerate && catalog.Projectile("Metadata/Projectiles/Flamethrower1") is { } firstFlame)
+        if (IsMonsterFlamethrower(effect) && catalog.Projectile("Metadata/Projectiles/Flamethrower1") is { } firstFlame)
         {
             var flame = new SkillCatalog.MonsterProjectileInfo(firstFlame.Id, firstFlame.Speed, false, 1);
             return attack with
             {
                 Projectile = flame, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, flame),
-                Seconds = TempleIncinerateStageCount * catalog.CastTimeMs(effect) / 1000d,
+                Seconds = catalog.CastTimeMs(effect) / 1000d
+                    * (effect == TempleScholarIncinerate ? TempleIncinerateStageCount : 1),
                 Range = variety.AttackRange,
             };
         }
