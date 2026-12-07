@@ -29,7 +29,7 @@ public static partial class Game
         bool freeMana = NoManaCostFor(player, stats.GetValueOrDefault(Stat.NoManaCost));
         if (paysLife ? player.PlayerLife <= 1 : !freeMana && player.PlayerMana == 0) return false;
         int percent = Own(Stat.BaseManaCostPctPerMinute);
-        int rate = BladefallVolleys.ManaPerMinute(percent, paysLife ? player.Pools.Life : player.Pools.Mana);
+        int rate = TrarthusCostPerMinute(player, percent, paysLife ? player.Pools.Life : player.Pools.Mana);
         state = new(player.NextBuff++, player.NextBuff++, skillId)
         {
             PaysLife = paysLife, CostPerMinute = rate, ManaCostPctPerMinute = paysLife ? null : percent,
@@ -57,6 +57,15 @@ public static partial class Game
         return Task.CompletedTask;
     }
 
+    // Its cost per minute: base_mana_cost_%_per_minute of the pool, then the character's cost modifiers (reduced Mana Cost
+    // of Skills, increased Mana Cost, Cost Efficiency), as for any other skill cost. Without them a reduced Mana Cost (a
+    // ring that Kalandra's Touch reflects included) did nothing for it.
+    static int TrarthusCostPerMinute(Player player, int percent, long pool)
+    {
+        var stats = CharacterPlayerStats(player);
+        return ManaRecoveryRules.CostPerMinute(BladefallVolleys.ManaPerMinute(percent, pool), k => stats.GetValueOrDefault(k));
+    }
+
     // The mana Bladefall of Trarthus spends over this recovery step (StartResourceRecovery takes it off with regeneration).
     public static double BladefallManaSpent(Player player, double seconds) =>
         BladefallManaSpent(player, seconds, RecoveryFlaskWaivesManaCost(player) ? seconds : 0);
@@ -65,7 +74,7 @@ public static partial class Game
     {
         if (player.BladefallTrarthus is not { Ended: false, PaysLife: false } state) return 0;
         if (state.ManaCostPctPerMinute is int percent)
-            state.CostPerMinute = BladefallVolleys.ManaPerMinute(percent, player.Pools.Mana);
+            state.CostPerMinute = TrarthusCostPerMinute(player, percent, player.Pools.Mana);
         int noManaCost = CharacterPlayerStats(player).GetValueOrDefault(Stat.NoManaCost);
         int shown = NoManaCostFor(player, noManaCost) ? 0 : state.CostPerMinute;
         if (shown != state.ShownManaCostPerMinute)
