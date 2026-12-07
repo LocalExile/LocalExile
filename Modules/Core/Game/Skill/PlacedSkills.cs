@@ -33,10 +33,47 @@ public static partial class Game
     public static void LoadPlacedSkillsData()
     {
         TrapVisuals = LoadTrapVisuals();
+        (MineVisuals, MineKinds) = LoadMineVisuals();
         LoadSmokeMineData();
     }
 
     static IReadOnlyDictionary<int, string> TrapVisuals = default!;
+    static IReadOnlyDictionary<(int Kind, int Art), string> MineVisuals = default!;
+    static IReadOnlyDictionary<int, int> MineKinds = default!;
+
+    const string PlainMine = "Metadata/MiscellaneousObjects/RemoteMine";
+
+    /// <summary>The mine objects (SkillMineVariations: SkillMinesKey, art variation → MiscObjects) and each skill effect's
+    /// kind of mine: its ActiveSkills SkillMine (5 cold, 6 fire, 7 lightning for the mine skills), and for a skill made a
+    /// mine (8) the one of its gem's attribute (GrantedEffects Attribute 1/2/3: RemoteMineStr/Dex/Int, which add the
+    /// coloured gem, Gem_STR/DEX/INT.epk), else the plain RemoteMine (1). Live 3.30: Fireball as a mine shows the blue gem.</summary>
+    static (IReadOnlyDictionary<(int, int), string>, IReadOnlyDictionary<int, int>) LoadMineVisuals()
+    {
+        var objects = ClientTables.Table("MiscObjects");
+        var visuals = new Dictionary<(int, int), string>();
+        foreach (var row in ClientTables.Table("SkillMineVariations"))
+            if (objects.Row(row.Int("MiscObject"))?.Text("EffectVirtualPath") is { Length: > 0 } path)
+                visuals.TryAdd((row.Int("SkillMinesKey"), row.Int("__col1")), path);
+        var actives = ClientTables.Table("ActiveSkills");
+        var kinds = new Dictionary<int, int>();
+        foreach (var effect in ClientTables.Table("GrantedEffects"))
+        {
+            if (effect.IntOrNull("ActiveSkill") is not int active || actives.Row(active)?.IntOrNull("SkillMine") is not int kind)
+                continue;
+            if (kind == 8) kind = effect.Int("Attribute") switch { 1 => 2, 2 => 3, 3 => 4, _ => 1 };
+            kinds[effect.Index] = kind;
+        }
+        return (visuals, kinds);
+    }
+
+    /// <summary>The object a mine of this skill effect is thrown as (<see cref="LoadMineVisuals"/>), in the art variation
+    /// mine_art_variation names (0 the ordinary one), the plain RemoteMine without a row.</summary>
+    public static string MineObjectPath(int effect, Func<uint, int> get)
+    {
+        int kind = MineKinds.GetValueOrDefault(effect, 1);
+        return MineVisuals.GetValueOrDefault((kind, get(Stat.MineArtVariation)))
+            ?? MineVisuals.GetValueOrDefault((kind, 0)) ?? PlainMine;
+    }
 
     static IReadOnlyDictionary<int, string> LoadTrapVisuals()
     {
@@ -625,7 +662,7 @@ public static partial class Game
                 var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
                 if (proxy is null) return null;
                 proxy = proxy with { Parent = (player.Id, admission.Skill) };
-                string path = PlacedObjectPath(admission.Mine, Get);
+                string path = admission.Mine ? MineObjectPath(gem.Effect, Get) : PlacedObjectPath(false, Get);
                 double now = AreaTime(player);
                 double flight = PlacedFlightSeconds(admission.Mine, Get);
                 var stats = PlacedObjectStats(admission.Mine, flight);
