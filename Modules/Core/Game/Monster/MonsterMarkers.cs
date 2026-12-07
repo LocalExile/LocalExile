@@ -16,6 +16,25 @@ public static partial class Game
     }
     static readonly RuleTable<GameArea, AreaMarkers> MonsterMarkers = new();
 
+    internal static void RemoveMonsterMarkersOnUnload()
+    {
+        foreach (var (area, placed) in MonsterMarkers)
+        {
+            void Remove(GameArea world)
+            {
+                foreach (uint id in placed.Impacts.Keys)
+                    world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+                foreach (var marker in placed.Markers.Values)
+                    if (marker.Strike.MarkerArt is not null)
+                        world.Delta.RemoveSharedObject(marker.Id, InstanceProtocol.RemoveObject(marker.Id));
+                placed.Impacts.Clear();
+                placed.Markers.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+    }
+
     static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         MonsterDelayedStrike strike, (int X, int Y) aim)
     {
@@ -23,6 +42,7 @@ public static partial class Game
         uint placed = 0;
         await SendWorldBatch(player, [], admission =>
         {
+            var markers = MonsterMarkers.GetOrCreateValue(player.Area);
             if (!MonsterPresent(player, id, m)) return null;
             double now = AreaTime(player);
             uint marker = player.TakeObjectId();
@@ -32,7 +52,7 @@ public static partial class Game
                 double areaScale = m.Effects.AreaScaleFactor;
                 strike = strike with { PulseRadius = strike.PulseRadius * areaScale, TargetRadius = strike.TargetRadius * areaScale };
             }
-            MonsterMarkers.GetOrCreateValue(player.Area).Markers[marker] = new(marker, id, m, effect, payload, strike, aim, now + strike.Seconds)
+            markers.Markers[marker] = new(marker, id, m, effect, payload, strike, aim, now + strike.Seconds)
             {
                 NextPulseAt = now + strike.PulseSeconds,
             };
@@ -171,11 +191,12 @@ public static partial class Game
         uint spawned = 0;
         await SendWorldBatch(player, [], admission =>
         {
+            var markers = MonsterMarkers.GetOrCreateValue(area);
             if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
                 || !MonsterPresent(player, ownerId, owner)) return null;
             double now = AreaTime(player);
             uint effectId = player.TakeObjectId();
-            MonsterMarkers.GetOrCreateValue(area).Impacts[effectId] = now + Math.Max(0.5, fallbackSeconds);
+            markers.Impacts[effectId] = now + Math.Max(0.5, fallbackSeconds);
             spawned = effectId;
             float startScale = AreaArtScale(startRadius, art);
             var bytes = new WorldRecordBuilder(player, admission);
