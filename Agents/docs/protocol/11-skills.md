@@ -1234,6 +1234,8 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
     2026-11-13 it only walked, and the client's swing at the end hit nothing. A monster inside the skill's hit radius adds nothing to the decision: within reach the point is a swing (the
     hit still covers every monster within the skill's radius of it, the client aiming at the cell rather than the
     object: Holy Strike on a monster sends 0x25, live 2026-10-25), beyond reach it is an attack-move.
+    The reach is the action class's, as for a walk-up to a monster ([07](07-latency-visibility-movement.md) §5): a
+    slam's or sweep's area (Ground Slam's wave), 120 for Bladestorm or a sweep at a point, the weapon's for the rest.
     The client's threshold for that choice is not traced: its action's walk-up (`0x141e95400`) gives MoveTo the range
     less one as the max range with no branch on the kind of target, as for a monster ([07](07-latency-visibility-movement.md)
     §5). The predictive melee estimate keeps the whole range for its initial distance test. A projectile attack uses

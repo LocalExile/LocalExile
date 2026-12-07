@@ -327,6 +327,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [performance](../docs/dev/performance.md).
 - Survivors league, the mod `survivors` in LocalExile-Mods. Docs: [Survivors league](../docs/game/survivors-mode.md).
 - Attack-speed admission and projectile speed for gem attacks. Docs: [11](../docs/protocol/11-skills.md) Â§10.
+- An attack walks up as far as the client's action does, slams and sweeps by their area.
+  Docs: [07](../docs/protocol/07-latency-visibility-movement.md) §5.
 - Skill area and duration scaling: the player's increased area counted once at every area site, type-scoped area,
   supports' more or less area, Duration masteries and warcry and Vaal duration (not checked live).
   Docs: [11](../docs/protocol/11-skills.md) Â§12.

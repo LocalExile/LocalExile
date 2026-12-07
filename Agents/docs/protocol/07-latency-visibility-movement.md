@@ -411,7 +411,14 @@ order (1 446 of 1 447 traced setups of the player's actions came in the frame of
 walk-up's own goal: the distance less the target's size within the weapon's range less one (WeaponTypes RangeMax: a bow
 or wand 120, the Rusted Sword 11;
 `0x141e95400` gives MoveTo `+0x168` − 1 as the max range and `+0x158` − 1 as the min (a 0 counts as 1), so the client's
-search runs with max range 119 for the bow and 10 for the sword, live 2026-11-03), with the line to the target. MoveTo
+search runs with max range 119 for the bow and 10 for the sword, live 2026-11-03), with the line to the target.
+`+0x168` is `0x14123fa00` for every attack class, which returns the class's own `+0x160`: the attack base
+(`0x141b58670`) and the strikes (`0x141c9d280`) give the weapon's reach, slams and sweeps their area's
+(`ActionClasses.AttackDistance`, with each class's function).
+Live 2026-12-07 (a probe on that MoveTo call): Ground Slam on a monster searched with max range 34, Bladestorm with 16
+and 17 (Blood and Sand stances) and 119 at a point, Sunder with 18 and 19, Cleave with 12 and 13. The Gateway walked up
+or swung at once as the client did on all 58 uses on a monster (9 Ground Slam, 24 Bladestorm, 15 Cleave, 10 Sunder),
+and swung where the client did on all 45 Bladestorm and 21 Cleave uses at a point. MoveTo
 (`0x141e81c20`) first tests where the player stands (`0x141e81950`): in range, and the line to the target on layer 1
 (the projectile grid) holding the action's precision (`0x141e95400` → MoveTo `+0x528`: 3 for the bow's attack, 1 for
 the sword's and for a Move) up to the target's body: the last cell at or above the precision within size + 1 of the

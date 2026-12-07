@@ -232,9 +232,12 @@ public static partial class Game
                     && !IsTotemSkill(player, use.SkillId) && GroundAttackUsesWalkUp(player, gem.Effect))
                 {
                     var here = player.Walk.Position(at);
-                    var weapon = HandWeapon(player, AttackHandFor(player, use.SkillId, use.Slot));
+                    var hand = AttackHandFor(player, use.SkillId, use.Slot);
+                    var weapon = HandWeapon(player, hand);
                     var projectile = ProjectileApproach(player, use.SkillId, gem.Effect, weapon, use.Slot);
-                    int range = projectile?.Range ?? MeleeSkillReach(player, weapon, gem.Effect, SupportedSkill(player, use.SkillId).Stats);
+                    var skillStats = SupportedSkill(player, use.SkillId).Stats;
+                    int range = projectile?.Range ?? ClassAttackReach(player, gem.Effect, skillStats, hand, targeted: false)
+                        ?? MeleeSkillReach(player, weapon, gem.Effect, skillStats);
                     int walkRange = Math.Max(range, 1) - 1;
                     var aim = (use.X, use.Y);
                     int tolerance = projectile.HasValue ? ProjectileGroundTolerance(player, gem.Effect, aim) : -1;

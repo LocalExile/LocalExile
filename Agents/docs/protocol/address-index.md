@@ -428,6 +428,9 @@ that does not exist with hash: ", "Area reported by instance does not exist", "U
 | `0x141f98850` / `0x141f988f0` | Fn | world object header write / read |
 | `0x1416b21d0` | Fn | perf overlay ("network: {} ms") |
 | `0x141e81c20` | Fn | Pathfinding component MoveTo (target, min/max range, precision, tolerance) |
+| `0x14123fa00` | Fn | Attack action vtable +0x168 (max walk-up range): returns the class's +0x160 |
+| `0x141b58670` | Fn | Attack base +0x160: the weapon's reach |
+| `0x141c9d280` | Fn | Strike +0x160: the attack base's reach |
 | `0x141e82010` / `0x141e81de0` | Fn | Pathfinding: compute the path (waypoints `+0xd4`, count `+0x518`) / start the next segment |
 | `0x141e52690` / `0x141e50f90` | Fn | the pathfinder (A*, player ellipse, waypoint pruning; `ClientPathfinder`) |
 | `0x141e50ed0` | Fn | pathfinder heuristic (distance outside the range + 0.001 × cross product) |
