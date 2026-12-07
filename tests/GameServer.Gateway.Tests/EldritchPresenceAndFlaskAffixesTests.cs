@@ -53,10 +53,11 @@ public sealed class EldritchPresenceAndFlaskAffixesTests
             inv.Add(PlayerInventories.Gloves, 0, 0, presenceGloves);
 
             // No Unique in presence -> Eldritch attack speed implicit is suppressed.
+            Game.StepPlayerStats(player);
             var withoutUnique = Game.CharacterPlayerStats(player);
             int baseAttackSpeed = withoutUnique.GetValueOrDefault(Stat.AttackSpeedPlusPct);
 
-            // Spawn Unique within 80-cell presence -> implicit activates.
+            // Spawn Unique within 80-cell presence -> live StepPlayerStats invalidates Sources and activates implicit.
             var boss = new SpawnedMonster("unique-presence", new(115, 100, 0), 0, 0, 10_000)
             {
                 Hostile = true, ObjectId = 901, Rarity = MonsterRarity.Unique,
@@ -64,12 +65,16 @@ public sealed class EldritchPresenceAndFlaskAffixesTests
             player.Area.Monsters[901] = boss;
             player.Area.Grid.Set(new(901), (115, 100));
 
+            clock.At += 0.1;
+            Game.StepPlayerStats(player);
             var inPresence = Game.CharacterPlayerStats(player);
             Assert.Equal(baseAttackSpeed + 8, inPresence.GetValueOrDefault(Stat.AttackSpeedPlusPct));
 
-            // Move Unique outside 80-cell presence -> implicit turns back off.
+            // Move Unique outside 80-cell presence -> live StepPlayerStats turns implicit back off.
+            clock.At += 0.1;
             boss.Walk.Teleport(250, 100, clock.At);
             player.Area.Grid.Set(new(901), (250, 100));
+            Game.StepPlayerStats(player);
             var outOfPresence = Game.CharacterPlayerStats(player);
             Assert.Equal(baseAttackSpeed, outOfPresence.GetValueOrDefault(Stat.AttackSpeedPlusPct));
         }
@@ -80,7 +85,7 @@ public sealed class EldritchPresenceAndFlaskAffixesTests
     }
 
     [Fact]
-    public void Combat_flask_affixes_gate_slot_cleanse_instant_recovery_kill_charges_isolated_effect_and_onslaught()
+    public async Task Combat_flask_affixes_gate_slot_cleanse_instant_recovery_kill_charges_and_onslaught()
     {
         var clock = new TestClock { At = 20.0 };
         using var f = new TriggeredSummonTests.Fixture();
@@ -97,7 +102,6 @@ public sealed class EldritchPresenceAndFlaskAffixesTests
             [Stat.ManaFlaskRecoveryIsInstantWhileOnLowMana] = 1,
             [Stat.RecoverPctMaximumLifeOnManaFlaskUse] = 15,
             [Stat.UniqueJewelFlaskChargesGainedPlusPctFinalFromKills] = 30,
-            [Stat.MagicFlaskEffectPlusPctIfNoFlasksAdjacent] = 20,
             [Stat.GainOnslaughtDuringLifeFlaskEffect] = 1,
         };
         using var statHook = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
@@ -113,9 +117,17 @@ public sealed class EldritchPresenceAndFlaskAffixesTests
             var rng = new FixedRollRandom(0, 0.0);
             int Get(uint key) => extraStats.GetValueOrDefault(key);
 
-            // 1. Fifth flask slot block.
-            Assert.False(Game.IsFlaskSlotBlockedByAffix(3, Get));
-            Assert.True(Game.IsFlaskSlotBlockedByAffix(4, Get));
+            // 1. Fifth flask slot block via production SpendFlask.
+            var inv = Game.ItemsOf(player);
+            foreach (var existing in inv.Items(PlayerInventories.Flask).ToArray())
+                inv.Remove(PlayerInventories.Flask, existing.Id);
+            var lifeBase = Program.Items.Find("Small Life Flask")!;
+            var lifeType = Program.Items.FlaskOf(lifeBase)!;
+            var lifeFlaskItem = ItemCatalog.Create(lifeBase) with { Charges = lifeType.MaxCharges };
+            var slot4 = inv.Add(PlayerInventories.Flask, 3, 0, lifeFlaskItem)!;
+            var slot5 = inv.Add(PlayerInventories.Flask, 4, 0, lifeFlaskItem)!;
+            Assert.Null(await Game.SpendFlask(player, slot5, lifeType, 4));
+            Assert.NotNull(await Game.SpendFlask(player, slot4, lifeType, 3));
 
             // 2. RemoveShockOnFlaskUse + FlasksDispelBurning.
             player.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Shock, 25, 4, clock.At, _ => 0, rng);
@@ -127,22 +139,58 @@ public sealed class EldritchPresenceAndFlaskAffixesTests
             Assert.Equal(0, player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, clock.At));
             Assert.Equal(0, player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, clock.At));
 
-            // 3. Instant recovery on Low Life / Low Mana.
-            Assert.True(Game.IsLifeFlaskInstantOnLowLife(isLifeFlask: true, currentLife: 400, maxLife: 1000, Get));
-            Assert.False(Game.IsLifeFlaskInstantOnLowLife(isLifeFlask: true, currentLife: 600, maxLife: 1000, Get));
-            Assert.True(Game.IsManaFlaskInstantOnLowMana(isManaFlask: true, currentMana: 250, maxMana: 500, Get));
-            Assert.False(Game.IsManaFlaskInstantOnLowMana(isManaFlask: true, currentMana: 300, maxMana: 500, Get));
+            // 3. Instant recovery on Low Life (unscaled by flask duration, respects custom threshold) & Foreboding Low Mana.
+            var manaBase = Program.Items.Find("Small Mana Flask")!;
+            var manaType = Program.Items.FlaskOf(manaBase)!;
+            var manaItem = ItemCatalog.Create(manaBase);
+            int GetWithDurationAndThreshold(uint key) => key switch
+            {
+                Stat.FlaskDurationPlusPct => 100,
+                Stat.LowLifeThresholdPctOverride => 60,
+                _ => Get(key),
+            };
+            var lowLifeUse = FlaskRecovery.For(lifeType, lifeFlaskItem, new Dictionary<uint, int>(),
+                GetWithDurationAndThreshold, life: 550, maxLife: 1000, playerLevel: 1, finalMultiplier: 1,
+                lifeAmountMultiplier: 1, mana: 500, maxMana: 500);
+            Assert.Equal(0, lowLifeUse.Life, 6);
+            Assert.Equal(0, lowLifeUse.Seconds, 6);
+            Assert.Equal(lifeType.LifePerUse, lowLifeUse.InstantLife, 6);
 
-            // 4. RecoverPctMaximumLifeOnManaFlaskUse.
-            player.PlayerLife = Math.Max(1u, player.PlayerMaxLife / 2);
+            var forebodingLocal = new Dictionary<uint, int>
+            {
+                [Stat.LocalFlaskManaRecoveryOccursInstantlyAtEndOfFlaskEffect] = 1,
+            };
+            var lowManaForeboding = FlaskRecovery.For(manaType, manaItem, forebodingLocal,
+                GetWithDurationAndThreshold, life: 1000, maxLife: 1000, playerLevel: 1, finalMultiplier: 1,
+                lifeAmountMultiplier: 1, mana: 200, maxMana: 500);
+            Assert.Equal(0, lowManaForeboding.Mana, 6);
+            Assert.Equal(0, lowManaForeboding.ManaAtEnd, 6);
+            Assert.Equal(0, lowManaForeboding.Seconds, 6);
+            Assert.Equal(manaType.ManaPerUse, lowManaForeboding.InstantMana, 6);
+
+            // 4. RecoverPctMaximumLifeOnManaFlaskUse: respects Vaal Pact and Petrified Blood non-flask cap.
+            player.PlayerLife = Math.Max(1u, player.PlayerMaxLife / 4);
             uint beforeLife = player.PlayerLife;
             uint recovered = Game.ApplyRecoverMaxLifeOnManaFlaskUseLocked(player, isManaFlask: true, Get);
             Assert.True(recovered > 0);
             Assert.Equal(beforeLife + recovered, player.PlayerLife);
             Assert.Equal(0u, Game.ApplyRecoverMaxLifeOnManaFlaskUseLocked(player, isManaFlask: false, Get));
+            Assert.Equal(0u, Game.ApplyRecoverMaxLifeOnManaFlaskUseLocked(player, isManaFlask: true,
+                key => key == Stat.KeystoneVaalPact ? 1 : Get(key)));
+            player.PetrifiedBlood.Activate(1, 0, 80, 40, 0, 35, 50, 1, clock.At);
+            player.PlayerLife = Math.Max(1u, player.PlayerMaxLife / 2);
+            Assert.Equal(0u, Game.ApplyRecoverMaxLifeOnManaFlaskUseLocked(player, isManaFlask: true, Get));
+            player.PetrifiedBlood.Suspend();
 
-            // 5. More Flask Charges from Kills.
+            // 5. More Flask Charges from Kills via shared ScaledKillFlaskCharges + production GainKillCharges.
             Assert.Equal(1.3, Game.KillFlaskChargesMoreMultiplier(extraStats), 6);
+            Assert.Equal(11.0 * 1.3, Game.ScaledKillFlaskCharges(player, MonsterRarity.Unique, 0, extraStats), 6);
+            foreach (var existing in inv.Items(PlayerInventories.Flask).ToArray())
+                inv.Remove(PlayerInventories.Flask, existing.Id);
+            var emptyFlask = inv.Add(PlayerInventories.Flask, 0, 0, lifeFlaskItem with { Charges = 0 })!;
+            await Game.GainKillCharges(player, MonsterRarity.Unique, "test unique kill");
+            var afterKill = inv.Items(PlayerInventories.Flask).Single(i => i.Id == emptyFlask.Id);
+            Assert.Equal(14, afterKill.Item.Charges);
 
             // 6. GainOnslaughtDuringLifeFlaskEffect wired through real worn item -> ChargeOnslaught -> HasOnslaught.
             var onslaughtRing = ModItem("Iron Ring", ItemRarity.Unique, ("GainOnslaughtDuringLifeFlaskUnique__1", [1]));

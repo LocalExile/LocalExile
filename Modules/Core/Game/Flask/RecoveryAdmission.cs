@@ -65,10 +65,6 @@ public static partial class Game
             return null;
         }
         uint lifeBefore = player.PlayerLife, manaBefore = player.PlayerMana;
-        if (IsLifeFlaskInstantOnLowLife(use.LifePerUse > 0, lifeBefore, player.PlayerMaxLife, character) && recovery.Life > 0)
-            recovery = recovery with { InstantLife = recovery.InstantLife + recovery.Life, Life = 0 };
-        if (IsManaFlaskInstantOnLowMana(use.ManaPerUse > 0, manaBefore, (uint)Math.Max(0, player.Pools.Mana), character) && recovery.Mana > 0)
-            recovery = recovery with { InstantMana = recovery.InstantMana + recovery.Mana, Mana = 0 };
         // Liveness and the exact source/generation were admitted by 'still' before the charge deduction.
         var (life, mana) = FlaskRecovery.Instant(recovery, lifeBefore, manaBefore, player.PlayerMaxLife,
             LifeCap(player), UnreservedMana(player))!.Value;

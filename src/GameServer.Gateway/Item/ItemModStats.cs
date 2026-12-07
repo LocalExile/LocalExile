@@ -147,8 +147,7 @@ public static class ItemModStats
                 // marker mod on the monster's variety (Game.CelestialBossInPresenceLocked). A subject that does
                 // not answer presence leaves the mod as before. Local sums are not gated: Local() caches per item
                 // and takes no subject.
-                if (!local && RequiresCelestialPresence(row, mod) && !CelestialBossInPresence(subject)) continue;
-                if (!local && RequiresUniquePresence(row, mod) && !UniqueMonsterInPresence(subject)) continue;
+                if (!local && BlockedByPresenceRequirement(row, mod, subject)) continue;
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
                     if (row.Stats[s].Local == local
                         || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
@@ -233,23 +232,21 @@ public static class ItemModStats
     /// applies while a Pinnacle Boss is in the wearer's presence (1,362 Mods rows, value 1).</summary>
     const uint RequiresCelestialBossPresence = Stat.LocalInfluenceModRequiresCelestialBossPresence;
 
-    static bool RequiresCelestialPresence(ModCatalog.Mod row, ItemMod mod)
+    static bool BlockedByPresenceRequirement(ModCatalog.Mod row, ItemMod mod, StatConditions.Subject subject)
     {
         for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
-            if (row.Stats[s].Id == RequiresCelestialBossPresence && mod.Values[s] != 0) return true;
+        {
+            if (mod.Values[s] == 0) continue;
+            uint id = row.Stats[s].Id;
+            if (id == RequiresCelestialBossPresence && !CelestialBossInPresence(subject)) return true;
+            if (id == Stat.LocalInfluenceModRequiresUniqueMonsterPresence && !UniqueMonsterInPresence(subject)) return true;
+        }
         return false;
     }
 
     /// <summary>Whether the subject says a Pinnacle Boss is in presence; true when the subject does not answer it.</summary>
     static bool CelestialBossInPresence(StatConditions.Subject subject) =>
         subject.Flags is null || !subject.Flags.TryGetValue(StatConditions.CelestialBossInPresence, out bool present) || present;
-
-    static bool RequiresUniquePresence(ModCatalog.Mod row, ItemMod mod)
-    {
-        for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
-            if (row.Stats[s].Id == Stat.LocalInfluenceModRequiresUniqueMonsterPresence && mod.Values[s] != 0) return true;
-        return false;
-    }
 
     static bool UniqueMonsterInPresence(StatConditions.Subject subject) =>
         subject.Flags is null || !subject.Flags.TryGetValue(StatConditions.UniqueEnemyInPresence, out bool present) || present;
@@ -309,6 +306,13 @@ public static class ItemModStats
 
     /// <summary>One local stat without Local's copy, for read-only checks on hot paths.</summary>
     public static int LocalValue(Item item, ModCatalog mods, uint stat) => LocalCached(item, mods).GetValueOrDefault(stat);
+
+    /// <summary>Two local stats from one cached lookup without copying, for hot-path presence checks.</summary>
+    public static (int First, int Second) LocalValuePair(Item item, ModCatalog mods, uint first, uint second)
+    {
+        var stats = LocalCached(item, mods);
+        return (stats.GetValueOrDefault(first), stats.GetValueOrDefault(second));
+    }
 
     static Dictionary<uint, int> LocalCached(Item item, ModCatalog mods)
     {

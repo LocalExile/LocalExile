@@ -23,35 +23,21 @@ public static partial class Game
         }
     }
 
-    /// <summary>Whether a Life Flask's recovery applies instantly due to
-    /// <see cref="Stat.LifeFlaskRecoveryIsInstantWhileOnLowLife"/>.</summary>
-    public static bool IsLifeFlaskInstantOnLowLife(bool isLifeFlask, uint currentLife, uint maxLife, Func<uint, int> get) =>
-        isLifeFlask && get(Stat.LifeFlaskRecoveryIsInstantWhileOnLowLife) != 0
-        && FlaskRecovery.LowLife(currentLife, maxLife);
-
-    /// <summary>Whether a Mana Flask's recovery applies instantly due to
-    /// <see cref="Stat.ManaFlaskRecoveryIsInstantWhileOnLowMana"/>.</summary>
-    public static bool IsManaFlaskInstantOnLowMana(bool isManaFlask, uint currentMana, uint maxMana, Func<uint, int> get) =>
-        isManaFlask && maxMana > 0 && (long)currentMana * 2 <= maxMana
-        && get(Stat.ManaFlaskRecoveryIsInstantWhileOnLowMana) != 0;
-
-    /// <summary>Applies <see cref="Stat.RecoverPctMaximumLifeOnManaFlaskUse"/> when the player uses a Mana Flask.
+    /// <summary>Applies <see cref="Stat.RecoverPctMaximumLifeOnManaFlaskUse"/> when the player uses a Mana Flask,
+    /// respecting Vaal Pact (<see cref="LifeRecovery.NonLeechBlocked"/>) and Petrified Blood's non-flask cap.
     /// Returns the amount of Life recovered.</summary>
     public static uint ApplyRecoverMaxLifeOnManaFlaskUseLocked(Player player, bool isManaFlask, Func<uint, int> character)
     {
         if (!isManaFlask || player.PlayerLife == 0 || player.PlayerMaxLife == 0
-            || character(Stat.CannotRecoverLife) != 0)
+            || LifeRecovery.NonLeechBlocked(character))
             return 0;
         int pct = character(Stat.RecoverPctMaximumLifeOnManaFlaskUse);
         if (pct <= 0) return 0;
-        uint cap = LifeCap(player);
-        if (player.PlayerLife >= cap) return 0;
-        uint amount = (uint)Math.Clamp((long)player.PlayerMaxLife * pct / 100, 0, int.MaxValue);
-        if (amount == 0) return 0;
-        uint next = (uint)Math.Min((long)cap, (long)player.PlayerLife + amount);
-        uint gained = next - player.PlayerLife;
-        player.PlayerLife = next;
-        return gained;
+        double carry = 0;
+        uint before = player.PlayerLife;
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
+            player.PlayerMaxLife * (pct / 100d), ref carry);
+        return player.PlayerLife > before ? player.PlayerLife - before : 0;
     }
 
     /// <summary>Final multiplier on Flask Charges gained from Kills from
@@ -62,5 +48,18 @@ public static partial class Game
         if (pct == 0) return 1.0;
         double mult = Math.Max(0.0, (100.0 + pct) / 100.0);
         return double.IsFinite(mult) ? mult : 1.0;
+    }
+
+    /// <summary>Base Flask Charges gained from killing a monster of <paramref name="rarity"/>, scaled by
+    /// <see cref="Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique"/> and
+    /// <see cref="Stat.UniqueJewelFlaskChargesGainedPlusPctFinalFromKills"/>.</summary>
+    public static double ScaledKillFlaskCharges(Player player, MonsterRarity rarity, int grantedPct,
+        IReadOnlyDictionary<uint, int>? playerStats = null)
+    {
+        if (FlaskCharges.FullShortcut) return int.MaxValue;
+        var stats = playerStats ?? PlayerStatValues(player);
+        long finalPct = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique));
+        return FlaskCharges.KillCharges(rarity, ItemsFor(player).Mods, grantedPct) * (finalPct / 100d)
+            * KillFlaskChargesMoreMultiplier(stats);
     }
 }

@@ -253,10 +253,7 @@ public static partial class Game
         return GainFlaskCharges(player, (_, _) =>
         {
             if (killGain is double computed) return computed;
-            var stats = PlayerStatValues(player);
-            long finalPct = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique));
-            double gain = FlaskCharges.KillCharges(rarity, ItemsFor(player).Mods, grantedPct) * finalPct / 100d
-                * KillFlaskChargesMoreMultiplier(stats);
+            double gain = ScaledKillFlaskCharges(player, rarity, grantedPct);
             killGain = gain;
             return gain;
         }, why, killIncrease);

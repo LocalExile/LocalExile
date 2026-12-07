@@ -135,10 +135,11 @@ public static partial class Game
         // only a cache hit per worn item. Otherwise the flag stays absent, which ItemModStats reads as
         // the mod counting as before — and no such mod is worn anyway. The flag rides the stat-sum cache
         // key, so a pinnacle boss entering or leaving presence recomputes the sources.
-        if (WornHasCelestialPresenceMod(player, activeItems))
+        var (hasCelestialPresence, hasUniquePresence) = WornPresenceMods(player, activeItems);
+        if (hasCelestialPresence)
             flags[StatConditions.CelestialBossInPresence] = alive && CelestialBossInPresenceLocked(player, now);
-        if (WornHasUniquePresenceMod(player, activeItems))
-            flags[StatConditions.UniqueEnemyInPresence] = alive && UniqueInPresenceLocked(player, now);
+        if (hasUniquePresence)
+            flags[StatConditions.UniqueEnemyInPresence] = alive && UniqueInPresenceForStatSnapshot(player, now);
         flags["_while_onslaught_is_active"] = onslaught;
         flags["_while_have_onslaught"] = onslaught;
         flags["_during_onslaught"] = onslaught;
@@ -344,27 +345,24 @@ public static partial class Game
     static readonly Store<Player, ConditionalItemPoolState> ConditionalItemPools = new();
 
     /// <summary>Whether any of the given items carries a mod with a nonzero
-    /// <c>local_influence_mod_requires_celestial_boss_presence</c> (Stats 15802, IsLocal): the one
-    /// question the pinnacle-presence flag needs, answered per item from the local-sum cache
-    /// (<see cref="ItemModStats.LocalValue"/>), never a fresh mod scan or <c>ItemModStats.Sum</c>.</summary>
-    static bool WornHasCelestialPresenceMod(Player player, IEnumerable<Item>? activeItems)
+    /// <c>local_influence_mod_requires_celestial_boss_presence</c> (Stats 15802) or
+    /// <c>local_influence_mod_requires_unique_monster_presence</c> (IsLocal): answered in a single pass per item
+    /// from the local-sum cache (<see cref="ItemModStats.LocalValuePair"/>), never a fresh mod scan.</summary>
+    static (bool Celestial, bool Unique) WornPresenceMods(Player player, IEnumerable<Item>? activeItems)
     {
-        if (activeItems is null) return false;
+        if (activeItems is null) return (false, false);
+        bool celestial = false, unique = false;
         var mods = ItemsFor(player).Mods;
         foreach (var item in activeItems)
-            if (ItemModStats.LocalValue(item, mods, Stat.LocalInfluenceModRequiresCelestialBossPresence) != 0)
-                return true;
-        return false;
-    }
-
-    static bool WornHasUniquePresenceMod(Player player, IEnumerable<Item>? activeItems)
-    {
-        if (activeItems is null) return false;
-        var mods = ItemsFor(player).Mods;
-        foreach (var item in activeItems)
-            if (ItemModStats.LocalValue(item, mods, Stat.LocalInfluenceModRequiresUniqueMonsterPresence) != 0)
-                return true;
-        return false;
+        {
+            var (c, u) = ItemModStats.LocalValuePair(item, mods,
+                Stat.LocalInfluenceModRequiresCelestialBossPresence,
+                Stat.LocalInfluenceModRequiresUniqueMonsterPresence);
+            if (c != 0) celestial = true;
+            if (u != 0) unique = true;
+            if (celestial && unique) break;
+        }
+        return (celestial, unique);
     }
 
     static bool IsConditionalPoolStat(uint id, string name) =>
