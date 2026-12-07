@@ -16,8 +16,33 @@ public static partial class Game
     static bool GlacialCascadeHasFinalBurst(string? effect) => effect is "GlacialCascade" or "GlacialCascadeRoyale";
 
     // The number of bursts and travel speed come from the skill data. These collision values are local estimates.
+    internal const int HailrakeGlacialCascade = 3341;
     const int CascadeBaseSpacing = 12;
     const double CascadeInterval = .045;
+
+    static async Task ReleaseHailrakeCascade(Player player, uint id, SpawnedMonster boss, MonsterAttack attack,
+        int action, ushort sequence, double release, (int X, int Y) from, (int X, int Y) aim)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), HailrakeGlacialCascade, boss.Level).Stats;
+        int spikes = Math.Clamp(stats.GetValueOrDefault(Stat.UpheavalNumberOfSpikes), 0, 32);
+        double speed = Math.Max(.1, 1 + stats.GetValueOrDefault(Stat.GlacialCascadeTravelSpeedPlusPct) / 100d);
+        var direction = GroundSlamWave.Direction(from, aim);
+        if (direction == default) return;
+        double radius = attack.AreaRadius * boss.Effects.AreaScaleFactor;
+        for (int i = 0; i < spikes; i++)
+        {
+            if (!await WaitMonsterActionTime(player, id, boss, action, release + i * CascadeInterval / speed))
+                return;
+            var centre = CascadeCentre(from, direction, i);
+            await MonsterAreaHit(player, id, boss, attack, action, centre, radius, sequence);
+        }
+    }
+
+    static (int X, int Y) CascadeCentre((int X, int Y) from, (double X, double Y) direction, int index)
+    {
+        int distance = (index + 1) * CascadeBaseSpacing;
+        return (from.X + (int)Math.Round(distance * direction.X), from.Y + (int)Math.Round(distance * direction.Y));
+    }
 
     // Knockback points along the cascade rather than radially away from an individual burst.
     static (int X, int Y) CascadeKnockbackOrigin((int X, int Y) target, (double X, double Y) direction) =>
@@ -47,8 +72,7 @@ public static partial class Game
             long start = Runtime.Now;
             for (int i = 0; i < spikes; i++)
             {
-                double distance = (i + 1) * CascadeBaseSpacing;
-                var centre = (from.X + (int)Math.Round(distance * direction.X), from.Y + (int)Math.Round(distance * direction.Y));
+                var centre = CascadeCentre(from, direction, i);
                 bool final = hasFinal && i == spikes - 1;
                 CascadeBurst burst = final ? CascadeBurst.Final : hasFinal ? CascadeBurst.Early : CascadeBurst.None;
                 ScheduleContact(start + ProjectileRuntime.Time(i * interval), current, () =>

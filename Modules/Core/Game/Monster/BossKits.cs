@@ -762,6 +762,12 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, projectile),
             };
         }
+        if (effect == HailrakeGlacialCascade)
+            return attack with
+            {
+                AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("GlacialCascade", Get), Get, spell: true),
+                AreaHitsAllPlayers = true,
+            };
         if (effect == BoarBanditReaveEffect)
         {
             int radius = SkillArea.Radius(22, Get, spell: false);

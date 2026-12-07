@@ -2679,6 +2679,13 @@ public static partial class Game
         }
         if (a.AreaRadius > 0 && !area)
         {
+            if (a.Effect == HailrakeGlacialCascade)
+            {
+                for (int replay = 0; replay <= spellRepeats; replay++)
+                    await ReleaseHailrakeCascade(player, id, m, a, action, seq,
+                        startedAt + contactDelay + replay * repeatPeriod, beamOrigin, beamAim);
+                return false;
+            }
             if (a.Effect == BoarBanditReaveEffect)
             {
                 int repeats = BoarReaveRepeats(SkillsFor(player), m.Level);
