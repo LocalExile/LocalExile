@@ -424,6 +424,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.ObjectUse.Add(id, global::MapVaultMechanism.Use);
         GameEvents.ChestsOpened.Add(id, global::MapVaultMechanism.OpenNear);
         GameEvents.MonsterKilled.Add(id, global::MapVaultMechanism.OnMonsterKilled);
+        GameEvents.MonsterKilled.Add(id, global::OlmecsSanctum.OnMonsterKilled);
         GameEvents.PlayerLeaving.Add(id, (player, _) => { global::MapVaultMechanism.Leave(player); return Task.CompletedTask; });
         module.Lifetime.Own(global::MapVaultMechanism.CleanupOnUnload());
         GameEvents.PlayerEntered.Add(id, global::DominusEncounter.OnPlayerEntered);
