@@ -4299,6 +4299,7 @@ public static partial class Game
             m.StageTaken = m.StageRunning = true;
             m.SwingGeneration = null;
             m.ActionGeneration++;   // no queued ordinary order may revive after this stage finishes
+            if ((area ?? m.Target?.Area) is { } stageArea) CancelMonsterAction(stageArea, m);
         }
         return (life, starts);
     }
