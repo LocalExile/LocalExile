@@ -438,6 +438,11 @@ public sealed class StatRound2BigUniquesTests
         Assert.Equal(0, DissolutionOfTheFlesh.ReservedLife(player));
         Assert.Equal(0u, player.PlayerReservedLife);
 
+        var eternalYouthStats = new Dictionary<uint, int>
+        {
+            [Stat.ReserveLifeInsteadOfLossFromDamageForXMs] = 2000,
+            [Stat.KeystoneEternalYouth] = 1,
+        };
         // 4. Dissolution routes Siphoning Charges & Vaal Temptation through normal recovery tick (1000 max, 100 current, 150 dmg -> 150 reserved, alive at 100).
         using (var recoveryFixture = new TriggeredSummonTests.Fixture())
         {
@@ -465,11 +470,6 @@ public sealed class StatRound2BigUniquesTests
             rp.Pools = rp.Pools with { Life = 1000 };
             rp.EnergyShield.SetMaximum(0, refill: false);
             rp.PlayerLife = 500;
-            var eternalYouthStats = new Dictionary<uint, int>
-            {
-                [Stat.ReserveLifeInsteadOfLossFromDamageForXMs] = 2000,
-                [Stat.KeystoneEternalYouth] = 1,
-            };
             // Prime Eternal Youth recharge so it is actively recharging at t=50.0.
             Assert.True(Game.AdvanceKeystoneRecovery(rp, 47.0, 50.0, needsLife: true, eternalYouthStats.GetValueOrDefault) > 0);
             int eyLoss = Game.DamagePlayerHitTyped(rp, 100, 0, 0, 50.0, eternalYouthStats, DamagePacket.Of(DamageType.Physical, 100, 100));
@@ -545,9 +545,13 @@ public sealed class StatRound2BigUniquesTests
             Assert.Equal(1u, rp.PlayerLife);
             Assert.Equal(900, DissolutionOfTheFlesh.ReservedLife(rp));
             DissolutionOfTheFlesh.Reset(rp);
+        }
 
-            // 9. Dissolution + Eternal Youth + ground damage through Player.ResolveRecoveryOverTimeLoss:
-            //    500/1000 Life, 100 ground damage -> 100 reserved, Life stays 500, recharge continues.
+        // 9. The recovery step owns the lethal reservation until it commits death. Use a fresh
+        // actor so the preceding Vaal cast's queued output cannot reconcile this actor's pools.
+        using (var groundFixture = new TriggeredSummonTests.Fixture(waiveRequirements: false))
+        {
+            var rp = groundFixture.Player;
             rp.Pools = rp.Pools with { Life = 1000 };
             rp.EnergyShield.SetMaximum(0, refill: false);
             rp.PlayerLife = 500;
