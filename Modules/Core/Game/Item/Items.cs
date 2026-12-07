@@ -3463,6 +3463,11 @@ public static partial class Game
         var d = done.Displaced;
         if (consumed.Length != 0) removedIds = [.. removedIds, .. consumed];
         var added = done.Placed;
+        if (AssembleVaalAspects(player, items, done.Row, done.Placed) is { } assembled)
+        {
+            added = assembled.Jewel;
+            removedIds = [.. removedIds, .. assembled.Consumed];
+        }
         await Send(player, InstanceItems.InventoryChange(target, items.NextRevision(done.Row), removedIds, [added]),
             $"0x00bf inventory {target}: add item {added.Id} at ({added.X}, {added.Y})"
                 + (removedIds.Length == 0 ? "" : $", remove {string.Join(", ", removedIds)}"));

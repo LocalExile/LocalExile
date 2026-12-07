@@ -1772,6 +1772,23 @@ public sealed partial class PlayerInventories
         return true;
     }
 
+    /// <summary>Replaces unchanged pieces with a one-cell item at the first piece's position.</summary>
+    public InventoryItem? AssemblePieces(byte row, IReadOnlyList<InventoryItem> pieces, Item result)
+    {
+        if (pieces.Count == 0 || pieces.Select(piece => piece.Id).Distinct().Count() != pieces.Count) return null;
+        InventoryItem placed;
+        lock (_lock)
+        {
+            var list = ItemsIn(row);
+            if (pieces.Any(piece => _offered.ContainsKey(piece.Id) || !list.Contains(piece))) return null;
+            foreach (var piece in pieces) list.Remove(piece);
+            placed = new(_nextItemId++, pieces[0].X, pieces[0].Y, result);
+            list.Add(placed);
+        }
+        Persist();
+        return placed;
+    }
+
     /// <summary>Takes an item out of an inventory; null when it is not there.</summary>
     public InventoryItem? Remove(byte row, uint itemId)
     {
