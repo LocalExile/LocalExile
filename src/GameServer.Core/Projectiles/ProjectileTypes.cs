@@ -445,12 +445,16 @@ public sealed class ProjectileEntity
     internal ProjectileEntity AreaSnapshot() => (ProjectileEntity)MemberwiseClone();
 }
 
+public enum ProjectilePassage { None, Pierce, Fork }
+
 public sealed record ProjectileDamage(ProjectileEntity Projectile, ProjectileActorKey Target, long At, string Stage,
     ProjectileVector Position, double Multiplier = 1)
 {
     public int Phase { get; } = Projectile.Phase;
     /// <summary>Selects the host's area offensive snapshot without changing direct-hit admission.</summary>
     public bool IsArea { get; init; }
+    /// <summary>The continuation selected for this direct contact, before the hit changes the flight.</summary>
+    public ProjectilePassage Passage { get; init; }
 }
 
 public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity Projectile, long At,

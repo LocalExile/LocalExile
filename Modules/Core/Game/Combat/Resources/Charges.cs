@@ -15,7 +15,7 @@ public static partial class Game
 
     // The charges an area change hands on, by the destination's ticket (Transfer): kept with the duration they had left.
     // A ticket nobody connects with (a failed load) is forgotten after a few minutes.
-    public static readonly ConcurrentDictionary<uint, (DateTime At, List<Charges.Carried> Charges)> CarriedCharges = new();
+    public static readonly ConcurrentDictionary<uint, (DateTime At, List<Charges.Carried> Charges, int PreparedFrenzyArrows)> CarriedCharges = new();
 
     public static ChargeSession ChargesOf(Player player) => ChargeSessions.GetValue(player, _ => new ChargeSession(player.PlayerChargeState,
         (type, at) => player.RecentEvents.Record(type switch
@@ -239,12 +239,13 @@ public static partial class Game
     // it); this one call is the rule. A dead player carries nothing (Resurrect in Town changes area while dead).
     public static void CarryCharges(Player player, uint ticket)
     {
-        List<Charges.Carried> carried;
-        if (player.PlayerLife == 0) ChargesOf(player).Die();
-        carried = ChargesOf(player).State.Carry(AreaTime(player));
+        var session = ChargesOf(player);
+        if (player.PlayerLife == 0) session.Die();
+        var carried = session.State.Carry(AreaTime(player));
         foreach (var (old, entry) in CarriedCharges)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedCharges.TryRemove(old, out _);
-        if (carried.Count > 0) CarriedCharges[ticket] = (DateTime.UtcNow, carried);
+        if (carried.Count > 0 || session.PreparedFrenzyArrows > 0)
+            CarriedCharges[ticket] = (DateTime.UtcNow, carried, session.PreparedFrenzyArrows);
     }
 
     // The character's stat sources with its charges (CharacterStatSources): Character.ot's per-charge stats, what the
@@ -576,6 +577,7 @@ public static partial class Game
         if (CarriedCharges.TryRemove(player.Ticket, out var entry) && entry.Charges is var carried)
             {
                 session.State.Restore(carried, updates.Schedule.Now(player));
+                session.RestoreFrenzyArrows(entry.PreparedFrenzyArrows);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
                     string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)} ({c.Remaining:0.0} s left)")));
             }

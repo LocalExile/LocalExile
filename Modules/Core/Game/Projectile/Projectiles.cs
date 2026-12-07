@@ -1139,7 +1139,8 @@ public static partial class Game
                     HitIncrease = conditional.HitIncrease + trajectoryIncrease + remainingIncrease + previousHitIncrease,
                     AilmentIncrease = conditional.AilmentIncrease + remainingIncrease,
                     AddedPhysical = addedPhysical,
-                    AddedFire = FlameWallAddedFire(contact.Projectile),
+                    AddedFire = FlameWallAddedFire(contact.Projectile).Add(projectileContact
+                        ? shot.ArrowFirePerPierce.Scale(contact.Projectile.EnemiesPierced) : default),
                 };
             }
             int targetWebs = target.SpiderWebs.Count(at);
@@ -1330,7 +1331,8 @@ public static partial class Game
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
                 at: at, targetId: contact.Target.Id, melee: false,
                 extraIncreased: MasteryMechanics.ArrowDistanceCriticalIncrease(
-                    contact.Projectile.Distance, player, shot.SkillStats, shot.Spell, !shot.Spell && shot.WeaponClass == "Bow"));
+                    contact.Projectile.Distance, player, shot.SkillStats, shot.Spell, !shot.Spell && shot.WeaponClass == "Bow")
+                    + (contact.Passage == ProjectilePassage.Fork ? (long)shot.ForkingArrowCriticalIncrease : 0));
             if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
                 && !contact.Projectile.Profile.CannotPierce && !contact.Projectile.Profile.StopOnEnemy
                 // Only a target this contact pierces: an earlier pierce does not make the next target a pierced one.
@@ -1345,6 +1347,8 @@ public static partial class Game
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
                 ? ActorScale.Saturate((long)shot.CriticalMultiplier + bonus) : shot.CriticalMultiplier;
+            if (contact.Passage == ProjectilePassage.Pierce)
+                criticalMultiplier = ActorScale.Saturate((long)criticalMultiplier + shot.PiercingArrowCriticalMultiplier);
             int sourceMultiplier = StunnedTargetCriticalMultiplier(target,
                 CriticalMultiplierWithWeapon(criticalMultiplier, target, weaponLocal), player, shot.SkillStats, at);
             int multiplier = CriticalMultiplierOn(target, sourceMultiplier, shot.TargetCritical, at, shot.NoExtraCriticalDamage);
@@ -1392,7 +1396,7 @@ public static partial class Game
             ImpaleState.BleedingContact? impaleBleeding = null;
             if (!immune && !outsideWeapon)
             {
-                var rules = shot.ImpaleFor(critical);
+                var rules = shot.ImpaleFor(critical, contact.Projectile.Distance);
                 long impaleMultiplier = shot.NoExtraCriticalDamage ? sourceMultiplier
                     : sourceMultiplier + shot.TargetCritical.LifeBonus(target)
                         + (target.MaxLife > 0 && target.Life >= target.MaxLife ? shot.TargetCritical.FullLife : 0);

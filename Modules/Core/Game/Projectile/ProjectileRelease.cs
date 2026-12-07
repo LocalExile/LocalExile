@@ -15,6 +15,9 @@ public static partial class Game
     public static bool ArrowsForSkill(int effect) =>
         Skills.IsAttack(effect) && Skills.WeaponRestrictions(effect).Contains(BowClassRow);
 
+    static DamageRange ArrowFirePerPierce(Func<uint, int> get) => new(
+        get(Stat.MinimumArrowFireDamageAddedForEachPierce), get(Stat.MaximumArrowFireDamageAddedForEachPierce));
+
     /// <summary>Tornado Shot's primary arrow travels only to the targeted location, then releases its child group;
     /// it must not keep flying to the generic projectile range. Arrow Nova's payload arrow lands at the aim before its
     /// volley, so it stops there too. Other projectiles keep their full range.</summary>
@@ -490,6 +493,7 @@ public static partial class Game
         int Get(uint k) => k switch
         {
             Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
+            Stat.NumberOfAdditionalArrows => ActorScale.Add(k, merged.GetValueOrDefault(k), preparedArrows),
             Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Add(k, merged.GetValueOrDefault(k), extraPlacedChains),
             _ => merged.GetValueOrDefault(k),
         };
@@ -607,11 +611,12 @@ public static partial class Game
                 : HandAccuracy(player, swingHand, playerStats, exertedAccuracyIncrease);
         int damagePerChain = Get(Stat.ProjectileDamagePlusPctPerChain);
         int damagePerPierce = Get(Stat.ProjectileDamagePlusPctPerPiercedEnemy);
+        var arrowFirePerPierce = projectileAttack && bowAttack && attackSource?.Bow == true ? ArrowFirePerPierce(Get) : default;
         int damagePerRemainingChain = Get(Stat.ProjectileDamagePlusPctPerRemainingChain);
         int damagePerPreviousHit = SkillsFor(player).EffectId(gem.Effect) is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowAltY"
             ? Get(Stat.SpectralThrowDamageForEachEnemyHitWithSpectralWeaponPlusPct) : 0;
         bool trackTrajectoryDamage = damagePerChain != 0 || damagePerPierce != 0 || damagePerRemainingChain != 0
-            || damagePerPreviousHit != 0;
+            || damagePerPreviousHit != 0 || !arrowFirePerPierce.IsZero;
         int criticalMultiplier = SupportedCriticalMultiplier(player, skillId, handWeapon);
         if (!spell && criticalRoll.AmbushExerted)
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, criticalRoll.AmbushCritMultiplier);
@@ -636,6 +641,8 @@ public static partial class Game
             spell, rating, chance, criticalMultiplier, gem.Name)
         {
             DistanceCritical = distanceCritical,
+            ForkingArrowCriticalIncrease = projectileAttack && bowAttack ? Get(Stat.CriticalStrikeChancePlusPctForForkingArrows) : 0,
+            PiercingArrowCriticalMultiplier = projectileAttack && bowAttack ? Get(Stat.CriticalStrikeMultiplierForArrowsThatPiercePlus) : 0,
             WeaponAttack = weaponAttack,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
             FreezingBowTrigger = weaponAttack && totem is null && swingHand == AttackHand.Main && attackSource?.Bow == true
@@ -666,6 +673,7 @@ public static partial class Game
             DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPreviousHit = damagePerPreviousHit,
             DamageIncreasePerPierce = damagePerPierce,
+            ArrowFirePerPierce = arrowFirePerPierce,
             DamageMoreAfterPierce = Get(Stat.ProjectileDamagePlusPctFinalIfPiercedEnemy),
             DamageMorePerElementalAilment = effect == SpectrumHitEffect
                 ? Get(Stat.ElementalHitDamagePlusPctFinalPerEnemyElementalAilment) : 0,
@@ -691,6 +699,7 @@ public static partial class Game
                     || Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnKillPct) > 0) ? admittedGem : null,
             Penetration = Penetration.Of(playerStats, Stats, !spell, own, local), ResistanceMods = HitResistMods(playerStats, own, local),
             ImpaleSettings = impale.Base, CriticalImpaleSettings = criticalImpale, ImpaleMasteries = new(impale),
+            MaxDistanceImpaleEffect = Get(Stat.ImpaleEffectPlusPctMaxAsDistanceTravelledIncreases),
             AccuracyProfile = accuracy, CriticalRoll = criticalRoll,
             Leech = HitLeechSources(playerStats, !spell, own, weaponAttack ? local : null, secondary: hitInputs?.Secondary == true), WeaponLocal = local,
             ImpaleChance = spell ? 0 : Get(Stat.ImpaleOnHitPctChance),

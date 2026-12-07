@@ -40,6 +40,20 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     int pendingLife;
     int pendingSelfColdDamage;
     bool enduranceChargeLost;
+    int appliedPreparedFrenzyArrows;
+
+    internal int PreparedFrenzyArrows { get; private set; }
+
+    internal void RestoreFrenzyArrows(int count) => PreparedFrenzyArrows = count;
+
+    internal int TakeFrenzyArrows()
+    {
+        int count = PreparedFrenzyArrows;
+        if (count == 0) return 0;
+        PreparedFrenzyArrows = 0;
+        Woken?.Invoke();
+        return count;
+    }
 
     static readonly Charges.Limits Default = new(ChargePanelStats.BaseMaximumCharges, 0, Charges.BaseDurationMs);
 
@@ -110,6 +124,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         }
         foreach (var p in ChargeGains.Periodics) Record(p.Stat);
         foreach (uint name in ChargeTriggers.Observed) Record(name);
+        Record(Stat.BowAttacksTurnFrenzyChargesIntoAdditionalArrows);
         Record(Stat.KeystoneQuietMight);
         Record(Stat.KeystoneConduit);
         Record(Stat.EnduranceOnlyConduit);
@@ -143,6 +158,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         Array.Fill(holdPresentationUntil, double.NegativeInfinity);
         pendingSelfColdDamage = 0;
         enduranceChargeLost = false;
+        PreparedFrenzyArrows = 0;
         return any;
     }
 
@@ -365,8 +381,9 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         foreach (var type in Charges.Types)
             if (State.Clamp(type, limits[(int)type])) log.Add($"{Charges.Name(type)} charges down to the maximum {limits[(int)type].Maximum}");
         Settle(now, rng ?? Random.Shared, log);
-        bool changed = false;
-        foreach (var type in Charges.Types)
+        bool changed = appliedPreparedFrenzyArrows != PreparedFrenzyArrows;
+        appliedPreparedFrenzyArrows = PreparedFrenzyArrows;
+        foreach (var type in Charges.StoredTypes)
         {
             int count = Effective(type);
             if (count != applied[(int)type]) { applied[(int)type] = count; changed = true; }
@@ -455,6 +472,12 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple): only the gain that reaches it.
         if (before < l.Maximum && now2 >= l.Maximum && !Converted(gain.Type))
         {
+            if (gain.Type == ChargeType.Frenzy && Observed(Stat.BowAttacksTurnFrenzyChargesIntoAdditionalArrows) > 0
+                && now2 > l.Minimum)
+            {
+                PreparedFrenzyArrows = now2 - l.Minimum;
+                Apply(new(ChargeType.Frenzy, ChargeGains.Gain.All, "The Gluttonous Tide"), now, rng, log);
+            }
             if (gain.Type == ChargeType.Power && Observed(ChargeTriggers.ColdDamageOnMaximumPower) is int selfCold and > 0)
             {
                 pendingSelfColdDamage = ActorScale.Saturate((long)pendingSelfColdDamage + selfCold);

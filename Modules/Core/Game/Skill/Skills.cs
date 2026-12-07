@@ -926,6 +926,9 @@ public static partial class Game
                 stats[Stat.ProjectileSpeedPlusPct] = OrbitingBallLightningSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
             else if (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(skills.EffectId(effect)))
                 stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
+            if (projectileAttack && ArrowsFor(player, effect) && ChargesOf(player).PreparedFrenzyArrows is > 0 and var preparedArrows)
+                stats[Stat.NumberOfAdditionalArrows] = ActorScale.Add(Stat.NumberOfAdditionalArrows,
+                    stats.GetValueOrDefault(Stat.NumberOfAdditionalArrows), preparedArrows);
             ApplyProjectilePanelStats(effect, stats);
             // These native actions read the derived fall speed directly from the network skill record.
             var summon = SummonData.Find(effectId);

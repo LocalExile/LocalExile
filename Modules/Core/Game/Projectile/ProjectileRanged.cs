@@ -131,6 +131,8 @@ public static partial class Game
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
             DistanceCritical = distanceCritical,
+            ForkingArrowCriticalIncrease = wand ? 0 : Get(Stat.CriticalStrikeChancePlusPctForForkingArrows),
+            PiercingArrowCriticalMultiplier = wand ? 0 : Get(Stat.CriticalStrikeMultiplierForArrowsThatPiercePlus),
             WeaponAttack = true,
             WeaponClass = sourceWeapon.ItemClass,
             BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
@@ -143,6 +145,7 @@ public static partial class Game
             DamageIncreasePerChain = damagePerChain,
             DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPierce = damagePerPierce,
+            ArrowFirePerPierce = wand ? default : ArrowFirePerPierce(Get),
             Spider = new(raw, conversion, character, character, true, false, false, true, [], OrdinaryRangedSkillTypes, 1,
                 WieldingWand: sourceWeapon.WieldingWand, Volatile: false,
                 Local: sourceWeapon.LocalSources,
@@ -164,6 +167,8 @@ public static partial class Game
             Penetration = captured.Penetration, ResistanceMods = captured.ResistanceMods, ImpaleChance = captured.ImpaleChance,
             ImpaleSettings = captured.ImpaleSettings,
             ImpaleMasteries = new(impale),
+            MaxDistanceImpaleEffect = ActorScale.Saturate((long)Get(Stat.ImpaleEffectPlusPctMaxAsDistanceTravelledIncreases)
+                + ownStats.GetValueOrDefault(Stat.ImpaleEffectPlusPctMaxAsDistanceTravelledIncreases)),
             AccuracyProfile = captured.AccuracyProfile,
             Ignite = VoraciousFlame(IgniteWithTargetCondition(ailmentRows, ailmentContext, raw, conversion, Get, Get, 0, player: player), Get),
             Poison = PoisonSettingsFrom(ailmentRows, "main_hand", Get, sourceWeapon.LocalSources,
@@ -231,7 +236,9 @@ public static partial class Game
     {
         var weapon = WeaponProfileFor(player, activeSet: true);
         if (!player.Connection.LockstepClient || OrdinaryRangedAttack.ProjectileId(weapon) is not { } projectileId) return [];
-        int Get(uint key) => character.GetValueOrDefault(key);
+        int preparedArrows = weapon.Bow ? ChargesOf(player).PreparedFrenzyArrows : 0;
+        int Get(uint key) => key == Stat.NumberOfAdditionalArrows
+            ? ActorScale.Add(key, character.GetValueOrDefault(key), preparedArrows) : character.GetValueOrDefault(key);
         int n = OrdinaryRangedProfile(player, projectileId, weapon.Bow, Get).Count;
         return weapon.Bow
             ? [(Stat.TotalNumberOfProjectilesToFire, n), (Stat.VirtualTotalNumberOfProjectiles, n),
