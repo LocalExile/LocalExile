@@ -161,6 +161,15 @@ reward pool rolls them. An area with a Breach Hive spawns no Abyss (3.29.2): the
 the Abyssal Depths ("rarely" on the wiki; 10% ESTIMATED, `abyss.natural_depths.chance_pct`), rolled once per encounter and
 following its monster family (Lich). Not checked in the client.
 
+3.29 parity (not checked in the client). Pit and crack minimap icons use the MinimapIcons row names (`AbyssPitActive`/`Inactive`,
+`AbyssCrackActive`/`Inactive`, the final pit `AbyssChestActive`); the mapping is an ESTIMATE, the official captures sent none.
+Ulaman and Amanamu get +25% life (3.29.1 notes) through `GameEvents.MonsterSpawnStats`; after the kill three different
+`DepthsLargeChest` rows (random, ESTIMATED) appear. The server has no Spire immunity phase to remove.
+Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow through a module-side `MapOpening` recipe, because
+the client's head-socket window has no server path and `MapDeviceRecipes` row 73 lists a dummy item. Eyes drop from Ulaman and
+Amanamu (20%) and Kurgal (50%, preliminary); Zorath's immunity (15 s at half life), unique pool and Crystalfall 10% are
+estimated from poewiki/poedb. The four Historic Abyss jewels have no mods in `unique_item_mods` yet.
+
 **Testing:** `Game_LEAGUE_CHANCES=Anarchy=100` (CoreLeagues ids, comma-separated) gives that chance in every area the
 Gateway populates. `Game_ENCOUNTERS_AT_ARRIVAL=1` places each encounter about 12 cells from where the player arrives.
 

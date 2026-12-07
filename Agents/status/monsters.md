@@ -225,6 +225,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Abyss: pit, crack arms, wave, reward chest per instance. [Docs](../docs/game/league-encounters.md)
   3.29 (not checked in the client): the only source of Abyss Jewels and Stygian Vises, and level 78+ pits can open
   the Abyssal Depths unaided (10% ESTIMATED).
+  3.29 parity (not checked in the client): minimap icons for open and closed pits and cracks (row names, ESTIMATE).
+  Abyssal Lich fights: Ulaman and Amanamu have +25% life and three Lightless Abyssal chests appear after the kill
+  (kinds ESTIMATED).
+  No Spire immunity phase.
+  Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow.
+  The Eyes drop from Ulaman and Amanamu (20%) and Kurgal (50%, preliminary).
+  Zorath is immune for 15 s at half life (ESTIMATED) and drops one guaranteed unique plus Crystalfall Support (10%).
+  Known gap: the four Historic Abyss jewels have no mods in `unique_item_mods`.
 - Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`),
   Take Item/Rucksack, Rematch Warrants, temporary recruits, persistent 3-slot permanent roster (`Mercenary1..3`),
   full `CanMercenaryEquipItem` validation, companion owned-skills/weapon-scaled AI/auras/taunt/recoup/death/revive,
