@@ -132,9 +132,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Gemcutter's Prism** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
 - **Ancient Orb** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch
   rerolls".
-- **Orb of Chance** (local rule): upgrades eligible Normal bases into chanceable Uniques weighted by
-  `ItemDrops.UniqueWeight` (excluding Synthesised, Fractured, Eldritch-implicit, encounter-only, Replica, Foulborn,
-  corrupted, mirrored, and zero-weight uniques), preserving enchants, base implicits, `Note`, and `ContentData`.
+- **Orb of Chance** (local rule): upgrades Normal bases into chanceable Uniques weighted by `ItemDrops.UniqueWeight`
+  (excludes Synthesised/Fractured/encounter-only/Replica/Foulborn/corrupted/mirrored; refuses Eldritch implicits).
   Docs: [13](../docs/protocol/13-items.md), "Orb of Chance", [admission](../docs/re/chance-coe.md).
 - **Vaal Orb and corruption** (fresh client check pending): full 3.29 retail outcomes across gems, equipment (normal
   through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, one of several implicits
@@ -212,5 +211,5 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Most uniques and special mods (#60) and chancing to a unique; currency beyond the orbs above; support gems and links.
+- Most uniques and special mods (#60); currency beyond the orbs above; support gems and links.
   Docs: [13](../docs/protocol/13-items.md), "Open".

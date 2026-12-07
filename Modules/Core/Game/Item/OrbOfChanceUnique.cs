@@ -62,13 +62,11 @@ public static class OrbOfChanceUnique
         if (!TryAdmit(catalog, rolls, item, out var type))
             return null;
 
-        // Synthesised, Fractured, and Eldritch-implicit Normal bases cannot chance into Uniques in PoE 3.29.
-        if (!item.Synthesised && item.FracturedCount == 0 && !rolls.HasEldritchImplicit(item))
+        // Synthesised and Fractured Normal bases cannot chance into Uniques in PoE 3.29 (Eldritch-implicit
+        // targets are already refused by TryAdmit before spending the orb).
+        if (!item.Synthesised && item.FracturedCount == 0)
         {
-            var cache = GetCache(catalog, uniques, drops);
-            if (cache.ByBase.TryGetValue(type.Id, out var pool)
-                && pool.Candidates.Length > 0
-                && pool.TotalWeight > 0)
+            if (CandidatesFor(catalog, uniques, drops, type.Id) is { Candidates.Length: > 0, TotalWeight: > 0 } pool)
             {
                 double uniqueChance = pool.EffectiveUniqueChance;
                 if (uniqueChance > 0 && random.NextDouble() < uniqueChance)
@@ -210,12 +208,13 @@ public static class OrbOfChanceUnique
     {
         type = null!;
         if (item.Rarity != ItemRarity.Normal
-            || item.Corrupted
+            || ItemModStats.IsLockedByCorruption(item, catalog.Mods)
             || item.Mirrored
             || item.Vestigial
             || !item.Components.Contains("Mods")
             || item.Components.Contains("Flask")
-            || item.Components.Contains("Tincture"))
+            || item.Components.Contains("Tincture")
+            || rolls.HasEldritchImplicit(item))
             return false;
 
         if (catalog.ByHash(item.TypeHash) is not { Supported: true, Unmodifiable: false } found
@@ -267,14 +266,18 @@ public static class OrbOfChanceUnique
             Split = target.Split,
             Note = target.Note,
             ContentData = target.ContentData,
+            Corrupted = target.Corrupted,
             Mods = mergedMods,
             Identified = true,
         };
 
-        // Enforce mandatory fixed-socket unique overrides (Tabula Rasa 6W6L, Kaom's Heart no-sockets, Abyssal/fixed
-        // sockets). When gems are socketed, allow only overrides that preserve every gem without dropping or changing
-        // a socket into an incompatible colour; otherwise fall through so gems are never lost and illegal sockets
-        // (such as a socketed Kaom's Heart) are never created.
+        // Only invoke UniqueCatalog.WithUniqueSockets when the unique itself mandates fixed sockets (Tabula Rasa
+        // 6W6L, Kaom's Heart/Roots/Grey Spire no-sockets, Wraithlord Abyssal, Malachai's Artifice/The Squire all-white,
+        // Maloney's Mechanism / The Geomantic Gyre fixed socket count). Ordinary Unset Ring / Ornate Quiver uniques
+        // whose base implicit grants local_has_X_sockets must keep their existing socket colour and gem untouched.
+        if (!RequiresUniqueFixedSockets(chanced, targetType, definition, catalog))
+            return chanced;
+
         bool hasSocketedGem = false;
         for (int i = 0; i < target.Sockets.Count; i++)
         {
@@ -286,12 +289,10 @@ public static class OrbOfChanceUnique
         }
 
         var withFixedSockets = UniqueCatalog.WithUniqueSockets(chanced, targetType, catalog, random, fixedOnly: true);
-        if (!hasSocketedGem)
+        if (!hasSocketedGem || ReferenceEquals(withFixedSockets, chanced))
             return withFixedSockets;
 
-        if (ReferenceEquals(withFixedSockets, chanced))
-            return chanced;
-
+        bool noWhite = ItemModStats.Local(chanced, catalog.Mods).ContainsKey(Stat.LocalSocketsCannotBeWhite);
         var preserved = new ItemSocket[withFixedSockets.Sockets.Count];
         for (int i = 0; i < preserved.Length; i++)
             preserved[i] = withFixedSockets.Sockets[i];
@@ -304,13 +305,65 @@ public static class OrbOfChanceUnique
             if (i >= preserved.Length)
                 return null;
             var nextColour = preserved[i].Colour;
-            if (nextColour == SocketColour.Abyss
-                || (nextColour != SocketColour.White && nextColour != target.Sockets[i].Colour))
+            if (nextColour == SocketColour.Abyss)
                 return null;
-            preserved[i] = preserved[i] with { Gem = gem };
+            if (nextColour == SocketColour.White)
+            {
+                preserved[i] = preserved[i] with { Gem = gem };
+                continue;
+            }
+            var targetColour = target.Sockets[i].Colour;
+            if (targetColour == SocketColour.Abyss || (noWhite && targetColour == SocketColour.White))
+                return null;
+            // Count-expanding/fixed-count uniques without a fixed colour constraint (e.g. Maloney's Mechanism,
+            // The Geomantic Gyre) roll random colours; preserve the socketed slot's colour so the gem stays legal.
+            preserved[i] = new ItemSocket(targetColour, gem);
         }
 
         return withFixedSockets with { Sockets = preserved };
+    }
+
+    static bool RequiresUniqueFixedSockets(Item chanced, ItemCatalog.BaseType targetType,
+        UniqueCatalog.Definition definition, ItemCatalog catalog)
+    {
+        if (chanced.Rarity == ItemRarity.Unique
+            && targetType.Id == "Metadata/Items/Armours/BodyArmours/BodyInt1")
+        {
+            bool hasExplicit = false;
+            for (int i = 0; i < chanced.Mods.Count; i++)
+            {
+                if (chanced.Mods[i].Section == ModSection.Explicit)
+                {
+                    hasExplicit = true;
+                    break;
+                }
+            }
+            if (!hasExplicit)
+                return true;
+        }
+
+        bool uniqueOwnsImplicits = definition.Implicits is not null;
+        for (int i = 0; i < chanced.Mods.Count; i++)
+        {
+            var mod = chanced.Mods[i];
+            if (mod.Section is not (ModSection.Explicit or ModSection.Hidden)
+                && !(uniqueOwnsImplicits && mod.Section == ModSection.Implicit))
+                continue;
+            if (catalog.Mods.ByHash(mod.Hash) is not { } row)
+                continue;
+            for (int s = 0; s < row.Stats.Count; s++)
+            {
+                if (row.Stats[s].Id is Stat.LocalHasNoSockets
+                    or Stat.LocalHasXAbyssSockets
+                    or Stat.LocalCannotHaveNonAbyssalSockets
+                    or Stat.LocalSixLinkedRandomSockets
+                    or Stat.LocalAllSocketsAreWhite
+                    or Stat.LocalHasXSockets)
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     static bool HasAlternateVariantBase(UniqueCatalog.Variant[] variants)
