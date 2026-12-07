@@ -32,6 +32,12 @@ public sealed class DescendancyCatalog
 
     public static int BonusPoints(byte row) => row is >= 1 and <= 3 ? WildwoodPoints : 0;
 
+    /// <summary>Whether <paramref name="row"/> is one of Affliction's Wildwood specialisations (rows 1..3).</summary>
+    public static bool IsWildwood(byte row) => row is >= 1 and <= 3;
+
+    /// <summary>Whether <paramref name="row"/> is a 3.29 Bloodline class (rows 4+).</summary>
+    public static bool IsBloodline(byte row) => row >= 4;
+
     /// <summary>The quest flag that gates a row, or null when its <c>UnlockCondition</c> is empty. The three Wildwood
     /// rows are switched at their Wildwood NPC, which sets the Azmeri class flag; the Bloodline rows carry no condition
     /// in <c>Descendancy.dat</c>.</summary>

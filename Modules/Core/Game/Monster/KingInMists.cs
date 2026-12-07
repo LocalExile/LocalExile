@@ -267,6 +267,8 @@ public static class KingInMists
     public static void CommitKill(KillContext kill)
     {
         if (kill.VarietyId != Boss3 || kill.Player.Layout.Id != "AzmeriLeagueBoss") return;
+        if (Descendancies.Find("KingInTheMists") is { } bloodline)
+            RecordBloodlineDefeat(kill.Player, bloodline.Index);
         var instance = kill.Player.Instance;
         kill.Later(() => RevealAltar(kill.Player, instance));
     }
@@ -325,7 +327,7 @@ public static class KingInMists
         if (!PlayerActionCurrent(player, action)) return true;
         if (PlayerWalk.InWalkUpRange(stop, (altar.X, altar.Y), altar.Reach)
             && Descendancies.Find("KingInTheMists") is { } bloodline)
-            await OpenDescendancySelector(player, bloodline.Index);
+            await TryOpenBloodlineAltar(player, bloodline.Index);
         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
             still: () => PlayerActionCurrent(player, action));
         return true;

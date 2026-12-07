@@ -705,14 +705,63 @@ public static class CharacterSaves
     /// specialisations, the 3.29 Bloodline classes); 0 clears it. The nodes belong to that row's tree. The expected row
     /// and nodes are the connection's copy: a newer selection or allocation makes this write fail like the main
     /// ascendancy's snapshot, instead of replacing it.</summary>
+    public const string UnlockedDescendanciesModuleKey = "descendancy.unlocked";
+
+    /// <summary>Returns all unlocked Descendancy.dat rows saved on <paramref name="save"/> (from
+    /// <see cref="UnlockedDescendanciesModuleKey"/> in <see cref="Save.ModuleData"/> and <see cref="Save.Descendancy"/>).</summary>
+    public static List<byte> UnlockedDescendanciesOf(Save? save)
+    {
+        var set = new HashSet<byte>();
+        if (save?.ModuleData?.TryGetValue(UnlockedDescendanciesModuleKey, out string? raw) == true
+            && !string.IsNullOrWhiteSpace(raw))
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<List<byte>>(raw, Opts) is { } list)
+                    foreach (byte b in list)
+                        if (b != 0) set.Add(b);
+            }
+            catch (JsonException) { }
+        }
+        if (save?.Descendancy is { } active && active != 0) set.Add(active);
+        return [.. set.Order()];
+    }
+
+    static Dictionary<string, string>? WithUnlockedDescendancy(Save s, byte row)
+    {
+        if (row == 0) return s.ModuleData;
+        var set = new HashSet<byte>(UnlockedDescendanciesOf(s)) { row };
+        string json = JsonSerializer.Serialize<List<byte>>([.. set.Order()], Opts);
+        if (s.ModuleData?.TryGetValue(UnlockedDescendanciesModuleKey, out string? existing) == true && existing == json)
+            return s.ModuleData;
+        return new Dictionary<string, string>(s.ModuleData ?? []) { [UnlockedDescendanciesModuleKey] = json };
+    }
+
     public static void SetDescendancy(string character, byte row, IEnumerable<ushort>? nodes = null,
         byte? expectedRow = null, IReadOnlySet<ushort>? expectedNodes = null) =>
         Update(character, s =>
         {
             if (expectedRow is { } expected && (s.Descendancy ?? 0) != expected) throw new PassiveProgressConflictException();
             if (expectedNodes is not null && !expectedNodes.SetEquals(s.DescendancyNodes ?? [])) throw new PassiveProgressConflictException();
-            return s with { Descendancy = row, DescendancyNodes = [.. nodes ?? []] };
+            return s with
+            {
+                Descendancy = row,
+                DescendancyNodes = [.. nodes ?? []],
+                ModuleData = WithUnlockedDescendancy(s, row),
+            };
         });
+
+    /// <summary>Records <paramref name="row"/> as an unlocked Descendancy.dat row on <paramref name="character"/> without
+    /// changing the currently active row or its allocated nodes.</summary>
+    public static void UnlockDescendancy(string character, byte row)
+    {
+        if (row == 0) return;
+        Update(character, s =>
+        {
+            var next = WithUnlockedDescendancy(s, row);
+            return ReferenceEquals(next, s.ModuleData) ? s : s with { ModuleData = next };
+        });
+    }
 
     /// <summary>
     /// Main ascendancy identity, its own nodes/point awards and any associated ordinary-node/refund changes commit in

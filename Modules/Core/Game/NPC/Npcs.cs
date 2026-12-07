@@ -309,6 +309,7 @@ public static partial class Game
         // A scripted row's end (FinishNPCChat, DoNPCChat, a screen, a move): after its talk, or now when it has none.
         if (EndsWithScript(talk)
             && (talk.Category is "Gossip" or "Quests" or "QuestReward"
+                || talk.OpenDescendancyScreen is not null
                 || (talk.OpensScreen is { } openScreen && ScriptScreens.ContainsKey(openScreen)))
             && talk.RewardOffer is null)
         {
@@ -325,6 +326,7 @@ public static partial class Game
                 if (await GameEvents.AnyNpcOption(option)) return true;
                 if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch
                     && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen))
+                    && talk.OpenDescendancyScreen is null
                     && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0)
                 {
                     var events = talk.RulesetEvents;

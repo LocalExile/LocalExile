@@ -105,6 +105,9 @@ public static partial class Game
         // The layer's start is implicit, like an ascendancy start: sending it in 0x33 would allocate it and spend a point.
         player.Character.DescendancyNodes.Clear();
         foreach (ushort n in save?.DescendancyNodes ?? []) player.Character.DescendancyNodes.Add(n);
+        player.Character.UnlockedDescendancies.Clear();
+        foreach (byte unlocked in CharacterSaves.UnlockedDescendanciesOf(save))
+            player.Character.UnlockedDescendancies.Add(unlocked);
         AscendancyPolicies.SelectionChanged(player);
         player.Character.Passives = [.. ordinary];
         EnsureAccountAtlasMigrated(player);
@@ -2975,12 +2978,18 @@ public static partial class Game
             reason = "No Descendancy selector is open in this area";
             return false;
         }
-        if (player.Layout.Id == "AzmeriLeagueBoss" && row != player.Character.OfferedDescendancyRow)
+        if (row != player.Character.OfferedDescendancyRow)
         {
-            reason = "The Unlight Altar offers only the Nameless Bloodline";
+            string offeredName = Descendancies.Rows.FirstOrDefault(r => r.Index == player.Character.OfferedDescendancyRow)?.Name
+                ?? $"row {player.Character.OfferedDescendancyRow}";
+            reason = $"This selector only offers {offeredName}";
             return false;
         }
-        if (row != player.Character.DescendancyRow && player.Character.DescendancyNodes.Count > 0)
+        // Switching to another Bloodline at its altar refunds all passives on the old Bloodline tree for free;
+        // Wildwood specialisations (rows 1..3) still require refunding allocated points first.
+        bool freeBloodlineSwitch = DescendancyCatalog.IsBloodline(row)
+            && (player.Character.DescendancyRow == 0 || DescendancyCatalog.IsBloodline(player.Character.DescendancyRow));
+        if (!freeBloodlineSwitch && row != player.Character.DescendancyRow && player.Character.DescendancyNodes.Count > 0)
         {
             reason = "Refund the current Descendancy's points before choosing another";
             return false;
@@ -3014,6 +3023,7 @@ public static partial class Game
     // The caller holds conn.Monsters: a switch saves the row and the cleared nodes before publishing them.
     static void ApplyDescendancy(Player player, byte row)
     {
+        if (row != 0) player.Character.UnlockedDescendancies.Add(row);
         if (row == player.Character.DescendancyRow) return;
         if (CharacterName(player) is { Length: > 0 } character)
             CharacterSaves.SetDescendancy(character, row, expectedRow: player.Character.DescendancyRow, expectedNodes: player.Character.DescendancyNodes);
