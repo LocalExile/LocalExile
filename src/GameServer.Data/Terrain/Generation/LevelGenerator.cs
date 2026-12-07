@@ -1766,7 +1766,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         if (!master.TryGetValue("FillTiles", out var gft)) return [];
         var (vx, vy, vx1, vy1) = _view;
         var fill = new Fill(files, rng, _grid, vx, vy, vx1 - vx, vy1 - vy, _store,
-            files.FillTiles(TerrainText.Resolve(masterPath, gft)), _fillRooms, notes) { TilePlaced = Listen, PoolHasTiles = () => pool.HasTiles };
+            files.FillTiles(TerrainText.Resolve(masterPath, gft)), _fillRooms, notes) { TilePlaced = Listen, FeatureTiles = pool.CreateTileStore(files) };
         UniqueRooms(master, masterPath, fill, primary);
         Shrines(master, masterPath, fill);
         if (_edgeRecords.Count != 0)

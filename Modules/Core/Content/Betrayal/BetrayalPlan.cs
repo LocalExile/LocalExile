@@ -9,6 +9,9 @@ namespace GameServer.Modules.Betrayal;
 /// </summary>
 public static class BetrayalPlan
 {
+    const string MarkerFort = "Metadata/Terrain/Leagues/Betrayal/Objects/BetrayalTargetMarkerFort";
+    const string MarkerRaid = "Metadata/Terrain/Leagues/Betrayal/Objects/BetrayalTargetMarkerRaid";
+    const string JunRaid = "Metadata/NPC/League/Betrayal/BetrayalNinjaCopRaid";
     public const string GuardMelee1 = "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardMelee1CartGuard";
     public const string GuardMelee2 = "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardMelee2CartGuard";
     public const string GuardRanged = "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardRangedCartGuard";
@@ -44,6 +47,8 @@ public static class BetrayalPlan
         IReadOnlyList<(int Tier, (int X, int Y) Cell)> Spawners)
     {
         public Job Job => Member.Job;
+        public (int X, int Y)? ActivationCell { get; init; }
+        public (int X, int Y)? CartOffset { get; init; }
         /// <summary>Where the member comes out: the first cart, or the spot.</summary>
         public (int X, int Y) MemberCell => Carts.Count > 0 ? Carts[0] : Spot;
     }
@@ -98,16 +103,48 @@ public static class BetrayalPlan
         return null;
     }
 
-    public static Member? Pick(IReadOnlyDictionary<int, BetrayalRanks.Target> board, Random rng)
+    public static int JobBit(Job job) => job is >= Job.Fortification and <= Job.Research ? 1 << ((int)job - 1) : 0;
+
+    public static Member? Pick(IReadOnlyDictionary<int, BetrayalRanks.Target> board, Random rng, Job? planned = null)
     {
-        var eligible = Candidates.Where(m => BetrayalRanks.Of(board, m).Turns == 0
-            && Monsters.Find(m.Variety.ToString()) is { Supported: true }).ToArray();
+        var eligible = Candidates.Where(m =>
+        {
+            var status = BetrayalRanks.Of(board, m);
+            return status.Turns == 0 && Monsters.Find(m.Variety.ToString()) is { Supported: true }
+                && (planned is { } job ? m.Job == job || m.Job == Job.Unassigned || status.Rank == 0
+                    : m.Job is Job.Unassigned or Job.Transportation or Job.Intervention);
+        }).ToArray();
         if (eligible.Length == 0) return null;
         var member = eligible[rng.Next(eligible.Length)];
         int rank = BetrayalRanks.Of(board, member).Rank;
-        // Unassigned targets can join either supported mission. Board relationships and recruitment choices remain separate.
-        var job = member.Job == Job.Unassigned || rank == 0 ? rng.Next(2) == 0 ? Job.Transportation : Job.Intervention : member.Job;
+        var job = planned ?? (member.Job == Job.Unassigned || rank == 0
+            ? rng.Next(2) == 0 ? Job.Transportation : Job.Intervention
+            : member.Job);
         return member with { Rank = rank, Job = job };
+    }
+
+    internal static Plan? PlaceTerrain(Member member, ServerLevels.Level? level, Func<int, int, bool> floor)
+    {
+        if (level is null || member.Job is not (Job.Fortification or Job.Research)) return null;
+        string marker = member.Job == Job.Fortification ? MarkerFort : MarkerRaid;
+        foreach (var target in level.RoomObjects.Where(o => o.Type.Equals(marker, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (Snap(floor, (target.X, target.Y), 5) is not { } cell) continue;
+            if (member.Job == Job.Fortification)
+            {
+                if (Snap(floor, (target.X + 11, target.Y - 11), 10) is not { } fortJun) continue;
+                return new(member, cell, target.Rotation, fortJun, 0, target.Rotation, [], [], []);
+            }
+
+            var entry = level.Exits.FirstOrDefault(e => e.Feature == LaboratoryFeature && e.FeatureWorldArea >= 0 && e.Enabled && e.Target is not null);
+            if (entry?.Target is not { } arrival) return null;
+            var jun = level.RoomObjects.FirstOrDefault(o => o.Type.Equals(JunRaid, StringComparison.OrdinalIgnoreCase)
+                && ReferenceEquals(o.SourceRoom, entry.Object.SourceRoom));
+            if (Snap(floor, jun is null ? (entry.Object.X, entry.Object.Y) : (jun.X, jun.Y), 6) is not { } labJun) return null;
+            return new Plan(member, cell, target.Rotation, labJun, jun?.Rotation ?? 0, target.Rotation, [], [], [])
+                { ActivationCell = arrival };
+        }
+        return null;
     }
 
     // ---- the formation -------------------------------------------------------------------------------------------
@@ -116,6 +153,20 @@ public static class BetrayalPlan
     static (int X, int Y) Frame((int X, int Y) origin, double angle, double along, double across) =>
         ((int)Math.Round(origin.X + along * Math.Cos(angle) - across * Math.Sin(angle)),
          (int)Math.Round(origin.Y + along * Math.Sin(angle) + across * Math.Cos(angle)));
+
+    internal static (int X, int Y)? FindCartRoute(IReadOnlyList<(int X, int Y)> carts, double angle, Func<int, int, bool> floor)
+    {
+        if (carts.Count == 0) return null;
+        // Pick the longest clear parallel track for the convoy, including every intermediate cell.
+        int clear = 0;
+        for (int distance = 1; distance <= 100; distance++)
+        {
+            var delta = Frame((0, 0), angle, distance, 0);
+            if (carts.Any(c => !floor(c.X + delta.X, c.Y + delta.Y))) break;
+            clear = distance;
+        }
+        return clear >= 30 ? Frame((0, 0), angle, clear, 0) : null;
+    }
 
     /// <summary>A cart faces down the line, away from the first cart.</summary>
     public static double CartRotation(double angle) => Math.Atan2(-Math.Cos(angle), Math.Sin(angle)) % Math.Tau;
@@ -144,6 +195,7 @@ public static class BetrayalPlan
     /// </summary>
     public static Plan? Place(Member member, (int X, int Y) spot, Func<int, int, bool> floor, Random rng)
     {
+        if (member.Job is Job.Fortification or Job.Research) return null;
         for (int attempt = 0; attempt < 8; attempt++)
         {
             double angle = rng.NextDouble() * Math.Tau;
@@ -151,15 +203,16 @@ public static class BetrayalPlan
             List<(int X, int Y)> carts = [];
             List<(string Variety, (int X, int Y) Cell)> guards = [];
             List<(int Tier, (int X, int Y) Cell)> spawners = [];
+            (int X, int Y)? route = null;
             if (member.Job == Job.Transportation)
             {
                 carts = [.. CartOffsets.Select(o => Frame(spot, angle, o.Along, o.Across))];
-                if (!carts.All(c => floor(c.X, c.Y))) continue;
+                if (!carts.All(c => floor(c.X, c.Y)) || (route = FindCartRoute(carts, angle, floor)) is null) continue;
                 foreach (var (variety, along, across) in GuardOffsets)
                     if (Snap(floor, Frame(spot, angle, along, across), 4) is { } cell) guards.Add((variety, cell));
                 if (guards.Count < GuardsNeeded) continue;
             }
-            else
+            else if (member.Job == Job.Intervention)
                 foreach (int tier in SpawnerTiers)
                     for (int tries = 0; tries < 24; tries++)
                     {
@@ -171,7 +224,7 @@ public static class BetrayalPlan
                     }
             double junRotation = rng.NextDouble() * Math.Tau;
             double memberRotation = member.Job == Job.Transportation ? CartRotation(angle) : rng.NextDouble() * Math.Tau;
-            return new Plan(member, spot, angle, jun, junRotation, memberRotation, carts, guards, spawners);
+            return new Plan(member, spot, angle, jun, junRotation, memberRotation, carts, guards, spawners) { CartOffset = route };
         }
         return null;
     }

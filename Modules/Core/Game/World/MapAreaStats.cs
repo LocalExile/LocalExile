@@ -159,6 +159,7 @@ public static partial class Game
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
             foreach (var (key, value) in rules)
                 stats[key] = Math.Max(value, stats.GetValueOrDefault(key));
+        GameHooks.RunAreaStatsComposed(request, stats);
         return stats;
     }
 
