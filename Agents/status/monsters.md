@@ -345,7 +345,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones
   around the arena middle and curses players inside; the zones' layout follows a live-game screenshot.
 
-- Vaal Oversoul: campaign encounter; AI timing uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
+- Vaal Oversoul's burrow uses the encounter duration. Its native rise completes and it can animate subsequent attacks.
+  Its AI timing is uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
 - Act bosses' own row mods (not yet played against the real client): `ImmuneToKnockback` stops knockback;
   `MonsterNoDropsOrExperience` and `MonsterNoDrops` take a stage's rewards on the player's own melee and area kills,
   not yet on projectile or party-share kills; `StunRepeatImmunity*` sets the repeat-stun immunity (2 s for act

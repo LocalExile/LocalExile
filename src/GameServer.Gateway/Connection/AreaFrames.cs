@@ -826,7 +826,11 @@ public sealed class AreaFrames
         {
             if (members.Count > 0 && !members.Exists(Departed)) return members.Count;
             gone = [.. members.Where(Departed)];
-            foreach (var m in gone) members.Remove(m);
+            foreach (var m in gone)
+            {
+                members.Remove(m);
+                players.Remove(new EntityId(m.Player.Id));
+            }
             if (members.Count == 0)
             {
                 // Nobody remains to receive pending frame deltas; discard them before releasing the driver so a returning
@@ -843,7 +847,16 @@ public sealed class AreaFrames
             count = members.Count;
         }
         if (gone.Length > 0 && Area is { } owned)
-            foreach (var m in gone) owned.Delta.RemoveViewer(m.Player);
+            foreach (var m in gone)
+            {
+                var id = new EntityId(m.Player.Id);
+                owned.Timers.DropOwner(id);
+                owned.Zones.DropOwner(id);
+                owned.Entities.Remove(id);
+                owned.Delta.RemoveViewer(m.Player);
+                owned.Objects.RemoveRecipient(m.Player);
+                owned.Life.RemovePlayer(m.Player);
+            }
         return count;
     }
 

@@ -131,6 +131,7 @@ public static partial class Game
 
     static void CompleteInterruptedPlannedSwing(MonsterAiCadence cadence, SpawnedMonster m, int action)
     {
+        ClearOrdinaryTotemSwing(m, action);
         cadence.CompleteSwing(m, action);
         if (m.SwingGeneration == action) m.SwingGeneration = null;
     }
