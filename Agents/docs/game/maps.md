@@ -157,7 +157,8 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
 Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox); marked items are local policy.
 - Completing a T16+ map on a normal map node (also Nightmare, Guardian, Vaal Temple) in a quadrant elevated by a
   socketed Voidstone can manifest only that quadrant's anomalies. Each rolls an independent 5% (local policy, the
-  source is unknown): about 26/23/10/14% for at least one per quadrant.
+  source is unknown): about 23/23/10/10% for at least one per quadrant. Mansion and the Caravan Syndicate Hideout are
+  left out (their areas are not server-generated and the client cannot build them).
 - An anomaly opens with no item at area level 83 with the T16 tier block (`MapArea.TierStats`), without the Atlas
   tree, fragments or scarabs. Content anomalies are combat only.
 - Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3), Forgotten

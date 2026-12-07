@@ -178,7 +178,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Atlas anomalies: a T16+ map (also Nightmare, Guardian, Vaal Temple) on a normal node in a Voidstone quadrant
   manifests that quadrant's anomalies, 5% each (our policy), open without an item at level 83 with the T16 tier
   block. Entering removes a normal one for the run owner; River's End, Forgotten Shrine and Gambling District stay
-  until their reward is taken (owner online). Lockpick, Manor Foyer offers, Court of Chaos troves open;
+  until their reward is taken (owner online). Mansion and the Caravan Syndicate Hideout are neither manifested nor
+  opened: the client cannot build their areas. Lockpick, Manor Foyer offers, Court of Chaos troves open;
   see [maps](../docs/game/maps.md#atlas-anomalies).
 - Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
   corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
@@ -205,8 +206,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map and Atlas modifiers govern scarab drops, monster combat and player recovery, skill area, defences, accuracy and aura effect.
   The Tier 17 block, suppression, monster Energy Shield and recipient curse modifiers are checked offline.
 - Red-map modifiers: Thorns can be evaded and blocked; monster buffs, maim and hinder on hit, Enfeeble,
-  no Exposure, map experience gain and the corrupted mod effect implicit
-  ([maps](../docs/game/maps.md)); checked offline.
+  no Exposure, curse-immune monsters reflecting hexes, map experience gain and the corrupted mod effect implicit
+  ([maps](../docs/game/maps.md)); checked live.
   Multifarious maps add three pack kinds to the area.
 - Channel and Waterways use walkable arrival and portal anchors on generated layouts.
 - Nightmare map flask uses schedule meteors in the map instance.
