@@ -53,6 +53,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.ResetAchievementCache();
         Rules.RetirePactConditions();
         Rules.ClearReaveCounters();
+        Rules.RemoveMonsterMarkersOnUnload();
         global::MonsterKitHooks.Clear();
         RuleTables.Empty();
     }
