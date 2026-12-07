@@ -585,6 +585,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   its item-local Assassin's Mark level for qualifying hits by the wearer, and
   Mask of the Stitched Demon uses full maximum Energy Shield for Life regeneration.
   Deathmarked triggers level 30 Assassin's Mark from the player's qualifying attack critical strikes.
+- Eldritch combat implicits: Extinguish on hit (`extinguished` row 2055, 25% less Fire damage, cannot Ignite even on
+  crits), glove Rage on attack hit cooldown, Unholy Might 3s on kill, retaliation AoE Fire on hit, Tempest Shield
+  buff effect, global Accuracy more multiplier, and attribute/Fortify/Discipline/during-flask stat implicits.
 - Blink Arrow and Mirror Arrow create their clones at arrow contact, with the native attack and projectile timing.
   Blink Arrow, including the Royale gem in an existing save, moves the player in the same update and leaves its clone
   at departure.
