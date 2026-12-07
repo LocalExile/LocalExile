@@ -326,6 +326,22 @@ public static partial class Game
                 profile = profile with { Pulse = pulse with { Radius = SkillArea.Radius(radius, SkillStat, spell: true) } };
             }
         }
+        if (nativeEffect == SpectralSawblade && SkillStat(Stat.ProjectilesBounceRandomlyTerrainOnly) != 0)
+        {
+            int variance = SkillStat(Stat.ProjectilesBounceMaxVarianceDeg);
+            profile = profile with
+            {
+                Range = Math.Max(1, SkillStat(Stat.ProjectilesBounceMaxTravelDistanceAllBounces)),
+                TerrainBounceLegRange = Math.Max(0, SkillStat(Stat.ProjectilesBounceMaxTravelDistancePerBounce)),
+                TerrainBounces = Math.Clamp(SkillStat(Stat.ProjectilesBounceRandomlyOnCollisionXTimes), 0, 256),
+                RandomTerrainBounce = variance == 0,
+                TerrainBounceVarianceRadians = variance * Math.PI / 180,
+                Pierce = -1, Chain = 0, Fork = 0, Split = 0, StopOnEnemy = false,
+            };
+        }
+        bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
+        if (defiledSaw) profile = DefiledExtractorSawblade.Flight(profile);
+        if (tulShield) profile = TulShield.Profile(profile, SkillStat);
         if (toruulThrow)
         {
             double deceleration = ToruulDeceleration(SkillStat(Stat.SpectralThrowDecelerationOverride));
@@ -372,6 +388,7 @@ public static partial class Game
             + $" ({ahead:0.0} cells toward the aim, {(release?.Point is { } up ? up.HeightSteps.ToString() : "default")} steps up"
             + $"{(release is null ? "" : $", clip {release.Clip} at {release.Fraction:0.000} of the attack{(release.FacesAway ? ", facing away" : "")}")})"
             + $" aim={aim}{(projectile.Lobbed ? $" lands at {target} ({landing:0.0} cells)" : "")}");
+        var projectileArea = player.Area;
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow || tulShield ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,

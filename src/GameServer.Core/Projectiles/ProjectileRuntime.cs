@@ -539,7 +539,20 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             {
                 p.TerrainBounces--;
                 p.TerrainLeg = null;
-                p.Direction = (p.Direction - c.Normal * (2 * p.Direction.Dot(c.Normal))).Unit;
+                var reflected = (p.Direction - c.Normal * (2 * p.Direction.Dot(c.Normal))).Unit;
+                if (p.Profile.RandomTerrainBounce)
+                {
+                    // Sample the clear side of the wall so the next terrain trace starts outside it.
+                    reflected = c.Normal.Unit.Rotate((p.Random.NextDouble() - .5) * Math.PI);
+                }
+                else if (p.Profile.TerrainBounceVarianceRadians > 0)
+                {
+                    var varied = reflected.Rotate((2 * p.Random.NextDouble() - 1) * p.Profile.TerrainBounceVarianceRadians);
+                    if (varied.Dot(c.Normal) > 0) reflected = varied;
+                }
+                p.Direction = reflected;
+                if (p.Profile.TerrainBounceLegRange > 0)
+                    p.BounceLegLimit = p.Distance + p.Profile.TerrainBounceLegRange;
                 p.Position += c.Normal * .001;
                 Publish(ProjectileEventKind.Redirect, p);
             }
