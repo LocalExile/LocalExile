@@ -1042,7 +1042,7 @@ public static partial class MonsterSkills
         double startedAt = 0, arrives = 0, baselineSpeed = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
-        bool startedWalk = false;
+        var area = player.Area;
         bool sent = await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
@@ -1061,13 +1061,11 @@ public static partial class MonsterSkills
             m.Walk.SetSpeed(cycloneSpeed, startedAt);
             m.Walk.Charge(target.X, target.Y, CycloneMaxDistance, startedAt);
             m.Walk.ChargesThrough = true;
-            startedWalk = true;
             arrives = Math.Max(m.Walk.ArrivesAt, startedAt + 0.45);
             m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) cyclones with skill 0x{a.SkillId:x4}");
         if (!sent) return;
-        var area = player.Area;
         try
         {
             double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
@@ -1086,28 +1084,23 @@ public static partial class MonsterSkills
         }
         finally
         {
-            if (startedWalk)
+            void Restore(GameArea targetArea)
             {
-                void Restore(GameArea targetArea)
+                // Knockback and stun can both invalidate one spin before its next action-time check.
+                if (m.StageRunning || m.SwingGeneration is int swing && swing != action) return;
+                m.Walk.ChargesThrough = false;
+                if (baselineSpeed > 0)
                 {
-                    if (m.StageRunning) return;
-                    if (m.SwingGeneration != action
-                        && !(m.SwingGeneration is null && m.ActionGeneration <= action + 1))
-                        return;
-                    m.Walk.ChargesThrough = false;
-                    if (baselineSpeed > 0)
-                    {
-                        double factor = m.Ailments.WalkFactor;
-                        double now = ReferenceEquals(player.Area, targetArea) && !player.Closed
-                            ? AreaTime(player)
-                            : targetArea.Time;
-                        if (factor > 0) m.Walk.SetSpeed(baselineSpeed * factor, now);
-                        else m.WalkSpeedAtZeroFactor = baselineSpeed;
-                    }
+                    double factor = m.Ailments.WalkFactor;
+                    double now = ReferenceEquals(player.Area, targetArea) && !player.Closed
+                        ? AreaTime(player)
+                        : targetArea.Time;
+                    if (factor > 0) m.Walk.SetSpeed(baselineSpeed * factor, now);
+                    else m.WalkSpeedAtZeroFactor = baselineSpeed;
                 }
-                if (area.Driven && !area.Owned) area.Defer(Restore);
-                else Restore(area);
             }
+            if (area.Driven && !area.Owned) area.Defer(Restore);
+            else Restore(area);
         }
     }
 
