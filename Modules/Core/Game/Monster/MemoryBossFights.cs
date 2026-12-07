@@ -659,11 +659,8 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     async Task Detonate(Player player, (uint Id, (int X, int Y) At) orb, double at)
     {
         orbs.Remove(orb);
-        if (player.Area.Monsters.TryGetValue(orb.Id, out var monster))
-            await SetMonsterStateAsync(player, orb.Id, monster, "detonate", 1);
-        await PlayBasic(player, orb.Id, orb.At, "ChangeToStance2");
-        orbRemovals.Add((at, orb.Id, false));
-        pending.Add((at, orb.At, 11, Attack(player, AtlasBosses.FearOrbShatterEffect), SolarPulseArt));
+        solarOrbs.Find(o => o.Id == orb.Id)?.Timing.Aim(at);
+        return Task.CompletedTask;
     }
 
     static async Task RemoveOrb(Player player, uint id)
@@ -1341,6 +1338,11 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             nextBarrage = now + BarrageCooldown;
             Swing(player, AtlasBosses.DreadCentipedeEffect);
             var clip = Clip(player, AtlasBosses.DreadCentipedeEffect, now);
+            clip.At(1.7, (runner, at) =>
+            {
+                StartCentipede(runner, boss.Walk.Position(at), playerAt, at);
+                return Task.CompletedTask;
+            });
             await Say(BarrageLines, now);
             var tendrils = Attack(player, AtlasBosses.DreadCentipedeTendrilEffect);
             var lashed = new HashSet<Player>();
