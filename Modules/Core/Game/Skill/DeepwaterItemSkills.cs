@@ -294,13 +294,21 @@ public static partial class Game
             }
             if (hitMonsters.Count == 0) continue;
             snaps++;
+            int critChance = SupportedCriticalChanceFor(player, barnacle.Gem, release: false,
+                extraIncrease: 0, weaponCritical: null, extraBaseCrit: 0, caster: null);
+            int critMultiplier = SupportedCriticalMultiplier(player, barnacle.Gem, null, playerStats);
+            var critRoll = CaptureSkillCriticalRoll(player, barnacle.SkillId);
             foreach (var (id, monster) in hitMonsters)
             {
-                var rolled = HitRollModifiers.ApplyStrikeDamage(packet.Roll(rng), critical: false, playerStats);
+                var rolled = packet.Roll(rng);
+                bool critical = RollCriticalStrike(player, critChance, barnacle.Gem.Stats, attack: true, critRoll, playerStats);
+                rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                 var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster, rolled,
-                    critical: false, attack: true, now, HitResistMods(playerStats, barnacle.Gem.Stats),
+                    critical, attack: true, now, HitResistMods(playerStats, barnacle.Gem.Stats),
                     Penetration.Of(playerStats, Stats, false, barnacle.Gem.Stats), false, rng,
                     trapOrMine: false, spell: false);
+                if (critical)
+                    damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(monster, critMultiplier, now, playerStats, barnacle.Gem.Stats));
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
                 if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is { } accepted)
                     CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, BarnacleSnapEffect,
