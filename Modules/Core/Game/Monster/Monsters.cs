@@ -3302,17 +3302,18 @@ public static partial class Game
             if (summon.Groups is { } groups)
             {
                 int index = k;
+                int row = -1;
                 foreach (var group in groups)
                 {
                     if (index < group.Count)
                     {
-                        int row = group.Varieties[AreaRng(player).Next(group.Varieties.Length)];
-                        member = Monsters.Find(row);
+                        row = group.Varieties[AreaRng(player).Next(group.Varieties.Length)];
                         break;
                     }
                     index -= group.Count;
                 }
-                if (member is not { Supported: true }) continue;
+                if (Monsters.Find(row) is not { Supported: true } selected) continue;
+                member = selected;
             }
             var spot = at;
             if (summon.Count > 1 && summon.PlacementRadiusPercent is int radiusPct)
