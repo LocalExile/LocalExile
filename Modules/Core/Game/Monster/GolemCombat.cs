@@ -1084,7 +1084,8 @@ public static partial class Game
         int extraDoubleDamage = ActorScale.Saturate((long)MinionDoubleDamageChanceLocked(player, g, fullLife, now)
             + HighImpactDoubleDamage(target, now) + a.RepeatDoubleDamageChance);
         MinionHitProfiles.TryGetValue(a, out var profile);
-        var hitPacket = MinionHitAgainst(a, profile, target, now);
+        var addedFire = ImmolateAddedFire(player, supported.Stats, target, now);
+        var hitPacket = MinionHitAgainst(a, profile, target, now, addedFire);
         int bloodlust = GolemStat(g.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
         if (bloodlust != 0 && !a.Attack.Secondary && target.Bleeds.IgnitedAt(now))
             hitPacket = hitPacket.ScalePhysicalOrigin(1 + bloodlust / 100d);
