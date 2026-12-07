@@ -495,6 +495,7 @@ public static partial class Game
             catChanged |= AvianReconcileLocked(player, now);
             catChanged |= CrabReconcileLocked(player, now);
             catChanged |= MadnessReconcileLocked(player, now);
+            StepManiaLocked(player, now);
             if (catChanged)
             {
                 player.Pools = PoolsFor(player, player.Pools.Level);
