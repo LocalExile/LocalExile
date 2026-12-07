@@ -332,6 +332,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - Split Arrow and Spark gain extra projectiles from their helmet enchants. Split Arrow of Splitting gains split
   targets, including with Arrow Nova. Verified with +2 helmets in Predictive and Lockstep (3.29.3d).
+- Toxic Rain gains an extra pod from its helmet enchant while the helmet is worn (5 to 6 pods, checked live with the
+  Toxic Rain gem). Not checked: the bow-triggered and Royale Toxic Rain effects, which share the rule.
 - Dual Strike applies its full-life damage and critical chance to each target at contact.
 - Multi-strike skills (Double Strike): each strike is its own hit, sharing one critical roll. Either Impaling strike
   can reflect stored physical damage to nearby enemies on a kill.

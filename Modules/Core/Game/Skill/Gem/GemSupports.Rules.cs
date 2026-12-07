@@ -217,15 +217,17 @@ public static partial class Game
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, own, supports);
-        // Stats.dat marks this enchant local to the helmet. The gem level/quality lookup above has already
+        // Stats.dat marks these enchants local to the helmet. The gem level/quality lookup above has already
         // qualified this player's equipment, including for a skill captured immediately after a gear change.
-        const uint sparkProjectiles = Stat.SparkNumOfAdditionalProjectiles;
-        if (GatewayProjectileSkillProfiles.IsSpark(gemSkills.EffectId(selected.Effect))
+        string? effectId = gemSkills.EffectId(selected.Effect);
+        uint helmetProjectiles = GatewayProjectileSkillProfiles.IsSpark(effectId) ? Stat.SparkNumOfAdditionalProjectiles
+            : IsToxicRain(effectId) ? Stat.ToxicRainNumOfAdditionalProjectiles : 0;
+        if (helmetProjectiles != 0
             && equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item is { } helmet
-            && ItemModStats.LocalValue(helmet.Item, ItemsFor(player).Mods, sparkProjectiles) is int bonus and not 0
+            && ItemModStats.LocalValue(helmet.Item, ItemsFor(player).Mods, helmetProjectiles) is int bonus and not 0
             && !(requirements?.Inactive ?? player.StatSourcesCache?.Inactive
                 ?? CurrentGemRequirements(player, equipment).Inactive).Contains(helmet.Id))
-            own[sparkProjectiles] = own.GetValueOrDefault(sparkProjectiles) + bonus;
+            own[helmetProjectiles] = own.GetValueOrDefault(helmetProjectiles) + bonus;
         GameHooks.RunSkillStats(player, skillId, selected.Effect, level, quality, selected.Place.Gem, host, own);
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         if (local.GetValueOrDefault(Stat.LocalDisplaySocketedSkillsDealDoubleDamage) != 0)
