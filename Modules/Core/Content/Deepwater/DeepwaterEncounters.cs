@@ -55,8 +55,6 @@ internal static class DeepwaterEncounters
         public string? Starter { get; set; }
         /// <summary>Cursed Treasure's crawlers whose death beam was sent.</summary>
         public HashSet<uint> Beamed { get; } = [];
-        /// <summary>The chest's id until its open clip has played and it is created again (SwapAfterClip), else 0.</summary>
-        public uint WasId { get; set; }
     }
 
     sealed class Area
@@ -111,10 +109,6 @@ internal static class DeepwaterEncounters
     const string SpawnPoof = "Metadata/Effects/Environment/League_Deepwater/BrinerotStoresAmbush/ambushPuff.ao";
     // G: how long the puff's effect object stays (its single "animate" clip starts the particles and the sound).
     const double PoofSeconds = 3;
-    /// <summary>The chests' open clips (index 0 of each rig, the .amd's only animation): the coral's <c>shatter</c>
-    /// (LargeCoralRock rig.amd, 6666 ms; the Chests row's open animation) and the pirate chest's <c>open</c>
-    /// (PirateChest03 rig.amd, 1866 ms).</summary>
-    const double ShatterSeconds = 6.7, PirateOpenSeconds = 1.9;
     // G: how long a crawler's death beam to the chest stays.
     const double DeathBeamSeconds = 1.0;
 
@@ -366,8 +360,7 @@ internal static class DeepwaterEncounters
     {
         await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
         {
-            // Not while the chest's open clip plays: the clients have its old id until it is created again.
-            if (e.WasId == 0) await SendStates(member, e.Type, e.Id, ChestStates(e), what);
+            await SendStates(member, e.Type, e.Id, ChestStates(e), what);
             foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), what);
         });
     }
@@ -386,56 +379,59 @@ internal static class DeepwaterEncounters
         if (e.Kind == EncounterKind.CoralNest) e.Shattered = true;
         Keep(player, area);
         module.Log($"{CharacterName(player)}: Allflame {e.Kind} 0x{e.Id:x} at ({e.X}, {e.Y}) starts, {e.Pending.Count} guards");
-        await Broadcast(player, e, "started");
-        if (e.Kind == EncounterKind.CoralNest) await SwapAfterClip(player, area, e, ShatterSeconds, "shatter");
+        if (e.Kind == EncounterKind.CoralNest)
+        {
+            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
+            {
+                foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), "started");
+            });
+            await SwapOpened(player, area, e, "shatter");
+        }
+        else
+            await Broadcast(player, e, "started");
         await SpawnPending(player, area, e);
     }
 
-    /// <summary>The chest's open clip (index 0 of its rig: the coral's <c>shatter</c>, the pirate chest's <c>open</c>) on
-    /// the object the clients have, then, once it has played, the chest created again under a new id as it now is (the
-    /// Chest has no 0x2bc reader, so its opened flag only arrives in a creation): the strongbox's opening
-    /// (MapStrongboxes.OpenPresentation). Under the gate; the new id is the encounter's at once, so a client that comes
-    /// meanwhile is created the new chest by Enter, and the swap goes only to the members that had the old one.</summary>
-    static async Task SwapAfterClip(Player player, Area area, Encounter e, double seconds, string clip)
+    /// <summary>Replaces the encounter chest immediately with its opened/complete incarnation under a new object id
+    /// (Chest has no 0x2bc update reader, matching <c>CampaignChests.Open</c>) and plays its open/shatter clip (index 0)
+    /// on the new entity right away so nameplate, targetability, and minimap icon clear with zero delay.</summary>
+    static async Task SwapOpened(Player player, Area area, Encounter e, string clip)
     {
         uint was = e.Id;
-        e.WasId = was;
         e.Id = player.TakeObjectId();
         Keep(player, area);
         var members = DeepwaterLoot.Members(player).ToArray();
-        await global::Game.SendToAreaMembers(members, member =>
-            global::Game.SendWorldRecord(PlayerOf(member), was, InstanceProtocol.AnimationUpdate(was, 0, 0, 1),
-                $"0x01b2 Allflame encounter 0x{was:x} plays its {clip} clip"));
-        var instance = player.Instance;
-        global::Game.SendAfter(player, seconds, async () =>
+        int miIdx = QuestObjectTypes.Find(e.Type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
+        // For CoralNest, create_state_buff_1 jumps straight to GoToAnimationEnd() (used on re-entry); on live shatter
+        // create with buff = 0 and play the shatter clip so the animation plays smoothly while Opened = true clears
+        // nameplate, targetability, and minimap icon immediately.
+        var states = e.Kind == EncounterKind.CoralNest
+            ? States.GetValueOrDefault(e.Type)?.Set("buff", 0)
+            : ChestStates(e);
+        var previousView = Program.ViewOf.Value;
+        try
         {
-            await area.Gate.WaitAsync();
-            var previousView = Program.ViewOf.Value;
-            try
+            foreach (var member in members)
             {
-                int miIdx = QuestObjectTypes.Find(e.Type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
-                foreach (var member in members)
-                {
-                    if (member.Closed || member.LeavingArea || member.Instance != instance) continue;
-                    // Each member's own object, as Enter makes it: one shared create per member would reach every client twice.
-                    Program.ViewOf.Value = member;
-                    member.RemoveBlocker(was);
-                    // Hide MinimapIcon before 0x02bd: DeepwaterCoral/CursedTreasure/BrinerotStores have MinimapIcons.__col3 == 0,
-                    // so removing a still-visible entity detaches and permanently pins its icon on the minimap/tab map.
-                    if (miIdx >= 0)
-                        await global::Game.SendWorldRecord(PlayerOf(member), was, InstanceEntities.HideMinimapIcon(was, (byte)miIdx),
-                            $"0x02bc Allflame encounter 0x{was:x} hide minimap icon");
-                    await global::Game.SendWorldRemoval(PlayerOf(member), was);
-                    await Create(member, e.Type, e.Id, e.X, e.Y, e.Rotation, e.Model, ChestStates(e), ShownOpened(e));
-                }
-                if (e.WasId == was) e.WasId = 0;
+                if (member.Closed || member.LeavingArea || member.Instance != player.Instance) continue;
+                // Each member's own object, as Enter makes it: one shared create per member would reach every client twice.
+                Program.ViewOf.Value = member;
+                member.RemoveBlocker(was);
+                // Hide MinimapIcon before 0x02bd: DeepwaterCoral/CursedTreasure/BrinerotStores have MinimapIcons.__col3 == 0,
+                // so removing a still-visible entity detaches and permanently pins its icon on the minimap/tab map.
+                if (miIdx >= 0)
+                    await global::Game.SendWorldRecord(PlayerOf(member), was, InstanceEntities.HideMinimapIcon(was, (byte)miIdx),
+                        $"0x02bc Allflame encounter 0x{was:x} hide minimap icon");
+                await global::Game.SendWorldRemoval(PlayerOf(member), was);
+                await Create(member, e.Type, e.Id, e.X, e.Y, e.Rotation, e.Model, states, ShownOpened(e));
+                await global::Game.SendWorldRecord(PlayerOf(member), e.Id, InstanceProtocol.AnimationUpdate(e.Id, 0, 0, 1),
+                    $"0x01b2 Allflame encounter 0x{e.Id:x} plays its {clip} clip");
             }
-            finally
-            {
-                Program.ViewOf.Value = previousView;
-                area.Gate.Release();
-            }
-        });
+        }
+        finally
+        {
+            Program.ViewOf.Value = previousView;
+        }
     }
 
     /// <summary>The smoke puff and sound an extra Brinerot comes in (the spawner's <c>triggerer.PlayEffect( BrinerotSpawnPoof )</c>):
@@ -616,8 +612,7 @@ internal static class DeepwaterEncounters
     {
         if (EnsureArea(module, player) is not { } area) return false;
         Encounter? e;
-        // The old id too while the chest's open clip plays (SwapAfterClip): that use only ends.
-        lock (area.Encounters) e = area.Encounters.FirstOrDefault(x => x.Id == use.TargetId || x.WasId != 0 && x.WasId == use.TargetId);
+        lock (area.Encounters) e = area.Encounters.FirstOrDefault(x => x.Id == use.TargetId);
         if (e is null) return false;
         // All three encounter chests are targetable when Idle (spawning=0); clicking an Idle Brinerot Plunder or
         // Cursed Treasure starts the ambush just like proximity does, and clicking a Ready chest opens it.
@@ -691,12 +686,12 @@ internal static class DeepwaterEncounters
         {
             foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), "opened");
         });
-        if (e.Kind != EncounterKind.CoralNest) await SwapAfterClip(player, area, e, PirateOpenSeconds, "open");
+        if (e.Kind != EncounterKind.CoralNest) await SwapOpened(player, area, e, "open");
         else if (!e.Shattered)
         {
             // Cleared under the old two-click flow (a saved instance): it shatters now.
             e.Shattered = true;
-            await SwapAfterClip(player, area, e, ShatterSeconds, "shatter");
+            await SwapOpened(player, area, e, "shatter");
         }
         var drops = Loot(player, e);
         module.Log($"{CharacterName(player)}: Allflame {e.Kind} 0x{was:x} opened (now 0x{e.Id:x}): {string.Join(", ", drops.Select(d => d.Type.Name))}");

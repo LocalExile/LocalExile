@@ -1140,6 +1140,8 @@ public static partial class Game
                 await Game.SendWorldRemoval(player, id, $"0x02bd remove quest item 0x{id:x}: {questFlags.Remove} is set");
             return;
         }
+        // Held for another party member (party loot allocation): refused without a word; the held button asks again.
+        if (player.Instance.Ground.AllocatedToOther(id, player)) return;
         int tolerance = PickupToleranceOf(player, ground.Item);
         if (!TryBeginObjectWalk(player, requestedAt, ground.GridX, ground.GridY, PickupReach, out var objectWalk, centreRange: true, tolerance: tolerance)) return;
         var (action, now, here, stop, arrive) = objectWalk;
@@ -1231,6 +1233,9 @@ public static partial class Game
                     inventoryFull = true;
                 }
             }
+            // A failed save puts the item back as it was: its owner, privacy and party allocation.
+            var origin = player.Instance.Ground.Origin(id);
+            var held = player.Instance.Ground.AllocationOf(id);
             if (!inventoryFull && player.Instance.Ground.Take(id) is not null)
             {
                 // The start weapon stops waiting; the Put below saves both changes at once.
@@ -1254,7 +1259,7 @@ public static partial class Game
                             if (player.Instance.IsStartWeapon(TutorialObjects.DropKey(CharacterName(player), tutorial, support), id))
                                 return TutorialObjects.Claim(CharacterName(player), support, ground.Item, Put);
                     return questFlags is not null ? QuestItems.Claim(CharacterName(player), questFlags, Put, HasLeague) : Put();
-                }, id);
+                }, id, origin, held);
                 if (placed is not null)
                 {
                     if (isEquipment)
@@ -1439,7 +1444,7 @@ public static partial class Game
                     || HardcoreProgressBlocked(player) || !GameEvents.AllowsLoot(player)) return null;
                 var here = player.Walk.Position(AreaTime(player));
                 double radius = SystemSettings.Default.GoldAutoLootRadius;
-                List<(uint Id, WorldItemObject Gold, WorldObject Target, (object? By, bool Shared) Origin)>? taken = null;
+                List<(uint Id, WorldItemObject Gold, WorldObject Target, (object? By, bool Shared) Origin, GroundAllocation? Held)>? taken = null;
                 long added = 0;
                 for (int i = 0; i < ready.Count; i++)
                 {
@@ -1447,8 +1452,10 @@ public static partial class Game
                     if (!IsGold(gold) || DistanceToPath((gold.GridX, gold.GridY), pathFrom, here) > radius) continue;
                     var origin = player.Instance.Ground.Origin(id);
                     if (!origin.Shared && !ReferenceEquals(origin.By, player)) continue;
+                    if (player.Instance.Ground.AllocatedToOther(id, player)) continue;
+                    var held = player.Instance.Ground.AllocationOf(id);
                     if (player.Instance.Ground.Take(id, gold) is null) continue;
-                    (taken ??= new(ready.Count)).Add((id, gold, target, origin));
+                    (taken ??= new(ready.Count)).Add((id, gold, target, origin, held));
                     added += gold.Item.StackSize;
                 }
                 if (taken is null) return null;
@@ -1457,7 +1464,7 @@ public static partial class Game
                 catch
                 {
                     for (int i = 0; i < taken.Count; i++)
-                        player.Instance.Ground.Restore(taken[i].Id, taken[i].Gold, taken[i].Origin.By, taken[i].Origin.Shared);
+                        player.Instance.Ground.Restore(taken[i].Id, taken[i].Gold, taken[i].Origin.By, taken[i].Origin.Shared, taken[i].Held);
                     throw;
                 }
                 int popupAmount = (int)Math.Min(added, int.MaxValue);
@@ -1542,6 +1549,7 @@ public static partial class Game
             }
             var (by, shared) = player.Instance.Ground.Origin(id);
             if (!shared && !ReferenceEquals(by, player)) return null;
+            if (player.Instance.Ground.AllocatedToOther(id, player)) return null;
             if (TakeGroundStack(player, id, ground) is not { } pickup) return null;
             return [.. pickup.Update, .. InstanceEntities.WorldPopupIcon(ground.GridX, ground.GridY, player.Id, WorldPopupGoldCoin, ground.Item.StackSize)];
         }
@@ -1567,8 +1575,9 @@ public static partial class Game
         if (IsTrackedGroundDrop(player, id)) return;
         var origin = player.Instance.Ground.Origin(id);
         if (!origin.Shared && !ReferenceEquals(origin.By, player)) return;
+        var held = player.Instance.Ground.AllocationOf(id); // a re-drop keeps the owner and the time left
         if (player.Instance.Ground.Take(id, ground) is null) return;
-        uint redroppedId = player.Instance.Ground.Add(ground, origin.By, shared: origin.Shared, justDropped: true);
+        uint redroppedId = player.Instance.Ground.Redrop(ground, origin.By, origin.Shared, held);
         await SendWorldRemoval(player, id, $"0x02bd remove world item 0x{id:x} (inventory full re-drop)");
         await SendGroundItem(player, redroppedId, ground,
             $"0x02bb re-drop world item 0x{redroppedId:x} at ({ground.GridX}, {ground.GridY}) (inventory full)", justDropped: true);
@@ -1581,7 +1590,7 @@ public static partial class Game
     {
         if (pickup.Rest is { } rest)
             await SendWorldCreate(player, pickup.RestId,
-                InstanceEntities.CreateObject(pickup.RestId, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), rest.Blob()),
+                InstanceEntities.CreateObject(pickup.RestId, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), GroundBlob(player, pickup.RestId, rest, justDropped: false)),
                 $"0x02bb create remainder 0x{pickup.RestId:x} from 0x{id:x}");
         await SendWorldRemoval(player, id, $"0x02bd remove world item 0x{id:x} (pickup)");
         await Send(player, pickup.Update, pickup.Log);
@@ -1596,12 +1605,14 @@ public static partial class Game
         inventoryFull = false;
         var origin = player.Instance.Ground.Origin(id);
         if ((!origin.Shared && !ReferenceEquals(origin.By, player)) || HardcoreProgressBlocked(player)) return null;
+        if (player.Instance.Ground.AllocatedToOther(id, player)) return null;
         if (!IsGold(ground) && ShapeOf(ground.Item) is not { MaxStack: > 1 }) return null;
         if (IsGold(ground))
         {
+            var heldGold = player.Instance.Ground.AllocationOf(id);
             if (player.Instance.Ground.Take(id, ground) is null) return null;
             uint total = KeepOnGroundIfNotSaved(player, ground,
-                () => PersonalStashOf(player).AddGold(ground.Item.StackSize), id, origin);
+                () => PersonalStashOf(player).AddGold(ground.Item.StackSize), id, origin, heldGold);
             return new(InstanceEntities.Gold(total), $"0x02aa gold: {total} (+{ground.Item.StackSize})");
         }
         var items = ItemsOf(player);
@@ -1612,9 +1623,10 @@ public static partial class Game
             inventoryFull = ReferenceEquals(player.Instance.Ground.Get(id), ground);
             return null;
         }
+        var held = player.Instance.Ground.AllocationOf(id);
         if (player.Instance.Ground.Take(id, ground) is null) return null;
         var stacked = KeepOnGroundIfNotSaved(player, ground,
-            () => items.StackAcross(rows, ground.Item, ShapeOf), id, origin);
+            () => items.StackAcross(rows, ground.Item, ShapeOf), id, origin, held);
         WorldItemObject? rest = null;
         uint restId = 0;
         int left = stacked.Values.First().Left;
@@ -1622,6 +1634,7 @@ public static partial class Game
         {
             rest = ground with { Item = ground.Item with { StackSize = (ushort)left } };
             restId = player.Instance.Ground.Add(rest, origin.By, shared: origin.Shared, justDropped: false);
+            player.Instance.Ground.Allocate(restId, held); // the remainder stays the owner's until the time is up
         }
         return new([.. stacked.Where(p => p.Value.Any).SelectMany(p =>
             InstanceItems.InventoryChange(PlayerInventories.InventoryId(p.Key),
@@ -1635,12 +1648,12 @@ public static partial class Game
         => KeepOnGroundIfNotSaved(player, ground, pickUp, originalId, (null, true));
 
     static T KeepOnGroundIfNotSaved<T>(Player player, WorldItemObject ground, Func<T> pickUp, uint? originalId,
-        (object? By, bool Shared) origin)
+        (object? By, bool Shared) origin, GroundAllocation? held = null)
     {
         try { return pickUp(); }
         catch
         {
-            if (originalId is uint id) player.Instance.Ground.Restore(id, ground, origin.By, origin.Shared);
+            if (originalId is uint id) player.Instance.Ground.Restore(id, ground, origin.By, origin.Shared, held);
             else player.Instance.Ground.Add(ground, player);
             throw;
         }
@@ -1789,6 +1802,7 @@ public static partial class Game
                 taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used" + (taken.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
         return true;
@@ -2072,6 +2086,42 @@ public static partial class Game
         return true;
     }
 
+    // MiscAnimated.dat row for SkillBookUseEffect (Metadata/Effects/misc/quest_hand_in/gold.ao, 3.29.3c row 984).
+    const ushort FallbackSkillBookUseEffectRow = 984;
+    static ushort? _skillBookUseEffectRow;
+
+    static ushort SkillBookUseEffectRow()
+    {
+        if (_skillBookUseEffectRow is { } cached) return cached;
+        ushort row = FallbackSkillBookUseEffectRow;
+        if (GameServer.Core.ClientTables.Has("MiscAnimated"))
+        {
+            foreach (var r in GameServer.Core.ClientTables.Table("MiscAnimated"))
+                if (string.Equals(r.Text("Id"), "SkillBookUseEffect", StringComparison.Ordinal))
+                {
+                    row = (ushort)r.Index;
+                    break;
+                }
+        }
+        _skillBookUseEffectRow = row;
+        return row;
+    }
+
+    /// <summary>Plays the golden <c>SkillBookUseEffect</c> (<c>MiscAnimated</c> <c>quest_hand_in/gold.ao</c>)
+    /// on <paramref name="player"/> for the player and all other viewers in the same area via S→C 0x01ca.</summary>
+    public static async Task SendSkillBookUseEffect(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        byte[] packet = InstanceEntities.MiscObjectSpawn(SkillBookUseEffectRow(), miscAnimated: true, entityId: player.Id);
+        await Send(player, packet, $"0x01ca SkillBookUseEffect on player 0x{player.Id:x}");
+        if (player.Instance is { } instance)
+        {
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                if (peer.Connection.PlayerSent && !peer.LeavingArea && !peer.Closed && ReferenceEquals(peer.Instance, instance))
+                    await Send(peer, (byte[])packet.Clone(), null);
+        }
+    }
+
     // A Book of Skill used (C→S 0x58, right-click; any of the quest books named so, Metadata/Items/QuestItems/SkillBooks/…):
     // the book is used up and the character gets one more passive skill point, as /add_passive_points 1 (S→C 0x33).
     public static async Task<bool> UseSkillBook(Player player, PlayerInventories items,
@@ -2091,6 +2141,7 @@ public static partial class Game
         await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        await SendSkillBookUseEffect(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +1 passive point, {extra} extra in all");
         return true;
@@ -2312,7 +2363,8 @@ public static partial class Game
             return;
         }
         // The currency and the changed item are saved together.
-        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null) is not { Changed: { } identified }) return;
+        bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
+        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, revealFlash: uniqueReveal) is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
             await ReconcileTincturesAfterFlaskBarChange(player);
         await CheckCraftingAchievements(player, type!.Id, target.Item, identified.Item);
@@ -2388,7 +2440,7 @@ public static partial class Game
     // needs; then the cursor when a new item is held. A tab the panel shows again after a tab switch unloaded it is loaded
     // again first (SendTabChange, #710). Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held)
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held, bool revealFlash = false)
     {
         if (ItemMoves.Use(items, stash, used, target, change, held) is not var (left, changed, heldItem))
         {
@@ -2426,8 +2478,11 @@ public static partial class Game
             uint h = (uint)Math.Max(1, (int)(shape?.Height ?? 1));
             await Send(player, InstanceItems.CurrencyUseEffect(changed.X, changed.Y, changed.X + w, changed.Y + h,
                 currencyTypeHash, targetInvId), $"0x0225 {name} effect on item {changed.Id}");
-            await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
-                $"0x0174 item {changed.Id} slot flash");
+            // S→C 0x0174 (0x1402dfad0 -> 0x1416d92e0) plays the ItemRevealFlash* slot shimmer; retail only triggers
+            // it for reveal/upgrade moments (e.g. chancing a Unique), not on every ordinary currency craft.
+            if (revealFlash)
+                await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
+                    $"0x0174 item {changed.Id} slot flash");
         }
         return (changed, heldItem);
     }

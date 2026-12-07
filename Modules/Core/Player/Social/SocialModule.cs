@@ -68,6 +68,12 @@ public sealed class SocialModule : IModule
             await FriendsFeature.SetStatus(player, InstanceSocial.ReadSocialStatus(bytes));
             return true;
         });
+        GameEvents.Packet(InstanceSocial.PartyOptionsId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            var (leader, mode, scaling) = InstanceSocial.ReadPartyOptions(bytes);
+            await PartyRoster.SetPartyOptions(player, leader, mode, scaling);
+            return true;
+        });
         GameEvents.Packet(InstanceSocial.PublicPartyId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             var (desc, flag) = InstanceSocial.ReadPublicParty(bytes);
@@ -629,5 +635,9 @@ lock (trade.Lock)
         c.Trade = null;
         c.TradeRequestTo = 0;
         await SendTo(c, InstanceNpcs.TradeClose(other.Id, accepted), $"0x00b9 trade with {CharacterName(other)} {(accepted ? "completed" : "closed")}");
+        if (!c.Closed && !c.LeavingArea)
+            await SendTo(c, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                accepted ? InstanceProtocol.BackendErrorId.TradeAccepted : InstanceProtocol.BackendErrorId.TradeCancelled),
+                $"0x0018 player trade {(accepted ? "accepted" : "cancelled")}");
     }
 }

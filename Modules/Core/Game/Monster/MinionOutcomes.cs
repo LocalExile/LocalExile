@@ -17,14 +17,15 @@ public static partial class Game
         GolemState.Golem? fighter = null, bool damageOverTime = false, bool secondary = false)
     {
         OwnedKillLocked(monster, hit.Life);
+        int minionGearIiq = 0, minionGearIir = 0;
         if (monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
         {
             if (!damageOverTime) CurseCharges(player, monster, death: false, now, fighter);
             if (hit.Life == 0)
             {
                 RecoverMinionLifeLocked(player, fighter, monster.Curses[Stat.LifeGrantedWhenKilled]);
-                monster.KilledWithItemRarityPct = ActorScale.Saturate((long)monster.KilledWithItemRarityPct
-                    + fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
+                minionGearIiq = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundQuantityPlusPct]);
+                minionGearIir = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
                 if (fighter.Definition.Kind == "AnimatedGuardian")
                     DirectGuardianKills.AddOrUpdate(monster, fighter);
                 ApplyMinionOnKillLocked(player, fighter, monster, monster.Walk.Position(now), now);
@@ -32,7 +33,8 @@ public static partial class Game
         }
         if (!damageOverTime && monster.Hostile && source is not null)
             LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player);
-        CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill);
+        CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill,
+            extraKillIiq: minionGearIiq, extraKillIir: minionGearIir);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
             ReleaseIntuitiveLinkLocked(player, fighter, monster.Walk.Position(now), now);
         if (hit.Life == 0 && !damageOverTime && !secondary && monster.Hostile && fighter is { Definition.Kind: "Zombie" }
@@ -109,12 +111,16 @@ public static partial class Game
 
     static void CommitAcceptedHitLocked(Player player, uint id, SpawnedMonster monster, MonsterHit hit, int damage,
         double now, string by, bool playerKill, bool deferKill = false, StunHit? stun = null, bool damageOverTime = false,
-        IReadOnlyDictionary<uint, int>? skill = null)
+        IReadOnlyDictionary<uint, int>? skill = null, int extraKillIiq = 0, int extraKillIir = 0)
     {
         var state = player.Minions;
         if (hit.Life == 0)
         {
             if (skill is not null) KillLootSupport.Read(skill).Record(monster);
+            if (extraKillIiq > 0)
+                monster.KilledWithItemQuantityPct = ActorScale.Saturate((long)monster.KilledWithItemQuantityPct + extraKillIiq);
+            if (extraKillIir > 0)
+                monster.KilledWithItemRarityPct = ActorScale.Saturate((long)monster.KilledWithItemRarityPct + extraKillIir);
             SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
         }
         if (!damageOverTime && HitReaction.TryFlinch(monster, stun ?? new(damage), now, AreaRng(player)))

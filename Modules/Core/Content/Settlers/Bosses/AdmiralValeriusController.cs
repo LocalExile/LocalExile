@@ -946,8 +946,12 @@ public static class AdmiralValeriusController
         var owner = SettlersBosses.ResolveArenaOwner(player, arena.OwnerName);
         var dropAt = player.Layout.Near(killAt);
         int goldDropped = await SettlersBosses.DropBossGold(owner, dropAt, minGold: 50000, maxGold: 65000, ownerOnly: true);
-        await SettlersBosses.TryDropBossUnique(owner, dropAt, arena.Level, UniqueDropPool, AdmiralsArroganceDropChance, scatterIndex: 13);
-        await SettlersBosses.DropRunegrafts(owner, dropAt, arena.Level, 1, 2, scatterBase: 15);
+        await SettlersBosses.TryDropBossUnique(owner, dropAt, arena.Level,
+            SettlersBosses.UniquePool("settlers_admiral_uniques", UniqueDropPool),
+            LootConstants.Get("settlers.boss.admiral.unique_chance", AdmiralsArroganceDropChance), scatterIndex: 13);
+        await SettlersBosses.DropRunegrafts(owner, dropAt, arena.Level,
+            (int)LootConstants.Get("settlers.boss.admiral.runegraft_min", 1),
+            (int)LootConstants.Get("settlers.boss.admiral.runegraft_max", 2), scatterBase: 15);
 
         await SettlersBossCallbacks.RaiseRescueShipment(new RescueShipmentEvent(owner, AreaId, arena.Level, goldDropped));
         await SettlersBossCallbacks.RaiseBossDefeated(new SettlersBossDefeatedEvent(owner, SettlersBossKind.AdmiralValerius, AreaId, arena.Level));
