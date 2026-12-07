@@ -317,7 +317,11 @@ public sealed partial class UniqueCatalog
     public Item? Create(string name, Random random) => Find(name) is { } definition ? Create(definition, random) : null;
 
     /// <summary>The item of one definition, which tells apart the bases of a unique with several.</summary>
-    public Item? Create(Definition definition, Random random)
+    public Item? Create(Definition definition, Random random) => Create(definition, random, null);
+
+    internal const string EternalStruggle = "The Eternal Struggle";
+
+    internal Item? Create(Definition definition, Random random, int? dominantEldritchInfluence)
     {
         if (definition.Variants is { Length: > 0 } variants)
         {
@@ -383,7 +387,20 @@ public sealed partial class UniqueCatalog
             }
             return item with { Mods = mods };
         }
-        if (definition.Implicits is { } implicits)
+        if (definition.Name == EternalStruggle)
+        {
+            bool exarchDominant = (dominantEldritchInfluence ?? random.Next(ItemRolls.ExarchImplicit, ItemRolls.EaterImplicit + 1))
+                == ItemRolls.ExarchImplicit;
+            int weak = random.Next(1, 3), strong = random.Next(3, 5);
+            if (implicitRolls.RollEldritchImplicit(type, ItemRolls.ExarchImplicit, exarchDominant ? strong : weak, random)
+                    is not { } exarch
+                || implicitRolls.RollEldritchImplicit(type, ItemRolls.EaterImplicit, exarchDominant ? weak : strong, random)
+                    is not { } eater) return null;
+            mods.RemoveAll(m => m.Section == ModSection.Implicit);
+            mods.Add(exarch);
+            mods.Add(eater);
+        }
+        else if (definition.Implicits is { } implicits)
         {
             mods.RemoveAll(m => m.Section == ModSection.Implicit);
             mods.AddRange(Rolled(definition, implicits, ModSection.Implicit, random));

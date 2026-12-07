@@ -540,7 +540,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         if (area == VinktarSquare.Area) VinktarSquare.AddTelepads(files, layout, exits);
     }
     public ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) =>
-        HeistModifierMagnitudes.For(item, mods);
+        EternalStruggleModifiers.For(item, mods) ?? HeistModifierMagnitudes.For(item, mods);
     public ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) =>
         QualityReplacement.For(item, mods);
     public uint? ActivatedItemStat(uint localStat) => localStat switch

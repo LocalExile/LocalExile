@@ -1856,9 +1856,15 @@ public sealed class ItemDrops
                 || random.NextDouble() >= chance) continue;
             int bonus = definition.EncounterItemLevelBonus ?? ItemLevelBonus(MonsterRarity.Unique);
             byte itemLevel = (byte)Math.Clamp(monsterLevel + (long)bonus, 1, 100);
-            if (uniques.Create(definition with { ItemLevel = itemLevel }, random) is not { } jewel
-                || catalog.ByHash(jewel.TypeHash) is not { } type) continue;
-            result.Add(new(jewel with { Identified = false }, type));
+            int? dominant = definition.Name == UniqueCatalog.EternalStruggle ? bossId switch
+            {
+                "Metadata/Monsters/AtlasInvaders/BlackStarMonsters/BlackStarBoss" => ItemRolls.ExarchImplicit,
+                "Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_" => ItemRolls.EaterImplicit,
+                _ => null,
+            } : null;
+            if (uniques.Create(definition with { ItemLevel = itemLevel }, random, dominant) is not { } item
+                || catalog.ByHash(item.TypeHash) is not { } type) continue;
+            result.Add(new(item with { Identified = false }, type));
         }
         return result;
     }

@@ -3953,6 +3953,10 @@ public static partial class Game
         if (allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
         if (stunCull is not null) cull = stunCull(cull, lifeDamage);
         (m.Life, bool starts) = TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
+        if (hitContact && damage >= 0 && cull.MalignantMadnessChance > 0
+            && m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+            && RandomRolls.Chance(cull.MalignantMadnessChance, 100, AreaRng(player)))
+            InflictMalignantMadnessLocked(player, m, AreaTime(player));
         if (hitContact && damage >= 0)
         {
             if (ownHit ?? (allyAt is null))
