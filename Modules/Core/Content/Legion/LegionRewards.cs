@@ -23,8 +23,6 @@ static class LegionRewards
     static int DomainJewelKillCapPct => (int)_DomainJewelKillCapPct.Value;
     static readonly LootConstant _DomainJewelMaxPct = new("legion.domain.jewel.max_chance_pct", 85);
     static int DomainJewelMaxPct => (int)_DomainJewelMaxPct.Value;
-    static readonly LootConstant _DomainCrystalBasePct = new("legion.domain.crystal_chance_pct", 20);
-    static int DomainCrystalBasePct => (int)_DomainCrystalBasePct.Value;
     static readonly LootConstant _DomainRewardRowsBase = new("legion.domain.reward_rows_max", 36);
     static int DomainRewardRowsBase => (int)_DomainRewardRowsBase.Value;
     static readonly LootConstant _DomainGenericBase = new("legion.domain.generic_per_sqrt_kill", 1.2);
@@ -484,7 +482,7 @@ static class LegionRewards
     }
 
     /// <summary>Generates the complete end-of-encounter loot burst for the Domain of Timeless Conflict: faction-matched
-    /// Timeless Jewels, Enshrouding Crystals, accumulated Sergeant/General reward
+    /// Timeless Jewels, accumulated Sergeant/General reward
     /// symbol pools, and diminishing-returns kill loot (unaffected by player IIR/IIQ, scaled by league drop rules).</summary>
     public static List<Item> RollDomainRewards(Player player, IReadOnlyList<int> rewardRows,
         IReadOnlyDictionary<string, int> generalKills, int totalKills, int factionCount, int level, Random rng)
@@ -496,7 +494,7 @@ static class LegionRewards
         var stacks = new List<(string Item, int Count)>();
         int clampedLevel = Math.Clamp(level, 1, 100);
 
-        // 1. Timeless Jewels & Enshrouding Crystals from defeated faction Generals.
+        // 1. Timeless Jewels from defeated faction Generals.
         int jewelsDropped = 0;
         var killedFactions = generalKills.Where(kv => kv.Value > 0).ToList();
         foreach (var (factionId, kills) in killedFactions)
@@ -510,10 +508,6 @@ static class LegionRewards
                     made.Add(jewel);
                     jewelsDropped++;
                 }
-            }
-            if (Factions.TryGetValue(factionId == "Faridun" ? "Maraketh" : factionId, out var f))
-            {
-                if (rng.Next(100) < DomainCrystalBasePct) stacks.Add((f.Crystal, 1));
             }
             // One roll per faction per run: kills counts every death of a reviving General, not distinct Generals.
             if (RollGeneralGem(catalog, rules, factionId, clampedLevel, rng) is { } gem) made.Add(gem);
