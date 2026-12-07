@@ -510,6 +510,15 @@ public static partial class Game
             {
                 AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
                 AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
+                // Abyssal Bloodline gaze (Ghastly): needs enough minion Abyss Jewels.
+                int gazeWithered = GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouWitheredEffectPlusPctIfEnoughMinionAbyssJewels);
+                int gazePenetration = GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouPenetrateEnemyChaosResistancePctIfEnoughMinionAbyssJewels);
+                if ((gazeWithered != 0 || gazePenetration != 0)
+                    && GetIn(stats, Stat.NumberOfMinionAbyssJewels) >= GetIn(stats, Stat.AbyssalGazeMinionAbyssJewelsNeeded))
+                {
+                    if (gazeWithered != 0) AddTo(stats, Stat.WitheredEffectPlusPct, gazeWithered);
+                    if (gazePenetration != 0) AddTo(stats, Stat.ReduceEnemyChaosResistancePct, gazePenetration);
+                }
             }
             ApplyWiseOak(stats, running);
             if (player.FlaskGrounds.Consecrated
