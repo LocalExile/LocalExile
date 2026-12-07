@@ -153,10 +153,14 @@ public static partial class Game
     {
         if (m.CorpseConsumed) return false;
         m.CorpseConsumed = true;
-        player.Area.Monsters.Remove(id);
+        var area = player.Area;
+        area.Monsters.Remove(id);
         player.ReleaseCorpseBody(id, m);
         foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
-        return !m.Ailments.Shattered;
+        if (!m.Ailments.Shattered) return true;
+        // The client shatters on zero life. The frame can no longer read it from the monster table.
+        area.Life.Set(id, AreaLife.LifePool, 0);
+        return false;
     }
 
     /// <summary>The gore burst a corpse destroyed on hit kill leaves where it was, for as long as Deathrattle's corpse
@@ -184,11 +188,9 @@ public static partial class Game
     public static Task PublishUnhingedCorpseDestruction(Player player, uint id, SpawnedMonster m, bool committed)
     {
         if (!committed) return Task.CompletedTask;
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || m.CorpseConsumed
+        if (!CurrentGameWork || player.Closed || player.LeavingArea
             || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) return Task.CompletedTask;
-        m.CorpseConsumed = true;
-        player.Area.Monsters.Remove(id);
-        if (m.Ailments.Shattered) return Task.CompletedTask;
+        if (!DestroyHitKillCorpseLocked(player, id, m)) return Task.CompletedTask;
         return SendWorldRemoval(player, id,
             $"0x02bd corpse of 0x{id:x} destroyed on hit kill", still: () =>
                 CurrentGameWork && !player.Closed && !player.LeavingArea);

@@ -19,9 +19,9 @@ public static partial class Game
                 if (!Active || !current()) return;
                 bool spellImpale = SkillsFor(Player).EffectId(device.Effect) == "BladefallAltY";
                 ReleaseBladefall(device.Skill, device.Effect, device.Own, device.At, aim, current,
-                    (at, radius, now, more, criticalIncrease) =>
-                        PlacedAreaDamageLocked(Player, device, at, radius, now, placement.DamageMore * more,
-                            currentSkill: true, spellDamage: true, extraCriticalIncrease: criticalIncrease, spellImpale: spellImpale));
+                    volley => PlacedAreaDamageLocked(Player, device, volley.At, volley.Radius, ProjectileWorldTime(Player),
+                        placement.DamageMore * volley.More, currentSkill: true, spellDamage: true,
+                        extraCriticalIncrease: volley.CriticalIncrease, spellImpale: spellImpale));
             });
         }
 
@@ -30,12 +30,19 @@ public static partial class Game
             var source = SupportedSkill(Player, totem.SkillId);
             bool impales = SkillsFor(Player).EffectId(source.Effect) == "BladefallAltY";
             ReleaseBladefall(totem.SkillId, source.Effect, source.Stats, totem.At, aim, current,
-                (at, radius, _, more, criticalIncrease) => TotemNovaLocked(Player, this, totem, at, radius, sequence,
-                    damageMore: more, spellImpale: impales, extraCriticalIncrease: criticalIncrease));
+                volley => TotemNovaLocked(Player, this, totem, volley.At, volley.Radius, sequence,
+                    damageMore: volley.More, spellImpale: impales, extraCriticalIncrease: volley.CriticalIncrease));
         }
 
-        void ReleaseBladefall(ushort skill, int effect, IReadOnlyDictionary<uint, int> own,
-            (int X, int Y) from, (int X, int Y) at, Func<bool> current, Action<(int X, int Y), int, double, double, int> hit)
+        readonly record struct BladefallPattern(int Count, int BladeEvery, int BladeLimit, int Radius, bool Expanding,
+            int StageMore, int StageCriticalIncrease, double BladeLifetime, double Spacing)
+        {
+            public int CriticalIncrease(int volley) => ActorScale.Saturate((long)StageCriticalIncrease * volley);
+        }
+
+        readonly record struct BladefallVolley(int Index, (int X, int Y) At, int Radius, double More, int CriticalIncrease);
+
+        BladefallPattern CaptureBladefall(int effect, IReadOnlyDictionary<uint, int> own)
         {
             var caster = CharacterPlayerStats(Player);
             int Own(uint key) => own.GetValueOrDefault(key);
@@ -50,30 +57,72 @@ public static partial class Game
             double lifetime = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Source, Own);
             double spacing = BladefallVolleyGap * Math.Max(0, 1 + (Own(Stat.BladefallVolleyGapDistancePlusPct)
                 + Source(Stat.BladefallVolleyGapDistancePlusPct)) / 100d);
+            return new(volleys, bladeEvery, limit, radius, expanding, stageMore, stageCriticalIncrease, lifetime, spacing);
+        }
+
+        void ReleaseBladefall(ushort skill, int effect, IReadOnlyDictionary<uint, int> own,
+            (int X, int Y) from, (int X, int Y) at, Func<bool> current, Action<BladefallVolley> hit) =>
+            ReleaseBladefall(skill, CaptureBladefall(effect, own), from, at, current, hit);
+
+        long ReleaseBladefall(ushort skill, BladefallPattern pattern, (int X, int Y) from, (int X, int Y) at,
+            Func<bool> current, Action<BladefallVolley> hit)
+        {
             var direction = Vector(at) - Vector(from);
             direction = direction.Length > 0 ? direction.Unit : new(1, 0);
             long start = Runtime.Now;
             float angle = (float)Math.Atan2(direction.X, -direction.Y);
-            for (int i = 0; i < volleys; i++)
+            for (int i = 0; i < pattern.Count; i++)
             {
                 int volley = i;
                 long due = start + ProjectileRuntime.Time(BladefallVolleyInterval * (volley + 1));
-                var c = Vector(at) + direction * (volley * spacing);
+                var c = Vector(at) + direction * (volley * pattern.Spacing);
                 var centre = (X: (int)Math.Round(c.X), Y: (int)Math.Round(c.Y));
                 Runtime.Schedule(due, () =>
                 {
                     if (!Active || !current()) return;
                     // The Volleys variant grows after each impact. The widening coefficient is a server estimate.
-                    int volleyRadius = expanding ? (int)Math.Round(radius * SkillArea.RadiusMultiplier(8 * volley)) : radius;
-                    Effect(centre.X, centre.Y, BladefallVolleyArt, ProjectileRuntime.Time(.5), volleyRadius);
-                    hit(centre, volleyRadius, ProjectileWorldTime(Player), Math.Max(0, 1 + (double)stageMore * volley / 100),
-                        ActorScale.Saturate((long)stageCriticalIncrease * volley));
-                    if (bladeEvery <= 0 || (volley + 1) % bladeEvery != 0 || lifetime <= 0
+                    int radius = pattern.Expanding ? (int)Math.Round(pattern.Radius * SkillArea.RadiusMultiplier(8 * volley)) : pattern.Radius;
+                    Effect(centre.X, centre.Y, BladefallVolleyArt, ProjectileRuntime.Time(.5), radius);
+                    hit(new(volley, centre, radius, Math.Max(0, 1 + (double)pattern.StageMore * volley / 100),
+                        pattern.CriticalIncrease(volley)));
+                    if (pattern.BladeEvery <= 0 || (volley + 1) % pattern.BladeEvery != 0 || pattern.BladeLifetime <= 0
                         || !Player.Layout.WalkableFor(centre.X, centre.Y, 0)) return;
                     var blades = placedBladefallBlades ??= new(0, 0, skill) { Ended = true };
-                    LeaveProjectileBlade(blades, centre, angle, 1, limit, due + ProjectileRuntime.Time(lifetime));
+                    LeaveProjectileBlade(blades, centre, angle, 1, pattern.BladeLimit, due + ProjectileRuntime.Time(pattern.BladeLifetime));
                 });
             }
+            return start + ProjectileRuntime.Time(BladefallVolleyInterval * pattern.Count);
+        }
+
+        void SuspendBladefall((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem spell,
+            (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas, BladefallPattern pattern,
+            double damageMore, double hitAndAilmentMore)
+        {
+            if (pattern.Count <= 0 || SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
+                || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot) return;
+
+            int[]? chances = pattern.StageCriticalIncrease == 0 ? null : Enumerable.Range(0, pattern.Count)
+                .Select(volley => SupportedCriticalChanceFor(Player, spell, release: false,
+                    extraIncrease: pattern.CriticalIncrease(volley), weaponCritical: null, extraBaseCrit: 0,
+                    caster: snapshot.HitInputs.Caster)).ToArray();
+            QueueSuspendedMirage(suspension, gem.Effect, gem.Level, spell.Stats, from, aim, (id, body) =>
+            {
+                bool Current() => Active && Player.PlayerLife > 0
+                    && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
+                var saved = snapshot with { Actor = id, Origin = from };
+                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls);
+                long end = Runtime.Now;
+                foreach (var centre in extraAreas.Prepend(aim))
+                    end = Math.Max(end, ReleaseBladefall(gem.Id, pattern, from, centre, Current, Impact));
+                return Task.FromResult(end);
+
+                void Impact(BladefallVolley volley)
+                {
+                    var hit = chances is null ? saved : saved with { CriticalChance = chances[volley.Index] };
+                    ReplayDelayedMirageHit(gem, hit, volley.At, volley.Radius, critical, Current,
+                        damageMore * volley.More, hitAndAilmentMore * suspension.More);
+                }
+            });
         }
     }
 }

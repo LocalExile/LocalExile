@@ -11,16 +11,25 @@ using DamagePacket = GameServer.Core.World.DamagePacket;
 
 public static partial class Game
 {
+    // Camp guards held in EntranceGrace while the Act 2 bandit leader waits for the kill/help decision.
+    static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> HeldBanditGuards = new();
+
     // Cached level-scaled native stats for ordinary monster skills (avoids re-interpolating per monster in a pack;
     // RuleTable releases on hot reload).
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int Effect, byte Level), IReadOnlyDictionary<uint, int>?>> MonsterNativeSkillStats = new();
 
-    static IReadOnlyDictionary<uint, int>? NativeMonsterSkillStats(SkillCatalog catalog, int effect, byte level) =>
+    internal static IReadOnlyDictionary<uint, int>? NativeMonsterSkillStats(SkillCatalog catalog, int effect, byte level) =>
         effect < 0 ? null : MonsterNativeSkillStats.GetValue(catalog, _ => new()).GetOrAdd((effect, level), key =>
             GolemData.TrySkill(catalog, key.Effect, key.Level, out var native) ? native.Stats : null);
 
     static int NativeMonsterStat(IReadOnlyDictionary<uint, int>? stats, uint key) =>
         stats is not null ? stats.GetValueOrDefault(key) : 0;
+
+    static Func<uint, int> NativeMonsterStatReader(IReadOnlyDictionary<uint, int> stats) =>
+        key => stats.GetValueOrDefault(key);
+
+    static Action MonsterPresentationNotifier(AreaFrames frames, uint id) =>
+        () => { foreach (var p in frames.Players()) MonsterDebuffsChanged(p, id); };
 
     /// <summary>The distance (cells) at which a monster first notices a player: its variety's MinAgroRange when that
     /// is a real notice distance (0 &lt; Min &lt;= the monster's AggroRange), else its AggroRange. Official captures: zombies
@@ -138,15 +147,22 @@ public static partial class Game
             return [.. own, (Stat.VirtualBloodSpearsTotalNumberOfSpears, spears)];
         }
         if (catalog.EffectId(effect) == "InsectSuicideExplosionHuge") return EssenceInsectSkillStats(player, attack, own, effects);
-        if (!attack.Ranged) return own;
+        // Monster ChargedBlast (0x20af) has empty client visual hooks (+0x4f0/+0x4f8 at 0x14344dab0) and would
+        // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.
+        if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
+            return [.. own, (Stat.SkillRepeatCount, 0)];
+        if (!attack.Ranged && attack.Trap is null) return own;
         var raw = catalog.EffectStats(effect, level);
-        int Get(uint key) => raw.FirstOrDefault(s => s.Item1 == key).Item2;
-        int count = Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
-            : Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles)
-                + Get(Stat.NumberOfAdditionalArrows) + (effects?.AdditionalProjectiles ?? 0);
-        count = Math.Max(1, count);
-        own = [.. own, (Stat.TotalNumberOfProjectilesToFire, count), (Stat.VirtualTotalNumberOfProjectiles, count),
-            (Stat.TotalNumberOfArrowsToFire, count), (Stat.VirtualTotalNumberOfArrows, count)];
+        if (attack.Trap is null)
+        {
+            int Get(uint key) => raw.FirstOrDefault(s => s.Item1 == key).Item2;
+            int count = Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
+                : Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles)
+                    + Get(Stat.NumberOfAdditionalArrows) + (effects?.AdditionalProjectiles ?? 0);
+            count = Math.Max(1, count);
+            own = [.. own, (Stat.TotalNumberOfProjectilesToFire, count), (Stat.VirtualTotalNumberOfProjectiles, count),
+                (Stat.TotalNumberOfArrowsToFire, count), (Stat.VirtualTotalNumberOfArrows, count)];
+        }
         var taken = own.Select(s => s.Item1).ToHashSet();
         foreach (uint key in MonsterSkillStatsNotSent) taken.Add(key);
         return [.. raw.Where(s => !taken.Contains(s.Item1)), .. own];
@@ -790,12 +806,12 @@ public static partial class Game
             CannotBeStunnedDuringAction = NativeMonsterStat(nativeStats, Stat.SkillCannotBeStunned) != 0
                 || NativeMonsterStat(nativeStats, Stat.BaseCannotBeStunned) != 0,
             CannotBeBlockedDodgedOrSuppressed = NativeMonsterStat(nativeStats, Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
-            Ailments = nativeStats is null ? default : IncomingAilmentSettings(name => NativeMonsterStat(nativeStats, name)),
+            Ailments = nativeStats is null ? default : IncomingAilmentSettings(NativeMonsterStatReader(nativeStats)),
             Debuffs = nativeStats is not null
-                ? BossKits.NativeHitDebuffs(catalog, effect, name => NativeMonsterStat(nativeStats, name))
+                ? BossKits.NativeHitDebuffs(catalog, effect, NativeMonsterStatReader(nativeStats))
                 : [],
             Effect = effect >= 0 ? effect : null,
-            HitDebuffs = MonsterSkillHitDebuffs(key => NativeMonsterStat(nativeStats, key)),
+            HitDebuffs = nativeStats is null ? [] : MonsterSkillHitDebuffs(NativeMonsterStatReader(nativeStats)),
             CooldownSeconds = cooldownSeconds,
             Scripted = kingActor || brine || atlas,
             // A weapon/item in the off hand, not a shield (ItemStances 10), quiver (9), or bow's left-hand model (Type 0x68).
@@ -1028,13 +1044,13 @@ public static partial class Game
                 if (player.Area.Monsters.TryGetValue(id, out var empowered)) MapWisps.Show(player, id, empowered);
         void AddMonsterLocked()
         {
-            MonsterEmerge.AddLocked(player, id, new SpawnedMonster($"{variety.Name}@{level}", player.NewMonsterWalk(id, x, y, walkSpeed, bodySize, rarity == MonsterRarity.Unique, movement.ThroughBodies),
+            var made = new SpawnedMonster($"{variety.Name}@{level}", player.NewMonsterWalk(id, x, y, walkSpeed, bodySize, rarity == MonsterRarity.Unique, movement.ThroughBodies),
                 variety.AggroRange, Math.Max(2, variety.ObjectSize + 1), life)
             {
                 PackId = packId,
                 MaxLifeWithoutParty = lifeWithoutParty,
                 SpawnAnchor = (x, y),
-                PresentationChanged = () => { foreach (var p in player.Frames.Players()) MonsterDebuffsChanged(p, id); },
+                PresentationChanged = MonsterPresentationNotifier(player.Frames, id),
                 Asleep = asleep,
                 Attack = skill is null && kit.Count == 0 ? null : kit.Count > 0 ? kit[0].Attack : attack,
                 Kit = kit, OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
@@ -1054,13 +1070,18 @@ public static partial class Game
                 LifePhases = !friendly && brine ? new([75, 50, 25]) : !friendly && atlas ? AtlasBosses.Phases(variety) : !friendly && DepravedTrinity.IsBoss(variety) ? new([66, 33]) : !friendly ? (Yugul.Phases(player, variety) ?? Arakaali.Phases(player, variety) ?? (player.Layout.Id == Sirus.Area ? Sirus.Phases(variety) : null) ?? KitavaActFive.Phases(variety) ?? KitavaActTen.Phases(variety)) : null,
                 EntranceGrace = waitingForBanditChoice || !friendly && (brine && player.Layout.Id == "2_6_15" || player.Layout.Id == Sirus.Area && Sirus.IsActor(variety) || KitavaActFive.IsActor(variety) || KitavaActTen.IsActor(variety) || DepravedTrinity.IsBoss(variety) || VaalOversoul.IsBoss(variety) || DoedreSewers.IsBoss(variety)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
-            }, emerge, waits);
+            };
+            if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
+            MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (player.Area.Monsters.TryGetValue(id, out var added))
             {
                 if (!friendly)
                 {
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
+                    if (MapLabyrinthTotems.IsTotem(variety.Row))
+                        MapLabyrinthTotems.Register(player.Area, id, added, variety, variety.Row == MapLabyrinthTotems.EndlessHazard
+                            ? NativeMonsterSkillStats(SkillsFor(player), MapLabyrinthTotems.MovementEffect, level) : null);
                 }
                 if (owned is not null) owned(id, added);
                 register?.Invoke(id);
@@ -1393,16 +1414,48 @@ public static partial class Game
             List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? decoyChasers = null;
             var bandit = BanditChoices.In(player);
             bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
+            (int X, int Y)? banditLeaderAnchor = null;
+            if (bandit is not null)
+            {
+                if (banditHeld)
+                {
+                    foreach (var bm in player.Area.Monsters.Values)
+                        if (bm.Hostile && bm.Variety?.Id == bandit.Variety)
+                        {
+                            banditLeaderAnchor = bm.SpawnAnchor;
+                            break;
+                        }
+                }
+                else if (HeldBanditGuards.TryGetValue(player.Area, out var heldGuards) && heldGuards.Count > 0)
+                {
+                    foreach (var guard in heldGuards) guard.EntranceGrace = false;
+                    heldGuards.Clear();
+                }
+            }
             // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
             // gets no order (below), and one that targets another player acts on that player's pass. The query is a
             // Euclid radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
             foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
             {
-                if (bandit is not null && m.Variety?.Id == bandit.Variety && m.Hostile)
+                if (bandit is not null && m.Hostile)
                 {
-                    m.EntranceGrace = banditHeld && !m.Aggro
-                        && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
-                    if (m.EntranceGrace) continue;
+                    if (m.Variety?.Id == bandit.Variety)
+                    {
+                        m.EntranceGrace = banditHeld
+                            && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
+                        if (m.EntranceGrace)
+                        {
+                            m.Aggro = false;
+                            continue;
+                        }
+                    }
+                    else if (banditHeld && banditLeaderAnchor is { } campCenter && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
+                    {
+                        m.EntranceGrace = true;
+                        m.Aggro = false;
+                        HeldBanditGuards.GetOrCreateValue(player.Area).Add(m);
+                        continue;
+                    }
                 }
                 // Out of the wake zone the client's copy stands frozen (07 §3); the server's stands too (KeepWakeZone
                 // ended its walk) and gets no order until it is back, or the return's 0x128 would put the copy wherever
@@ -1494,7 +1547,8 @@ public static partial class Game
                 var decoy = DecoyTarget(m, now);
                 if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
                     && GolemEnemyOrderLocked(player, id, m, now, d)) continue;
-                if (!m.Aggro && d <= MonsterNoticeRange(m) * playerNoticeFactor)
+                if (!m.Aggro && (d <= MonsterNoticeRange(m) * playerNoticeFactor
+                    || (MonsterCanTargetOrdinaryTotem(m) && ClosestLivingTotemDistanceLocked(player, (mx, my), now) <= MonsterNoticeRange(m))))
                 {
                     m.Aggro = true;
                     m.ReturningHome = false;
@@ -1519,12 +1573,24 @@ public static partial class Game
                 {
                     m.BossBarShown = true;
                     plan.BossBars.Add((id, m));
+                    // Merveil Form 1's Transitionable 1 -> 2 plays speech_intro ("This is love's true face!"):
+                    // hold her immediately on this tick and start FinishIntro before any awaited send so a disconnect
+                    // cannot leak EntranceGrace or CannotBeDamagedBuff.
+                    if (m.Variety.Id == "Metadata/Monsters/seawitchillusion/BossMerveil")
+                    {
+                        BossForms.BeginIntro(player, id, m, BossForms.MerveilIntroSeconds);
+                        continue;
+                    }
                 }
                 // A flee walk is not cut short. A minion or temporary ally keeps its own target policy.
-                // Retail leash: break pursuit when the player pulls beyond MonsterLeashRange OR when an ordinary monster
-                // is dragged beyond 2 × AggroRange from its SpawnAnchor, then walk back to SpawnAnchor.
+                // Retail leash: break pursuit when the player (and any targetable ordinary totem) pulls beyond
+                // MonsterLeashRange OR when an ordinary monster is dragged beyond 2 × AggroRange from its SpawnAnchor,
+                // then walk back to SpawnAnchor.
                 else if (decoy is null && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
-                    && (d > MonsterLeashRange(m) || (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange))))
+                    && ((MonsterCanTargetOrdinaryTotem(m)
+                            ? Math.Min(d, ClosestLivingTotemDistanceLocked(player, (mx, my), now))
+                            : d) > MonsterLeashRange(m)
+                        || (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange))))
                 {
                     m.Aggro = false;
                     m.Target = null;
@@ -1625,8 +1691,8 @@ public static partial class Game
                 // A swing that has only just been ordered: the client's monster has not begun it while the player is out of
                 // reach, it walks after the player until it can (07 §5), so the chase goes on and the swing is off.
                 // A lockstep client needs no 0x1ac to begin, so it can't be called off: it would stand through the swing.
-                // Nor is a swing at a Decoy Totem: the player's distance says nothing about it.
-                if (decoy is null && !player.Connection.LockstepClient && m.Attack is { InPlace: false } ordered && m.SwingGeneration == m.ActionGeneration
+                // Nor is a swing at a Decoy or ordinary totem: the player's distance says nothing about it.
+                if (decoy is null && !HasActiveOrdinaryTotemSwing(m) && !player.Connection.LockstepClient && m.Attack is { InPlace: false } ordered && m.SwingGeneration == m.ActionGeneration
                     && now - m.SwingOrderedAt < SwingOrderSeconds && d > ordered.Range)
                 {
                     m.BusyUntil = now;
@@ -1697,6 +1763,9 @@ public static partial class Game
                     PlanDecoyTarget(player, cadence, plan, id, m, targetDecoy.Source, now, (mx, my), decoyChasers ??= []);
                     continue;
                 }
+                if (m.Hostile && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
+                    && PlanOrdinaryTotemTarget(player, cadence, plan, id, m, now, (mx, my), d, still, ref decoyChasers))
+                    continue;
                 if (hasRampageWeapons && PlanRampageWeaponTarget(player, cadence, plan, id, m, now, (mx, my), d)) continue;
                 // Attack cadence remains the attack's own duration; faster AI only reduces the delay after expiry.
                 // A pending echo/contact keeps its original generation instead of reserving repeated swings at the gate.
@@ -2055,15 +2124,118 @@ public static partial class Game
         return orders;
     }
 
+    sealed record OrdinaryTotemSwingTarget(int Action, TotemState.Totem Totem);
+    static readonly RuleTable<SpawnedMonster, OrdinaryTotemSwingTarget> OrdinaryTotemSwings = new();
+
+    static bool MonsterCanTargetOrdinaryTotem(SpawnedMonster monster) =>
+        monster.Hostile && monster.Attack is
+        {
+            Summon: null,
+            Damage.IsZero: false,
+            Ranged: false,
+            Projectile: null,
+            Spell: false,
+            Trap: null,
+            Storm: null,
+            Strike: null,
+            Use: null,
+            ComboSteps: null,
+            NoContact: false,
+            IsDischarge: false,
+        };
+
+    static bool HasActiveOrdinaryTotemSwing(SpawnedMonster monster) =>
+        OrdinaryTotemSwings.TryGetValue(monster, out var target) && target.Action == monster.ActionGeneration;
+
+    static void ClearOrdinaryTotemSwing(SpawnedMonster monster, int action)
+    {
+        if (OrdinaryTotemSwings.TryGetValue(monster, out var target) && target.Action == action)
+            OrdinaryTotemSwings.Remove(monster);
+    }
+
+    static double ClosestLivingTotemDistanceLocked(Player owner, (int X, int Y) from, double now)
+    {
+        var totems = owner.Totems.All;
+        double best = double.PositiveInfinity;
+        for (int i = 0; i < totems.Count; i++)
+        {
+            var totem = totems[i];
+            if (!totem.Alive(now)) continue;
+            double td = Dist(from, totem.At);
+            if (td < best) best = td;
+        }
+        return best;
+    }
+
+    // Hostile melee monsters can target a living player totem when it is strictly closer than the player (and the
+    // monster is not taunted by the player or a Decoy Totem). Uses indexed All traversal (zero allocations),
+    // MonsterSurround via decoyChasers for chase slots, and DecoyTotem.RunTotemSwing for swing execution.
+    static bool PlanOrdinaryTotemTarget(Player player, MonsterAiCadence cadence, MonsterAiPlan plan, uint id,
+        SpawnedMonster monster, double now, (int X, int Y) from, double playerDistance, bool still,
+        ref List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? chasers)
+    {
+        var totems = player.Totems.All;
+        if (totems.Count == 0 || !MonsterCanTargetOrdinaryTotem(monster) || monster.Attack is not { } attack)
+            return false;
+        TotemState.Totem? best = null;
+        double bestDist = playerDistance;
+        for (int i = 0; i < totems.Count; i++)
+        {
+            var totem = totems[i];
+            if (!totem.Alive(now)) continue;
+            double td = Dist(from, totem.At);
+            if (td < bestDist) { bestDist = td; best = totem; }
+        }
+        if (best is null) return false;
+        double reach = attack.Range + best.BodySize;
+        if (bestDist <= reach)
+        {
+            if (StandsToAct(attack) && monster.Walk.Moving(now)) return true;
+            if (!BossKits.Ready(monster, attack, now)
+                || (monster.Kit.Count == 0 && !MonsterAiCadence.Due(now, monster.CooldownReadyAt)))
+                return true;
+            monster.LastTarget = null;
+            monster.ClientChase = null;
+            monster.ClientChaseAttack = null;
+            monster.ClientSwingAt = null;
+            monster.SwingGeneration = ++monster.ActionGeneration;
+            monster.BusyUntil = now + attack.Seconds;
+            BossKits.Consume(monster, attack, now);
+            cadence.BeginSwing(monster, monster.ActionGeneration);
+            OrdinaryTotemSwings.AddOrUpdate(monster, new(monster.ActionGeneration, best));
+            plan.Swings.Add((id, monster, monster.ActionGeneration));
+            return true;
+        }
+        if (!still)
+        {
+            (chasers ??= []).Add((new(id, from.X, from.Y, LivingCollision.Size(monster), monster.LastTarget, reach, false),
+                monster, best));
+            return true;
+        }
+        return false;
+    }
+
     public static async Task RunPlannedMonsterSwing(Player player, MonsterAiCadence cadence, uint id, SpawnedMonster m, int action, double? begunAt = null)
     {
         bool handedOff = false;
-        try { handedOff = await MonsterSwingCore(player, id, m, action, cadence: cadence, begunAt: begunAt); }
+        try
+        {
+            if (OrdinaryTotemSwings.TryGetValue(m, out var totemTarget) && totemTarget.Action == action)
+            {
+                await RunTotemSwing(player, id, m, action, totemTarget.Totem, requireDecoyTaunt: false, label: "totem");
+                return;
+            }
+            handedOff = await MonsterSwingCore(player, id, m, action, cadence: cadence, begunAt: begunAt);
+        }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         // Anything else is a server bug: the swing was already shown, so name the lost hit instead of faulting the task
         // unobserved (review 2026-10-30).
         catch (Exception ex) { Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} swing {action} failed: {ServerLog.Describe(ex)}"); }
-        finally { if (!handedOff) cadence.CompleteSwing(m, action); }
+        finally
+        {
+            ClearOrdinaryTotemSwing(m, action);
+            if (!handedOff) cadence.CompleteSwing(m, action);
+        }
     }
 
     // A monster swings at the player: its skill as an action aimed at the player (0x1ab, flags | 0x80 + target id; a melee
@@ -2161,6 +2333,7 @@ public static partial class Game
         {
             bytes.Add(InstanceProtocol.ActionEnded(id));
             m.StageRunning = false;
+            CampaignBossHelpers.SetInvulnerable(player, id, m, false, BossForms.CannotBeDamagedBuff);
         }
         return bytes.Count > 0 ? bytes.ToArray() : null;
     }
@@ -2676,7 +2849,7 @@ public static partial class Game
         m.MeleeClock = null;
         int uses = a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level) : 1;
         m.BusyUntil = startedAt + uses * seconds + player.LockstepActionTail;
-        if (a.Summon is { } summoning) m.SummonReadyAt = startedAt + summoning.CooldownSeconds;
+        if (a.Summon is { } summoning && m.Kit.Count == 0) m.SummonReadyAt = startedAt + summoning.CooldownSeconds;
         if (a.CooldownSeconds > 0 && m.Kit.Count == 0) m.CooldownReadyAt = startedAt + a.CooldownSeconds;
         m.SwingGeneration = action;
         m.SwingOrderedAt = startedAt;
@@ -2741,7 +2914,10 @@ public static partial class Game
             if (ServerTrace.Ai) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) swings at the player from its walk-up, begun {AreaTime(player) - begun:0.000} s ago, attack time {begunSeconds:0.00} s");
             // A weapon-stanced monster's swing lands on its stance clip's contact, ahead of the native melee clock.
             double? begunStance = StanceContact(player, m, a, begunSeq, "Melee");
-            if (AreaSetup.Runs(player))
+            ushort? begunType = a.Effect is int begunEffect ? SkillsFor(player).ActionHash(begunEffect) : null;
+            bool areaContact = begunType is IceCrashUse.Action or VaalGroundSlamAction or VaalGlacialHammerAction;
+            var aimAtStart = areaContact ? (a.AreaAtSelf ? m.Walk : player.Walk).Position(begun) : default;
+            if (AreaSetup.Runs(player) && !areaContact)
             {
                 bool useClock = nativeClock && begunStance is null;
                 double contactAt = useClock ? 0 : begun + begunSeconds * (begunStance
@@ -2759,7 +2935,10 @@ public static partial class Game
                     ?? (m.Variety is { } v ? SkillsFor(player).MonsterContact(v.Id, "Melee", begunSeq)?.ContactFraction : null) ?? 0.5;
                 if (!await WaitMonsterActionTime(player, id, m, action, begun + begunSeconds * begunContact)) return false;
             }
-            await MonsterContact(player, id, m, action, begunSeq, a);
+            if (areaContact)
+                await MonsterSlamOrHammerContact(player, id, m, a, action, begunType, aimAtStart, begunSeq);
+            else
+                await MonsterContact(player, id, m, action, begunSeq, a);
             return false;
         }
         // Its attack time now: a chill slows it by its action speed, Soul of Gruthkul's upgrade by the player's attacker slow.
@@ -2883,11 +3062,19 @@ public static partial class Game
             await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        ushort? actionType = a.Effect is int activeEff ? SkillsFor(player).ActionHash(activeEff) : null;
+        if (actionType == ChargedBlastAction && a.Effect is int chargedEffect
+            && a.Summon is null && a.Trap is null && a.AreaRadius > 0)
+        {
+            await RunMonsterChargedBlast(player, id, m, a, chargedEffect, action, areaAim, startedAt, seconds, seq);
+            return false;
+        }
         // The contact: the clip's keyframe (the Spitter's attack1 spits at 37.5 % of the attack; GGG's melee hits land by
         // their clip too), half the attack time without rig data. A weapon-stanced monster's skill lands on its stance
         // clip's contact, ahead of the native melee clock.
         double? stanceContact = a.Release is null ? StanceContact(player, m, a, seq) : null;
-        if (AreaSetup.Runs(player) && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null && a.Strike is null && a.Storm is null && a.Projectile is null)
+        if (AreaSetup.Runs(player) && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
+            && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction)
         {
             bool useClock = meleeClock && stanceContact is null;
             double contactAt = useClock ? 0 : startedAt + seconds * (a.Release?.Fraction ?? stanceContact ?? (walkUp && m.Variety is { } variety
@@ -2907,13 +3094,14 @@ public static partial class Game
                 ? SkillsFor(player).MonsterContact(queen.Id, "SpellAreaOfEffect", seq)?.ContactFraction : null;
             double contact = a.Release?.Fraction ?? stanceContact ?? summonContact ?? (walkUp && m.Variety is { } variety
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5;
-            if (a.Effect == BossMoves.HydraBarrageEffect && a.Projectile is { } hydraArrow)
+            if (a.Projectile is { Count: > 1 } barrageShot && a.Effect is int seqBarrage
+                && BossMoves.IsSequentialBarrage(SkillsFor(player), seqBarrage))
             {
-                int count = Math.Clamp(hydraArrow.Count, 1, 256);
+                int count = Math.Clamp(barrageShot.Count, 1, 256);
                 double first = MonsterLaunchDelay(a, contact, seconds);
                 // The contact marks the first release. Fit the remaining arrows inside the same action.
                 double interval = Math.Max(0, seconds - first) / count;
-                var arrow = hydraArrow with { Count = 1 };
+                var arrow = barrageShot with { Count = 1, SpreadRadians = 0 };
                 for (int i = 0; i < count; i++)
                 {
                     double delay = first + i * interval;
@@ -3042,6 +3230,11 @@ public static partial class Game
             if (MonsterKits.PrepareDischargeContactLocked(player, id, m, a) is not { } charged) return false;
             a = charged;
         }
+        if (actionType is IceCrashUse.Action or VaalGroundSlamAction or VaalGlacialHammerAction)
+        {
+            await MonsterSlamOrHammerContact(player, id, m, a, action, actionType, areaAim, seq);
+            return false;
+        }
         if (a.AreaRadius > 0 && !area)
         {
             if (a.Effect == BoarBanditReaveEffect)
@@ -3162,7 +3355,7 @@ public static partial class Game
     internal static bool SummonReadyLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists)
     {
         if (a.Summon is null) return true;
-        if (now < m.SummonReadyAt) return false;
+        if (m.Kit.Count == 0 && now < m.SummonReadyAt) return false;
         if (a.Summon.Limit > 0) return true;
         if (!cachedAreaLists) player.Area.SyncLivingMonsters();
         var summons = player.Area.LivingSummons;
@@ -3170,7 +3363,7 @@ public static partial class Game
         for (int i = 0; i < summons.Count; i++)
         {
             var s = summons[i].Monster;
-            if (s.SummonerId == id && !s.Dead && s.Life > 0 && ++count >= MaxSummoned) return false;
+            if (s.SummonerId == id && !s.Dead && s.Life > 0 && IsSummonedVariety(s, a.Summon) && ++count >= MaxSummoned) return false;
         }
         return true;
     }
@@ -3194,7 +3387,7 @@ public static partial class Game
         SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim = null)
     {
         summon = ResolveMonsterSummon(player, m, summon);
-        if (Monsters.Find(summon.Variety.ToString()) is not { Supported: true } variety)
+        if (Monsters.Find(summon.Variety) is not { Supported: true } variety)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons MonsterVarieties row {summon.Variety}: it cannot be created");
             return;
@@ -3224,8 +3417,25 @@ public static partial class Game
         }
         int created = 0;
         double angle = summon.PlacementRadiusPercent.HasValue ? AreaRng(player).NextDouble() * Math.Tau : 0;
+        var member = variety;
         for (int k = 0; k < summon.Count; k++)
         {
+            if (summon.Groups is { } groups)
+            {
+                int index = k;
+                int row = -1;
+                foreach (var group in groups)
+                {
+                    if (index < group.Count)
+                    {
+                        row = group.Varieties[AreaRng(player).Next(group.Varieties.Length)];
+                        break;
+                    }
+                    index -= group.Count;
+                }
+                if (Monsters.Find(row) is not { Supported: true } selected) continue;
+                member = selected;
+            }
             var spot = at;
             if (summon.Count > 1 && summon.PlacementRadiusPercent is int radiusPct)
             {
@@ -3237,14 +3447,14 @@ public static partial class Game
                 if (player.Layout.WalkableFor(candidate.Item1, candidate.Item2, 0) && !player.Barrier.Contains(candidate))
                     spot = candidate;
             }
-            if (await SpawnMonster(player, variety, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
+            if (await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
                 placement: summon.Count > 1 && summon.PlacementRadiusPercent.HasValue
                     && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
                     ? MonsterPlacement.Established : MonsterPlacement.Proposed,
                 extraMods: modifiers,
                 ownedSkills: skills,
-                extraKit: summon.Effect >= 0 ? null : BossKits.SummonKit(player, variety, m.Level),
-                ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, variety),
+                extraKit: summon.Effect >= 0 ? null : BossKits.SummonKit(player, member, m.Level),
+                ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (childId, summoned) =>
                 {
                     RegisterMonsterSummonLocked(summoned, id, m, summon);
@@ -3253,7 +3463,8 @@ public static partial class Game
                     if (acts is not null) summoned.Attack = acts;
                 }) != 0) created++;
         }
-        Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons {created}/{summon.Count} {variety.Name} at ({at.X}, {at.Y})");
+        string label = summon.Groups is null ? variety.Name : "army members";
+        Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons {created}/{summon.Count} {label} at ({at.X}, {at.Y})");
         // Doubt's spiders land with their mortar burst; the essence's own landing art for the variety.
         if (created > 0) MapEssences.OnSummonSpawned(player, variety.Id, at);
     }
@@ -3421,7 +3632,8 @@ public static partial class Game
         }, $"0x01af monster 0x{id:x} area hit on the player");
         if (!contacted) return;
         if (peers.Length != 0)
-            await Task.WhenAll(peers.Select(ApplyPeerHit));
+            await Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, m, a, aim,
+                radius, sequence, pathFrom, reaveFrom)));
 
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
         if (a.Aftershock is { } aftershock)
@@ -3430,15 +3642,17 @@ public static partial class Game
                 aftershock, aim);
         if (hit || peers.Length != 0 || a.Ground is not null && a.Effect == BossMoves.ForemanGroundSlamEffect)
             await LeaveSkillGround(player, id, a, aim);
+    }
 
-        Task ApplyPeerHit(Player peer)
-        {
-            bool InSameArea() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area);
-            if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
-                return Task.CompletedTask;
-            return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, m, a with { Ground = null },
-                aim, radius, sequence, InSameArea, pathFrom, reaveFrom));
-        }
+    static Task MonsterPeerAreaHit(Player peer, GameArea area, uint id, SpawnedMonster monster, MonsterAttack attack,
+        (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
+        (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null)
+    {
+        bool InSameArea() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area);
+        if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
+            return Task.CompletedTask;
+        return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },
+            aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce));
     }
 
     /// <summary>The ground a monster skill leaves where it landed (MonsterAttack.Ground), unless its own action draws
@@ -3450,12 +3664,138 @@ public static partial class Game
             ground.Radius, ground.Seconds);
     }
 
+    const ushort ChargedBlastAction = 0x20af, VaalGroundSlamAction = 0x2aa3, VaalGlacialHammerAction = 0xc665;
+
+    static Task MonsterSlamOrHammerContact(Player player, uint id, SpawnedMonster m, MonsterAttack a, int action,
+        ushort? type, (int X, int Y) aim, ushort sequence) => type switch
+    {
+        IceCrashUse.Action => RunMonsterIceCrash(player, id, m, a, a.Effect!.Value, aim, sequence),
+        VaalGroundSlamAction => MonsterAreaHit(player, id, m, a, action, aim, a.AreaRadius * m.Effects.AreaScaleFactor, sequence),
+        _ => MonsterContact(player, id, m, action, sequence, a, hammerAim: aim),
+    };
+    const string MonsterFlameblastTargetArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_target.ao";
+    const string MonsterFlameblastExplodeSmallArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_explode_small.ao";
+    const string MonsterFlameblastExplodeMediumArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_explode_medium.ao";
+    const string MonsterFlameblastExplodeLargeArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_explode_large.ao";
+    const string CelestialFlameblastTargetArt = "Metadata/Effects/Microtransactions/Spells/FlameBlast_celestial/celestial_flameblast_target.ao";
+    const string CelestialFlameblastExplodeSmallArt = "Metadata/Effects/Microtransactions/Spells/FlameBlast_celestial/celestial_flameblast_explode_small.ao";
+    const string CelestialFlameblastExplodeMediumArt = "Metadata/Effects/Microtransactions/Spells/FlameBlast_celestial/celestial_flameblast_explode_medium.ao";
+    const string CelestialFlameblastExplodeLargeArt = "Metadata/Effects/Microtransactions/Spells/FlameBlast_celestial/celestial_flameblast_explode_large.ao";
+    const double ChargedBlastImpactArtSeconds = 1.5;
+
+    /// <summary>Monster ChargedBlast (Flameblast, ActionType 0x20af): spawns one server-owned ground telegraph ring
+    /// (<c>flameblast_target.ao</c>) immediately as the cast starts with the native <c>ScaleOverTime</c> (0xe6d1) task
+    /// smoothly expanding it from stage 1 to the final radius over the charge duration (preserving the loop animation,
+    /// particles, and sound), cancelling cleanly if stunned, killed, or interrupted, then swaps the ring for the scaled
+    /// explosion art and resolves the multi-player area hit.</summary>
+    static async Task RunMonsterChargedBlast(Player player, uint id, SpawnedMonster m, MonsterAttack a, int effect,
+        int action, (int X, int Y) centre, double startedAt, double seconds, ushort sequence)
+    {
+        var area = player.Area;
+        var catalog = SkillsFor(player);
+        var stats = GolemData.Skill(catalog, effect, m.Level).Stats;
+        int repeats = Math.Max(0, stats.GetValueOrDefault(Stat.SkillRepeatCount));
+        int stages = repeats > 0 ? Math.Clamp(1 + repeats, 1, 10)
+            : Math.Clamp((int)Math.Round(seconds / 0.3), 1, 10);
+        bool celestial = catalog.EffectId(effect)?.Contains("Celestial", StringComparison.Ordinal) ?? false;
+        string markerArt = celestial ? CelestialFlameblastTargetArt : MonsterFlameblastTargetArt;
+        string impactArt = celestial
+            ? (stages < 5 ? CelestialFlameblastExplodeSmallArt : stages < 8 ? CelestialFlameblastExplodeMediumArt : CelestialFlameblastExplodeLargeArt)
+            : (stages < 5 ? MonsterFlameblastExplodeSmallArt : stages < 8 ? MonsterFlameblastExplodeMediumArt : MonsterFlameblastExplodeLargeArt);
+        double areaScale = m.Effects.AreaScaleFactor;
+        double finalRadius = Math.Max(1, a.AreaRadius * areaScale);
+        int baseRadius = stats.GetValueOrDefault(Stat.FlameblastBaseRadiusOverride) is > 0 and var ov ? ov : 2;
+        double startRadius = repeats > 0
+            ? Math.Max(1, Math.Min(finalRadius, SkillArea.Radius(baseRadius, stats.GetValueOrDefault, spell: true) * areaScale))
+            : Math.Max(1, finalRadius * 0.25);
+        uint markerId = await SpawnMonsterAreaEffect(player, area, id, m, centre, markerArt, startRadius, seconds + 0.5,
+            endRadius: finalRadius, scaleSeconds: seconds);
+        bool finished = false;
+        try
+        {
+            if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                return;
+            if (!MonsterActionCurrent(player, id, m, action))
+                return;
+            finished = true;
+            await FinishMonsterAreaEffect(player, area, markerId, centre, impactArt, finalRadius, ChargedBlastImpactArtSeconds, endActionActorId: id);
+            await MonsterAreaHit(player, id, m, a, action, centre, finalRadius, sequence);
+        }
+        finally
+        {
+            if (!finished && markerId != 0)
+                await FinishMonsterAreaEffect(player, area, markerId, null, null, 0, 0);
+        }
+    }
+
+    /// <summary>Monster Ice Crash (0x53d9): expands across three concentric stages spaced 0.4 s apart, matching the
+    /// client's IceCrash_ animation rings, with each player/minion hit at most once across all three stages.</summary>
+    static async Task RunMonsterIceCrash(Player player, uint id, SpawnedMonster m, MonsterAttack a, int effect,
+        (int X, int Y) centre, ushort sequence)
+    {
+        var area = player.Area;
+        var stats = GolemData.Skill(SkillsFor(player), effect, m.Level).Stats;
+        double scale = m.Effects.AreaScaleFactor;
+        double Radius(int phase) => SkillArea.Radius(IceCrashUse.BaseRadius(phase, stats), stats.GetValueOrDefault, spell: false) * scale;
+        double More(uint key, double fallback) => stats.GetValueOrDefault(key) is int pct and not 0 ? Math.Max(0, 1 + pct / 100d) : fallback;
+        double stage1More = More(Stat.IceCrashFirstStageDamagePlusPctFinal, 1.0);
+        double stage2More = More(Stat.IceCrashSecondHitDamagePlusPctFinal, 0.85);
+        double stage3More = More(Stat.IceCrashThirdHitDamagePlusPctFinal, stage2More);
+        (double Radius, double More)[] stages =
+        [
+            (Radius(0), stage1More),
+            (Radius(1), stage2More),
+            (Radius(2), stage3More),
+        ];
+        var struck = new HashSet<uint>();
+        bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area)
+            && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m);
+        double started = AreaTime(player);
+        for (int i = 0; i < stages.Length; i++)
+        {
+            if (i > 0)
+            {
+                double wait = started + i * 0.4 - AreaTime(player);
+                if (wait > 0) await AreaDelay(player, wait);
+                if (!Still()) return;
+            }
+            var (radius, more) = stages[i];
+            if (radius <= 0) continue;
+            var stageAttack = more == 1.0 ? a : a with { Damage = a.Damage.Scale(more) };
+            await MonsterDetachedAreaHit(player, id, m, stageAttack, centre, radius, sequence, Still,
+                pathFrom: null, reaveFrom: null, hitOnce: struck);
+            if (Still())
+                foreach (var peer in AreaPlayers(player).Where(peer => !ReferenceEquals(peer, player)).ToArray())
+                    await MonsterPeerAreaHit(peer, area, id, m, stageAttack, centre, radius, sequence, hitOnce: struck);
+        }
+    }
+
+    /// <summary>Monster Vaal Glacial Hammer (0xc665): raises a temporary ring of Frost Wall segments around the target
+    /// cell for <c>base_skill_effect_duration</c> seconds.</summary>
+    static void SpawnVaalGlacialHammerRing(Player player, uint id, SpawnedMonster m, int effect, (int X, int Y) aim)
+    {
+        var session = ProjectilesFor(player);
+        var stats = GolemData.Skill(SkillsFor(player), effect, m.Level).Stats;
+        int durationMs = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+        double seconds = durationMs > 0 ? durationMs / 1000.0 : 4.0;
+        double radius = SkillArea.Radius(11, stats.GetValueOrDefault, spell: false) * m.Effects.AreaScaleFactor;
+        var area = player.Area;
+        bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area);
+        session.ScheduleContact(GameServer.Core.Projectiles.ProjectileRuntime.Time(AreaTime(player)), Current,
+            () => session.ReleaseFrostWallRing(id, aim, Math.Max(12, radius), seconds, team: 1, Current));
+    }
+
     /// <summary>A monster skill's area hit that no longer belongs to the monster's own action: a trap of its going off,
     /// a strike that lands after the cast. It is gated on <paramref name="still"/> (its source still there) at the send
     /// gate instead of on the monster's current swing; the monster's stats and damage pipeline still make the hit.</summary>
-    public static async Task MonsterDetachedAreaHit(Player player,
+    public static Task MonsterDetachedAreaHit(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, (int X, int Y) aim, double radius, ushort sequence, Func<bool> still,
-        (int X, int Y)? pathFrom = null, (int X, int Y)? reaveFrom = null)
+        (int X, int Y)? pathFrom = null, (int X, int Y)? reaveFrom = null) =>
+        MonsterDetachedAreaHit(player, id, m, a, aim, radius, sequence, still, pathFrom, reaveFrom, hitOnce: null);
+
+    static async Task MonsterDetachedAreaHit(Player player,
+        uint id, SpawnedMonster m, MonsterAttack a, (int X, int Y) aim, double radius, ushort sequence, Func<bool> still,
+        (int X, int Y)? pathFrom, (int X, int Y)? reaveFrom, HashSet<uint>? hitOnce)
     {
         if (a.Damage.IsZero)
         {
@@ -3471,7 +3811,7 @@ public static partial class Game
                 using (ProjectileMutation(player, phase: "send"))
                 {
                     if (!still() || player.Paused || player.PlayerLife == 0) return null;
-                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom))?.HitPacket;
+                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom, hitOnce))?.HitPacket;
                     return bytes;
                 }
             });
@@ -3493,7 +3833,7 @@ public static partial class Game
     // At the send gate: every golem and the player within radius of aim take the hit; the player's outcome, or null.
     static MonsterHitOutcome? AreaHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
-        (int X, int Y)? reaveFrom = null)
+        (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null)
     {
         if (InGracePeriod(player)) return null;
         double now = AreaTime(player);
@@ -3533,15 +3873,25 @@ public static partial class Game
         bool allyHit = false;
         foreach (var golem in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values)
             .Concat(player.Summons.Fighters.Values).ToArray())
-            if (!golem.Monster.Dead && Touches(golem.Monster))
+            if (!golem.Monster.Dead && hitOnce?.Contains(golem.Id) != true && Touches(golem.Monster))
+            {
+                hitOnce?.Add(golem.Id);
                 allyHit |= GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now)), now, area: true);
-        if (DarkEffigies.TryGetValue(player, out var effigy) && Touches(effigy.Body))
+            }
+        if (DarkEffigies.TryGetValue(player, out var effigy) && hitOnce?.Contains(effigy.Id) != true && Touches(effigy.Body))
+        {
+            hitOnce?.Add(effigy.Id);
             allyHit |= DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now)), now);
-        if (player.Companion is { } comp && CompanionAliveInArea(player, comp) && Touches(comp.Monster))
+        }
+        if (player.Companion is { } comp && CompanionAliveInArea(player, comp) && hitOnce?.Contains(comp.EntityId) != true && Touches(comp.Monster))
+        {
+            hitOnce?.Add(comp.EntityId);
             allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now)), now, area: true);
+        }
         var centre = Closest(here);
         MonsterHitOutcome? outcome = null;
-        if (player.PlayerLife > 0 && (reave is { } sweep ? sweep.Covers(here, LivingCollision.PlayerSize) : Inside(here, centre)))
+        if (player.PlayerLife > 0 && (reave is { } sweep ? sweep.Covers(here, LivingCollision.PlayerSize) : Inside(here, centre))
+            && hitOnce?.Add(player.Id) != false)
             outcome = CommitMonsterHitLocked(player, id, m, HitAt(here), now, here,
                 reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence);
         if (reave is not null && (allyHit || outcome is { Blocked: false }))
@@ -3552,8 +3902,12 @@ public static partial class Game
     // A melee contact at the clip's keyframe: committed at the actual send gate under the monster's action, so a
     // flinch accepted while it was queued suppresses both the packet and the life mutation. A ranged monster's shot commits
     // the same pipeline when its flight reaches the player instead (Program.ProjectileHostile.cs).
-    public static async Task MonsterContact(Player player,
-        uint id, SpawnedMonster m, int action, ushort sequence = MonsterActionSequence, MonsterAttack? use = null)
+    public static Task MonsterContact(Player player,
+        uint id, SpawnedMonster m, int action, ushort sequence = MonsterActionSequence, MonsterAttack? use = null) =>
+        MonsterContact(player, id, m, action, sequence, use, hammerAim: null);
+
+    static async Task MonsterContact(Player player, uint id, SpawnedMonster m, int action, ushort sequence,
+        MonsterAttack? use, (int X, int Y)? hammerAim)
     {
         if ((use ?? m.Attack) is not { } a) return;
         MonsterHitOutcome? outcome = null;
@@ -3572,6 +3926,8 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) frozen: its swing is cancelled");
                 return null;
             }
+            if (hammerAim is { } centre && a.Effect is int hammer)
+                SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
             outcome = CommitMonsterHitLocked(player, id, m, a, now, player.Walk.Position(now), m.Walk.Position(now), checkRange: true, sequence: sequence);
             return outcome?.HitPacket;
         }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null)) return;
@@ -3619,6 +3975,55 @@ public static partial class Game
         internal SpawnedMonster? GlaceNovaSource { get; init; }
     }
 
+    // The player's chance to block a monster's hit (0 when blocking is disabled). Shared by monster hits and map Thorns.
+    internal static int PlayerBlockChanceAgainst(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> stats,
+        MapMods? map, double now, bool spell, bool projectile, bool attackHit)
+    {
+        int StatOf(uint key) => stats.GetValueOrDefault(key);
+        int blockChance = spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
+        if (projectile)
+            blockChance = stats.GetValueOrDefault(spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
+        if (attackHit && StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
+            blockChance = (int)Math.Clamp((long)blockChance + cursedBlock, 0, Math.Max(0, player.Pools.BlockChanceMax));
+        if (StatOf(Stat.NeverBlock) != 0 || StatOf(spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
+            || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
+            || map.Get(spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0))
+            return 0;
+        return blockChance;
+    }
+
+    // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
+    // evasion rating, the cannot-evade list and the attack-only evade terms. Shared by monster hits and map Thorns.
+    internal static int AttackHitChanceAgainstPlayer(Player player, uint id, SpawnedMonster m,
+        IReadOnlyDictionary<uint, int> stats, double now, bool projectile, bool melee, bool attackHit,
+        out bool cannotEvade, out int monsterAccuracy, out int evasion)
+    {
+        int baseAccuracy = m.Effects.Accuracy(Monsters.BaseAccuracy(m.Variety, m.Level) ?? 0);
+        monsterAccuracy = MonsterBlindRating(player, id, m, baseAccuracy, now, stats);
+        evasion = TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, stats));
+        evasion = EvasionKeystones.Rating(evasion, projectile, melee, stats);
+        int hitChance = DamageModel.AccuracyHitChance(evasion, monsterAccuracy);
+        cannotEvade = stats.GetValueOrDefault(Stat.KeystoneUnwaveringStance) != 0 || stats.GetValueOrDefault(Stat.CannotEvade) != 0
+            || stats.GetValueOrDefault(Stat.BaseCannotEvade) != 0 || stats.GetValueOrDefault(Stat.MapCannotEvade) != 0
+            || stats.GetValueOrDefault(Stat.AttacksAlwaysHitYou) != 0 || m.Effects[Stat.GlobalAlwaysHit] != 0;
+        if (attackHit && !cannotEvade && stats.GetValueOrDefault(Stat.ChanceToEvadeAttacksPct) is int additionalEvade and not 0)
+            hitChance = (int)Math.Clamp((long)hitChance - additionalEvade, 5L, 100L);
+        if (attackHit && !cannotEvade && melee && !projectile
+            && stats.GetValueOrDefault(Stat.MasteryChanceToEvadeMeleeAttacksPlusPctFinal) is int evadeMore and not 0)
+        {
+            long evade = (100L - hitChance) * Math.Max(0, 100L + evadeMore) / 100;
+            hitChance = (int)Math.Clamp(100 - evade, 5, 100);
+        }
+        if (attackHit && !cannotEvade && stats.GetValueOrDefault(Stat.ChanceToEvadeAttacksPlusPctFinal) is int attackEvadeMore and not 0)
+        {
+            long evade = (100L - hitChance) * Math.Max(0, 100L + attackEvadeMore) / 100;
+            hitChance = (int)Math.Clamp(100 - evade, 5, 100);
+        }
+        if (attackHit && !cannotEvade && stats.GetValueOrDefault(Stat.KeystoneWindDancer) != 0 && player.RecentEvents.Happened(EnemyAttackHit, now))
+            hitChance = Math.Max(5, 100 - (100 - hitChance) * 110 / 100);
+        return hitChance;
+    }
+
     // The monster's hit on the player, committed in the area's frame at the moment it lands: reach (melee only),
     // evasion, the mod-rolled packet, block, armour, resistances, ailments, recovery and death. Null when it misses or is
     // evaded. `from` is where the hit comes from: the monster for a swing, the shot's contact point for a projectile.
@@ -3648,29 +4053,8 @@ public static partial class Game
         // The monster's accuracy comes from DefaultMonsterStats at its level. Evasion uses PoE's shared entropy
         // counter: every attack adds its hit chance, and reaching 100 consumes 100 and hits (evasion cannot streak
         // indefinitely). A new counter starts after 3.33 s without an attack.
-        int baseAccuracy = m.Effects.Accuracy(Monsters.BaseAccuracy(m.Variety, m.Level) ?? 0);
-        int monsterAccuracy = MonsterBlindRating(player, id, m, baseAccuracy, now, stats);
-        int evasion = TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, stats));
-        evasion = EvasionKeystones.Rating(evasion, projectile, !a.Ranged && !a.Spell, StatOf);
-        int hitChance = DamageModel.AccuracyHitChance(evasion, monsterAccuracy);
-        bool cannotEvade = StatOf(Stat.KeystoneUnwaveringStance) != 0 || StatOf(Stat.CannotEvade) != 0
-            || StatOf(Stat.BaseCannotEvade) != 0 || StatOf(Stat.MapCannotEvade) != 0
-            || StatOf(Stat.AttacksAlwaysHitYou) != 0 || m.Effects[Stat.GlobalAlwaysHit] != 0;
-        if (attackHit && !cannotEvade && StatOf(Stat.ChanceToEvadeAttacksPct) is int additionalEvade and not 0)
-            hitChance = (int)Math.Clamp((long)hitChance - additionalEvade, 5L, 100L);
-        if (attackHit && !cannotEvade && !a.Ranged && !projectile
-            && StatOf(Stat.MasteryChanceToEvadeMeleeAttacksPlusPctFinal) is int evadeMore and not 0)
-        {
-            long evade = (100L - hitChance) * Math.Max(0, 100L + evadeMore) / 100;
-            hitChance = (int)Math.Clamp(100 - evade, 5, 100);
-        }
-        if (attackHit && !cannotEvade && StatOf(Stat.ChanceToEvadeAttacksPlusPctFinal) is int attackEvadeMore and not 0)
-        {
-            long evade = (100L - hitChance) * Math.Max(0, 100L + attackEvadeMore) / 100;
-            hitChance = (int)Math.Clamp(100 - evade, 5, 100);
-        }
-        if (attackHit && !cannotEvade && StatOf(Stat.KeystoneWindDancer) != 0 && player.RecentEvents.Happened(EnemyAttackHit, now))
-            hitChance = Math.Max(5, 100 - (100 - hitChance) * 110 / 100);
+        int hitChance = AttackHitChanceAgainstPlayer(player, id, m, stats, now, projectile, !a.Ranged && !a.Spell,
+            attackHit, out bool cannotEvade, out int monsterAccuracy, out int evasion);
         if (attackHit && !cannotEvade && EvadesLocked(player, hitChance, now))
         {
             if (ServerTrace.Combat)
@@ -3729,7 +4113,7 @@ public static partial class Game
             && Blinded(player, id, now))
             enemyCritAgainstSelf += blindEnemyCrit;
         rolled = MonsterModHitAgainstTarget(m, rolled, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
-            () => SelfCriticalReduction(player),
+            () => SelfCriticalReduction(player, m, now),
             now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a)
                 || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
             additionalCritical: ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
@@ -3777,15 +4161,7 @@ public static partial class Game
         bool RollBlock()
         {
             if (a.Secondary || a.CannotBeBlockedDodgedOrSuppressed) return false;
-            int blockChance = a.Spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
-            if (projectile)
-                blockChance = stats.GetValueOrDefault(a.Spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
-            if (attackHit && StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
-                blockChance = (int)Math.Clamp((long)blockChance + cursedBlock, 0, Math.Max(0, player.Pools.BlockChanceMax));
-            if (StatOf(Stat.NeverBlock) != 0 || StatOf(a.Spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
-                || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
-                || map.Get(a.Spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0))
-                blockChance = 0;
+            int blockChance = PlayerBlockChanceAgainst(player, m, stats, map, now, a.Spell, projectile, attackHit);
             return DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
                 a.Spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky,
                 a.Spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky);
@@ -3821,6 +4197,8 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(halfAreaChance, 100, player.IncomingHitRandom);
         double reservationFactor = ReservationHitTakenFactor(player, m, now, StatOf) * RavenousTakenFactor(player, m);
         double windDancer = WindDancerHitFactor(player, attackHit, now, stats) * InfusedChannellingHitFactor(player, now);
+        int beastPhysicalTaken = StatOf(Stat.PhysicalDamageTakenPlusVsBeasts) is int beastFlat and not 0
+            && m.Variety is { } beast && MonsterModRolls.HasVarietyTag(beast.Row, "beast") ? beastFlat : 0;
         double spellTakenFinal = spellHit && StatOf(Stat.RareMonsterModSpellDamageTakenPlusPctFinal) is int spellFinal and not 0
             ? Math.Max(0, 1.0 + spellFinal / 100.0) : 1.0;
         foreach (var (type, range) in mitigated.Components)
@@ -3835,7 +4213,8 @@ public static partial class Game
             // unless ranged.
             if (!immune.Contains(type))
             {
-                value = Math.Max(0, value + PlayerDamageTaken.Flat(type, attack: attackHit, StatOf));
+                value = Math.Max(0, ActorScale.Saturate((long)value + PlayerDamageTaken.Flat(type, attack: attackHit, StatOf)
+                    + (type == DamageType.Physical ? beastPhysicalTaken : 0)));
                 if (spellHit && StatOf(Stat.SpellDamageTakenPlusPerBarkskinStack) is int perBark and not 0
                     && StatOf(Stat.CurrentBarkskinStacks) is int barkStacks and > 0)
                     value = Math.Max(0, value + perBark * barkStacks);
@@ -3924,7 +4303,7 @@ public static partial class Game
                     var zero = m.ZeroElementalResistanceUntil ??= new double[Enum.GetValues<DamageType>().Length];
                     zero[(int)type] = Math.Max(zero[(int)type], now + 4);
                 }
-        if (blocked) RecoverOnBlockLocked(player, stats, now, attackHit);
+        if (blocked) RecoverOnBlockLocked(player, stats, now, attackHit, attacker: m);
         // A blocked hit recoups the share it deals (ailmentTaken holds it).
         var recoup = ailmentTaken.Select((_, r) =>
             new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
@@ -3938,7 +4317,8 @@ public static partial class Game
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
             out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
-        if (damage > 0 && player.PlayerLife > 0) LeechOnHitTakenLocked(player, damage, now, stats);
+        if (player.PlayerLife > 0 && report.LifeLeech > 0)
+            ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
         // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
         if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
@@ -3947,6 +4327,8 @@ public static partial class Game
         if (!blocked)
         {
             ApplyEqualisingHitLocked(player, m);
+            if (m.Effects[Stat.AddXGraspingVinesOnHit] is > 0 and var hitVines)
+                AddHitGraspingVinesLocked(player, hitVines, now);
             ApplyCurrentResourceLossOnHitLocked(player, m);
             if (player.PlayerLife > 0)
             {
@@ -3960,7 +4342,7 @@ public static partial class Game
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
         double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
         var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
-        if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now))
+        if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now) && !IsMonsterExtinguished(m, now))
         {
             var takenForAilments = ailmentTaken.Select((_, r) =>
                 new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
@@ -4104,7 +4486,7 @@ public static partial class Game
         { Trace("brine king stun immunity"); return null; }
         if (Get(Stat.CannotBeStunnedWith25Rage) != 0
             && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Get)).Effective >= 25) return null;
-        double chance = PlayerHitRecovery.Chance(stunDamage, player.PlayerMaxLife, Get, hit);
+        double chance = PlayerHitRecovery.Chance(stunDamage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
@@ -4196,6 +4578,8 @@ public static partial class Game
             [Stat.YouAreCursedWithVulnerability] = 1,
         }, 8);
 
+    static readonly IReadOnlyDictionary<uint, int> MonsterHitMaimStats = new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = -30 };
+
     static IReadOnlyList<MonsterDebuffSpec>? CollectMonsterHitDebuffs(Player player, MonsterAttack attack, MonsterModEffects e, Random random)
     {
         var baseDebuffs = attack.Debuffs;
@@ -4209,9 +4593,12 @@ public static partial class Game
         if (GameServer.Core.World.RandomRolls.Chance(e[Stat.BaseInflictColdExposureOnHitPctChance], 100, random)) coldExp = Math.Min(coldExp, -10);
         if (GameServer.Core.World.RandomRolls.Chance(e[Stat.BaseInflictLightningExposureOnHitPctChance], 100, random)) lightExp = Math.Min(lightExp, -10);
         bool wither = GameServer.Core.World.RandomRolls.Chance(e[Stat.WitheredOnHitFor2SecondsPctChance], 100, random);
+        // Maim on hit (attacks) and Hinder on hit (spells), from any source of those monster stats (map mods, Oshabi's vine, Betrayal upgrades): four seconds each.
+        bool maim = !attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.MaimOnHitPct], 100, random);
+        bool hinder = attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.SpellsChanceToHinderOnHitPct], 100, random);
         bool temporalChains = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctTemporalChains], 100, random);
         bool vulnerability = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctVulnerability], 100, random);
-        if (!crush && !wither && !vulnerability && !temporalChains && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
+        if (!crush && !wither && !maim && !hinder && !vulnerability && !temporalChains && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
         {
             if (hitDebuffs.Count == 0) return baseDebuffs.Count > 0 ? baseDebuffs : null;
             if (baseDebuffs.Count == 0) return hitDebuffs;
@@ -4220,6 +4607,8 @@ public static partial class Game
         if (vulnerability) list.Add(MonsterVulnerabilityOnHit);
         if (crush) list.Add(new(CrushedBuffRow, PlayerCrushedDebuffStats, CrushSeconds));
         if (wither) list.Add(new(WitheredBuffRow, new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = 6 }, 2));
+        if (maim) list.Add(new(MaimedBuffRow, MonsterHitMaimStats, MaimSeconds));
+        if (hinder) list.Add(new(HinderedBuffRow, HinderAuraPlayerStats, HinderSeconds));
         if (temporalChains)
         {
             var curse = ItemCurseStats(SkillsFor(player), "TemporalChains", 1);
@@ -4375,7 +4764,10 @@ public static partial class Game
             }
             else (retired ??= []).Add(mid);
             var current = a with { Seconds = seconds };
-            SetStats(player, mid, a.Spell ? current.InPlaceSkillStats() : current.Stats());
+            // Never write InPlaceSkillStats() to the monster's entity Stats component: Stat.SkillIsNonPathing (0x4f32)
+            // on the entity makes Move (0x2909) return true at 0x141e94ee4 -> 0x14193df80, routing Move into
+            // current_action (+0x1b0) instead of pathing (+0x1b8) so spell-attack monsters permanently stop walking.
+            SetStats(player, mid, a.Spell ? MonsterSpellEntityStats(seconds) : current.Stats());
         }
         if (attackerId is uint aid)
         {
@@ -4394,5 +4786,16 @@ public static partial class Game
         }
         if (retired is not null) foreach (uint mid in retired) tracked.Remove(mid);
         return Task.CompletedTask;
+    }
+
+    internal static IReadOnlyList<(uint, int)> MonsterSpellEntityStats(double seconds)
+    {
+        int ms = Math.Max(1, (int)Math.Round(seconds * 1000));
+        return
+        [
+            (Stat.BaseSpellCastTimeMs, ms),
+            (Stat.VirtualBaseSpellCastTimeMs, ms),
+            (Stat.HundredTimesCastsPerSecond, (int)Math.Round(100_000.0 / ms)),
+        ];
     }
 }

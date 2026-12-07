@@ -5,7 +5,12 @@ public sealed partial class UniqueCatalog
     /// <summary>A pool the item draws <paramref name="Count"/> different rows from, each by its weight (null or a missing
     /// entry: 1).</summary>
     public sealed record RollGroup(int Count, string[] Options, int? HighLevel = null, int? HighLevelCount = null,
-        int[]? Weights = null);
+        int[]? Weights = null)
+    {
+        // A property, not a positional parameter, so the constructor and Deconstruct compiled mods call stay as they
+        // were.
+        public ModSection Section { get; init; } = ModSection.Explicit;
+    }
 
     public sealed partial record Definition
     {
@@ -33,7 +38,7 @@ public sealed partial class UniqueCatalog
                 var chosen = options[pick];
                 options.RemoveAt(pick);
                 if (items.Mods.ById(chosen.Id) is not { } mod) return false;
-                mods.Add(mod.Roll(ModSection.Explicit, random));
+                mods.Add(mod.Roll(pool.Section, random));
             }
         }
         return true;

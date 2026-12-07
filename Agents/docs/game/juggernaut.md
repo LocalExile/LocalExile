@@ -52,6 +52,9 @@ The client computes none of this: the keys appear only in two unrelated function
 
 The stat's id says 200, but its text says "per 150 Accuracy Rating" and so does the client.
 Main hand `0x1427088d0` and off hand `0x14270a0b0`: `floor(accuracy / 150) x value`, added to increased attack speed.
+The pools count the character's accuracy; a skill's speed and the off hand's default attack and panel row add the
+difference their own accuracy makes (the skill's and supports' accuracy, the off hand's local accuracy), without Blind
+like the pools (`AccuracyAttackSpeedDelta`). Not checked live.
 Accuracy (`0x142700b30`): `strength x (flag 0x3496 ? 200 : 0 + flag 0x1de7 ? 100 : 0) / 100` joins the flat sum.
 
 ## Untiring

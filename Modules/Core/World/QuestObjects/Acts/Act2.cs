@@ -46,6 +46,7 @@ static class Act2Objects
     public static readonly string ApexDoorOpen = Quests.InstanceFlag("ApexDoor");
     public const string DarkAltar = "Metadata/Monsters/IncaShadowBoss/IncaBossSpawner";             // tile inca_boss_emerge.tdt
     public const string PyramidDoor = "Metadata/QuestObjects/Inca/IncaPyramidDoor";
+    public const string CorruptionAltar = "Metadata/Terrain/Act2/Area11Level1/Objects/CorruptionDevice"; // room corruption_altar_1.arm
 }
 
 /// <summary>
@@ -162,6 +163,8 @@ sealed class Act2 : Act
             new Quest("a2q8")
             {
                 On.Object(VaalRuins, Act2Objects.AncientSeal, "a2q8-UnleashedDarkness"),
+                // The Corruption Altar (QuestobjectsRules.UseCorruptionAltar), in every layout of The Vaal Ruins.
+                On.Object(VaalRuins, Act2Objects.CorruptionAltar),
                 On.Used(VaalRuins, Act2Objects.AncientSeal, "a2q8-UnleashedDarkness"),
                 On.Blocker(VaalRuins, Act2Objects.SealBlocker, 4, "a2q8-UnleashedDarkness"),
                 On.Exit(VaalRuins, NorthernForest, "a2q8-UnleashedDarkness"),

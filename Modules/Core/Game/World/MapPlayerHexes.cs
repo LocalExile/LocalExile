@@ -8,6 +8,7 @@ public static partial class Game
         (Stat.MapPlayerHasLevelXVulnerability, "Vulnerability", Stat.YouAreCursedWithVulnerability, 79),
         (Stat.MapPlayerHasLevelXTemporalChains, "TemporalChains", Stat.YouAreCursedWithTemporalChains, 69),
         (Stat.MapPlayerHasLevelXElementalWeakness, "ElementalWeakness", Stat.YouAreCursedWithElementalWeakness, 70),
+        (Stat.MapPlayerHasLevelXEnfeeble, "Enfeeble", Stat.YouAreCursedWithEnfeeble, 76),
     ];
 
     static readonly ConditionalWeakTable<SkillCatalog, ConcurrentDictionary<(string Effect, int Level), (uint, int)[]>> MapHexRows = new();

@@ -802,7 +802,8 @@ public static partial class Game
             GolemPulsesLocked(player, g, now); return;
         }
         bool area = GolemStat(a.Stats, Stat.IsAreaDamage) != 0 || a.Effect is 136 or 349 or 2563 or 3347 or 10799 or 10800 or 869 or 4839 or 9927 or 9928;
-        var centre = a.Effect is 3347 or 10799 or 10800 or 869 or 11994 or 11995 or 11996 or 11997 ? action.Aim : at;
+        var centre = a.Effect is 3347 or 10799 or 10800 or 869 or 11994 or 11995
+            or AscendedAbsolutionPrimary or AscendedAbsolutionZanaPrimary ? action.Aim : at;
         if (a.Effect is 9927 or 9928 && GolemStat(g.Own, Stat.HolyRelicTargetsNearestEnemy) != 0)
             centre = action.Victim?.Walk.Position(now) ?? action.Aim;
         if (a.Effect == 869)
@@ -997,7 +998,8 @@ public static partial class Game
         bool prey = IsPrey(player, g.Own, id, target, now);
         int roll = a.RepeatCriticalRoll ?? (effects[Stat.Of("cannot_crit")] == 0 && effects[Stat.AlwaysCrit] == 0 ? AreaRng(player).Next(10_000) : 0);
         bool critical = GolemCriticalStrike(a, g.Monster.Mods, roll,
-            prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0,
+            (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0)
+                + IcicleMineCriticalChance(target, now),
             target.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(target, now));
         if (critical && !target.Effects.NoExtraCriticalDamage)
         {

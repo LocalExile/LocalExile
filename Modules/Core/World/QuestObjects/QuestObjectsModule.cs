@@ -100,6 +100,7 @@ public sealed class QuestObjectsModule : IModule
     public void Load(IModuleContext module)
     {
         QuestobjectsRules.LoadDivineFontData();
+        QuestobjectsRules.RegisterCorruptionAltar(module.Manifest.Id);
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) => npc.Id is
             "Metadata/NPC/Act2/HelenaTown" or "Metadata/NPC/Act7/Helena" or "Metadata/NPC/Missions/HelenaClaim"
             or "Metadata/NPC/Missions/Hideout/Helena" or "Metadata/NPC/Epilogue/Helena" or "Metadata/NPC/Epilogue/HelenaIntro"
@@ -140,7 +141,11 @@ public sealed class QuestObjectsModule : IModule
             await QuestobjectsRules.PickDivineFontResult(player, InstanceLabyrinth.ReadCraftResultSelect(bytes));
             return true;
         });
-        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, why) => BanditChoices.OnPlayerLeaving(conn, why));
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, why) =>
+        {
+            ClearTrickChests(conn);
+            return BanditChoices.OnPlayerLeaving(conn, why);
+        });
         Console.WriteLine($"[gateway] quest engine: {string.Join(", ", acts)}");
         // The player's quest view: what their quest state shows them (the walls and blockers they have not opened, quest
         // objects and chests as they left them, NPCs, the opening tutorial) is theirs alone to see and to bump into.
@@ -288,6 +293,7 @@ public sealed class QuestObjectsModule : IModule
                         Act3Objects.ReturnPortal or Act3Objects.ChamberPortal => () => QuestobjectsRules.UsePlazaReturnPortal(player),
                         Act3Objects.AscendancyFont => () => QuestobjectsRules.UseAscendancyFont(player),
                         Act3Objects.DivineFont => () => QuestobjectsRules.UseDivineFont(player),
+                        Act2Objects.CorruptionAltar => () => QuestobjectsRules.UseCorruptionAltar(player),
                         Act7Objects.Orrery => () => Send(player,
                             InstanceWaypoints.OpenUi(InstanceWaypoints.MapDeviceUi, use.TargetId), "0x007b open the Reverie Device"),
                         _ => null,

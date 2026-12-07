@@ -9,9 +9,9 @@ public sealed class PlayerDegens
 {
     enum Element : byte { Untyped, None, Fire, Cold, Lightning, Mixed }
 
-    readonly record struct Rate(double Physical, double Elemental, double Other)
+    readonly record struct Rate(double Physical, double Elemental, double Other, double RawChaos = 0)
     {
-        public double Total => Physical + Elemental + Other;
+        public double Total => Physical + Elemental + Other + RawChaos;
     }
 
     // Most sources have only one element. Keep the three exact rates only while one source combines elements.
@@ -31,10 +31,11 @@ public sealed class PlayerDegens
 
     Entry[] entries = [];
     int used, free = -1;
-    public double Total => Physical + Elemental + Other;
+    public double Total => Physical + Elemental + Other + RawChaos;
     public double Physical { get; private set; }
     public double Elemental { get; private set; }
     public double Other { get; private set; }
+    public double RawChaos { get; private set; }
 
     int Find(object source)
     {
@@ -74,14 +75,22 @@ public sealed class PlayerDegens
     public void Set(object source, double physical, double elemental, double other) =>
         Set(source, new(Math.Max(0, physical), Math.Max(0, elemental), Math.Max(0, other)), Element.Untyped);
 
-    public void Set(object source, double physical, double fire, double cold, double lightning, double chaos)
+    /// <summary>Chaos damage whose resistance and resource allocation are resolved as it is taken.</summary>
+    public void SetRawChaos(object source, double perSecond) =>
+        Set(source, new(0, 0, 0, Math.Max(0, perSecond)), Element.None);
+
+    public void Set(object source, double physical, double fire, double cold, double lightning, double chaos) =>
+        Set(source, physical, fire, cold, lightning, chaos, 0);
+
+    public void Set(object source, double physical, double fire, double cold, double lightning, double chaos, double rawChaos)
     {
         fire = Math.Max(0, fire);
         cold = Math.Max(0, cold);
         lightning = Math.Max(0, lightning);
         var element = fire > 0 ? Element.Fire : cold > 0 ? Element.Cold : lightning > 0 ? Element.Lightning : Element.None;
         if (fire > 0 && (cold > 0 || lightning > 0) || cold > 0 && lightning > 0) element = Element.Mixed;
-        Set(source, new(Math.Max(0, physical), fire + cold + lightning, Math.Max(0, chaos)), element, fire, cold, lightning);
+        Set(source, new(Math.Max(0, physical), fire + cold + lightning, Math.Max(0, chaos), Math.Max(0, rawChaos)),
+            element, fire, cold, lightning);
     }
 
     void Set(object source, Rate next, Element element, double fire = 0, double cold = 0, double lightning = 0)
@@ -129,17 +138,19 @@ public sealed class PlayerDegens
             removed.NextFree = free;
             free = index;
         }
-        double physical = 0, elemental = 0, other = 0;
+        double physical = 0, elemental = 0, other = 0, rawChaos = 0;
         for (int i = 0; i < used; i++)
         {
             ref readonly var entry = ref entries[i].Rate;
             physical += entry.Physical;
             elemental += entry.Elemental;
             other += entry.Other;
+            rawChaos += entry.RawChaos;
         }
         Physical = physical;
         Elemental = elemental;
         Other = other;
+        RawChaos = rawChaos;
     }
 
     /// <summary>Copies the known rates by damage type. Legacy elemental and other shares have no specified type.</summary>

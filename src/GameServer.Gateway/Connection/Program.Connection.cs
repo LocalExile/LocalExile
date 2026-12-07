@@ -37,6 +37,37 @@ public partial class Program
         }
     }
 
+    /// <summary>Runs a non-blocking background loop that checkpoints only dirty pinned saves to SQLite every
+    /// <paramref name="interval"/> without unpinning sessions or touching the area frame loops.</summary>
+    public static async Task RunPeriodicSaveCheckpointsAsync(TimeSpan interval, CancellationToken cancellationToken)
+    {
+        if (interval <= TimeSpan.Zero) return;
+        using var timer = new PeriodicTimer(interval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+                CheckpointDirtyProgress();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+    }
+
+    static void CheckpointDirtyProgress()
+    {
+        if (!Saves.IsOpen) return;
+        try
+        {
+            HardcoreDeathPersistence.RetryPending(Saves.Db);
+            CharacterSaves.SaveExperience();
+            PlayerInventories.SaveAllUnsaved();
+            Saves.FlushDirty();
+        }
+        catch (Exception e)
+        {
+            // Kept in memory: the next checkpoint, area leave, or shutdown tries again.
+            Console.WriteLine($"[gateway] periodic save checkpoint failed: {ServerLog.Describe(e)}");
+        }
+    }
+
     public static string? FindUp(string relative)
     {
         for (var dir = new DirectoryInfo(Directory.GetCurrentDirectory()); dir is not null; dir = dir.Parent)
@@ -117,13 +148,31 @@ public partial class Program
                 var buffer = new byte[8192];
                 var pending = new List<byte>();
                 InstanceOpening? opening = null;
-                while (opening is null)
+                using (var handshakeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
                 {
-                    int n = await stream.ReadAsync(buffer);
-                    if (n == 0) return;
-                    total += n;
-                    pending.AddRange(buffer.AsSpan(0, n));
-                    opening = InstanceProtocol.TryReadOpening([.. pending]);
+                    try
+                    {
+                        while (opening is null)
+                        {
+                            int n = await stream.ReadAsync(buffer, handshakeTimeout.Token);
+                            if (n == 0) return;
+                            total += n;
+                            if (pending.Count + n > InstanceProtocol.MaxClientCarryBytes)
+                            {
+                                reason = $"opening exceeded {InstanceProtocol.MaxClientCarryBytes} bytes";
+                                Console.WriteLine($"[gateway] {remote} opening exceeded {InstanceProtocol.MaxClientCarryBytes} bytes; closing");
+                                return;
+                            }
+                            pending.AddRange(buffer.AsSpan(0, n));
+                            opening = InstanceProtocol.TryReadOpening(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(pending));
+                        }
+                    }
+                    catch (OperationCanceledException) when (handshakeTimeout.IsCancellationRequested)
+                    {
+                        reason = "opening handshake timed out";
+                        Console.WriteLine($"[gateway] {remote} opening handshake timed out; closing");
+                        return;
+                    }
                 }
                 if (GameLogicOrNull is null)
                 {
@@ -312,8 +361,14 @@ public partial class Program
                         }
                         total += n;
                         await OnClientData(remote, stream, ciphers, buffer.AsSpan(0, n).ToArray(), player, inbox, Stopwatch.GetTimestamp());
-                        // A lost stream (ClientInbox.LostAfterUnframedReads): leaving the loop closes the connection.
+                        // A lost stream (ClientInbox.LostAfterUnframedReads) or input queue overflow: leaving the loop closes the connection.
                         if (player.Connection.Session.UnframedRun >= ClientInbox.LostAfterUnframedReads) { reason = player.Connection.CloseReason; break; }
+                        if (inbox.Overflowed)
+                        {
+                            player.Connection.CloseReason ??= $"client input queue exceeded {ClientInbox.MaxPendingBatches} pending batches; closing";
+                            reason = player.Connection.CloseReason;
+                            break;
+                        }
                     }
                     reason ??= player.Connection.CloseReason ?? "closed by the server";
                 }
@@ -418,6 +473,7 @@ public partial class Program
                     try { if (!left.BuildFinalized) Logic.Left(left); }
                     catch (Exception e) { Console.WriteLine($"[gateway] {remote} leaving failed: {ServerLog.Describe(e)}"); }
                     left.Instance.RemovePlayer(left.Id);
+                    left.Instance.Ground.ReleaseOwner(left);
                 }
                 if (attached is not null) await attached.Run(Leave); else Leave();
                 // The character has left the game with its save written (not an area change, whose next connection holds
@@ -450,6 +506,10 @@ public partial class Program
                     try { Saves.UnpinAndFlushSession(pin.Character, pin.Account, pin.League); }
                     catch (Exception e) { Console.WriteLine($"[gateway] {remote} session save flush failed: {ServerLog.Describe(e)}"); }
                 }
+                left.RetirePlayerUpdates();
+                left.RetireOwnedCombat();
+                left.RetireResourceEffects();
+                if (left.Connection.Session.Ciphers is { } leftCiphers) PlayersByCiphers.Remove(leftCiphers);
                 attached?.Detach(left);
                 // The connection has ended and its save is written: whoever ended it for another connection goes on. Set
                 // whatever threw above, or that login (and every later one of the character) would wait for ever.
@@ -675,7 +735,7 @@ public partial class Program
     /// <summary>Whether a message is about one entity (null: not known yet, its bytes are made at the gate).</summary>
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is
         InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or InstanceProtocol.ActionHitId
-        or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ActorAnimationId
+        or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ChestUpdateId or InstanceProtocol.ActorAnimationId
         or InstanceProtocol.AnimatedSwapRowId or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId
         or InstanceNpcs.ConversationId
         or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId or InstanceProtocol.TeleportId or InstanceProtocol.MoveToId

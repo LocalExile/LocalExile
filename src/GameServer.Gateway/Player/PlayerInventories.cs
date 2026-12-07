@@ -159,10 +159,21 @@ public sealed partial class PlayerInventories
     /// <summary>Monotonic count of all inventory mutations (saved and unsaved).</summary>
     public long Mutations => Interlocked.Read(ref _mutations);
 
+    long _gemLayout;
+    /// <summary>Counts every change that can change which gems the client's S→C 0x00c3 lands on (a saved change, a gem
+    /// level-up, an unsaved change in a <see cref="GemExperienceRows"/> row) and every full resend of gem rows
+    /// (<see cref="GemRowsResent"/>), but not a kill's gem experience. A 0x00c3 queued while it is unchanged reaches the
+    /// gems that earned it.</summary>
+    public long GemLayout => Interlocked.Read(ref _gemLayout);
+
+    /// <summary>The client was sent its gem rows in full: a 0x00c3 queued before would count their experience twice.</summary>
+    public void GemRowsResent() => Interlocked.Increment(ref _gemLayout);
+
     void Persist(bool saveWeaponSet = false)
     {
         Interlocked.Increment(ref _changes);
         Interlocked.Increment(ref _mutations);
+        Interlocked.Increment(ref _gemLayout);
         if (_owner is not { } owner) return;
         Saves.Atomically(() =>
         {
@@ -256,6 +267,7 @@ public sealed partial class PlayerInventories
         bool IsFossil = false)
     {
         public bool UsesBothHands { get; init; }
+        public bool RequiresCorruptedGems { get; init; }
     }
 
     /// <summary>A stack that reached its max becomes its full-stack item (one of it, same id and cell).</summary>
@@ -594,6 +606,12 @@ public sealed partial class PlayerInventories
                 why = "the held item is not a gem";
                 return null;
             }
+            if ((heldClass is "Active Skill Gem" or "Support Skill Gem") && !held.Item.Corrupted
+                && shapeOf(item.Item)?.RequiresCorruptedGems == true)
+            {
+                why = "this item can only socket corrupted gems";
+                return null;
+            }
             var old = sockets[socket].Gem;
             if (preview) return (item, held, old is null ? null : new InventoryItem(0, 0, 0, old));
             bool splitStack = incoming is null && colour == SocketColour.Delve && held.Item.StackSize > 1;
@@ -787,7 +805,11 @@ public sealed partial class PlayerInventories
                         }
                     if (gems.Count == 0) continue;
                     var updated = host with { Sockets = sockets };
-                    if (finishHost is not null) updated = finishHost(host, updated);
+                    if (finishHost is not null)
+                    {
+                        updated = finishHost(host, updated);
+                        Interlocked.Increment(ref _gemLayout);
+                    }
                     _unsaved = true;
                     Interlocked.Increment(ref _mutations);
                     items[at] = original with { Item = updated };
@@ -1246,6 +1268,7 @@ public sealed partial class PlayerInventories
             if (at < 0) return null;
             _unsaved = true;
             Interlocked.Increment(ref _mutations);
+            if (GemExperienceRows.Contains(row)) Interlocked.Increment(ref _gemLayout);
             return items[at] = items[at] with { Item = change(items[at].Item) };
         }
     }

@@ -54,6 +54,34 @@ public static partial class Game
         return RareOrUniqueEnemyNearbyLocked(player, now);
     }
 
+    static bool UniqueInPresenceForStatSnapshot(Player player, double now)
+    {
+        // Only the area frame owns its grid. Readers elsewhere use its last published condition.
+        if (player.Area.Driven && !player.Area.Owned)
+            return player.StatSourcesCache?.Key.Flags is ReadFlags known
+                && known.TryGetValueUnrecorded(StatConditions.UniqueEnemyInPresence, out bool nearby) && nearby;
+        return UniqueEnemyNearbyLocked(player, now);
+    }
+
+    /// <summary>Whether a living hostile Unique monster is within the 80-cell presence radius (spatial grid).</summary>
+    static bool UniqueEnemyNearbyLocked(Player player, double now)
+    {
+        var area = player.Area;
+        if (area.Monsters.Count == 0) return false;
+        var here = player.Walk.Position(now);
+        var candidates = nearbyRareCandidates ??= [];
+        candidates.Clear();
+        area.Grid.Near(here, PresenceRadius + GameArea.WalkSlack, candidates);
+        foreach (var id in candidates)
+        {
+            if (area.Monsters.TryGetValue(id.Value, out var m) && m.Hostile && !m.Dead && m.Life > 0
+                && m.Rarity == MonsterRarity.Unique
+                && Dist(m.Walk.Position(now), here) <= PresenceRadius)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>Whether a living hostile Rare or Unique monster is within the 80-cell radius.</summary>
     public static bool RareOrUniqueEnemyNearbyLocked(Player player, double now)
     {
@@ -242,8 +270,9 @@ public static partial class Game
         {
             if (!CanHaveMinion(stats, OwnedMinionFamily.Other)) return;
             StatsChangeIn(buff.Until - AreaTime(player));
+            int effect = stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
             foreach (var (key, value) in buff.Stats)
-                stats[key] = (int)Math.Clamp((long)stats.GetValueOrDefault(key) + value, int.MinValue, int.MaxValue);
+                stats[key] = ActorScale.Add(key, stats.GetValueOrDefault(key), ScaleReceivedBuff(value, effect));
         }
     }
 

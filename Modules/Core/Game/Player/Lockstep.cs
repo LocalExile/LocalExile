@@ -216,6 +216,7 @@ public static partial class Game
                 player.LockstepActionScheduledAt = 0;
                 player.LockstepActionBackswingUntil = 0;
                 player.LockstepUse = null;
+                ClipCombos.Remove(player);
                 return;
             }
             // A predictive client keeps its own walk: the frame pass is a lockstep client's only.
@@ -862,7 +863,11 @@ public static partial class Game
         var kind = !skills.IsProjectile(effect) && (skills.IsArea(effect) || skills.HasType(effect, "AreaSpell"))
             ? CastAnimationKind.Area : CastAnimationKind.Projectile;
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
-        var window = Animations.SpellMoveWindow(ao, AnimationWeaponProfileFor(player), kind,
+        var weapon = AnimationWeaponProfileFor(player);
+        // The spell's own clip where the class ACT gives one (Firestorm's spell_aoe_maul frees at its lock_cancelling,
+        // 766 of 1133 ms), else the projectile or area cast clip.
+        var window = LockstepActionClip(player, skills, ao, weapon, effect, 0, duration)?.SpellMoveWindow(start, duration / (1d + repeats), cannotCancelBeforeContact)
+            ?? Animations.SpellMoveWindow(ao, weapon, kind,
             start, duration / (1d + repeats), cannotCancelBeforeContact);
         return window is { } cast ? cast with
         {
@@ -890,7 +895,8 @@ public static partial class Game
     public static double LockstepAttackCutIn(Player player, ushort skill, ushort sequence = 0)
     {
         double seconds = LockstepAttackSeconds(player, skill, sequence);
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        var skills = SkillsFor(player);
+        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
         var weapon = AnimationWeaponProfileFor(player);
         if (skill == SkillCatalog.FirstSkillId)
             return Animations.DefaultAttackCutInSeconds(ao, weapon, sequence, seconds);
@@ -899,12 +905,60 @@ public static partial class Game
         // whole attack and ignored the walk orders sent at the keyframe (live 2026-11-30, trace-sync.js against
         // Game_TRACE=sync, 20 of 20 casts: the server walked 0.82 s into a ~0.98 s attack, the client only after it, and
         // snapped 10-20 cells forward to the server's cell ~1.1 s after the cast). Hold for the full attack time.
-        if (gem.Name is not null && IsBladestorm(SkillsFor(player).EffectId(gem.Effect))) return seconds;
-        string? clip = gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) is { } effectId
-            ? SkillsFor(player).ActionHash(gem.Effect) == HolyHammersAction ? HolyHammersSourceClip(weapon)
+        if (gem.Name is not null && IsBladestorm(skills.EffectId(gem.Effect))) return seconds;
+        // The clip the class plays for the skill's action, with its Melee damage windows (ActionClip.AttackCutInSeconds),
+        // where the data gives one; else a clip named after the skill.
+        if (gem.Name is not null && skills.ActionHash(gem.Effect) != HolyHammersAction
+            && LockstepActionClip(player, skills, ao, weapon, gem.Effect, sequence, seconds) is { } actionClip)
+            return actionClip.AttackCutInSeconds(seconds);
+        string? clip = gem.Name is not null && skills.EffectId(gem.Effect) is { } effectId
+            ? skills.ActionHash(gem.Effect) == HolyHammersAction ? HolyHammersSourceClip(weapon)
                 : SkillClipName(TransfiguredBase(effectId) ?? effectId)
             : null;
         return seconds * Animations.AttackCutIn(ao, weapon, clip);
+    }
+
+    // The clip the client plays for a gem's action (AnimationContacts.ActionClip): SkillAnimations.Key's row in the
+    // weapon's stance, at the use's step of the ACT pool. A `then` pool is a combo the client plays in turn (a mace's
+    // Glacial Hammer: attack_maul_01a, attack_maul_01b, bash1_mace). The actor keeps the combo's next step per row
+    // (0x141e9e8d0, 0x141e952d0 moves it on when the action ends); when another animation starts (idle, a walk, another
+    // skill) it keeps it aside for one second of frame time (0x141e9ee20 sets the countdown to 1.0, the actor's tick
+    // 0x141e957f0 runs it down) and a use of the same row in that second goes on with it, a later one starts over. It
+    // keeps only one: another combo row or a stance change (0x141e9d3f0) starts the earlier one over, an action without
+    // a combo leaves it. The action's end is taken at its full length; a walk that cuts it short starts the client's
+    // second earlier. A use asked again with its sequence keeps its step; sequence 0 (a use without one) reads the step
+    // without moving it. Null without data for the skill, the class or the stance.
+    const double ClipComboKeepSeconds = 1.0;
+    sealed class ClipCombo { public string Stance = ""; public string Row = ""; public ushort Sequence; public int Step; public double StartAt, EndAt; }
+    static readonly Store<Player, ClipCombo> ClipCombos = new();
+
+    static ActionClip? LockstepActionClip(Player player, SkillCatalog skills, string ao, WeaponProfile weapon,
+        int effect, ushort sequence, double seconds)
+    {
+        if (SkillAnimations.Key(skills, effect, weapon.DualWield) is not { } row) return null;
+        int count = Animations.ActionClipCount(ao, weapon, row);
+        if (count == 0) return null;
+        string stance = weapon.Stance ?? "";
+        int step = 0;
+        if (count > 1)
+        {
+            var combo = ClipCombos.GetValue(player, static _ => new());
+            bool same = combo.Stance == stance && combo.Row == row;
+            if (same && (sequence == 0 || combo.Sequence == sequence)) step = combo.Step;
+            else if (sequence != 0)
+            {
+                // A new area's clock starts again: a combo from before it starts over.
+                double now = AreaTime(player);
+                bool goesOn = same && now >= combo.StartAt && now - combo.EndAt <= ClipComboKeepSeconds;
+                step = goesOn ? (combo.Step + 1) % count : 0;
+                (combo.Stance, combo.Row, combo.Sequence, combo.Step, combo.StartAt, combo.EndAt) = (stance, row, sequence, step, now, now + seconds);
+            }
+        }
+        else if (sequence != 0 && ClipCombos.TryGetValue(player, out var existing) && existing.Stance != stance)
+        {
+            ClipCombos.Remove(player);
+        }
+        return Animations.ActionClip(ao, weapon, row, step);
     }
 
     // The walk-up is over: the swing began in the frame [start, end] (the order's own, or the step pass's goal frame), from

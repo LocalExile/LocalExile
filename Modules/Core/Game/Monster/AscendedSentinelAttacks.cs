@@ -3,6 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int AscendedAbsolutionPrimary = 11996, AscendedAbsolutionZanaPrimary = 12000;
     const int AscendedAbsolutionBlast = 10307, AscendedAbsolutionDelayedBlast = 10674;
     const int AscendedDominanceSlam = 7453, AscendedDominanceCelestialSlam = 7454;
 
@@ -18,7 +19,7 @@ public static partial class Game
         var ability = action.Ability;
         switch (ability.Effect)
         {
-            case 11996 or 12000:
+            case AscendedAbsolutionPrimary or AscendedAbsolutionZanaPrimary:
                 sentinel.Combo = 0;
                 return false;
             case 11997 or 12001:
