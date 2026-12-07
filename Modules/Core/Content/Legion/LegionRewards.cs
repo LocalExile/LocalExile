@@ -51,6 +51,8 @@ static class LegionRewards
     static int GeneralCrystalChance => (int)_GeneralCrystalChance.Value;
     static readonly LootConstant _GeneralJewelPermille = new("legion.general.jewel_chance_permille", 0);
     static int GeneralJewelPermille => (int)_GeneralJewelPermille.Value;
+    static readonly LootConstant _GeneralGemChance = new("legion.general.exceptional_gem_chance_pct", 3);
+    static int GeneralGemChance => (int)_GeneralGemChance.Value;
     static readonly LootConstant _CrystalMinLevel = new("legion.general.crystal_min_level", 68);
     static int CrystalMinLevel => (int)_CrystalMinLevel.Value;
     static readonly LootConstant _StackMin = new("legion.reward.stack_min", 1);
@@ -87,6 +89,23 @@ static class LegionRewards
         ["Templar"] = ("Metadata/Items/Currency/CurrencyLegionTemplarShard", "Metadata/Items/MapFragments/CurrencyLegionFragmentTemplar", "Metadata/Items/Currency/LegionCocoonShield", "Militant Faith"),
         ["Vaal"] = ("Metadata/Items/Currency/CurrencyLegionVaalShard", "Metadata/Items/MapFragments/CurrencyLegionFragmentVaal", "Metadata/Items/Currency/LegionCocoonHelmet", "Glorious Vanity"),
     };
+
+    /// <summary>The Exceptional support gem each General drops (poewiki), by LegionFactions Id. Afarud (Faridun) has none.</summary>
+    static readonly Dictionary<string, string> GeneralGems = new()
+    {
+        ["EternalEmpire"] = "Metadata/Items/Gems/SupportGemGreaterFork",
+        ["Templar"] = "Metadata/Items/Gems/SupportGemDivineSentinel",
+        ["Maraketh"] = "Metadata/Items/Gems/SupportGemCompanionship",
+        ["Karui"] = "Metadata/Items/Gems/SupportGemGreaterChain",
+        ["Vaal"] = "Metadata/Items/Gems/SupportGemLethalDose",
+    };
+
+    /// <summary>One roll of the faction General's Exceptional support gem (level 1, quality 0); null when it misses, the faction has none,
+    /// the gem's drop level is above <paramref name="level"/> or the league bans the gem.</summary>
+    static Item? RollGeneralGem(ItemCatalog catalog, LeagueRules rules, string factionId, int level, Random rng) =>
+        GeneralGems.TryGetValue(factionId, out var id) && catalog.Find(id) is { Supported: true } type
+            && type.DropLevel <= level && rules.AllowsGemBase(id) && rng.Next(100) < GeneralGemChance
+            ? ItemCatalog.Create(type, random: rng) : null;
 
     const string StackedDeck = "Metadata/Items/DivinationCards/DivinationCardDeck";
     const string GemcuttersPrism = "Metadata/Items/Currency/CurrencyGemQuality";
@@ -414,6 +433,7 @@ static class LegionRewards
                 if (rng.Next(1000) < GeneralJewelPermille && CreateTimelessJewel(global::Game.ItemsFor(player), fighter.FactionId, level, rng) is { } jewel)
                     drop.Made.Add(jewel);
             }
+            if (RollGeneralGem(global::Game.ItemsFor(player), rules, fighter.FactionId, level, rng) is { } gem) drop.Made.Add(gem);
         }
     }
 
@@ -495,6 +515,8 @@ static class LegionRewards
             {
                 if (rng.Next(100) < DomainCrystalBasePct) stacks.Add((f.Crystal, 1));
             }
+            // One roll per faction per run: kills counts every death of a reviving General, not distinct Generals.
+            if (RollGeneralGem(catalog, rules, factionId, clampedLevel, rng) is { } gem) made.Add(gem);
         }
         // Guarantee at least one Timeless Jewel on 4-way/5-way runs when at least one General was slain.
         if (jewelsDropped == 0 && killedFactions.Count > 0 && factionCount >= 4)
