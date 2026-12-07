@@ -3910,12 +3910,20 @@ public static partial class Game
         var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
         if (!blocked && player.PlayerLife > 0 && !player.Immune && !InGracePeriod(player) && !IsMonsterExtinguished(m, now))
         {
-            var takenForAilments = ailmentTaken.Select((_, r) =>
-                new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
-            ApplyPlayerAilmentsLocked(player, dotBaseHit, takenForAilments,
-                monsterCritical, blocked, now, stats, incomingAilments, source: id);
-            AlternateAilmentsOnPlayerLocked(player, m, takenForAilments,
-                blocked, now, stats, incomingAilments, critical: monsterCritical);
+            var recipient = ElementalAilmentRecipient(player, now, m.Hostile);
+            var recipientStats = ReferenceEquals(recipient, player) ? stats : PlayerStatValues(recipient);
+            if (!BlockedByCursedEnemyAilmentImmunity(m, recipientStats, now))
+            {
+                var takenForAilments = ReferenceEquals(recipient, player)
+                    ? ailmentTaken.Select((_, r) => new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats),
+                        FortificationDamageTakenLocked(player, (int)r.Max, now, stats)))
+                    : RedirectedElementalAilmentDamage(recipient, m, rolled, now, recipientStats,
+                        attackHit, spellHit, a.Ranged || projectile, projectile);
+                ApplyPlayerAilmentsLocked(recipient, dotBaseHit, takenForAilments,
+                    monsterCritical, blocked: false, now, recipientStats, incomingAilments, source: id);
+                AlternateAilmentsOnPlayerLocked(recipient, m, takenForAilments,
+                    blocked: false, now, recipientStats, incomingAilments, critical: monsterCritical);
+            }
         }
         ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
             skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,

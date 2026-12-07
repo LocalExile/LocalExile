@@ -39,7 +39,7 @@ public static partial class Game
 
     static void SettleHerEmbrace(Player player, HerEmbraceState state, double now) =>
         state.Settle(now, state.PerSecond > 0 && Math.Min(now, state.Until) > state.At
-            ? GuardDamageOverTime(player, DamageType.Fire) : default);
+            ? BurningProtectionWindow(player, GuardDamageOverTime(player, DamageType.Fire)) : default);
 
     static IReadOnlyDictionary<string, bool> RequalifyHerEmbrace(Player player, IReadOnlyDictionary<string, bool> flags,
         IEnumerable<Item>? activeItems = null, IReadOnlyDictionary<uint, int>? raw = null)

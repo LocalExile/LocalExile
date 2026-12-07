@@ -1425,7 +1425,9 @@ public static partial class Game
             double known = 0;
             for (int i = 0; i < 5; i++)
             {
-                amounts[i] *= (i == (int)DamageType.Chaos ? (healsChaos ? 0 : groundSeconds) : elementalSeconds) * trapTakenFactor;
+                double active = i == (int)DamageType.Chaos ? (healsChaos ? 0 : groundSeconds) : healsElemental ? 0
+                    : i == (int)DamageType.Fire ? fireSeconds : elementalEffectSeconds;
+                amounts[i] *= active * trapTakenFactor;
                 known += amounts[i];
             }
             amounts[5] = Math.Max(0, elementalDamage + legacyChaosDamage - known);
@@ -1770,6 +1772,9 @@ public static partial class Game
                         * Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
+                    ObserveBurningProtection(player, now,
+                        RecoveryStat(KaomsBurningProtection) != 0 && IsTakingBurningDamage(player, now, burnPerSecond, RecoveryStat),
+                        RecoveryStat);
                     burnCarry += (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
                         * DegenSeconds(FireDamageTime(player, RecoveryStat, elementalWindow), lethe, recoveryFrom, now) * takenFactor;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;

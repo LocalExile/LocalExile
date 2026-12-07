@@ -875,13 +875,12 @@ public static partial class Game
                     MasteryMechanics.WithClawHandGain(
                         HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
                         playerStats, weapon, hand == AttackHand.Off),
-                    targetId, critical);
-                (damage, stored, impaled) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
+                    targetId, critical, exerted: defaultTotalWarcries > 0 || criticalRoll.AmbushExerted);
+                (damage, stored, impaled, var impaleBleeding) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
                     ActorScale.Saturate((long)sourceCriticalMultiplier + LifeCriticalMultiplier(m, playerStats, ownPenetration)),
                     WeaponImpaleRules(playerStats, Stats, attack: true, ownPenetration, weapon, critical, melee: weapon.Melee), splashDamageMore);
                 if (impaled) player.RecentEvents.Record("impaled", at);
                 impaleStacks = m.Impale.Stacks;
-                impaleStored = m.Impale.Bonus;
                 var fortificationDamage = RawFortificationDamage(ownRolled, critical, criticalMultiplier);
                 var fortifySkill = WithStrikeFortifySkillStat(playerStats, ownPenetration, weapon.Melee);
                 bool fortifiedThisHit = !fortified && (fortified = FortificationOnHitLocked(player, m, fortificationDamage,
@@ -994,8 +993,9 @@ public static partial class Game
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, ownPenetration, m, spell: false, attack: true, at, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);
-                if (life > 0 && prehit.Ignite.CanIgnite(ownRolled)
-                    && IgniteOnHitLocked(player, targetId, m, prehit.Ignite,
+                if (life > 0 && (prehit.Ignite.CanIgnite(ownRolled)
+                        || CanIgniteWithSharedSuffering(player, prehit.Ignite, ownRolled, at))
+                    && IgniteOnHitLocked(player, targetId, m, IgniteFromStunningMeleeHit(player, m, prehit.Ignite, at, ref stun),
                         critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,
                         playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: ownPenetration,
                         cursedBeforeHit: preCursed) is { } packets)
@@ -1005,8 +1005,10 @@ public static partial class Game
                         || (defaultTotalWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, ownPenetration) > 0))
                     && BleedOnHitLocked(player, targetId, m, prehit.Bleed, critical, at,
                         BleedReflected(playerStats), playerOwned: true, playerStats: playerStats, skillStats: ownPenetration,
-                        cursedBeforeHit: preCursed, physicalHit: physicalBleedHit, attackHit: true, exerted: defaultTotalWarcries > 0) is { } cut)
+                        cursedBeforeHit: preCursed, physicalHit: physicalBleedHit, attackHit: true, exerted: defaultTotalWarcries > 0,
+                        impaleContact: impaleBleeding) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(targetId, m, critical, at));
+                impaleStored = m.Impale.Bonus;
                 TriggerElementalRelicLocked(player, m, hit: damage > 0, killed: life == 0);
                 if (!isSplash)
                 {
@@ -1138,6 +1140,8 @@ public static partial class Game
         var chilled = main.ChilledTarget is not null || second.ChilledTarget is not null
             ? Combine(main.ChilledTarget ?? main.Ranges, second.ChilledTarget ?? second.Ranges, mainMore, dualMore)
             : (MonsterIgnites.DamageRanges?)null;
+        MonsterIgnites.DamageRanges? CombineConditional(MonsterIgnites.DamageRanges? first, MonsterIgnites.DamageRanges? other) =>
+            first is null && other is null ? null : Combine(first ?? main.Ranges, other ?? second.Ranges, mainMore, dualMore);
         return merged.WithRanges(Combine(main.Ranges, second.Ranges, mainMore, dualMore)) with
         {
             Chance = Math.Max(main.Chance, second.Chance),
@@ -1146,6 +1150,8 @@ public static partial class Game
             CriticalAggravate = critAgg,
             Aggravated = aggravated,
             ChilledTarget = chilled,
+            SharedSuffering = CombineConditional(main.SharedSuffering, second.SharedSuffering),
+            SharedSufferingChilledTarget = CombineConditional(main.SharedSufferingChilledTarget, second.SharedSufferingChilledTarget),
         };
     }
 
@@ -3995,7 +4001,8 @@ public static partial class Game
         if (impale is { } contact)
         {
             int beforeImpales = m.Impale.Stacks;
-            var impaleResult = ApplyImpaleContact(m, damage, contact.Physical, contact.At, hitNow, contact.Rules, contact.Random);
+            var impaleResult = ApplyImpaleContact(m, damage, contact.Physical, contact.At, hitNow, contact.Rules, contact.Random,
+                contact.Bleeding);
             damage = impaleResult.Damage;
             if (impaleResult.Applied || m.Impale.Stacks != beforeImpales) NotifyMonsterImpaleChanged(player, m);
         }

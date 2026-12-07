@@ -58,6 +58,8 @@ public sealed class MonsterIgnites
         public int ElementalResistance { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
+        public DamageRanges? SharedSuffering { get; init; }
+        public DamageRanges? SharedSufferingChilledTarget { get; init; }
         public KillLootSupport Loot { get; init; }
         public DamageRanges Ranges => new(Min, Max, CriticalMin, CriticalMax);
 
@@ -67,7 +69,12 @@ public sealed class MonsterIgnites
         };
 
         public Settings ScaleDamage(double factor) =>
-            WithRanges(Ranges.Scale(factor)) with { ChilledTarget = ChilledTarget?.Scale(factor) };
+            WithRanges(Ranges.Scale(factor)) with
+            {
+                ChilledTarget = ChilledTarget?.Scale(factor),
+                SharedSuffering = SharedSuffering?.Scale(factor),
+                SharedSufferingChilledTarget = SharedSufferingChilledTarget?.Scale(factor),
+            };
 
         /// <summary><paramref name="rows"/>: a context's ailment rows (per minute); <paramref name="get"/>: the merged
         /// caster and skill stats. Base duration 4 s (<see cref="Ailments.IgniteDurationSeconds"/>); the ignite

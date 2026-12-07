@@ -1959,6 +1959,7 @@ public static partial class Game
 
         var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
+        uint lifeBefore = m.Life;
         if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: placement?.Device.At,
                 cull: placement is null ? Cull.Of(playerStats, gem.Stats, critical, spell: true) : default, cullPlayer: playerStats,
                 chaosDamage: chaosDamage, critical: critical)
@@ -1985,7 +1986,7 @@ public static partial class Game
                 poison = poison with { Min = poison.Min * ailmentMore, Max = poison.Max * ailmentMore,
                     CriticalMin = poison.CriticalMin * ailmentMore, CriticalMax = poison.CriticalMax * ailmentMore };
             AilmentsOnHitLocked(player, monsterId, m, mitigated, spell: true, critical, critMult, playerStats, gem.Stats, now,
-                AreaRng(player), sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId,
+                AreaRng(player), lifeBeforeHit: lifeBefore, sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId,
                 blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: placement is null,
                 decay: placement is null ? default : new(placement.Device.Mine ? DecayActor.Mine : DecayActor.Trap));
             var ignite = SupportedIgnite(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded, capturedInputs: inputs);

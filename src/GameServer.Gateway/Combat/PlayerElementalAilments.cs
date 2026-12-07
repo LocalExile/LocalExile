@@ -418,7 +418,11 @@ public sealed class PlayerElementalAilments
     /// unmitigated Fire DoT amount (with shock/source taken and <paramref name="dotTakenFactor"/> applied, before
     /// resistance/immunity/Guard), for callers that shift Fire DoT into other damage types before mitigation.</summary>
     public double AdvanceRaw(double from, double until, Func<uint, int> get,
-        Func<uint, int>? takenFrom = null, double dotTakenFactor = 1, bool suppressShock = false)
+        Func<uint, int>? takenFrom = null, double dotTakenFactor = 1, bool suppressShock = false) =>
+        AdvanceRaw(from, until, get, takenFrom, dotTakenFactor, suppressShock, default);
+
+    public double AdvanceRaw(double from, double until, Func<uint, int> get,
+        Func<uint, int>? takenFrom, double dotTakenFactor, bool suppressShock, DamageTakenWindow fireDamageTime)
     {
         lock (effects)
         {
@@ -433,7 +437,8 @@ public sealed class PlayerElementalAilments
                 if (unaffectedByIgnite || effects.Where(e => e.Kind == Kind.Ignite && e.From <= at && at < e.Until)
                         .MaxBy(e => e.Magnitude) is not { } ignite) continue;
                 int fromSource = ignite.Source is uint source && takenFrom is not null ? takenFrom(source) : 0;
-                damage += ignite.Magnitude * DamageTakenFactor(at, fromSource, suppressShock) * (boundaries[i] - boundaries[i - 1]);
+                damage += ignite.Magnitude * DamageTakenFactor(at, fromSource, suppressShock)
+                    * fireDamageTime.Seconds(boundaries[i - 1], boundaries[i]);
             }
             effects.RemoveAll(e => e.Until <= until);
             return damage * dotTakenFactor;

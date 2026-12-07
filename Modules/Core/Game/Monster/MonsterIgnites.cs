@@ -196,10 +196,17 @@ public static partial class Game
         hand ??= context.Hand;
         var settings = IgniteSettingsFrom(rows, hand, get, player);
         int increasedAgainstChilled = get(Stat.IgniteDamagePlusPctVsChilledEnemies);
-        if (settings.Seconds <= 0 || increasedAgainstChilled == 0) return settings;
-        var chilled = AilmentPanelStats.Ignite(context, raw, conversion, damageStats,
-            additionalIncreased + increasedAgainstChilled);
-        return settings with { ChilledTarget = IgniteSettingsFrom(chilled, hand, get, player).Ranges };
+        if (settings.Seconds <= 0) return settings;
+        MonsterIgnites.DamageRanges Ranges(Func<uint, int> stats, long increase) =>
+            IgniteSettingsFrom(AilmentPanelStats.Ignite(context, raw, conversion, stats, increase), hand, get, player).Ranges;
+        if (increasedAgainstChilled != 0)
+            settings = settings with { ChilledTarget = Ranges(damageStats, additionalIncreased + increasedAgainstChilled) };
+        if (get(Stat.KeystoneSharedSuffering) == 0) return settings;
+        int AllDamage(uint stat) => stat == Stat.AllDamageCanIgnite ? 1 : damageStats(stat);
+        var shared = settings.AllDamage ? settings.Ranges : Ranges(AllDamage, additionalIncreased);
+        var sharedChilled = increasedAgainstChilled == 0 ? null : settings.AllDamage ? settings.ChilledTarget
+            : Ranges(AllDamage, additionalIncreased + increasedAgainstChilled);
+        return settings with { SharedSuffering = shared, SharedSufferingChilledTarget = sharedChilled };
     }
 
     static MonsterIgnites.Settings VoraciousFlame(MonsterIgnites.Settings settings, Func<uint, int> get)
@@ -324,8 +331,16 @@ public static partial class Game
     {
         igniteDps = 0;
         if (target.Invulnerable) return null;
-        if (settings.ChilledTarget is { } chilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
-            settings = settings.WithRanges(chilled);
+        bool sharedSuffering = playerIgnite && ownIgnite && player.ElementalAilments.ActiveIgnites(now) > 0
+            && (settings.SharedSuffering is not null
+                || (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.KeystoneSharedSuffering) != 0);
+        bool chilled = (settings.ChilledTarget is not null || settings.SharedSufferingChilledTarget is not null)
+            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
+        if (sharedSuffering && settings.SharedSuffering is { } shared)
+            settings = settings.WithRanges(chilled ? settings.SharedSufferingChilledTarget ?? shared : shared);
+        else if (chilled && settings.ChilledTarget is { } chilledRanges)
+            settings = settings.WithRanges(chilledRanges);
+        if (sharedSuffering) settings = settings with { Chance = 100 };
         if (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
         {
             var stats = playerStats ?? StatSourceValues(player);
@@ -346,9 +361,13 @@ public static partial class Game
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
         if (!target.Ignites.TryApply(settings, critical, now, e[Stat.AvoidIgnitePct],
-                e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0, player.IgniteRandom,
+                e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0
+                    || sharedSuffering && (e[Stat.ImmuneToElementalAilments] != 0
+                        || e[Stat.CannotReceiveElementalAilments] != 0), player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
                 player, malediction: maledictionIgnite)) return null;
+        if (sharedSuffering)
+            ApplyPlayerAilmentsLocked(player, now, ailments => ailments.Remove(now, PlayerElementalAilments.Kind.Ignite), playerStats);
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
         if (playerIgnite)

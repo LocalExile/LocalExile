@@ -66,7 +66,7 @@ public static partial class Game
     static void EndFlameTouched(Player player, double now)
     {
         if (FlameTouchedOf(player) is not { Source: not null } flame) return;
-        flame.End(now, GuardDamageOverTime(player, DamageType.Fire));
+        flame.End(now, BurningProtectionWindow(player, GuardDamageOverTime(player, DamageType.Fire)));
         player.WardBreak.EndSustainedAdrenaline(flame.RemoveAdrenaline);
         player.Area.Buffs.Clear(player.Id, FlameTouchedBuffRow, player.Id);
         MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -102,7 +102,8 @@ public static partial class Game
                 activated = true;
                 var stats = CharacterPlayerStats(player);
                 flame.Start(source, now, stats.GetValueOrDefault(Stat.FireDamageTakenPerSecondWhileFlameTouched),
-                    stats.GetValueOrDefault(Stat.LoseAdrenalineOnLosingFlameTouched) != 0, GuardDamageOverTime(player, DamageType.Fire));
+                    stats.GetValueOrDefault(Stat.LoseAdrenalineOnLosingFlameTouched) != 0,
+                    BurningProtectionWindow(player, GuardDamageOverTime(player, DamageType.Fire)));
                 if (stats.GetValueOrDefault(Stat.GainAdrenalineOnGainingFlameTouched) != 0
                     && !AlreadyHasAdrenaline(player, now, stats))
                 {
@@ -125,7 +126,8 @@ public static partial class Game
     {
         if (FlameTouchedOf(player) is not { } flame) return;
         ReconcileFlameTouched(player, now);
-        double raw = flame.TakeDamage(now, GuardDamageOverTime(player, DamageType.Fire));
+        double raw = flame.TakeDamage(now, FireDamageTime(player, stats.GetValueOrDefault,
+            GuardDamageOverTime(player, DamageType.Fire)));
         if (raw <= 0 || player.Closed || player.LeavingArea || player.Immune || InGracePeriod(player) || InTown(player)
             || HardcoreProgressBlocked(player)) return;
         int Get(uint stat) => stats.GetValueOrDefault(stat);

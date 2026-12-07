@@ -166,7 +166,8 @@ public static partial class Game
             int critChance = SupportedCriticalChanceFor(player, skill, release: false, extraIncrease: 0,
                 weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
             int critMultiplier = SupportedCriticalMultiplier(player, skill, weapon, playerStats);
-            var impale = WeaponImpaleSettings(playerStats, Stats, attack: true, own, weapon);
+            var weaponImpale = WeaponImpaleRules(playerStats, Stats, attack: true, own, weapon);
+            var impale = new ImpaleRules(weaponImpale.Base, BleedingEffectPercent: weaponImpale.BleedingEffectPercent);
             var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false, Melee: true)
                 { WeaponStats = weapon.LocalSources };
             MonsterIgnites.Settings Bleed(DamagePacket basis) => BleedSettings(
@@ -219,13 +220,14 @@ public static partial class Game
                     uint lifeBefore = enemy.Life;
                     var cull = Cull.Of(null, own, critical, spell: false) with { RecoverLifePct = 0 };
                     int chaosDamage = MonsterHitChaosDamage(enemy, mitigated, spell: false, now, damage, takenRules);
+                    var impaleBleeding = impale.BleedingEffectPercent == 0 ? null : new ImpaleState.BleedingContact();
                     if (damage <= 0 || ApplyMonsterHitCoreLocked(player, enemy, damage, null, null, aim, cull, null, chaosDamage,
-                        new ImpaleContact(physical, now, impale, random), critical: critical) is not { } accepted) continue;
+                        new ImpaleContact(physical, now, impale, random, impaleBleeding), critical: critical) is not { } accepted) continue;
                     if (accepted.Life > 0)
                     {
                         var ailments = added.IsZero ? defaultAilments : Ailments(basis);
                         AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical, 100,
-                            playerStats, ailmentStats, now, random, sourceEffect: effect, poison: ailments.Poison,
+                            playerStats, ailmentStats, now, random, lifeBeforeHit: lifeBefore, sourceEffect: effect, poison: ailments.Poison,
                             blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
                             attackerHasReversedStat: false, playerAilmentOwned: false);
                         if (ailments.Ignite.Max > 0)
@@ -234,7 +236,7 @@ public static partial class Game
                     }
                     if (accepted.Life > 0 && physical > 0)
                         foreach (var packet in BleedOnHitLocked(player, enemyId, enemy, added.IsZero ? bleed : Bleed(basis),
-                            critical, now, reflect: false, playerOwned: false) ?? [])
+                            critical, now, reflect: false, playerOwned: false, impaleContact: impaleBleeding) ?? [])
                             session.World(enemyId, packet);
                     byte code = HitCode(rolled, damage, enemy.MaxLife, critical || accepted.Life == 0);
                     ushort flags = (ushort)(0x4200 | HitTypeFlag(code) | (critical ? 0x0020 : 0));

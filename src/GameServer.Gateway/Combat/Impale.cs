@@ -11,7 +11,18 @@ public sealed class ImpaleState
 
     public readonly record struct ReflectedStack(double Stored, int IgnorePhysicalReductionChance = 0, int OverwhelmPhysicalReductionPct = 0);
 
-    readonly List<(double Stored, int HitsLeft, double ExpiresAt, int IgnorePhysicalReductionChance, int OverwhelmPhysicalReductionPct)> _stacks = [];
+    public sealed class BleedingContact
+    {
+        public bool Inflicted { get; set; }
+    }
+
+    readonly record struct Stack(double BaseStored, int HitsLeft, double ExpiresAt, int IgnorePhysicalReductionChance,
+        int OverwhelmPhysicalReductionPct, BleedingContact? Bleeding, double BleedingStored)
+    {
+        public double Stored => Bleeding is { Inflicted: true } ? BleedingStored : BaseStored;
+    }
+
+    readonly List<Stack> _stacks = [];
     double _cannotBeImpaledUntil = double.NegativeInfinity;
 
     public int Stacks => _stacks.Count;
@@ -34,13 +45,17 @@ public sealed class ImpaleState
     }
 
     bool Store(double physicalDamage, double now, int effectPercent, int hits, double duration, int count,
-        int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct)
+        int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct,
+        BleedingContact? bleeding = null, int bleedingEffect = 0)
     {
         if (now < _cannotBeImpaledUntil) return false;
         double stored = physicalDamage * StoredShare * Math.Max(0, 1 + effectPercent / 100.0);
         if (!double.IsFinite(stored) || stored <= 0 || hits <= 0 || !double.IsFinite(duration) || duration <= 0) return false;
+        double bleedingStored = bleeding is null ? stored
+            : physicalDamage * StoredShare * Math.Max(0, 1 + ActorScale.Saturate((long)effectPercent + bleedingEffect) / 100.0);
         for (int i = 0; i < count; i++)
-            _stacks.Add((stored, hits, now + duration, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct));
+            _stacks.Add(new(stored, hits, now + duration, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct,
+                bleeding, bleedingStored));
         return true;
     }
 
@@ -55,8 +70,7 @@ public sealed class ImpaleState
         {
             var stack = _stacks[i];
             if (stack.HitsLeft <= 1) _stacks.RemoveAt(i);
-            else _stacks[i] = (stack.Stored, stack.HitsLeft - 1, stack.ExpiresAt,
-                stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct);
+            else _stacks[i] = stack with { HitsLeft = stack.HitsLeft - 1 };
         }
     }
 
@@ -70,13 +84,19 @@ public sealed class ImpaleState
     /// <summary>Attempts to apply <paramref name="applications"/> stacks at <paramref name="now"/>, preserving the creator's physical-reduction modifiers.</summary>
     public bool TryInflict(double physicalDamage, double now, int effectPercent, int hits, double duration,
         int applications, double reapplicationDelay, Random random, int avoidChance = 0,
-        int ignorePhysicalReductionChance = 0, int overwhelmPhysicalReductionPct = 0)
+        int ignorePhysicalReductionChance = 0, int overwhelmPhysicalReductionPct = 0) =>
+        TryInflict(physicalDamage, now, effectPercent, hits, duration, applications, reapplicationDelay, random,
+            avoidChance, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct, null, 0);
+
+    public bool TryInflict(double physicalDamage, double now, int effectPercent, int hits, double duration,
+        int applications, double reapplicationDelay, Random random, int avoidChance,
+        int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct, BleedingContact? bleeding, int bleedingEffect)
     {
         Expire(now);
         if (now < _cannotBeImpaledUntil
             || avoidChance > 0 && random.Next(100) < Math.Clamp(avoidChance, 0, 100)) return false;
         bool applied = Store(physicalDamage, now, effectPercent, hits, duration, Math.Max(1, applications),
-            ignorePhysicalReductionChance, overwhelmPhysicalReductionPct);
+            ignorePhysicalReductionChance, overwhelmPhysicalReductionPct, bleeding, bleedingEffect);
         if (applied && reapplicationDelay > 0) _cannotBeImpaledUntil = now + reapplicationDelay;
         return applied;
     }

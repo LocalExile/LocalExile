@@ -236,7 +236,7 @@ public static partial class Game
             {
                 var targetAt = enemy.Walk.Position(now);
                 AilmentsOnHitLocked(player, id, enemy, resisted, spell: false, critical: false, 100,
-                    source.Caster, source.Skill, now, rng, sourceEffect: -1, blind: blind,
+                    source.Caster, source.Skill, now, rng, lifeBeforeHit: lifeBefore, sourceEffect: -1, blind: blind,
                     hitOrigin: at, playerHit: source.PlayerOwned, playerAilmentOwned: source.PlayerOwned);
                 if (enemy.NativeKnockbackPending is not null)
                 {

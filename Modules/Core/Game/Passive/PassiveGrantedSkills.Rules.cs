@@ -681,6 +681,7 @@ public static partial class Game
                     BifurcatedCriticalMultiplier(CriticalMultiplierOn(m, multiplier, hitAt, playerStats, own), twiceCritical));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, hitAt, damage, takenRules);
                 var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
+                uint lifeBefore = m.Life;
                 var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical);
                 if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage,
                     critical, hitAt, playerStats, own, takenRules, spell: true);
@@ -691,7 +692,7 @@ public static partial class Game
                 }
                 if (applied is not null)
                     AilmentsOnHitLocked(player, id, m, mitigated, spell: true, critical, multiplier, playerStats, own, hitAt,
-                        AreaRng(player), sourceEffect: skill.Effect, reflected: reflected, poison: profile.Poison,
+                        AreaRng(player), lifeBeforeHit: lifeBefore, sourceEffect: skill.Effect, reflected: reflected, poison: profile.Poison,
                         blind: BlindHitInput.Capture(playerStats, own));
                 if (applied is not null && !rageGranted) rageGranted = RageOnHitLocked(player, attack: false, melee: false, critical, own);
                 if (applied is not null && m.Life > 0 && rolled[DamageType.Fire].Max > 0)

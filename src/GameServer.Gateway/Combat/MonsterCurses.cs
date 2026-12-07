@@ -8,11 +8,25 @@ public sealed class MonsterCurses(Action? changed = null)
 
     public sealed record Magnitude(IReadOnlyDictionary<uint, int> BaseStats, int Increased, double More, int Amplify)
     {
-        public IReadOnlyDictionary<uint, int> Scale(int received, bool amplified)
+        double IncreasedFactor(int received, bool amplified, int growth) =>
+            Math.Max(0, 1 + ((long)Increased + received + (amplified ? Amplify : 0) + growth) / 100d);
+
+        public double Factor(int received, bool amplified, int growth) =>
+            IncreasedFactor(received, amplified, growth) * More;
+
+        public IReadOnlyDictionary<uint, int> Scale(int received, bool amplified) => Scale(received, amplified, 0);
+
+        public IReadOnlyDictionary<uint, int> Scale(int received, bool amplified, int growth)
         {
-            double factor = Math.Max(0, 1 + ((long)Increased + received + (amplified ? Amplify : 0)) / 100d);
+            double factor = IncreasedFactor(received, amplified, growth);
             return BaseStats.ToDictionary(p => p.Key, p => (int)Math.Truncate(p.Value * factor * More));
         }
+    }
+
+    public sealed record HexGrowth(double Started, bool Grows, bool ExpiresAtDouble)
+    {
+        public int IncreasedAt(double now) =>
+            Grows ? (int)Math.Clamp(Math.Floor(now - Started + 1e-9) * 20, 0, int.MaxValue) : 0;
     }
 
     public sealed record Curse(uint Caster, string Effect, ushort Skill, ushort Row, ushort Buff,
@@ -34,9 +48,13 @@ public sealed class MonsterCurses(Action? changed = null)
         public ushort VisibleRow(double now) => Delayed is { } later && now >= later.StartsAt ? later.Row : Row;
         public double AmplifiesAt { get; init; } = double.PositiveInfinity;
         public double MaledictionAt { get; init; } = double.PositiveInfinity;
+        public (double At, int Pct)? LateHinder { get; init; }
+        public (double At, int Pct)? LateDamageTaken { get; init; }
         public IReadOnlyDictionary<uint, int>? AmplifiedStats { get; init; }
         public Magnitude? EffectMagnitude { get; init; }
         public bool HasAmplified { get; init; }
+        public HexGrowth? Growth { get; init; }
+        public int GrowthApplied { get; init; }
         public int ExpandedCapacity { get; init; }
         public bool IgnoresLimit { get; init; }
         public (int Radius, double Seconds, int FireArt, int CausticArt)? AlchemistGround { get; init; }
@@ -102,10 +120,23 @@ public sealed class MonsterCurses(Action? changed = null)
         return false;
     }
 
+    public (int Pct, double Until) Hinder(double now)
+    {
+        int strongest = 0;
+        double until = double.NegativeInfinity;
+        foreach (var curse in All.Values)
+            if (curse.LateHinder is { } hinder && hinder.At <= now && now < curse.Until)
+            {
+                strongest = Math.Max(strongest, hinder.Pct);
+                until = Math.Max(until, curse.Until);
+            }
+        return (strongest, until);
+    }
+
     public int DamageTaken(double now)
     {
         if (!hasCursedDamageTaken) return 0;
-        int pct = 0;
+        int cursed = 0, marked = 0, lateTaken = 0;
         foreach (var curse in All.Values)
         {
             if (curse.Until <= now) continue;
@@ -119,8 +150,9 @@ public sealed class MonsterCurses(Action? changed = null)
 
     public Curse WithReceivedEffect(Curse curse) => curse.EffectMagnitude is not { } magnitude ? curse : curse with
     {
-        Stats = magnitude.Scale(ReceivedCurseEffect, curse.HasAmplified),
-        AmplifiedStats = magnitude.Amplify != 0 && !curse.HasAmplified ? magnitude.Scale(ReceivedCurseEffect, true) : null,
+        Stats = magnitude.Scale(ReceivedCurseEffect, curse.HasAmplified, curse.GrowthApplied),
+        AmplifiedStats = magnitude.Amplify != 0 && !curse.HasAmplified
+            ? magnitude.Scale(ReceivedCurseEffect, true, curse.GrowthApplied) : null,
     };
 
     public void SetReceivedCurseEffect(int value)
@@ -200,13 +232,21 @@ public sealed class MonsterCurses(Action? changed = null)
     public void Expire(double now)
     {
         bool changed = false;
-        foreach (var c in All.Values.Where(c => c.Until <= now || c.AmplifiesAt <= now).ToArray())
+        foreach (var c in All.Values.Where(c => c.Until <= now || c.AmplifiesAt <= now || c.Growth is not null).ToArray())
         {
             var key = (c.Caster, c.Effect);
-            if (c.Until <= now) changed |= End(key);
-            else if (c.AmplifiedStats is { } amplified)
+            int growth = c.Growth?.IncreasedAt(now) ?? 0;
+            bool amplifies = c.AmplifiesAt <= now && c.AmplifiedStats is not null;
+            bool doubleEffect = c.Growth is { ExpiresAtDouble: true } && c.EffectMagnitude is { } magnitude
+                && magnitude.Factor(ReceivedCurseEffect, c.HasAmplified || amplifies, growth) >= 2;
+            if (c.Until <= now || doubleEffect)
+                changed |= End(key);
+            else if (growth != c.GrowthApplied || amplifies)
             {
-                All[key] = c with { Stats = amplified, AmplifiesAt = double.PositiveInfinity, AmplifiedStats = null, HasAmplified = true };
+                var updated = amplifies
+                    ? c with { Stats = c.AmplifiedStats!, AmplifiesAt = double.PositiveInfinity, AmplifiedStats = null, HasAmplified = true }
+                    : c;
+                All[key] = WithReceivedEffect(updated with { GrowthApplied = growth });
                 changed = true;
             }
         }
@@ -237,9 +277,15 @@ public sealed class MonsterCurses(Action? changed = null)
                 Delayed = curse.Delayed is { } delayed ? delayed with
                 { StartsAt = RecipientEffectTime.RetimedDeadline(delayed.StartsAt, now, curse.Rate, rate) } : null,
                 MaledictionAt = RecipientEffectTime.RetimedDeadline(curse.MaledictionAt, now, curse.Rate, rate),
+                LateHinder = RetimeThreshold(curse.LateHinder, now, curse.Rate, rate),
+                LateDamageTaken = RetimeThreshold(curse.LateDamageTaken, now, curse.Rate, rate),
             };
         }
     }
+
+    public static (double At, int Pct)? RetimeThreshold((double At, int Pct)? threshold, double now,
+        double previousRate, double rate) => threshold is { } value
+            ? (RecipientEffectTime.RetimedDeadline(value.At, now, previousRate, rate), value.Pct) : null;
 
     void Rebuild()
     {

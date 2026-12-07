@@ -1755,7 +1755,7 @@ public static partial class Game
                 + placed.Own.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)) }, targetAilmentMore);
             AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, hitMultiplier, playerStats, placed.Own, now,
                 AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
-                sourceEffect: placed.Effect, poison: poison, sourceSkill: placed.Skill,
+                lifeBeforeHit: lifeBefore, sourceEffect: placed.Effect, poison: poison, sourceSkill: placed.Skill,
                 blind: BlindHitInput.Capture(playerStats, placed.Own, offenseSnapshot?.WeaponLocal),
                 playerHit: false, weaponWitherChance: weaponWither,
                 hitOrigin: cascade?.Pulse.HitOrigin(m.Walk.Position(now), placed.At),

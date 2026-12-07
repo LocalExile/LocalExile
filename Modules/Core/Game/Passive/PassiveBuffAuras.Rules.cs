@@ -115,6 +115,7 @@ public static partial class Game
         target.HinderedUntil > at || target.TotemHinderedUntil > at
         || target.Effects[Stat.IsHindered] != 0 || SpiderHinder(target, at) > 0 || StormbindHinder(area, target, at) > 0
         || WitherHinder(target, at) > 0 || BlightHinder(target, at).Slow > 0
+        || target.HasCurses && target.Curses.Hinder(at).Pct > 0
         || VoidSphereHinder(area, target, at) > 0 || TornadoHinder(area, target, at) > 0;
 
     // Whether the server applies this enemy aura: Overwhelm, blind, standard Ascendancy enemy auras, or a module's own.

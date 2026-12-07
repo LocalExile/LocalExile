@@ -164,7 +164,8 @@ public static partial class Game
     internal static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false)
+        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false,
+        ImpaleState.BleedingContact? impaleContact = null)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -197,6 +198,7 @@ public static partial class Game
         if (!target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now, e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct],
                 e[Stat.ImmuneToBleeding] != 0 || e[Stat.CannotGainBleeding] != 0 || e[Stat.BaseCannotGainBleeding] != 0,
                 player.IgniteRandom, out double perSecond)) return null;
+        if (impaleContact is not null) impaleContact.Inflicted = true;
         target.Bleeds.Stacks = settings.Stacks;
         player.Area.ActiveBleedMonsters.Add(id);
         if (playerOwned)
@@ -258,9 +260,9 @@ public static partial class Game
     static void BleedOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false) =>
+        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, ImpaleState.BleedingContact? impaleContact = null) =>
         QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
-            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit),
+            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, impaleContact: impaleContact),
             BleedingLog(id, target, critical, now));
 
     /// <summary>A bleeding monster's mitigation: its physical damage over time taken (resistance, damage taken, Pride;

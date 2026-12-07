@@ -682,10 +682,16 @@ public static partial class Game
     public static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random) =>
         WitherOnHitLocked(m, get, now, random, null);
 
-    public static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random, uint? source)
+    public static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random,
+        uint? source, uint? lifeBeforeHit = null, bool chaosSkill = false)
     {
-        if (m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
-        if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
+        if (!CanInflictWither(m, get, lifeBeforeHit)) return;
+        if (chaosSkill && get(Stat.ApplyMaximumWitherForXsOnChaosSkillHit) is > 0 and var baseSeconds)
+        {
+            ApplyWitherStacksLocked(m, WitheredMaxStacks, WitherDurationSeconds(baseSeconds, get), get, now,
+                source, random: null, lifeBeforeHit: lifeBeforeHit);
+            return;
+        }
         double seconds = WitherRoll(get, random);
         if (get(Stat.WitheredOnHitFor2SecondsIfEnemyHas5OrLessWitheredChancePct) is > 0 and var chance
             && ReadWithered(m, now).Count <= 5 && RandomRolls.Chance(chance, 100, random))
@@ -693,7 +699,7 @@ public static partial class Game
         if (get(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) is > 0 and var poisonMin
             && m.Poisons.Stacks(now) >= poisonMin)
             seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
-        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random);
+        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random, lifeBeforeHit);
     }
 
     sealed record WitherExpiryFloor(double Until);
@@ -725,10 +731,9 @@ public static partial class Game
         uint? source) => ApplyWitherStacksLocked(m, stacks, seconds, get, now, source, null);
 
     public static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now,
-        uint? source, Random? random)
+        uint? source, Random? random, uint? lifeBeforeHit = null)
     {
-        if (stacks <= 0 || seconds <= 0 || m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
-        if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
+        if (stacks <= 0 || seconds <= 0 || !CanInflictWither(m, get, lifeBeforeHit)) return;
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
         double pct = WitheredPct * Math.Max(0, 1 + get(Stat.WitheredEffectPlusPct) / 100.0);
@@ -742,6 +747,10 @@ public static partial class Game
         }
         m.PresentationChanged?.Invoke();
     }
+
+    static bool CanInflictWither(SpawnedMonster m, Func<uint, int> get, uint? lifeBeforeHit) =>
+        m.Mods.Effects[Stat.ImmuneToWither] == 0 &&
+        (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) == 0 || (lifeBeforeHit ?? m.Life) >= m.MaxLife);
 
     /// <summary>The increased chaos damage from active Withered stacks at <paramref name="now"/>.</summary>
     public static double WitheredTaken(SpawnedMonster m, double now) => ReadWithered(m, now).Taken;

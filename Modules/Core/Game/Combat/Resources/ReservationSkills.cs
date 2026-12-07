@@ -412,7 +412,7 @@ public static partial class Game
                     var own = new Dictionary<uint, int>(skill.Stats);
                     if (thunder) own[Stat.NeverShock] = 1;
                     AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, 100, playerStats, own, now,
-                        AreaRng(player), sourceEffect: skill.Effect, poison: profile.Poison,
+                        AreaRng(player), lifeBeforeHit: lifeBefore, sourceEffect: skill.Effect, poison: profile.Poison,
                         blind: BlindHitInput.Capture(playerStats, own));
                     if (thunder)
                         CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, own, playerStats,

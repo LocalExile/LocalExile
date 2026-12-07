@@ -474,9 +474,10 @@ public static partial class Game
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
                 LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical);
                 int directDamage = damage;
-                damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
+                var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
                     sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats),
-                    critical ? criticalImpale : impale, more).Damage;
+                    critical ? criticalImpale : impale, more);
+                damage = impaleResult.Damage;
                 var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
                 {
@@ -541,7 +542,7 @@ public static partial class Game
                     CaptureAttackKillExplosionLocked(m, playerStats);
                 }
                 AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
-                    AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
+                    AreaRng(player), lifeBeforeHit: lifeBefore, sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
                     blind: blind,
                     attackGains: attackAilmentGains,
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
@@ -564,8 +565,8 @@ public static partial class Game
                 if (m.Life > 0 && (physicalHit || CanAggravateBleed(bleed, m, now)
                         || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
                     && BleedOnHitLocked(player, id, m, bleed, critical, now, BleedReflected(playerStats), playerOwned: true,
-                        playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true,
-                        exerted: totalExertWarcries > 0) is { } cut)
+                        playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true, exerted: totalExertWarcries > 0,
+                        impaleContact: impaleResult.Bleeding) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
                 if (hit.StageStarts)
                 {

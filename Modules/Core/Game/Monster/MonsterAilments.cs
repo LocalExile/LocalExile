@@ -13,6 +13,22 @@ public static partial class Game
             ? ActorScale.Saturate((long)effects[stat] + effects[Stat.ChanceToFreezeShockIgnitePct])
             : effects[stat];
 
+    static int SharedSufferingStat(Player player, uint stat, double now) => stat switch
+    {
+        Stat.AllDamageCanChill when player.ElementalAilments.Magnitude(PlayerKind.Chill, now) > 0 => 1,
+        Stat.AllDamageCanFreeze when player.ElementalAilments.FreezeStatusUntil(now) > now => 1,
+        Stat.ChanceToFreezePct when player.ElementalAilments.FreezeStatusUntil(now) > now => 100,
+        Stat.AllDamageCanShock when player.ElementalAilments.Magnitude(PlayerKind.Shock, now) > 0 => 1,
+        Stat.AlwaysShock when player.ElementalAilments.Magnitude(PlayerKind.Shock, now) > 0 => 1,
+        Stat.AllDamageCanScorch or Stat.VirtualAlwaysInflictScorch
+            when player.RuleAilments.Magnitude((int)AlternateKind.Scorch, now) > 0 => 1,
+        Stat.AllDamageCanInflictBrittle or Stat.VirtualAlwaysInflictFrostburn
+            when player.RuleAilments.Magnitude((int)AlternateKind.Brittle, now) > 0 => 1,
+        Stat.AllDamageCanSap or Stat.VirtualAlwaysInflictSapped
+            when player.RuleAilments.Magnitude((int)AlternateKind.Sap, now) > 0 => 1,
+        _ => 0,
+    };
+
     static int UnappliedAilmentDurationPct(Player? player, string recentEvent, Func<uint, int> get)
     {
         int bonus = get(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently);
@@ -589,19 +605,21 @@ public static partial class Game
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         double now, Random random, List<MonsterElementalAilments.Effect>? reflected = null,
         MonsterPoisons.Settings poison = default, ushort sourceSkill = 0, BlindHitInput blind = default, (int X, int Y)? hitOrigin = null,
-        bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, SkillPoisonStats poisonSkill = default) =>
+        bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, SkillPoisonStats poisonSkill = default,
+        uint? lifeBeforeHit = null) =>
         AilmentsOnHitLocked(player, targetId, m, mitigated, spell, critical, criticalMultiplier, playerStats, skill,
             now, random, default(AttackAilmentGains), reflected, poison, sourceSkill, blind, hitOrigin, playerHit,
-            attackerSize, attackerHasReversedStat, poisonSkill);
+            attackerSize, attackerHasReversedStat, poisonSkill, lifeBeforeHit);
 
     public static void AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         double now, Random random, AttackAilmentGains attackGains, List<MonsterElementalAilments.Effect>? reflected = null,
         MonsterPoisons.Settings poison = default, ushort sourceSkill = 0, BlindHitInput blind = default, (int X, int Y)? hitOrigin = null,
-        bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, SkillPoisonStats poisonSkill = default) =>
+        bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, SkillPoisonStats poisonSkill = default,
+        uint? lifeBeforeHit = null) =>
         AilmentsOnHitLocked(player, targetId, m, mitigated, spell, critical, criticalMultiplier, playerStats, skill,
             now, random, attackGains, false, 0, reflected, poison, sourceSkill, blind, hitOrigin, playerHit,
-            attackerSize, attackerHasReversedStat, poisonSkill: poisonSkill);
+            attackerSize, attackerHasReversedStat, poisonSkill: poisonSkill, lifeBeforeHit: lifeBeforeHit);
 
     static void AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
@@ -813,6 +831,8 @@ public static partial class Game
             ? (long)Player(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes)
                 + Skill(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
         var galvanic = playerHit ? player.ProjectileRuntime?.GalvanicShockBonus() ?? default : default;
+        bool sharedSuffering = owned && playerAilmentOwned && m is { Hostile: true, EntranceGrace: false, Invulnerable: false }
+            && Player(Stat.KeystoneSharedSuffering) != 0;
         int Attacker(uint name)
         {
             int value = Player(name) + PanelStats.Of(name, Skill);
@@ -868,6 +888,8 @@ public static partial class Game
             if ((name == Stat.ChaosDamageCanChill || name == Stat.ChaosDamageCanShock)
                 && (Player(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || Skill(Stat.ChaosDamageCanIgniteChillAndShock) != 0))
                 value |= 1;
+            if (sharedSuffering && SharedSufferingStat(player, name, now) is > 0 and var shared)
+                value = Math.Max(value, shared);
             if (!tinctureWeapon) return value;
             return name switch
             {
@@ -895,6 +917,21 @@ public static partial class Game
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random, attack: !spell, source: playerAilmentOwned ? player.Id : 0);
+        if (sharedSuffering && added.Count != 0)
+            ApplyPlayerAilmentsLocked(player, now, ailments =>
+            {
+                foreach (var effect in added)
+                    ailments.Remove(now, effect.Kind switch
+                    {
+                        Kind.Chill => PlayerKind.Chill,
+                        Kind.Freeze => PlayerKind.Freeze,
+                        _ => PlayerKind.Shock,
+                    });
+            }, playerStats);
+        if (sharedSuffering)
+            foreach (var (ailment, _) in alternate)
+                if (player.RuleAilments.RemoveActive((int)ailment.Kind, now))
+                    MarkPlayerAlternateAilmentStats(player, ailment.Kind);
         if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
         if (playerHit)
         {
@@ -1009,7 +1046,10 @@ public static partial class Game
             + (preCursed && name == Stat.WitheredOnHitFor2SecondsPctChance ? witherAgainstCursed : 0)
             + (!spell && name == Stat.WitheredOnHitFor2SecondsPctChance ? weaponWitherChance : 0));
         uint? witherSource = owned ? player.Id : null;
-        WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource);
+        bool maximumWither = WitherStat(Stat.ApplyMaximumWitherForXsOnChaosSkillHit) > 0;
+        bool chaosSkill = maximumWither && (sourceEffect >= 0 || sourceSkill != 0) &&
+            SkillsFor(player).HasType(sourceEffect >= 0 ? sourceEffect : SupportedSkill(player, sourceSkill).Effect, "Chaos");
+        if (m.Life > 0) WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource, lifeBeforeHit, chaosSkill);
         if (playerHit) CorruptingFeverOnHitLocked(player, targetId, m, playerStats, now, random);
         int poisonStacksBefore = m.Poisons.Stacks(now);
         if (!spell && (ownHit ?? playerHit) && sourceEffect >= 0 && poisonStacksBefore > 0
@@ -1255,7 +1295,7 @@ public static partial class Game
     }
 
     static int MonsterGroundHinder(GameArea area, SpawnedMonster monster, double now) =>
-        Math.Max(StormbindHinder(area, monster, now),
+        Math.Max(Math.Max(StormbindHinder(area, monster, now), monster.HasCurses ? monster.Curses.Hinder(now).Pct : 0),
             Math.Max(VoidSphereHinder(area, monster, now), TornadoHinder(area, monster, now)));
 
     static void SyncMonsterWalkLocked(GameArea area, uint id, SpawnedMonster m, double now, int speed,

@@ -212,7 +212,7 @@ public static partial class Game
                     try
                     {
                         AilmentsOnHitLocked(Player, id, monster, resisted, spell: false, critical, criticalMultiplier,
-                            caster, own, now, rng, sourceEffect: supported.Effect, poison: poison, sourceSkill: skill, blind: blind,
+                            caster, own, now, rng, lifeBeforeHit: lifeBefore, sourceEffect: supported.Effect, poison: poison, sourceSkill: skill, blind: blind,
                             hitOrigin: at, playerHit: playerHit, attackerHasReversedStat: playerHit,
                             decay: totem ? new(DecayActor.Totem)
                                 : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default);
