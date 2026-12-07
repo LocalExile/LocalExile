@@ -356,14 +356,14 @@ public static partial class Game
         public BladeFlurryBonus FlurryBonus;
         public double SweepStart;
         public double[] Reach = [];
-        public (int X, int Y) FissureEnd;
+        public IReadOnlyList<(int X, int Y)> FissurePoints = [];
+        public List<uint>? DestroyedTraps;
         public HashSet<uint> Struck = [];
         public int Epoch;
         public SunderWave? Sunder;
         public IceCrashUse? IceCrash;
-        public GameServer.Core.Projectiles.ProjectileVector FissureOrigin;
-        public GameServer.Core.Projectiles.ProjectileVector FissureDirection;
-        public double FissureLength;
+        public int FissureSegment;
+        public double FissureTravelled;
         public double FissureFront = -1;
         public List<(uint Id, SpawnedMonster M, double Distance)>? FissureContacts;
 

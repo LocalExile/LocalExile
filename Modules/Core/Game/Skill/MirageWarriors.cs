@@ -895,7 +895,7 @@ public static partial class Game
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
-                                critical, now, reflect: false, playerOwned: false, attackHit: true) is { } bld)
+                                critical, now, reflect: false, playerOwned: false, attackHit: true, impaleContact: impaleResult.Bleeding) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
@@ -965,11 +965,12 @@ public static partial class Game
                 else if (IsVolcanicFissure(gem.Effect))
                 {
                     int radius = SkillRadius(player, skillStats, spell: false, gem.Effect);
-                    var end = VolcanicFissureSweep.End(player.Layout, warriorPos, aim, radius);
+                    var path = VolcanicFissureSweep.Path(player.Layout, warriorPos, aim, radius,
+                        bendLeft: (w.Id & 1) == 0, blocked: point => player.Barrier.Contains(point));
                     using var mutation = ProjectileMutation(player, advance: false);
-                    ScheduleFissureEruption(player, session, skillId, gem, warriorPos, end, now, player.ProjectileEpoch,
+                    ScheduleFissureEruption(player, session, skillId, gem, warriorPos, path[^1], now, player.ProjectileEpoch,
                         criticalRoll, sequence: 0xffff, repeat: 0, more: 1, cryExerted: false, seismicExerted: false,
-                        radiusMore: 1, rallyingDamage: null, prepared: volley, mirage: w.Id);
+                        radiusMore: 1, rallyingDamage: null, prepared: volley, mirage: w.Id, travelled: VolcanicFissureSweep.Length(path));
                 }
                 else session.ReleaseNow(volley);
             }

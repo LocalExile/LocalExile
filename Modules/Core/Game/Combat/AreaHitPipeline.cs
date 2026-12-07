@@ -950,6 +950,10 @@ public static partial class Game
         contacts.Clear();
         while (state.FissureSegment < Math.Max(1, state.FissurePoints.Count - 1))
         {
+            var origin = ProjectileSession.Vector(state.FissurePoints[state.FissureSegment]);
+            var path = ProjectileSession.Vector(state.FissurePoints[Math.Min(state.FissureSegment + 1, state.FissurePoints.Count - 1)]) - origin;
+            double length = path.Length;
+            var direction = path.Unit;
             double speed = GroundSlamWave.CellsPerSecond;
             double next = state.FissureFront < 0 ? 0 : Math.Min(length, state.FissureFront + speed * FrameMs / 1000d);
             if (!await WaitProjectileTime(player, state.SweepStart + GroundSlamWave.AdvanceSeconds(state.FissureTravelled + next), state.Epoch))
@@ -962,7 +966,7 @@ public static partial class Game
                     next = Math.Clamp((AreaTime(player) - state.SweepStart) * speed - state.FissureTravelled, next, length);
                 state.FissureFront = next;
 
-                var midpoint = state.FissureOrigin + state.FissureDirection * ((start + next) / 2);
+                var midpoint = origin + direction * ((start + next) / 2);
                 double now = ProjectileWorldTime(player);
                 foreach (var (id, monster) in player.Area.MonstersNear((midpoint.X, midpoint.Y), state.Radius + (next - start) / 2))
                 {
