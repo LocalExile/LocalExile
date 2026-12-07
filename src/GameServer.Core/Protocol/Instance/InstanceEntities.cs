@@ -1170,6 +1170,11 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
         ["Positioned", "Stats", "ObjectMagicProperties", "BaseEvents", "Pathfinding", "Buffs", "Life", "Animated",
          "Inventories", "Actor", "Monster"];
 
+    // Grandmaster types have PlayerClass and omit the ordinary Monster base's BaseEvents component.
+    static readonly string[] GrandmasterComponents =
+        ["Positioned", "Stats", "ObjectMagicProperties", "Pathfinding", "Buffs", "Life", "Animated",
+         "Inventories", "Actor", "Monster", "PlayerClass"];
+
     // Anomaly actors have an Actor and Life but no Monster variety or inventory component.
     public static IReadOnlyList<string> AnomalyComponents { get; } = Array.AsReadOnly(
         new[] { "Positioned", "Stats", "Buffs", "Life", "BaseEvents", "Animated", "Pathfinding", "StateMachine", "Actor" });
@@ -1210,9 +1215,15 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// the chain includes its base type; null or empty allows none.</param>
     public static bool CanSerialize(IReadOnlyList<string> components, bool haveStateMachine = false, IReadOnlyList<string>? chain = null) =>
         haveStateMachine && components.SequenceEqual(AnomalyComponents)
+        || components.SequenceEqual(GrandmasterComponents)
         || components.Count >= BaseComponents.Length && components.Take(BaseComponents.Length).SequenceEqual(BaseComponents)
         && components.Skip(BaseComponents.Length).All(c => (Extras.Contains(c) || c == "ControlZone" || IsLineageExtra(c, chain))
             && (c != "StateMachine" || haveStateMachine));
+
+    /// <summary>A non-actor ground effect backed by a Life component (such as WeaverWeb).</summary>
+    public static bool CanSerializeLifeEffect(IReadOnlyList<string> components) =>
+        components.Count == 7 && components[0] == "Positioned"
+        && components.ToHashSet().SetEquals(["Positioned", "Stats", "BaseEvents", "Buffs", "Life", "Animated", "DiesAfterTime"]);
 
     /// <summary>Non-monster actors use the same component readers without a Monster variety registration.</summary>
     public static bool CanSerializeActor(IReadOnlyList<string> components, bool haveStateMachine) =>
@@ -1222,7 +1233,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
 
     public byte[] Blob()
     {
-        if (!CanSerialize(Components, StateMachine is not null, Chain) && !CanSerializeActor(Components, StateMachine is not null))
+        if (!CanSerialize(Components, StateMachine is not null, Chain)
+            && !CanSerializeActor(Components, StateMachine is not null) && !CanSerializeLifeEffect(Components))
             throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
         w.U8(ObjectFlags);            // object flags

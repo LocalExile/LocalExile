@@ -878,7 +878,22 @@ public static class BossKits
             };
         if (effect == 5215 && catalog.MonsterProjectile(effect) is { } mortar)
         {
-            var causticVolley = mortar with { SpreadRadians = Math.PI / 6 };
+            double webRadius = SkillArea.Radius(10, Get, spell: true);
+            double webSeconds = Get(Stat.BaseSkillEffectDuration) / 1000d;
+            var webStats = new Dictionary<uint, int>
+            {
+                [Stat.BaseMovementVelocityPlusPct] = Get(Stat.BaseMovementVelocityPlusPct)
+            };
+            return attack with
+            {
+                Ranged = true, Projectile = web, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, web),
+                Ground = new("WeaverWeb", 0, webStats, webRadius, webSeconds)
+            };
+        }
+        if (effect == 5215 && catalog.MonsterProjectile(effect) is { } causticMortar)
+        {
+            var causticVolley = causticMortar with { SpreadRadians = Math.PI / 6 };
             var groundAction = new ActionClasses.ActionClass("MortarWithGroundEffects")
                 { Ground = new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.ProjectileEnd) };
             int GroundStat(uint key) => key == Stat.BaseChaosDamageTakenPerMinute

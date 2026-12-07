@@ -18,7 +18,7 @@ public static partial class Game
     /// <summary>A ground kind as drawn: the buff it keeps on whoever stands in it, its GroundEffects row and art, and the
     /// radius (world units) the art is drawn for (GroundEffects __col4, as FlaskGrounds reads it).</summary>
     public sealed record GroundKind(string Type, ushort BuffRow, ushort ArtRow, string Art, double ArtRadius,
-        bool UseEffectObject = false)
+        bool UseEffectObject = false, string? NativeType = null)
     {
         /// <summary>The radius the art is drawn for, in cells.</summary>
         public double ArtCells => ArtRadius / WorldPerCell;
@@ -49,6 +49,12 @@ public static partial class Game
     /// variation has none. Null for a kind the tables do not have.</summary>
     public static GroundKind? GroundKindOf(string type, int variation = 0)
     {
+        if (type == DistantMemory.QuicksandKind && GroundKindOf("Quicksand", variation) is { } sand)
+            return sand with { Type = type, BuffRow = DistantMemory.QuicksandBuff };
+
+        if (type == "WeaverWeb")
+            return new(type, 0, 0, "Metadata/Effects/Spells/ground_effects_v2/web/web.ao", 10 * WorldPerCell,
+                UseEffectObject: true, NativeType: "Metadata/Effects/Spells/monsters_effects/vaalspiderboss_e/WeaverWeb");
         if (type == "ChaosSandstorm")
             return new(type, BuffRows.Find("sandstorm_chaos"), 0,
                 "Metadata/Effects/Spells/monsters_effects/sandstorm/sandstorm_purple.ao", 0, UseEffectObject: true);
@@ -80,6 +86,7 @@ public static partial class Game
             bool drawn = kind.Art.Length > 0;
             float scale = kind.ArtRadius > 0 ? (float)(radius * WorldPerCell / kind.ArtRadius) : 1;
             var bytes = new WorldRecordBuilder(player, admission);
+            var native = kind.NativeType is { } objectType ? QuestObjectTypes.Find(objectType) : null;
             var end = trailEnd ?? at;
             int segments = (int)Math.Ceiling(Dist(at, end) / Math.Max(1, radius));
             (int X, int Y)? previous = null;
@@ -96,9 +103,12 @@ public static partial class Game
                     radius, now + seconds, drawn, kind.UseEffectObject, triggerId);
                 count++;
                 if (!drawn) continue;
-                if (kind.UseEffectObject)
+                if (native is not null && MonsterObject.CanSerializeLifeEffect(native.Components))
+                    bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(kind.NativeType!),
+                        new MonsterObject(point.X, point.Y, 1, native.Components) { Scale = scale, Blocking = false }.Blob()));
+                else if (kind.UseEffectObject)
                     bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                        new EffectObject(point.X, point.Y, kind.Art) { Flags0 = EffectObject.FixedRotation }.Blob()));
+                        new EffectObject(point.X, point.Y, kind.Art) { Flags0 = EffectObject.FixedRotation, Scale = kind.NativeType is null ? 1 : scale }.Blob()));
                 else
                     bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
                         new GroundEffectObject(point.X, point.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 1 }.Blob()));

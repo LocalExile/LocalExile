@@ -1853,10 +1853,12 @@ public sealed class SkillCatalog
                 ? animationIds[ea] : null;
             if (mortarSkills.TryGetValue(activeRow, out bool attackForm))
             {
-                if (e.IntOrNull("SkillID") is not int skill
-                    || !mortarRows.TryGetValue(skill, out var mortar)) continue;
+                int? skill = e.TextOrNull("Id") == "WeaverWebProjectile"
+                    ? EffectStats(row, 1).FirstOrDefault(s => s.Item1 == Stat.MonsterProjectileVariation).Item2
+                    : e.IntOrNull("SkillID");
+                if (skill is not int mortarId || !mortarRows.TryGetValue(mortarId, out var mortar)) continue;
                 (projectileRow, classAnimationKey, lobbed) = (mortar.Projectile, mortar.AnimationKey ?? (attackForm ? "Melee" : "SpellProjectile"), true);
-                variation = attackForm ? skill : 0;
+                variation = attackForm ? mortarId : 0;
             }
             else if (spellProjectileSkills.Contains(activeRow))
             {
