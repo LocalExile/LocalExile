@@ -362,7 +362,7 @@ public sealed class MonsterModEffects
     static readonly string[] s_monsterArmourFinalInputs = ["base_armour", "flat_armour", "increased_pct", "final_pct"];
     static readonly string[] s_monsterMaxEnergyShieldInputs = ["base_es", "max_life", "add_pct", "increased_pct"];
     static readonly string[] s_monsterAccuracyFinalInputs = ["base_val", "increased_pct"];
-    static readonly string[] s_monsterEvasionFinalInputs = ["base_val", "increased_pct"];
+    static readonly string[] s_monsterEvasionFinalInputs = ["base_val", "flat_evasion", "increased_pct", "additional_pct", "final_pct"];
     static readonly string[] s_monsterCriticalChancePermyriadInputs = ["base_permyriad", "increased_pct", "against_target_pct", "always_crit"];
     static readonly string[] s_monsterCritMultiplierOnPlayerInputs = ["self_reduction"];
     static readonly string[] s_monsterLifeRegenPerSecondInputs = ["max_life", "pct_per_min", "rate_pct"];
@@ -558,13 +558,17 @@ public sealed class MonsterModEffects
                 [baseAccuracy, incPct]), int.MinValue, int.MaxValue);
     }
 
-    public int Evasion(int baseEvasion)
+    public int Evasion(int baseEvasion, int additionalIncreasedPct = 0)
     {
+        int flat = this[Stat.BaseEvasionRating];
         int incPct = this[Stat.EvasionRatingPlusPct];
-        int code = (int)Math.Round(baseEvasion * (1 + incPct / 100.0));
+        int finalPct = this[Stat.GraceAuraEvasionRatingPlusPctFinal];
+        int code = (int)Math.Clamp(Math.Round(((long)baseEvasion + flat)
+            * Math.Max(0, 1 + ((long)incPct + additionalIncreasedPct) / 100.0)
+            * Math.Max(0, 1 + finalPct / 100.0)), 0, int.MaxValue);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_evasion_final", code, s_monsterEvasionFinalInputs,
-                [baseEvasion, incPct]), int.MinValue, int.MaxValue);
+                [baseEvasion, flat, incPct, additionalIncreasedPct, finalPct]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>The chance its hit is a critical strike, permyriad: always_crit, else none (no base chance supplied).</summary>
