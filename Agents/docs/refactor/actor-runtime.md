@@ -117,8 +117,9 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   internal; SideBoss selects the giant trigger from the event that saw all aberrations dead at report
   time, Gemling applies each reported death separately (scan deaths stay one batch), and
   `EncounterLeaving`/`StopEncounters` isolate a throwing encounter so the rest still clean up. The
-  exact chance-on-hit knockback path, isolated Rampage cancel count, 135/270 leash distance and the
-  concurrent duplicate-start race remain live-evidence gaps.
+  2026-12-07 live run confirmed the exact chance-on-hit knockback, an isolated Rampage cancel and the
+  135-cell leash; the concurrent duplicate-start race remains `not-reproduced` because the live stack
+  has one host, and is covered by the committed concurrency test.
 - In-process differential (2026-12-07, base `d8f9073fc` vs head `6a2927b98`, one runner built in each
   worktree, two runs per side): S01-S09, S11, S13 and S14 produced byte-identical normalized traces, so the
   `Monsters.cs` `PlanMonsterAi` -> `MonsterAiPass`/`MonsterPlanPhases` hunk keeps phase/order/state behavior.
@@ -126,7 +127,8 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   re-run is byte-identical to base, while Budgeted keeps the area clock. A committed test drives the real
   `PlanMonsterAi` path with a Base cadence across a co-op handoff, so dropping the acting player from the cadence
   call sites fails the suite. S15-S17/S20-S22 are head-only invariants (host, PhaseController, King host, leaving
-  route, intents); S18/S19 (Abberath/Shaper) and map-realm co-op remain `not-reproduced`. Full report:
+  route, intents); S18/S19 (Abberath/Shaper) remain `not-reproduced`; map-realm co-op is confirmed
+  live through the hideout/map-device path (first-bind bar caveat below). Full report:
   `artifacts/pr-1914/parity/evidence/03-in-process/03-report.md` (local, not committed).
 - Review-fix suites: build 0 warnings/0 errors; Data 47/47; Core 568/568; Gateway **1526 passed, 1 skipped,
   0 failed**, including regression tests for the production knockback/Rampage/stun executor wiring, the King
@@ -148,9 +150,11 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   put two clients in one `1_1_2` instance: a real Enduring Cry taunt with the owner in grace did not hold the
   monster (it targeted the other player), and with grace off the same taunt targeted the owner. The grace was set
   by a temporary test mod after the cast because casting ends entry grace; the targeting code was unchanged. The
-  exact chance-on-hit knockback path, an isolated Rampage cancel count, the 135/270 leash distance and the
-  concurrent duplicate-start race were not reproduced live. Both runs restored the database, stopped their
-  processes and left `git status` clean.
+  2026-12-07 run (head `7201682a9`, N11Witch in `1_1_2`) confirmed the exact chance-on-hit knockback via the
+  native `0x1af` (no `0x0f8`), an isolated Rampage tier-15 cancel (`cancelled` +1) and the 135-cell leash
+  (chasing at 133.1, returning home at 144.1). The concurrent duplicate-start race remains `not-reproduced`
+  because the live stack has one host; the committed concurrency test covers it. Both runs restored the
+  database, stopped their processes and left `git status` clean.
 - Post-parity live smoke (head `a194079c8`, `-PortBase 25200`, Nullifier): Gruthkul controller/casts ran
   without errors; Abberath sent the jump-out marker `0x02bb` Creates before the `DoorAbberathPhase1/2`
   Creates (`21:06:15.778`), restoring the base order; Vilenta's controller ran without errors, but its
@@ -164,9 +168,21 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 - Atlas boss-bar recheck (head `3547c9d56`, `-PortBase 25500`, three Nullifier viewers): one fight start and
   exactly one `0x02bc boss_life_bar 1` per connection; a late third viewer received only its own bar; the
   creator left and re-entered and received its new connection's bar with no repeat for the others and no
-  second fight start. `invariant=ok`, no host/fight/intent failures. The map-realm path was
+  second fight start. `invariant=ok`, no host/fight/intent failures. The earlier map-realm path was
   `not-reproduced` because party travel to a map member is refused; the `1_1_2` spawned-Shaper fallback
-  covered first bind, late join and re-entry.
+  covered first bind, late join and re-entry. The 2026-12-07 run below replaced it with the hideout/map-device
+  path.
+- Map-realm co-op live (2026-12-07, head `7201682a9`, `-PortBase 23000`, two normal session clients): the guest
+  visited `testtest`'s `HideoutForest` with C→S `0x17a`; both `0x001d` lines show `InstanceId = 1`,
+  `AreaHash = 65379`. The owner activated `MapWorldsShapersRealm` (`0x00d8`, `0x3c88`, six portals); the owner
+  took portal place 0 into a new instance and the guest place 1 into instance 3; both `0x001d` lines show
+  `InstanceId = 3`, `AreaHash = 15496`, seed `373243937`. Exactly one Shaper `fight started`, and exactly two
+  viewer-scoped `0x02bc boss_life_bar 1` lines (one per connection, identical bytes
+  `02BC0800000100000000000000090B0300010200000000`). Caveat: the natural first `Bind` sent no bar because the
+  Shaper was created asleep; the bars were captured after waking/moving him and re-entering the same instance.
+  That is the known asleep-bind ordering issue, not per-viewer duplication. Setup note: the disposable DB copy
+  seeded `testtest`'s hideout profile; the unlock path itself was not counted as evidence. Production DBs were
+  untouched; integrity `ok`.
 - Re-verified on the review-fix head (2026-12-06, DirectX 11 session; the `-Nullifier` path did not
   start on this client build): Gruthkul `2_7_9` controller active, Upheaval/Despair Wave/Earthquake casts,
   and the sub-50% enrage after damage; Abberath `2_6_8` phase 1 controller and Meteor Upheaval casts; the
