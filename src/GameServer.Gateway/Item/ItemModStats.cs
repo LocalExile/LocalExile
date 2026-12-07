@@ -12,6 +12,9 @@ public static class ItemModStats
     /// <summary>A rule's replacement for one modifier value, or null to use the existing effect calculation.</summary>
     public delegate int? ModifierValueRule(ItemMod mod, ModCatalog.Mod row, int statIndex, long ordinaryEffect);
 
+    /// <summary>A stat an item gives beyond its modifiers' own values (<see cref="IGameLogic.ItemDerivedValues"/>).</summary>
+    public readonly record struct DerivedValue(uint Id, int Value, bool Local);
+
     /// <summary>Zero-allocation view over an item's own <see cref="Item.Mods"/> followed by any
     /// <see cref="GameEvents.ItemExtraMods"/> derived for it.</summary>
     public readonly struct ItemModList(IReadOnlyList<ItemMod> primary, IReadOnlyList<ItemMod>? extra)
@@ -95,7 +98,13 @@ public static class ItemModStats
         foreach (var item in equipment)
             foreach (var value in Values(item, mods, local, subject, statExists, game))
             {
-                if (local || !InfluencedItemConditions.Read(Program.Stats.Name(value.Id), out string target, out var influence, out int required))
+                if (!local && value.Id == Stat.GainPctOfPhysAsExtraChaosPerElderItemEquipped)
+                {
+                    int elder = influencedPool.Count(equipped => (equipped.Influences & ItemInfluence.Elder) != 0);
+                    if (elder > 0)
+                        yield return (Stat.PhysicalDamagePctToAddAsChaos, AttributeModifiers.Signed((long)value.Value * elder));
+                }
+                else if (local || !InfluencedItemConditions.Read(Program.Stats.Name(value.Id), out string target, out var influence, out int required))
                     yield return value;
                 else if (influencedPool.Count(equipped => (equipped.Influences & influence) != 0) >= required)
                     foreach (uint stat in InfluencedItemConditions.Targets(target)) yield return (stat, value.Value);
@@ -158,6 +167,9 @@ public static class ItemModStats
                         else foreach (string target in targets) yield return (Stat.Of(target), value);
                     }
             }
+        if (game?.ItemDerivedValues(item, mods) is { } derived)
+            for (int i = 0; i < derived.Length; i++)
+                if (derived[i].Local == local) yield return (derived[i].Id, derived[i].Value);
     }
 
     /// <summary>The item's own increased-effect stats, summed raw: explicit (every explicit modifier), prefix,
@@ -193,6 +205,19 @@ public static class ItemModStats
                 : row.GenerationType == ItemRolls.Suffix ? effect.Suffix : 0)
             + (effect.Unveiled != 0 && IsVeiledMod(row) ? effect.Unveiled : 0);
 
+    /// <summary>The rolled value of a native item modifier, including the item's explicit affix scaling.</summary>
+    public static int ModifierStatValue(Item item, ModCatalog mods, uint stat)
+    {
+        var effect = Effect(item, mods);
+        long value = 0;
+        foreach (var mod in item.Mods)
+            if (mods.ByHash(mod.Hash) is { } row)
+                for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                    if (row.Stats[i].Id == stat)
+                        value += Scale(mod.Values[i], EffectPercent(mod, row, effect));
+        return AttributeModifiers.Signed(value);
+    }
+
     /// <summary>Whether a stat marks its mod as an aura for other creatures. The marker is a display stat: "nearby"
     /// (enemies or allies) or a debuff the wearer puts on them.</summary>
     static bool IsOthersAura(ModCatalog.ModStat stat) => stat.Name is var id && id.StartsWith("local_display_", StringComparison.Ordinal)
@@ -220,7 +245,7 @@ public static class ItemModStats
 
     /// <summary>The game's increased-effect multiplication on one integer value, rounded down like the Adorned's
     /// jewel effect (Items.AdornedJewel).</summary>
-    static int Scale(int value, long percent) => percent == 0 ? value
+    internal static int Scale(int value, long percent) => percent == 0 ? value
         : (int)Math.Clamp(Math.Floor((decimal)value * (100 + percent) / 100), int.MinValue, int.MaxValue);
 
     /// <summary>Wide per-key attribute totals: retain them until complete raw-key replacement and bucket scaling.</summary>
@@ -462,6 +487,14 @@ public static class ItemModStats
                 required = Math.Max(required, row.Level * 4 / 5);
         return Math.Max(0, required + local.GetValueOrDefault(Stat.LocalLevelRequirementPlus));
     }
+
+    /// <summary>True when a local modifier permits ordinary crafting on a corrupted item.</summary>
+    public static bool AllowsModificationWhileCorrupted(Item item, ModCatalog mods) =>
+        LocalValue(item, mods, Stat.LocalItemAllowModificationWhileCorrupted) != 0;
+
+    /// <summary>True when the item's corrupted state blocks ordinary modification.</summary>
+    public static bool IsLockedByCorruption(Item item, ModCatalog mods) =>
+        item.Corrupted && !AllowsModificationWhileCorrupted(item, mods);
 
     /// <summary>Two stat dictionaries added together (passives + items).</summary>
     public static Dictionary<uint, int> Plus(Dictionary<uint, int> a, Dictionary<uint, int> b)

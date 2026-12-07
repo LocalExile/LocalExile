@@ -1800,7 +1800,9 @@ action does the same: for a self-targeted skill (target types 4 and 10) it repla
 unless `virtual_self_targeted_skills_target_location_instead` (0x2a6e) or `virtual_nova_spells_cast_at_marked_target`
 (0x5361) is set (`FUN_1419439e0`).
 Totem, mine and trap skills are left out, so Shockwave Totem and Stormblast Mine go off where they are aimed, and so do
-Novas without a self target (Dark Pact, Ice Nova of Frostbolts).
+Novas without a self target (Dark Pact, Ice Nova of Frostbolts). The totem's own shockwave is not this rule: with
+`nova_spells_cast_at_target_location` it goes off on the nearest targetable monster in the totem's range
+(`TotemUseLocked`), else around the totem.
 0x2a6e is `casting_spell` AND `skill_is_nova_skill` (0x2a6c) AND the caster's `nova_spells_cast_at_target_location`
 (0x2a6d) (`FUN_14289d210`, registered by `FUN_1400dc6c0`), and the skill input handler `FUN_140121a30` reads it for the
 skill it builds a use for.
@@ -1863,7 +1865,15 @@ the player less its size is within 40 cells × (1 + `flicker_strike_teleport_ran
 `apply_cut_debuff_on_hit`), else the hostile monster in range nearest the aimed point (`0x141a60180`), else none and
 it strikes in place. A predictive client's 0x1ab echo snaps only at 92+ cells, so the Gateway sends S→C 0x1b7 to
 the landing (`FlickerStrike`); the action still keeps the use's sequence for the camera's smoothing (+0x11d0).
-Where GGG lands the player beside the target is not on the client; the Gateway uses the target's cell.
+Where GGG lands the player beside the target is not on the client (nor published); the Gateway's local rule
+(`FlickerDestination`, `PickFlickerLanding`): a random cell in a ring around the target (from just clear of its body to
+`FlickerLandingOuterRadius`) that the player can stand on clear of stationary objects (NPCs, stashes, chests), in sight
+of the target and within the strike's reach, preferring cells at least three cells from where the player stood, so
+repeats on one target land around it; with no fitting ring cell, a cell inside the ring, else the movement landing, the
+target's cell or a detour's end. A target behind a pillar or a corner is reached by a short walkable detour (bounded
+`ClientPathfinder.FindPath`); one sealed behind a wall or a closed door is skipped for the next candidate, and with none
+reachable the use is refused. The client's pick has no line-of-sight test (`0x141a5fa50`): skipping a sealed target is
+the server's own rule. A Multistrike repeat goes to a random reachable monster in range. Not checked live.
 Its buff (BuffDefinitions 1344 `flicker_strike_speed_boost`, `base_movement_velocity_+%`) is the server's too:
 each use gives it for the skill's duration, scaled by `skill_buff_effect_+%` and `buff_effect_on_self_+%` (floored at
 0%), and its bonus is in the movement speed the Gateway sends.
@@ -2975,9 +2985,18 @@ StateMachine only for RemoteMine. Trap metadata comes from `SkillTrapVariations`
 skill list at `0x4000` and subsequent action packets without client-data changes.
 Their payload skill's record flag 1 carries the parent object's u32 and source skill's u16, both blob-endian.
 Use object stats `is_trap_object` / `is_remote_mine`, not the skill's `is_trap` or a nonexistent `is_mine`.
-`BeThrown` (`0x141c11350`) selects the native throw animation; a 0x1ba glide supplies horizontal travel in seconds,
-followed by `Arm` at landing. Actor update flag0 bit7 publishes detonation availability (Actor +0x219 bit3);
-`DetonateMines` admission (`0x141d26730`) reads this bit, not the active-mine stat. Every Actor refresh must retain it.
+`BeThrown` (`0x141c11350`) selects the native throw+arm animation and calls `Positioned::StartMove` directly (a trailing
+0x1ba would overwrite its flight speed); `Arm` is reserved for rearming. Placed-object `0x1ab` actions (`BeThrown`,
+`Arm` and `0x4000` triggers) pair with `0x1ac` in the same frame so predictive clients release the queued non-local
+action immediately (`0x141e9afc0` / `0x14219aa10`) instead of stalling until landing. Actor update flag0 bit7 publishes
+detonation availability (Actor +0x219 bit3); `DetonateMines` admission (`0x141d26730`) reads this bit, not the
+active-mine stat. Every Actor refresh must retain it. Official live captures show `canDetonateMines` flips `0 -> 1` in
+the same packet as `BeThrown`, landing `Teleport` (`0x1b7`) arrives ~0.2 s after `BeThrown` (at `hit_ground`), and mines
+can detonate immediately mid-air at their interpolated flight position. Server-side `DetonateMines` admission gates on
+`CanDetonateMines` so empty presses do not emit a rejected `0x1ce`, and Skitterbots wait for landing and yield to mines
+already scheduled for player detonation. Placed traps and mines also publish incremental `PlayerMinionsChange` roster
+entries (`Actor` flag `0x0100`, `MinionType` rows `6` `TrapMinion` and `12` `RemoteMineMinion`) on spawn and remove them
+on retirement or removal so the top-left HUD counter tracks live undetonated counts.
 A throw takes the trap or mine throwing time (0.6 s and 0.3 s over throwing speed), not the spell's cast time.
 With the button held, the 3.29.3c client sent its next use about 0.39 s after the last (live 2026-11-17, Fireball with
 Trap Support). Under a 0.75 s cast-time wait every held throw but the last was dropped after its cost was paid, so a
@@ -2989,6 +3008,9 @@ An attack thrown as a trap or mine is paced by the throw, not by the weapon's at
 A trap goes off when its duration ends (a Conversion Trap that was never set off only leaves); a mine is removed.
 Stormblast Mine's aura applies from arming to retirement. Its base range is 35 grid cells, and the increased
 damage taken from overlapping mines caps at 150% before combining with other damage-taken modifiers.
+Icicle Mine variants apply `cold_projectile_mine_aura` (`BuffDefinitions` row 1400, stat `0x28d4`) over the same 35-cell
+base aura range while armed; overlapping mines stack additively and cap at 500% increased critical strike chance against
+affected enemies (`0x142895200`).
 [GGG mine aura range](https://www.pathofexile.com/forum/view-thread/3324396/page/2#p24823327) ·
 [GGG Stormblast Mine behaviour](https://www.pathofexile.com/forum/view-thread/2627574).
 A trap or mine removed in the packet that starts its action vanishes without showing it, and one removed in the packet

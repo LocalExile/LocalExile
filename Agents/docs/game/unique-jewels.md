@@ -554,17 +554,17 @@ Cluster jewels need expansion sockets, proxy passives and notables; the rules an
 [cluster-jewels.md](cluster-jewels.md) and the generated notable/theme list is
 [cluster-jewel-list.md](cluster-jewel-list.md). The socket pane has the 60 cells, the expansion cells of the six large
 tree sockets are mapped, Voices can be socketed and opens its three sockets, and a normal jewel in one of those sockets
-counts. The other unique cluster jewels below add keystones; their keystone nodes and effects are not modelled.
+counts. The other unique cluster jewels below add a keystone node, and each keystone's effect is modelled.
 
 | Jewel | Base | Radius | Mods | Status |
 |---|---|---|---|---|
-| **Calamitous Visions** | Small Cluster Jewel | - | Adds Lone Messenger | Cluster; not active (cluster keystone not modelled) |
-| **Kitava's Teachings** | Small Cluster Jewel | - | Adds Disciple of Kitava | Cluster; not active (cluster keystone not modelled) |
-| **Natural Affinity** | Small Cluster Jewel | - | Adds Nature's Patience | Cluster; not active (cluster keystone not modelled) |
-| **One With Nothing** | Small Cluster Jewel | - | Adds Hollow Palm Technique | Cluster; not active (cluster keystone not modelled) |
-| **The Front Line** | Small Cluster Jewel | - | Adds Veteran's Awareness | Cluster; not active (cluster keystone not modelled) |
-| **The Interrogation** | Small Cluster Jewel | - | Adds Secrets of Suffering | Cluster; not active (cluster keystone not modelled) |
-| **The Siege** | Small Cluster Jewel | - | Adds Kineticism | Cluster; not active (cluster keystone not modelled) |
+| **Calamitous Visions** | Small Cluster Jewel | - | Adds Lone Messenger | Cluster; keystone works |
+| **Kitava's Teachings** | Small Cluster Jewel | - | Adds Disciple of Kitava | Cluster; keystone works |
+| **Natural Affinity** | Small Cluster Jewel | - | Adds Nature's Patience | Cluster; keystone works |
+| **One With Nothing** | Small Cluster Jewel | - | Adds Hollow Palm Technique | Cluster; keystone works |
+| **The Front Line** | Small Cluster Jewel | - | Adds Veteran's Awareness | Cluster; keystone works |
+| **The Interrogation** | Small Cluster Jewel | - | Adds Secrets of Suffering | Cluster; keystone works |
+| **The Siege** | Small Cluster Jewel | - | Adds Kineticism | Cluster; keystone works |
 | **Voices** | Large Cluster Jewel | - | Adds 3 Jewel Socket Passive Skills<br>Adds 1 Small Passive Skill which grants nothing<br>Adds 3 Small Passive Skills which grant nothing<br>Adds 5 Small Passive Skills which grant nothing<br>Adds 7 Small Passive Skills which grant nothing | Cluster; implemented: 3 sockets + 1/3/5/7 empty passives (dev `/voices`) |
 
 ## Abyss unique jewels (out of scope)

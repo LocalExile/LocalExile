@@ -243,14 +243,19 @@ public sealed class HeistCacheEncounter
             if (box.Stage != "closed") return false;
             box.Stage = "open";
             Save(player, state);
-            await SendWorldRemoval(player, box.Id);
-            await Present(player, box);
+            await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, 6), null);
+            await ChestAnimations.Open(player, box.Id);
         }
         finally { state.Gate.Release(); }
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
             await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
-        await DropLoot(player, box);
-        await ChestAnimations.PlayOpen(player, box.Id, 0);
+        var placed = await PlaceLoot(player, box);
+        if (placed.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
+            {
+                foreach (var (id, ground, log) in placed)
+                    await SendGroundItem(viewer, id, ground, log, justDropped: true);
+            });
         return true;
     }
 
@@ -265,11 +270,11 @@ public sealed class HeistCacheEncounter
         BlueprintChanceNoContracts = new("heist.cache.blueprint_chance_pct.no_contracts", 35),
         RareChance = new("heist.cache.item_rare_chance_pct", 10), MagicChance = new("heist.cache.item_magic_chance_pct", 25);
 
-    static async Task DropLoot(Player player, Box box)
+    static async Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceLoot(Player player, Box box)
     {
-        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
         var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
-        if (stats.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) > 0) return;
+        if (stats.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) > 0) return [];
 
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
@@ -348,13 +353,15 @@ public sealed class HeistCacheEncounter
             && !player.Character.QuestFlags.Contains(RampartsCacheFlag))
             await SetQuestFlags(player, [RampartsCacheFlag]);
 
+        var placed = new List<(uint Id, WorldItemObject Ground, string Log)>();
         foreach (var drop in ItemDrops.Stacked(drops))
         {
             var at = player.Layout.Near((box.Cell.X + rng.Next(-4, 5), box.Cell.Y + rng.Next(-4, 5)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"Smuggler's Cache drops {drop.Type.Name}", justDropped: true);
+            placed.Add((id, ground, $"Smuggler's Cache drops {drop.Type.Name}"));
         }
+        return placed;
     }
 
     static Item RollHeistItemRarity(Item item, ItemRolls rolls, Random rng)

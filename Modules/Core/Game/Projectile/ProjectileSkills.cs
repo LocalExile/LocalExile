@@ -29,6 +29,9 @@ public static partial class Game
         foreach (string effect in new[] { "GalvanicArrow", "GalvanicArrowAltX", "GalvanicArrowAltY" })
             definitions[effect] = SkillProjectileDefinition(effect, galvanicArrow, SkillProjectileParameters(effect, galvanicArrow));
         const string ember = "Metadata/Projectiles/Ember";
+        const string moltenChunk = "Metadata/Projectiles/MoltenStrikeChunk";
+        definitions[TriggeredMoltenStrikeEffect] = SkillProjectileDefinition(TriggeredMoltenStrikeEffect, moltenChunk,
+            SkillProjectileParameters(TriggeredMoltenStrikeEffect, moltenChunk));
         foreach (string effect in new[] { "BlazingSalvo", "BlazingSalvoRoyale" })
             definitions[effect] = SkillProjectileDefinition(effect, ember, SkillProjectileParameters(effect, ember));
         foreach (string effect in new[] { "BallLightning", "BallLightningAltX", "BallLightningRoyale" })

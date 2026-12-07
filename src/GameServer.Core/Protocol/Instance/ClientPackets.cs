@@ -130,6 +130,7 @@ public static class ClientPackets
         P(InstanceItems.MercenaryQuickMoveId, InstanceItems.MercenaryQuickMoveLength),
         P(InstanceItems.UseItemId, InstanceItems.UseItemLength),
         P(InstanceItems.UseItemOnId, InstanceItems.UseItemOnLength),
+        P(InstanceItems.UseItemOnTwoId, InstanceItems.UseItemOnTwoLength),
         P(InstanceItems.UseItemOnObjectId, InstanceItems.UseItemOnObjectLength),
         P(InstanceItems.UseItemOnPassiveId, InstanceItems.UseItemOnPassiveLength),
         P(InstanceItems.UseItemTypeOnPassiveId, InstanceItems.UseItemTypeOnPassiveLength),
@@ -301,7 +302,7 @@ public static class ClientPackets
         .. new ushort[] { 0x00f7, 0x00fe, 0x0101, 0x0110 }.Select(id => P(id, 12, name: $"0x{id:x4}")),
         P(0x002c, 13),
         .. new ushort[] { 0x0283, 0x0294, 0x0299 }.Select(id => P(id, 18, name: $"0x{id:x4}")),
-        .. new ushort[] { 0x0073, 0x0116 }.Select(id => P(id, 26, name: $"0x{id:x4}")),
+        .. new ushort[] { 0x0116 }.Select(id => P(id, 26, name: $"0x{id:x4}")),
     ];
 
     static readonly Dictionary<ushort, ClientPacket> ById = Index();

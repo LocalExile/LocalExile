@@ -23,7 +23,7 @@ public static partial class Game
         bool visible = PlayerInventories.ShowsOnModel(row);
         bool promotesOffhand = row is PlayerInventories.Weapon1 or PlayerInventories.Weapon2;
         string? passiveRefusal = null;
-        bool spentClusterRemoval = false;
+        bool refundedSubtree = false;
         if (visible || promotesOffhand)
         {
             // The pickup, offhand promotion and (for a visible row) source reconciliation are complete before either
@@ -71,14 +71,25 @@ public static partial class Game
                 var leaving = items.Items(row).FirstOrDefault(i => i.Id == pick.ItemId);
                 if (items.Items(PlayerInventories.Cursor).Count > 0) passiveRefusal = "something is held";
                 else if (leaving is null) passiveRefusal = "no such item";
-                else passiveRefusal = ClusterRemovalRefusal(player, leaving) ?? AllocationBypassRemovalRefusal(player, leaving);
+                else passiveRefusal = ClusterRemovalRefusal(player, leaving, refundSubtree: true)
+                    ?? AllocationBypassRemovalRefusal(player, leaving);
                 if (passiveRefusal is null)
                 {
+                    // Taken before the jewel leaves its cell: the layout that names its own nodes needs the cell.
+                    var subtree = ClusterSubtree(player, leaving!) ?? ([], 0);
                     var sourcesBefore = CaptureGemSourceRowsLocked(player);
-                    picked = items.PickUp(row, pick.ItemId);
+                    // The refund is saved with the pick-up and reaches the character only once both committed.
+                    ClusterSubtreeRefund? refund = null;
+                    picked = Saves.Atomically(() =>
+                    {
+                        var up = items.PickUp(row, pick.ItemId);
+                        if (up is not null && subtree.Ids.Length > 0) refund = SaveClusterSubtreeRefund(player, subtree.Ids, subtree.RefundCost);
+                        return up;
+                    });
                     if (picked is not null)
                     {
-                        if (ClusterSize(picked.Item) is not null) { SpendClusterRemoval(player); spentClusterRemoval = true; }
+                        if (refund is { } refunded) ApplyClusterSubtreeRefund(player, refunded);
+                        refundedSubtree = subtree.Ids.Length > 0;
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
                 }
@@ -102,6 +113,10 @@ public static partial class Game
             equipmentOutputs.Add((InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
                 items.NextRevision(PlayerInventories.Cursor), [], [held]), $"0x00bf cursor: add item {held.Id}"));
         }
+        // The tree without the refunded subtree goes first: once the 0xbf takes the jewel, the client drops its cluster
+        // graph and can no longer clear those ids (its 0x33 diff skips ids of a slot without a graph), which leaves them
+        // allocated for a jewel it does not have.
+        if (refundedSubtree) await SendPassives(player);
         foreach (var (packet, label) in equipmentOutputs) await Send(player, packet, label);
         if (PlayerInventories.ShowsOnModel(row)) await SendEquipment(player, items);
         if (row == PlayerInventories.Flask)
@@ -109,11 +124,7 @@ public static partial class Game
             await ReconcileTincturesAfterFlaskBarChange(player);
             await RefreshMagebloodFlasks(player);
         }
-        if (row == PlayerInventories.PassiveJewels)
-        {
-            await SendPassiveJewelStats(player);
-            if (spentClusterRemoval) await SendPassives(player);
-        }
+        if (row == PlayerInventories.PassiveJewels) await SendPassiveJewelStats(player);
         await GameEvents.RunInventoryChanged(player, row);
         if (promoted is not null) await GameEvents.RunInventoryChanged(player, (byte)(row + 1));
     }
@@ -454,20 +465,102 @@ public static partial class Game
         return ClusterSize(item) is int size && size <= Passives.ClusterCellSize(cell);
     }
 
+    // The signature compiled mods call, from before refundSubtree.
+    public static string? ClusterRemovalRefusal(Player player, InventoryItem leaving) => ClusterRemovalRefusal(player, leaving, false);
+
+    /// <summary>Spends one refund point, as a cluster jewel's removal did before Refund Subtree. The game no longer
+    /// calls it; kept for compiled mods that do.</summary>
+    public static void SpendClusterRemoval(Player player)
+    {
+        if (player.Character.RefundPoints == 0) return;
+        player.Character.RefundPoints--;
+        CharacterSaves.SetRefundPoints(CharacterName(player), player.Character.RefundPoints);
+        player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
+            player.Character.Passives, player.Character.MasteryEffects, player.Character.RefundPoints);
+    }
+
     /// <summary>Why this cluster jewel cannot leave its socket, or null: jewels socketed inside it (in its own sockets,
-    /// at any depth) must come out first, and removing it costs one refund point.</summary>
-    public static string? ClusterRemovalRefusal(Player player, InventoryItem leaving)
+    /// at any depth) must come out first. With its own passives allocated it leaves only by the client's Refund Subtree
+    /// (<paramref name="refundSubtree"/>: a right-click pick-up the player confirmed), which needs the refund points
+    /// <see cref="ClusterSubtree"/> names; a swap has no such dialog and is refused. Another jewel's passives never block it.</summary>
+    public static string? ClusterRemovalRefusal(Player player, InventoryItem leaving, bool refundSubtree = false)
     {
         if (ClusterSize(leaving.Item) is null) return null;
         var items = ItemsOf(player);
         foreach (int cell in ClusterCells(leaving.X))
             if (items.Items(PlayerInventories.PassiveJewels).Any(i => i.X == cell))
                 return "take the jewels out of the cluster first";
-        // The client checks every cluster node the tree lists, so a jewel may not leave while its own passives are
-        // still allocated: they would be listed for a jewel the client no longer has and it fails
-        // PassiveAllocation. Another cluster jewel's passives do not block it.
-        if (ClusterOwnPassives(player, leaving) > 0) return "refund the cluster jewel's passives first";
-        return player.Character.RefundPoints > 0 ? null : "removing a cluster jewel costs 1 refund point (none left)";
+        if (ClusterOwnPassives(player, leaving) == 0) return null;
+        // The tree must not keep listing nodes of a jewel the client no longer has (PassiveAllocation::IsAllocatedLeaf).
+        if (!refundSubtree || ClusterSubtree(player, leaving) is not { } subtree)
+            return "refund the cluster jewel's passives first";
+        return subtree.RefundCost <= player.Character.RefundPoints ? null
+            : $"refunding the subtree costs {subtree.RefundCost} refund point(s), {player.Character.RefundPoints} held";
+    }
+
+    /// <summary>The allocated nodes of that one cluster jewel and what refunding them all costs, as the client's Refund
+    /// Subtree dialog counts it (0x141f034e0 sums each node's PassiveSkills cost, +0xb2): one refund point for each
+    /// allocated jewel socket or keystone, none for a small or a notable. A stale id in the jewel's block (no position of
+    /// its layout) goes with it for free: the blocks of two cells never overlap. Null when the jewel's layout is not known,
+    /// so its own ids cannot be told from another jewel's.</summary>
+    public static (ushort[] Ids, int RefundCost)? ClusterSubtree(Player player, InventoryItem item)
+    {
+        if (ClusterSize(item.Item) is null) return ([], 0);
+        if (ClusterJewelLayout.For(item.X, item.Item) is not { } layout)
+            return ClusterOwnPassives(player, item) == 0 ? ([], 0) : null;
+        ushort[] ids = [.. player.Character.ClusterPassives.Where(id => id >= layout.Base && id < layout.Base + layout.Total).Order()];
+        int cost = ids.Count(id => layout.ByOffset.GetValueOrDefault(id - layout.Base)
+            is ClusterJewelLayout.Kind.Socket or ClusterJewelLayout.Kind.Keystone);
+        return (ids, cost);
+    }
+
+    /// <summary>What refunding one allocated cluster node costs, as the client prices it (0x141f01860, the row's +0xb2 as in
+    /// <see cref="ClusterSubtree"/>): one refund point (or one passive's gold) for a jewel socket or keystone, none for a
+    /// small or a notable, nor for a node of a jewel whose layout is not known.</summary>
+    public static int ClusterNodeRefundCost(Player player, ushort node)
+    {
+        foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+            if (ClusterSize(jewel.Item) is not null && ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout
+                && node >= layout.Base && node < layout.Base + layout.Total)
+                return layout.ByOffset.GetValueOrDefault(node - layout.Base)
+                    is ClusterJewelLayout.Kind.Socket or ClusterJewelLayout.Kind.Keystone ? 1 : 0;
+        return 0;
+    }
+
+    /// <summary>Whether this cluster node is a jewel socket that holds a jewel: like an ordinary socket
+    /// (<see cref="PassiveJewelRemovalRefusal"/>) it cannot be refunded until that jewel is taken out.</summary>
+    public static bool ClusterSocketHoldsJewel(Player player, ushort node)
+    {
+        var jewels = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+        foreach (var jewel in jewels)
+            if (ClusterSize(jewel.Item) is not null && ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout)
+                foreach (var (cell, offset) in layout.ChildSockets)
+                    if (layout.Base + offset == node && jewels.Any(i => i.X == cell)) return true;
+        return false;
+    }
+
+    /// <summary>A leaving cluster jewel's subtree refund: the cluster passives that stay and the refund points left.</summary>
+    sealed record ClusterSubtreeRefund(HashSet<ushort> Kept, ushort RefundPoints, int Nodes, int Cost);
+
+    /// <summary>Saves a leaving cluster jewel's subtree refund: its allocated nodes go (each returns its passive point)
+    /// and the refund points the dialog named are spent. The caller holds the transaction and applies the result to the
+    /// character only after it committed (<see cref="ApplyClusterSubtreeRefund"/>), so a rollback leaves both as they were.</summary>
+    static ClusterSubtreeRefund SaveClusterSubtreeRefund(Player player, ushort[] ids, int cost)
+    {
+        HashSet<ushort> kept = [.. player.Character.ClusterPassives.Where(id => Array.IndexOf(ids, id) < 0)];
+        ushort refunds = (ushort)Math.Max(0, player.Character.RefundPoints - cost);
+        CharacterSaves.SetClusterPassives(CharacterName(player), kept);
+        if (cost > 0) CharacterSaves.SetRefundPoints(CharacterName(player), refunds);
+        return new(kept, refunds, ids.Length, cost);
+    }
+
+    static void ApplyClusterSubtreeRefund(Player player, ClusterSubtreeRefund refund)
+    {
+        player.Character.ClusterPassives = refund.Kept;
+        player.Character.RefundPoints = refund.RefundPoints;
+        player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
+            player.Character.Passives, player.Character.MasteryEffects, refund.RefundPoints);
+        Console.WriteLine($"[gateway] {CharacterName(player)}: cluster subtree refunded ({refund.Nodes} node(s), {refund.Cost} refund point(s))");
     }
 
     /// <summary>Every expansion cell a cluster jewel in this pane cell creates, its own sockets' included.</summary>
@@ -509,16 +602,6 @@ public static partial class Game
             left -= share;
         }
         return 0;
-    }
-
-    /// <summary>Spends the refund point a cluster jewel's removal costs.</summary>
-    public static void SpendClusterRemoval(Player player)
-    {
-        if (player.Character.RefundPoints == 0) return;
-        player.Character.RefundPoints--;
-        CharacterSaves.SetRefundPoints(CharacterName(player), player.Character.RefundPoints);
-        player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
-            player.Character.Passives, player.Character.MasteryEffects, player.Character.RefundPoints);
     }
 
     /// <summary>The Adorned's modifier: increased effect of jewel socket passives containing corrupted magic jewels.</summary>
@@ -762,8 +845,8 @@ public static partial class Game
                 placed.X != x && RadiusJewelCatalogue.ReadConversion(placed.Item, jewelMods) is { TattooEffectPct: > 0 }) >= limit)
                 return $"only {limit} Warrior's Tale can be socketed";
         }
-        if (expansion && radius is not null)
-            return "radius unique jewels go in an ordinary passive tree socket";
+        // A radius jewel may sit in a socket a cluster jewel adds, where its radius (and a Passage bypass) does nothing:
+        // the client only warns (PassiveNodeExpansionJewelRadiusWarning), and the radius passes skip expansion cells.
         if (RadiusJewelCatalogue.EntryOf(item, ItemsFor(player).Mods) is { } limited)
         {
             int baseLimit = limited.Limit > 0 ? limited.Limit : SystemSettings.Default.RadiusJewelDefaultLimit;
@@ -804,17 +887,22 @@ public static partial class Game
                 && (Passives.JewelNodeForSlot(i.X) is not null || ClusterSlotOpen(player, i.X)))
             .Sum(i => ClusterNodeBudget(i.Item));
 
-    /// <summary>The jewel sockets a cluster jewel creates: its own override (Voices adds three) or the base size's
-    /// two for large, one for medium, none for small (the 3.11 socket enchantment is not read yet).</summary>
+    /// <summary>The jewel sockets a cluster jewel creates: its own override (Voices adds three), else its socket
+    /// enchantment (two on a large jewel since 3.11.1, one on a legacy large or a medium), else the base size's two for
+    /// large, one for medium, none for small.</summary>
     public static int ClusterSocketCount(Item item)
     {
         int size = ClusterSize(item) ?? -1;
         if (size < 0) return 0;
-        int over = ItemModStats.Local(item, Items.Mods).GetValueOrDefault(Stat.LocalJewelExpansionJewelsCountOverride);
+        var local = ItemModStats.Local(item, Items.Mods);
+        int over = local.GetValueOrDefault(Stat.LocalJewelExpansionJewelsCountOverride);
         if (over > 0) return over;
         if (size == 1 && ClusterJewelStats.Entries(item).Any(e => e.Stat == Stat.LocalAfflictionJewelDisplaySmallNodesGrantNothing && e.Value != 0))
             return 0; // Megalomaniac: one empty small and three notables.
-        return size switch { 2 => 2, 1 => 1, _ => 0 };
+        // A jewel made before the server wrote the socket enchantment has none and keeps its size's count.
+        int sizeSockets = size switch { 2 => 2, 1 => 1, _ => 0 };
+        int enchanted = local.GetValueOrDefault(Stat.LocalJewelExpansionJewelsCount);
+        return enchanted > 0 ? Math.Min(enchanted, sizeSockets) : sizeSockets;
     }
 
     /// <summary>Whether the pane cell's cluster jewel socket exists: it is an expansion cell whose parent cell holds a
@@ -862,6 +950,10 @@ public static partial class Game
             (timeless is null ? "" : $", timeless {timeless.Name} {timeless.DisplayedSeed} {timeless.ConquerorName}"));
         Note($"0x01b1 player life {player.PlayerLife} (passive jewels)");
         await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (passive jewels)");
+        // A Forbidden pair coming or going changes which notable's self buffs show (their stats are already in).
+        await Send(player, [], "0x01c1/0x01c2 passive buffs (passive jewels)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
+        // ... and which notable the tree draws allocated (0x33's second list).
+        if (ForbiddenPassives.DrawnStale(player)) await SendPassives(player);
     }
 
     /// <summary>Why these ordinary nodes cannot be refunded, or null: a jewel socket that still holds a jewel must be
@@ -2203,7 +2295,7 @@ public static partial class Game
                     : null,
             CurrencyEffects.ArmourersScrap => CurrencyEffects.ArmourerScrap(target, random),
             CurrencyEffects.SacredOrb => ItemsFor(player).ByHash(target.TypeHash) is { } defenceType
-                ? CurrencyEffects.Sacred(target, ItemsFor(player).Defences(defenceType), random) : null,
+                ? CurrencyEffects.Sacred(target, ItemsFor(player).Defences(defenceType), random, ItemsFor(player).Mods) : null,
             CurrencyEffects.BlacksmithsWhetstone => CurrencyEffects.Whetstone(target, random),
             CurrencyEffects.OrbOfChance => CurrencyEffects.Chance(target, RollsFor(player), random),
             CurrencyEffects.AncientOrb => UniquesFor(player).Reforge(target, DropsFor(player).UniqueWeight, random),
@@ -2212,16 +2304,21 @@ public static partial class Game
             CurrencyEffects.GlassblowersBauble => CurrencyEffects.Glassblower(target, random),
             CurrencyEffects.GemcuttersPrism => CurrencyEffects.Gemcutter(target),
             CurrencyEffects.FracturingOrb => CurrencyEffects.Fracture(target, RollsFor(player), random),
-            CurrencyEffects.VaalOrb => VaalCorruption.Apply(ItemsFor(player), RollsFor(player), UniquesFor(player),
+            CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt => VaalCorruption.Apply(ItemsFor(player), RollsFor(player), UniquesFor(player),
                 MapDevices, DropsFor(player).UniqueWeight, target, random),
+            VaalCorruption.DjinnOrb => VaalCorruption.DjinnCorrupt(ItemsFor(player), RollsFor(player), target, random),
+            VaalCorruption.TempleCorrupt => VaalCorruption.DoubleCorrupt(ItemsFor(player), RollsFor(player), UniquesFor(player), target, random),
+            VaalCorruption.TempleGemCorrupt => VaalCorruption.TempleCorruptGem(ItemsFor(player), target, random),
             CurrencyEffects.EldritchChaosOrb => CurrencyEffects.EldritchChaos(target, RollsFor(player), random),
             CurrencyEffects.EldritchExaltedOrb => CurrencyEffects.EldritchExalted(target, RollsFor(player), random),
             CurrencyEffects.EldritchAnnulmentOrb => CurrencyEffects.EldritchAnnulment(target, RollsFor(player), random),
             CurrencyEffects.OrbOfConflict => CurrencyEffects.Conflict(target, RollsFor(player), random),
             CurrencyEffects.OrbOfDominance => OrbOfDominance.Apply(ItemsFor(player), target, random),
             CurrencyEffects.OrbOfBinding => ItemsFor(player).ByHash(target.TypeHash) is { } bindingType
-                ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random)
+                ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random, ItemsFor(player).Mods)
                 : null,
+            _ when type is not null && InfluencedItems.ExaltedOrbs.TryGetValue(type.Id, out var exaltInfluence) =>
+                InfluencedItems.Exalt(ItemsFor(player), RollsFor(player), target, exaltInfluence, random),
             _ when CurrencyEffects.TaintedIds.Contains(type!.Id) => ItemsFor(player).ByHash(target.TypeHash) is { } taintedType
                 ? CurrencyEffects.Tainted(type.Id, target, taintedType, RollsFor(player), random)
                 : null,
@@ -2329,7 +2426,8 @@ public static partial class Game
             result = type?.Id == CurrencyEffects.HinekorasLock
                 ? RollsFor(player).ApplyLock(target.Item, random)
                 : target.Item.Vestigial || (target.Item.Mirrored && type?.Id != Wisdom) ? null
-                : target.Item.Corrupted && type?.Id != Wisdom && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
+                : ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods) && type?.Id != Wisdom
+                    && type?.Id != VaalCorruption.DjinnOrb && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
                 : type?.Id == CurrencyEffects.FacetorsLens
                     ? (ItemsFor(player).ByHash(target.Item.TypeHash) is { } lensGemType
                         ? CurrencyEffects.ApplyFacetorsLens(target.Item, ItemsFor(player).Gem(lensGemType), used.Item.GemExperience)
@@ -2337,6 +2435,19 @@ public static partial class Game
                 : (!foreseeing && await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random) is { } crafted
                     ? crafted
                     : CurrencyResult(player, target.Item, used.Item.TypeHash, random));
+        }
+        // A double corruption can destroy its target: the currency and the item leave together. Under Hinekora's Lock there
+        // is no preview of a destruction, so the foreseen use is refused (nothing is spent).
+        if (ReferenceEquals(result, VaalCorruption.Destroyed))
+        {
+            if (foreseeing)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} on item {target.Id}: refused, a foreseen destruction{where}");
+                return;
+            }
+            if (await CommitDestroy(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name))
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type.Name} ({used.Id}) on item {target.Id}: the item was destroyed{where}");
+            return;
         }
         bool hasCachedForesight = foreseeing && type?.Id != CurrencyEffects.HinekorasLock
             && player.ForesightRequest is { } foresightReq && foresightReq.TargetId == target.Id
@@ -2362,9 +2473,11 @@ public static partial class Game
                     ? "target refused (corrupted / mirrored / identified / wrong rarity / no explicit mods / unsupported sockets / maximum sockets / socketed gems / protected links / fixed defence bases)" : $"not handled: {hex}"));
             return;
         }
-        // The currency and the changed item are saved together.
+        // The currency and the changed item are saved together, with the quest flags the use sets (GameEvents.CurrencyQuestFlags).
+        var useFlags = GameEvents.QuestFlagsOfCurrencyUse(player, used.Item);
         bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
-        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, revealFlash: uniqueReveal) is not { Changed: { } identified }) return;
+        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal)
+            is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
             await ReconcileTincturesAfterFlaskBarChange(player);
         await CheckCraftingAchievements(player, type!.Id, target.Item, identified.Item);
@@ -2373,7 +2486,8 @@ public static partial class Game
         if (type.Id == CurrencyEffects.FacetorsLens)
             await CheckGemLevelAchievements(player, identified.Item, ItemsFor(player).GemLevel(identified.Item));
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} ({used.Id}) on item {target.Id}: " + (type.Id == CurrencyEffects.SacredOrb ? $"defence base roll {target.Item.DefenceBaseRoll} -> {identified.Item.DefenceBaseRoll}"
-            : isEssence || type.Id is Wisdom or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or CurrencyEffects.OrbOfAlchemy or CurrencyEffects.ChaosOrb or CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfTransmutation or CurrencyEffects.OrbOfAlteration or CurrencyEffects.OrbOfAugmentation or CurrencyEffects.RegalOrb or CurrencyEffects.ExaltedOrb or CurrencyEffects.OrbOfAnnulment or CurrencyEffects.AncientOrb or CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.OrbOfChance or CurrencyEffects.VaalOrb or CurrencyEffects.GlassblowersBauble or CurrencyEffects.GemcuttersPrism or CurrencyEffects.FracturingOrb or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
+            : isEssence || type.Id is Wisdom or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or CurrencyEffects.OrbOfAlchemy or CurrencyEffects.ChaosOrb or CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfTransmutation or CurrencyEffects.OrbOfAlteration or CurrencyEffects.OrbOfAugmentation or CurrencyEffects.RegalOrb or CurrencyEffects.ExaltedOrb or CurrencyEffects.OrbOfAnnulment or CurrencyEffects.AncientOrb or CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.OrbOfChance or CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt or VaalCorruption.DjinnOrb or CurrencyEffects.GlassblowersBauble or CurrencyEffects.GemcuttersPrism or CurrencyEffects.FracturingOrb or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
+                || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
             ? string.Join("; ", identified.Item.Mods.Select(ItemsFor(player).Mods.Describe))
             : $"sockets {string.Join(" ", identified.Item.Sockets.Select(k => k.Colour))}; link groups {string.Join(",", identified.Item.Links ?? [])}"));
     }
@@ -2410,7 +2524,9 @@ public static partial class Game
     // (a Reflective Oil is not modelled), a corrupted one only a Scroll of Wisdom and Tainted currency. An item the server
     // does not handle keeps its "not handled" log instead of a reason. Vestigial items have no known string and stay silent.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
-        CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || GameEvents.ResolveItemCurrencyEffect(player, type) is not null;
+        CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
+        || type.Id is VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt
+        || GameEvents.ResolveItemCurrencyEffect(player, type) is not null;
 
     public static ushort? RefusedByState(Player player, Item currency, Item target)
     {
@@ -2420,7 +2536,11 @@ public static partial class Game
             return null;
         if (target.Mirrored) return type.Id == "Metadata/Items/Currency/CurrencyIdentification"
             ? null : InstanceItems.ItemErrorItemMirrored;
-        return type.Id == "Metadata/Items/Currency/CurrencyIdentification" || CurrencyEffects.TaintedIds.Contains(type.Id)
+        if (!ItemModStats.IsLockedByCorruption(target, ItemsFor(player).Mods)
+            && type.Id is not (CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt
+                or VaalCorruption.TempleGemCorrupt or CurrencyEffects.MirrorOfKalandra))
+            return null;
+        return type.Id is "Metadata/Items/Currency/CurrencyIdentification" or VaalCorruption.DjinnOrb || CurrencyEffects.TaintedIds.Contains(type.Id)
             ? null : InstanceItems.ItemErrorTargetCorrupted;
     }
 
@@ -2435,24 +2555,52 @@ public static partial class Game
         await Send(player, InstanceChat.ChatLine(text), $"0x0017 \"{text}\"");
     }
 
+    // A currency that destroys its target: one leaves its stack and the target is gone, saved together; the client gets
+    // both places' changes and the currency's use. False when either item is gone (nothing changes).
+    static async Task<bool> CommitDestroy(Player player, PlayerInventories items, AccountStash stash,
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name)
+    {
+        if (ItemMoves.UseAndDestroy(items, stash, used, target) is not var (left, _))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or offered in a trade)");
+            return false;
+        }
+        List<InventoryItem> usedNow = left is { } l ? [l] : [];
+        string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
+        if (used.Tab == target.Tab && (used.Tab is not null || used.Row == target.Row))
+            await SendItemPlace(player, items, stash, target, [used.Id, target.Id], usedNow, $"item {target.Id} destroyed, {spent}");
+        else
+        {
+            await SendItemPlace(player, items, stash, used, [used.Id], usedNow, spent);
+            await SendItemPlace(player, items, stash, target, [target.Id], [], $"item {target.Id} destroyed");
+            if (target.Tab is null && PlayerInventories.ShowsOnModel(target.Row)) await SendEquipment(player, items);
+        }
+        await SendCurrencyUsed(player, stash, used, target, null, currencyTypeHash, name);
+        return true;
+    }
+
     // A currency use (C→S 0x71 / Shift 0x72) committed for any inventory and stash combination (ItemMoves.Use): one 0xbf per
     // place changed, one for both when the currency and the target share it, removing and adding the same ids as the client
     // needs; then the cursor when a new item is held. A tab the panel shows again after a tab switch unloaded it is loaded
-    // again first (SendTabChange, #710). Null when nothing changed.
+    // again first (SendTabChange, #710). Quest flags the use sets are saved in its transaction and set and sent after the
+    // items. Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held, bool revealFlash = false)
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
+        IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false)
     {
-        if (ItemMoves.Use(items, stash, used, target, change, held) is not var (left, changed, heldItem))
+        bool flagged = questFlags is { Count: > 0 };
+        if (Saves.Atomically(() =>
+            {
+                var moved = ItemMoves.Use(items, stash, used, target, change, held);
+                if (moved is not null && flagged) CharacterSaves.ChangeQuestFlags(CharacterName(player), questFlags!, true);
+                return moved;
+            }) is not var (left, changed, heldItem))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or something is held)");
             return null;
         }
-        async Task SendPlace(ItemMoves.Spot spot, List<uint> gone, List<InventoryItem> now, string what)
-        {
-            if (spot.Tab is int t) await SendTabChange(player, stash, t, gone, now, $"0x00bf stash tab {t}: {what}");
-            else await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(spot.Row), items.NextRevision(spot.Row), gone, now),
-                $"0x00bf inventory {PlayerInventories.InventoryId(spot.Row)}: {what}");
-        }
+        Task SendPlace(ItemMoves.Spot spot, List<uint> gone, List<InventoryItem> now, string what) =>
+            SendItemPlace(player, items, stash, spot, gone, now, what);
         List<InventoryItem> usedNow = left is { } l ? [l] : [];
         string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
         if (changed is null)
@@ -2468,23 +2616,40 @@ public static partial class Game
         if (heldItem is not null)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor), items.NextRevision(PlayerInventories.Cursor), [], [heldItem]),
                 $"0x00bf cursor: {name} made item {heldItem.Id}");
+        await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name, revealFlash);
+        if (flagged) await SetQuestFlags(player, questFlags!);
+        return (changed, heldItem);
+    }
+
+    // One 0xbf for a place a currency use changed: a stash tab (loaded again first when the panel shows it after a tab
+    // switch unloaded it, SendTabChange) or a character inventory row.
+    static async Task SendItemPlace(Player player, PlayerInventories items, AccountStash stash, ItemMoves.Spot spot,
+        List<uint> gone, List<InventoryItem> now, string what)
+    {
+        if (spot.Tab is int t) await SendTabChange(player, stash, t, gone, now, $"0x00bf stash tab {t}: {what}");
+        else await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(spot.Row), items.NextRevision(spot.Row), gone, now),
+            $"0x00bf inventory {PlayerInventories.InventoryId(spot.Row)}: {what}");
+    }
+
+    // After a currency use's places: 0x263 the currency used and, when an item changed, 0x225 the currency's effect on it
+    // and, for a reveal (revealFlash), 0x174 its slot flash.
+    static async Task SendCurrencyUsed(Player player, AccountStash stash, ItemMoves.Spot used, ItemMoves.Spot target,
+        InventoryItem? changed, uint currencyTypeHash, string name, bool revealFlash = false)
+    {
         uint srcInvId = used.Tab is int st ? stash.InventoryOf(st) : PlayerInventories.InventoryId(used.Row);
         await Send(player, InstanceItems.ItemUsed(currencyTypeHash, srcInvId, used.Id), $"0x0263 {name} used");
-        if (changed is not null)
-        {
-            uint targetInvId = target.Tab is int tt ? stash.InventoryOf(tt) : PlayerInventories.InventoryId(target.Row);
-            var shape = ShapeOf(changed.Item);
-            uint w = (uint)Math.Max(1, (int)(shape?.Width ?? 1));
-            uint h = (uint)Math.Max(1, (int)(shape?.Height ?? 1));
-            await Send(player, InstanceItems.CurrencyUseEffect(changed.X, changed.Y, changed.X + w, changed.Y + h,
-                currencyTypeHash, targetInvId), $"0x0225 {name} effect on item {changed.Id}");
-            // S→C 0x0174 (0x1402dfad0 -> 0x1416d92e0) plays the ItemRevealFlash* slot shimmer; retail only triggers
-            // it for reveal/upgrade moments (e.g. chancing a Unique), not on every ordinary currency craft.
-            if (revealFlash)
-                await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
-                    $"0x0174 item {changed.Id} slot flash");
-        }
-        return (changed, heldItem);
+        if (changed is null) return;
+        uint targetInvId = target.Tab is int tt ? stash.InventoryOf(tt) : PlayerInventories.InventoryId(target.Row);
+        var shape = ShapeOf(changed.Item);
+        uint w = (uint)Math.Max(1, (int)(shape?.Width ?? 1));
+        uint h = (uint)Math.Max(1, (int)(shape?.Height ?? 1));
+        await Send(player, InstanceItems.CurrencyUseEffect(changed.X, changed.Y, changed.X + w, changed.Y + h,
+            currencyTypeHash, targetInvId), $"0x0225 {name} effect on item {changed.Id}");
+        // S→C 0x0174 (0x1402dfad0 -> 0x1416d92e0) plays the ItemRevealFlash* slot shimmer; retail only triggers
+        // it for reveal/upgrade moments (e.g. chancing a Unique), not on every ordinary currency craft.
+        if (revealFlash)
+            await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
+                $"0x0174 item {changed.Id} slot flash");
     }
 
     // C→S 0x4a: the held item clicked on an item. A stack of the same type with room takes what fits (PlayerInventories.MergeOnto,
@@ -2508,7 +2673,6 @@ public static partial class Game
         Item? held = items.Items(PlayerInventories.Cursor).FirstOrDefault()?.Item;
         string why = "unknown inventory";
         PlayerInventories.Placement? done = null;
-        bool spentClusterRemoval = false;
         if (PlayerInventories.Row(a.InventoryId) is not byte row) why = "unknown inventory";
         else if (row == PlayerInventories.PassiveJewels)
         {
@@ -2528,11 +2692,6 @@ public static partial class Game
                     done = items.MergeOnto(row, a.ItemId, ShapeOf, out why, OneOf(a));
                     if (done is not null)
                     {
-                        if (done.Displaced is { } displaced && ClusterSize(displaced.Item) is not null)
-                        {
-                            SpendClusterRemoval(player);
-                            spentClusterRemoval = true;
-                        }
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
                 }
@@ -2578,7 +2737,6 @@ public static partial class Game
         if (done.Row == PlayerInventories.PassiveJewels)
         {
             await SendPassiveJewelStats(player);
-            if (spentClusterRemoval) await SendPassives(player);
             await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
@@ -2610,7 +2768,6 @@ public static partial class Game
         PlayerInventories.Placement? done = null;
         string why = "unknown inventory";
         Item? placement;
-        bool spentClusterRemoval = false;
         if (PlayerInventories.Row(place.InventoryId) is not byte row) why = "unknown inventory";
         else if (PlayerInventories.ShowsOnModel(row))
         {
@@ -2656,11 +2813,6 @@ public static partial class Game
                     done = items.Place(row, (int)place.X, (int)place.Y, ShapeOf, out why, one: place.A != 0);
                     if (done is not null)
                     {
-                        if (done.Displaced is { } displaced && ClusterSize(displaced.Item) is not null)
-                        {
-                            SpendClusterRemoval(player);
-                            spentClusterRemoval = true;
-                        }
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
                 }
@@ -2705,7 +2857,6 @@ public static partial class Game
         if (done.Row == PlayerInventories.PassiveJewels)
         {
             await SendPassiveJewelStats(player);
-            if (spentClusterRemoval) await SendPassives(player);
             await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
