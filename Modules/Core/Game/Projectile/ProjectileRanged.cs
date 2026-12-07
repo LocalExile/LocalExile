@@ -75,7 +75,15 @@ public static partial class Game
         // the server sends the object.
         bool clientDrawn = player.Connection.ClientDrawnShot == projectileId;
         var character = CharacterPlayerStats(player);
-        int Get(uint key) => character.GetValueOrDefault(key);
+        int preparedArrows = 0;
+        if (projectileId == OrdinaryRangedAttack.Arrow && WeaponProfileFor(player, activeSet: true).Bow)
+        {
+            preparedArrows = ActorScale.Saturate((long)ChargesOf(player).TakeFrenzyArrows()
+                + SacrificeMinionForArrowsLocked(player, character.GetValueOrDefault(Stat.SacrificeMinionToFireXAdditionalArrows),
+                    ProjectileWorldTime(player)));
+        }
+        int Get(uint key) => key == Stat.NumberOfAdditionalArrows
+            ? ActorScale.Add(key, character.GetValueOrDefault(key), preparedArrows) : character.GetValueOrDefault(key);
         int RawCritical(uint name) => IsCriticalProhibition(name) ? 0 : Get(name);
         int effect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var weapon = WeaponProfileFor(player, activeSet: true);
@@ -214,6 +222,24 @@ public static partial class Game
         return new(profile, new(player.Id, session.Player.ProjectileEpoch), new(player.Id, session.Player.ProjectileEpoch), 1,
             origin, target)
             { Payload = shot, ReturnAnchor = new(player.Id, session.Player.ProjectileEpoch) };
+    }
+
+    static int SacrificeMinionForArrowsLocked(Player player, int arrows, double now)
+    {
+        if (arrows <= 0) return 0;
+        List<GolemState.Golem> eligible = [];
+        foreach (var (id, monster) in player.Area.Monsters)
+        {
+            if (monster is not { Life: > 0, Dead: false, Invulnerable: false, WorldHidden: false }
+                || monster.Effects[Stat.BaseCannotBeDamaged] != 0
+                || OwnedFighter(player, id) is not { } minion || !ReferenceEquals(minion.Monster, monster)
+                || !GolemCurrent(player, minion))
+                continue;
+            eligible.Add(minion);
+        }
+        if (eligible.Count == 0) return 0;
+        GolemDieLocked(player, eligible[AreaRng(player).Next(eligible.Count)], now, ownerConsumed: true);
+        return arrows;
     }
 
     // The ordinary shot's flight as the server simulates it, and with it the count the client's record carries.

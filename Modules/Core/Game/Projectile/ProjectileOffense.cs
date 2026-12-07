@@ -19,6 +19,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal int ForkingArrowCriticalIncrease { get; init; }
     internal int PiercingArrowCriticalMultiplier { get; init; }
     internal bool DirectAttackContact { get; init; }
+    internal int SacrificedMinionArrows { get; init; }
     public GameServer.Core.Protocol.Instance.Item? SkeletonWeaponContactSource { get; init; }
     /// <summary>Whether an attack hit counts as a projectile attack (false for non-projectile rains and secondary explosions).</summary>
     public bool? ProjectileAttack { get; init; }

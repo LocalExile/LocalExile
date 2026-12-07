@@ -16,32 +16,40 @@ public static partial class Game
         bool spread = Get(Stat.NoBarrageProjectileSpread) == 0;
         bool returnAtEdges = Get(Stat.FirstAndFinalBarrageProjectilesReturn) != 0;
         var (first, interval) = BarrageReleaseTiming(player, attackSeconds, count);
-        ProjectileUse? captured = null;
-        for (int i = 0; i < count; i++)
+        int total = count;
+        session.Schedule(ProjectileRuntime.Time(startedAt + first), valid, () =>
         {
-            int ordinal = i;
-            int groupCount = i == 0 || i == count - 1 ? 1 + extra : 1;
-            session.Schedule(ProjectileRuntime.Time(startedAt + first + i * interval), valid, () =>
+            var use = capture(first);
+            int sacrificedArrows = (use.Payload as ProjectileOffense)?.SacrificedMinionArrows ?? 0;
+            total = (int)Math.Min(256L, (long)count + sacrificedArrows);
+            double gap = total == count ? interval
+                : interval * Math.Max(1, count - 1) / Math.Max(1, total - 1);
+            for (int i = 1; i < total; i++)
             {
-                var use = captured ??= capture(first);
-                var profile = use.Profile with
+                int ordinal = i;
+                session.Schedule(ProjectileRuntime.Time(startedAt + first + i * gap), valid,
+                    () => Group(use, ordinal, total), ordinal == total - 1 ? completed : null);
+            }
+            return Group(use, 0, total);
+        }, () => { if (total == 1) completed?.Invoke(); });
+
+        ProjectileUse Group(ProjectileUse use, int ordinal, int groupTotal)
+        {
+            bool edge = ordinal == 0 || ordinal == groupTotal - 1;
+            int groupCount = edge ? 1 + extra : 1;
+            var profile = use.Profile with { Count = groupCount, Returns = use.Profile.Returns || returnAtEdges && edge };
+            if (profile.NativeVolley is { Angles: not null })
+                profile = profile with { NativeVolley = profile.NativeVolley with
                 {
-                    Count = groupCount,
-                    Returns = use.Profile.Returns || returnAtEdges && (ordinal == 0 || ordinal == count - 1),
-                };
-                if (profile.NativeVolley is { Angles: not null })
-                    profile = profile with { NativeVolley = profile.NativeVolley with
-                    {
-                        Angles = RandomVolleyAngles(sequence, groupCount, use.Emitter.Id, use.Aim - use.Origin, (uint)ordinal),
-                    } };
-                if (profile.ReturnRolls is not null)
-                    profile = profile with { ReturnRolls = ReturnRolls(sequence, groupCount, use.Emitter.Id, (uint)ordinal) };
-                // A group shares its contact history. Later launches are independent and may hit that target again.
-                if (!spread) return use with { Profile = profile };
-                var rng = new AnimationVariantSelector.NativeRandom([sequence, use.Emitter.Id, (uint)ordinal]);
-                float offset = rng.Range(-MathF.PI / 72, MathF.PI / 72);
-                return use with { Profile = profile, Aim = use.Origin + (use.Aim - use.Origin).Rotate(offset) };
-            }, i == count - 1 ? completed : null);
+                    Angles = RandomVolleyAngles(sequence, groupCount, use.Emitter.Id, use.Aim - use.Origin, (uint)ordinal),
+                } };
+            if (profile.ReturnRolls is not null)
+                profile = profile with { ReturnRolls = ReturnRolls(sequence, groupCount, use.Emitter.Id, (uint)ordinal) };
+            // A group shares its contact history. Later launches are independent and may hit that target again.
+            if (!spread) return use with { Profile = profile };
+            var rng = new AnimationVariantSelector.NativeRandom([sequence, use.Emitter.Id, (uint)ordinal]);
+            float offset = rng.Range(-MathF.PI / 72, MathF.PI / 72);
+            return use with { Profile = profile, Aim = use.Origin + (use.Aim - use.Origin).Rotate(offset) };
         }
     }
 

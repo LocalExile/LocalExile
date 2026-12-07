@@ -165,7 +165,8 @@ public static partial class Game
             var completedAttack = SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
             ScheduleBarrage(player, session, skillId, gem.Effect, acceptedAt, attackSeconds,
                 sequence, Valid, firstRelease => CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll,
-                    sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice), completedAttack);
+                    weaponHand: null, sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice,
+                    playerAction: true), completedAttack);
             return Task.CompletedTask;
         }
         // A spell's repeats (SpellRepeats) release again a cast time apart, with the use's critical roll; a new action
@@ -490,6 +491,10 @@ public static partial class Game
         int disgorgeProjectiles = allowDisgorge ? DisgorgeProjectiles(player, own) : 0;
         var placed = from is not null ? PlacedKind(admittedGem) : default;
         int extraPlacedChains = placed.Trap || placed.Mine ? merged.GetValueOrDefault(Stat.TrapMineSkillNumOfAdditionalChains) : 0;
+        bool bowAttack = ArrowsFor(player, gem.Effect);
+        bool ownedBowRelease = bowAttack && playerAction && repeat == 0 && totem is null && from is null && !fromMirage;
+        int preparedArrows = ownedBowRelease && !IsBarrageGem(SkillsFor(player).EffectId(gem.Effect))
+            ? ChargesOf(player).TakeFrenzyArrows() : 0;
         int Get(uint k) => k switch
         {
             Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
@@ -519,7 +524,10 @@ public static partial class Game
         if (forbiddenRite) speed *= Math.Max(.01, 1 + Get(Stat.ForbiddenRiteProjectileSpeedPlusPct) / 100d);
         if (!double.IsFinite(speed) || speed <= 0)
             throw new InvalidOperationException("Projectile release requires a finite positive speed.");
-        var profile = definition.Parameters.Resolve(Get, speed, ArrowsFor(player, gem.Effect));
+        int sacrificedMinionArrows = ownedBowRelease
+            ? SacrificeMinionForArrowsLocked(player, Get(Stat.SacrificeMinionToFireXAdditionalArrows), ProjectileWorldTime(player)) : 0;
+        preparedArrows = ActorScale.Saturate((long)preparedArrows + sacrificedMinionArrows);
+        var profile = definition.Parameters.Resolve(Get, speed, bowAttack);
         var concoction = IsConcoction(effect) && totem is null && from is null && !fromMirage
             ? SpendConcoctionFlasks(session, effect!, profile.Count, Get)
             : default;
@@ -645,6 +653,7 @@ public static partial class Game
             PiercingArrowCriticalMultiplier = projectileAttack && bowAttack ? Get(Stat.CriticalStrikeMultiplierForArrowsThatPiercePlus) : 0,
             WeaponAttack = weaponAttack,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
+            SacrificedMinionArrows = sacrificedMinionArrows,
             FreezingBowTrigger = weaponAttack && totem is null && swingHand == AttackHand.Main && attackSource?.Bow == true
                 ? CaptureFreezingBowTrigger(player, skillId, Player(Stat.MainHandTriggerSocketedSpellOnFreezingHit)) : null,
             OffHandWeapon = swingHand == AttackHand.Off,
