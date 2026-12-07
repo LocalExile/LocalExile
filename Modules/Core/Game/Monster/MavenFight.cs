@@ -1,6 +1,118 @@
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
+
+abstract class MavenEncounterFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+{
+    internal const string CoreVariety = "Metadata/Monsters/MavenBoss/MavenBrainOrbitDaemon";
+    const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/";
+    static readonly RuleTable<SpawnedMonster, CoreReaction> CoreStates = new();
+    internal sealed record CoreReaction(string State, int BurstEffect, double Delay, double Radius);
+    readonly List<(double At, int Effect, (int X, int Y) Origin, (int X, int Y) Aim)> triggers = [];
+    readonly List<(double At, uint Id, SpawnedMonster Core, CoreReaction Reaction)> bursts = [];
+
+    internal static CoreReaction? ReactionFor(int effect) => effect switch
+    {
+        AtlasBosses.MavenCollapseVolatilesEffect => new("collapse", 11758, .75, 8.75),
+        AtlasBosses.BrainBeamVolatileEffect or AtlasBosses.BrainIonCannonVolatileEffect =>
+            new("explode_without_animation", 11759, 0, 7),
+        _ => null,
+    };
+
+    internal static bool CoreCovered(int effect, (int X, int Y) origin, (int X, int Y) aim, (int X, int Y) at) =>
+        effect switch
+        {
+            AtlasBosses.MavenCollapseVolatilesEffect => Distance(at, origin) <= 20,
+            AtlasBosses.BrainBeamVolatileEffect => LineDistance(at, origin, aim) <= 3.7,
+            AtlasBosses.BrainIonCannonVolatileEffect => Distance(at, aim) <= 8.5,
+            _ => false,
+        };
+
+    static bool ClaimedCore(SpawnedMonster core) => CoreStates.TryGetValue(core, out _);
+
+    protected bool HasCoreToTrigger(Player player, int effect, (int X, int Y) origin, (int X, int Y) aim, double now)
+    {
+        if (player.Layout.Id != MavenNucleus.Area || Variety.Id is not (MavenNucleus.Maven or MavenNucleus.Nucleus)) return false;
+        using var mutation = ProjectileMutation(player, advance: false);
+        return player.Area.Monsters.Values.Any(core => !core.Dead && core.Life > 0 && core.Variety?.Id == CoreVariety
+            && !ClaimedCore(core) && CoreCovered(effect, origin, aim, core.Walk.Position(now)));
+    }
+
+    protected override async Task OnCleanup(Player player)
+    {
+        triggers.Clear();
+        foreach (var burst in bursts)
+            await RetireCore(player, burst.Id, burst.Core);
+        bursts.Clear();
+    }
+
+    static async Task<bool> RetireCore(Player player, uint coreId, SpawnedMonster core)
+    {
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(coreId), core) || core.Dead || core.Life == 0)
+                return false;
+            player.Area.Monsters.Remove(coreId);
+            player.Instance.World.MonsterOrigins.TryRemove(coreId, out _);
+        }
+        await SendWorldRemoval(player, coreId, "[Maven] Volatile Core ends");
+        return true;
+    }
+
+    protected void QueueCoreReaction(double at, int effect, (int X, int Y) origin, (int X, int Y) aim)
+    {
+        if (Variety.Id is MavenNucleus.Maven or MavenNucleus.Nucleus)
+            triggers.Add((at, effect, origin, aim));
+    }
+
+    protected async Task ResolveCoreReactions(Player player, double now)
+    {
+        if (player.Layout.Id != MavenNucleus.Area) return;
+        foreach (var trigger in triggers.Where(trigger => trigger.At <= now).ToArray())
+        {
+            triggers.Remove(trigger);
+            if (ReactionFor(trigger.Effect) is not { } reaction) continue;
+            var selected = new List<(uint Id, SpawnedMonster Core)>();
+            using (ProjectileMutation(player, advance: false))
+            {
+                foreach (var (coreId, core) in player.Area.Monsters)
+                {
+                    if (core.Dead || core.Life == 0 || core.Variety?.Id != CoreVariety || ClaimedCore(core)
+                        || !CoreCovered(trigger.Effect, trigger.Origin, trigger.Aim, core.Walk.Position(now))) continue;
+                    CoreStates.Add(core, reaction);
+                    core.ActionGeneration++;
+                    var at = core.Walk.Position(now);
+                    core.Walk.Order(at.X, at.Y, now);
+                    selected.Add((coreId, core));
+                }
+            }
+            foreach (var (coreId, core) in selected)
+            {
+                await SetMonsterStateAsync(player, coreId, core, reaction.State, 1);
+                if (reaction.Delay > 0)
+                    await Effect(player, core.Walk.Position(now), Art + "volatile_pulse/ao/rig.ao", reaction.Delay, 1);
+                bursts.Add((now + reaction.Delay, coreId, core, reaction));
+            }
+        }
+        foreach (var burst in bursts.Where(burst => burst.At <= now).ToArray())
+        {
+            bursts.Remove(burst);
+            var core = burst.Core;
+            if (!await RetireCore(player, burst.Id, core)) continue;
+            var at = core.Walk.Position(now);
+            string art = burst.Reaction.Delay > 0 ? "enraged_volatile_explode.ao" : "volatile_explode.ao";
+            await Effect(player, at, Art + "brain/projectiles/" + art, 1, 1);
+            var damage = SkillsFor(player).HitDamage(burst.Reaction.BurstEffect, core.Level);
+            if (damage.MaxTotal <= 0 && Monsters.BaseDamage(core.Variety!, core.Level) is { } fallback)
+                damage = DamagePacket.Of(DamageType.Physical, fallback.Item1, fallback.Item2);
+            var explosion = Attack(player, burst.Reaction.BurstEffect) with { Damage = damage, Spell = true };
+            foreach (var peer in Watchers())
+                if (Distance(peer.Walk.Position(now), at) <= burst.Reaction.Radius)
+                    await Hit(peer, explosion, at);
+        }
+    }
+}
 
 /// <summary>
 /// The Maven (<c>TheMaven</c> / <c>TheMavenEnraged_</c> in <c>MavenBoss</c>): multi-phase Maven ↔ Nucleus cycling
@@ -8,7 +120,7 @@ using static Game;
 /// Circle Slam, Volatile/Degen Orbs, interactive 3-sector Memory Game with lethal arena explosion on failure, and
 /// rotating no-regen beams (<c>Maven's Punishment</c>) in the final phase!
 /// </summary>
-sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : MavenEncounterFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/";
     const string StasisPodArt = Art + "stasis_pod/stasis_pod.ao";
@@ -32,7 +144,7 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
     (int X, int Y)? stage;
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
-    double nextCascade, nextLaser, nextCannon, nextCircleSlam, nextOrb, nextChase;
+    double nextCascade, nextLaser, nextCannon, nextCircleSlam, nextOrb, nextChase, nextCollapse;
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
     readonly List<((int X, int Y) Where, double Radius, double Until)> voidZones = [];
     double nextVoidTick;
@@ -75,6 +187,7 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
 
     protected override async Task Ticks(Player player, double now)
     {
+        await ResolveCoreReactions(player, now);
         foreach (var hit in pending.Where(p => p.At <= now).ToArray())
         {
             pending.Remove(hit);
@@ -154,6 +267,16 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
         // Activate rotating no-regen beams once below 25% life (final phase).
         if (!rotatingBeamsActive && boss.Life * 4 <= boss.MaxLife)
             await StartRotatingBeams(player, now);
+
+        if (now >= nextCollapse && HasCoreToTrigger(player, AtlasBosses.MavenCollapseVolatilesEffect, pos, playerAt, now))
+        {
+            int effect = AtlasBosses.MavenCollapseVolatilesEffect;
+            var collapse = Attack(player, effect);
+            nextCollapse = now + 10;
+            SwingWith(player, collapse with { Damage = DamagePacket.Empty }, effect);
+            QueueCoreReaction(now + collapse.Seconds, effect, pos, playerAt);
+            return;
+        }
 
         if (now >= nextLaser && distance <= 60)
         {
@@ -341,6 +464,7 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
 
     protected override async Task OnCleanup(Player player)
     {
+        await base.OnCleanup(player);
         await RemoveEffect(memoryRingFx);
         await RemoveEffect(beamOrbFx);
         await RemoveEffect(beamSpokesFx);
@@ -362,7 +486,7 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
 /// (Charge Beam, Ion Cannon, Beam Blast, Large/Small Projectile Barrages, Decelerating Projectiles) with boss life bar
 /// and a 50% life stasis intermission spawning Volatile Cores.
 /// </summary>
-sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : MavenEncounterFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/brain/";
     const string ShieldBeamArt = Art + "beam_shield/brainbeamshield.ao";
@@ -385,6 +509,8 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
 
     protected override async Task Ticks(Player player, double now)
     {
+        await ResolveCoreReactions(player, now);
+        await TickCharge(player, now);
         foreach (var hit in pending.Where(p => p.At <= now).ToArray())
         {
             pending.Remove(hit);
@@ -407,9 +533,18 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
         {
             nextBeam = now + 11;
             var cannon = Attack(player, AtlasBosses.BrainIonCannonEffect);
-            Swing(player, AtlasBosses.BrainChargeBeamEffect);
+            SwingWith(player, cannon with { Damage = DamagePacket.Empty }, AtlasBosses.BrainIonCannonEffect);
             await Effect(player, playerAt, RectBeamArt, 2.2, 1.5f);
             pending.Add((now + 1.3, playerAt, 11, cannon with { Damage = cannon.Damage.Scale(1.4) }, CenterExplodeArt));
+            QueueCoreReaction(now + 1.3, AtlasBosses.BrainIonCannonVolatileEffect, pos, playerAt);
+            return;
+        }
+        if (now >= nextCoreBeam && HasCoreToTrigger(player, AtlasBosses.BrainBeamVolatileEffect, pos, playerAt, now))
+        {
+            nextCoreBeam = now + 10;
+            var beam = Attack(player, AtlasBosses.BrainBeamBlastEffect);
+            SwingWith(player, beam, AtlasBosses.BrainBeamBlastEffect);
+            QueueCoreReaction(now + beam.Seconds, AtlasBosses.BrainBeamVolatileEffect, pos, playerAt);
             return;
         }
         if (now >= nextLargeBarrage)

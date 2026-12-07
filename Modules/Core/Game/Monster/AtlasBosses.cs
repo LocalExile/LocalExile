@@ -159,6 +159,8 @@ static class AtlasBosses
     internal const int BrainLargeBarrageEffect = 11731;
     internal const int BrainSmallBarrageEffect = 11732;
     internal const int BrainDecelProjEffect = 11752;
+    internal const int BrainBeamVolatileEffect = 11762;
+    internal const int BrainIonCannonVolatileEffect = 11763;
 
     // Originator / Memory Pinnacles & Minibosses GrantedEffects.
     internal const int NeglectSpawnLasersEffect = 8349;
