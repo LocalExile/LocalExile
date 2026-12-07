@@ -395,6 +395,14 @@ public static partial class Game
                 int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
                     weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
                 int baseCritMult = SupportedCriticalMultiplier(player, gem, null, playerStats);
+                bool caustic = effectId == BitingBraidNovaEffect;
+                var poison = MonsterPoisons.Settings.None;
+                if (caustic)
+                {
+                    var profile = AilmentPanelStats.Compute(new("spell", Spell: true), basePacket, conversion, Get);
+                    poison = PoisonSettingsFrom(profile, "spell", Get, applyTriggeredSpellPoison: true, player: player);
+                    if (Get(Stat.GlobalPoisonOnHit) != 0) poison = poison with { TriggeredSpellPoisonsOnHit = true };
+                }
 
                 foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
                 {
@@ -413,6 +421,13 @@ public static partial class Game
                     if (blindOnHit)
                         InflictMonsterBlind(player, id, monster, now,
                             (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng);
+                    if (caustic && monster.Life > 0)
+                    {
+                        PoisonOnHitLocked(player, monster, resisted, spell: true, critical, playerStats, gem.Stats, poison, now, rng);
+                        if (RandomRolls.Chance(Get(Stat.SpellsChanceToHinderOnHitPct), 100, rng))
+                            ApplyHinderLocked(monster, now, regeneration: Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
+                                chaosTaken: Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
+                    }
                     CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
                 }
             }
