@@ -804,6 +804,7 @@ public static class MonsterKits
         if (dead.Variety is null && frenzyRadius <= 0) return;
         dead.KinDeathChargesGranted = true;
         var origin = dead.Walk.Position(now);
+        WitchSoulEater.OnDeath(area, deadId, dead, origin, now);
         double r2 = KinDeathChargeRadiusCells * KinDeathChargeRadiusCells;
         double frenzyR2 = (double)frenzyRadius * frenzyRadius;
         int deadPack = dead.PackId;
