@@ -28,9 +28,9 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 
 | Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
 |---|---|---|---|---|---|---|---|---|
-| Boss pools | `ItemDrops.BossDrops` | 110 bosses (72 `per_boss`, 38 `pinnacle`) | normal/uber groups | `drop_boss_pools`, `drop_boss_items` | poewiki boss pages | partial | `DropDataTests` | none |
+| Boss pools | `ItemDrops.BossDrops` | 112 bosses (72 `per_boss`, 40 `pinnacle`) | normal/uber groups | `drop_boss_pools`, `drop_boss_items` | poewiki boss pages | partial | `DropDataTests` | none |
 | Map bosses (223 of 252) | `BossDrops` → empty | policy `global`: global roll + boss mods | `MonsterMapBoss` +15000% rarity (client) | `drop_bosses.pool_policy` | policy documented; no per-boss pool known | partial | `DropDataTests` | none |
-| Unique-map bosses (59 of 92) | same | policy `unique_map`: global roll | same | `drop_bosses.pool_policy` | policy documented; rewards tracked in the unique-map work | partial | `DropDataTests` | none |
+| Unique-map bosses (57 of 92) | same | policy `unique_map`: global roll | same | `drop_bosses.pool_policy` | policy documented; rewards tracked in the unique-map work | partial | `DropDataTests` | none |
 | Campaign bosses (267 of 290) | same | policy `campaign`: first-kill bonus + global | — | `drop_bosses.pool_policy` | policy documented; no guaranteed unique known | partial | `DropDataTests` | none |
 | Encounter jewels | `ItemDrops.EncounterJewels` | encounter-only uniques | per-row chance | `drop_boss_items` | poewiki | partial | `DropDataTests` | none |
 | King in the Mists | `KingInMists` | 4 uniques, supports, card, 50% corpse | code | `loot_constants` (`king_in_mists.*`) | unknown-source | data | none | none |
