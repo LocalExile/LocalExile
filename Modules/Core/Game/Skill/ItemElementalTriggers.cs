@@ -805,10 +805,11 @@ public static partial class Game
                 {
                     double raw = dps * elapsed * MonsterDotTaken(target, type, tickNow);
                     int dmg;
-                    if (weeping is null) dmg = Math.Max(1, (int)Math.Round(raw));
+                    if (raw <= 0) dmg = 0;
+                    else if (weeping is null) dmg = Math.Max(1, (int)Math.Round(raw));
                     else
                     {
-                        double total = Math.Max(0, raw) + weeping.Carry;
+                        double total = raw + weeping.Carry;
                         dmg = (int)Math.Min(int.MaxValue, total);
                         weeping.Carry = total - Math.Floor(total);
                     }
