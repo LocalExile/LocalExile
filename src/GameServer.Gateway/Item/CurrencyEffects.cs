@@ -349,7 +349,7 @@ public static class CurrencyEffects
             || action.StartsWith("add_great_tangle_implicit_", StringComparison.Ordinal)
             || action is "add_map_alt_quality" or "add_jewellery_quality" or "add_random_jewellery_quality"
                 or "add_armour_quality" or "add_weapon_quality" or "add_flask_quality"
-                or "add_gem_quality" or "corrupt_item" or "special_corrupt_item"
+                or "add_gem_quality" or "reroll_basic_gem" or "corrupt_item" or "special_corrupt_item"
                 or "identify" or "reroll" or "transmute_to_magic" or "transmute_to_rare" or "transmute_to_random"
                 or "add_mod_to_magic" or "reroll_magic" or "convert_to_normal" or "add_mod_to_rare"
                 or "upgrade_magic_to_rare" or "reroll_socket_colours" or "reroll_socket_links" or "reroll_socket_numbers"
@@ -403,6 +403,7 @@ public static class CurrencyEffects
             "add_weapon_quality" => Whetstone(target, random),
             "add_flask_quality" => Glassblower(target, random),
             "add_gem_quality" => Gemcutter(target),
+            "reroll_basic_gem" => targetType is not null ? GemcuttersLens(items, target, targetType, random) : null,
             "corrupt_item" or "special_corrupt_item" => targetType is not null
                 ? Vaal(target, targetType, items.Requirements(targetType), rolls, random) : null,
             "reroll" => Chaos(target, rolls, random),
@@ -540,6 +541,57 @@ public static class CurrencyEffects
     public static Item? Gemcutter(Item item) =>
         !item.Components.Contains("SkillGem") || !item.Components.Contains("Quality") || item.Corrupted || item.Quality >= MaximumQuality ? null
             : item with { Quality = (byte)(item.Quality + 1) };
+
+    /// <summary>Gemcutters Lens (CurrencyItems action reroll_basic_gem: "Changes a Support or Skill Gem into another of the
+    /// same type / Retains Gem Level, Quality and Experience"): an uncorrupted, unmirrored ordinary gem becomes a random
+    /// other ordinary gem of the same kind (support or skill) and colour, as its normal variant. The pool is the gems a
+    /// player can obtain (<see cref="GemSources.DropPool"/>: no Graft, item-granted, legacy or placeholder rows) that are
+    /// not Vaal, Awakened or exceptional (white gems and gems that stop below level 20 included); quality is kept, the level
+    /// too, capped at the new gem's maximum, and the experience when it gives that level in the new gem.</summary>
+    public static Item? GemcuttersLens(ItemCatalog items, Item item, ItemCatalog.BaseType type, Random random)
+    {
+        if (item.Corrupted || item.Mirrored || items.Gem(type) is not { } gem) return null;
+        var all = GemcuttersLensPool(items, gem.IsSupport);
+        if (!all.Any(t => t.Name == type.Name)) return null; // only an ordinary obtainable gem, not a Graft or Vaal one
+        // "Of the same type": the wiki's example is a strength skill gem staying a strength skill gem, so same colour too.
+        var pool = all.Where(t => t.Name != type.Name && items.Gem(t)!.Colour == gem.Colour).ToList();
+        if (pool.Count == 0) return null;
+        var target = pool[random.Next(pool.Count)];
+        var targetGem = items.Gem(target)!;
+        int level = Math.Min(gem.Level(item.GemExperience), targetGem.MaxLevel);
+        return item with
+        {
+            TypeHash = target.Hash, Components = target.Components, VisualIdentity = target.VisualIdentity, GemVariant = 0,
+            GemExperience = targetGem.Level(item.GemExperience) == level ? item.GemExperience : targetGem.ExperienceFor(level),
+            // The text keeps only level, quality and experience: the old gem's skin, skill-bar binding and alternate
+            // quality belong to the old gem (as the Recombinator drops a skin transfer).
+            SkinTransferSource = null, SkillBarGemId = null, AlternateQualityType = null,
+        };
+    }
+
+    /// <summary>The gems a Gemcutters Lens can turn a support (or skill) gem into, one per name.</summary>
+    public static IReadOnlyList<ItemCatalog.BaseType> GemcuttersLensPool(ItemCatalog items, bool support)
+    {
+        var key = (items, items.Revision, GameData.Current.Revision, GemSources.Revision);
+        if (Volatile.Read(ref lensPools) is not { } cached || cached.Key != key)
+        {
+            var rows = GemSources.DropPool(items);
+            List<ItemCatalog.BaseType> Of(bool s) => [.. rows.Select(items.Row).OfType<ItemCatalog.BaseType>()
+                .Where(t => t.Supported && t.DropLevel > 0 && !ItemCatalog.IsLegacyGemTwin(t.Id) && items.Gem(t) is { } g && g.IsSupport == s
+                    && IsBasicGem(g))
+                .OrderBy(t => t.Row).DistinctBy(t => t.Name)];
+            Volatile.Write(ref lensPools, cached = new(key, Of(false), Of(true)));
+        }
+        return support ? cached.Supports : cached.Skills;
+    }
+
+    // The Lens pools for one catalog revision, game data revision and gem overlay revision (GemSources.DropPool reads tables).
+    sealed record LensPools((ItemCatalog, long, int, long) Key, List<ItemCatalog.BaseType> Skills, List<ItemCatalog.BaseType> Supports);
+    static LensPools? lensPools;
+
+    // Exceptional and Awakened: the client refuses them as Lens targets (gem tags exceptional/awakened); Vaal gems are corrupted;
+    // a first variant that cannot be created is a placeholder row.
+    static bool IsBasicGem(ItemCatalog.GemType g) => !g.IsVaalOrAwakened && !g.IsAwakened && !g.IsExceptional && g.Variants is [{ Creatable: true }, ..];
 
     public const string FacetorsLens = "Metadata/Items/Currency/CurrencyAddGemExperience";
 

@@ -717,11 +717,14 @@ public sealed class ItemCatalog
     /// not Vaal or awakened, one per name, by drop level then name.</summary>
     public IReadOnlyList<BaseType> ShopGems(int colour, bool support) =>
         [.. CurrentSnapshot().Rows.Where(t => t.Supported && t.DropLevel > 0 && !t.Name.Contains("Playtest") && !t.Id.Contains("Royale")
-                // Same-name legacy rows differ in progression/pricing; these are absent from the official vendor capture.
-                && t.Id is not ("Metadata/Items/Gems/SkillGemNewPhaseRun" or "Metadata/Items/Gems/SkillGemNewArcticArmour"
-                    or "Metadata/Items/Gems/SkillGemConvocation")
+                && !IsLegacyGemTwin(t.Id)
                 && Gem(t) is { } g && g.Colour == colour && g.IsSupport == support && !g.IsVaalOrAwakened && g.Variants is [{ Creatable: true }, ..])
             .DistinctBy(t => t.Name).OrderBy(t => t.DropLevel).ThenBy(t => t.Name)];
+
+    /// <summary>Same-name legacy gem rows: they differ in progression/pricing and are absent from the official vendor capture,
+    /// so a list of gems by name keeps the other row.</summary>
+    public static bool IsLegacyGemTwin(string id) => id is "Metadata/Items/Gems/SkillGemNewPhaseRun"
+        or "Metadata/Items/Gems/SkillGemNewArcticArmour" or "Metadata/Items/Gems/SkillGemConvocation";
 
     /// <summary>The local full gem shop: every writable, creatable variant, including transfigured and Vaal gems.
     /// Keep the catalog's creatability checks: placeholder and unsupported awakened rows are not safe to create.
