@@ -414,6 +414,32 @@ public static class GameEvents
         return name;
     }
 
+    /// <summary>Extra monster stats as a hostile monster is created: the player it is created for, its variety's Id and
+    /// rarity. Return stats (an encounter's more life, <c>MonsterModCatalog.EncounterLifeStat</c>) or null; the results of
+    /// all subscribers are added to the monster's effects. Runs only when the monster's mods are freshly rolled (not for a kept one).</summary>
+    public static readonly GameEvent<Func<Player, string, MonsterRarity, IReadOnlyDictionary<uint, int>?>> MonsterSpawnStats = new();
+
+    public static Dictionary<uint, int>? SpawnStatsOf(Player player, string variety, MonsterRarity rarity)
+    {
+        var subscribers = MonsterSpawnStats.Snapshot;
+        if (subscribers.IsEmpty) return null;
+        var league = Program.LeagueFor(player);
+        Dictionary<uint, int>? sum = null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try
+            {
+                if (subscriber.Run(player, variety, rarity) is not { Count: > 0 } stats) continue;
+                sum ??= [];
+                foreach (var (key, value) in stats) sum[key] = sum.GetValueOrDefault(key) + value;
+            }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterSpawnStats), ex); }
+        }
+        return sum;
+    }
+
     /// <summary>A hostile monster died by the player's hand, after its kill was committed (<see cref="Kill"/> runs inside the commit).</summary>
     public static readonly GameEvent<Func<MonsterKill, Task>> MonsterKilled = new();
 
