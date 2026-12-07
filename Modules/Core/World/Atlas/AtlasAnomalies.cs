@@ -184,6 +184,12 @@ public static partial class AtlasAnomalies
     public const int ManifestChancePercent = 5;
     public const int MinMapTier = 16;
 
+    /// <summary>Whether the Gateway generates the Anomaly's area (ServerLevels). The client cannot build the others from
+    /// what the server sends: Mansion (HeistMansion9) stops on "No walkable area in the level" and the Syndicate
+    /// Hideout's Caravan (BetrayalSafeHouseCaravan) on "Could not find matching overlap tile" (live 2026-12-07), so they
+    /// are neither discovered nor opened.</summary>
+    static bool Playable(AnomalyDef anomaly) => ServerLevels.IsSupported(anomaly.AreaId);
+
     /// <summary>Atlas Anomalies manifest after a T16+ map completes in a quadrant a socketed Voidstone elevates.</summary>
     public static bool CanManifest(Player player, int mapTier, int region)
     {
@@ -207,7 +213,7 @@ public static partial class AtlasAnomalies
         if (!guaranteed && !CanManifest(player, mapTier, region)) return [];
 
         var lqfs = player.Character.LeagueQuestFlags;
-        var eligible = _anomalies.Where(a => (region < 0 || a.Region == region) && !lqfs.Contains(a.UnlockLqf)).ToList();
+        var eligible = _anomalies.Where(a => (region < 0 || a.Region == region) && !lqfs.Contains(a.UnlockLqf) && Playable(a)).ToList();
         if (guaranteed)
             eligible = eligible.Count == 0 ? [] : [eligible[random.Next(eligible.Count)]];
         else
@@ -275,6 +281,8 @@ public static partial class AtlasAnomalies
 
         var anomaly = ResolveSelectedAnomaly(request.Player, request.Target);
         if (anomaly is null) return;
+        // One discovered before the area was known to be unplayable stays on the Atlas but does not open.
+        if (!Playable(anomaly)) { request.Reason = ServerLevels.UnsupportedMessage; return; }
 
         var mods = BuildRecipeMods(anomaly.ModRows);
         var area = new MapDevice.MapArea(anomaly.AreaHash16, anomaly.AreaId, anomaly.AreaName, 16)
