@@ -161,9 +161,19 @@ public static partial class Game
         if (RandomRolls.Chance(monster.Effects[Stat.AddEnduranceChargeOnSkillHitPct], 100, random))
             GrantEnduranceOnSkillHitLocked(area, id, monster, now);
 
-        foreach (var (stat, type) in EffectRules.Fast.MonsterHitCharges)
-            if (stat != Stat.AddEnduranceChargeOnSkillHitPct && RandomRolls.Chance(monster.Effects[stat], 100, random))
-                GrantMonsterChargeLocked(area, id, monster, type, now);
+        if (EffectRules.Enabled)
+        {
+            foreach (var (stat, type) in EffectRules.FastFor(area.League).MonsterHitCharges)
+                if (stat != Stat.AddEnduranceChargeOnSkillHitPct && RandomRolls.Chance(monster.Effects[stat], 100, random))
+                    GrantMonsterChargeLocked(area, id, monster, type, now);
+            return;
+        }
+        if (monster.Effects[Stat.AddFrenzyChargeOnSkillHitPct] is > 0 and var frenzy
+            && RandomRolls.Chance(frenzy, 100, random))
+            GrantMonsterChargeLocked(area, id, monster, ChargeType.Frenzy, now);
+        if (monster.Effects[Stat.AddPowerChargeOnSkillHitPct] is > 0 and var power
+            && RandomRolls.Chance(power, 100, random))
+            GrantMonsterChargeLocked(area, id, monster, ChargeType.Power, now);
     }
 
     static void GrantEnduranceOnSkillHitLocked(GameArea area, uint id, SpawnedMonster source, double now)
@@ -186,9 +196,16 @@ public static partial class Game
 
     static void GainMonsterChargeWhenHitLocked(Player player, SpawnedMonster monster, double now)
     {
-        foreach (var (stat, type) in EffectRules.Fast.MonsterWhenHitCharges)
-            if (RandomRolls.Chance(monster.Effects[stat], 100, AreaRng(player)))
-                GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, type, now);
+        if (EffectRules.Enabled)
+        {
+            foreach (var (stat, type) in EffectRules.FastFor(player).MonsterWhenHitCharges)
+                if (RandomRolls.Chance(monster.Effects[stat], 100, AreaRng(player)))
+                    GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, type, now);
+            return;
+        }
+        if (monster.Effects[Stat.ChanceToGainEnduranceChargeWhenHitPct] is > 0 and var chance
+            && RandomRolls.Chance(chance, 100, AreaRng(player)))
+            GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, ChargeType.Endurance, now);
     }
 
     static void GainFrenzyFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after, double now)

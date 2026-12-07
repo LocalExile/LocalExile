@@ -34,6 +34,20 @@ public static partial class Game
         return (ushort)813;
     }
 
+    internal static void GainAfterKillRecovery(Player player, ChargeEvent.Kill kill)
+    {
+        if (player.PlayerLife == 0) return;
+        if (EffectRules.Enabled) EffectRules.RunAfterKillRecovery(player, kill);
+        else GainPhasingOnKill(player);
+    }
+
+    /// <summary>The original Phasing on Kill implementation used with Game_EFFECT_RULES=0.</summary>
+    public static void GainPhasingOnKill(Player player)
+    {
+        int chance = StatSourceValues(player).GetValueOrDefault(Stat.PhasingFor4SecondsOnKillPct);
+        if (chance > 0 && AreaRng(player).Next(100) < Math.Min(100, chance)) GainPhasing(player, 4);
+    }
+
     /// <summary>Phasing for some seconds (a kill, Rampage): its end moves, and the buff shows the countdown from now.</summary>
     public static void GainPhasing(Player player, double seconds)
     {

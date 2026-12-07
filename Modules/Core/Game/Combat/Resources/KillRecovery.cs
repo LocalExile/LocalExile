@@ -81,10 +81,12 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
         return Formulas().EsPct is { } f ? (int)Math.Clamp(Quantities.Run(f, code, [percent, allowed ? 1 : 0]), int.MinValue, int.MaxValue) : code;
     }
 
-    public static KillRecovery From(Func<uint, int> get, int level)
+    public static KillRecovery From(Func<uint, int> get, int level) => From(get, level, null);
+
+    internal static KillRecovery From(Func<uint, int> get, int level, Player? player)
     {
         bool life = !LifeRecovery.NonLeechBlocked(get), shield = get(Stat.CannotRecoverEnergyShield) == 0;
-        var baseRecovery = EffectRules.Fast.BuildKillRecovery(get, level, life, shield);
+        var baseRecovery = EffectRules.FastFor(player).BuildKillRecovery(get, level, life, shield);
         return baseRecovery with
         {
             LifeLossPct = Math.Max(0, get(Stat.MaximumLifePctLostOnKill)),
@@ -109,6 +111,15 @@ public static partial class Game
     {
         if (RecoverOnKill(player, m, null) is int deathEpoch)
             _ = AreaFrames.Start(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
+    }
+
+    internal static int? ApplyKillChargesAndRecovery(Player player, SpawnedMonster monster,
+        IReadOnlyDictionary<uint, int>? skillStats, TinctureKillBonus? tincture)
+    {
+        var kill = RecordKillForChargesAndEffects(player, monster, skillStats);
+        var deathEpoch = RecoverOnKill(player, monster, tincture);
+        if (deathEpoch is null && kill is not null) GainAfterKillRecovery(player, kill);
+        return deathEpoch;
     }
 
     static int? RecoverOnKill(Player player, SpawnedMonster m, TinctureKillBonus? tincture)

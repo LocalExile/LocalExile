@@ -83,7 +83,9 @@ public static partial class Game
     static readonly (uint Map, uint Monster)[] AtlasPairs =
         [.. AtlasMoreLife.Concat(AtlasMoreDamage).Select(m => (Stat.Of("map_" + Stats.Name(m)), m))];
 
-    public static Dictionary<uint, int> MapMonsterEffects(MapMods mods)
+    public static Dictionary<uint, int> MapMonsterEffects(MapMods mods) => MapMonsterEffects(mods, null);
+
+    public static Dictionary<uint, int> MapMonsterEffects(MapMods mods, LeagueRuntime? league)
     {
         var extra = mods.MonsterEffectStats();
         if (mods.Get(Stat.MapMonstersStealCharges) is > 0 and var steal)
@@ -175,7 +177,7 @@ public static partial class Game
                 extra[monster] = ActorScale.Saturate((long)extra.GetValueOrDefault(monster) + (long)Math.Round(value * scale));
         // The bundles the area gives its monsters (a rule whose source is the area). Flat maximum life is not counted
         // here: a monster's life is worked out from its percent modifiers when it is made.
-        foreach (var grant in EffectRules.AreaGrants)
+        foreach (var grant in EffectRules.AreaGrantsFor(league))
             if (grant.Target == "enemies_area" && mods.Get(grant.Stat) is int has and not 0)
                 foreach (var (stat, value) in ForMonsters(BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has)))
                     extra[stat] = ActorScale.Saturate((long)extra.GetValueOrDefault(stat) + value);
@@ -188,15 +190,8 @@ public static partial class Game
     static void AddAreaStatsForPlayer(Player player, Dictionary<uint, int> sources)
     {
         var pairs = TablePlayerPairs();
-        var grants = EffectRules.AreaGrants;
+        var grants = EffectRules.AreaGrantsFor(LeagueFor(player));
         if (pairs.Length == 0 && grants.Count == 0 || MapModsOf(player) is not { } mods) return;
-        AddAreaStatsFor(mods, sources);
-    }
-
-    static void AddAreaStatsFor(MapMods mods, Dictionary<uint, int> sources)
-    {
-        var pairs = TablePlayerPairs();
-        var grants = EffectRules.AreaGrants;
         foreach (var (map, own, scale) in pairs)
             if (mods.Get(map) is int value and not 0)
                 sources[own] = ActorScale.Saturate((long)sources.GetValueOrDefault(own) + (long)Math.Round(value * scale));

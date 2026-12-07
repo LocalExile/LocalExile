@@ -69,7 +69,7 @@ public static partial class Game
         int effect = source.Effect;
         if (!skills.IsSpell(effect) || skills.IsInstant(effect) || skills.IsChannelled(effect)
             || skills.IsVaal(effect) || skills.IsBrand(effect)
-            || skills.HasType(effect, "Triggered") || IsTotemSkill(player, skill) || TriggerOnlyReason(source) is not null
+            || skills.HasType(effect, "Triggered") || IsTotemSkill(player, skill) || TriggerOnlyReason(source, player) is not null
             || PlacedKind(source) != (false, false)
             || !skills.HasType(effect, "Cascadable") || skills.HasType(effect, "Minion")) return 0;
         if (ProjectileRuntime.Time(now) >= pact.Ends || !SameTriggerSource(pact.Source, SupportedSkill(player, pact.Skill)))
@@ -84,7 +84,7 @@ public static partial class Game
         int effect = source.Effect;
         if (!skills.IsSpell(effect) || skills.IsInstant(effect) || skills.IsChannelled(effect)
             || skills.IsVaal(effect) || skills.IsBrand(effect)
-            || skills.HasType(effect, "Triggered") || IsTotemSkill(player, skill) || TriggerOnlyReason(source) is not null
+            || skills.HasType(effect, "Triggered") || IsTotemSkill(player, skill) || TriggerOnlyReason(source, player) is not null
             || PlacedKind(source) != (false, false)) return null;
 
         bool projectile = skills.HasType(effect, "Projectile") && UsesProjectileRuntime(effect)

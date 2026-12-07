@@ -636,7 +636,7 @@ public static partial class Game
         if (freshMods && auras.Stats is { Count: > 0 }) mods = mods with { Effects = mods.Effects.Combine(auras.Stats) };
         // Additional encounter scaling composes with rolled rarity and map effects.
         if (extraMods is not null) mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
-        if (!friendly && MapModsOf(player) is { } mapMods && MapMonsterEffects(mapMods) is { Count: > 0 } mapStats)
+        if (!friendly && MapModsOf(player) is { } mapMods && MapMonsterEffects(mapMods, LeagueFor(player)) is { Count: > 0 } mapStats)
             mods = mods with { Effects = mods.Effects.Combine(mapStats) };
         // Full life: the client derives the base from the level (MonsterCatalog.BaseLife); the mods' maximum goes on its Stats.
         // A unique map boss also has the map's and the map-boss table's life and damage increases (MonsterMapBossDifficulty

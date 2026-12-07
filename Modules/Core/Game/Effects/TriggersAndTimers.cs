@@ -407,7 +407,7 @@ public static partial class Game
     /// <summary>Schedules a delayed and/or repeating effect for <paramref name="player"/>, driven by the grant stepper
     /// (<see cref="StepGrantsLocked(Player, double)"/>).</summary>
     internal static void ScheduleRuleTimerLocked(Player player, double delaySeconds, double repeatSeconds, int repeatCount,
-        Func<bool>? standingOn, Func<double, EffectRules.Fire> buildFire, double now)
+        Func<bool>? standingOn, Func<double, EffectRules.Fire> buildFire, double now, Func<bool>? current = null)
     {
         double firstAt = now + Math.Max(0, delaySeconds);
         int remaining = repeatSeconds > 0
@@ -415,7 +415,7 @@ public static partial class Game
             : 1;
         var timers = RuleTimers.GetOrCreateValue(player);
         lock (timers)
-            timers.Entries.Add(new(firstAt, Math.Max(0, repeatSeconds), remaining, standingOn, buildFire));
+            timers.Entries.Add(new(firstAt, Math.Max(0, repeatSeconds), remaining, standingOn ?? current, buildFire));
         StartGrantSteps(player, GrantSets.GetOrCreateValue(player));
     }
 

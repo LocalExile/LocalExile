@@ -25,6 +25,7 @@ public static partial class Game
             _ => StatConditions.GainedEnduranceCharge,
         }, at), () => ResourceEffectsTime(player), (from, until) => player.Walk.MovingSeconds(from, until))
         {
+            Owner = player,
             DegenerationDamageTime = () => GuardDamageOverTime(player, DamageType.Fire),
             ShareCharges = (type, count, at) => ShareConduitChargesLocked(player, type, count, at),
             OnslaughtFromFrenzy = (at, seconds) =>
@@ -165,9 +166,12 @@ public static partial class Game
 
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the
     // corpse kept a freeze (its killing hit's included) or shattered.
-    public static void ChargesOnKill(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skillStats = null)
+    public static void ChargesOnKill(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skillStats = null) =>
+        RecordKillForChargesAndEffects(player, m, skillStats);
+
+    static ChargeEvent.Kill? RecordKillForChargesAndEffects(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skillStats)
     {
-        if (player.PlayerLife == 0) return;
+        if (player.PlayerLife == 0) return null;
         bool frozen;
         double now = ProjectileWorldTime(player);
         frozen = m.Ailments.FrozenAtDeath(now);
@@ -178,7 +182,8 @@ public static partial class Game
         // The skill whose hit killed it: the one handed in, else the one its killing hit left (KillingSkills).
         Func<uint, int>? skill = skillStats is { Count: > 0 } own ? key => own.GetValueOrDefault(key) : null;
         skill ??= KillingSkills.TryGetValue(m, out var by) ? by.Stats : null;
-        RaiseCombatEvent(player, new ChargeEvent.Kill(m.Rarity, frozen, poisons, skill) { Monster = m });
+        var kill = new ChargeEvent.Kill(m.Rarity, frozen, poisons, skill) { Monster = m, Depth = TriggerDepth };
+        RaiseCombatEvent(player, kill);
         // Only an existing projectile session can hold Cold Snap grounds; a kill never starts one.
         if (player.ProjectileRuntime is { Active: true } projectiles) projectiles.ColdSnapFrenzyOnKill(m, now);
         SelfBuffsOnKill(player);
@@ -187,6 +192,7 @@ public static partial class Game
             player.EnergyShield.StartRecharge(AreaTime(player), stats.GetValueOrDefault);
         CurseCharges(player, m, death: true, now);
         PlayerGrantsNearbyChargesLocked(player, kill: true, now);
+        return kill;
     }
 
     static void RecordPlayerMonsterKill(Player player, SpawnedMonster monster, double now)

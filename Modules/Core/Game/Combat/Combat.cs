@@ -7385,8 +7385,7 @@ public static partial class Game
             if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath)) await SendKillOnslaught(player);
             GainChaoticMightOnKill(player, AreaTime(player));
             if (GrantKillBuffsLocked(player, m, meleeKill, AreaTime(player), AreaRng(player))) await SendWardBreak(player);
-            ChargesOnKill(player, m, skillStats);
-            if (RecoverOnKill(player, m, tinctureKill) is int deathEpoch)
+            if (ApplyKillChargesAndRecovery(player, m, skillStats, tinctureKill) is int deathEpoch)
                 await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);
             QueueEquipmentKillTriggersLocked(player, m, at);
             // ChargesOnKill recorded this accepted kill before the explosion samples its conditions.

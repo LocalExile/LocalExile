@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using Microsoft.Data.Sqlite;
@@ -46,11 +47,39 @@ public sealed class EffectRulesEngineTests
         const string testQuantityId = "effect_rules_test_formula";
         Assert.Null(EffectRules.GetRule(testRuleStat));
 
+        const string phasingStat = "phasing_for_4_seconds_on_kill_%";
+        static Player Actor(string league, params string[] members)
+        {
+            var definition = new League(league, league, false, false) { Modules = members };
+            return new Player(new(99, "mod-hooks-test", 100, 100, 100, 100, null, []), 1, 1)
+            {
+                Instance = new(), LeagueModule = new(definition, ServerLeagues.ModulesOf(definition)), PlayerLife = 100,
+            };
+        }
+        var player = Actor("Custom", "Core/Game", modId);
+        var standard = Actor("Standard", "Core/Game");
+        static bool GrantsPhasing(Player actor)
+        {
+            actor.PhasingUntil = 0;
+            EffectRules.Configure(actor, key => key == Stat.PhasingFor4SecondsOnKillPct ? 100 : 0);
+            EffectRules.RunAfterKillRecovery(actor, new ChargeEvent.Kill(MonsterRarity.Normal));
+            return actor.PhasingUntil > Game.AreaTime(actor);
+        }
+
+        static bool GainsFrenzy(Player actor)
+        {
+            var session = Game.ChargesOf(actor);
+            session.State.Clear();
+            session.Admit(1, [new ChargeEvent.Hit(false, false, true, MonsterRarity.Normal)],
+                stat => stat == Stat.AddFrenzyChargeOnSkillHitPct ? 100 : 0, static () => default, true, new Random(1));
+            return session.Effective(ChargeType.Frenzy) == 1;
+        }
+
         int baseRev = EffectRules.Revision;
         int baseSkillStatsCount = GameData.FxSkillStats.Count;
         string json = """
         {
-          "disable_rules": ["phasing_on_kill"],
+          "disable_rules": ["phasing_on_kill", "random_charge_each_second_stationary", "frenzy_on_skill_hit"],
           "rules": [
             {
               "id": "custom_test_onslaught_on_kill",
@@ -67,11 +96,26 @@ public sealed class EffectRulesEngineTests
         }
         """;
 
-        using (var _ = ModFxData.LoadJson(modId, json, ownHandle: true))
+        Assert.True(GrantsPhasing(player));
+        Assert.True(GrantsPhasing(standard));
+        using (ModFxData.LoadJson(modId, json))
         {
             Assert.NotEqual(baseRev, EffectRules.Revision);
-            Assert.NotNull(EffectRules.GetRule(testRuleStat));
-            Assert.Null(EffectRules.GetRule("phasing_for_4_seconds_on_kill_%"));
+            Assert.NotNull(EffectRules.GetRule(testRuleStat, player.LeagueModule));
+            Assert.Null(EffectRules.GetRule(testRuleStat, standard.LeagueModule));
+            Assert.Null(EffectRules.GetRule(phasingStat, player.LeagueModule));
+            Assert.NotNull(EffectRules.GetRule(phasingStat, standard.LeagueModule));
+            Assert.Equal(!EffectRules.Enabled, GainsFrenzy(player));
+            Assert.True(GainsFrenzy(standard));
+            Assert.False(GrantsPhasing(player));
+            Assert.True(GrantsPhasing(standard));
+            Assert.DoesNotContain(EffectRules.PeriodicsFor(player), p => p.Stat == Stat.GainRandomChargePerSecondWhileStationary);
+            Assert.Contains(EffectRules.PeriodicsFor(standard), p => p.Stat == Stat.GainRandomChargePerSecondWhileStationary);
+
+            // An independently disposed C# registration can suppress the same rule.
+            using (EffectRules.Disable(modId, ["phasing_on_kill"]))
+                Assert.Null(EffectRules.GetRule(phasingStat, player.LeagueModule));
+            Assert.Null(EffectRules.GetRule(phasingStat, player.LeagueModule));
             Assert.Equal(baseSkillStatsCount + 1, GameData.FxSkillStats.Count);
 
             var formula = Quantities.For(testQuantityId, ["x"], inDoubles: true);
@@ -80,12 +124,16 @@ public sealed class EffectRulesEngineTests
         }
 
         Assert.Null(EffectRules.GetRule(testRuleStat));
-        Assert.NotNull(EffectRules.GetRule("phasing_for_4_seconds_on_kill_%"));
+        Assert.NotNull(EffectRules.GetRule(phasingStat, player.LeagueModule));
+        Assert.Null(EffectRules.GetRule(testRuleStat, player.LeagueModule));
+        Assert.True(GainsFrenzy(player));
+        Assert.True(GrantsPhasing(player));
+        Assert.True(GrantsPhasing(standard));
         Assert.Equal(baseSkillStatsCount, GameData.FxSkillStats.Count);
+        Assert.Contains(EffectRules.PeriodicsFor(player), p => p.Stat == Stat.GainRandomChargePerSecondWhileStationary);
 
         // Programmatic C# mod hooks: RegisterCondition + RegisterValue + RegisterAction + Add + FireCustomTrigger.
         double observedValue = 0;
-        var player = new Player(new(99, "mod-hooks-test", 100, 100, 100, 100, null, []), 1, 1);
         using (var cond = EffectRules.RegisterCondition(modId, "test_mod_ready", (_, _, _) => true))
         using (var val = EffectRules.RegisterValue(modId, "test_mod_stacks", (_, _, _) => 7))
         using (var act = EffectRules.RegisterAction(modId, new EffectRules.Kind(
@@ -100,10 +148,15 @@ public sealed class EffectRulesEngineTests
         {
             EffectRules.Configure(player, _ => 0);
             Assert.True(EffectRules.Listens(player, EffectRules.What.Custom));
+            EffectRules.FireCustomTrigger(standard, "test_custom_ping");
+            Assert.Equal(0, observedValue);
             EffectRules.FireCustomTrigger(player, "test_custom_ping");
             Assert.Equal(14, observedValue);
         }
-        EffectRules.Configure(player, _ => 0);
+        // Release the owner after disposal too. Existing actors must drop their cached callbacks without a gear change.
+        GameEventOwners.Release(modId, GameEventOwners.ModuleRank);
+        EffectRules.FireCustomTrigger(player, "test_custom_ping");
+        Assert.Equal(14, observedValue);
         Assert.False(EffectRules.Listens(player, EffectRules.What.Custom));
     }
 

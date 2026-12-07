@@ -142,7 +142,10 @@ public static class ChargeGains
     /// <c>rng.Next(3)</c> in the order Endurance, Frenzy, Power.
     /// </summary>
     public static List<Gain> Roll(ChargeEvent e, Func<uint, int> get, WeaponProfile weapon, Random rng) =>
-        Roll(e, get, weapon, rng, EffectRules.Fast.PlayerCharges(e));
+        Roll(e, get, weapon, rng, RulesFor(e, null));
+
+    internal static IReadOnlyList<Rule> RulesFor(ChargeEvent e, Player? owner) =>
+        EffectRules.Enabled ? EffectRules.FastFor(owner).PlayerCharges(e) : LegacyChargeRules.For(e);
 
     internal static List<Gain> Roll(ChargeEvent e, Func<uint, int> get, WeaponProfile weapon, Random rng, IReadOnlyList<Rule> rules)
     {
@@ -248,35 +251,32 @@ public static class ChargeGains
     /// </summary>
     static (double Period, int Count) EachSecond(int value) => (1, value);
 
-    // The same list as the fx tables give it ("interval" rules that give or take charges), each stat at its place in
-    // Periodics so a character's timers keep their slots; a stat only the tables have follows. Null until they load.
-    static volatile IReadOnlyList<Periodic>? tablePeriodics;
+    public static IReadOnlyList<Periodic> ActivePeriodics => PeriodicsFor(null);
+    public static IReadOnlyList<Periodic> KnownPeriodics => ActivePeriodics;
 
-    /// <summary>The periodic charges in use (from the fx tables once loaded).</summary>
-    public static IReadOnlyList<Periodic> ActivePeriodics => tablePeriodics ?? Periodics;
+    internal static IReadOnlyList<Periodic> PeriodicsFor(Player? player) =>
+        EffectRules.Enabled && GameData.Current.Revision != 0 ? EffectRules.PeriodicsFor(player) : Periodics;
 
-    /// <summary>Every periodic charge stat either list has (what a character's charge session watches).</summary>
-    public static IReadOnlyList<Periodic> KnownPeriodics => tablePeriodics ?? Periodics;
-
-    /// <summary>Takes the periodic charges the fx tables describe (FxRules.Periodics), when the game data loads. A stat
-    /// of the list above that the tables do not have keeps its entry.</summary>
-    public static void LoadPeriodics(IReadOnlyList<Periodic> fromTables)
+    internal static IReadOnlyList<Periodic> MergePeriodics(IReadOnlyList<Periodic> fromTables)
     {
-        if (fromTables.Count == 0) { tablePeriodics = null; return; }
-        var merged = new List<Periodic>(Periodics);
+        // Preserve the original roll order. Only the Channelling chance is still implemented solely in C#.
+        var enabled = fromTables.Select(p => p.Stat).ToHashSet();
+        var merged = Periodics.Where(p => p.Stat == Stat.PctChanceToGainEnduranceChargeEachSecondWhileChannelling
+            || enabled.Contains(p.Stat)).ToList();
         foreach (var periodic in fromTables)
         {
             int at = merged.FindIndex(p => p.Stat == periodic.Stat);
             if (at >= 0) merged[at] = periodic;
             else merged.Add(periodic);
         }
-        tablePeriodics = merged;
+        return merged;
     }
 
     /// <summary>The timers of the <see cref="Periodics"/> of one character.</summary>
     public sealed class Timers
     {
         private double[] elapsed = new double[Periodics.Count];
+        IReadOnlyList<Periodic> previous = Periodics;
 
         /// <summary>Advances every timer by <paramref name="seconds"/> of game time and returns the charges that came due.
         /// A timer whose stat is absent or whose condition does not hold is reset. <paramref name="lostRecently"/>: whether
@@ -285,11 +285,22 @@ public static class ChargeGains
             Advance(seconds, get, hitRecently, moving, rng, mineDetonatedRecently: false);
 
         public List<Gain> Advance(double seconds, Func<uint, int> get, bool hitRecently, bool moving, Random rng,
-            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently = null, bool channelling = false)
+            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently = null, bool channelling = false) =>
+            Advance(seconds, get, hitRecently, moving, rng, mineDetonatedRecently, lostRecently, channelling, ActivePeriodics);
+
+        internal List<Gain> Advance(double seconds, Func<uint, int> get, bool hitRecently, bool moving, Random rng,
+            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently, bool channelling, IReadOnlyList<Periodic> periodics)
         {
             var gains = new List<Gain>();
-            var periodics = ActivePeriodics;
-            if (elapsed.Length < periodics.Count) Array.Resize(ref elapsed, periodics.Count);
+            if (!ReferenceEquals(previous, periodics))
+            {
+                var next = new double[periodics.Count];
+                for (int i = 0; i < next.Length; i++)
+                    for (int j = 0; j < previous.Count; j++)
+                        if (previous[j].Stat == periodics[i].Stat) { next[i] = elapsed[j]; break; }
+                previous = periodics;
+                elapsed = next;
+            }
             for (int i = 0; i < periodics.Count; i++)
             {
                 var p = periodics[i];

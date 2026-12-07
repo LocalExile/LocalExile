@@ -62,24 +62,24 @@ public static partial class Game
     /// triggered marks too.)</summary>
     public static bool RuleTriggeredGrant(Player player, WornGrantedSkills.Grant grant)
     {
-        if (grant.Support || !EffectRules.HasCarrierRules(SkillCarrier)
+        if (grant.Support || !EffectRules.HasCarrierRules(player, SkillCarrier)
             || TriggeredSkillExecutorFor(player, grant) is null) return false;
         // Asked for every worn grant whenever the skill list is read: the rule lookup is remembered for the loaded rules.
-        var key = (SkillsFor(player), grant.Effect, grant.Level, EffectRules.Revision);
+        var key = (SkillsFor(player), grant.Effect, grant.Level, EffectRules.CarrierRulesKey(player));
         if (RuleTriggered.TryGetValue(key, out bool known)) return known;
         var stats = GrantedSkillStatsOf(player, grant);
-        bool triggered = EffectRules.CarrierRuleFor(SkillCarrier, stat => stats.GetValueOrDefault(stat), grant.EffectId);
+        bool triggered = EffectRules.CarrierRuleFor(player, SkillCarrier, stat => stats.GetValueOrDefault(stat), grant.EffectId);
         if (RuleTriggered.Count > 4096) RuleTriggered.Clear();
         RuleTriggered[key] = triggered;
         return triggered;
     }
-    static readonly ConcurrentDictionary<(SkillCatalog Skills, int Effect, int Level, int Revision), bool> RuleTriggered = new();
+    static readonly ConcurrentDictionary<(SkillCatalog Skills, int Effect, int Level, int Rules), bool> RuleTriggered = new();
 
     /// <summary>The worn, active, rule-triggered granted skills as carriers of the effect rules. Empty, and nothing
     /// read, while no loaded rule names the carrier.</summary>
     public static IReadOnlyList<EffectRules.Source> TriggeredSkillSources(Player player)
     {
-        if (!EffectRules.HasCarrierRules(SkillCarrier)) return [];
+        if (!EffectRules.HasCarrierRules(player, SkillCarrier)) return [];
         var grants = AllWornGrantedSkillsOf(player);
         if (grants.Count == 0) return [];
         List<EffectRules.Source>? sources = null;
@@ -124,7 +124,7 @@ public static partial class Game
     {
         var skills = TriggeredSkillSources(player);
         List<EffectRules.Source>? all = null;
-        if (EffectRules.HasCarrierRules(ItemCarrier))
+        if (EffectRules.HasCarrierRules(player, ItemCarrier))
         {
             var mods = ItemsFor(player).Mods;
             foreach (var (slot, worn) in ItemsOf(player).EquipmentSnapshot())
@@ -134,7 +134,7 @@ public static partial class Game
                 var lines = OwnLines.GetValue(item, i => OwnLinesOf(i, mods));
                 if (lines.Count == 0) continue;
                 int Get(uint key) => lines.GetValueOrDefault(key);
-                if (!EffectRules.CarrierRuleFor(ItemCarrier, Get)) continue;
+                if (!EffectRules.CarrierRuleFor(player, ItemCarrier, Get)) continue;
                 // The key tells two worn items apart and changes when the item itself does (a new roll is a new item).
                 (all ??= [.. skills]).Add(new(ItemCarrier, (worn.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item)),
                     Get, NoSourceData, item, $"worn item 0x{worn.Id:x}") { ItemId = worn.Id, Slot = slot });
@@ -161,7 +161,7 @@ public static partial class Game
                     if (raw == 0 || scale == 1 || ModScaling.Unscalable(key)) return raw;
                     return (int)Math.Truncate(raw * scale);
                 }
-                if (!EffectRules.CarrierRuleFor(ItemCarrier, Get)) continue;
+                if (!EffectRules.CarrierRuleFor(player, ItemCarrier, Get)) continue;
                 IReadOnlyDictionary<string, double> flaskData = scale == 1
                     ? NoSourceData
                     : new Dictionary<string, double> { ["effect"] = scale * 100 };

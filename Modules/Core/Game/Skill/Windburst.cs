@@ -40,7 +40,7 @@ public static partial class Game
             || parent.Stats.GetValueOrDefault(WindburstDistanceStat) != metres
             || !SkillsFor(player).IsAttack(parent.Effect) || !parent.RequirementsMet
             || PlacedKind(parent) is not (false, false) || parent.Stats.GetValueOrDefault(Stat.IsTotem) != 0
-            || TriggerOnlyReason(parent) is not null
+            || TriggerOnlyReason(parent, player) is not null
             || parent.Supports.FirstOrDefault(s => SupportHas(s, WindburstDistanceStat)) is not { } support
             || SupportCompanionSourceLocked(player, parent, support, WindburstEffect, "HungryLoopSupportedByTornados") is not { } source
             || GemSkillInstanceDisabled(player, source.Effect, source.Id, triggered: true) is not null) return;

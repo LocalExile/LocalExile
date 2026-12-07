@@ -80,7 +80,7 @@ public static partial class Game
                 || IsCrucibleWeaponTriggerEffect(g.EffectId)
                 || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
-            && (RuleTriggeredGrant(player, g) || EffectRules.Fast.Marks(SkillsFor(player), g).Length != 0
+            && (RuleTriggeredGrant(player, g) || EffectRules.FastFor(player).Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
                 || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)

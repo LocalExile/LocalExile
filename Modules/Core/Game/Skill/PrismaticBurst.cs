@@ -53,7 +53,7 @@ public static partial class Game
         if (parentEffect >= 0 && parent.Effect != parentEffect
             || parent.Stats.GetValueOrDefault(trigger) <= 0 || !SkillsFor(player).IsAttack(parent.Effect)
             || PlacedKind(parent) is not (false, false) || parent.Stats.GetValueOrDefault(Stat.IsTotem) != 0
-            || TriggerOnlyReason(parent) is not null || !parent.RequirementsMet
+            || TriggerOnlyReason(parent, player) is not null || !parent.RequirementsMet
             || parent.Supports.FirstOrDefault(s => SupportHas(s, trigger)) is not { } support)
             return;
 

@@ -14,8 +14,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     internal readonly record struct Subscriber(string Owner, int Rank, T Run, long Id)
     {
         // A league's code by the league alone: its list may hold a mod of its name in another case (the mod that brings it).
-        public bool AppliesTo(LeagueRuntime league) => Rank == GameEventOwners.LeagueRank ? league.Id.Equals(Owner, StringComparison.OrdinalIgnoreCase)
-            : Rank == GameEventOwners.ModRank || league.Modules.Contains(Owner);
+        public bool AppliesTo(LeagueRuntime league) => GameEventOwners.AppliesTo(Owner, Rank, league);
     }
 
     ImmutableArray<Subscriber> _subscribers = [];
@@ -103,6 +102,14 @@ public static class GameEventOwners
     /// <summary>The ranks: a league's code, a module, a mod of the leagues that list it, a mod of every league. A host releases
     /// only its own rank, so a league and a module of the same name (Ruthless) do not release each other's.</summary>
     public const int LeagueRank = 0, ModuleRank = 1, LeagueModRank = 2, ModRank = 3;
+
+    /// <summary>Whether a registration made at this host rank runs in the given league.</summary>
+    public static bool AppliesTo(string owner, int rank, LeagueRuntime league) =>
+        AppliesTo(owner, rank, league.Id, league.Modules);
+
+    public static bool AppliesTo(string owner, int rank, string league, IReadOnlySet<string> modules) =>
+        rank == LeagueRank ? league.Equals(owner, StringComparison.OrdinalIgnoreCase)
+        : rank == ModRank || modules.Contains(owner);
 
     public static void Register(IOwned gameEvent) => ImmutableInterlocked.Update(ref _events, e => e.Add(gameEvent));
 

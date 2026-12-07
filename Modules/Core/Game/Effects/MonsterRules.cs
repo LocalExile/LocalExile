@@ -9,29 +9,19 @@ public static partial class Game
     // rules are cached by Effects snapshot so ordinary monsters with no rule stats pay one lookup.
 
     sealed record CompiledMonsterTable(
-        int Revision,
         FxRules.MonsterRule[] Active,
         FxRules.MonsterRule[] Hit,
         FxRules.MonsterRule[] WhenHit,
         FxRules.MonsterRule[] Death);
 
-    static CompiledMonsterTable _monsterRuleTable = new(-1, [], [], [], []);
+    static readonly RuleTable<FxRules.MonsterRule[], CompiledMonsterTable> MonsterTables = new();
 
-    static CompiledMonsterTable CurrentMonsterRules()
-    {
-        int rev = EffectRules.Revision;
-        var cached = Volatile.Read(ref _monsterRuleTable);
-        if (cached.Revision == rev) return cached;
-        var all = EffectRules.MonsterRules;
-        var built = new CompiledMonsterTable(
-            rev,
+    static CompiledMonsterTable CurrentMonsterRules(LeagueRuntime? league) =>
+        MonsterTables.GetValue(EffectRules.MonsterRulesFor(league), static all => new(
             [.. all.Where(r => r.Trigger == "active")],
             [.. all.Where(r => r.Trigger == "hit")],
             [.. all.Where(r => r.Trigger == "when_hit")],
-            [.. all.Where(r => r.Trigger == "death")]);
-        Volatile.Write(ref _monsterRuleTable, built);
-        return built;
-    }
+            [.. all.Where(r => r.Trigger == "death")]));
 
     sealed class MonsterRuleState
     {
@@ -253,7 +243,7 @@ public static partial class Game
         bool spell, bool critical, bool blocked, bool melee, double now)
     {
         if (m.Dead || m.Life == 0) return;
-        var table = CurrentMonsterRules();
+        var table = CurrentMonsterRules(LeagueFor(player));
         if (table.Hit.Length == 0) return;
         var rng = AreaRng(player);
         foreach (var rule in table.Hit)
@@ -270,7 +260,7 @@ public static partial class Game
         bool spell, bool critical, bool melee, double now)
     {
         if (m.Dead || m.Life == 0) return;
-        var table = CurrentMonsterRules();
+        var table = CurrentMonsterRules(LeagueFor(player));
         if (table.WhenHit.Length == 0) return;
         var rng = AreaRng(player);
         foreach (var rule in table.WhenHit)
@@ -285,7 +275,7 @@ public static partial class Game
     /// <summary>Fires monster <c>death</c> rules once when monster <paramref name="dead"/> dies.</summary>
     public static void MonsterDeathRulesLocked(GameArea area, uint monsterId, SpawnedMonster dead, Player? killer, double now)
     {
-        var table = CurrentMonsterRules();
+        var table = CurrentMonsterRules(area.League);
         if (table.Death.Length == 0) return;
         var state = MonsterRuleStates.GetOrCreateValue(dead);
         if (state.DeathRulesFired) return;
@@ -303,7 +293,7 @@ public static partial class Game
     /// <summary>Steps standing (<c>active</c>) monster rules and expires timed monster-rule grants in the area.</summary>
     public static void StepMonsterRulesLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now)
     {
-        var table = CurrentMonsterRules();
+        var table = CurrentMonsterRules(area.League);
         bool hasStore = AreaMonsterGrants.TryGetValue(area, out var grantState);
         if (table.Active.Length == 0 && !hasStore) return;
         grantState ??= AreaMonsterGrants.GetOrCreateValue(area);

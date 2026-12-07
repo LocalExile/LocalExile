@@ -18,7 +18,7 @@ public static class FxRules
 
     static readonly Dictionary<string, string> Triggers = new(StringComparer.Ordinal)
     {
-        ["hit"] = "hit", ["kill"] = "kill", ["when_hit"] = "when_hit", ["block"] = "block", ["stun"] = "stun",
+        ["hit"] = "hit", ["kill"] = "kill", ["kill_after_recovery"] = "kill_after_recovery", ["when_hit"] = "when_hit", ["block"] = "block", ["stun"] = "stun",
         ["skill_use"] = "skill_use", ["active"] = "worn", ["skill_hit"] = "skill_hit", ["flask_use"] = "flask_use",
         ["inflict"] = "inflict", ["item_use"] = "item_use",
         ["area_enter"] = "area_enter", ["area_made"] = "area_made", ["critical"] = "hit", ["custom"] = "custom", ["death"] = "death",
@@ -83,7 +83,8 @@ public static class FxRules
     {
         var result = new List<Compiled>();
         var ords = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var row in rows)
+        var recoveryPositions = new HashSet<long>();
+        foreach (var row in rows.OrderBy(r => r.Position))
         {
             if (row.Status == "not built") continue;
             if (skipIds is not null && skipIds.Contains(row.Id)) continue;
@@ -96,6 +97,9 @@ public static class FxRules
             try
             {
                 var rule = Engine(row);
+                if (row.When[0].Trigger == "kill_after_recovery"
+                    && (row.Position is not long position || !recoveryPositions.Add(position)))
+                    throw new FormatException("a kill_after_recovery rule needs a unique position");
                 // A summed chance is one rule for all its stats (its sources), not one for each.
                 bool summed = rule["chance"] is JsonObject chance && chance.ContainsKey("sum");
                 bool single = summed || row.Sources.Count == 1;
@@ -548,6 +552,8 @@ public static class FxRules
             {
                 case "chance":
                     Whole(condition);
+                    if (with.ContainsKey("roll")) rule["roll"] = Word("roll")
+                        ?? throw new FormatException("a chance roll mode must have a name");
                     // {"from":"sum","of":[{"stat":...,"when":"attack"}, ...],"skill":true}: several stats, one roll.
                     if (with["percent"] is JsonObject { } percent && percent["from"]?.GetValue<string>() == "sum")
                     {

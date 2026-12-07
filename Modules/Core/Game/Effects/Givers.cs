@@ -108,13 +108,13 @@ public static partial class Game
         int areaLevel = ServerLevels.AreaLevel(player.Layout.Id);
 
         // 1. Area carrier: map mods, scarabs, fragments, and Atlas passives (MapModsOf + KeptAreaStats).
-        if (EffectRules.HasCarrierRules(AreaCarrier))
+        if (EffectRules.HasCarrierRules(player, AreaCarrier))
         {
             var mods = MapModsOf(player);
             if (mods is not null)
             {
                 int Get(uint key) => mods.Get(key);
-                if (EffectRules.CarrierRuleFor(AreaCarrier, Get))
+                if (EffectRules.CarrierRuleFor(player, AreaCarrier, Get))
                 {
                     var data = new Dictionary<string, double>
                     {
@@ -131,7 +131,7 @@ public static partial class Game
                 foreach (var (key, value) in kept)
                     if (key >= 1 && key <= Stats.Names.Count) byId[key] = byId.GetValueOrDefault(key) + value;
                 int Get(uint key) => byId.GetValueOrDefault(key);
-                if (EffectRules.CarrierRuleFor(AreaCarrier, Get))
+                if (EffectRules.CarrierRuleFor(player, AreaCarrier, Get))
                 {
                     var data = new Dictionary<string, double> { ["area_level"] = areaLevel };
                     (all ??= [.. baseSources]).Add(new(AreaCarrier, ("area-kept", kept), Get, data, kept, "area stats"));
@@ -140,7 +140,7 @@ public static partial class Game
         }
 
         // 2. Passive carrier: all allocated tree, ascendancy, descendancy, anointed, and cluster notable passives.
-        if (EffectRules.HasCarrierRules(PassiveCarrier))
+        if (EffectRules.HasCarrierRules(player, PassiveCarrier))
         {
             var (_, byGraphId) = PassiveMaps();
             var c = player.Character;
@@ -158,7 +158,7 @@ public static partial class Game
         }
 
         // 3. Buff carrier: active timed buffs, core player buffs (onslaught, phasing, arcane_surge, fortify), and AreaBuffs.
-        if (EffectRules.HasCarrierRules(BuffCarrier))
+        if (EffectRules.HasCarrierRules(player, BuffCarrier))
         {
             double now = AreaTime(player);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

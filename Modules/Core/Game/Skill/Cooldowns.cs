@@ -349,7 +349,7 @@ public static partial class Game
                 double acceptedAt = AreaTime(player);
                 if (reserve && !TryPlanStanceLocked(player, requestedSkill, effect, acceptedAt, out stancePlan)) return false;
             }
-            if (!triggered && skillId is ushort manual && TriggerOnlyReason(SupportedSkill(player, manual)) is not null) return false;
+            if (!triggered && skillId is ushort manual && TriggerOnlyReason(SupportedSkill(player, manual), player) is not null) return false;
             // A guard skill shares one cooldown with the other guard skills, and its own buff has to be over before a
             // new one starts: Immortal Call's cooldown does not recover during its effect, so it is ready again only
             // after the buff and its 3 s cooldown (real game and Path of Building). Refuse here, before a cooldown use,

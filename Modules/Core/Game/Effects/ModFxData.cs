@@ -176,8 +176,7 @@ public static class ModFxData
         var handles = new List<IDisposable>();
         try
         {
-            if (disableRules.Count > 0) handles.Add(EffectRules.Disable(disableRules));
-            if (rules.Count > 0) handles.Add(EffectRules.Add(rules));
+            if (rules.Count > 0 || disableRules.Count > 0) handles.Add(EffectRules.ApplyOverlay(owner, rules, disableRules));
             if (modifiers.Count > 0) handles.Add(StatConditions.AddOverlay(modifiers));
             if (quantities.Count > 0) handles.Add(Quantities.SetScoped(quantities));
             if (skillStats.Count > 0 || aliases.Count > 0 || perAttribute.Count > 0 || itemLocal.Count > 0

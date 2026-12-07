@@ -81,7 +81,7 @@ public static partial class Game
                 return null;
             }
             var source = SupportedSkill(player, skill);
-            if (PlacedKind(source) != (false, false) || IsTotemSkill(player, skill) || TriggerOnlyReason(source) is not null)
+            if (PlacedKind(source) != (false, false) || IsTotemSkill(player, skill) || TriggerOnlyReason(source, player) is not null)
                 return null;
 
             var identity = PlayerInventories.GemIdentity(pact.Source.SourceGem!);

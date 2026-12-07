@@ -211,8 +211,7 @@ public static partial class Game
             if (GrantKillBuffsLocked(player, monster, meleeKill, now, random))
                 session.EnqueueLater(() => SendWardBreak(player));
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);
-            ChargesOnKill(player, monster, killSkill);
-            if (RecoverOnKill(player, monster, tinctureKill) is int deathEpoch)
+            if (ApplyKillChargesAndRecovery(player, monster, killSkill, tinctureKill) is int deathEpoch)
                 session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
             QueueEquipmentKillTriggersLocked(player, monster, position);
             var explosionStats = PlayerStatValues(player);

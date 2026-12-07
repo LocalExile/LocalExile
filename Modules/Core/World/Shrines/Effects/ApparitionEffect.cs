@@ -97,7 +97,7 @@ public sealed class ApparitionEffect : IShrineEffect
         byte level = ShrineManager.AreaLevel(player);
         var catalog = SkillsFor(player);
         var modifiers = !p.Claimed && MapModsOf(player) is { } map
-            ? new MonsterModEffects(MapMonsterEffects(map)).Combine(MapBossEffects(map)) : MonsterModEffects.None;
+            ? new MonsterModEffects(MapMonsterEffects(map, LeagueFor(player))).Combine(MapBossEffects(map)) : MonsterModEffects.None;
         double damageFactor = !p.Claimed && MapDevices.IsMapArea(player.Layout.Hash) ? Monsters.MapBossScaling(level).Damage : 1;
         attacks.Clear();
         foreach (int effect in p.Payloads.Prepend(p.Primary))

@@ -105,7 +105,7 @@ public static partial class Game
             // The rules: the flask was used (its own "when used" lines and the character's), and its "during Effect"
             // lines hold from the next stat phase.
             RaiseCombatEvent(player, new ChargeEvent.FlaskUse(flask.Id, "utility"));
-            if (EffectRules.HasCarrierRules(ItemCarrier)) TellStatsUpdated(player);
+            if (EffectRules.HasCarrierRules(player, ItemCarrier)) TellStatsUpdated(player);
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalFlaskConsumesXFrenzyChargesOnUse) is > 0 and var frenzyCost)
             {
@@ -374,7 +374,7 @@ public static partial class Game
             () => RecomputePoolsAndSpeed(player), out _);
         bool geniusEnded = EndAlchemistsGeniusIfDue(player, now, dead);
         if (ended.Count == 0 && !geniusEnded) return;
-        if (ended.Count > 0 && EffectRules.HasCarrierRules(ItemCarrier)) TellStatsUpdated(player);   // its "during Effect" rules end
+        if (ended.Count > 0 && EffectRules.HasCarrierRules(player, ItemCarrier)) TellStatsUpdated(player);   // its "during Effect" rules end
         var state = Automation(player);
         foreach (var effect in ended)
         {

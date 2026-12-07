@@ -368,8 +368,14 @@ public static partial class Game
         EffectRules.Register(new("phasing", ["seconds", "radius"], ["to", "flags"], fire =>
         {
             double seconds = fire.Number("seconds");
+            string target = fire.Word("to") ?? "self";
+            if (target == "self")
+            {
+                if (!fire.Conn.Closed && !fire.Conn.LeavingArea) GainPhasing(fire.Conn, seconds);
+                return;
+            }
             bool excludeSelf = TargetFlag(fire.Word("flags"), "exclude_self");
-            foreach (var recipient in ResolvePlayersLocked(fire.Conn, fire.Word("to") ?? "self", fire.Number("radius"), excludeSelf, ProjectileWorldTime(fire.Conn)))
+            foreach (var recipient in ResolvePlayersLocked(fire.Conn, target, fire.Number("radius"), excludeSelf, ProjectileWorldTime(fire.Conn)))
                 GainPhasing(recipient, seconds);
         }, (parameter, word) => parameter != "to" || AllyTarget(word))
         {
@@ -387,7 +393,7 @@ public static partial class Game
             string does = fire.Word("does") ?? "gain";
             string to = fire.Word("to") ?? "self";
             int count = (int)Math.Round(fire.Number("count"));
-            if (IsCountedCharge(word))
+            if (EffectRules.CountedFor(fire.Conn).ContainsKey(word))
             {
                 if (to != "self") return true;
                 switch (does)
@@ -424,7 +430,7 @@ public static partial class Game
         {
             "does" => word is "gain" or "to_maximum" or "lose_all" or "lose_one",
             "to" => AllyOrMinionTarget(word),
-            "type" => word == "random" || IsCountedCharge(word) || Enum.TryParse<ChargeType>(word, ignoreCase: true, out _),
+            "type" => word == "random" || Enum.TryParse<ChargeType>(word, ignoreCase: true, out _),
             _ => true,
         })
         {

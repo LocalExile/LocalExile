@@ -60,7 +60,7 @@ public sealed partial class DeepwaterModule
                     ? cursedEffects.MonsterStats.Where(stat => stat.Key != element).ToDictionary()
                     : cursedEffects.MonsterStats;
                 var effects = planned is { Voyage: true } && planned.Size == board.Size
-                    ? CellEffects(planned, level, monsterStats)
+                    ? CellEffects(planned, level, monsterStats, Program.LeagueFor(player))
                     : default;
                 var cellRules = planned is not null && planned.Size == board.Size
                     ? DeepwaterChartStats.BuildFor(planned)
@@ -188,7 +188,7 @@ public sealed partial class DeepwaterModule
     /// arrays: the monsters' map mods with the level's more life and Cursed Ducat stats, and the drops' quantity and rarity
     /// factors (the cell's increased quantity and rarity, and the border mods' more rarity, G).</summary>
     static (MonsterModSet?[]? Mods, double[]? Quantity, double[]? Rarity) CellEffects(DeepwaterPlan plan, int level,
-        IReadOnlyDictionary<uint, int>? cursedMonsterStats)
+        IReadOnlyDictionary<uint, int>? cursedMonsterStats, LeagueRuntime league)
     {
         int count = plan.CellStats.Count;
         var mods = new MonsterModSet?[count];
@@ -197,7 +197,7 @@ public sealed partial class DeepwaterModule
         for (int i = 0; i < count; i++)
         {
             var map = new MapMods(plan.CellStats[i]);
-            mods[i] = DeepwaterMonsters.ModsFor(level, global::Game.MapMonsterEffects(map), cursedMonsterStats);
+            mods[i] = DeepwaterMonsters.ModsFor(level, global::Game.MapMonsterEffects(map, league), cursedMonsterStats);
             quantity[i] = Math.Max(0, 100 + map.Quantity) / 100.0;
             rarity[i] = Math.Max(0, 100 + map.Rarity) / 100.0 * Math.Max(0, 100 + map.Get(Stat.ChartItemDropRarityPlusPctFinalFromBorderModifier)) / 100.0;
         }

@@ -19,6 +19,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     /// <summary>PoE's "recently": the last 4 seconds.</summary>
     public const double RecentlySeconds = 4;
 
+    internal Player? Owner { get; init; }
     public Charges.State State { get; } = state ?? new();
     public ChargeDegeneration Degeneration { get; } = new();
     internal Func<DamageTakenWindow>? DegenerationDamageTime { get; init; }
@@ -73,7 +74,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         get
         {
             if (Pending || Holds) return true;
-            var periodics = ChargeGains.KnownPeriodics;
+            var periodics = ChargeGains.PeriodicsFor(Owner);
             for (int i = 0; i < periodics.Count; i++)
                 if (Observed(periodics[i].Stat) != 0) return true;
             return false;
@@ -106,7 +107,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             Record(Charges.ConversionFlag(type));
             Record(Charges.MinimumConversionFlag(type));
         }
-        foreach (var p in ChargeGains.KnownPeriodics) Record(p.Stat);
+        foreach (var p in ChargeGains.PeriodicsFor(Owner)) Record(p.Stat);
         foreach (uint name in ChargeTriggers.Observed) Record(name);
         Record(Stat.KeystoneQuietMight);
         Record(Stat.KeystoneConduit);
@@ -197,7 +198,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             while (stats is not null && events.TryDequeue(out var e)) ApplyEvent(e, now, stats, weapon, rng, log);
             if (!inTown)
                 foreach (var gain in timers.Advance(elapsed, Observed, now - LastHitAt <= RecentlySeconds, moving, rng,
-                             mineDetonatedRecently, type => now - lastLost[(int)type] <= RecentlySeconds, channelling))
+                             mineDetonatedRecently, type => now - lastLost[(int)type] <= RecentlySeconds, channelling, ChargeGains.PeriodicsFor(Owner)))
                     Apply(gain, now, rng, log);
         }
         return Finish(now, log, rng);
@@ -262,7 +263,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         if (e is ChargeEvent.Hit { Primary: true, Skill: { } skill }
             && skill(Stat.FrenzyConsumeChargesToOnslaughtForMsPerCharge) is > 0 and var perCharge)
             FrenzyOfOnslaughtHit(now, perCharge, rng, log);
-        foreach (var gain in ChargeGains.Roll(e, stats, weapon(), rng)) Apply(gain, now, rng, log);
+        foreach (var gain in ChargeGains.Roll(e, stats, weapon(), rng, ChargeGains.RulesFor(e, Owner))) Apply(gain, now, rng, log);
     }
 
     void FrenzyOfOnslaughtHit(double now, int perCharge, Random rng, List<string> log)

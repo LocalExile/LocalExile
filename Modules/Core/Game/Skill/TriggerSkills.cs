@@ -53,7 +53,9 @@ public static partial class Game
             _ => s.Effect.Id == "SupportCastWhenDamageTaken",
         });
 
-    public static string? TriggerOnlyReason(SupportedGem gem)
+    public static string? TriggerOnlyReason(SupportedGem gem) => TriggerOnlyReason(gem, null);
+
+    static string? TriggerOnlyReason(SupportedGem gem, Player? player)
     {
         if (gem.WornGrant is { EffectId: JunBloodRageEffect })
             return "the granting item triggers Blood Rage when you kill an enemy";
@@ -78,7 +80,7 @@ public static partial class Game
         if (GolemStat(gem.Stats, Stat.CastOnLoseCatsStealth) != 0)
             return "this skill can only trigger when Cat's Stealth is lost";
         // A granted skill an effect rule triggers (a row keyed by one of its own stats) is never used by hand.
-        if (gem.WornGrant is { } worn && EffectRules.CarrierRuleFor(SkillCarrier, key => GolemStat(gem.Stats, key), worn.EffectId))
+        if (gem.WornGrant is { } worn && EffectRules.CarrierRuleFor(player, SkillCarrier, key => GolemStat(gem.Stats, key), worn.EffectId))
             return "this skill is triggered by the item that grants it";
         if (gem.Supports.Any(s => s.Effect.Id == "SupportCastWhenDamageTaken"))
             return "this skill can only trigger when damage is taken";
@@ -179,7 +181,7 @@ public static partial class Game
             if (IsRelicSkill(effect)) return "Summon Elemental Relic triggers automatically; manual use is unavailable";
         }
         if (gem.Supports.Any(s => s.Effect.Added.Contains(36)
-            && EffectRules.Fast.TriggersOnBlock(s.Stats)))
+            && EffectRules.FastFor(player).TriggersOnBlock(s.Stats)))
             return "this socketed spell triggers when you block";
         if (GolemStat(gem.Stats, Stat.SpellUncastableIfTriggerable) != 0
             || gem.Supports.Any(s => s.Effect.Added.Contains(36)))

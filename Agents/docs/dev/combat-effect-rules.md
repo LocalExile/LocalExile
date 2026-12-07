@@ -17,11 +17,14 @@ A character or hostile monster with a chance to gain a Frenzy Charge on skill hi
 For a player, the chance is the sum of the character's stat and the stat on the skill used (`"skill": true`). For a monster, the chance comes from its own effects, including modifiers supplied by its map. `ord` numbers rows **within** a rule; `fx_rules.position` orders the rules of one event **for each actor**.
 [Player events](../../../Modules/Core/Game/Combat/Resources/Charges.cs) · [Monster hits & rules](../../../Modules/Core/Game/Effects/MonsterRules.cs)
 
-## Unified parts architecture
+## Phasing on Kill
 
-The single unified engine executes all `392` active `fx_rules` across `17` triggers (`fx_triggers`), `34` conditions (`fx_conditions`), `23` actions (`fx_actions`), `11` targets (`fx_targets`), `10` value modes (`fx_values`), `6` timers (`fx_timers`), `9` source kinds (`fx_givers`), and `5` rate/stack limits (`fx_limits`). There is no dual-engine toggle or fallback C# rule list.
+Direct and projectile kills run `phasing_on_kill` after kill recovery, if the player survives. Its chance uses the area's integer percent roll. Zero chance skips the draw. Every positive chance draws once, including a guaranteed grant. The row's duration goes to the existing Phasing buff handler.
 
-For a new effect that fits the shipped parts:
+Setting `Game_EFFECT_RULES=0` before Gateway starts selects the original charge and Phasing implementations. The default uses the world rows. Compare both the effect and the next random draw when migrating a family. [Framework design](effect-rules-design.md)
+
+## Adding a rule
+
 1. Author a pending SQL update in `sql/updates/pending_world/` (or ship a data-only `fx_rules.json` bundle in a mod via `ModFxData`).
 2. Assign a stable `fx_rules.id`, `status = 'built'`, valid `fx_rule_sources`, `fx_rule_when`, `fx_rule_if`, and `fx_rule_do` rows, and a unique `position` when order matters within an event.
 3. Reload or reopen `world.db`; validation runs on `GameData.Current` via `EffectRules.Validate`.
@@ -31,7 +34,7 @@ For a new effect that fits the shipped parts:
 Open PowerShell in the checkout folder that contains `GameServer.slnx` and run the verification tests with the .NET 10 SDK:
 
 ```powershell
-dotnet test tests/GameServer.Gateway.Tests/GameServer.Gateway.Tests.csproj --filter "FullyQualifiedName~ChargeWorldRuleTests|FullyQualifiedName~EffectRulesEngineTests"
+dotnet test tests/GameServer.Gateway.Tests/GameServer.Gateway.Tests.csproj --filter "FullyQualifiedName~ChargeWorldRuleTests|FullyQualifiedName~EffectRulesEngineTests|FullyQualifiedName~CharmPhasingTests"
 ```
 
 - `ChargeWorldRuleTests.Disabling_one_hit_rule_on_reload_changes_both_actors` opens a temporary world database, commits live SQL edits (`UPDATE fx_rules SET enabled = 0 WHERE id = 'frenzy_on_skill_hit'`), calls `GameData.Reload`, and verifies both player and monster hit rolls reflect the SQL change.

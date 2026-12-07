@@ -29,7 +29,7 @@ public static partial class Game
 
     static void CastSocketedSpellOnBlock(Player player, double now, SpawnedMonster? attacker)
     {
-        var rules = EffectRules.Fast;
+        var rules = EffectRules.FastFor(player);
         if (!rules.HasBlockRules || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
             || player.PlayerLife == 0 || player.PendingTransfer is not null) return;
         foreach (var trigger in EquippedBlockTriggers(player, rules))
@@ -48,7 +48,7 @@ public static partial class Game
                     || GemSkillInstanceDisabled(player, source.Effect, source.Id, triggered: true) is not null) continue;
                 var session = ProjectilesFor(player);
                 bool Current() => session.Active && CurrentGameWork && player.ProjectileActive(state.Epoch)
-                    && ReferenceEquals(state.Rules, CombatLifetime) && ReferenceEquals(rules, EffectRules.Fast)
+                    && ReferenceEquals(state.Rules, CombatLifetime) && ReferenceEquals(rules, EffectRules.FastFor(player))
                     && !player.Paused && !player.LeavingArea && player.PendingTransfer is null && player.PlayerLife > 0
                     && SameTriggerSource(gem, SupportedSkill(player, source.Id));
                 var here = player.Walk.Position(now);

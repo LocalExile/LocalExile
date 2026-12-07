@@ -8,12 +8,7 @@ public static partial class Game
     /// "lose_one", which stops the rest of its rule when none is held.</summary>
     public sealed record CountedCharge(string Name, uint EveryStat, double SecondsPerUnit, int Count, uint MaximumStat);
 
-    static volatile Dictionary<string, CountedCharge> _countedCharges = new(StringComparer.Ordinal);
-
-    public static void LoadCountedCharges(IEnumerable<CountedCharge> charges) =>
-        _countedCharges = charges.ToDictionary(c => c.Name, StringComparer.Ordinal);
-
-    public static bool IsCountedCharge(string? name) => name is not null && _countedCharges.ContainsKey(name);
+    public static bool IsCountedCharge(string? name) => name is not null && EffectRules.CountedFor(null).ContainsKey(name);
 
     sealed class CountedState { public int Count; public double Last = double.NaN; }
     static readonly RuleTable<Player, Dictionary<string, CountedState>> CountedOf = new();
@@ -22,7 +17,7 @@ public static partial class Game
     /// nothing ticks; at the maximum nothing builds up, and the next one starts counting when one is spent.</summary>
     internal static int CountedChargesLocked(Player player, string name, double now)
     {
-        if (!_countedCharges.TryGetValue(name, out var kind)) return 0;
+        if (!EffectRules.CountedFor(player).TryGetValue(name, out var kind)) return 0;
         var stats = StatSourceValues(player);
         int maximum = stats.GetValueOrDefault(kind.MaximumStat);
         var all = CountedOf.GetOrCreateValue(player);
@@ -46,7 +41,7 @@ public static partial class Game
 
     internal static void GainCountedChargesLocked(Player player, string name, int count, double now)
     {
-        if (count <= 0 || !_countedCharges.TryGetValue(name, out var kind)) return;
+        if (count <= 0 || !EffectRules.CountedFor(player).TryGetValue(name, out var kind)) return;
         int maximum = StatSourceValues(player).GetValueOrDefault(kind.MaximumStat);
         CountedChargesLocked(player, name, now);
         if (CountedOf.TryGetValue(player, out var all) && all.TryGetValue(name, out var state))

@@ -458,7 +458,7 @@ public static partial class Game
     {
         var result = new Dictionary<uint, int>();
         if (MapModsOf(player) is { } mods)
-            foreach (var grant in EffectRules.AreaGrants)
+            foreach (var grant in EffectRules.AreaGrantsFor(LeagueFor(player)))
                 if (grant.Target == "area" && mods.Get(grant.Stat) is int has and not 0)
                     foreach (var (stat, value) in BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has))
                         result[stat] = ActorScale.Saturate((long)result.GetValueOrDefault(stat) + value);

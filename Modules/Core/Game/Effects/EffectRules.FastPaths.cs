@@ -6,6 +6,9 @@ using GameServer.Storage;
 
 public static partial class EffectRules
 {
+    // Read once at startup. Families with a C# fallback use it when the setting is 0.
+    internal static readonly bool Enabled = Environment.GetEnvironmentVariable("Game_EFFECT_RULES") != "0";
+
     /// <summary>Fast-path compiled tables for hot per-hit / per-kill / per-block charge, recovery, onslaught,
     /// mark, and block-trigger rules inside the unified data-driven engine.</summary>
     public sealed class FastPathSet
@@ -178,6 +181,7 @@ public static partial class EffectRules
         internal static bool IsFastPathCandidate(GameDataStore.FxRuleRow row)
         {
             if (row.Id == "granted_mark") return true;
+            if (row.When.Count == 1 && row.When[0].Trigger == "kill_after_recovery") return false;
             if (row.Position is not null) return true;
             if (row.When.Count == 0 || row.Do.Count == 0) return false;
             string trigger = row.When[0].Trigger;
@@ -449,6 +453,7 @@ public static partial class EffectRules
                 ("hit", "enemy_frozen") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Frozen: true },
                 ("hit", "enemy_bleeding") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Bleeding: true },
                 ("hit", "enemy_no_armour") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { NoArmour: true },
+                ("hit", "enemy_no_evasion") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { NoEvasion: true },
                 ("hit", "enemy_marked") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Marked: true },
                 ("hit", "enemy_killed") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Killed: true },
                 ("hit", "self_bleeding") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { SelfBleeding: true },
@@ -519,24 +524,31 @@ public static partial class EffectRules
         get
         {
             var snapshot = GameData.Current;
-            int added = Volatile.Read(ref _addedVersion);
+            int added = Volatile.Read(ref _globalVersion);
             var cached = _fastCache;
             if (cached is not null && cached.Revision == snapshot.Revision && cached.OverlayVersion == added)
                 return cached.Set;
-            if (added == 0 && _added.Length == 0 && _disabled.Count == 0)
-            {
-                var built = FastTables.GetValue(snapshot, static s => new(s.FxRules));
-                _fastCache = new(snapshot.Revision, added, built);
-                return built;
-            }
             lock (Gate)
             {
-                var set = new FastPathSet(EffectiveRowsLocked(snapshot.FxRules));
-                _fastCache = new(snapshot.Revision, Volatile.Read(ref _addedVersion), set);
+                snapshot = GameData.Current;
+                added = _globalVersion;
+                cached = _fastCache;
+                if (cached is not null && cached.Revision == snapshot.Revision && cached.OverlayVersion == added)
+                    return cached.Set;
+                var rows = EffectiveRowsLocked(snapshot.FxRules);
+                var set = ReferenceEquals(rows, snapshot.FxRules)
+                    ? FastTables.GetValue(snapshot, static s => new(s.FxRules))
+                    : new FastPathSet(rows);
+                _fastCache = new(snapshot.Revision, added, set);
                 return set;
             }
         }
     }
+
+    internal static FastPathSet FastFor(Player? player) =>
+        _scopedCount == 0 || player is null ? Fast : CurrentFor(player).Fast;
+    internal static FastPathSet FastFor(LeagueRuntime? league) =>
+        _scopedCount == 0 || league is null ? Fast : Current(league).Fast;
 
     /// <summary>The mark family prefix for a triggered mark granted skill id (or null if not a triggered mark).</summary>
     public static string? MarkFamily(string effect)
@@ -555,10 +567,10 @@ public static partial class EffectRules
         var fast = FastTables.GetValue(snapshot, static s => new(s.FxRules));
         var errors = new List<string>();
         var counted = FxRules.CountedCharges(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"counted {rule}: {why}"));
-        Game.LoadCountedCharges(counted);
+        var countedKinds = counted.ToDictionary(c => c.Name, StringComparer.Ordinal);
         foreach (var compiled in FxRules.Compile(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"{rule}: {why}")))
         {
-            try { _ = Parse(compiled.Stat, compiled.Ord, compiled.Json); }
+            try { _ = Parse(compiled.Stat, compiled.Ord, compiled.Json, countedKinds); }
             catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
             { errors.Add($"{compiled.Rule} ({compiled.Stat}): {e.Message}"); }
         }
@@ -602,7 +614,7 @@ public static partial class Game
     {
         if (target.Dead || target.Life == 0 || !target.Hostile
             || player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.Paused) return;
-        var rules = EffectRules.Fast;
+        var rules = EffectRules.FastFor(player);
         bool rare = target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
         if (rules.NeedsRareHit && !rare) return;
         foreach (var source in MarksForHit(player, rules))

@@ -1236,8 +1236,17 @@ public static partial class Game
             if (RandomRolls.Chance(effects[Stat.AddPowerChargeOnSkillHitPct], 100, random))
                 GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
         }
+        if (!EffectRules.Enabled)
+        {
+            if (critical && RandomRolls.Chance(GolemStat(skillStats, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
+                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
+            if (killed && target.Ailments.FrozenAtDeath(now)
+                && RandomRolls.Chance(GolemStat(skillStats, Stat.ChanceToGainFrenzyChargeOnKillingFrozenEnemyPct), 100, random))
+                GrantMinionChargeLocked(owner, fighter, ChargeType.Frenzy, 1, now);
+            return;
+        }
         ChargeEvent.Hit? hit = null;
-        foreach (var rule in EffectRules.Fast.MinionHitCharges)
+        foreach (var rule in EffectRules.FastFor(owner).MinionHitCharges)
         {
             int chance = GolemStat(skillStats, rule.Stat);
             if (chance <= 0) continue;
@@ -1247,7 +1256,7 @@ public static partial class Game
         }
         if (!killed) return;
         ChargeEvent.Kill? kill = null;
-        foreach (var rule in EffectRules.Fast.MinionKillCharges)
+        foreach (var rule in EffectRules.FastFor(owner).MinionKillCharges)
         {
             int chance = GolemStat(skillStats, rule.Stat);
             if (chance <= 0) continue;
