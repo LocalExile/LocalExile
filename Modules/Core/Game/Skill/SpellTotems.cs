@@ -70,7 +70,7 @@ public static partial class Game
         // Only owner-only prohibitions are bypassed. Gruthkul's spell prohibition still belongs to the spell.
         foreach (uint name in new[]
         {
-            Stat.KeystoneAncestralBond, Stat.DealNoDamageYourself,
+            Stat.KeystoneAncestralBond, Stat.DealNoDamageYourself, WeaponOnlyDamage,
             Stat.RecoverPctMaximumLifeWhenCursingNonCursedEnemy, Stat.RecoverPctMaximumManaWhenCursingNonCursedEnemy,
         })
             caster.Remove(name);

@@ -1115,6 +1115,7 @@ public static partial class Game
             if (MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
                     projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal))
                 return ProjectileHitResult.Blocked;
+            }
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
             TargetContact conditional = default;
             var addedPhysical = shot.Spider is not null || shot.ExplosiveBlast is not null
@@ -1290,7 +1291,13 @@ public static partial class Game
             if (contact.Projectile.CompletedChains > 0
                 && player.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) is > 0 and var chainedChaosPct)
                 baseHit = baseHit.WithPendingChaosShare(chainedChaosPct);
-            var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Hit(baseHit).Scale(more * chainsMore);
+            var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
+            var damageContext = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player)
+            {
+                WeaponStats = weaponLocal,
+            };
+            bool outsideWeapon = damageContext.OutsideWeapon;
+            var packet = damageContext.HitBeforeWeaponRestriction(baseHit).Scale(more * chainsMore);
             var hitRolls = HitRollsFor(player);
             var damageRoll = WithExertedAttackRollModifiers((hitRolls.WithoutDamageScaling())
                 .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
@@ -1333,7 +1340,6 @@ public static partial class Game
                     || (contact.Projectile.Profile.PierceAllNearbyDistance > 0 && contact.Projectile.Distance <= contact.Projectile.Profile.PierceAllNearbyDistance)))
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
-            var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out bool twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
@@ -1347,7 +1353,8 @@ public static partial class Game
             var resonance = canBenefitResonance
                 ? WithResonanceHitLocked(Player, shot.SkillStats, rolled, shot.ResistanceMods, shot.Penetration.ResolveTarget(targetBlinded), at)
                 : (Packet: rolled, Mods: shot.ResistanceMods, Penetration: shot.Penetration.ResolveTarget(targetBlinded));
-            rolled = resonance.Packet;
+            var igniteHit = resonance.Packet;
+            rolled = outsideWeapon ? DamagePacket.Empty : igniteHit;
             bool projectileAttack = !shot.Spell
                 && (shot.ProjectileAttack ?? (shot.Effect < 0 || SkillsFor(Player).IsProjectile(shot.Effect)));
             bool kineticism = projectileAttack && player.GetValueOrDefault(Stat.KeystoneBarbedTips) != 0;
@@ -1382,7 +1389,8 @@ public static partial class Game
                     MasteryMechanics.WithClawHandGain(shot.Leech, player, shot.WeaponClass, shot.WeaponLocal, shot.OffHandWeapon),
                     contact.Target.Id, critical);
             }
-            if (!immune)
+            ImpaleState.BleedingContact? impaleBleeding = null;
+            if (!immune && !outsideWeapon)
             {
                 var rules = shot.ImpaleFor(critical);
                 long impaleMultiplier = shot.NoExtraCriticalDamage ? sourceMultiplier
@@ -1398,7 +1406,8 @@ public static partial class Game
             uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),
-                cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal),
+                cull: outsideWeapon ? new Cull(0, 0, CannotKill: true)
+                    : Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal),
                 cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at));
@@ -1538,7 +1547,7 @@ public static partial class Game
                 BleedOnHitLocked(this, contact.Target.Id, target, shot.Bleed, critical, at,
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
-                    attackHit: shot.DirectAttackContact);
+                    attackHit: shot.DirectAttackContact, impaleContact: impaleBleeding);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,

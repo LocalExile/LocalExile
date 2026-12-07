@@ -1694,7 +1694,7 @@ public static partial class Game
         double intensityMore = SupportedHitIntensityMore(inputs);
         if (intensityMore != 1) hit = hit.Scale(intensityMore);
         hit = ApplyRoilingTempest(hit, inputs.Get);
-        return suppress ? new SkillDamageContext(inputs.Plan.Kind, inputs.Caster).Hit(hit) : hit;
+        return suppress ? new SkillDamageContext(inputs.Plan.Kind, inputs.Caster) { WeaponStats = inputs.WeaponStats }.Hit(hit) : hit;
     }
 
     static DamagePacket ApplyRoilingTempest(DamagePacket hit, Func<uint, int> get)

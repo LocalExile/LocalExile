@@ -16,20 +16,27 @@ public static partial class Game
 /// <summary>Outgoing skill damage from the actual caster's stats, never an implicit owner's stats.</summary>
 public readonly record struct SkillDamageContext(SkillHitKind Kind, IReadOnlyDictionary<uint, int> ActualCaster)
 {
+    public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
+    public bool OutsideWeapon => Get(Game.WeaponOnlyDamage) != 0 && (Kind != SkillHitKind.Attack
+        || WeaponStats?.GetValueOrDefault(Stat.LocalCanOnlyDealDamageWithThisWeapon) is null or 0);
+
     public bool Suppressed => Kind == SkillHitKind.Spell
         && ActualCaster.GetValueOrDefault(Stat.SpellSkillsDealNoDamage) != 0
         || Get(Stat.KeystoneAncestralBond) != 0 || Get(Stat.DealNoDamageYourself) != 0;
 
     int Get(uint key) => ActualCaster.GetValueOrDefault(key);
 
-    public DamagePacket Hit(DamagePacket packet) => Suppressed ? DamagePacket.Empty : DamageFactor == 1 ? packet : packet.Scale(DamageFactor);
+    public DamagePacket Hit(DamagePacket packet) => OutsideWeapon ? DamagePacket.Empty : HitBeforeWeaponRestriction(packet);
+
+    internal DamagePacket HitBeforeWeaponRestriction(DamagePacket packet) =>
+        Suppressed ? DamagePacket.Empty : DamageFactor == 1 ? packet : packet.Scale(DamageFactor);
 
     // Outgoing skill damage only. RF's independent self-burn must not pass through this context.
     // The caster's damage-type prohibitions (DamageStats.Prohibited) also stop a DoT of that type (PoB canDeal).
     public DamageOverTime OverTime(DamageOverTime damage) =>
         damage with
         {
-            DamagePerSecond = Suppressed || Prohibits(damage.Type) ? 0 : damage.DamagePerSecond * DamageFactor
+            DamagePerSecond = Suppressed || Get(Game.WeaponOnlyDamage) != 0 || Prohibits(damage.Type) ? 0 : damage.DamagePerSecond * DamageFactor
                 * (damage.Type == DamageType.Fire ? Game.RingBurningDamageFactor(Get(Game.RingBurningDamageFactorDelta)) : 1),
         };
 
