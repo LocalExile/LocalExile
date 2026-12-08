@@ -30,7 +30,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   slots, picked with C→S 0x1fa, the effect's stats on that skill,
   Righteous Fire's ring and buff visuals, reservation-buff skill cosmetics such as Tempest Shield, auras, heralds and
   Arctic Armour, shock/chill/freeze ailment visuals, restyled at once when picked, and the projectile and explosion of
-  projectile skills such as Fireball).
+  projectile skills such as Fireball, and Smite's strike and aura buff in the Valkyrie, Unholy and Annihilation skins).
   Portrait frames (the Social Frame slot): a pick is saved and applies at the next login, as the client's own chat line
   says; the character list shows it at once. Verified live 2026-10-31: the client loaded the `SupporterIconFrame` art at
   selection and in game, and another player's client in a party; the frame stayed as it was through area changes until
