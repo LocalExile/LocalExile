@@ -3619,7 +3619,7 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, int extraStunThresholdReduction = 0, int extraStunDurationPct = 0,
         int extraKnockbackDistancePct = 0, bool removeStunAndKnockback = false, bool offHandWeapon = false,
         int extraCriticalIncrease = 0, IReadOnlyList<uint>? additionalStrikeTargets = null,
-        VaalUseReservation? savedVaalPayment = null,
+        VaalUseReservation? savedVaalPayment = null, VaalFlickerCuts? flickerCuts = null,
         double hitAndAilmentMore = 1, Action<uint>? onDirectHit = null, bool allowMeleeSplash = true,
         BoneshatterContact? boneshatter = null, InfernalBlowUse? infernalBlast = null,
         double? strikeSeconds = null, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
@@ -3635,7 +3635,7 @@ public static partial class Game
             singleStrikeTarget, onHit, scheduledSession, cryExerted, addedChaos, baseChaos, hammer, brandedTarget,
             extraCriticalIncrease, targetFilter, extraStunThresholdReduction, extraStunDurationPct, extraKnockbackDistancePct,
             removeStunAndKnockback, offHandWeapon, retainedAttack: retainedAttack, additionalStrikeTargets: additionalStrikeTargets,
-            savedVaalPayment: savedVaalPayment,
+            savedVaalPayment: savedVaalPayment, flickerCuts: flickerCuts,
             hitAndAilmentMore: hitAndAilmentMore, onDirectHit: onDirectHit, allowMeleeSplash: allowMeleeSplash,
             boneshatter: boneshatter, infernalBlast: infernalBlast, strikeSeconds: strikeSeconds,
             extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
@@ -3658,7 +3658,7 @@ public static partial class Game
         int extraKnockbackDistancePct = 0, bool removeStunAndKnockback = false, bool offHandWeapon = false,
         RetainedAreaAttack? retainedAttack = null, ShieldCrushUse? shieldUse = null,
         IReadOnlyList<uint>? additionalStrikeTargets = null,
-        VaalUseReservation? savedVaalPayment = null,
+        VaalUseReservation? savedVaalPayment = null, VaalFlickerCuts? flickerCuts = null,
         double hitAndAilmentMore = 1, Action<uint>? onDirectHit = null, bool allowMeleeSplash = true,
         BoneshatterContact? boneshatter = null, InfernalBlowUse? infernalBlast = null,
         double? strikeSeconds = null, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
@@ -3698,7 +3698,7 @@ public static partial class Game
                 Hammer = hammer, RetainedAttack = retainedAttack, ShieldUse = shieldUse,
                 Boneshatter = boneshatter, InfernalBlast = infernalBlast, FlurryRelease = flurryRelease,
                 Lacerate = lacerate, TriggeredSpellSource = triggeredSpellSource, IncinerateWave = incinerateWave,
-                SavedVaalPayment = savedVaalPayment,
+                SavedVaalPayment = savedVaalPayment, FlickerCuts = flickerCuts,
 
                 SuspendExtraAreas = suspendExtraAreas, SuspendedSpell = suspendedSpell,
                 OnHit = onHit, OnDirectHit = onDirectHit, ScheduledSession = scheduledSession, ProjectileImpact = projectileImpact,
@@ -4003,7 +4003,7 @@ public static partial class Game
 
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
-        Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
+        Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null, bool hitAvoidanceResolved = false,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
         Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null)
     {
@@ -4015,7 +4015,7 @@ public static partial class Game
         // A proximity shield rejects hits outside the ring. Whole-hit avoidance is separate from type avoidance.
         if (!ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)
             || MonsterProximityShieldBlocksLocked(player, m, allyAt, hitContact))) return null;
-        if (damage > 0 && AvoidsMonsterHit(m)) return null;
+        if (!hitAvoidanceResolved && damage > 0 && AvoidsMonsterHit(m)) return null;
         onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
         if (hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))

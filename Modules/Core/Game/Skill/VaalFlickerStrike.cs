@@ -1,0 +1,178 @@
+using System.Net.Sockets;
+using GameServer.Core.Protocol.Instance;
+
+public static partial class Game
+{
+    const string VaalFlickerStrikeEffect = "VaalFlickerStrike";
+    const ushort VaalFlickerCutBuff = 2140;
+
+    sealed class VaalFlickerCuts(Player player, ushort skill, int action)
+    {
+        readonly ushort tag = unchecked((ushort)action);
+        bool cleared;
+        public readonly GameArea Area = player.Area;
+        public readonly Dictionary<SpawnedMonster, Wounds> Targets = [];
+
+        public sealed class Wounds(uint id)
+        {
+            public readonly uint Id = id;
+            public int Damage, Chaos;
+            public byte HitCode;
+            public bool Critical;
+            public Cull Cull;
+            public readonly List<Action<double, bool>> Effects = [];
+        }
+
+        public void Add(uint id, SpawnedMonster target, int damage, int chaos, bool critical, byte hitCode,
+            Cull cull, Action<double, bool> effects)
+        {
+            if (!Targets.TryGetValue(target, out var wound)) Targets.Add(target, wound = new(id));
+            wound.Damage = ActorScale.Saturate((long)wound.Damage + damage);
+            wound.Chaos = ActorScale.Saturate((long)wound.Chaos + chaos);
+            wound.HitCode = hitCode;
+            wound.Critical |= critical;
+            if (wound.Effects.Count == 0 || cull.Threshold > wound.Cull.Threshold) wound.Cull = cull;
+            wound.Effects.Add(effects);
+            Area.Buffs.Set(id, new(VaalFlickerCutBuff, player.Id, skill,
+                Stacks: (ushort)wound.Effects.Count, Tag: tag));
+        }
+
+        public void Clear()
+        {
+            if (cleared) return;
+            cleared = true;
+            foreach (var wound in Targets.Values) Area.Buffs.Clear(wound.Id, VaalFlickerCutBuff, player.Id, tag: tag);
+        }
+    }
+
+    static bool StartVaalFlickerStrike(Player player,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        (int X, int Y) aim, uint targetId, ushort sequence, double firstAt, VaalUseReservation paid,
+        bool firstHopCommitted, Func<bool> current)
+    {
+        var source = SupportedSkill(player, gem.Id);
+        int repeats = Math.Clamp(source.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount), 0, 25);
+        if (!current() || repeats <= 0) return false;
+        _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats);
+        return true;
+    }
+
+    static async Task RunVaalFlickerStrike(Player player,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
+        (int X, int Y) aim, uint targetId, ushort sequence, double firstAt, VaalUseReservation paid, bool firstHopCommitted, int repeats)
+    {
+        var cuts = new VaalFlickerCuts(player, gem.Id, paid.Action);
+        var world = ProjectilesFor(player);
+        int interruption = player.ActionInterruptionGeneration;
+        bool SourceCurrent() => world.Active && player.PlayerLife > 0
+            && ReferenceEquals(player.Area, cuts.Area) && player.ProjectileEpoch == paid.Epoch
+            && SameTriggerSource(source, SupportedSkill(player, gem.Id));
+        bool CanRepeat() => SourceCurrent() && PlayerActionCurrent(player, paid.Action)
+            && player.ActionInterruptionGeneration == interruption;
+
+        try
+        {
+            double start = firstAt;
+            for (int swing = 0; swing <= repeats; swing++)
+            {
+                double wait = start - AreaTime(player);
+                if (wait > 0) await AreaDelay(player, wait);
+                await WhilePaused(player);
+                if (!CanRepeat()) break;
+                double seconds, contact;
+                (int X, int Y) landing, victimAt;
+                uint victimId;
+                using (ProjectileMutation(player))
+                {
+                    if (!CanRepeat()) break;
+                    using var stats = new PlayerStatScope(player, fresh: true);
+                    double now = ProjectileWorldTime(player);
+                    var from = player.Walk.Position(now);
+                    if (FlickerDestination(player, gem.Effect, gem.Id, from, aim, swing == 0 ? targetId : 0, now) is not { } target)
+                        break;
+                    (victimId, victimAt, landing) = target;
+                    if (swing == 0 && firstHopCommitted) landing = from;
+                    if (landing != from)
+                    {
+                        player.Walk.Teleport(landing.X, landing.Y, now);
+                        var next = landing;
+                        world.Enqueue(() => FlickerArt(player, gem.Gem, from, next));
+                        world.World(player.Id, InstanceProtocol.Teleport(player.Id, next.X, next.Y),
+                            $"0x01b7 Vaal Flicker Strike repeat to ({next.X}, {next.Y})");
+                    }
+                    player.Walk.Face(landing, victimAt);
+                    seconds = SupportedAttackSeconds(player, gem.Id, sequence);
+                    contact = GemAttackContactDelay(player, gem.Effect, seconds, out _, out _);
+                    if (seconds <= 0) break;
+                    player.NextAttackAt = Math.Max(player.NextAttackAt, start + seconds);
+                }
+
+                double windup = start + contact - AreaTime(player);
+                if (windup > 0) await AreaDelay(player, windup);
+                await WhilePaused(player);
+                if (!CanRepeat()) break;
+                await AreaSkillHitForUse(RuthlessUse.None, player, gem.Id, gem, landing, victimAt,
+                    immediate: true, sequence: sequence, targetId: victimId, triggeredCurrent: CanRepeat,
+                    damageMore: paid.PactDamageMore, criticalRoll: paid.CriticalRoll, savedVaalPayment: paid,
+                    flickerCuts: cuts);
+                start += seconds;
+            }
+            if (CanRepeat() && start > AreaTime(player)) await AreaDelay(player, start - AreaTime(player));
+            await WhilePaused(player);
+            if (SourceCurrent()) await SettleVaalFlickerCuts(player, world, gem, source, cuts, sequence, SourceCurrent);
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
+        finally
+        {
+            cuts.Clear();
+        }
+    }
+
+    static async Task SettleVaalFlickerCuts(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
+        VaalFlickerCuts cuts, ushort sequence, Func<bool> current)
+    {
+        List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, VaalFlickerCuts.Wounds Wound)> hits = [];
+        using (ProjectileMutation(player))
+        {
+            if (!current()) return;
+            using var scope = new PlayerStatScope(player, fresh: true);
+            var stats = CharacterPlayerStats(player);
+            double now = ProjectileWorldTime(player);
+            cuts.Clear();
+            foreach (var (target, wound) in cuts.Targets)
+            {
+                if (!cuts.Area.Monsters.TryGetValue(wound.Id, out var live) || !ReferenceEquals(live, target)
+                    || target is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, EntranceGrace: false }) continue;
+                var hit = ApplyMonsterHitCoreLocked(player, target, wound.Damage,
+                    RampageOnMeleeHitLocked(player, target, true, stats), stats, allyAt: null,
+                    cull: wound.Cull, cullPlayer: stats, chaosDamage: wound.Chaos,
+                    ignoresProximityShield: true, critical: wound.Critical, hitAvoidanceResolved: true);
+                if (hit is not { } applied) continue;
+                if (applied.StageStarts)
+                {
+                    CommitBossStage(player, wound.Id, target, now);
+                    applied = applied with { StageStarts = false };
+                }
+                foreach (var effect in wound.Effects) effect(now, applied.Life > 0);
+                if (applied.Life == 0)
+                {
+                    ReleaseMeleeKillTrigger(player, session, CaptureMeleeKillTriggerSource(player, gem.Id),
+                        true, target.Hostile, target.Walk.Position(now), now);
+                    DevourOnKill(player, target, source.Stats);
+                    var loot = KillLootSupport.Read(source.Stats);
+                    loot.Record(target);
+                }
+                hits.Add((wound.Id, target, applied, wound));
+            }
+        }
+
+        List<(uint Id, SpawnedMonster M)> deaths = [];
+        foreach (var (id, target, hit, wound) in hits)
+            await NotifyMonsterHit(player, id, target, hit, wound.Damage, $"{gem.Name} (wounds)",
+                melee: false, sequence: sequence, deaths: deaths, hitCode: wound.HitCode, critical: wound.Critical,
+                skillStats: source.Stats);
+        foreach (var (id, target) in deaths)
+            await MonsterKilled(player, id, target);
+    }
+}

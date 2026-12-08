@@ -68,6 +68,7 @@ public static partial class Game
         public HolySweepHammers.Settings? Hammer { get; init; }
         public RetainedAreaAttack? RetainedAttack { get; init; }
         public VaalUseReservation? SavedVaalPayment { get; init; }
+        public VaalFlickerCuts? FlickerCuts { get; init; }
         public ShieldCrushUse? ShieldUse { get; init; }
         public BoneshatterContact? Boneshatter { get; init; }
         public InfernalBlowUse? InfernalBlast { get; init; }

@@ -915,6 +915,9 @@ public static partial class Game
         }
         if (state.VaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalCycloneEffect)
             return CompleteSupportedUse(StartVaalCyclone(player, gem, state.Action, state.Sequence, state.VaalUse, state.Current));
+        if (state.VaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalFlickerStrikeEffect)
+            return CompleteSupportedUse(StartVaalFlickerStrike(player, gem, state.To, state.TargetId, state.Sequence,
+                context.SwingAt ?? AreaTime(player), state.VaalUse, context.MovedByCast, state.Current));
         if (gem.Name is not null && state.VaalUse is not null && VaalImmortalCallSpell(player, gem.Effect))
         {
             var session = ProjectilesFor(player);
