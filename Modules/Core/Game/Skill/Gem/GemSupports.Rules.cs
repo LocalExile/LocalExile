@@ -702,7 +702,7 @@ public static partial class Game
     }
 
     [Flags]
-    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256 }
+    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256, Retaliation = 512 }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill)
     {
@@ -711,6 +711,7 @@ public static partial class Game
             | (skills.IsAttack(skill.Effect) ? SkillCostScope.Attack : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "AppliesCurse") ? SkillCostScope.Curse : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Mark") ? SkillCostScope.Mark : SkillCostScope.None)
+            | (skills.IsRetaliation(skill.Effect) ? SkillCostScope.Retaliation : SkillCostScope.None)
             | (skills.EffectId(skill.Effect) is "RaiseSpectre" or "RaiseSpectreAltX" ? SkillCostScope.Spectre : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Minion") ? SkillCostScope.Minion : SkillCostScope.None)
             | (placed.Trap ? SkillCostScope.Trap : SkillCostScope.None)
@@ -795,11 +796,13 @@ public static partial class Game
             + ((scope & SkillCostScope.Curse) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfCurseSkills) : 0)
             + ((scope & SkillCostScope.Mark) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfMarkSkills) : 0)
             + ((scope & SkillCostScope.Minion) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfMinionSkills) : 0)
+            + ((scope & SkillCostScope.Retaliation) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfRetaliationSkills) : 0)
             + ((scope & (SkillCostScope.Trap | SkillCostScope.Mine)) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfTrapAndMineSkills) : 0);
         if (conditionalEfficiency != 0)
             write(ItemChargeCosts.ManaEfficiency, ActorScale.Saturate(read(ItemChargeCosts.ManaEfficiency) + conditionalEfficiency));
         long conditionalSkillEfficiency = ((scope & SkillCostScope.Attack) != 0 ? (long)read(Stat.BaseAttackSkillCostEfficiencyPlusPct) : 0)
-            + ((scope & SkillCostScope.Spell) != 0 ? read(Stat.BaseSpellSkillCostEfficiencyPlusPct) : 0);
+            + ((scope & SkillCostScope.Spell) != 0 ? read(Stat.BaseSpellSkillCostEfficiencyPlusPct) : 0)
+            + ((scope & SkillCostScope.Retaliation) != 0 ? read(Stat.BaseCostEfficiencyPlusPctOfRetaliationSkills) : 0);
         if (conditionalSkillEfficiency != 0)
             write(Stat.BaseSkillCostEfficiencyPlusPct,
                 ActorScale.Saturate(read(Stat.BaseSkillCostEfficiencyPlusPct) + conditionalSkillEfficiency));

@@ -958,6 +958,11 @@ public static partial class Game
             && RandomRolls.Chance(ActorScale.Saturate(chanceToTaunt), 100, random))
             ApplyPlayerTauntLocked(player, m, now, TauntSeconds(Attacker));
         HitDebuffsOnHitLocked(m, name => Player(name) + Skill(name), spell, critical, now, random);
+        // Retaliation Mastery: "Retaliation Skills Debilitate Enemies for 3 seconds on Hit".
+        if (Player(Stat.RetaliationSkillsDebilitateOnHitMs) is > 0 and int debilitateMs && (ownHit ?? playerHit)
+            && m is { Hostile: true, Invulnerable: false } && (sourceEffect >= 0 || sourceSkill != 0)
+            && SkillsFor(player).IsRetaliation(sourceEffect >= 0 ? sourceEffect : SupportedSkill(player, sourceSkill).Effect))
+            ApplyDebilitateLocked(player, targetId, m, now, debilitateMs / 1000d);
         if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique)
             && RandomRolls.Chance(Player(Stat.ApplyCoveredInAshToAttackerOnHitPctVsRareOrUniqueEnemy), 100, random))
         {

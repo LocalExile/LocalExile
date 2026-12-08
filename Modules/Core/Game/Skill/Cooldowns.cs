@@ -466,6 +466,7 @@ public static partial class Game
             if (reserve && opportunity is { } spent)
             {
                 if (!retainRetaliationUse) SpendRetaliationWindow(player, spent);
+                GainRandomRetaliationRequirement(player, effect, AreaTime(player));
                 if (payer is null || paid is not null)
                     player.RecentEvents.Record(StatConditions.UsedRetaliation, AreaTime(player));
             }

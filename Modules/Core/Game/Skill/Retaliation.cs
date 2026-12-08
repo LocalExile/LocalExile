@@ -27,21 +27,51 @@ public static partial class Game
     {
         if (player.PlayerLife == 0) return;
         string originalGate = blocked ? DivineRetributionOpportunity : VengefulCryOpportunity;
-        player.RecentEvents.Record(originalGate, now);
         var catalog = SkillsFor(player);
+        player.RecentEvents.Record(originalGate, now);
         foreach (var gem in GemSkillEffects(player))
         {
             if (RetaliationOpportunity(catalog.EffectId(gem.Effect)) is not { } gate
-                || gate.OnBlock != blocked || catalog.ActionHash(gem.Effect) is not ushort action) continue;
-            double duration = RetaliationWindowSeconds(player, SupportedSkill(player, gem.Id).Stats);
-            if (duration <= 0) continue;
-            if (gate.Event != originalGate) player.RecentEvents.Record(gate.Event, now);
-            player.Area.Buffs.Set(player.Id, BuffRows.Spec(gate.Buff, player.Id, null, duration, tag: gem.Id) with
-            {
-                SourceSkill = gem.Id,
-                ActiveSkill = (gem.Id, action),
-            });
+                || gate.OnBlock != blocked) continue;
+            OpenRetaliationWindow(player, catalog, gem, gate, now, originalGate);
         }
+    }
+
+    // The per-skill part of a window opening: the same events and invisible buff row for every way a window opens.
+    static bool OpenRetaliationWindow(Player player, SkillCatalog catalog,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetaliationGate gate, double now,
+        string? originalGate = null)
+    {
+        if (catalog.ActionHash(gem.Effect) is not ushort action) return false;
+        double duration = RetaliationWindowSeconds(player, SupportedSkill(player, gem.Id).Stats);
+        if (duration <= 0) return false;
+        if (gate.Event != originalGate) player.RecentEvents.Record(gate.Event, now);
+        player.Area.Buffs.Set(player.Id, BuffRows.Spec(gate.Buff, player.Id, null, duration, tag: gem.Id) with
+        {
+            SourceSkill = gem.Id,
+            ActiveSkill = (gem.Id, action),
+        });
+        return true;
+    }
+
+    // Retaliation Mastery: "10% chance when you use a Retaliation Skill for a different Retaliation Skill to become
+    // Usable". Picks one other socketed Retaliation Skill that is not usable now and opens its window.
+    static void GainRandomRetaliationRequirement(Player player, int usedEffect, double now)
+    {
+        int chance = PlayerStatValues(player).GetValueOrDefault(Stat.GainRandomRetaliationRequirementOnRetaliationUsedChancePct);
+        if (chance <= 0 || player.PlayerLife == 0
+            || !GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+        var catalog = SkillsFor(player);
+        List<((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem, RetaliationGate Gate)>? options = null;
+        foreach (var gem in GemSkillEffects(player))
+        {
+            if (gem.Effect == usedEffect || RetaliationOpportunity(catalog.EffectId(gem.Effect)) is not { } gate
+                || RetaliationReady(player, gem.Id, gate.Event, now)) continue;
+            (options ??= []).Add((gem, gate));
+        }
+        if (options is null) return;
+        var (pick, pickGate) = options[AreaRng(player).Next(options.Count)];
+        OpenRetaliationWindow(player, catalog, pick, pickGate, now);
     }
 
     static void SpendRetaliationWindow(Player player, RetaliationGate gate)
