@@ -300,13 +300,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   Another attack may start at a Leap Slam's landing; a held Leap Slam still repeats at its attack time.
 
 - Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
-  application deals more damage. Each spread keeps its remaining duration. The debuff icon and some kill paths remain
-  open.
+  application deals more damage. Each spread keeps its remaining duration. Affected monsters show the debuff.
+  Some kill paths remain open.
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.
-- Essence Drain: a surviving hit leaves a chaos damage over time that recovers life for its caster, and
+- Essence Drain: a surviving hit leaves a chaos damage over time that recovers life for its caster. The projectile
+  bursts where it stops and puts the debuff on nearby enemies without hitting them. Affected monsters show it, and
   Contagion's spread carries it (except Essence Drain of Wickedness). Desperation drains the caster's Life and
-  Energy Shield while its debuff deals damage. The debuff icon and Survivors support remain open.
+  Energy Shield while its debuff deals damage. Survivors support remains open.
 - Mines, traps, channels, and proliferated ignites: mine detonation enforces arming and chain radius, Multiple Traps
   and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
   retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
@@ -574,7 +575,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   a pod per arrow. See [projectile skills](../docs/game/projectile-skills.md).
 - Somatic Shell absorbs other hits and transfers on depletion. Its own skill damage bypasses existing shells.
   See [projectile skills](../docs/game/projectile-skills.md).
-- Caustic Arrow stops at the aimed point and leaves caustic ground: chaos damage over time that does not stack.
+- Caustic Arrow stops at the aimed point and leaves caustic ground there and on each enemy it hits: chaos damage over
+  time that does not stack and takes the projectile supports' damage modifiers.
   The ground is the art's pieces laid over the radius, for the worn skill effect; the layout is the server's own.
   Only the default, Celestial and Tentacles grounds fade in and out.
 - Projectile modifiers and named projectile skills. Docs: [framework](../docs/game/projectile-framework.md),
