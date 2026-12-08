@@ -62,7 +62,7 @@ public static partial class Game
                 + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) : 0)
             + MaledictionPct(m, now)
             + BrandMonsterTakenPctLocked(m)
-            + SurveillanceTakenPct(m) + BannerDamageTaken(m) + FreezeDamageTakenPct(m) + SabotageMineTakenPct(m)
+            + SurveillanceTakenPct(m) + BannerDamageTaken(m) + FreezeDamageTakenPct(m, now) + SabotageMineTakenPct(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
         * MonsterToughnessFactor(m.Effects) * (hit ? EnemyFortificationHitFactor(m, now) : 1);
 
@@ -87,25 +87,32 @@ public static partial class Game
         return total;
     }
 
-    // Cold Mastery: permanent increased damage taken for each second the player froze it, up to 50%. Kept per player in
-    // hundredths of a percent, adding each freeze's duration when it lands; a refreeze adds only the time past what the
-    // player's earlier freezes already counted.
-    const string FreezeDamageTaken = "permanent_freeze_damage_taken_x100";
-    const string FreezeCountedUntil = "permanent_freeze_damage_taken_until";
-    const int FreezeDamageTakenCap = 50 * 100;
+    // Cold Mastery: permanent increased damage taken for each second the player has frozen it, up to 50%. Per player: the
+    // percent banked by earlier freezes and the freeze that runs now, which counts only its elapsed time. It is kept on
+    // the monster for its life, so it outlasts the player leaving the instance. A freeze removed early still counts to
+    // the end of its duration.
+    readonly record struct FrozenBy(uint Source, double Banked, double From, double Until, int PctPerSecond)
+    {
+        public double Pct(double now) => Math.Min(FreezeDamageTakenCap,
+            Banked + Math.Max(0, Math.Min(now, Until) - From) * PctPerSecond);
+    }
+    const double FreezeDamageTakenCap = 50;
+    static readonly RuleTable<SpawnedMonster, List<FrozenBy>> FrozenByPlayers = new();
 
     static void AccrueFreezeDamageTaken(SpawnedMonster m, uint source, int pctPerSecond, double from, double until)
     {
-        foreach (var (owner, counted) in m.SourceMarks(FreezeCountedUntil))
-            if (owner == source) from = Math.Max(from, counted);
-        double seconds = until - from;
-        if (seconds <= 0) return;
-        m.MarkSource(source, FreezeCountedUntil, until);
-        long current = 0;
-        foreach (var (owner, value) in m.SourceValues(FreezeDamageTaken))
-            if (owner == source) current = value;
-        m.SetSourceValue(source, FreezeDamageTaken,
-            (int)Math.Min(FreezeDamageTakenCap, current + Math.Round(seconds * pctPerSecond * 100)));
+        if (until <= from) return;
+        var frozenBy = FrozenByPlayers.GetOrCreateValue(m);
+        for (int i = 0; i < frozenBy.Count; i++)
+        {
+            if (frozenBy[i].Source != source) continue;
+            var earlier = frozenBy[i];
+            // An overlapping refreeze continues the running one, so the overlap counts once.
+            frozenBy[i] = new(source, earlier.Pct(from), from,
+                from <= earlier.Until ? Math.Max(until, earlier.Until) : until, pctPerSecond);
+            return;
+        }
+        frozenBy.Add(new(source, 0, from, until, pctPerSecond));
     }
 
     static double SabotageMineTakenPct(SpawnedMonster monster)
@@ -116,12 +123,12 @@ public static partial class Game
         return total;
     }
 
-    static double FreezeDamageTakenPct(SpawnedMonster monster)
+    static double FreezeDamageTakenPct(SpawnedMonster monster, double now)
     {
-        if (!monster.HasSourceValues) return 0;
+        if (!FrozenByPlayers.TryGetValue(monster, out var frozenBy)) return 0;
         double total = 0;
-        foreach (var (_, value) in monster.SourceValues(FreezeDamageTaken)) total += value;
-        return total / 100;
+        foreach (var by in frozenBy) total += by.Pct(now);
+        return total;
     }
 
     /// <summary>Yoke of Suffering: "Enemies take X% increased Damage for each type of Ailment you have inflicted on them".
