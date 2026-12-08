@@ -110,6 +110,31 @@ public sealed class AnimationContacts
         return new(start, duration, early, duration * (clip.Cancel ?? clip.Contact) / clip.Length);
     }
 
+    /// <summary>
+    /// A cast that skips its wind-up: the client moves the clip to 10 ms before its contact as the action starts
+    /// (0x141944380 with the contact event, less 0.01 s), so the action runs the rest of the clip and a Move
+    /// cuts it short from its lock_cancelling (0x141942b50, past the early window). Returns how long the action lasts and
+    /// its Move window, both over <paramref name="duration"/>, the whole clip's time; null without the clip's events.
+    /// </summary>
+    public (double Hold, GameServer.Core.World.LockstepCastWindow Window)? SkippedCastWindow(string animatedObject,
+        WeaponProfile weapon, CastAnimationKind kind, double start, double duration)
+    {
+        const int SkipLeadMs = 10;
+        if (CastClip(animatedObject, weapon, kind) is not { } selected
+            || !_byAo.TryGetValue(animatedObject, out var actor)
+            || !actor.Clips.TryGetValue(selected.Name, out var clip) || !clip.CancellationKnown || clip.Length <= 0) return null;
+        int from = Math.Clamp(clip.Contact - SkipLeadMs, 0, clip.Length);
+        double hold = duration * (clip.Length - from) / clip.Length;
+        double late = Math.Min(hold, duration * Math.Max(0, (clip.Cancel ?? clip.Contact) - from) / clip.Length);
+        return (hold, new(start, hold, null, late));
+    }
+
+    /// <summary>The cast clip's contact as a fraction of the clip (a Flame Dash that plays its start-up moves there);
+    /// null without the clip.</summary>
+    public double? CastContactFraction(string animatedObject, WeaponProfile weapon, CastAnimationKind kind) =>
+        CastClip(animatedObject, weapon, kind) is { } selected && _byAo.TryGetValue(animatedObject, out var actor)
+            && actor.Clips.TryGetValue(selected.Name, out var clip) && clip.Length > 0 ? (double)clip.Contact / clip.Length : null;
+
     double? SpellContact(string animatedObject, string[] names, string[] prefixes)
     {
         if (!_byAo.TryGetValue(animatedObject, out var actor)) return null;

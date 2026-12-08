@@ -17,6 +17,10 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     public (uint Id, TransitionEffect Effect)[] Effects { get; init; } = [];
     public Func<int, int, int, bool>? Clearance { get; init; }
 
+    /// <summary>The walk grid's values (the client's walk layer 0, 0 outside the map): the line a walk-up on layer 0
+    /// tests (a Shield Charge's, its action's +0x178 = 0). Null without a walk map.</summary>
+    public Func<int, int, int>? Ground { get; init; }
+
     /// <summary>The client's projectile grid (its walk layer 1: 0 stops projectiles, 1 … 5 a distance from what does;
     /// 0 outside the map), from the capture's <c>.projectile.bin</c> or the generated level: what a walk-up's line to
     /// its target is tested on (<see cref="GameServer.Core.World.ClientPathfinder.InReach"/>). Null without one.</summary>
@@ -242,7 +246,7 @@ public static class AreaLayouts
             if (cells is null && File.Exists($"{Folder}/1_1_town.bin")) { cells = File.ReadAllBytes($"{Folder}/1_1_town.bin"); (w, h) = (690, 414); }
             bool fits = cells is not null && cells.Length == 690 * 414 && (w, h) == (690, 414);
             return new AreaLayout(hash, id, 690, 414, 197, 261, fits ? Walkable(cells!, w, h) : null, transitions)
-            { Clearance = fits ? Clearance(cells!, w, h) : null };
+            { Clearance = fits ? Clearance(cells!, w, h) : null, Ground = fits ? WalkValues(cells!, w, h) : null };
         }
         if (cells is not null)
         {
@@ -260,7 +264,7 @@ public static class AreaLayouts
             }
             else spawn = DeepestCell(cells, w, h, featureAreas);
             return new AreaLayout(hash, id, w, h, spawn.X, spawn.Y, walkable, transitions)
-                { Clearance = Clearance(cells, w, h), SpawnRotation = start?.Angle ?? 0 };
+                { Clearance = Clearance(cells, w, h), Ground = WalkValues(cells, w, h), SpawnRotation = start?.Angle ?? 0 };
         }
         // No walk map yet: a position inside any grid; the client may place the player on unwalkable ground.
         return new AreaLayout(hash, id, 0, 0, 197, 261, null, transitions);
@@ -378,6 +382,9 @@ public static class AreaLayouts
 
     static Func<int, int, int, bool> Clearance(byte[] cells, int w, int h) =>
         (x, y, size) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x] >= size + 1;
+
+    static Func<int, int, int> WalkValues(byte[] cells, int w, int h) =>
+        (x, y) => x >= 0 && y >= 0 && x < w && y < h ? cells[y * w + x] : 0;
 
     // 1 byte per cell; the client walks on values >= 2 (Agents/docs/protocol/07 §5).
     static Func<int, int, bool> Walkable(byte[] cells, int w, int h) =>

@@ -349,12 +349,15 @@ public static partial class Game
                 (int X, int Y)? travelTo = null;
                 LeapSlam.Use? leap = null;
                 bool movedByCast = false;
+                double dashMoveDelay = 0;
+                double delayActionAt = 0;
                 (int X, int Y) moveLanding = default;
                 void StartAction()
                 {
                     bool lockstep = player.Connection.LockstepClient;
                     double actionAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start
                         : Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
+                    delayActionAt = actionAt;
                     at = Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
                     if (lockstep) StepWalkers(player, actionAt);
                     AdvanceShieldChargeForUse(player, actionAt, attack);
@@ -375,7 +378,17 @@ public static partial class Game
                     else if (flicker && flickerTo is { } to) { movedByCast = to.Landing != (px, py); }
                     else if (resolvedTravel && travelTo is { } fd)
                     {
-                        player.Walk.Teleport(fd.X, fd.Y, at);
+                        // A Flame Dash that plays its start-up moves at its contact (FlameDashMoveDelay).
+                        dashMoveDelay = flameDash ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Slot, actionAt) : 0;
+                        if (dashMoveDelay > 0)
+                        {
+                            int moving = action;
+                            AfterSeconds(player, dashMoveDelay, () =>
+                            {
+                                if (PlayerActionCurrent(player, moving)) player.Walk.Teleport(fd.X, fd.Y, AreaTime(player));
+                            });
+                        }
+                        else player.Walk.Teleport(fd.X, fd.Y, at);
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                         moveLanding = fd;
                         movedByCast = fd != (px, py);
@@ -415,7 +428,7 @@ public static partial class Game
                 {
                     if (!TryBeginAttackUse(player, use.SkillId, gem.Effect, at,
                         acceptedAt => { at = acceptedAt; StartAction(); }, out cooldownUse,
-                        acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y), acceptedAt)) is not null))
+                        acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y), acceptedAt, use.Slot)) is not null))
                         continue;
                 }
                 else if (resolvedTravel)
@@ -439,6 +452,8 @@ public static partial class Game
                             }
                             : illusoryWarp ? () => IllusoryWarpLanding(player, player.Walk.Position(ProjectileWorldTime(player)),
                                 (use.X, use.Y)) is not null
+                            : IsWhirlingBlades(moveEffect) ? () => WhirlingBladesStarts(player, use.SkillId, use.Slot, gem.Effect,
+                                player.Walk.Position(ProjectileWorldTime(player)), (use.X, use.Y), atObject: false)
                             : null))
                     {
                         ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
@@ -481,6 +496,7 @@ public static partial class Game
                 if (castTask is { IsCompletedSuccessfully: true, Result: false }) continue;
                 Mark("cast");
                 bool acknowledged = false;
+                bool silentUse = cast && player.Connection.LockstepClient && TakeSilentLockstepUse(player, use.Slot);
                 bool predictedLeap = cast && PredictsLeapSlam(player, SkillsFor(player).EffectId(gem.Effect), use.Slot);
                 Func<Task> echo = async () =>
                 {
@@ -489,7 +505,13 @@ public static partial class Game
                         ? SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
                             () => cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action))
                         : (cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action));
-                    if (predictedLeap)
+                    // A walked-up spell's cast: the client's action has run since its walk-up's 0x1ab (StartLockstepGroundSpell).
+                    if (silentUse)
+                    {
+                        Interlocked.Exchange(ref startCharge, null)?.Invoke();
+                        EchoStill();
+                    }
+                    else if (predictedLeap)
                         await Send(player, [], echoLog, still: EchoStill, atGate: () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
@@ -536,6 +558,9 @@ public static partial class Game
                 // and the client never ran the action (live 2026-11-17: 51 of 59 Kinetic Blast casts, no casting animation).
                 await echo();
                 Mark("echo");
+                if (acknowledged && (leap is not null || flameDash && travelTo is not null))
+                    StartMovementSkillDelay(player, use.Slot, delayActionAt,
+                        MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Slot, leap is not null));
                 if (chargeBonus != 0 && !acknowledged) continue;
                 if (!projectileRuntime && !acknowledged) continue;
                 if (!cast && inPlace && use.SkillId == SkillCatalog.FirstSkillId)
@@ -548,10 +573,18 @@ public static partial class Game
                 if (flicker) await GrantFlickerSpeed(player, use.SkillId);
                 if (flameDash && movedByCast)
                 {
-                    await SendWorldRecord(player, player.Id,
-                        FlameDashGroundSegment(player, use.SkillId, gem.Effect, use.Slot, (px, py), moveLanding),
-                        $"0x02c8 Flame Dash burning ground ({px}, {py}) -> ({moveLanding.X}, {moveLanding.Y})");
-                    PlaceFlameDashGround(player, (px, py), moveLanding, use.SkillId, gem.Effect, at);
+                    var (fromX, fromY, to, dashSkill, dashEffect, dashSequence, dashAction) =
+                        (px, py, moveLanding, use.SkillId, gem.Effect, use.Slot, action);
+                    async Task Burn()
+                    {
+                        await SendWorldRecord(player, player.Id,
+                            FlameDashGroundSegment(player, dashSkill, dashEffect, dashSequence, (fromX, fromY), to),
+                            $"0x02c8 Flame Dash burning ground ({fromX}, {fromY}) -> ({to.X}, {to.Y})");
+                        PlaceFlameDashGround(player, (fromX, fromY), to, dashSkill, dashEffect, AreaTime(player));
+                    }
+                    if (dashMoveDelay > 0)
+                        AfterAsPlayer(player, dashMoveDelay, async p => { if (PlayerActionCurrent(p, dashAction)) await Burn(); });
+                    else await Burn();
                 }
                 // Use the server-approved endpoint for movement contacts and ground effects.
                 var (strikeFrom, strikeAt) = flickerTo is { } struck ? (struck.Landing, struck.At)

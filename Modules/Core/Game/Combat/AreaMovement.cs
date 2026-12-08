@@ -304,14 +304,14 @@ public static partial class Game
                 if (searched == target || timer < 2.0 && (timer < 0.7 || dx * dx + dy * dy < 4096))
                     return (WalkUpResult.Walking, timerFrom);
                 var before = walk.Save();
-                walk.Approach(target.X, target.Y, reach, end, tolerance, walk.Precision);
+                walk.Approach(target.X, target.Y, reach, end, tolerance, walk.Precision, walk.WalkGrid);
                 if (walk.ArrivesAt > end) return (WalkUpResult.Walking, end);
                 bool met = walk.ReachedGoal;
                 walk.Restore(before);
                 walk.StopAfter(end + length, end);
                 return (met ? WalkUpResult.Swings : WalkUpResult.Fails, end);
             }
-            walk.Approach(target.X, target.Y, reach, Math.Max(walk.ArrivesAt, start), tolerance, walk.Precision);
+            walk.Approach(target.X, target.Y, reach, Math.Max(walk.ArrivesAt, start), tolerance, walk.Precision, walk.WalkGrid);
             timerFrom = start;
             if (walk.Reached && !walk.ReachedGoal) return (WalkUpResult.Fails, timerFrom);
         }

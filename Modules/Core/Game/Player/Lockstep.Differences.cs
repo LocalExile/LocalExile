@@ -81,6 +81,18 @@ public static partial class Game
                 finally { ReleaseIfRejected(); }
             }
         }
+        if (LockstepSpellWalksUp(player, skill, flags, aim, at) is { } up)
+        {
+            _ = RunGroundSpell();
+            return;
+            async Task RunGroundSpell()
+            {
+                using var skillStats = new PlayerStatScope(player);
+                try { await StartLockstepGroundSpell(player, aim, skill, sequence, flags, up); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                finally { ReleaseIfRejected(); }
+            }
+        }
         byte[] use = new LoginWriter().U16(InstanceProtocol.UseSkillAtLocationId).U32((uint)aim.X).U32((uint)aim.Y)
             .U16(skill).U16(sequence).U16(flags).ToArray();
         _ = AreaFrames.Start(async () =>

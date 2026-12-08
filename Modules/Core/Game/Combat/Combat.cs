@@ -1255,6 +1255,12 @@ public static partial class Game
             return;
         }
         if (gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, use.SkillId) is not null) return;
+        if (gem.Name is not null && LockstepChargeWalksUp(player, use, gem.Effect, m) is { } chargeWalk)
+        {
+            await StartLockstepChargeAtMonster(player, use, m, chargeWalk, requestedAt);
+            return;
+        }
+        bool silentCharge = player.Connection.LockstepClient && TakeSilentLockstepUse(player, use.Sequence);
         if (gem.Name is not null && !ProjectilePathAvailable(player, use.SkillId, gem.Effect)) return;
         if (gem.Name is not null && !VaalMinionTargetAvailable(player, use.SkillId, use.TargetId)) return;
         // A movement attack (Flicker Strike, Leap Slam) closes the distance itself, and an attack used with "always attack
@@ -1432,11 +1438,14 @@ public static partial class Game
             return !noFlickerTarget;
         }
         LeapSlam.Use? leap = null;
+        double dashMoveDelay = 0;
+        double delayActionAt = 0;
         void StartCast()
         {
             bool lockstep = player.Connection.LockstepClient;
             castAt = travelAt ?? leap?.At ?? ProjectileWorldTime(player);
             double actionAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start : castAt;
+            delayActionAt = actionAt;
             if (lockstep) StepWalkers(player, actionAt);
             AdvanceShieldChargeForUse(player, actionAt, immediateAttack);
             if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
@@ -1461,7 +1470,17 @@ public static partial class Game
             else if (resolvedTravel && travelTo is { } fd)
             {
                 (aim, landing) = fd;
-                player.Walk.Teleport(landing.X, landing.Y, castAt);
+                // A Flame Dash that plays its start-up moves at its contact (FlameDashMoveDelay).
+                dashMoveDelay = flameDash ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Sequence, actionAt) : 0;
+                if (dashMoveDelay > 0)
+                {
+                    var (dashTo, moving) = (landing, castAction);
+                    AfterSeconds(player, dashMoveDelay, () =>
+                    {
+                        if (PlayerActionCurrent(player, moving)) player.Walk.Teleport(dashTo.X, dashTo.Y, AreaTime(player));
+                    });
+                }
+                else player.Walk.Teleport(landing.X, landing.Y, castAt);
                 player.Walk.Face(stand, aim);
             }
             else if (moves && chargeBonus == 0)
@@ -1475,7 +1494,7 @@ public static partial class Game
         if (leapSkill)
             admitted = TryBeginAttackUse(player, use.SkillId, gem.Effect, requestedAt,
                 _ => StartCast(), out spellUse,
-                at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at)) is not null);
+                at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at, use.Sequence)) is not null);
         else if (resolvedTravel)
             admitted = TryBeginResolvedTravelUse(player, use.SkillId, gem.Effect, use.Flags, requestedAt,
                 t => m.Walk.Position(t),
@@ -1503,6 +1522,12 @@ public static partial class Game
                 {
                     double t = ProjectileWorldTime(player);
                     return IllusoryWarpLanding(player, player.Walk.Position(t), m.Walk.Position(t)) is not null;
+                }
+                : IsWhirlingBlades(moveEffect) ? () =>
+                {
+                    double t = ProjectileWorldTime(player);
+                    return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, player.Walk.Position(t),
+                        m.Walk.Position(t), atObject: true);
                 } : null);
         if (!admitted)
         {
@@ -1552,18 +1577,34 @@ public static partial class Game
         if (predictedLeap)
             await Send(player, [], acknowledgement, still: Acknowledge,
                 atGate: () => LeapSlamAcknowledgement(player, [.. ActionRecords().SelectMany(p => p)]));
+        // A charge walked up to its monster: the client's action has run since the walk-up's 0x1ab.
+        else if (silentCharge && shieldCharge)
+        {
+            Interlocked.Exchange(ref startCharge, null)?.Invoke();
+            Acknowledge();
+        }
         else
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
         if (shieldCharge && !spellAcknowledged) return;
+        if (spellAcknowledged && (leap is not null || flameDash && travelTo is not null))
+            StartMovementSkillDelay(player, use.Sequence, delayActionAt,
+                MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Sequence, leap is not null));
         if (flickers && spellAcknowledged)
             await FlickerArt(player, gem.Gem, stand, landing);
         if (flicker && spellAcknowledged) await GrantFlickerSpeed(player, use.SkillId);
         if (spellAcknowledged && movedByCast && flameDash)
         {
-            await SendWorldRecord(player, player.Id,
-                FlameDashGroundSegment(player, use.SkillId, gem.Effect, use.Sequence, stand, landing),
-                $"0x02c8 Flame Dash burning ground ({stand.X}, {stand.Y}) -> ({landing.X}, {landing.Y})");
-            PlaceFlameDashGround(player, stand, landing, use.SkillId, gem.Effect, castAt);
+            var (from, to, dashAction) = (stand, landing, castAction);
+            async Task Burn()
+            {
+                await SendWorldRecord(player, player.Id,
+                    FlameDashGroundSegment(player, use.SkillId, gem.Effect, use.Sequence, from, to),
+                    $"0x02c8 Flame Dash burning ground ({from.X}, {from.Y}) -> ({to.X}, {to.Y})");
+                PlaceFlameDashGround(player, from, to, use.SkillId, gem.Effect, AreaTime(player));
+            }
+            if (dashMoveDelay > 0)
+                AfterAsPlayer(player, dashMoveDelay, async p => { if (PlayerActionCurrent(p, dashAction)) await Burn(); });
+            else await Burn();
         }
         if (spellAcknowledged) await SendNativeCooldownRefresh(player);
         else if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();

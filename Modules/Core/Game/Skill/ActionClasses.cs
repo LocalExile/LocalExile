@@ -74,7 +74,10 @@ public static class ActionClasses
 
     // The classes on the projectile spell base (their +0x160 is FUN_141ba6f90).
     static readonly string[] ProjectileSpellClasses =
-        ["BallLightning", "Fireball", "FrostBolt", "IceSpear", "LightningProjectileTrap", "Spark"];
+        ["BallLightning", "Fireball", "FrostBolt", "IceSpear", "LightningProjectileTrap", "Spark", "ArcticBreath",
+            "ColdProjectileMine", "ElementalProjectiles", "FlameTotemChannelled", "FreezingPulse", "FrozenSphere",
+            "GraftSkillTulIceMortar", "GraftTulTornadoProjectile", "MortarBarrageMine", "ShadowBlades", "Soulrend",
+            "StaticTether"];
 
     /// <summary>What an attack class's distance reads: the skill's stats (with the user's area stats), whether it is
     /// used on an object (the action's +0x128) or at a point, its area radius in cells, whether the off hand swings, and
@@ -147,6 +150,30 @@ public static class ActionClasses
                 : r.Radius,
         },
         new("LancingSteel") { AttackDistance = _ => 128 },
+    ];
+
+    // Player spell classes with their own distance (+0x160, 3.29.3c, read 2026-12-08): Flame Dash FUN_141d39d10, Flame
+    // Wall FUN_1401ee6f0, Bladefall FUN_141756fd0, the brands FUN_14130dfb0, Crackling Lance, Blazing Salvo and Forbidden
+    // Rite FUN_141249a80 (Unearth's BoneLance is above), Glacial Cascade FUN_141b9ba40, Riptide FUN_140168470. Unlike the
+    // spell base, none of these reads spell_maximum_action_distance_+%.
+    static readonly ActionClass[] SpellClasses =
+    [
+        new("FlameDash")
+        {
+            ActionDistance = get => 60 + (get(Stat.SkillTravelDistancePlusPct) + get(Stat.SkillMaximumTravelDistancePlusPct)) * 60 / 100,
+        },
+        new("Firewall") { ActionDistance = _ => 40 },
+        new("RainOfBlades") { ActionDistance = _ => 65 },
+        new("CataclysmSigil") { ActionDistance = _ => 55 },
+        new("MagmaSigil") { ActionDistance = _ => 55 },
+        new("TriggerSigil") { ActionDistance = _ => 55 },
+        new("ConduitSigil") { ActionDistance = _ => 55 },
+        new("ImmolationSigil") { ActionDistance = _ => 55 },
+        new("Disintegrate") { ActionDistance = _ => 90 },
+        new("Ember") { ActionDistance = _ => 90 },
+        new("Soulfeast") { ActionDistance = _ => 90 },
+        new("GlacialCascadeNew") { ActionDistance = get => get(Stat.UpheavalNumberOfSpikes) * 14 },
+        new("Riptide") { ActionDistance = _ => 120 },
     ];
 
     static readonly Dictionary<string, ActionClass> Table = new ActionClass[]
@@ -240,6 +267,7 @@ public static class ActionClasses
         new("SkeletalChains") { ActionDistance = get => SpellDistance(80, get) },
     }.Concat(ProjectileSpellClasses.Select(id => new ActionClass(id) { ActionDistance = get => SpellDistance(128, get) }))
         .Concat(AttackClasses)
+        .Concat(SpellClasses)
         .ToDictionary(c => c.Id, StringComparer.Ordinal);
 
     static int SpellDistance(int basis, Func<uint, int> get) => basis * Math.Max(0, 100 + get(Stat.SpellMaximumActionDistancePlusPct)) / 100;
@@ -248,6 +276,9 @@ public static class ActionClasses
     /// the skill's stats (see <see cref="ActionClasses"/>).</summary>
     public static int SpellActionDistance(int effect, Func<uint, int> get) =>
         OfEffect(effect)?.ActionDistance?.Invoke(get) ?? SpellDistance(120, get);
+
+    /// <summary>The default spell action distance (120 cells scaled by spell maximum action distance).</summary>
+    public static int DefaultSpellActionDistance(Func<uint, int> get) => SpellDistance(120, get);
 
     /// <summary>The class by its ActionTypes Id; null for one that adds nothing.</summary>
     public static ActionClass? Of(string? actionType) => actionType is not null ? Table.GetValueOrDefault(actionType) : null;
