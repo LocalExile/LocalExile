@@ -75,6 +75,7 @@ public static partial class Game
                     "Hatred" => Art.BuffVisual("hatred", variation),
                     "Wrath" => Art.BuffVisual("wrath", variation),
                     "Haste" => Art.BuffVisual("haste", variation),
+                    "Smite" => Art.BuffVisual("smite_aura_buff", variation),
                     _ => null,
                 };
         }
