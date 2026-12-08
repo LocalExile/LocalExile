@@ -289,7 +289,8 @@ public static partial class Game
 
     static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
         IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry,
-        double manaSpent, bool manaIntegratedBySource = false)
+        double manaSpent, bool manaIntegratedBySource = false,
+        System.Runtime.CompilerServices.StrongBox<double>? lifeRecoveryCover = null)
     {
         if (player.WitchbaneImmunityUntil is > 0 and var expiry && now >= expiry)
         {
@@ -298,7 +299,7 @@ public static partial class Game
             MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
         }
         AdvanceWardLocked(player, now);
-        AdvancePlayerAilmentsLocked(player, from, now, stats);
+        AdvancePlayerAilmentsLocked(player, from, now, stats, lifeRecoveryCover);
         if (player.PlayerLife > 0) AdvanceSiphoningDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceHerEmbraceDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceFlameTouchedDamage(player, now, stats);

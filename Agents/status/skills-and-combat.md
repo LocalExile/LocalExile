@@ -281,6 +281,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Elemental Mastery's chance to deal 300% of Physical Damage as a random element rolls per hit.
   Mace Mastery gives Culling Strike to hits that stun.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
+- Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
+  Righteous Fire and the damaging ailments are not checked in game yet.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.

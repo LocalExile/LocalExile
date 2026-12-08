@@ -1510,32 +1510,59 @@ public static partial class Game
         if (dissolutionActive || hardcoreBlocked || cannotRecoverLife
             || player.Degens.RawChaos != 0 || trapLoss <= 0)
             return false;
+        return UnusedLifeRecovery(player, recoveryCeilingPct, lifeCap, lifeBefore, afterBurn, lifeAfter, lifeBurn,
+                tinctureLifeDrain, bladefallPayment, nonFlaskLife, oneShotLife, flaskLife) is (var excessContinuous, var excessTotal)
+            && (stepDotDamage <= excessContinuous || trapLoss <= excessTotal);
+    }
+
+    static (uint Flask, uint NonFlask) LifeRecoveryCeilings(Player player, int recoveryCeilingPct, uint lifeCap)
+    {
         uint? statCeiling = PetrifiedBlood.LifeCeiling(player, recoveryCeilingPct);
         uint flaskCeiling = statCeiling is uint sc ? Math.Min(lifeCap, sc) : lifeCap;
-        uint nonFlaskCeiling = Math.Min(flaskCeiling,
-            player.PetrifiedBlood.Active ? PetrifiedBlood.LowLifeMaximum(player) : lifeCap);
-        bool atNonFlaskCeiling = lifeAfter == nonFlaskCeiling && lifeBefore <= nonFlaskCeiling;
-        bool atFlaskCeiling = lifeAfter == flaskCeiling && afterBurn <= flaskCeiling;
-        double excessContinuous = 0, excessTotal = 0;
-        if (atNonFlaskCeiling)
+        return (flaskCeiling, Math.Min(flaskCeiling,
+            player.PetrifiedBlood.Active ? PetrifiedBlood.LowLifeMaximum(player) : lifeCap));
+    }
+
+    // The step's recovery left unspent at the active life ceiling, continuous sources alone and with the one-shot
+    // ones; null while Life is below the ceiling.
+    static (double Continuous, double Total)? UnusedLifeRecovery(Player player, int recoveryCeilingPct, uint lifeCap,
+        uint lifeBefore, uint afterBurn, uint lifeAfter, int lifeBurn, double tinctureLifeDrain, uint bladefallPayment,
+        double nonFlaskLife, double oneShotLife, double flaskLife)
+    {
+        var (flaskCeiling, nonFlaskCeiling) = LifeRecoveryCeilings(player, recoveryCeilingPct, lifeCap);
+        if (lifeAfter == nonFlaskCeiling && lifeBefore <= nonFlaskCeiling)
         {
             double spent = Math.Max(0L, (long)lifeAfter - lifeBefore) + lifeBurn + tinctureLifeDrain + bladefallPayment;
-            excessContinuous = Math.Max(0, nonFlaskLife - oneShotLife + flaskLife - spent);
-            excessTotal = Math.Max(0, nonFlaskLife + flaskLife - spent);
+            return (Math.Max(0, nonFlaskLife - oneShotLife + flaskLife - spent), Math.Max(0, nonFlaskLife + flaskLife - spent));
         }
-        else if (atFlaskCeiling)
+        if (lifeAfter == flaskCeiling && afterBurn <= flaskCeiling)
         {
             double flaskSpent = Math.Max(0L, (long)lifeAfter - afterBurn) + bladefallPayment;
-            excessContinuous = excessTotal = Math.Max(0, flaskLife - flaskSpent);
+            double excess = Math.Max(0, flaskLife - flaskSpent);
+            return (excess, excess);
         }
-        else
-            return false;
-        return stepDotDamage <= excessContinuous || trapLoss <= excessTotal;
+        return null;
+    }
+
+    // Full Life under damage over time: the part of Righteous Fire's burn that the step's continuous non-flask
+    // recovery, unspent at the life ceiling, already covers. Recovery that outpaces the burn keeps Life at the ceiling;
+    // as for ground degeneration, the step's burn before rounding decides whether its whole points are covered.
+    static int RecoveryCoveredBurn(Player player, int recoveryCeilingPct, uint lifeCap, uint lifeBefore,
+        uint afterNonFlask, double continuousLife, int lifeBurn, double burnStep)
+    {
+        if (lifeBurn <= 0) return 0;
+        uint ceiling = LifeRecoveryCeilings(player, recoveryCeilingPct, lifeCap).NonFlask;
+        if (afterNonFlask != ceiling || lifeBefore > ceiling) return 0;
+        double unused = Math.Max(0, continuousLife - ((long)afterNonFlask - lifeBefore));
+        return unused > 0 && unused >= burnStep ? lifeBurn : (int)Math.Min(lifeBurn, Math.Floor(unused));
     }
 
     static void StartResourceRecovery(Player player, PlayerUpdatesState updates)
     {
         ResetDotRounding(player);
+        // Unspent recovery at the life ceiling that the damaging ailments' Life loss may use, with under one point
+        // carried between steps so a slow regeneration still covers a slow damage over time.
+        var ailmentCover = new System.Runtime.CompilerServices.StrongBox<double>();
         double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, legacyChaosCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
         player.FlaskEffects.ResumeAt(last);
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
@@ -1851,8 +1878,9 @@ public static partial class Game
                         * Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
-                    burnCarry += (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
+                    double burnStep = (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
                         * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * takenFactor;
+                    burnCarry += burnStep;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
                     int lifeBurn = healsElemental ? 0 : DamagePlayerNonChaosOverTime(player, DamageType.Fire, burnWhole, now, RecoveryStat);
@@ -1985,9 +2013,15 @@ public static partial class Game
                     if (leech.LifeInstantCarry != 0) { lifeCarry += leech.LifeInstantCarry; leech.LifeInstantCarry = 0; }
                     if (leech.ManaInstantCarry != 0) { manaCarry += leech.ManaInstantCarry; leech.ManaInstantCarry = 0; }
                     uint afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, minimum: 1, ceilingPct: recoveryCeilingPct);
+                    double oneShotLife = fortificationExpiryLife + corpseRecovery + regenPayoff + wholeHealing + wholeChaosHealing + agnosticLife;
+                    // Damage over time that unspent recovery at the life ceiling covers keeps the player on Full Life.
+                    bool recoveryCoversDot = !dissolutionActive && !HardcoreProgressBlocked(player)
+                        && RecoveryStat(Stat.CannotRecoverLife) == 0;
+                    int burnCovered = recoveryCoversDot ? RecoveryCoveredBurn(player, recoveryCeilingPct, lifeCap,
+                        lifeBefore, afterNonFlask, nonFlaskLife - oneShotLife, lifeBurn, burnStep) : 0;
                     uint afterBurn = dissolutionActive
                         ? (lifeBurn > 0 ? (uint)Math.Max(1, Math.Min(afterNonFlask, player.PlayerLifeCap)) : afterNonFlask)
-                        : DissolutionOfTheFlesh.ApplyBurn(player, afterNonFlask, lifeBurn, now, RecoveryStat);
+                        : DissolutionOfTheFlesh.ApplyBurn(player, afterNonFlask, lifeBurn - burnCovered, now, RecoveryStat);
                     if (tinctureLifeDrain > 0)
                         afterBurn = RecoveryPool.Advance(afterBurn, lifeCap, -tinctureLifeDrain, ref player.TinctureEffects.LifeBurnCarry, minimum: 1);
                     uint flaskCap = recoveryCeilingPct < 100
@@ -2006,7 +2040,6 @@ public static partial class Game
                     // active ceiling: cancel the whole-point loss instead of wasting the recovery and then subtracting
                     // the damage, which made the client's predicted Life flicker by 1 (an S→C 0x1b1 every frame). The
                     // DoT still ran (Energy Shield, mana, GameEvents.PlayerDamageOverTime and the recharge delay).
-                    double oneShotLife = fortificationExpiryLife + corpseRecovery + regenPayoff + wholeHealing + wholeChaosHealing + agnosticLife;
                     bool netDotLoss = ShouldNetRecoveryDotLoss(player, recoveryCeilingPct, lifeCap, lifeBefore,
                         afterBurn, lifeAfter, lifeBurn, tinctureLifeDrain, bladefallPayment, nonFlaskLife, oneShotLife,
                         life, stepDotDamage, trapLoss, dissolutionActive, HardcoreProgressBlocked(player),
@@ -2034,10 +2067,17 @@ public static partial class Game
                         if (pbDeath = lifeAfter == 0) { player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
                         RecordHardcoreDeath(player);
                     }
+                    // The continuous recovery still unspent at the ceiling covers the damaging ailments' Life loss next.
+                    ailmentCover.Value = recoveryCoversDot && pbLoss <= 0 && (netDotLoss || lifeTrap <= 0)
+                        && UnusedLifeRecovery(player, recoveryCeilingPct, lifeCap, lifeBefore, afterBurn, lifeAfter,
+                            lifeBurn, tinctureLifeDrain, bladefallPayment, nonFlaskLife, oneShotLife, life) is (var unusedLife, _)
+                        ? ailmentCover.Value - Math.Floor(ailmentCover.Value)
+                            + Math.Max(0, unusedLife - (netDotLoss ? trapLoss : 0))
+                        : 0;
                     lifeCommitted = player.PlayerLife;
                     bool survived = CompleteResourceRecoveryLocked(player, recoveryFrom, now, recoveryStats,
                         earnedMana, manaBefore, manaCap, ref manaCarry, manaSpent: manaSpent + agnosticSacrifice,
-                        manaIntegratedBySource: true);
+                        manaIntegratedBySource: true, lifeRecoveryCover: ailmentCover);
                     manaRestrictions.ForgetManaRestrictionsThrough(now);
                     lifeAfter = player.PlayerLife;
                     if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
