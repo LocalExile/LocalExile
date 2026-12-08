@@ -1095,7 +1095,7 @@ public static partial class Game
                 capturedGem: capturedGem, projectileTotemLife: sourceLife) is not { } inputs) return;
         if (baseChaos > 0) inputs = inputs with { Raw = inputs.Raw.Add(GameServer.Core.World.DamageType.Chaos, new(baseChaos, baseChaos)) };
         var ownerStats = CharacterPlayerStats(player);
-        var caster = TotemCasterStats(ownerStats);
+        var caster = TotemCasterStats(ownerStats, totem);
         bool attack = SkillsFor(player).IsAttack(skill.Effect);
         var damageContext = new SkillDamageContext(attack ? SkillHitKind.Attack : SkillHitKind.Spell, caster);
         var hit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false));
@@ -1159,18 +1159,17 @@ public static partial class Game
                 contactHit = damageContext.Hit(SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical));
                 if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
             }
-            var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
-                GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit, AreaRng(player), 0)), now);
-            if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
-            var hex = hexblast ? HexblastHex(m, now) : null;
-            if (hex is not null)
-                rolled = rolled.Scale(Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
-            uint lifeBefore = m.Life;
             int chance = CriticalChanceOn(player, id,
                 SupportedCriticalChanceFor(player, totem.SkillId, release: false, extraIncrease: extraCriticalIncrease),
                 SupportedCriticalChanceVsBlinded(player, totem.SkillId, false), SupportedCriticalChanceVsGround(player, totem.SkillId, false));
             bool crit = RollCriticalStrike(player, chance, out bool twiceCritical, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
+            var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
+                GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit, AreaRng(player), 0, crit)), now);
+            if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
+            var hex = hexblast ? HexblastHex(m, now) : null;
+            if (hex is not null)
+                rolled = rolled.Scale(Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
@@ -1194,6 +1193,7 @@ public static partial class Game
             var cull = shockwave
                 ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
                 : new Cull(0, 0, CannotKill: cannotKill);
+            uint lifeBefore = m.Life;
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At, cull: cull) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, totem.SkillId, SkillsFor(player).EffectId(skill.Effect), ownerStats, crit)
                 is { } overload)
@@ -1205,13 +1205,13 @@ public static partial class Game
             if (accepted.StageStarts) { CommitProjectileBossStage(session, id, m, session.Runtime.Now); accepted = accepted with { StageStarts = false }; }
             if (hitSummon)
                 HitSummonsOnHitLocked(player, m, skill.Stats, totem.SkillId, now, AreaRng(player), playerConsumesCorpse: false);
-            double ailmentMore = ailmentDamageMore ?? (hex is null ? damageMore
-                : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
+            double ailmentMore = SpectralTotemDamageFactor(caster) * (ailmentDamageMore ?? (hex is null ? damageMore
+                : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d)));
             if (!m.Dead && damage > 0)
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),
                     attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
-                    sourceEffect: skill.Effect, blind: blind, hitOrigin: cascade?.HitOrigin(targetAt, totem.At) ?? totem.At,
+                    lifeBeforeHit: lifeBefore, sourceEffect: skill.Effect, blind: blind, hitOrigin: cascade?.HitOrigin(targetAt, totem.At) ?? totem.At,
                     playerHit: false, attackerSize: totem.BodySize, attackerHasReversedStat: false,
                     poison: RepeatAilment(poison, ailmentMore),
                     extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,

@@ -90,6 +90,8 @@ public static partial class Game
             else alive = true;
         }
         // Keep a defeated boss after its corpse leaves the roster. Check live twins and later forms too.
+        if (player.Layout.Id == TwilightTemple.Area && TwilightTemple.UsesEncounter(player))
+            return !alive && progress.Killed.Contains(TwilightTemple.SelectedBoss(player));
         return !alive && progress.Bosses.IsSubsetOf(progress.Killed);
     }
 
@@ -291,7 +293,7 @@ public static partial class Game
         public bool InFlight;
     }
 
-    sealed record CustomReturnOrigin(ushort Area, ulong Instance, int X, int Y, string? Owner, ushort? Variation, DateTimeOffset RecordedAt);
+    sealed record CustomReturnOrigin(ushort Area, ulong Instance, int X, int Y, string? Owner, ushort? Variation, DateTimeOffset RecordedAt, bool PlaceEntrancePortal);
     sealed record CustomReturnKey(ushort Area, ulong Instance);
 
     static readonly Store<Player, System.Collections.Concurrent.ConcurrentDictionary<uint, CustomPortal>> CustomPortals = new();
@@ -302,7 +304,7 @@ public static partial class Game
         CustomPortals.TryGetValue(player, out var portals) && portals.ContainsKey(id);
 
     internal static void RecordCustomReturnOrigin(ushort targetArea, ulong targetInstance,
-        ushort originArea, ulong originInstance, int originX, int originY, string? owner = null, ushort? variation = null)
+        ushort originArea, ulong originInstance, int originX, int originY, string? owner = null, ushort? variation = null, bool placeEntrancePortal = true)
     {
         var now = DateTimeOffset.UtcNow;
         if (CustomReturnOrigins.Count >= 64)
@@ -313,7 +315,7 @@ public static partial class Game
                     CustomReturnOrigins.TryRemove(entry.Key, out _);
         }
         CustomReturnOrigins[(targetArea, targetInstance)] =
-            new CustomReturnOrigin(originArea, originInstance, originX, originY, owner, variation, now);
+            new CustomReturnOrigin(originArea, originInstance, originX, originY, owner, variation, now, placeEntrancePortal);
     }
 
     internal static bool HasCustomReturnOrigin(ushort targetArea, ulong targetInstance) =>
@@ -463,6 +465,7 @@ public static partial class Game
             return;
         if (player.Instance is { } instance)
             CustomReturnInstanceKeys.GetValue(instance, _ => new CustomReturnKey(player.Layout.Hash, player.InstanceNumber));
+        if (!origin.PlaceEntrancePortal) return;
         var (x, y) = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
         var opts = new PortalOptions(
             TargetInstance: origin.Instance,

@@ -7,6 +7,7 @@ public static partial class Game
     public const string SummonBeastialUrsaEffect = "SummonBeastialUrsa";
     public const string SummonBeastialRhoaEffect = "SummonBeastialRhoa";
     public const string SummonBeastialSnakeEffect = "SummonBeastialSnake";
+    const int BeastRhoaCharge = 246, BeastUrsaSlam = 170, BeastUrsaCry = 4835;
 
     public sealed record BeastKind(string EffectId, string Variety, string MinionKind);
 
@@ -231,8 +232,10 @@ public static partial class Game
             summon.SkillStats, native.Effects);
         var mods = GolemModifiers(player, prepared, CharacterPlayerStats(player), AreaTime(player));
         mods = mods with { Mods = native.Mods };
+        var specialKit = BeastSpecialKit(player, variety, summon.MinionLevel, prepared);
         uint spawned = await SpawnMonster(player, variety, summon.MinionLevel,
             MonsterRarity.Normal, at.X, at.Y, friendly: true, mods: mods, extraStats: MinionStats,
+            extraKit: specialKit,
             owned: (id, m) =>
             {
                 if (!Current() || !BeastPendingCurrentLocked(player, summon, rules))
@@ -281,6 +284,64 @@ public static partial class Game
         return (attack.Effect is int effect ? abilities.FirstOrDefault(a => a.Effect == effect) : null)
             ?? abilities.FirstOrDefault(a => a.Skill == attack.SkillId)
             ?? abilities.FirstOrDefault(a => a.Attack.Spell == attack.Spell);
+    }
+
+    static IReadOnlyList<MonsterKitSkill> BeastSpecialKit(Player player, MonsterCatalog.Variety variety, byte level,
+        GolemState.Golem beast)
+    {
+        if (beast.Definition.Id is not (SummonBeastialRhoaEffect or SummonBeastialUrsaEffect)) return [];
+        return [.. GolemAbilities(player, variety, level, beast, CharacterPlayerStats(player))
+            .Where(ability => ability.Effect is BeastRhoaCharge or BeastUrsaSlam or BeastUrsaCry)
+            .OrderByDescending(ability => ability.Effect == BeastUrsaCry)
+            .Select(ability => new MonsterKitSkill(ability.Effect,
+                ability.Attack with { Effect = ability.Effect }, ability.Cooldown))];
+    }
+
+    static MonsterKitSkill? ChooseBeastSpecial(Player player, uint id, SpawnedMonster beast, MinionTarget target,
+        (int X, int Y) from, double now)
+    {
+        if (player.Beasts.Active is not { } active || active.Id != id || !ReferenceEquals(active.Monster, beast)) return null;
+        foreach (var skill in beast.Kit)
+        {
+            if (!BossKits.Ready(beast, skill.Attack, now)) continue;
+            switch (skill.Effect)
+            {
+                case BeastUrsaCry or BeastUrsaSlam when target.InReach:
+                    return skill;
+                case BeastRhoaCharge when !target.InReach && !MonsterImmobile(beast) && !beast.Walk.MovementBlocked(now)
+                    && Dist(from, target.At) <= 36 && Dist(from, target.At) >= 12:
+                    if (GameServer.Core.World.ClientPathfinder.Line(from, target.Approach).All(cell => cell == from
+                        || beast.Walk.Floor(cell.X, cell.Y) && !player.Barrier.Contains(cell))) return skill;
+                    break;
+            }
+        }
+        return null;
+    }
+
+    const ushort BeastRallyBuff = 399;
+
+    static void BeastRallyLocked(Player player, uint source, GolemState.Ability ability,
+        (int X, int Y) at, double now)
+    {
+        int damage = ability.Stats.GetValueOrDefault(Stat.DamagePlusPct);
+        int mana = ability.Stats.GetValueOrDefault(Stat.BaseManaRegenerationRatePerMinute);
+        int duration = ability.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+        if (damage <= 0 || duration <= 0) return;
+        double radius = 40 * Math.Max(0, 1 + ability.Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
+        var grant = new WarcryGrant(player.Area, BeastRallyBuff, source, now + duration / 1000d,
+            [(Stat.DamagePlusPct, damage), (Stat.BaseManaRegenerationRatePerMinute, mana)]);
+        void Receive(Player ally)
+        {
+            if (ally.Closed || ally.LeavingArea || ally.PlayerLife == 0 || ally.Area != player.Area
+                || Dist(ally.Walk.Position(now), at) > radius) return;
+            ReceiveWarcry(player.Area, ally.Id, WarcryGrants.GetOrCreateValue(ally), grant, now);
+            UpdateWarcryStats(ally);
+        }
+        Receive(player);
+        foreach (var ally in player.Instance?.PlayersExcept(player.Id) ?? []) Receive(ally);
+        foreach (var (id, ally) in player.Area.MonstersNear(at, radius))
+            if (id != source && !ally.Hostile && !ally.Dead && ally.Life > 0 && Dist(ally.Walk.Position(now), at) <= radius)
+                ReceiveWarcry(player.Area, id, MinionWarcryGrants.GetOrCreateValue(ally), grant, now);
     }
 
     static bool BeastPendingCurrentLocked(Player player, BeastCompanions.PendingSummon pending, object? rules)

@@ -2,11 +2,14 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
+using GameServer.Data.Terrain.Generation;
 
 /// <summary>What the framework asks of the game. The <c>Game</c> module (Modules/Core/Game) gives it when it loads: the Gateway holds the
 /// connections, the state and the saves, and the module the rules. Agents/docs/dev/modules.md.</summary>
 public interface IGameLogic
 {
+    /// <summary>Places game-specific exits whose graph slots lack a transition object.</summary>
+    void AddGeneratedExits(string area, TerrainCache files, GenerationResult layout, List<PlacedExit> exits) { }
     /// <summary>Validate an imported character's native progress against this game's rules, without saving it.</summary>
     void ValidateImportedBuild(GameServer.Core.Accounts.Character character, CharacterSaves.Save save) { }
     /// <summary>Claim this already active area's player updates after entry or game replacement.</summary>
@@ -22,6 +25,8 @@ public interface IGameLogic
     /// quality, say), each marked local or not; null when there are none. Unconditional. A rule that remembers its answer
     /// keys it by the item (immutable), the mod catalog and <c>GameEvents.ItemExtraMods.Revision</c>.</summary>
     ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) => null;
+    /// <summary>The global stat fed by an item-local modifier when its game rule activates.</summary>
+    uint? ActivatedItemStat(uint localStat) => null;
     /// <summary>An item's additional spawn tag during affix generation, when a game rule grants one.</summary>
     string? ItemAffixTag(Item item, ModCatalog mods) => null;
     /// <summary>One read's client messages, in order, on the connection's handler task.</summary>

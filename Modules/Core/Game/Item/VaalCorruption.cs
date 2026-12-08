@@ -85,8 +85,10 @@ public static class VaalCorruption
     public static Item? Apply(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
         MapDevice? maps, Func<string, double>? uniqueWeight, Item item, Random random, bool ignoreUnmodifiable)
     {
-        if (item.Corrupted || item.Mirrored || item.Vestigial) return null;
-        if (catalog.ByHash(item.TypeHash) is not { Supported: true } type) return null;
+        if (item.Mirrored || item.Vestigial || catalog.ByHash(item.TypeHash) is not { Supported: true } type)
+            return null;
+        if (item.Corrupted)
+            return CanRecorrupt(catalog, item) ? CorruptGlimpse(catalog, rolls, uniques, type, uniqueWeight, item, random) : null;
 
         if (item.Components.Contains("SkillGem"))
             return CorruptGem(catalog, type, item, random);
@@ -111,6 +113,114 @@ public static class VaalCorruption
             return CorruptEquipment(catalog, rolls, uniques, type, item, random);
 
         return null;
+    }
+
+    const string GlimpseModifier = "CorruptUntilFiveImplicits";
+    const string GlimpseImplicitPrefix = "UniqueSpecialCorruption";
+    // Native special rows, with the published pool weights. Legacy increased item quantity is not available.
+    static readonly (string Id, int Weight)[] GlimpseImplicits =
+    [
+        ("AreaOfEffect_", 1000), ("SkillEffectDuration", 1000), ("SocketedGemsManaMultiplier_", 1000),
+        ("CooldownRecoverySpeed__", 500), ("AdditionalProjectile", 200), ("AuraEffect", 1000),
+        ("CurseEffect___", 1000), ("SocketedGemLevel", 500), ("AllMinCharges", 500),
+        ("NearbyEnemiesBlinded", 500), ("NearbyEnemiesMalediction", 200), ("NearbyEnemiesCrushed", 500),
+    ];
+
+    public static bool CanRecorrupt(ItemCatalog catalog, Item item) =>
+        item is { Corrupted: true, Identified: true, Rarity: ItemRarity.Unique, Mirrored: false, Vestigial: false }
+        && catalog.ByHash(item.TypeHash) is { Supported: true, Class: "Helmet" }
+        && HasGlimpseModifier(catalog, item);
+
+    static bool HasGlimpseModifier(ItemCatalog catalog, Item item)
+        => catalog.Mods.ById(GlimpseModifier) is { } permission
+            && item.Mods.Any(mod => mod.Section is ModSection.Explicit or ModSection.Implicit && mod.Hash == permission.Hash);
+
+    static Item CorruptGlimpse(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
+        ItemCatalog.BaseType type, Func<string, double>? uniqueWeight, Item item, Random random)
+    {
+        var mods = item.Mods.ToList();
+        ushort permission = catalog.Mods.ById(GlimpseModifier)!.Hash;
+        int[] implicitSlots = Enumerable.Range(0, mods.Count)
+            .Where(i => mods[i].Section == ModSection.Implicit && mods[i].Hash != permission).ToArray();
+        bool Special(ItemMod mod) => mod.Section == ModSection.Implicit
+            && catalog.Mods.ByHash(mod.Hash)?.Id.StartsWith(GlimpseImplicitPrefix, StringComparison.Ordinal) == true;
+        switch (random.Next(4))
+        {
+            case 0:
+                int replace = implicitSlots.Length == 0 ? -1 : implicitSlots[random.Next(implicitSlots.Length)];
+                var choices = GlimpseImplicits.Select(entry => (Mod: catalog.Mods.ById(GlimpseImplicitPrefix + entry.Id), entry.Weight))
+                    .Where(entry => entry.Mod is { } row && !implicitSlots.Any(i => i != replace && mods[i].Hash == row.Hash))
+                    .ToArray();
+                if (choices.Length == 0) return item;
+                int pick = random.Next(choices.Sum(entry => entry.Weight));
+                foreach (var (row, weight) in choices)
+                {
+                    if (pick >= weight) { pick -= weight; continue; }
+                    var rolled = row!.Roll(ModSection.Implicit, random);
+                    if (replace >= 0) mods[replace] = rolled;
+                    else mods.Insert(mods.FindLastIndex(mod => mod.Section == ModSection.Enchant) + 1, rolled);
+                    return item with { Mods = mods };
+                }
+                return item;
+
+            case 1:
+                int[] explicitSlots = Enumerable.Range(0, mods.Count)
+                    .Where(i => mods[i].Section == ModSection.Explicit || mods[i].Hash == permission).ToArray();
+                if (explicitSlots.Length == 0) return item;
+                mods.RemoveAt(explicitSlots[random.Next(explicitSlots.Length)]);
+                return item with { Mods = mods };
+
+            case 2:
+                // Keep the item's actual sockets where the new helmet permits them. A fixed layout that
+                // cannot hold the current socketed gems must not be selected.
+                var helmets = uniques.All.Where(def => def.Name != "Glimpse of Chaos" && !def.EncounterOnly
+                        && !def.Mirrored && !def.Corrupted
+                        && catalog.Find(def.BaseTypeId) is { Supported: true, Class: "Helmet" } other
+                        && other.DropLevel <= item.ItemLevel)
+                    .Select(def => (Definition: def, Weight: uniqueWeight?.Invoke(def.Name) ?? 1))
+                    .Where(entry => entry.Weight > 0).ToList();
+                while (helmets.Count > 0)
+                {
+                    double weight = random.NextDouble() * helmets.Sum(entry => entry.Weight);
+                    int at = 0;
+                    while (at < helmets.Count - 1 && weight >= helmets[at].Weight)
+                        weight -= helmets[at++].Weight;
+                    var definition = helmets[at].Definition;
+                    helmets.RemoveAt(at);
+                    if (uniques.Create(definition, random) is not { } next
+                        || catalog.ByHash(next.TypeHash) is not { } nextType) continue;
+                    var local = ItemModStats.Local(next, catalog.Mods);
+                    bool fixedSockets = nextType.HasOneSocket
+                        || local.GetValueOrDefault(Stat.LocalHasXSockets) != 0
+                        || local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) != 0;
+                    bool keepSockets = !fixedSockets && item.Sockets.Count <= CurrencyEffects.SocketCapacity(next, nextType);
+                    if (!keepSockets && item.Sockets.Any(socket => socket.Gem is not null)) continue;
+                    var implicits = mods.Where(Special).ToArray();
+                    return next with
+                    {
+                        Corrupted = true, ItemLevel = item.ItemLevel, Quality = item.Quality,
+                        Sockets = keepSockets ? item.Sockets : next.Sockets,
+                        Links = keepSockets ? item.Links : next.Links,
+                        Mods = implicits.Length == 0 ? next.Mods
+                            : [.. next.Mods.Where(mod => mod.Section == ModSection.Enchant), .. implicits,
+                                .. next.Mods.Where(mod => mod.Section is not (ModSection.Implicit or ModSection.Enchant))],
+                    };
+                }
+                return item;
+
+            default:
+                ItemInfluence[] influences = [ItemInfluence.Shaper, ItemInfluence.Elder, ItemInfluence.Crusader,
+                    ItemInfluence.Redeemer, ItemInfluence.Hunter, ItemInfluence.Warlord];
+                int first = random.Next(influences.Length);
+                int second = (first + 1 + random.Next(influences.Length - 1)) % influences.Length;
+                var influence = influences[first] | (random.Next(2) == 0 ? ItemInfluence.None : influences[second]);
+                var rare = BrickEquipmentToRare(catalog, rolls, type, item with
+                {
+                    ItemLevel = 100, Influences = influence,
+                    Mods = mods.Where(mod => mod.Section == ModSection.Enchant || Special(mod)).ToArray(),
+                }, random);
+                return rare.Rarity == ItemRarity.Rare ? rare with { Influences = ItemInfluence.None } : item;
+        }
     }
 
     // Gems: 4 equal outcomes — no change, level +/-1 (above cap is experience -1), quality +/-(1..10) clamped 0..23,

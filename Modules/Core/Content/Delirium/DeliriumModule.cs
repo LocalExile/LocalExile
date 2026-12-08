@@ -189,6 +189,7 @@ public sealed partial class DeliriumModule : IModule
             await Start(player); return true;
         });
         GameEvents.PauseChanged.Add(module.Manifest.Id, mirror.OnPauseChanged);
+        GameEvents.ContainerOpened.Add(module.Manifest.Id, mirror.OnContainerOpened);
         GameEvents.Packet(AfflictionRuleset.EndEncounterPacketId).Add(module.Manifest.Id, async (player, _) =>
             await mirror.OnEndRequested(player));
         GameEvents.Drops.Add(module.Manifest.Id, (Action<DropRoll>)(drop =>

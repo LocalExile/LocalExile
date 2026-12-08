@@ -19,6 +19,7 @@ public static class ChargeTriggers
     const uint FrenzyOnMaximumPower = Stat.GainFrenzyChargeOnReachingMaximumPowerCharges;
     const uint LoseAllOnMaximumPower = Stat.LoseAllPowerChargesOnReachingMaximumPowerCharges;
     public const uint ColdDamageOnMaximumPower = Stat.SelfColdDamageOnReachingMaximumPowerCharges;
+    public const uint SelfShockOnMaximumPower = Stat.ShockedFor4SecondsOnReachingMaximumPowerCharges;
     const uint LoseAllOnMaximumEndurance = Stat.LoseAllEnduranceChargesWhenReachingMaximum;
     const uint EnduranceOnPowerLoss = Stat.GainEnduranceChargeOnPowerChargeExpiry;
     const uint LifeOnEnduranceLoss = Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed;
@@ -31,7 +32,7 @@ public static class ChargeTriggers
 
     /// <summary>The stats the session observes for these rules.</summary>
     public static readonly IReadOnlyList<uint> Observed =
-        [FrenzyOnMaximumPower, LoseAllOnMaximumPower, ColdDamageOnMaximumPower, LoseAllOnMaximumEndurance,
+        [FrenzyOnMaximumPower, LoseAllOnMaximumPower, ColdDamageOnMaximumPower, SelfShockOnMaximumPower, LoseAllOnMaximumEndurance,
             EnduranceOnPowerLoss, LifeOnEnduranceLoss, CannotGainAny, OnslaughtPerEnduranceWhenHit, .. CannotGainStats.SelectMany(s => s),
             .. Charges.Types.Select(t => Stat.Of($"count_as_having_max_{Charges.Name(t)}_charges")),
             Stat.CountAsHavingMaxEnduranceFrenzyPowerCharges];

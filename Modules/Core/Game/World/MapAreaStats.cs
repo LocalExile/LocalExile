@@ -31,7 +31,7 @@ public static partial class Game
     public static IReadOnlyCollection<string> MapLeagueBlockFamilies => MapLeagueBlocks.Keys;
     static Dictionary<byte, int> BossOptionMinTiers = new() { [1] = 1, [2] = 9, [3] = 9 };
     static Dictionary<byte, int> BossOptionUnlockFlags = new() { [1] = 225, [2] = 351, [3] = 352 };
-    static readonly uint[] SupportedAreaRules = [Stat.MapNoExiles, Stat.MapNoExperienceGain, Stat.MapPlayerLoseNoExperienceOnDeath];
+    static readonly uint[] SupportedAreaRules = [Stat.MapNoExiles, Stat.MapNoExperienceGain, Stat.MapPlayerLoseNoExperienceOnDeath, Stat.MapObasTrial];
     static IReadOnlyDictionary<ushort, IReadOnlyDictionary<uint, int>> NativeAreaRules =
         new Dictionary<ushort, IReadOnlyDictionary<uint, int>>();
 
@@ -159,6 +159,7 @@ public static partial class Game
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
             foreach (var (key, value) in rules)
                 stats[key] = Math.Max(value, stats.GetValueOrDefault(key));
+        GameHooks.RunAreaStatsComposed(request, stats);
         return stats;
     }
 

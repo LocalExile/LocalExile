@@ -66,7 +66,7 @@ public static partial class Game
             Runtime.Schedule(wall.Surface.EndsAt, () => EndForceWall(wall));
         }
 
-        static byte[] TemporaryWallBlob(int x, int y, float rotation, bool blocking) => new BlobWriter()
+        internal static byte[] TemporaryWallBlob(int x, int y, float rotation, bool blocking) => new BlobWriter()
             .U8(0).U8(0)
             .Positioned(x, y, rotation, blocking: blocking, blocksNoWalker: !blocking)
             .Stats(null).U32(0).U32(0).U8(0)

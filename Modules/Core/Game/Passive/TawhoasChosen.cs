@@ -424,15 +424,15 @@ public static partial class Game
                         ? hitPacket : SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical).Scale(factor);
                     if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
                     var targetRoll = damageRoll.Against(m, now);
-                    var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
-                        GameEvents.WithOutgoingDamage(player, playerStats, m,
-                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
                     int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                         SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
                         SupportedCriticalChanceVsGround(player, skillId, release: false, null));
                     bool critical = RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
                         attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                         && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                    var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
+                        GameEvents.WithOutgoingDamage(player, playerStats, m,
+                            targetRoll.RollBeforeCriticalMultiplier(contactHit, AreaRng(player), criticalDoubleDamage, critical)), now);
                     rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
@@ -442,9 +442,11 @@ public static partial class Game
                     double splashScale = splashMore.GetValueOrDefault(id, 1);
                     if (splashScale != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashScale));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
-                    damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale).Damage;
+                    var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
+                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale);
+                    damage = impaleResult.Damage;
                     var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
+                    uint lifeBefore = m.Life;
                     if (ApplyMonsterHitLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: origin,
                         cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: playerStats,
                         chaosDamage: chaosDamage) is not { } applied) continue;
@@ -457,7 +459,7 @@ public static partial class Game
                     {
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                             AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
-                            sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
+                            lifeBeforeHit: lifeBefore, sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
@@ -469,7 +471,7 @@ public static partial class Game
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
-                                critical, now, reflect: false, playerOwned: false, attackHit: true) is { } bld)
+                                critical, now, reflect: false, playerOwned: false, attackHit: true, impaleContact: impaleResult.Bleeding) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

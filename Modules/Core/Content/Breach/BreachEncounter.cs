@@ -200,6 +200,7 @@ public sealed class BreachEncounter
         public double KillScore { get; set; }
         public int Kills { get; set; }
         public int OpenedOrder { get; set; }
+        [JsonIgnore] public int PreviouslyOpened => Math.Max(0, OpenedOrder - 1);
         public float LastProgress { get; set; }
         /// <summary>The blue bar (of 1) and the area time it was last advanced at: it runs on its own (see
         /// <see cref="RingShare"/>) and the kills only push it ahead, never stop it (live 3.27: it is always moving).</summary>
@@ -524,7 +525,9 @@ public sealed class BreachEncounter
             MonsterRarity.Magic => 5,
             _ => 2,
         };
-        await GiveHiveblood(player, atlas.ScaleHiveblood(player, baseBlood, enragedBonus: breach.State == Enraged));
+        double cascade = atlas.ResonantCascadeFactor(breach.PreviouslyOpened);
+        int blood = atlas.ScaleHiveblood(player, baseBlood, enragedBonus: breach.State == Enraged);
+        await GiveHiveblood(player, ActorScale.Saturate((long)Math.Round(blood * cascade)));
 
         // Wombgift chance on Magic/Rare/Unique kills
         double giftChance = rarity switch
@@ -533,7 +536,7 @@ public sealed class BreachEncounter
             MonsterRarity.Rare => 0.18,
             MonsterRarity.Magic => 0.03,
             _ => 0.004,
-        } * atlas.WombgiftChanceFactor(enragedBonus: breach.State == Enraged);
+        } * atlas.WombgiftChanceFactor(enragedBonus: breach.State == Enraged) * cascade;
         var rng = AreaRng(player);
         if (rng.NextDouble() < Math.Min(0.95, giftChance))
         {
@@ -562,6 +565,7 @@ public sealed class BreachEncounter
         // loot will drop in a spiral near the character's current location").
         uint id = drop.Monster.ObjectId;
         if (encounter.Breaches.FirstOrDefault(b => !b.Gone && b.State != Inactive && b.Monsters.Contains(id)) is not { } breach) return;
+        drop.Quantity *= atlas.ResonantCascadeFactor(breach.PreviouslyOpened);
         drop.AddTransform(drops =>
         {
             lock (breach.HeldLoot) breach.HeldLoot.AddRange(drops);
@@ -724,7 +728,7 @@ public sealed class BreachEncounter
                         if (RollsBoss(runner, breach, atlas)) await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                         changed = true;
                     }
-                    else if (age >= atlas.EffectiveCollapseSeconds)
+                    else if (age >= atlas.EffectiveCollapseSeconds(breach.PreviouslyOpened))
                     {
                         await SetState(runner, breach, Closing, now);
                         await SendLine(members, row, breach, Closing, atlas, now, "collapsed");
@@ -847,7 +851,7 @@ public sealed class BreachEncounter
     {
         byte level = AreaLevel(runner);
         var rng = new Random(unchecked((int)(runner.Seed ^ (uint)(breach.Index * 4999) ^ 0x454e5247u)));
-        var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: true);
+        var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.PreviouslyOpened, enraged: true);
 
         // Spawn enraged rare monsters (1 base + map_unstable_breach_enrage_x_additional_rare_monsters + AdditionalRareMonsters)
         int rares = 1 + atlas.EnrageAdditionalRareMonsters + atlas.AdditionalRareMonsters;
@@ -947,7 +951,7 @@ public sealed class BreachEncounter
         float progress = (float)Math.Clamp(BreachRulesets.Progress(breach.KillScore), 0.0, 100.0);
         float kills = BreachRulesets.KillBar(progress);
         if (breach.TimeBarAt <= 0) breach.TimeBarAt = touched;
-        breach.TimeBar = Math.Min(1.0, Math.Max(breach.TimeBar + Math.Max(0, now - breach.TimeBarAt) / (atlas.BaseCollapseSeconds * RingShare), kills));
+        breach.TimeBar = Math.Min(1.0, Math.Max(breach.TimeBar + Math.Max(0, now - breach.TimeBarAt) / (atlas.BaseCollapseSeconds(breach.PreviouslyOpened) * RingShare), kills));
         breach.TimeBarAt = now;
         if (due <= breach.Ramp && progress - breach.LastProgress < 0.5f) return;
         bool first = breach.Ramp == 0;
@@ -988,8 +992,8 @@ public sealed class BreachEncounter
             // Clawed Open shows the hold overlay only during its extra seconds.
             float left = (float)Math.Max(0.05, breach.Ease - (now - breach.EaseAt));
             double age = now - touched;
-            int hold = age >= atlas.BaseCollapseSeconds ? atlas.AdditionalSecondsBeforeCollapse : 0;
-            float remaining = hold > 0 ? (float)Math.Max(0, atlas.EffectiveCollapseSeconds - age) : -BreachRulesets.Rate;
+            int hold = age >= atlas.BaseCollapseSeconds(breach.PreviouslyOpened) ? atlas.AdditionalSecondsBeforeCollapse : 0;
+            float remaining = hold > 0 ? (float)Math.Max(0, atlas.EffectiveCollapseSeconds(breach.PreviouslyOpened) - age) : -BreachRulesets.Rate;
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, ShownAt(breach, now), breach.Target,
                 left + BreachRulesets.Rate, max, remaining, hold);
         }
@@ -1011,9 +1015,9 @@ public sealed class BreachEncounter
     static async Task SpawnWave(Player runner, Encounter encounter, Breach breach, BreachAtlas atlas, double now)
     {
         if (breach.TouchedAt is not { } touched || BreachTables.Packs.Count == 0) return;
-        double age = (now - touched) * atlas.TimeSpeedFactor;
+        double cascade = atlas.ResonantCascadeFactor(breach.PreviouslyOpened);
+        double age = (now - touched) * atlas.TimeSpeedFactor * cascade;
         if (age < 0 || age >= WaveSeconds) return;
-        double cascade = atlas.ResonantCascadeFactor(breach.OpenedOrder);
         int due = (int)Math.Floor(ExpectedWaveMembers(age) * cascade);
         if (breach.Spawned >= due) return;
         var layout = runner.Layout;
@@ -1022,7 +1026,7 @@ public sealed class BreachEncounter
         bool Open(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 1)
             && (reach is null || reach[y * layout.GridW + x]);
         byte level = AreaLevel(runner);
-        var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: breach.State == Enraged);
+        var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.PreviouslyOpened, enraged: breach.State == Enraged);
         int budget = MaxWavePerTick;
         double maxDist = Math.Min(WaveMaxDistance * (atlas.EffectiveMaxRadius / BreachRulesets.FullRadius), 150.0);
         using (HoldMonstersRemaining(runner))

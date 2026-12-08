@@ -38,6 +38,7 @@ public static class QuestObjectTypes
     public static bool IsTileQuestObject(string type) =>
         type.StartsWith("Metadata/QuestObjects/", StringComparison.Ordinal) || type.StartsWith("Metadata/Chests/QuestChests/", StringComparison.Ordinal)
         || type.StartsWith("Metadata/Monsters/IncaShadowBoss/", StringComparison.Ordinal)
+        || type.Equals("Metadata/MiscellaneousObjects/VinktarSquareBossSpawner", StringComparison.OrdinalIgnoreCase)
         || type.StartsWith("Metadata/Monsters/Doedre/DoedreSewer/", StringComparison.Ordinal)
         || type.StartsWith("Metadata/Terrain/", StringComparison.Ordinal) && type.Contains("/Objects/", StringComparison.Ordinal);
 
@@ -62,7 +63,9 @@ public static class QuestObjectTypes
         or "Metadata/QuestObjects/Act5/InnocenceShortcutDoor"
         or "Metadata/Terrain/Act5/Area6/Objects/Ossuary_HiddenDoor"
         or "Metadata/Terrain/Act7/Area12Level2/Objects/Arakaali_Bridge"
-        or "Metadata/Monsters/IncaShadowBoss/IncaBossSpawner";
+        or "Metadata/Monsters/IncaShadowBoss/IncaBossSpawner"
+        or "Metadata/Terrain/EndGame/MapWolf/Objects/Gate_Boss1"
+        or "Metadata/Terrain/EndGame/MapWolf/Objects/Gate_Boss2";
 
     static Dictionary<string, Info> Catalog = default!;
 

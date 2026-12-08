@@ -12,7 +12,7 @@ namespace GameServer.Modules.Deepwater;
 /// counts, size mix, weights and amounts are guesses (marked G) where the client data gives none.</summary>
 internal static class DeepwaterLoot
 {
-    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop }
+    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, OfferingAltar, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop }
 
     /// <summary>A node, chest or interactable of the run: its type and place, its object id now (an opened chest is created
     /// again under a new id, as Chest has no update reader), a node's Sulphur, and whether it was collected or used.</summary>
@@ -30,6 +30,7 @@ internal static class DeepwaterLoot
         public int Sulphur { get; init; }
         /// <summary>Placed by the room itself (Level.RoomObjects), not scattered.</summary>
         public bool FromRoom { get; init; }
+        public DeepwaterAltars.Blessing? Blessing { get; init; }
         /// <summary>A Sulphur corpse's pose, its <c>this.RandomNumber</c> (0..7). Kept, so a re-entry shows the same corpse.</summary>
         public int Pose { get; init; }
         public bool Done { get; set; }
@@ -180,7 +181,9 @@ internal static class DeepwaterLoot
             .Where(r => r.Text("Id") is { } id && id.StartsWith(Chests, StringComparison.Ordinal))
             .ToDictionary(r => r.Text("Id")!, r => (r.IntOrNull("__col7") ?? 0, r.Texts("AOFiles").ToArray(), r.TextOrNull("InheritsFrom")));
 
+        DeepwaterAltars.LoadGameData();
         var wanted = Nodes.Select(n => n.Type)
+            .Concat(DeepwaterAltars.Types)
             .Concat(Scattered.Select(s => s.Type))
             .Append(RotmothersStashType)
             .Append(TormentCageType)
@@ -271,13 +274,16 @@ internal static class DeepwaterLoot
             Kind kind;
             string type = o.Type;
             if (o.Type == RotmothersStashType) kind = Kind.RotmothersStash;
+            else if (DeepwaterAltars.Types.Contains(o.Type)) kind = Kind.OfferingAltar;
             else if (Scattered.FirstOrDefault(s => s.Type == o.Type) is { Type: not null } s && (!s.VoyageOnly || run.Voyage)) kind = s.Kind;
             // An anchor spawn point holds its chest (G: every one of the room's anchors does).
             else if (AnchorChest(o.Type, hardMode, random) is { } chest) (kind, type) = (AnchorKind(chest), chest);
             else if (o.Type is BarnacleController or LostShipment) kind = Kind.Prop;
             else continue;
             if (run.Board.CellAt((o.X, o.Y)) is not { } cell || Info(type) is null) continue;
-            things.Add(new Thing { Kind = kind, Type = type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(type, random), FromRoom = true,
+            var blessing = kind == Kind.OfferingAltar ? DeepwaterAltars.For(type, hardMode, random) : null;
+            if (kind == Kind.OfferingAltar && blessing is null) continue;
+            things.Add(new Thing { Kind = kind, Type = type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(type, random), FromRoom = true, Blessing = blessing,
                 Pose = IsCorpse(type) ? poses.Next(PosesOf(type)) : type == BarnacleController ? poses.Next(BarnacleModels) : 0, Id = player.TakeObjectId() });
             taken.Add((o.X, o.Y));
         }
@@ -294,13 +300,15 @@ internal static class DeepwaterLoot
         {
             if (count <= 0 || type is null || Info(type) is not { } info) return 0;
             int clearance = Math.Clamp(info.Size, 1, 3);
+            var blessing = kind == Kind.OfferingAltar ? DeepwaterAltars.For(type, hardMode, random) : null;
+            if (kind == Kind.OfferingAltar && blessing is null) return 0;
             int placed = 0;
             for (int i = 0; i < count; i++)
             {
                 if (Spot(layout, cell, start, taken, ThingsApart, clearance, random) is not { } at) continue;
                 things.Add(new Thing
                 {
-                    Kind = kind, Type = type, X = at.X, Y = at.Y, Cell = cell.Index, Model = ModelOf(type, random),
+                    Kind = kind, Type = type, X = at.X, Y = at.Y, Cell = cell.Index, Model = ModelOf(type, random), Blessing = blessing,
                     Rotation = (float)(random.NextDouble() * Math.Tau), Id = player.TakeObjectId(),
                 });
                 taken.Add(at);
@@ -317,6 +325,13 @@ internal static class DeepwaterLoot
             int nodeCount = random.Next(range.Min, range.Max + 1);
             int objectCount = random.Next(range.Min, range.Max + 1) + DeepwaterUpgrades.ExtraScatteredObjects(player, random);
             int placedNodes = 0, placedObjects = 0;
+            // A small local spawn chance for eligible rooms without an altar in their layout.
+            if (!things.Any(thing => thing.Cell == cell.Index && thing.Kind == Kind.OfferingAltar) && random.Next(20) == 0)
+            {
+                string altar = random.Next(5) == 0 ? DeepwaterAltars.Empowered
+                    : DeepwaterAltars.Types[random.Next(DeepwaterAltars.Types.Length - 1)];
+                placedObjects += PlaceFixed(cell, Kind.OfferingAltar, altar, 1);
+            }
             for (int i = 0; i < nodeCount && nodes.Count > 0; i++)
             {
                 if (Spot(layout, cell, start, taken, NodesApart, 1, random) is not { } at) continue;
@@ -454,7 +469,11 @@ internal static class DeepwaterLoot
                 : states.Set("activated", thing.Done ? 1 : 0).Set("located", thing.Done || thing.Kind == Kind.SoothingCoral ? 1 : 0)
                     .Set("collected", thing.Done ? 1 : 0);
         var obj = new QuestObject(thing.X, thing.Y, info.Components, thing.Rotation, null, thing.Model,
-            TransitionState: (byte)(thing.Done ? info.States : 1), Opened: thing.Done) { StateMachine = states };
+            TransitionState: (byte)(thing.Done ? info.States : 1), Opened: thing.Done)
+        {
+            StateMachine = states,
+            Stats = thing.Blessing is { } blessing && info.Components.Contains("Stats") ? blessing.Stats : [],
+        };
         if (IsCorpse(thing.Type))
             obj = obj with { IntVariables = new Dictionary<uint, int> { [DeepwaterConstants.RandomNumberVariable] = thing.Pose } };
         else if (thing.Type == BarnacleController)
@@ -631,7 +650,7 @@ internal static class DeepwaterLoot
             await EndAction(player);
             return true;
         }
-        int reach = Math.Max(1, info.Size);
+        int reach = thing.Kind == Kind.OfferingAltar ? 10 : Math.Max(1, info.Size);
         if (!TryBeginObjectWalk(player, requestedAt, thing.X, thing.Y, reach, out var walk)) return true;
         var (action, start, here, _, arrive) = walk;
         if (!use.Started)
@@ -646,7 +665,7 @@ internal static class DeepwaterLoot
                 || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(arrivedAt), (thing.X, thing.Y), reach)) return true;
             lock (run.Gate)
             {
-                if (thing.Done) return true;
+                if (thing.Done || thing.Kind == Kind.OfferingAltar && run.Phase == DeepwaterRun.RunPhase.Ended) return true;
                 thing.Done = true;
             }
             module.Log($"{modPlayer.Character} <= 0x0024 Allflame {thing.Kind} 0x{thing.Id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
@@ -784,6 +803,10 @@ internal static class DeepwaterLoot
                 if (drops.Count > 0) await Drop(player, thing, drops);
                 break;
             }
+            case Kind.OfferingAltar:
+                if (thing.Blessing is { } blessing)
+                    foreach (var member in Members(player)) await DeepwaterBuffs.GrantOffering(member, blessing);
+                break;
             case Kind.DrownedOffering:
             {
                 DeepwaterSpawners.CursedDucatAmbush(module, player, run, thing.X, thing.Y);
@@ -992,14 +1015,16 @@ internal static class DeepwaterLoot
     {
         if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
         var rng = AreaRng(player);
+        drops = DeepwaterBuffs.ConvertOfferingDrops(player, drops, rng);
         int ring = Math.Max(2, size / 2 + 2);
         for (int i = 0; i < drops.Count; i++)
         {
             double angle = i * 2.399963229728653 + rng.NextDouble();
             var at = player.Layout.Near((x + (int)Math.Round(Math.Cos(angle) * ring), y + (int)Math.Round(Math.Sin(angle) * ring)));
-            var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
+            var drop = drops[i];
+            var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"{label} drops {drops[i].Type.Name} ×{drops[i].Item.StackSize}", justDropped: true);
+            await SendGroundItem(player, id, ground, $"{label} drops {drop.Type.Name} ×{drop.Item.StackSize}", justDropped: true);
         }
     }
 

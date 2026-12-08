@@ -119,7 +119,7 @@ public static partial class Game
         if (grants is null) return;
         AddWarcryStats(grants, area, now, stats, stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
         foreach (var grant in grants)
-            if (grant.Row is VengefulCryBuffRow or EnduringCryBuffRow && grant.Area == area && grant.Until > now)
+            if (grant.Row is VengefulCryBuffRow or EnduringCryBuffRow or BeastRallyBuff && grant.Area == area && grant.Until > now)
                 StatsChangeIn(grant.Until - now);
     }
 
@@ -157,7 +157,7 @@ public static partial class Game
         grants.RemoveAll(g => g.Until <= now || g.Row == gift.Row && g.Source == gift.Source);
         grants.Add(gift);
         double seconds = gift.Until - now;
-        if (gift.Row == VengefulCryBuffRow)
+        if (gift.Row is VengefulCryBuffRow or BeastRallyBuff)
         {
             area.Buffs.Set(entity, BuffRows.Spec(gift.Row, gift.Source,
                 gift.Values.ToDictionary(v => v.Key, v => v.Value), seconds));

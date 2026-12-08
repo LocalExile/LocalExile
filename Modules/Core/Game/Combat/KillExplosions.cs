@@ -190,10 +190,10 @@ public static partial class Game
         (int X, int Y) at, double now, int radius, DamagePacket basis, Func<DamagePacket, DamagePacket> resolveHit,
         IReadOnlyDictionary<uint, int> playerStats, Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
         Cull cull = default, LeechSources? leech = null,
-        MonsterIgnites.Settings ignite = default, bool playerOwned = true)
+        MonsterIgnites.Settings ignite = default, bool playerOwned = true, bool consumeCorpse = true)
     {
         var player = session.Player;
-        if (!corpse.CorpseConsumed)
+        if (consumeCorpse && !corpse.CorpseConsumed)
         {
             corpse.CorpseConsumed = true;
             player.Area.Monsters.Remove(corpseId);
@@ -236,7 +236,7 @@ public static partial class Game
             {
                 var targetAt = enemy.Walk.Position(now);
                 AilmentsOnHitLocked(player, id, enemy, resisted, spell: false, critical: false, 100,
-                    source.Caster, source.Skill, now, rng, sourceEffect: -1, blind: blind,
+                    source.Caster, source.Skill, now, rng, lifeBeforeHit: lifeBefore, sourceEffect: -1, blind: blind,
                     hitOrigin: at, playerHit: source.PlayerOwned, playerAilmentOwned: source.PlayerOwned);
                 if (enemy.NativeKnockbackPending is not null)
                 {

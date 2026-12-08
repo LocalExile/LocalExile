@@ -21,7 +21,7 @@ namespace GameServer.Modules.Breach;
 /// and <c>world.db</c> <c>drop_boss_items</c> + Wombgift/Hiveblood drops.</item>
 /// </list>
 /// </summary>
-public sealed class BreachBosses
+public sealed partial class BreachBosses
 {
     const string PinnacleStateKey = "Breach.PinnacleBoss";
     const string WildStateKey = "Breach.WildBoss";
@@ -224,6 +224,9 @@ public sealed class BreachBosses
         public double NextOrbAt { get; set; }
         public double NextDialogueAt { get; set; }
         public List<uint> Orbs { get; set; } = [];
+        public double NextSidelineAt { get; set; }
+        public SidelinePose TulPortal { get; set; } = new();
+        public SidelinePose EshPortal { get; set; } = new();
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
         [JsonIgnore] internal bool ObjectsCreated;
     }
@@ -394,6 +397,8 @@ public sealed class BreachBosses
                 dirty = true;
             }
 
+            dirty |= await StepSidelines(runner, state, tulAlive ? tul : null, eshAlive ? esh : null, now);
+
             // Dialogue controller cooldown pulse
             if (now >= state.NextDialogueAt)
             {
@@ -435,6 +440,7 @@ public sealed class BreachBosses
         state.Phase = 1;
         state.NextOrbAt = now + 8.0;
         state.NextDialogueAt = now + 12.0;
+        state.NextSidelineAt = now + 4;
 
         await SetObjectStates(runner, state.BirthingSackId, BirthingSackType, ("emerge", 1));
         if (state.DoorId != 0)

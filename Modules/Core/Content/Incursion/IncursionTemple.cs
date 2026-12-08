@@ -165,6 +165,19 @@ public sealed class IncursionTemple
         return [.. doors];
     }
 
+    /// <summary>Opens the shared edge out of this room if a closed passage exists in the requested direction.</summary>
+    public bool OpenDoor(int slot, string direction)
+    {
+        foreach (var edge in _graph.Edges)
+            if ((edge.A == slot || edge.B == slot) && _closed[edge]
+                && Direction(slot, edge.A == slot ? edge.B : edge.A) == direction)
+            {
+                _closed[edge] = false;
+                return true;
+            }
+        return false;
+    }
+
     string Direction(int from, int to)
     {
         var a = _graph.Nodes[from];

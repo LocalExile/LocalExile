@@ -4,10 +4,32 @@ namespace GameServer.Core.World;
 /// opposite preference because a lower random number succeeds. Opposing luck sources cancel before calling this.</summary>
 public static class RandomRolls
 {
+    public static int LuckRolls(int combinedLuck, bool extreme) => Math.Sign(combinedLuck) * (extreme ? 2 : 1);
+
+    public static int ChanceRoll(Random random, int scale, int extraRolls)
+    {
+        int result = random.Next(scale);
+        for (int i = 0; i < Math.Abs(Math.Clamp(extraRolls, -2, 2)); i++)
+        {
+            int next = random.Next(scale);
+            result = extraRolls > 0 ? Math.Min(result, next) : Math.Max(result, next);
+        }
+        return result;
+    }
+
+    public static double EffectiveChance(double chance, int extraRolls) => extraRolls switch
+    {
+        1 => 1 - (1 - chance) * (1 - chance),
+        -1 => chance * chance,
+        2 => 1 - (1 - chance) * (1 - chance) * (1 - chance),
+        -2 => chance * chance * chance,
+        _ => chance,
+    };
+
     public static int Next(Random random, int minInclusive, int maxExclusive, int extraRolls = 0)
     {
         int result = random.Next(minInclusive, maxExclusive);
-        for (long i = 0, count = Math.Abs((long)Math.Clamp(extraRolls, -1, 1)); i < count; i++)
+        for (int i = 0, count = Math.Abs(Math.Clamp(extraRolls, -2, 2)); i < count; i++)
         {
             int next = random.Next(minInclusive, maxExclusive);
             result = extraRolls > 0 ? Math.Max(result, next) : Math.Min(result, next);

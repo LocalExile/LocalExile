@@ -452,7 +452,9 @@ public sealed class ItemDrops
         Report("drop_boss_items", data.BossItems.Values
             .Where(r => r.ItemKind == "unique" ? !KnownUnique(r.ItemId) : !Known(r.ItemId)).Select(r => r.BossId + "/" + r.ItemId));
         Report("drop_boss_pools", data.BossPoolsOrEmpty.Values.SelectMany(rows => rows)
-            .Where(r => r.Enabled && (r.ItemKind == "unique" ? !KnownUnique(r.ItemId) : !Known(r.ItemId))).Select(r => r.BossId + "/" + r.ItemId));
+            .Where(r => r.Enabled && (r.ItemKind == "unique"
+                ? !KnownUnique(r.ItemId) && uniques?.Find(r.ItemId)?.CreationVariant is null
+                : !Known(r.ItemId))).Select(r => r.BossId + "/" + r.ItemId));
         Report("drop_reward_pools", data.RewardPoolsOrEmpty.Values.SelectMany(rows => rows)
             .Where(r => r.Enabled && r.EntryKind switch
             {
@@ -1856,9 +1858,15 @@ public sealed class ItemDrops
                 || random.NextDouble() >= chance) continue;
             int bonus = definition.EncounterItemLevelBonus ?? ItemLevelBonus(MonsterRarity.Unique);
             byte itemLevel = (byte)Math.Clamp(monsterLevel + (long)bonus, 1, 100);
-            if (uniques.Create(definition with { ItemLevel = itemLevel }, random) is not { } jewel
-                || catalog.ByHash(jewel.TypeHash) is not { } type) continue;
-            result.Add(new(jewel with { Identified = false }, type));
+            int? dominant = definition.Name == UniqueCatalog.EternalStruggle ? bossId switch
+            {
+                "Metadata/Monsters/AtlasInvaders/BlackStarMonsters/BlackStarBoss" => ItemRolls.ExarchImplicit,
+                "Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_" => ItemRolls.EaterImplicit,
+                _ => null,
+            } : null;
+            if (uniques.Create(definition with { ItemLevel = itemLevel }, random, dominant) is not { } item
+                || catalog.ByHash(item.TypeHash) is not { } type) continue;
+            result.Add(new(item with { Identified = false }, type));
         }
         return result;
     }

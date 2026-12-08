@@ -11,7 +11,14 @@ public static class NessaMapStock
     {
         /// <summary>An Originator-influenced copy of a map key (the MapZanaInfluenced implicit).</summary>
         public bool Originator { get; init; }
+        public bool UniqueDropEnabled { get; init; }
     }
+
+    // UniqueMaps[16] names Words[810]; the fixed mod is on the item rather than WorldAreas[1149].
+    internal const uint HallowedGroundWord = 3164199765;
+
+    internal static ModCatalog.Mod? FixedMod(uint nameWord, ModCatalog catalog) =>
+        nameWord == HallowedGroundWord ? catalog.ById("HallowedGroundExperienceQuantity") : null;
 
     /// <summary>Built once by the item catalog (<see cref="ItemCatalog.MapStock"/>), when it is made.</summary>
     internal static List<Entry> Build(ItemCatalog items)
@@ -68,7 +75,10 @@ public static class NessaMapStock
                 Rarity = ItemRarity.Unique, NameWords = [word],
                 VisualIdentity = (ushort)visuals[unique.Int("ItemVisualIdentityKey")].Int("HASH16")
             };
-            result.Add(new(type, item, name, match.Type is null ? 16 : match.Row.Int("Tier")));
+            if (FixedMod(word, items.Mods) is { } fixedMod)
+                item = item with { Mods = [.. item.Mods, fixedMod.Roll(ModSection.Explicit, Random.Shared)] };
+            result.Add(new(type, item, name, match.Type is null ? 16 : match.Row.Int("Tier"))
+                { UniqueDropEnabled = !unique.Bool("IsDropDisabled") });
         }
         return result;
     }

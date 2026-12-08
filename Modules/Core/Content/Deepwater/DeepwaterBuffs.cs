@@ -22,6 +22,7 @@ internal static class DeepwaterBuffs
     {
         /// <summary>The buff instances, 0 when not held.</summary>
         public ushort Craiceann, Sailor;
+        public readonly Dictionary<int, (ushort Instance, DeepwaterAltars.Blessing Blessing)> Offerings = [];
         /// <summary>Where a crab pack is due (the corpses), spawned on the next tick, off the kill path.</summary>
         public readonly List<(int X, int Y)> Crabs = [];
     }
@@ -67,6 +68,78 @@ internal static class DeepwaterBuffs
         await SendStats(player, name);
     }
 
+    public static async Task GrantOffering(Player player, DeepwaterAltars.Blessing blessing)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var held = Holders.GetValue(player, _ => new());
+        ushort instance, previous = 0;
+        lock (held)
+        {
+            if (held.Offerings.TryGetValue(blessing.Family, out var current))
+            {
+                if (current.Blessing.Empowered || !blessing.Empowered) return;
+                previous = current.Instance;
+            }
+            else Interlocked.Increment(ref _held);
+            instance = player.NextBuff++;
+            if (instance == 0) instance = player.NextBuff++;
+            held.Offerings[blessing.Family] = (instance, blessing);
+        }
+        if (previous != 0)
+            await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, previous), "0x01c2 replace a Blessing of the Deep");
+        await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.AddBuff(player.Id, instance, blessing.Row,
+            values: blessing.Values.Select(value => unchecked((uint)value)).ToArray()), "0x01c1 Blessing of the Deep");
+        await SendStats(player, "Blessing of the Deep");
+    }
+
+    public static ItemDrops.Drop ConvertOffering(Player player, ItemDrops.Drop drop, Random random)
+    {
+        if (Volatile.Read(ref _held) == 0 || !Holders.TryGetValue(player, out var held)) return drop;
+        lock (held)
+        {
+            foreach (var offering in held.Offerings.Values)
+            {
+                var converted = DeepwaterAltars.Convert(ItemsFor(player), offering.Blessing, drop, random);
+                if (converted.Type.Id != drop.Type.Id) return converted;
+            }
+        }
+        return drop;
+    }
+
+    public static IReadOnlyList<ItemDrops.Drop> ConvertOfferingDrops(Player player, IReadOnlyList<ItemDrops.Drop> drops, Random random)
+    {
+        if (Volatile.Read(ref _held) == 0 || !Holders.TryGetValue(player, out var held)) return drops;
+        lock (held)
+            if (held.Offerings.Count == 0) return drops;
+        List<ItemDrops.Drop>? changed = null;
+        for (int i = 0; i < drops.Count; i++)
+        {
+            var converted = ConvertOffering(player, drops[i], random);
+            if (ReferenceEquals(converted, drops[i])) continue;
+            changed ??= [.. drops];
+            changed[i] = converted;
+        }
+        if (changed is null) return drops;
+        return ItemDrops.Stacked(changed);
+    }
+
+    public static async Task EndOfferings(Player player)
+    {
+        if (Volatile.Read(ref _held) == 0 || !Holders.TryGetValue(player, out var held)) return;
+        ushort[] ended;
+        lock (held)
+        {
+            if (held.Offerings.Count == 0) return;
+            ended = [.. held.Offerings.Values.Select(value => value.Instance)];
+            held.Offerings.Clear();
+            Interlocked.Add(ref _held, -ended.Length);
+        }
+        if (player.Closed || player.LeavingArea) return;
+        foreach (ushort instance in ended)
+            await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, instance), "0x01c2 Blessing of the Deep ends");
+        await SendStats(player, "Blessing of the Deep ends");
+    }
+
     /// <summary>Each tick: at life 0 the buffs end; otherwise spawn any queued crab packs.</summary>
     public static async Task Tick(IModuleContext module, Player player)
     {
@@ -105,6 +178,8 @@ internal static class DeepwaterBuffs
         {
             if (held.Craiceann != 0) ended.Add(held.Craiceann);
             if (held.Sailor != 0) ended.Add(held.Sailor);
+            ended.AddRange(held.Offerings.Values.Select(value => value.Instance));
+            held.Offerings.Clear();
             held.Craiceann = held.Sailor = 0;
             held.Crabs.Clear();
         }
@@ -118,6 +193,14 @@ internal static class DeepwaterBuffs
         if (Volatile.Read(ref _held) == 0 || !Holders.TryGetValue(player, out var held)) return sources;
         if (held.Craiceann != 0) sources[CraiceannStat] = sources.GetValueOrDefault(CraiceannStat) + Setting("deepwater_craiceann_chance");
         if (held.Sailor != 0) sources[SailorStat] = sources.GetValueOrDefault(SailorStat) + Setting("deepwater_sailors_lantern_chance");
+        lock (held)
+            foreach (var offering in held.Offerings.Values)
+                foreach (var (key, value) in offering.Blessing.Stats)
+                {
+                    // This native buff uses the generic monster block key; the player stat build reads AdditionalBlockPct.
+                    uint stat = key == Stat.MonsterBaseBlockPct ? Stat.AdditionalBlockPct : key;
+                    sources[stat] = sources.GetValueOrDefault(stat) + value;
+                }
         return sources;
     }
 
@@ -136,7 +219,11 @@ internal static class DeepwaterBuffs
     /// <c>deepwater_sailors_lantern_chance</c> percent (G 25; "Gold dropped from slain enemies has a chance to be duplicated").</summary>
     public static void Drops(IModuleContext module, DropRoll roll)
     {
-        if (Volatile.Read(ref _held) == 0 || !Holders.TryGetValue(roll.Player, out var held) || held.Sailor == 0) return;
+        if (Volatile.Read(ref _held) == 0 || !Holders.TryGetValue(roll.Player, out var held)) return;
+        lock (held)
+            if (held.Offerings.Count > 0)
+                roll.Changes.Add((drop, random) => [ConvertOffering(roll.Player, drop, random)]);
+        if (held.Sailor == 0) return;
         if (AreaRng(roll.Player).Next(100) >= Setting("deepwater_sailors_lantern_chance")) return;
         roll.Gold *= 2;
         module.Log($"{CharacterName(roll.Player)}: Sailor's Lantern duplicates the gold of {roll.Monster.Name}");

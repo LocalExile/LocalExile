@@ -35,7 +35,7 @@ public static partial class Game
         }
     }
 
-    static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+    internal static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         MonsterDelayedStrike strike, (int X, int Y) aim)
     {
         if (a.Effect is not int effect) return;
@@ -73,6 +73,7 @@ public static partial class Game
     /// impact art whose time is up leaves.</summary>
     static async Task MonsterMarkersTick(Player player)
     {
+        await DefiledExtractorSawblade.Tick(player);
         var area = player.Area;
         if (!MonsterMarkers.TryGetValue(area, out var placed) || (placed.Markers.Count == 0 && placed.Impacts.Count == 0))
             return;

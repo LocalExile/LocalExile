@@ -15,6 +15,9 @@ public static partial class Game
     public static bool ArrowsForSkill(int effect) =>
         Skills.IsAttack(effect) && Skills.WeaponRestrictions(effect).Contains(BowClassRow);
 
+    static DamageRange ArrowFirePerPierce(Func<uint, int> get) => new(
+        get(Stat.MinimumArrowFireDamageAddedForEachPierce), get(Stat.MaximumArrowFireDamageAddedForEachPierce));
+
     /// <summary>Tornado Shot's primary arrow travels only to the targeted location, then releases its child group;
     /// it must not keep flying to the generic projectile range. Arrow Nova's payload arrow lands at the aim before its
     /// volley, so it stops there too. Other projectiles keep their full range.</summary>
@@ -162,7 +165,8 @@ public static partial class Game
             var completedAttack = SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
             ScheduleBarrage(player, session, skillId, gem.Effect, acceptedAt, attackSeconds,
                 sequence, Valid, firstRelease => CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll,
-                    sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice), completedAttack);
+                    weaponHand: null, sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice,
+                    playerAction: true), completedAttack);
             return Task.CompletedTask;
         }
         // A spell's repeats (SpellRepeats) release again a cast time apart, with the use's critical roll; a new action
@@ -463,7 +467,7 @@ public static partial class Game
         // equipment/requirements/support walk for every field while holding the combat lock.
         using var snapshot = new PlayerStatScope(player, fresh: true);
         var playerStats = CharacterPlayerStats(player);
-        var actualCaster = totem is not null || placedMine.HasValue ? TotemCasterStats(playerStats) : null;
+        var actualCaster = totem is not null || placedMine.HasValue ? TotemCasterStats(playerStats, totem) : null;
         var admittedGem = capturedSkill ?? SupportedSkill(player, skillId);
         bool projectileDamage = admittedGem.WildStrikeFollowupElement is null or DamageType.Cold;
         var own = admittedGem.Stats;
@@ -487,9 +491,14 @@ public static partial class Game
         int disgorgeProjectiles = allowDisgorge ? DisgorgeProjectiles(player, own) : 0;
         var placed = from is not null ? PlacedKind(admittedGem) : default;
         int extraPlacedChains = placed.Trap || placed.Mine ? merged.GetValueOrDefault(Stat.TrapMineSkillNumOfAdditionalChains) : 0;
+        bool bowAttack = ArrowsFor(player, gem.Effect);
+        bool ownedBowRelease = bowAttack && playerAction && repeat == 0 && totem is null && from is null && !fromMirage;
+        int preparedArrows = ownedBowRelease && !IsBarrageGem(SkillsFor(player).EffectId(gem.Effect))
+            ? ChargesOf(player).TakeFrenzyArrows() : 0;
         int Get(uint k) => k switch
         {
             Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
+            Stat.NumberOfAdditionalArrows => ActorScale.Add(k, merged.GetValueOrDefault(k), preparedArrows),
             Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Add(k, merged.GetValueOrDefault(k), extraPlacedChains),
             _ => merged.GetValueOrDefault(k),
         };
@@ -515,7 +524,10 @@ public static partial class Game
         if (forbiddenRite) speed *= Math.Max(.01, 1 + Get(Stat.ForbiddenRiteProjectileSpeedPlusPct) / 100d);
         if (!double.IsFinite(speed) || speed <= 0)
             throw new InvalidOperationException("Projectile release requires a finite positive speed.");
-        var profile = definition.Parameters.Resolve(Get, speed, ArrowsFor(player, gem.Effect));
+        int sacrificedMinionArrows = ownedBowRelease
+            ? SacrificeMinionForArrowsLocked(player, Get(Stat.SacrificeMinionToFireXAdditionalArrows), ProjectileWorldTime(player)) : 0;
+        preparedArrows = ActorScale.Saturate((long)preparedArrows + sacrificedMinionArrows);
+        var profile = definition.Parameters.Resolve(Get, speed, bowAttack);
         var concoction = IsConcoction(effect) && totem is null && from is null && !fromMirage
             ? SpendConcoctionFlasks(session, effect!, profile.Count, Get)
             : default;
@@ -607,11 +619,12 @@ public static partial class Game
                 : HandAccuracy(player, swingHand, playerStats, exertedAccuracyIncrease);
         int damagePerChain = Get(Stat.ProjectileDamagePlusPctPerChain);
         int damagePerPierce = Get(Stat.ProjectileDamagePlusPctPerPiercedEnemy);
+        var arrowFirePerPierce = projectileAttack && bowAttack && attackSource?.Bow == true ? ArrowFirePerPierce(Get) : default;
         int damagePerRemainingChain = Get(Stat.ProjectileDamagePlusPctPerRemainingChain);
         int damagePerPreviousHit = SkillsFor(player).EffectId(gem.Effect) is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowAltY"
             ? Get(Stat.SpectralThrowDamageForEachEnemyHitWithSpectralWeaponPlusPct) : 0;
         bool trackTrajectoryDamage = damagePerChain != 0 || damagePerPierce != 0 || damagePerRemainingChain != 0
-            || damagePerPreviousHit != 0;
+            || damagePerPreviousHit != 0 || !arrowFirePerPierce.IsZero;
         int criticalMultiplier = SupportedCriticalMultiplier(player, skillId, handWeapon);
         if (!spell && criticalRoll.AmbushExerted)
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, criticalRoll.AmbushCritMultiplier);
@@ -636,14 +649,19 @@ public static partial class Game
             spell, rating, chance, criticalMultiplier, gem.Name)
         {
             DistanceCritical = distanceCritical,
+            ForkingArrowCriticalIncrease = projectileAttack && bowAttack ? Get(Stat.CriticalStrikeChancePlusPctForForkingArrows) : 0,
+            PiercingArrowCriticalMultiplier = projectileAttack && bowAttack ? Get(Stat.CriticalStrikeMultiplierForArrowsThatPiercePlus) : 0,
             WeaponAttack = weaponAttack,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
+            SacrificedMinionArrows = sacrificedMinionArrows,
             FreezingBowTrigger = weaponAttack && totem is null && swingHand == AttackHand.Main && attackSource?.Bow == true
                 ? CaptureFreezingBowTrigger(player, skillId, Player(Stat.MainHandTriggerSocketedSpellOnFreezingHit)) : null,
             OffHandWeapon = swingHand == AttackHand.Off,
             TargetCritical = TargetCriticalBonuses.From(playerStats, own),
             SkeletonWeaponContactSource = weaponAttack && totem is null ? SkeletonWeaponContactSource(player, swingHand, local) : null,
             ProjectileAttack = projectileAttack,
+            SlowAttackDoubleDamageChance = !spell && Get(Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second) is > 0 and var slowAttackChance
+                && SupportedAttackSeconds(player, skillId, swingHand) > 1 ? slowAttackChance : 0,
             SkillResistanceInversionChance = Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
             TinctureKill = weaponAttack && totem is null ? TinctureKillBonusFor(player, playerStats, swingHand) : null,
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own),
@@ -666,6 +684,7 @@ public static partial class Game
             DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPreviousHit = damagePerPreviousHit,
             DamageIncreasePerPierce = damagePerPierce,
+            ArrowFirePerPierce = arrowFirePerPierce,
             DamageMoreAfterPierce = Get(Stat.ProjectileDamagePlusPctFinalIfPiercedEnemy),
             DamageMorePerElementalAilment = effect == SpectrumHitEffect
                 ? Get(Stat.ElementalHitDamagePlusPctFinalPerEnemyElementalAilment) : 0,
@@ -691,6 +710,7 @@ public static partial class Game
                     || Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnKillPct) > 0) ? admittedGem : null,
             Penetration = Penetration.Of(playerStats, Stats, !spell, own, local), ResistanceMods = HitResistMods(playerStats, own, local),
             ImpaleSettings = impale.Base, CriticalImpaleSettings = criticalImpale, ImpaleMasteries = new(impale),
+            MaxDistanceImpaleEffect = Get(Stat.ImpaleEffectPlusPctMaxAsDistanceTravelledIncreases),
             AccuracyProfile = accuracy, CriticalRoll = criticalRoll,
             Leech = HitLeechSources(playerStats, !spell, own, weaponAttack ? local : null, secondary: hitInputs?.Secondary == true), WeaponLocal = local,
             ImpaleChance = spell ? 0 : Get(Stat.ImpaleOnHitPctChance),

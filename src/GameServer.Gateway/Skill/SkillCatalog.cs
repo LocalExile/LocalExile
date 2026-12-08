@@ -1303,6 +1303,8 @@ public sealed class SkillCatalog
         /// <summary>How many projectiles one release creates (VoodooKingBugRend's six BugSoulrends; a mortar's from its
         /// skill, MonsterProjectile; one otherwise).</summary>
         public int Count { get; init; } = 1;
+        /// <summary>The signed direction offset applied at release, in radians.</summary>
+        public double AimOffsetRadians { get; init; }
         /// <summary>The Animation.dat Id of the clips the client plays for the skill (GrantedEffects.Animation, else the
         /// action class or table row such as MonsterMortar.Animation), the key of the variety's ACT pool; null when none.</summary>
         public string? AnimationKey { get; init; }
@@ -1318,6 +1320,8 @@ public sealed class SkillCatalog
         public int SpreadRadius { get; init; }
         /// <summary>The spread of a multi-projectile release: a fan by default, a full turn for a ring.</summary>
         public double SpreadRadians { get; init; } = Math.PI / 6;
+        /// <summary>Optional separate animation played at a server-owned mortar's landing.</summary>
+        public string? LandingArt { get; init; }
         /// <summary>A lobbed shot's terminal area radius in cells (monster rows carry none; 10 is the development
         /// fallback, and a boss skill may name its own).</summary>
         public double AreaRadius { get; init; }
@@ -1588,6 +1592,8 @@ public sealed class SkillCatalog
         public int Effect { get; init; } = -1;
         public bool FillTotemFormation { get; init; }
         public int ParentActivationRange { get; init; }
+        public int ParentLifeLossPermyriad { get; init; }
+        public bool DrawHarbinger { get; init; }
         public bool DiesWithParent { get; init; }
         public bool DiesWhenParentDeleted { get; init; }
         /// <summary>The summon is an additional effect of a normal attack, which still performs its contact.</summary>
@@ -1631,11 +1637,16 @@ public sealed class SkillCatalog
         // variant index there (Raise Zombie, Summon Raging Spirit and the golems' monster versions all 1, the Harbingers
         // 1 to 14), which names no SummonedSpecificMonsters row of theirs: Id 1 is a Rhoa.
         if (ActionTypeId(effectRow)?.StartsWith("SummonSpecificMonsters", StringComparison.Ordinal) != true) return null;
-        if (Get(Stat.AlternateMinion) is not (> 0 and var minion) || !_summonedMonsters.TryGetValue(minion, out int variety)) return null;
+        if (Get(Stat.AlternateMinion) is not (> 0 and var minion)) return null;
+        // Beachhead's summon 264 is a Harbinger register, so it has no single MonsterVarieties row.
+        bool drawHarbinger = minion == 264 && effectRow is 4219 or 4221;
+        if (!_summonedMonsters.TryGetValue(minion, out int variety) && !drawHarbinger) return null;
         return new(variety, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)), Get(Stat.SummonSpecificMonstersInFrontOffset),
             Get(Stat.SummonedMonstersNoDropsOrExperience) != 0 || Get(Stat.MonsterNoDropsOrExperience) != 0,
             CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
         {
+            DrawHarbinger = drawHarbinger,
+            ParentLifeLossPermyriad = Get(Stat.RemoveParentLifeOnDeathPermyriad),
             PlacementRadiusPercent = Get(Stat.SummonSpecificMonstersRadiusPlusPct) is int radius and not 0 ? radius : null,
             DiesWithParent = Get(Stat.MinionDiesWhenParentDies) != 0,
             AtTarget = ActionTypeId(effectRow) == "SummonSpecificMonstersOnTarget",
@@ -1852,10 +1863,12 @@ public sealed class SkillCatalog
                 ? animationIds[ea] : null;
             if (mortarSkills.TryGetValue(activeRow, out bool attackForm))
             {
-                if (e.IntOrNull("SkillID") is not int skill
-                    || !mortarRows.TryGetValue(skill, out var mortar)) continue;
+                int? skill = e.TextOrNull("Id") == "WeaverWebProjectile"
+                    ? EffectStats(row, 1).FirstOrDefault(s => s.Item1 == Stat.MonsterProjectileVariation).Item2
+                    : e.IntOrNull("SkillID");
+                if (skill is not int mortarId || !mortarRows.TryGetValue(mortarId, out var mortar)) continue;
                 (projectileRow, classAnimationKey, lobbed) = (mortar.Projectile, mortar.AnimationKey ?? (attackForm ? "Melee" : "SpellProjectile"), true);
-                variation = attackForm ? skill : 0;
+                variation = attackForm ? mortarId : 0;
                 // The ground-effect mortars name their projectile in the client's code, not in MonsterMortar.
                 if (activeRow == groundMortarSkill && variationKey is uint groundKey)
                 {

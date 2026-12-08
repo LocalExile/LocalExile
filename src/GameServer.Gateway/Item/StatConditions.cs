@@ -233,7 +233,8 @@ public static class StatConditions
             or "minion_chance_to_deal_double_damage_while_on_full_life_%"
             or "minion_no_extra_bleed_damage_while_moving"
             or "extra_damage_taken_from_crit_while_no_power_charges_+%"
-            or "no_extra_bleed_damage_while_moving";
+            or "no_extra_bleed_damage_while_moving"
+            or "gain_rampage_while_at_maximum_endurance_charges";
 
     static string? StateSuffix(string statId) => statId switch
     {
@@ -283,6 +284,8 @@ public static class StatConditions
     static string? ParsePlainName(string statId)
     {
         if (statId == StaffCastSpeed) return "cast_speed_+%";
+        if (statId == "spell_damage_+%_final_if_you_have_been_stunned_while_casting_recently")
+            return "spell_damage_+%_final_from_being_stunned_while_casting_recently";
         if (PrideStat(statId) is { } pride) return pride;
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
@@ -666,6 +669,7 @@ public static class StatConditions
         ("not_hit", BeenHit, true), ("have_not_been_hit", BeenHit, true),
         ("have_been_hit", BeenHit, false), ("been_hit", BeenHit, false), ("hit_an_enemy", HitEnemy, false),
         ("enemy_hit", HitEnemy, false), ("been_stunned", BeenStunned, false), ("been_frozen", BeenFrozen, false),
+        ("been_stunned_while_casting", BeenStunnedWhileCasting, false),
         ("been_ignited", BeenIgnited, false), ("been_shocked", BeenShocked, false),
         ("energy_shield_recharge_started", EnergyShieldRechargeStarted, false), ("culled", Culled, false),
         ("used_a_fire_skill", UsedFireSkill, false), ("used_a_cold_skill", UsedColdSkill, false),
@@ -717,6 +721,7 @@ public static class StatConditions
     public const string HitEnemy = "hit_enemy", KilledEnemy = "killed_enemy", KilledCursedEnemy = "killed_cursed_enemy",
         ShatteredEnemy = "shattered_enemy", FrozeEnemy = "froze_enemy", Crit = "crit", Blocked = "blocked",
         BlockedStun = "blocked_stun", TakenSavageHit = "taken_savage_hit", BeenHit = "been_hit", BeenStunned = "been_stunned",
+        BeenStunnedWhileCasting = "been_stunned_while_casting",
         BeenFrozen = "been_frozen", BeenIgnited = "been_ignited", BeenShocked = "been_shocked",
         SuppressedSpell = "suppressed_spell", ConsumedCorpse = "consumed_corpse",
         EnergyShieldRechargeStarted = "energy_shield_recharge_started", Culled = "culled",

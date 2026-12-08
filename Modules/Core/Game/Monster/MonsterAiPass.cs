@@ -184,6 +184,23 @@ public static partial class Game
                 // whatever its speed column says: the client would only hop it to each order's from cell.
                 bool still = MonsterImmobile(m) || m.Walk.MovementBlocked(now);
                 if (PlanMonsterMinionTarget(new(player, id, m, plan, cadence, now, (mx, my)), still)) return;
+                if (m.FollowsAreaPlayer)
+                {
+                    const double followRange = 16;
+                    if (!still && d > followRange)
+                    {
+                        var aim = player.Layout.Near(((int)Math.Round(playerAt.X + (mx - playerAt.X) * 12 / d),
+                            (int)Math.Round(playerAt.Y + (my - playerAt.Y) * 12 / d)));
+                        if (aim != (mx, my) && LockstepReorderDue(player, plan, m, cadence, now)
+                            && cadence.TryChase(m, aim, now, walking: now < m.Walk.ArrivesAt || m.Leg is not null))
+                        {
+                            m.LastTarget = aim;
+                            m.SwingGeneration = null;
+                            plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, aim, now), aim, "allied follower"));
+                        }
+                    }
+                    return;
+                }
                 var decoyChasers = DecoyChasers;
                 if (PlanMonsterSpecialActions(new(player, id, m, plan, cadence, now, (mx, my)), d, action, decoy,
                     hasRampageWeapons, still, ref decoyChasers))

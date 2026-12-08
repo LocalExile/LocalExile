@@ -1,5 +1,5 @@
 /// <summary>The three standard charges every character can hold (issue #237).</summary>
-public enum ChargeType { Endurance, Frenzy, Power }
+public enum ChargeType { Endurance, Frenzy, Power, Brine }
 
 /// <summary>
 /// Endurance, Frenzy and Power charges: how many a character can hold, for how long, and how they are gained, refreshed,
@@ -26,9 +26,13 @@ public static class Charges
 
     public static readonly ChargeType[] Types = [ChargeType.Endurance, ChargeType.Frenzy, ChargeType.Power];
 
+    // Brine shares the timed state and transfer format, but has no standard gains, minimums or conversions.
+    public static readonly ChargeType[] StoredTypes = [.. Types, ChargeType.Brine];
+
     /// <summary>The type's word in stat ids: <c>endurance</c>, <c>frenzy</c>, <c>power</c>.</summary>
     public static string Name(ChargeType type) => type switch
     {
+        ChargeType.Brine => "brine",
         ChargeType.Endurance => "endurance",
         ChargeType.Frenzy => "frenzy",
         ChargeType.Power => "power",
@@ -137,9 +141,9 @@ public static class Charges
     /// </summary>
     public sealed class State
     {
-        public readonly Shown[] Presented = new Shown[3];
-        private readonly int[] held = new int[3];
-        private readonly double[] expiresAt = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
+        public readonly Shown[] Presented = new Shown[StoredTypes.Length];
+        private readonly int[] held = new int[StoredTypes.Length];
+        private readonly double[] expiresAt = [.. StoredTypes.Select(_ => double.NegativeInfinity)];
         double expiryRate = 1;
         public double ExpiryRate => expiryRate;
         public void SetExpiryRate(double now, double rate)
@@ -176,7 +180,7 @@ public static class Charges
             int before = Effective(type, limits);
             if (count <= 0 || limits.Maximum <= 0) return (before, before);
             int i = (int)type;
-            held[i] = toMaximum ? limits.Maximum : Math.Min(limits.Maximum, before + count);
+            held[i] = toMaximum ? limits.Maximum : (int)Math.Min(limits.Maximum, (long)before + count);
             expiresAt[i] = now + limits.DurationMs / 1000.0 / expiryRate;
             return (before, Effective(type, limits));
         }
@@ -210,7 +214,7 @@ public static class Charges
         public List<ChargeType> Expire(double now)
         {
             var expired = new List<ChargeType>();
-            foreach (var type in Charges.Types)
+            foreach (var type in StoredTypes)
             {
                 int i = (int)type;
                 if (held[i] > 0 && now >= expiresAt[i])
@@ -245,7 +249,7 @@ public static class Charges
 
         /// <summary>What an area change carries on: each held type with the duration it has left.</summary>
         public List<Carried> Carry(double now) =>
-            [.. Charges.Types.Where(t => held[(int)t] > 0 && expiresAt[(int)t] > now).Select(t => new Carried(t, held[(int)t], (expiresAt[(int)t] - now) * expiryRate))];
+            [.. StoredTypes.Where(t => held[(int)t] > 0 && expiresAt[(int)t] > now).Select(t => new Carried(t, held[(int)t], (expiresAt[(int)t] - now) * expiryRate))];
 
         /// <summary>The charges carried from the last area, from <paramref name="now"/> on the new area's clock.</summary>
         public void Restore(IEnumerable<Carried> carried, double now)

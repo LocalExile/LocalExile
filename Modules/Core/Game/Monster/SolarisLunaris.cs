@@ -10,9 +10,10 @@ public static class SolarisLunaris
         Sun = Root + "Solaris", Moon = Root + "Lunaris";
     internal const ushort TransformSkill = 0x4ffe,
         DodgeLeftSkill = 0x4ff8, DodgeRightSkill = 0x4ff9, DodgeBackSkill = 0x4ffa,
-        BackflipSkill = 0x4ffb, SkyBeamSkill = 0x4ffc, CycloneSkill = 0x4ffd;
+        BackflipSkill = 0x4ffb, SkyBeamSkill = 0x4ffc, CycloneSkill = 0x4ffd, CascadeSkill = 0x4ff7;
     const int DodgeLeftEffect = 4399, DodgeRightEffect = 4400, DodgeBackEffect = 4401,
-        SolarisBackflipEffect = 6544, SolarisSkyBeamEffect = 6462, LunarisCycloneEffect = 2542;
+        SolarisBackflipEffect = 6544, SolarisSkyBeamEffect = 6462, LunarisCycloneEffect = 2542,
+        LunarisCycloneGlaiveEffect = 6484, LunarisCascadeEffect = 8432, LunarisBarrageEffect = 6471;
     const string Art = "Metadata/Effects/Spells/monsters_effects/Solaris_and_Lunaris/";
     // Rotation cadence is a development calibration; the native OT supplies the 1.6-second entrance timer.
     internal const double RotationSeconds = 20, EntranceSeconds = 1.6, TransformSeconds = 1.8;
@@ -50,6 +51,7 @@ public static class SolarisLunaris
         else
         {
             Append(CycloneSkill, LunarisCycloneEffect);
+            Append(CascadeSkill, LunarisCascadeEffect);
         }
         return extra;
     }
@@ -195,7 +197,8 @@ public static class SolarisLunaris
             }
             else
             {
-                if (step != 2 && dist <= 45) { effect = LunarisCycloneEffect; skillId = CycloneSkill; }
+                if (step == 2 && dist <= 70) { effect = LunarisCascadeEffect; skillId = CascadeSkill; }
+                else if (dist <= 45) { effect = LunarisCycloneEffect; skillId = CycloneSkill; }
                 else
                 {
                     bool left = AreaRng(c).Next(2) == 0;
@@ -238,6 +241,33 @@ public static class SolarisLunaris
                 await CampaignBossHelpers.SpawnTimedEffect(c, effects, aim, Art + "Solaris_e/solarbeam_groundfire_01.ao", now + duration + 3.0);
                 pendingHits.Add((now + duration * 0.55, id, body, effect, skillId, aim, 14, generation));
             }
+            else if (effect == LunarisCascadeEffect)
+            {
+                body.Walk.Order(pos.X, pos.Y, now);
+                await SendMonsterAction(c, id, body, generation, () =>
+                    InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, skillId, c.NextActionSequence(), 0x0408),
+                    "[Sisters] Lunaris spell cascade");
+                var catalog = SkillsFor(c);
+                var parent = GolemData.Skill(catalog, effect, body.Level).Stats;
+                var child = GolemData.Skill(catalog, LunarisBarrageEffect, body.Level).Stats;
+                int count = parent.GetValueOrDefault(Stat.TriggerCascadeNumberOfSpikes);
+                double interval = parent.GetValueOrDefault(Stat.TriggerCascadeMsBetweenSpikes) / 1000d;
+                double delay = child.GetValueOrDefault(Stat.FireStormFireballDelayMs) / 1000d;
+                int chance = child.GetValueOrDefault(Stat.CastOnTriggerCascadeEventPct);
+                int a = parent.GetValueOrDefault(Stat.TriggerCascadeA), b = parent.GetValueOrDefault(Stat.TriggerCascadeB);
+                int angle = parent.GetValueOrDefault(Stat.TriggerCascadeAngle);
+                var center = CampaignBossHelpers.WalkableNear(c, aim);
+                double radius = (BossKits.AreaRadius(catalog, LunarisBarrageEffect, body.Level) ?? 8)
+                    * body.Effects.AreaScaleFactor;
+                for (int index = 0; index < count; index++)
+                {
+                    if (!RandomRolls.Chance(chance, 100, AreaRng(c))) continue;
+                    var point = CelestialHazards.CascadePoint(center, facing, index, a, b, angle);
+                    var landing = CampaignBossHelpers.WalkableNear(c, point);
+                    pendingHits.Add((now + duration * .5 + index * interval + delay, id, body,
+                        LunarisBarrageEffect, skillId, landing, radius, generation));
+                }
+            }
             else if (effect == LunarisCycloneEffect)
             {
                 var dest = CampaignBossHelpers.WalkableNear(c, aim);
@@ -260,10 +290,37 @@ public static class SolarisLunaris
                 pendingHits.RemoveAt(i);
                 if (!Alive(h.Source) || h.Source.ActionGeneration != h.Gen) continue;
                 var atk = BossKits.AttackFor(c, h.Source.Variety!, h.Source.Level, h.Effect, h.SkillId) with { Scripted = true };
+                double minionFactor = 1;
+                if (h.Effect == LunarisBarrageEffect)
+                {
+                    await CampaignBossHelpers.SpawnTimedEffect(c, effects, h.Spot, Art + "Lunaris_e/meteor_fall_01.ao", now + 1);
+                    int penalty = GolemData.Skill(SkillsFor(c), h.Effect, h.Source.Level).Stats
+                        .GetValueOrDefault(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions);
+                    minionFactor = Math.Max(0, 1 + penalty / 100d);
+                }
+                bool triggersGlaives = h.Effect == LunarisCycloneEffect
+                    && GolemData.Skill(SkillsFor(c), h.Effect, h.Source.Level).Stats
+                        .GetValueOrDefault(Stat.CycloneHasTriggeredSkill) > 0;
                 foreach (var p in Present.ToArray())
+                {
+                    List<(int X, int Y)> contacts = [];
                     await ArenaHazards.Hit(p, h.SourceId, h.Source, atk,
                         at => CampaignBossHelpers.Distance(at, h.Spot) <= h.Radius,
-                        () => !stopped && Alive(h.Source));
+                        () => !stopped && Alive(h.Source), minionFactor,
+                        acceptedContact: triggersGlaives ? (_, at) => contacts.Add(at) : null);
+                    if (contacts.Count == 0) continue;
+                    var catalog = SkillsFor(p);
+                    int chance = GolemData.Skill(catalog, LunarisCycloneGlaiveEffect, h.Source.Level).Stats
+                        .GetValueOrDefault(Stat.CastOnCycloneContactPct);
+                    var payload = BossKits.AttackFor(p, h.Source.Variety!, h.Source.Level,
+                        LunarisCycloneGlaiveEffect, h.SkillId) with { Ranged = true };
+                    var projectile = payload.Projectile ?? catalog.MonsterProjectile(LunarisCycloneGlaiveEffect, includeWeaponAttacks: true)
+                        ?? new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/LunarisGlaiveProjectile", 1000, false, 4);
+                    foreach (var at in contacts)
+                        if (RandomRolls.Chance(chance, 100, AreaRng(p)))
+                            LaunchMonsterProjectile(p, h.SourceId, h.Source, payload, projectile, h.Gen,
+                                orderedAim: at, sequence: h.Source.NextSequence(), releasedFrom: h.Spot);
+                }
             }
         }
         public async Task Step(Player c, double now)

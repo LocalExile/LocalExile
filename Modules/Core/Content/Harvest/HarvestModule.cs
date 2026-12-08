@@ -86,6 +86,7 @@ public sealed class HarvestModule : IModule, IDisposable
             OshabiEncounter.Drops(drop);
         });
         module.Lifetime.Own(OshabiEncounter.CleanupOnUnload());
+        module.Lifetime.Own(MonsterKitHooks.AddClipEventObserver(OshabiEncounter.TeleportContact));
         GameEvents.Experience.Add(module.Manifest.Id, HarvestLifeforce.Experience);
         // The grove monsters' more life: HarvestLifeScalingPerLevel and the Doubling scarab's.
         module.Lifetime.Own(MonsterModEffects.HandOverMore([SacredGrove.LevelMoreLife, SacredGrove.SextantMoreLife], []));

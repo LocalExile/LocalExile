@@ -15,6 +15,8 @@ public sealed class MonsterElementalAilments
         public bool MoreTaken { get; init; }
         public bool ColdTaken { get; init; }
         public bool LessDealt { get; init; }
+        public int ElementalDamageTakenPct { get; init; }
+        public int ElementalResistance { get; init; }
         public int CastSpeedPct { get; init; }
         public int MovementSpeedPct { get; init; }
         internal double ThawChillMagnitude { get; init; }
@@ -247,6 +249,31 @@ public sealed class MonsterElementalAilments
     /// <summary>Glacial Wave: while a chill from such a hit lasts, the monster takes increased damage by its strongest
     /// chill's effect (from any source, wiki Glacial Wave; PoB CalcPerform DamageTaken INC).</summary>
     public double ChillDamageTakenPct(double now) => Active(Kind.Chill, now).Any(e => e.MoreTaken) ? Magnitude(Kind.Chill, now) : 0;
+
+    public int ElementalDamageTakenPct(double now)
+    {
+        int strongest = 0;
+        foreach (var effect in effects)
+            strongest = Math.Max(strongest, Taken(effect));
+        if (spread.TryGetValue(Kind.Shock, out var shock)) strongest = Math.Max(strongest, Taken(shock));
+        if (spread.TryGetValue(Kind.Freeze, out var freeze)) strongest = Math.Max(strongest, Taken(freeze));
+        return strongest;
+
+        int Taken(Effect effect) => effect.ElementalDamageTakenPct > 0 && effect.From <= now && !Expired(effect, now)
+            ? effect.ElementalDamageTakenPct : 0;
+    }
+
+    public int ChillElementalResistance(double now)
+    {
+        int reduction = 0;
+        foreach (var effect in effects)
+            if (effect.Kind == Kind.Chill && effect.ElementalResistance < reduction
+                && effect.From <= now && !Expired(effect, now))
+                reduction = effect.ElementalResistance;
+        if (spread.TryGetValue(Kind.Chill, out var chill) && chill.From <= now && !Expired(chill, now))
+            reduction = Math.Min(reduction, chill.ElementalResistance);
+        return reduction;
+    }
 
     public double ColdDamageTakenFromChillPct(double now)
     {
@@ -744,13 +771,18 @@ public sealed class MonsterElementalAilments
                 MovementSpeedPct = attacker(Stat.EnemiesYouShockMovementSpeedPlusPct),
             };
         }
+        if (kind is Kind.Shock or Kind.Freeze)
+            effect = effect with { ElementalDamageTakenPct = attacker(Stat.ShockAndFreezeApplyElementalDamageTakenPlusPct) };
+        if (kind == Kind.Chill)
+            effect = effect with { ElementalResistance = attacker(Stat.IgnitesAndChillApplyElementalResistancePlus) };
         effect = effect with { Until = effect.FixedGroundExpiry ? effect.Until : now + seconds / expiryRate, Duration = seconds,
             Source = effect.Source != 0 ? effect.Source : Program.ActingPlayer.Value?.Id ?? 0 };
         // Keep independent stacks and source-specific chills when removing weaker effects.
         ExpireEffects(now);
         effects.RemoveAll(e => e.ShockStackLimit == 0 && effect.ShockStackLimit == 0
             && e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
-            && e.ColdTaken == effect.ColdTaken
+            && e.ColdTaken == effect.ColdTaken && e.ElementalDamageTakenPct == effect.ElementalDamageTakenPct
+            && e.ElementalResistance == effect.ElementalResistance
             && (e.MoreTaken, e.LessDealt, e.Spread) == (effect.MoreTaken, effect.LessDealt, effect.Spread)
             && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
             && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds

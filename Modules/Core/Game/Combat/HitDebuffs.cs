@@ -183,6 +183,46 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderRegeneration = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderChaosTaken = new();
 
+    const ushort CorrosionBuffRow = 1998;
+    sealed class MonsterCorrosion
+    {
+        public ushort Stacks;
+        public double Until;
+        public ushort ShownStacks;
+        public double ShownUntil;
+    }
+    static readonly RuleTable<SpawnedMonster, MonsterCorrosion> Corrosion = new();
+
+    internal static int CorrosionStacks(SpawnedMonster monster, double now) =>
+        Corrosion.TryGetValue(monster, out var state) && state.Until > now ? state.Stacks : 0;
+
+    static void ApplyCorrosionLocked(SpawnedMonster monster, double now)
+    {
+        var state = Corrosion.GetOrCreateValue(monster);
+        state.Stacks = (ushort)Math.Min(ushort.MaxValue, CorrosionStacks(monster, now) + 1);
+        state.Until = now + HitDebuffSeconds / monster.RecipientDebuffRate;
+        monster.PresentationChanged?.Invoke();
+    }
+
+    static double PresentCorrosionLocked(GameArea area, uint id, SpawnedMonster monster, double now)
+    {
+        if (!Corrosion.TryGetValue(monster, out var state)) return double.NegativeInfinity;
+        if (!monster.Hostile || monster.Dead || monster.Life == 0 || state.Until <= now)
+        {
+            area.Buffs.Clear(id, CorrosionBuffRow, id);
+            Corrosion.Remove(monster);
+            return double.NegativeInfinity;
+        }
+        if (state.Stacks != state.ShownStacks || state.Until != state.ShownUntil)
+        {
+            area.Buffs.Set(id, new(CorrosionBuffRow, id, Stacks: state.Stacks,
+                U68: Buff.Seconds((state.Until - now) * monster.RecipientDebuffRate)));
+            state.ShownStacks = state.Stacks;
+            state.ShownUntil = state.Until;
+        }
+        return state.Until;
+    }
+
     public static int HinderChaosDamageTakenPct(SpawnedMonster monster, double now) =>
         HinderChaosTaken.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0;
 
@@ -320,6 +360,8 @@ public static partial class Game
         Random random, bool targetWasFullLife = false, bool minionAttack = false)
     {
         if (m.Dead || m.Life == 0) return;
+        if (RandomRolls.Chance(get(spell ? Stat.SpellsCorrosionOnHitPct : Stat.AttacksCorrosionOnHitPct), 100, random))
+            ApplyCorrosionLocked(m, now);
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
         if (fullLife && get(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0)
             ApplyIntimidateLocked(m, now, double.PositiveInfinity, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
@@ -640,10 +682,16 @@ public static partial class Game
     public static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random) =>
         WitherOnHitLocked(m, get, now, random, null);
 
-    public static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random, uint? source)
+    public static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random,
+        uint? source, uint? lifeBeforeHit = null, bool chaosSkill = false)
     {
-        if (m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
-        if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
+        if (!CanInflictWither(m, get, lifeBeforeHit)) return;
+        if (chaosSkill && get(Stat.ApplyMaximumWitherForXsOnChaosSkillHit) is > 0 and var baseSeconds)
+        {
+            ApplyWitherStacksLocked(m, WitheredMaxStacks, WitherDurationSeconds(baseSeconds, get), get, now,
+                source, random: null, lifeBeforeHit: lifeBeforeHit);
+            return;
+        }
         double seconds = WitherRoll(get, random);
         if (get(Stat.WitheredOnHitFor2SecondsIfEnemyHas5OrLessWitheredChancePct) is > 0 and var chance
             && ReadWithered(m, now).Count <= 5 && RandomRolls.Chance(chance, 100, random))
@@ -651,7 +699,7 @@ public static partial class Game
         if (get(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) is > 0 and var poisonMin
             && m.Poisons.Stacks(now) >= poisonMin)
             seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
-        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random);
+        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random, lifeBeforeHit);
     }
 
     sealed record WitherExpiryFloor(double Until);
@@ -683,10 +731,9 @@ public static partial class Game
         uint? source) => ApplyWitherStacksLocked(m, stacks, seconds, get, now, source, null);
 
     public static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now,
-        uint? source, Random? random)
+        uint? source, Random? random, uint? lifeBeforeHit = null)
     {
-        if (stacks <= 0 || seconds <= 0 || m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
-        if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
+        if (stacks <= 0 || seconds <= 0 || !CanInflictWither(m, get, lifeBeforeHit)) return;
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
         double pct = WitheredPct * Math.Max(0, 1 + get(Stat.WitheredEffectPlusPct) / 100.0);
@@ -700,6 +747,10 @@ public static partial class Game
         }
         m.PresentationChanged?.Invoke();
     }
+
+    static bool CanInflictWither(SpawnedMonster m, Func<uint, int> get, uint? lifeBeforeHit) =>
+        m.Mods.Effects[Stat.ImmuneToWither] == 0 &&
+        (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) == 0 || (lifeBeforeHit ?? m.Life) >= m.MaxLife);
 
     /// <summary>The increased chaos damage from active Withered stacks at <paramref name="now"/>.</summary>
     public static double WitheredTaken(SpawnedMonster m, double now) => ReadWithered(m, now).Taken;

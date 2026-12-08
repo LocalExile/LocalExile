@@ -12,6 +12,7 @@ public static partial class Game
 {
     internal const int CarrionQueenSpawnEffect = 2071;
     internal const int TriskeriakiTailEffect = 4424;
+    internal const int BloodwingRavenEffect = 6252;
 
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterMinionsData()
@@ -28,6 +29,22 @@ public static partial class Game
     /// minion), so they bring nothing. A skill that raises a corpse needs one (MonsterSkills.OnCorpse).</para></summary>
     public static SkillCatalog.MonsterSummonInfo? MonsterSummonOf(SkillCatalog catalog, int effect, byte level)
     {
+        if (effect == BloodwingRavenEffect)
+        {
+            var ravenStats = NativeMonsterSkillStats(catalog, effect, level);
+            int count = NativeMonsterStat(ravenStats, Stat.NumberOfBloodRavensToSummon);
+            double lifetime = NativeMonsterStat(ravenStats, Stat.BaseSkillEffectDuration) / 1000d;
+            return count > 0 && Monsters.Find("Metadata/Monsters/SummonedSkull/SummonedBloodRavenBossBloodwing")
+                is { Supported: true } raven
+                ? new(raven.Row, count, 0, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
+                {
+                    Lifetime = lifetime > 0 ? lifetime : double.PositiveInfinity,
+                    PlacementRadiusPercent = -60,
+                    DiesWithParent = NativeMonsterStat(ravenStats, Stat.MinionDiesWhenParentDies) != 0,
+                }
+                : null;
+        }
         if (effect == TriskeriakiTailEffect)
         {
             var tailStats = NativeMonsterSkillStats(catalog, effect, level);
@@ -107,6 +124,23 @@ public static partial class Game
             foreach (var group in groups)
                 if (Array.IndexOf(group.Varieties, row) >= 0) return true;
         return false;
+    }
+
+
+    static async Task SummonMevionSkeletonArmy(Player player, uint id, SpawnedMonster mevion,
+        SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), 1299, mevion.Level).Stats;
+        (uint Stat, int Variety)[] types =
+        [
+            (Stat.NumberOfMeleeSkeletonsToSummon, 2197),
+            (Stat.NumberOfArcherSkeletonsToSummon, 2203),
+            (Stat.NumberOfMageSkeletonsToSummon, 2215),
+            (Stat.NumberOfLeaderSkeletonsToSummon, AreaRng(player).Next(2233, 2237)),
+        ];
+        foreach (var (stat, variety) in types)
+            if (stats.GetValueOrDefault(stat) is > 0 and var count)
+                await MonsterSummon(player, id, mevion, summon with { Variety = variety, Count = count }, aim);
     }
 
     static SkillCatalog.MonsterSummonInfo? BrutusCloneSummon(SkillCatalog catalog, int effect, byte level)

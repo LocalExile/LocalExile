@@ -144,7 +144,8 @@ public static partial class Game
 
     static DamagePacket MonsterModHitAgainstTarget(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife,
         Random random, out bool critical, Func<int>? selfCriticalReduction, double now, bool cannotCrit, int additionalCritical,
-        Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false)
+        Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false,
+        Func<bool, DamagePacket>? rollDamage = null)
     {
         var e = m.Effects;
         // additionalCritical: the target's Brittle (PlayerBrittleCriticalChance), in hundredths as the mods' chance.
@@ -156,9 +157,10 @@ public static partial class Game
         critical = !cannotCrit && !(m.HasCurses && m.Curses.PreventsCritical(now))
             && (forceCritical || chance > 0 && random.Next(10_000) < chance);
         if (damageSuppressed) return DamagePacket.Empty;
+        if (rollDamage is not null) rolled = rollDamage(critical);
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
-        factor *= MonsterFrenzyDamageFactor(m);
+        factor *= MonsterFrenzyDamageFactor(m) * PilferingBossDamageFactor(m);
         if (now < m.DebilitatedUntil) factor *= 1 + DebilitateDamagePct / 100d;
         factor *= 1 - MistyReflectionDamageTaken(m, now) / 100d;
         factor *= Math.Max(0, 1 + e[m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
@@ -234,6 +236,7 @@ public static partial class Game
             foreach (var (_, value) in m.SourceValues(TyrantCrownResistance)) tyrant = Math.Min(tyrant, value);
         return resistance with { Value = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now) + tyrant
                 + ScorchedResistance(m, type, now)
+                + (DamageTypes.IsElemental(type) ? Math.Min(m.Ailments.ChillElementalResistance(now), m.Ignites.ElementalResistance(now)) : 0)
                 + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
                 + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
                 + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now)),
@@ -314,7 +317,7 @@ public static partial class Game
         => MonsterTakesMitigatedCore(m, mitigated, spell, now, BearTrapDamageTaken(m, now), ignorePhysicalReduction, random);
 
     static double MonsterPhysicalReduction(SpawnedMonster m, double physical, double now) =>
-        HitMitigation.PhysicalReduction(Monsters, m, physical, m.Effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+        HitMitigation.PhysicalReduction(Monsters, m, physical, m.Effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled, now);
 
     static double PhysicalAfterReduction(double physical, double reduction, bool ignore, int overwhelm)
     {
@@ -352,7 +355,9 @@ public static partial class Game
         double typed = ElementalHitTakenAdjustment(m, e, mitigated, now);
         double damage = (total - elementalDamage) * factor + elementalDamage * elementalFactor + withered
             + physicalTaken * factor * (physicalFactor - 1) + typed / 100.0 * elementalFactor
-            + coldDamage * (coldFactor - elementalFactor);
+            + coldDamage * (coldFactor - elementalFactor)
+            + mitigated[DamageType.Lightning].Min * ChillingAreaLightningExtraFactor(m, mitigated, spell, now,
+                additionalTakenPct, additionalElementalTakenPct, elementalFactor);
         if (!cannotSuppress && spell && e[Stat.BaseSpellSuppressionChancePct] is int chance and > 0
             && GameServer.Core.World.RandomRolls.Chance(chance, 100, random ?? Random.Shared))
         {
@@ -378,8 +383,7 @@ public static partial class Game
         if (finalDamage <= 0 || rawChaos <= 0 || m.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
         var e = m.Effects;
         double physical = mitigated[DamageType.Physical].Min;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, physical,
-            e.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+        double physReduction = MonsterPhysicalReduction(m, physical, now);
         if (rules.IgnorePhysicalReduction && physReduction > 0) physReduction = 0;
         else if (rules.OverwhelmPhysicalReduction > 0 && physReduction > 0)
             physReduction = Math.Max(0, physReduction - rules.OverwhelmPhysicalReduction);
@@ -395,7 +399,9 @@ public static partial class Game
         double typed = ElementalHitTakenAdjustment(m, e, mitigated, now);
         double totalTaken = (total - elementalDamage) * factor + elementalDamage * elementalFactor + withered
             + physicalTaken * factor * (physicalFactor - 1) + typed / 100.0 * elementalFactor
-            + coldDamage * (coldFactor - elementalFactor);
+            + coldDamage * (coldFactor - elementalFactor)
+            + mitigated[DamageType.Lightning].Min * ChillingAreaLightningExtraFactor(m, mitigated, spell, now,
+                rules.General, rules.Elemental, elementalFactor);
         if (totalTaken <= 0) return 0;
         double chaosTaken = rawChaos * chaosFactor;
         return Math.Clamp((int)Math.Round(finalDamage * Math.Clamp(chaosTaken / totalTaken, 0.0, 1.0)), 0, finalDamage);
@@ -418,6 +424,16 @@ public static partial class Game
         double cold = chill <= 0 ? elemental : MonsterDamageTaken(m, spell, now, elemental: true, hit: true, chaos: false,
             increasedPct: (double)additionalTakenPct + additionalElementalTakenPct + chill, mineAuraTaken: mineAuraTaken);
         return (common, elemental, chaos, cold);
+    }
+
+    static double ChillingAreaLightningExtraFactor(SpawnedMonster m, DamagePacket packet, bool spell, double now,
+        int general, int elemental, double normalFactor)
+    {
+        if (packet[DamageType.Lightning].IsZero) return 0;
+        int extra = ChillingAreaLightningTaken(m, now);
+        if (extra == 0) return 0;
+        return MonsterDamageTaken(m, spell, now, elemental: true, hit: true, chaos: false,
+            increasedPct: (double)general + elemental + extra, mineAuraTaken: StormblastDamageTaken(m, now)) - normalFactor;
     }
 
     static double PhysicalHitTakenFactor(SpawnedMonster m, MonsterModEffects effects, double now)
@@ -462,8 +478,7 @@ public static partial class Game
         double now = double.NaN)
     {
         var effects = m.Effects;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, mitigated[DamageType.Physical].Min,
-            effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+        double physReduction = MonsterPhysicalReduction(m, mitigated[DamageType.Physical].Min, now);
         double physicalFactor = effects[Stat.PhysicalImmunity] != 0 ? 0 : Math.Max(0, 1 - physReduction / 100.0)
             * (1 + MaimedPhysicalTaken(m, now) / 100.0)
             * MonsterArcticArmourHitFactor(m, effects[Stat.NewArcticArmourPhysicalDamageTakenWhenHitPlusPctFinal], now);
@@ -480,8 +495,7 @@ public static partial class Game
         double now, HitTakenRules rules)
     {
         var effects = m.Effects;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, mitigated[DamageType.Physical].Min,
-            effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+        double physReduction = MonsterPhysicalReduction(m, mitigated[DamageType.Physical].Min, now);
         if (rules.IgnorePhysicalReduction && physReduction > 0) physReduction = 0;
         else if (rules.OverwhelmPhysicalReduction > 0 && physReduction > 0)
             physReduction = Math.Max(0, physReduction - rules.OverwhelmPhysicalReduction);
@@ -489,11 +503,13 @@ public static partial class Game
             rules.Elemental, !mitigated[DamageType.Chaos].IsZero, !mitigated[DamageType.Cold].IsZero);
         double physical = common * PhysicalHitTakenFactor(m, effects, now) * Math.Max(0, 1 - physReduction / 100.0)
             * (1 + MaimedPhysicalTaken(m, now) / 100.0);
+        double lightningExtra = ChillingAreaLightningExtraFactor(m, mitigated, spell, now, rules.General, rules.Elemental, elemental);
         return mitigated.Select((type, range) => range.Scale(type switch
         {
             DamageType.Physical => physical,
             DamageType.Chaos => chaos,
             DamageType.Cold => cold + elemental * ElementalHitTakenPercent(effects, m, type, now) / 100.0,
+            DamageType.Lightning => elemental * ElementalHitTakenFactor(m, effects, type, now) + lightningExtra,
             _ => elemental * ElementalHitTakenFactor(m, effects, type, now),
         }));
     }
@@ -683,7 +699,7 @@ public static partial class Game
             DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now) + FortifyPhysicalTakenPct(m),
             DamageType.Fire => (double)m.Effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
             DamageType.Cold => ElementalHitTakenPercent(m.Effects, m, DamageType.Cold, now) + m.Ailments.ColdDamageTakenFromChillPct(now),
-            DamageType.Lightning => m.Effects[Stat.LightningDamageTakenPlusPct],
+            DamageType.Lightning => (double)m.Effects[Stat.LightningDamageTakenPlusPct] + ChillingAreaLightningTaken(m, now),
             _ => 0,
         };
         increasedTaken += FleshrendDamageTaken(m, now);
@@ -712,8 +728,10 @@ public static partial class Game
     static int EnemyEvasionAt(SpawnedMonster monster, MonsterModEffects effects, int basis, double now,
         Player? attacker = null)
     {
+        int corrosion = CorrosionStacks(monster, now);
+        int ApplyCorrosion(int evasion) => corrosion == 0 ? evasion : (int)Math.Max(0, (long)evasion - 1000 * corrosion);
         if (attacker is null || !HitEvasionSources.TryGetValue(monster, out var sources))
-            return effects.Evasion(basis);
+            return ApplyCorrosion(effects.Evasion(basis));
 
         int reduced = 0;
         foreach (var (source, at) in sources)
@@ -727,9 +745,9 @@ public static partial class Game
                 reduced = Math.Min(0, source.Pools.RecentlyHitEnemyEvasionPct);
         }
         if (sources.Count == 0) HitEvasionSources.Remove(monster);
-        if (reduced == 0) return effects.Evasion(basis);
+        if (reduced == 0) return ApplyCorrosion(effects.Evasion(basis));
         long increased = (long)effects[Stat.EvasionRatingPlusPct] + reduced;
-        return ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d)));
+        return ApplyCorrosion(ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d))));
     }
 
     static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at)

@@ -13,6 +13,10 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     bool convertLifeToEnergyShield;
     bool immortalAmbition, fullLife, fullShield;
     bool lifeRecoveryRedirected;
+    double lastLifeLeechRemovedByFilling = double.NegativeInfinity;
+
+    public bool LifeLeechRemovedByFillingRecently(double now) =>
+        now >= lastLifeLeechRemovedByFilling && now - lastLifeLeechRemovedByFilling < 4;
     double routedAt, pendingLifeRecovery, pendingShieldRecovery;
     public bool ConvertsLifeToEnergyShield => convertLifeToEnergyShield;
     double lifeInstant, manaInstant, shieldInstant, convertedLifeInstant;
@@ -221,7 +225,11 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         }
         if (shield) pendingShieldRecovery = 0;
         if (mana) ManaInstantCarry = 0;
-        if (life && !keepLife && !lifeRecoveryRedirected) Life.Clear(now);
+        if (life && !keepLife && !lifeRecoveryRedirected)
+        {
+            if (Life.Active(now)) lastLifeLeechRemovedByFilling = now;
+            Life.Clear(now);
+        }
         if (mana) Mana.Clear(now);
         if (shield && !keepEnergyShield)
         {
@@ -294,6 +302,7 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         var before = Active(now);
         int count = Count;
         Life.Clear(now); Mana.Clear(now); EnergyShield.Clear(now);
+        lastLifeLeechRemovedByFilling = double.NegativeInfinity;
         Report(now, before, count);
         LifeInstantCarry = ManaInstantCarry = 0;
         pendingLifeRecovery = pendingShieldRecovery = 0;

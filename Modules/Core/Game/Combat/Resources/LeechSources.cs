@@ -10,6 +10,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     // Attack but not Melee). Molten Strike's melee hit sets it; its projectiles and other ranged attacks do not.
     public bool Melee { get; init; }
     public bool WeaponLifeLeechInstant { get; init; }
+    public bool ExertedLifeLeechInstant { get; init; }
     public int InstantLeechPerEnemyPower { get; init; }
     public int LifeOnBlindedHit { get; init; }
     public int LifeLeechVsBleeding { get; init; }
@@ -90,6 +91,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         {
             Attack = attack, Spell = spell, GainOnHit = gain, OverkillLifePct = Math.Max(0, get(Stat.LifeLeechOnOverkillDamagePct)),
             WeaponLifeLeechInstant = attack && Local(Stat.LocalLifeLeechIsInstant) != 0,
+            ExertedLifeLeechInstant = attack && get(Stat.LifeLeechIsInstantForExertedAttacks) != 0,
             InstantLeechPerEnemyPower = attack ? Local(Stat.HitsHaveLeechPctIsInstantPerMonsterPower) : 0,
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
             LifeLeechVsBleeding = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsBleedingEnemies)) : 0,

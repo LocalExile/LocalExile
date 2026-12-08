@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -27,6 +28,7 @@ public static partial class Game
         public readonly int Epoch = player.ProjectileEpoch;
         public (double Moving, int Teleports) Observed = player.Walk.ObserveTravel(now);
         public double Accrued;
+        public double BurningGroundAccrued;
         public double NextUnseenAt;
 
         public bool Matches(Player owner) => ReferenceEquals(owner.Walk, Walk) && owner.ProjectileEpoch == Epoch;
@@ -34,10 +36,10 @@ public static partial class Game
 
     static readonly RuleTable<Player, ItemWalkState> ItemWalkStates = new();
 
-    static void TickItemWalkTriggersLocked(Player player, double now)
+    internal static void TickItemWalkTriggersLocked(Player player, double now)
     {
         using var mutation = ProjectileMutation(player, advance: false);
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.Paused
             || player.PlayerLife == 0 || InTown(player))
         {
             if (ItemWalkStates.TryGetValue(player, out _))
@@ -69,7 +71,11 @@ public static partial class Game
         else
             player.Area.Buffs.Keep(player.Id, new(DeathWalkBuffRow, player.Id));
 
-        if (!hasDeathWalk && !hasViolentPace && !hasUnseen)
+        var stats = CharacterPlayerStats(player);
+        int groundDps = stats.GetValueOrDefault(Stat.EssenceBuffGroundFireDamageToDealPerSecond);
+        int groundDurationMs = stats.GetValueOrDefault(Stat.EssenceBuffGroundFireDurationMs);
+        bool hasBurningGround = groundDps > 0 && groundDurationMs > 0;
+        if (!hasDeathWalk && !hasViolentPace && !hasUnseen && !hasBurningGround)
         {
             ItemWalkStates.Remove(player);
             return;
@@ -82,23 +88,53 @@ public static partial class Game
             return;
         }
 
+        var observation = state.Walk.ObserveTravel(now);
+        bool teleported = state.Observed.Teleports != observation.Teleports;
+        double travelled = Math.Max(0, observation.Moving - state.Observed.Moving);
+        state.Observed = observation;
         if (hasDeathWalk || hasViolentPace)
         {
-            var obs = state.Walk.ObserveTravel(now);
-            state.Accrued = obs.Teleports != state.Observed.Teleports ? 0
-                : state.Accrued + Math.Max(0, obs.Moving - state.Observed.Moving);
-            state.Observed = obs;
+            state.Accrued = teleported ? 0 : state.Accrued + travelled;
             if (state.Accrued >= 0.45)
             {
                 state.Accrued %= 0.45;
                 StepItemWalkTriggersLocked(player, now);
             }
         }
+        else state.Accrued = 0;
+
+        state.BurningGroundAccrued = hasBurningGround && !teleported ? state.BurningGroundAccrued + travelled : 0;
+        const double groundStepSeconds = 0.15;
+        if (state.BurningGroundAccrued >= groundStepSeconds)
+        {
+            state.BurningGroundAccrued %= groundStepSeconds;
+            PlaceEssenceBurningGround(player, stats, groundDps, groundDurationMs / 1000d, now);
+        }
 
         if (hasUnseen && now >= state.NextUnseenAt)
         {
             state.NextUnseenAt = now + 0.5;
             TriggerUnseenStrikeWhilePhasingLocked(player, now);
+        }
+    }
+
+    static void PlaceEssenceBurningGround(Player player, IReadOnlyDictionary<uint, int> stats,
+        int baseDps, double duration, double now)
+    {
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        if (DamageStats.Prohibited(DamageType.Fire, Get)) return;
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
+            + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct)
+            + Get(Stat.BurnDamagePlusPct) + Get(Stat.AreaDamagePlusPct);
+        double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
+        double dps = baseDps * Math.Max(0, 1 + increased / 100d) * dotMultiplier
+            * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)) * ChargeDamageMore(stats)
+            * DamageStats.SkillDotMore(DamageType.Fire, Get);
+        var session = ProjectilesFor(player);
+        if (session.Active)
+        {
+            var (x, y) = player.Walk.Position(now);
+            session.PlaceDamageGround(new(x, y), radius: 7, duration, DamageType.Fire, dps, ProjectileRuntime.Time(now));
         }
     }
 

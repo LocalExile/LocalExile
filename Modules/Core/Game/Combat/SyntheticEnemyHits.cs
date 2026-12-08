@@ -41,14 +41,15 @@ public static partial class Game
             int blockChance = spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
             bool luckyBlock = spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky;
             bool unluckyBlock = spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky;
-            bool blocked = block && DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100, luckyBlock, unluckyBlock);
+            bool extremeLuck = stats.GetValueOrDefault(Stat.ExtremeLuckUnluck) != 0;
+            bool blocked = block && DamageModel.Blocks(blockChance, player.IncomingHitRandom, luckyBlock, unluckyBlock, extremeLuck);
             bool armourRelevant = mitigated.Components.Any(c => !immune.Contains(c.Type)
                 && Math.Round(c.Range.Min) > 0 && PlayerHitMitigation.ArmourPercent(player.Pools, c.Type, stats.GetValueOrDefault) > 0);
             var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats);
             string mitigation = MitigationLabels(player, shifted, avoided, immune, ninety, armour.EffectiveArmour, stats);
             var suppression = suppress ? Suppression(player) : default;
             bool suppressed = suppress && DamageModel.Suppresses(suppression.Chance,
-                player.IncomingHitRandom, suppression.Lucky, suppression.Unlucky);
+                player.IncomingHitRandom, extremeLuck, lucky: suppression.Lucky, unlucky: suppression.Unlucky);
             // Each part through armour and the rest, kept as the damage taken the ailments and recoup read.
             var ailmentTaken = DamagePacket.Empty;
             int physicalDealt = 0, chaosDealt = 0, dealt = 0;

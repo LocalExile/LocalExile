@@ -75,6 +75,41 @@ public static partial class Game
         });
     }
 
+    const int RaiharaMoltenShell = 1582;
+    sealed class RaiharaShellCooldown { public double ReadyAt; }
+    static readonly RuleTable<SpawnedMonster, RaiharaShellCooldown> RaiharaShells = new();
+
+    static void QueueRaiharaShellLocked(Player player, SpawnedMonster monster, double now)
+    {
+        if (monster.Variety?.Row != 4241 || monster.Dead || monster.Life == 0 || monster.Invulnerable
+            || MonsterSkills.ActiveSkillBuff(monster, RaiharaMoltenShell, now) is not { } buff
+            || buff.GetValueOrDefault(Stat.MoltenShellExplodeEachHit) <= 0)
+            return;
+        int maximum = buff.GetValueOrDefault(Stat.SpellMaximumBaseFireDamage);
+        if (maximum <= 0) return;
+        var cooldown = RaiharaShells.GetValue(monster, _ => new());
+        if (now < cooldown.ReadyAt) return;
+        cooldown.ReadyAt = now + buff.GetValueOrDefault(Stat.MoltenShellExplosionCooldownMs) / 1000d;
+        int minimum = Math.Clamp(buff.GetValueOrDefault(Stat.SpellMinimumBaseFireDamage), 0, maximum);
+        double radius = (BossKits.AreaRadius(SkillsFor(player), RaiharaMoltenShell, monster.Level) ?? 15)
+            * monster.Effects.AreaScaleFactor;
+        var attack = new MonsterAttack(0, 0, radius,
+            monster.Mods.Effects.Hit(DamagePacket.Of(DamageType.Fire, minimum, maximum)))
+        {
+            Effect = RaiharaMoltenShell, Spell = true,
+        };
+        var at = monster.Walk.Position(now);
+        var instance = player.Instance;
+        var session = ProjectilesFor(player);
+        session.Enqueue(async () =>
+        {
+            foreach (var peer in instance.Presence.PlayersExcept(player.Id).Prepend(player))
+                await ArenaHazards.Hit(peer, monster.ObjectId, monster, attack, point => Dist(point, at) <= radius,
+                    () => session.Active && ReferenceEquals(peer.Instance, instance)
+                        && !monster.Dead && monster.Life > 0 && MonsterPresent(peer, monster.ObjectId, monster));
+        });
+    }
+
     static void QueueMonsterColdThornsLocked(Player player, SpawnedMonster monster, double now)
     {
         if (MonsterSkills.ActiveSkillBuff(monster, IceElementalColdThorns, now) is not { } buff) return;

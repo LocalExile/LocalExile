@@ -1,4 +1,5 @@
 
+using GameServer.Core.World;
 
 /// <summary>One action's critical roll, shared by all of its hits. Luck is captured when the action is admitted;
 /// chance and prohibition are evaluated per hit. The caller serializes access under the connection's monster lock.
@@ -8,6 +9,16 @@ public sealed class SkillCriticalRoll(int extraRolls)
 {
     int? value;
     int? bifurcatedValue;
+    bool shieldBlockUsed;
+    internal bool BlocksFirstShieldTarget { get; init; }
+
+    internal bool TakeShieldTargetBlock()
+    {
+        if (!BlocksFirstShieldTarget || shieldBlockUsed) return false;
+        shieldBlockUsed = true;
+        return true;
+    }
+    internal bool GuaranteedAttackCritical { get; init; }
     internal bool AmbushExerted { get; private set; }
     internal int AmbushBaseCrit { get; private set; }
     internal int AmbushCritMultiplier { get; private set; }
@@ -28,10 +39,5 @@ public sealed class SkillCriticalRoll(int extraRolls)
     public bool CheckSecond(int chancePerMyriad, Random random) =>
         chancePerMyriad > 0 && (bifurcatedValue ??= Draw(random)) < Math.Min(chancePerMyriad, 10_000);
 
-    int Draw(Random random)
-    {
-        int first = random.Next(10_000);
-        return extraRolls == 0 ? first : extraRolls > 0
-            ? Math.Min(first, random.Next(10_000)) : Math.Max(first, random.Next(10_000));
-    }
+    int Draw(Random random) => RandomRolls.ChanceRoll(random, 10_000, extraRolls);
 }

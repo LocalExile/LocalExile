@@ -36,7 +36,7 @@ public static partial class MapEssences
     /// skill holds a radius stat, so the client's own action code owns the number; 12 is calibrated from the retail
     /// observation that the replica's reach (the monster's aggro range, 60+) was about five times too wide. It replaces
     /// both the shrine circle's 26 the visual rode and the aggro range the debuff used.</summary>
-    const int PulseRadius = 12;
+    internal const int PulseRadius = 12;
 
     sealed class CastState
     {

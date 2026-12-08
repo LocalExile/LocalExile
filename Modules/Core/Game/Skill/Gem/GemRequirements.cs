@@ -6,6 +6,7 @@ public static partial class Game
         IReadOnlyList<(byte Row, InventoryItem Item)> Equipment, IReadOnlySet<uint> Inactive)
     {
         public bool IgnoreAttributeRequirements { get; init; }
+        public int? AttributeRequirementsPct { get; init; }
 
         public IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> Places => PlacesIn(Equipment);
 
@@ -36,7 +37,8 @@ public static partial class Game
             RequirementAttribute(player, Stat.Dexterity, dex),
             RequirementAttribute(player, Stat.Intelligence, intel), equipment, inactive)
         {
-            IgnoreAttributeRequirements = sources.GetValueOrDefault(Stat.KeystoneSupremeProdigy) != 0
+            IgnoreAttributeRequirements = sources.GetValueOrDefault(Stat.KeystoneSupremeProdigy) != 0,
+            AttributeRequirementsPct = sources.GetValueOrDefault(AttributeRequirementsStat)
         };
     }
 

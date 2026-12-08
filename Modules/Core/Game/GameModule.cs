@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
+using GameServer.Data.Terrain.Generation;
 using Rules = global::Game;
 
 namespace GameServer.Modules.Game;
@@ -163,6 +164,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadEssenceProjectiles();
         Rules.LoadRemnantAuraData();
         Rules.LoadSelfBuffSkillsData();
+        Rules.LoadDivinationFlaskBuffs();
         Rules.LoadPactConditionData();
         Rules.LoadMapAreaStats();
         AtlasKeystoneMechanics.LoadGameData();
@@ -179,6 +181,8 @@ public sealed class GameModule : IModule, IDisposable
         // the snapshot they started with (AiTimingOptions).
         Rules.SetAiTimingMode(module.Settings<Rules.AiTimingSettings>().AiTimingMode);
         // The game's systems in each area's own world (GameArea).
+        GameEvents.AreaStarted.Add(module.Manifest.Id, global::WitchSoulEater.Restore);
+        GameEvents.AreaStarted.Add(module.Manifest.Id, Rules.StartMapDamageCycle);
         AreaSetup.Load(module);
         module.Lifetime.Own(Rules.CleanupEncounters());
         module.Lifetime.Own(global::CampaignBossHelpers.CleanupOnUnload());
@@ -191,6 +195,10 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupEssenceAuras());
         module.Lifetime.Own(Rules.CleanupNearbyChills());
         module.Lifetime.Own(Rules.CleanupMalignantMadness());
+        module.Lifetime.Own(Rules.CleanupStackingEnemyDebuffs());
+        module.Lifetime.Own(new global::WitchSoulEater.Cleanup());
+        module.Lifetime.Own(new global::Game.ChimeraSmokeCleanup());
+        module.Lifetime.Own(Rules.CleanupDrowningDomains());
         module.Lifetime.Own(Rules.CleanupMonsterSummons());
         module.Lifetime.Own(Rules.CleanupExtractorBuffs());
         module.Lifetime.Own(Rules.CleanupRemnantAuras());
@@ -201,6 +209,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.CloseInteractionsIfMovingAway(player, null, Rules.AreaTime(player))));
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickMapRunBoss(player)));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => global::KosisDeathZones.Tick(player)));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => global::KosisSwords.Tick(player)));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickSporeguardFungalGround(player, Rules.AreaTime(player))));
         GameEvents.MonsterKilled.Add(module.Manifest.Id, kill => Rules.TickMapRunBoss(kill.Player, force: true));
         // A dead monster's debuffs come off: each player's step for it.
@@ -216,9 +226,15 @@ public sealed class GameModule : IModule, IDisposable
         });
         GameEvents.MonsterKilled.Add(module.Manifest.Id, global::Game.DeathsOathKilled);
         GameEvents.Kill.Add(module.Manifest.Id, global::KingInMists.CommitKill);
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickRitualHex));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickMazeRecovery));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickTreantEffigies));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickShadowEffigies));
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::KingInMists.UseAltar);
         module.Lifetime.Own(global::KingInMists.CleanupOnUnload());
+        GameEvents.ObjectUse.Add(module.Manifest.Id, global::KingInMists.UseMazeExit);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.ClearPlayerMonsterAurasAsync(player));
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.LeaveDrowningDomain(player));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::Sirus.Leaving(player));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Sirus.PlayerStats);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Game.MapPlayerStatSources);
@@ -228,6 +244,11 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabContent.Describe);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabPacks.Opening);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapTempests.Opening);
+        GameEvents.MapOpening.Add(module.Manifest.Id, MapGlittering.Opening);
+        GameEvents.Kill.Add(module.Manifest.Id, MapGlittering.Kill);
+        GameEvents.AreaTick.Add(module.Manifest.Id, MapGlittering.ForArea);
+        module.Lifetime.Own(MapGlittering.CleanupOnUnload());
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { MapGlittering.Leave(player); return Task.CompletedTask; });
         GameEvents.MapOpening.Add(module.Manifest.Id, MapWisps.Opening);
         GameEvents.Drops.Add(module.Manifest.Id, MapWisps.Drops);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapTempests.ForArea);
@@ -286,6 +307,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { MapEssences.Leave(player); return Task.CompletedTask; });
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapEssences.Describe);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapTorment.Opening);
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, Rules.StartMapGrounds);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, MapTorment.Enter);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(MapTorment.Tick));
         GameEvents.Drops.Add(module.Manifest.Id, MapTorment.Drops);
@@ -357,10 +379,33 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::DoedreCurseZones.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DoedreCurseZones.Leaving(player));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::BrineKing.Area, global::BrineKing.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::SareshPhase.Area, global::SareshPhase.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::EstuarySplit.Area, global::EstuarySplit.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::TerraceMirrors.Area, global::TerraceMirrors.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.ReefFloodArea, global::Game.TickReefFlood));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.HydraTurretArea, global::Game.TickHydraTurrets));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.ChimeraArea, global::Game.TickChimeraSmoke));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.PhoenixArea, global::Game.TickPhoenixSpawners));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.MinotaurArea, global::Game.TickMinotaurArcTraps));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.MinotaurArea, global::Game.TickMinotaurRockfalls));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.SiegeTahsinArea, global::Game.TickSiegeTahsin));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(TowerPair.Area, TowerPair.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(Rules.ShrinePietyArea, Rules.TickShrinePiety));
+        // The Palace encounter creates and links its passive totems; the duplicate generic cast has no link target.
+        module.Lifetime.Own(MonsterKitHooks.AddEffectFilter((variety, effect, _) => !Rules.UsesPalaceChillingBond(variety, effect)));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea("MapWorldsPalace", Rules.TickPalaceChillingBond));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea("MapAtlasPalace", Rules.TickPalaceChillingBond));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(Rules.HybridWidowArea, Rules.TickHybridWidow));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(Rules.LyciusArea, Rules.TickLyciusWolfForm));
+        GameEvents.MonsterKilled.Add(id, global::SareshAltar.OnMonsterKilled);
+        GameEvents.PlayerEntered.Add(id, global::SareshAltar.OnPlayerEntered);
+        GameEvents.ObjectUse.Add(id, global::SareshAltar.Use);
+        GameEvents.ObjectUse.Add(id, global::ShaperFight.UseReturnPortal);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VaalOversoul.Area, global::VaalOversoul.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DepravedTrinity.Area, global::DepravedTrinity.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Arakaali.Area, global::Arakaali.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Arakaali.Area, global::ArakaaliLasers.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::ArakaaliLasers.Map, global::ArakaaliLasers.Tick));
         module.Lifetime.Own(global::ArakaaliLasers.CleanupOnUnload());
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Yugul.Area, global::Yugul.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::SolarisLunaris.Area, global::SolarisLunaris.Tick));
@@ -382,6 +427,32 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.ObjectUse.Add(id, global::MalachaiEncounter.Use);
         module.Lifetime.Own(global::MalachaiEncounter.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::MalachaiEncounter.Leaving(player));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::TwilightTemple.Area, global::TwilightTemple.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::CaerBlaidd.Area, global::CaerBlaidd.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::OlmecsSanctum.Area, global::OlmecsSanctum.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::PillarsOfArun.Area, global::PillarsOfArun.Tick));
+        foreach (string memoryArea in global::DistantMemory.Areas)
+            GameEvents.AreaTick.Add(id, GameEvents.InArea(memoryArea, global::DistantMemory.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Machinarium.Area, global::Machinarium.Tick));
+        GameEvents.ObjectUse.Add(id, global::Machinarium.Use);
+        GameEvents.Kill.Add(id, global::Machinarium.Kill);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VinktarSquare.Area, global::VinktarSquare.Tick));
+        GameEvents.ObjectUse.Add(id, global::VinktarSquare.Use);
+        GameEvents.MonsterKilled.Add(id, global::VinktarSquare.Kill);
+        GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::TrialmasterTether.Tick(player)));
+        GameEvents.PlayerLeaving.Add(id, (player, _) => global::TrialmasterTether.Leave(player));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::CowardsTrial.Area, global::CowardsTrial.Tick));
+        GameEvents.AreaRuleset.Add(id, global::ObasTrial.AreaRuleset);
+        GameEvents.PlayerEntered.Add(id, global::ObasTrial.Enter);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::ObasTrial.Area, global::ObasTrial.Tick));
+        GameEvents.PlayerEntered.Add(id, global::MaoKun.Enter);
+        GameEvents.ObjectUse.Add(id, global::MaoKun.Use);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MaoKun.Area, global::MaoKun.Tick));
+        GameEvents.PlayerEntered.Add(id, global::DeathAndTaxes.Enter);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DeathAndTaxes.Area, global::DeathAndTaxes.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::CortexEncounter.Area, global::CortexEncounter.Tick));
+        GameEvents.PlayerEntered.Add(id, global::HallOfGrandmasters.Enter);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::HallOfGrandmasters.Area, global::HallOfGrandmasters.Tick));
         GameEvents.AreaGenerated.Add(id, global::MapVaultMechanism.OnAreaGenerated);
         GameEvents.PlayerEntered.Add(id, global::MapVaultMechanism.OnPlayerEntered);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MapVaultMechanism.MapWorldsVault, global::MapVaultMechanism.Tick));
@@ -389,6 +460,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.ObjectUse.Add(id, global::MapVaultMechanism.Use);
         GameEvents.ChestsOpened.Add(id, global::MapVaultMechanism.OpenNear);
         GameEvents.MonsterKilled.Add(id, global::MapVaultMechanism.OnMonsterKilled);
+        GameEvents.MonsterKilled.Add(id, global::OlmecsSanctum.OnMonsterKilled);
         GameEvents.PlayerLeaving.Add(id, (player, _) => { global::MapVaultMechanism.Leave(player); return Task.CompletedTask; });
         module.Lifetime.Own(global::MapVaultMechanism.CleanupOnUnload());
         GameEvents.PlayerEntered.Add(id, global::DominusEncounter.OnPlayerEntered);
@@ -448,6 +520,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => Rules.TickCorpsewalker(player)));
         GameEvents.Kill.Add(module.Manifest.Id, global::Slayer.Kill);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.SpreadPoisonOnKill);
+        GameEvents.Kill.Add(module.Manifest.Id, Rules.TriggerExplosiveToadOnKill);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Slayer.PlayerStats);
         GameEvents.OutgoingDamage.Add(module.Manifest.Id, global::Slayer.OutgoingDamage);
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::Slayer.Leaving(player));
@@ -479,6 +552,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.TransientClosing.Add(id, Rules.ClearBrands);
         GameEvents.GrantedSkillExecutable.Add(id, (_, effectId) => Rules.IsBrandsurgeEffect(effectId));
         GameEvents.Kill.Add(id, Rules.BrandOnMonsterKill);
+        GameEvents.Kill.Add(id, Rules.DivinationFlaskKill);
         module.Lifetime.Own(Rules.CleanupBrandsOnUnload());
         GameEvents.AreaGenerated.Add(id, CharacterVoiceLines.OnAreaGenerated);
         GameEvents.Kill.Add(id, CharacterVoiceLines.OnKill);
@@ -499,10 +573,20 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
 
     public IModuleLifetime? Lifetime { get; }
     public bool WorldAdmissionActive => Lifetime is { IsActive: true } && ReferenceEquals(Lifetime, Rules.CombatLifetime);
+    public void AddGeneratedExits(string area, TerrainCache files, GenerationResult layout, List<PlacedExit> exits)
+    {
+        if (area == VinktarSquare.Area) VinktarSquare.AddTelepads(files, layout, exits);
+    }
     public ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) =>
-        HeistModifierMagnitudes.For(item, mods);
+        EternalStruggleModifiers.For(item, mods) ?? HeistModifierMagnitudes.For(item, mods);
     public ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) =>
         QualityReplacement.For(item, mods);
+    public uint? ActivatedItemStat(uint localStat) => localStat switch
+    {
+        Stat.LocalKillEnemyOnHitIfUnder15PctLifeIfSearingExarchDominant => Stat.KillEnemyOnHitIfUnder15PctLife,
+        Stat.LocalInflictMalignantMadnessOnCriticalStrikePctIfEaterOfWorldsDominant => Stat.InflictMalignantMadnessOnCriticalStrikePct,
+        _ => null,
+    };
     static readonly uint CaptainCutlassType = InstanceEntities.ObjectTypeHash("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordD1");
 
     public string? ItemAffixTag(Item item, ModCatalog mods)

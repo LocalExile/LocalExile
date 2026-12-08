@@ -120,7 +120,7 @@ public static partial class Game
         public bool FanaticismShown;
         public double FanaticismShownUntil = double.NegativeInfinity;
         public bool LastFanaticismActive;
-        public int SpiritInfusionStacks;
+        public int SpiritInfusionStacks, SpiritInfusionChannelGeneration;
         public double SpiritInfusionNextGainAt = double.NegativeInfinity;
         public double SpiritInfusionLastGainAt = double.NegativeInfinity;
         public double SpiritInfusionNextDecayAt = double.NegativeInfinity;
@@ -951,19 +951,24 @@ public static partial class Game
         else
         {
             int intervalMs = (cachedStats ?? CharacterPlayerStats(player)).GetValueOrDefault(Stat.GainSpiritInfusionEveryXMsWhileChannellingSpells);
-            bool channellingSpell = intervalMs > 0 && player.PaidChannel is { } ch && PaidChannelCurrent(player, ch)
-                && SkillsFor(player).IsSpell(ch.Effect);
-            if (channellingSpell)
+            if (intervalMs > 0 && player.PaidChannel is { } ch && PaidChannelCurrent(player, ch)
+                && SkillsFor(player).IsSpell(ch.Effect))
             {
                 double step = intervalMs / 1000.0;
-                if (!double.IsFinite(state.SpiritInfusionNextGainAt))
-                    state.SpiritInfusionNextGainAt = now + step;
-                while (now >= state.SpiritInfusionNextGainAt)
+                if (state.SpiritInfusionChannelGeneration != ch.Generation)
                 {
-                    state.SpiritInfusionNextGainAt += step;
-                    if (state.SpiritInfusionStacks < SpiritInfusionMaxStacks)
-                        state.SpiritInfusionStacks++;
-                    state.SpiritInfusionLastGainAt = now;
+                    state.SpiritInfusionChannelGeneration = ch.Generation;
+                    state.SpiritInfusionNextGainAt = ch.StartedAt + step;
+                }
+                else if (!double.IsFinite(state.SpiritInfusionNextGainAt))
+                    state.SpiritInfusionNextGainAt = now + step;
+
+                if (now >= state.SpiritInfusionNextGainAt)
+                {
+                    double periods = 1 + Math.Floor((now - state.SpiritInfusionNextGainAt) / step);
+                    state.SpiritInfusionLastGainAt = state.SpiritInfusionNextGainAt + (periods - 1) * step;
+                    state.SpiritInfusionNextGainAt = state.SpiritInfusionLastGainAt + step;
+                    state.SpiritInfusionStacks += (int)Math.Min(periods, SpiritInfusionMaxStacks - state.SpiritInfusionStacks);
                     state.SpiritInfusionNextDecayAt = double.NegativeInfinity;
                 }
             }

@@ -15,7 +15,7 @@ public static partial class Game
 
     // The charges an area change hands on, by the destination's ticket (Transfer): kept with the duration they had left.
     // A ticket nobody connects with (a failed load) is forgotten after a few minutes.
-    public static readonly ConcurrentDictionary<uint, (DateTime At, List<Charges.Carried> Charges)> CarriedCharges = new();
+    public static readonly ConcurrentDictionary<uint, (DateTime At, List<Charges.Carried> Charges, int PreparedFrenzyArrows)> CarriedCharges = new();
 
     public static ChargeSession ChargesOf(Player player) => ChargeSessions.GetValue(player, _ => new ChargeSession(player.PlayerChargeState,
         (type, at) => player.RecentEvents.Record(type switch
@@ -26,7 +26,19 @@ public static partial class Game
         }, at), () => ResourceEffectsTime(player), (from, until) => player.Walk.MovingSeconds(from, until))
         {
             DegenerationDamageTime = () => GuardDamageOverTime(player, DamageType.Fire),
+            FireDegenerationTime = guard => BurningProtectionWindow(player, guard),
             ShareCharges = (type, count, at) => ShareConduitChargesLocked(player, type, count, at),
+            ShareSupremeGrandstandingCharges = (type, count, at, conduit) =>
+            {
+                if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player)) return;
+                ShareSupremeGrandstandingChargesLocked(player.Area, player.Walk.Position(at), type, count, at,
+                    source: player, conduitParty: conduit ? HumanPartyMembers(player) : null);
+            },
+            ShareLinkedCharges = (type, count, at) =>
+            {
+                if (player.Links.Incoming is { } incoming && ReferenceEquals(incoming.Link.PlayerTarget, player))
+                    ShareLinkedChargeLocked(incoming.Source, incoming.Link.Target, type, count, at);
+            },
             OnslaughtFromFrenzy = (at, seconds) =>
             {
                 if (player.PlayerLife == 0 || !KillOnslaughtOf(player).Gain(at, seconds)) return;
@@ -37,6 +49,28 @@ public static partial class Game
 
     const int ConduitRadius = 120;
 
+    sealed class PartyEnduranceSource
+    {
+        // -1 denotes an absent source. An equipped source with a maximum of zero can still supply zero.
+        public volatile int Maximum = -1;
+    }
+
+    static readonly Store<Player, PartyEnduranceSource> PartyEnduranceSources = new();
+
+    static int PartyEnduranceOverride(Player player, double now)
+    {
+        if (player.PlayerLife == 0 || InTown(player) || HumanPartyMembers(player) is not { Count: > 1 } party) return 0;
+        var at = player.Walk.Position(now);
+        int maximum = -1;
+        foreach (var member in party)
+            if (!ReferenceEquals(member, player) && ReferenceEquals(member.Instance, player.Instance)
+                && !member.Closed && !member.LeavingArea && member.Connection.PlayerSent && member.PlayerLife > 0
+                && PartyEnduranceSources.TryGetValue(member, out var source) && source.Maximum is >= 0 and var shared
+                && shared > maximum && Dist(at, member.Walk.Position(AreaTime(member))) <= ConduitRadius)
+                maximum = shared;
+        return maximum switch { -1 => 0, 0 => -1, _ => maximum };
+    }
+
     static void ShareConduitChargesLocked(Player player, ChargeType type, int count, double now)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || HumanPartyMembers(player) is not { } party) return;
@@ -46,6 +80,17 @@ public static partial class Game
                 && !member.Closed && !member.LeavingArea && member.Connection.PlayerSent && member.PlayerLife > 0
                 && Dist(at, member.Walk.Position(AreaTime(member))) <= ConduitRadius)
                 ChargesOf(member).Enqueue(new ChargeEvent.Grant(type, count, "Conduit") { Shared = true });
+    }
+
+    static void ShareSupremeGrandstandingChargesLocked(GameArea area, (int X, int Y) sourcePosition,
+        ChargeType type, int count, double now, Player? source = null, IReadOnlyList<Player>? conduitParty = null)
+    {
+        foreach (var recipient in area.PlayerMembers())
+            if (!ReferenceEquals(recipient, source) && !recipient.Closed && !recipient.LeavingArea
+                && recipient.Connection.PlayerSent && recipient.PlayerLife > 0 && conduitParty?.Contains(recipient) != true
+                && Dist(sourcePosition, recipient.Walk.Position(now)) <= NearbyChargeRadius
+                && PlayerStat(recipient, Stat.KeystoneMagneticCharge) != 0)
+                ChargesOf(recipient).Enqueue(new ChargeEvent.Grant(type, count, "Supreme Grandstanding") { Shared = true });
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkillCatalog, System.Collections.Concurrent.ConcurrentDictionary<(int Effect, int Level, int Quality), Func<uint, int>>> ChargeHitSkillStats = new();
@@ -100,7 +145,7 @@ public static partial class Game
     public static void ChargesOnDeath(Player player)
     {
         ChargesOf(player).Die(); ClearSiphoningOnDeath(player);
-        if (SpiritCharges.TryGetValue(player, out var spirit)) ChangeSpiritCharges(player, spirit, 0, AreaTime(player));
+        ClearSpiritChargesOnDeath(player);
     }
 
     static readonly Store<Player, IReadOnlyDictionary<uint, int>> PendingAcceptedKillSkills = new();
@@ -239,12 +284,13 @@ public static partial class Game
     // it); this one call is the rule. A dead player carries nothing (Resurrect in Town changes area while dead).
     public static void CarryCharges(Player player, uint ticket)
     {
-        List<Charges.Carried> carried;
-        if (player.PlayerLife == 0) ChargesOf(player).Die();
-        carried = ChargesOf(player).State.Carry(AreaTime(player));
+        var session = ChargesOf(player);
+        if (player.PlayerLife == 0) session.Die();
+        var carried = session.State.Carry(AreaTime(player));
         foreach (var (old, entry) in CarriedCharges)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedCharges.TryRemove(old, out _);
-        if (carried.Count > 0) CarriedCharges[ticket] = (DateTime.UtcNow, carried);
+        if (carried.Count > 0 || session.PreparedFrenzyArrows > 0)
+            CarriedCharges[ticket] = (DateTime.UtcNow, carried, session.PreparedFrenzyArrows);
     }
 
     // The character's stat sources with its charges (CharacterStatSources): Character.ot's per-charge stats, what the
@@ -252,6 +298,14 @@ public static partial class Game
     public static Dictionary<uint, int> WithCharges(Player player, Dictionary<uint, int> sources)
     {
         var stats = new Dictionary<uint, int>(sources);
+        // Publish the wearer's own cap before consuming received overrides so overlapping sources cannot form a feedback loop.
+        if (sources.GetValueOrDefault(Stat.NearbyPartyMembersMaxEnduranceChargesIsEqualToYours) != 0)
+            PartyEnduranceSources.GetValue(player, _ => new()).Maximum = ChargeMaxima.Of(ChargeType.Endurance, sources.GetValueOrDefault);
+        else if (PartyEnduranceSources.TryGetValue(player, out var source))
+            source.Maximum = -1;
+        if (PartyEnduranceOverride(player, AreaTime(player)) is not 0 and var cap)
+            stats[Stat.AmbusChargeMaxEnduranceChargeOverride] = cap;
+
         foreach (var (stat, value) in ChargeEffects.Inherent)
             if (stat is var key) stats[key] = stats.GetValueOrDefault(key) + value;
         int Get(uint k) => stats.GetValueOrDefault(k);
@@ -300,6 +354,18 @@ public static partial class Game
             ChargeScaling.Rules, t => limits[t].Maximum, includePhysicalReduction: true, CountsAsMax);
         int StandardCount(ChargeType t) => CountsAsMax(t) ? limits[t].Maximum : (converted[t] ? 0 : held[t]);
         var finalAdded = new Dictionary<uint, int>(added);
+        int brine = session.Effective(ChargeType.Brine);
+        if (brine > 0 || Get(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge) > 0)
+        {
+            stats[Stat.CurrentBrineCharges] = brine;
+            stats[Stat.VirtualMaximumBrineCharges] = session.Limits(ChargeType.Brine).Maximum;
+            finalAdded[Stat.PhysicalDamagePctToAddAsCold] = ActorScale.Saturate(
+                (long)finalAdded.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsCold)
+                + (long)Coefficient(Stat.PhysicalDamagePctToAddAsColdPerBrineCharge) * brine);
+            finalAdded[Stat.PhysicalDamagePctToAddAsLightning] = ActorScale.Saturate(
+                (long)finalAdded.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsLightning)
+                + (long)Coefficient(Stat.PhysicalDamagePctToAddAsLightningPerBrineCharge) * brine);
+        }
         int maxFrenzy = limits[ChargeType.Frenzy].Maximum;
         if (maxFrenzy > 0 && StandardCount(ChargeType.Frenzy) >= maxFrenzy
             && Get(Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is int attackPoison && attackPoison != 0)
@@ -439,7 +505,7 @@ public static partial class Game
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && !spell && ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
-            * WindDancerHitFactor(player, attack, now, stats) * hitMore);
+            * WindDancerHitFactor(player, attack, now, stats) * DivinityTakenFactor(type, Get) * hitMore);
     }
 
     // Release the accepted warcry on the area clock: taunt, any buffs or charges, then on-warcry effects.
@@ -576,6 +642,7 @@ public static partial class Game
         if (CarriedCharges.TryRemove(player.Ticket, out var entry) && entry.Charges is var carried)
             {
                 session.State.Restore(carried, updates.Schedule.Now(player));
+                session.RestoreFrenzyArrows(entry.PreparedFrenzyArrows);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
                     string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)} ({c.Remaining:0.0} s left)")));
             }
@@ -642,6 +709,11 @@ public static partial class Game
                 refresh.Pending = held && step.CountsChanged;
                 if (step.CountsChanged)
                 {
+                    if (PlayerStat(player, Stat.GainRampageWhileAtMaximumEnduranceCharges) != 0)
+                    {
+                        MarkPlayerStats(player, PlayerStatStep.Rampage);
+                        ReconcileRampageSource(player, PlayerStatValues(player));
+                    }
                     player.Pools = PoolsFor(player, player.Pools.Level);
                     player.ApplyMovementSpeed();
                 }
@@ -687,6 +759,13 @@ public static partial class Game
         if (selfCold > 0 && player.PlayerLife > 0)
             ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Cold, selfCold, selfCold), now,
                 "death from Replica Tulfall self-damage");
+        if (session.TakeSelfShock() && player.PlayerLife > 0 && !player.Immune)
+        {
+            var stats = PlayerStatValues(player);
+            // This non-hit shock uses the native reminder's base magnitude and duration.
+            ApplyPlayerAilmentsLocked(player, now, ailments =>
+                ailments.Inflict(PlayerElementalAilments.Kind.Shock, 15, 2, now, stats.GetValueOrDefault, player.IncomingHitRandom), stats);
+        }
         if (session.TakeEnduranceChargeLoss()) TriggerEnduranceLossWarcryLocked(player, now);
     }
 

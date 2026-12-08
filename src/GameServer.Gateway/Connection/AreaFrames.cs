@@ -258,7 +258,7 @@ public sealed class AreaFrames
     /// <summary>The area's world before anyone came (the instance's own setup, a tool's): the first player seeds it.</summary>
     public GameArea World()
     {
-        lock (gate) return Area ??= new GameArea(0);
+        lock (gate) return Area ??= new GameArea(0, Players);
     }
 
     volatile bool seeded;
@@ -269,7 +269,7 @@ public sealed class AreaFrames
         lock (gate)
             if (!seeded)
             {
-                if (Area is null) Area = new GameArea(player.Seed); else Area.Seed = player.Seed;
+                if (Area is null) Area = new GameArea(player.Seed, Players); else Area.Seed = player.Seed;
                 Area.League = Program.LeagueFor(player);
                 Rng = new AreaSeededRandom(player.Seed);
                 areaReady.TrySetResult(started = Area);

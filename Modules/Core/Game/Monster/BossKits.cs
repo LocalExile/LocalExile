@@ -133,7 +133,8 @@ public static class BossKits
         if (variety.GrantedEffects is not { Count: > 0 } effects) return [];
         List<int> usable = [];
         foreach (int effect in effects)
-            if (IsUsable(catalog, variety, effect, forSummon) && !usable.Contains(effect)) usable.Add(effect);
+            if ((SareshCleaveOrbs.Handles(variety, effect) || IsUsable(catalog, variety, effect, forSummon))
+                && !usable.Contains(effect)) usable.Add(effect);
         return usable;
     }
 
@@ -171,18 +172,46 @@ public static class BossKits
     public static bool IsUsable(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, bool forSummon = false,
         bool auraAttacks = false)
     {
+        if (variety.Row == 1402 && effect == MonsterSkills.GraviciusFirePayload
+            || variety.Row == 526 && effect == MonsterSkills.BroodLarvaPayload) return false;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
+        if (variety.Row == PurunaVariety && effect == PurunaNova) return false;
+        if (variety.Row == TituciusCharge.MapVariety && TituciusCharge.IsCharge(effect)) return true;
+        if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot) return true;
+        if (variety.Row == 9377 && effect is MonsterDirectedAttacks.KtashFissureSlam or MonsterDirectedAttacks.KtashTeeth)
+            return true;
+        if (GhorrAttacks.Handles(variety, effect) || BeidatLeap.Handles(variety, effect)) return true;
+        if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
+        if (variety.Row == 5215 && effect == BloodwingRavenEffect) return true;
+        if (effect == SpectralSawblade || SentinelCascade.Handles(variety, effect)) return true;
+        if (SentinelCascade.IsChild(variety, effect)) return false;
+        if (TowerPair.EmpowerSkill(variety, effect) || TowerPair.EmpoweredSkill(variety, effect) || TowerProjectiles(variety, effect)
+            || TowerWallHook(variety, effect) || variety.Row == TowerPair.Bazur && effect == 6710) return true;
+        if (JeineiCloneArrows.Handles(variety, effect) || CellsGhostBrutus(variety, effect) || CariusEarthquake(variety, effect) || StrandBladeFlurry(variety, effect) || GorulisSlide(variety, effect)) return true;
+        if (CalderaSupport(variety, effect) || ThornmaulWall(variety, effect)) return true;
+        if (variety.Row == 4144 && effect == MineBatRain || LithomancerGeyser(variety, effect) && effect == GeyserCast) return true;
+        if (IsMapDamageBeam(variety, effect) || variety.Row == 1092 && effect == MonsterSkills.PoporoLightningPulse
+            || variety.Row == 2606 && effect == MonsterSkills.HybridWidowWeb
+            || variety.Row == 4907 && effect == MonsterSkills.LyciusWolfCast)
+            return true;
         if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || IsUnsafeGenericTarget(effect) || IsMissingContactAnimationPool(catalog, variety, effect)
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
             // keeps only its non-movement skills.
-            || (catalog.IsMovement(effect) && !(forSummon && catalog.IsAttack(effect)))
+            || (catalog.IsMovement(effect) && !ClayborneCyclone.Handles(variety, effect) && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
         string? id = catalog.EffectId(effect);
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
         if (id == MercenaryPortalOut || effect == MonsterSkills.FleshrendRaisePayload) return false;
-        if (MonsterSkills.IsFleshrendRaise(effect)) return true;
+        if (variety.Row == 5312 && effect == 6655)
+            return catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is not null;
+        if (ClayborneCyclone.Handles(variety, effect) || PillarsOfArun.IsTalinBlast(variety, effect)
+            || DistantMemory.IsPhaseEffect(variety, effect) || DistantMemory.IsQuicksandEffect(variety, effect)
+            || SyntheteMark.Handles(variety, effect) || SyntheteVolatiles.Handles(variety, effect)
+            || variety.Row == 1402 && effect == MonsterSkills.GraviciusFireTrigger
+            || variety.Row == 526 && effect == MonsterSkills.BroodLarvaTrigger
+            || MonsterSkills.IsHostileRaiseZombie(effect) || MonsterSkills.IsActonTwinRevive(variety, effect)) return true;
         if (id is not null && (id.Contains("Teleport", StringComparison.Ordinal)
             || (!forSummon && id.Contains("Daemon", StringComparison.Ordinal))
             || id.Contains("MemoryGame", StringComparison.Ordinal)
@@ -264,7 +293,7 @@ public static class BossKits
         // the actor's default attack, so a build whose Skills1 starts with a hex or buff must not leave a Use skill there.
         int primary = -1;
         for (int i = 0; i < kit.Count; i++)
-            if (kit[i].Attack.Use is null && kit[i].TriggerThreshold == 0)
+            if (!kit[i].ContinuationOnly && kit[i].Attack.Use is null && kit[i].TriggerThreshold == 0)
             {
                 if (kit[i].CooldownSeconds <= 0) { primary = i; break; }
                 if (primary < 0) primary = i;
@@ -310,7 +339,26 @@ public static class BossKits
         foreach (int effect in candidates)
         {
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect))) continue;
-            if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
+            if ((BreachContinuation(variety, effect)
+                    || variety.Row == 10485 && (effect == TulShield.Throw || effect == TulIceShower.Start)
+                    || variety.Row == 10482 && (effect == EshSpiderMines.Dash || effect == EshEnergyEruption.Start)
+                    || TituciusCharge.IsOrbFollowup(variety, effect) || IvoryPolearmDash.Handles(variety, effect) || IvoryFlameWall.Handles(variety, effect) || SulphurGorgonGaze(variety, effect) || LithomancerGeyser(variety, effect) || SiloReflectionSkill(variety, effect) || OrmudWaterspoutSkill(variety, effect) || MurgethTree.Skill(variety, effect) || BasilicaStatues.Skill(variety, effect) || ArakaaliLasers.MapActivation(variety, effect) || ReefFloodSkill(variety, effect) || ShrinePietyContinuation(variety, effect) || TerraceMirrors.Continuation(variety, effect) || EstuarySplit.Continuation(variety, effect) || SareshPhase.Continuation(variety, effect) || SareshGroundBeam.Handles(variety, effect) || SareshPillars.Handles(variety, effect)
+                    || SareshCleaveOrbs.Handles(variety, effect)
+                    || KosisDeathZones.Handles(variety, effect) || KosisSwords.For(variety, effect) is not null
+                    || KosisTeleport.Handles(variety, effect) || KosisLightning.Handles(variety, effect)
+                    || OmniphobiaMelee.Handles(variety, effect) || OmniphobiaVomit.Handles(variety, effect)
+                    || variety.Row == 8658 && effect == BossMoves.OshabiTeleportSlam
+                    || TrialmasterTether.Handles(variety, effect)
+                    || IsDarkSeawitchMine(variety, effect)
+                    || variety.Row == 2832 && effect == WurmSpitImpact
+                    || ClayborneCyclone.IsIceSpin(variety, effect)
+                    || variety.Row == 4281 && effect == 4746
+                    || variety.Row == 518 && effect == MonsterDirectedAttacks.AmbrosiaIncinerate
+                    || variety.Row == 520 && effect == MonsterDirectedAttacks.AmarissaLance
+                    || MonsterSkills.IsDaressoDodge(variety, effect)
+                    || variety.Row == 4692 && effect == GladiatorIceCrash
+                    || variety.Row == 4409 && effect is MonsterDirectedAttacks.MalachaiWave or MonsterDirectedAttacks.MalachaiWaveHit
+                    || IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -354,8 +402,20 @@ public static class BossKits
     {
         if (lost <= 0) return;
         foreach (var entry in monster.Kit)
-            if (entry.TriggerThreshold > 0 && (!dot || entry.TriggerTracksDot))
+            if (entry.TriggerThreshold > 0 && entry.CounterattackChance == 0 && (!dot || entry.TriggerTracksDot))
                 monster.KitDamageTaken[entry.Effect] = monster.KitDamageTaken.GetValueOrDefault(entry.Effect) + lost;
+    }
+
+    internal static void TryCounterattack(Player player, SpawnedMonster monster, (int X, int Y) source, double now)
+    {
+        if (monster.Variety?.Row != 4281) return;
+        double distance = Dist(monster.Walk.Position(now), source);
+        foreach (var entry in monster.Kit)
+            if (entry.CounterattackChance > 0 && distance <= entry.Attack.Range
+                && monster.KitReadyAt.GetValueOrDefault(entry.Effect) <= now
+                && monster.KitDamageTaken.GetValueOrDefault(entry.Effect) == 0
+                && RandomRolls.Chance(entry.CounterattackChance, 100, AreaRng(player)))
+                monster.KitDamageTaken[entry.Effect] = entry.TriggerThreshold;
     }
 
     /// <summary>Its kit: the effect the monster's own default attack uses first (so a boss keeps the attack it had
@@ -377,6 +437,10 @@ public static class BossKits
         return BuildKit(player, variety, level, effects, defaultAttack, unique, keepFirst: true, modifiers, mapDamage);
     }
 
+    internal static IReadOnlyList<MonsterKitSkill> EncounterKit(Player player, MonsterCatalog.Variety variety,
+        byte level, IReadOnlyList<int> effects) => BuildKit(player, variety, level, effects, null, unique: true,
+            keepFirst: false, keepUnshaped: true);
+
     /// <summary>The entries of a kit for these effects, in order. <paramref name="keepFirst"/>: the first entry is kept whatever
     /// it does (it is the monster's own default attack); without it every entry must do something.</summary>
     static IReadOnlyList<MonsterKitSkill> BuildKit(Player player, MonsterCatalog.Variety variety, byte level,
@@ -392,14 +456,230 @@ public static class BossKits
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
             bool kept = kit.Count == 0 && keepFirst;
-            if (!kept && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
+            if (MonsterCombos.HyseriaProjectilePayload(variety, effect) && boundChildren?.Contains(effect) == true) continue;
+            if (variety.Row == 8446 && effect is 11032 or 11033) continue;
+            if (variety.Row == 9413 && BeidatLeap.IsChild(effect)) continue;
+            if (variety.Row == 9398 && effect is GhorrAttacks.FieldTrigger or GhorrAttacks.FieldSummon or GhorrAttacks.MortarShot)
+                continue;
+            if (variety.Row == 9377 && effect is MonsterDirectedAttacks.KtashFissureImpact or MonsterDirectedAttacks.KtashTeethShot
+                or 10162 or 10164 or 10166)
+                continue;
+            if (variety.Row == 8658 && effect is BossMoves.OshabiTeleportImpact or BossMoves.OshabiTeleportBloom)
+                continue;
+            bool clayborneCyclone = ClayborneCyclone.Handles(variety, effect);
+            if (SyntheteVolatiles.Handles(variety, effect))
+            {
+                if (player.Layout.Id == SyntheteMark.Area)
+                    kit.Add(SyntheteVolatiles.Skill(catalog, variety, effect, (ushort)(0x4000 + kit.Count)));
+                continue;
+            }
+            if (!kept && !clayborneCyclone && !BreachContinuation(variety, effect) && !SareshPhase.Continuation(variety, effect)
+                && !TituciusCharge.IsOrbFollowup(variety, effect) && !IvoryPolearmDash.Handles(variety, effect) && !IvoryFlameWall.Handles(variety, effect) && !SulphurGorgonGaze(variety, effect) && !SiloReflectionSkill(variety, effect) && !OrmudWaterspoutSkill(variety, effect) && !MurgethTree.Skill(variety, effect) && !BasilicaStatues.Skill(variety, effect) && !ArakaaliLasers.MapActivation(variety, effect) && !ReefFloodSkill(variety, effect) && !ShrinePietyContinuation(variety, effect) && !TerraceMirrors.Continuation(variety, effect) && !EstuarySplit.Continuation(variety, effect) && !LithomancerGeyser(variety, effect)
+                && !SareshGroundBeam.Handles(variety, effect) && !SareshPillars.Handles(variety, effect)
+                && !SareshCleaveOrbs.Handles(variety, effect) && !KosisDeathZones.Handles(variety, effect)
+                && !KosisTeleport.Handles(variety, effect) && !KosisLightning.Handles(variety, effect)
+                && !OmniphobiaMelee.Handles(variety, effect) && !OmniphobiaVomit.Handles(variety, effect)
+                && !(variety.Row == 2832 && effect == WurmSpitImpact) && boundChildren is not null && boundChildren.Contains(effect)
+                && !MonsterSkills.IsHostileRaiseZombie(effect)) continue;
             int effectLevel = catalog.MaxLevelAt(effect, level);
             double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
             bool isBarrage = BossMoves.IsBarrage(catalog, effect);
-            bool isTeleport = BossMoves.IsTeleport(catalog, effect);
-            int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
+            bool oshabiSlam = variety.Row == 8658 && effect == BossMoves.OshabiTeleportSlam;
+            bool isTeleport = oshabiSlam || variety.Row == 8446 && effect == KosisTeleport.Cast || BossMoves.IsTeleport(catalog, effect);
+            int counterattackChance = variety.Row == 4281 && effect == 4746
+                ? GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.MeleeCounterattackTriggerOnHitPct)
+                : 0;
+            int trigger = counterattackChance > 0 ? 1 : DamageTakenThreshold(catalog, effect, effectLevel);
+            bool triggerTracksDot = trigger > 0 && GolemData.Skill(catalog, effect, level).Stats
+                .GetValueOrDefault(Stat.CastOnDamageTakenAlsoTracksDot) != 0;
             ushort id = (ushort)(0x4000 + kit.Count);
-            if (unique && !MonsterSkills.IsFleshrendRaise(effect) && SkillCatalog.IsEmptyAction(effect) && MonsterCombos.HasCombo(catalog, variety, effect))
+            if (variety.Row == 6688 && effect == SiloEnrageEffect)
+            {
+                if (player.Layout.Id != SiloReflectionArea) continue;
+                var stance = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect,
+                    Seconds = catalog.CastTimeMs(effect) / 1000d,
+                    Damage = DamagePacket.Empty,
+                    Ranged = true,
+                    Range = variety.AggroRange,
+                    Use = new(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>()),
+                };
+                kit.Add(new(effect, stance, .1));
+                continue;
+            }
+            if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
+            {
+                if (player.Layout.Id != "MapWorldsHydra") continue;
+                var teleport = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect,
+                    Seconds = catalog.CastTimeMs(effect) / 1000d,
+                    Damage = DamagePacket.Empty,
+                    Range = MonsterSkills.TravelReach,
+                    Projectile = null,
+                    Use = new(MonsterSkillShape.Travel, 0, 0, new Dictionary<uint, int>(), MonsterSkills.TravelMinRange),
+                };
+                kit.Add(new(effect, teleport, cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
+                {
+                    IsTeleport = true,
+                    MinRange = MonsterSkills.TravelMinRange,
+                });
+                continue;
+            }
+            if (BreachContinuation(variety, effect) || SareshPhase.Continuation(variety, effect)
+                || MurgethTree.Skill(variety, effect) && effect == MurgethTree.Trunk
+                || ArakaaliLasers.MapActivation(variety, effect) || ReefFloodSkill(variety, effect) || ShrinePietyContinuation(variety, effect) || TerraceMirrors.Continuation(variety, effect) || EstuarySplit.Continuation(variety, effect) || LithomancerGeyser(variety, effect) && effect != GeyserCast
+                || variety.Row == 10536 && effect == SareshGroundBeam.Explosion
+                || SareshPillars.Handles(variety, effect) && effect != SareshPillars.Start
+                || variety.Row == 10536 && effect == SareshCleaveOrbs.Explosion
+                || variety.Row == 2832 && effect == WurmSpitImpact
+                || variety.Row == 4409 && effect == MonsterDirectedAttacks.MalachaiWaveHit)
+            {
+                var continuation = AttackFor(player, variety, level, effect, id) with { Effect = effect };
+                if (effect == TulShield.Catch)
+                {
+                    var geometry = ClientTables.TableOrNull("GeometryAttack")?.Row(1228);
+                    continuation = continuation with { AreaRadius = geometry?.Int("__col6") is > 0 and var radius ? radius : 75 };
+                }
+                if (effect == WurmSpitImpact)
+                {
+                    var payload = GolemData.Skill(catalog, effect, level).Stats;
+                    var geometry = ClientTables.TableOrNull("GeometryAttack")?.Row(924);
+                    continuation = continuation with
+                    {
+                        Damage = continuation.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical,
+                            DamageType.Fire, payload.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire))),
+                        AreaRadius = geometry?.Int("__col6") ?? 30,
+                    };
+                    continuation = modifiers is null ? ApplyNativeConversion(continuation) : ScaleAttack(continuation);
+                }
+                if (ShrinePietyContinuation(variety, effect) && effect == ShrinePietyIceShot)
+                    continuation = modifiers is null ? ApplyNativeConversion(continuation) : ScaleAttack(continuation);
+                if (effect == MonsterDirectedAttacks.MalachaiWaveHit || LithomancerGeyser(variety, effect) && effect is GeyserBlast or GeyserQuietBlast)
+                    continuation = modifiers is null ? ApplyNativeConversion(continuation) : ScaleAttack(continuation);
+                kit.Add(new(effect, continuation, 0) { ContinuationOnly = true });
+                continue;
+            }
+            if (TituciusCharge.IsOrbFollowup(variety, effect))
+            {
+                var native = GolemData.Skill(catalog, effect, level).Stats;
+                var orbs = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Spell = true, Projectile = null, AreaHitsAllPlayers = true,
+                    AreaRadius = SkillArea.Radius(8, key => native.GetValueOrDefault(key), spell: true),
+                };
+                kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(orbs) : ScaleAttack(orbs), 0) { ContinuationOnly = true });
+                continue;
+            }
+            if (IvoryPolearmDash.Handles(variety, effect))
+            {
+                if (effect == IvoryPolearmDash.Cast)
+                    kit.Add(new(effect, AttackFor(player, variety, level, effect, id) with
+                    {
+                        Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d,
+                        Spell = true, Range = 54, Damage = DamagePacket.Empty, Projectile = null,
+                    }, Math.Max(cooldown, 7)));
+                continue;
+            }
+            if (IvoryFlameWall.Handles(variety, effect))
+            {
+                if (effect == IvoryFlameWall.Cast)
+                    kit.Add(new(effect, AttackFor(player, variety, level, effect, id) with
+                    {
+                        Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d,
+                        Spell = true, Range = 60, Damage = DamagePacket.Empty, Projectile = null,
+                        CannotBeStunnedDuringAction = true,
+                    }, Math.Max(cooldown, 12)));
+                continue;
+            }
+            if (SulphurGorgonGaze(variety, effect))
+            {
+                kit.Add(new(effect, AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d,
+                    Spell = true, Range = GeneralAdusBasiliskEncounters.StoneGazeRange,
+                    Damage = DamagePacket.Empty, Projectile = null,
+                }, Math.Max(cooldown, 11.5)));
+                continue;
+            }
+            if (SiloReflectionSkill(variety, effect))
+            {
+                if (player.Layout.Id == SiloReflectionArea)
+                    kit.Add(new(effect, AttackFor(player, variety, level, effect, id) with
+                    {
+                        Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Spell = true,
+                        Range = 85, Damage = DamagePacket.Empty, Projectile = null,
+                    }, cooldown));
+                continue;
+            }
+            if (OrmudWaterspoutSkill(variety, effect))
+            {
+                var spout = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Projectile = null, Spell = true, AreaRadius = SkillArea.Radius(10,
+                        stat => ArenaHazards.Stat(player, effect, level, stat), spell: true),
+                    Range = 75,
+                };
+                kit.Add(new(effect, modifiers is null ? spout : ScaleAttack(spout), cooldown));
+                continue;
+            }
+            if (HydraDoomArrowSkill(variety, effect))
+            {
+                var arrow = AttackFor(player, variety, level, effect, id);
+                double radius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(5,
+                    stat => ArenaHazards.Stat(player, effect, level, stat), spell: false);
+                var doom = arrow with
+                {
+                    Effect = effect, Projectile = null, Strike = null, AreaRadius = radius,
+                    Ranged = true, StationaryAttack = true,
+                };
+                kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(doom) : ScaleAttack(doom), cooldown));
+                continue;
+            }
+            if (BasilicaStatues.Skill(variety, effect))
+            {
+                if (player.Layout.Id == BasilicaStatues.Area)
+                    kit.Add(new(effect, AttackFor(player, variety, level, effect, id) with
+                    {
+                        Effect = effect, Damage = DamagePacket.Empty, Projectile = null, Summon = null,
+                        Range = 100, Seconds = catalog.CastTimeMs(effect) / 1000d, Spell = true,
+                    }, cooldown));
+                continue;
+            }
+            if (MurgethTree.Skill(variety, effect) && effect == MurgethTree.Windup)
+            {
+                if (player.Layout.Id == MurgethTree.Area)
+                    kit.Add(new(effect, AttackFor(player, variety, level, effect, id) with
+                    {
+                        Effect = effect, Damage = DamagePacket.Empty, Projectile = null,
+                        Range = 70, Seconds = catalog.CastTimeMs(effect) / 1000d, Spell = true,
+                    }, cooldown));
+                continue;
+            }
+            if (CalderaSupport(variety, effect) || ThornmaulWall(variety, effect))
+            {
+                var support = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty,
+                    Range = 55, Spell = true,
+                };
+                kit.Add(new(effect, support, Math.Max(cooldown, 12)));
+                continue;
+            }
+            if (LithomancerGeyser(variety, effect) && effect == GeyserCast)
+            {
+                var channel = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty,
+                    Range = 46, Spell = true, CannotBeStunnedDuringAction = true,
+                };
+                kit.Add(new(effect, channel, Math.Max(cooldown, 15)));
+                continue;
+            }
+            if (unique && !clayborneCyclone && !MonsterSkills.IsHostileRaiseZombie(effect) && !KosisDeathZones.Handles(variety, effect)
+                && !OmniphobiaMelee.Handles(variety, effect)
+                && SkillCatalog.IsEmptyAction(effect) && MonsterCombos.HasCombo(catalog, variety, effect))
             {
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, id, comboChildIds) is { } combo)
                 {
@@ -411,13 +691,483 @@ public static class BossKits
                     continue;
                 }
             }
-            var built = AttackFor(player, variety, level, effect, id);
+            bool talinBlast = PillarsOfArun.IsTalinBlast(variety, effect);
+            bool memoryPhase = DistantMemory.IsPhaseEffect(variety, effect);
+            bool memoryQuicksand = DistantMemory.IsQuicksandEffect(variety, effect);
+            if ((memoryPhase || memoryQuicksand) && DistantMemory.PhaseFor(player.Layout.Id, variety.Row) is null) continue;
+            var built = talinBlast ? PillarsOfArun.BuildBlast(player, variety, level, id)
+                : AttackFor(player, variety, level, effect, id);
+            if (built is null) continue;
             // A unique's default skill that places a totem or a minion is that summon, not the plain hit its default
             // attack makes of it (Vickas Giantbone's Ethereal Knives totem).
-            bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
+            bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !talinBlast && !memoryPhase && !memoryQuicksand
+                && !(unique && built.Summon is not null);
             var attack = (keepsDefault
                 ? defaultAttack! with { SkillId = id } : built) with { Effect = effect };
-            var resolvedUse = unique ? MonsterSkills.UseOf(catalog, effect, level) : null;
+            if (BeidatLeap.Handles(variety, effect))
+            {
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                var travel = new MonsterSkillUse(MonsterSkillShape.Travel, 0, 0, stats);
+                var leap = built with
+                {
+                    Effect = effect, Use = travel, Damage = DamagePacket.Empty, Projectile = null, Ranged = true,
+                    Range = 55, Seconds = catalog.CastTimeMs(effect) / 1000d,
+                };
+                kit.Add(new(effect, modifiers is null ? leap : ScaleAttack(leap), Math.Max(4, cooldown)));
+                foreach (int child in BeidatLeap.Impacts)
+                {
+                    var impact = BeidatLeap.BuildImpact(player, variety, level, child, (ushort)(0x4000 + kit.Count));
+                    kit.Add(new(child, modifiers is null ? impact : ScaleAttack(impact), 0) { ContinuationOnly = true });
+                }
+                continue;
+            }
+            if (GhorrAttacks.Handles(variety, effect))
+            {
+                bool field = effect == GhorrAttacks.Field;
+                bool mortarCast = effect == GhorrAttacks.MortarCast;
+                var grab = built with
+                {
+                    Effect = effect, Damage = DamagePacket.Empty, Ranged = true, Projectile = null,
+                    Range = field || mortarCast ? 75 : GhorrAttacks.GrabReach,
+                    Seconds = field ? GhorrAttacks.FieldSeconds : built.Seconds,
+                };
+                var mortar = mortarCast ? GhorrAttacks.MortarPayload(player, variety, level, (ushort)(id + 1)) : null;
+                if (mortarCast && mortar is null) continue;
+                kit.Add(new(effect, modifiers is null ? grab : ScaleAttack(grab), field ? Math.Max(cooldown, 9) : cooldown));
+                if (mortar is not null)
+                    kit.Add(new(GhorrAttacks.MortarShot, modifiers is null ? mortar : ScaleAttack(mortar), 0)
+                        { ContinuationOnly = true });
+                continue;
+            }
+            if (variety.Row == 9377 && effect == MonsterDirectedAttacks.KtashTeeth)
+            {
+                ushort payloadId = (ushort)(id + 1);
+                if (MonsterDirectedAttacks.KtashTeethPayload(player, variety, level, payloadId) is not { } payload)
+                    continue;
+                var spit = built with
+                {
+                    Effect = effect, Projectile = null, Ranged = true, Range = payload.Range, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, modifiers is null ? spit : ScaleAttack(spit), cooldown));
+                kit.Add(new(MonsterDirectedAttacks.KtashTeethShot, modifiers is null ? payload : ScaleAttack(payload), 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
+            if (variety.Row == 9377 && MonsterDirectedAttacks.IsKtashVomitMortar(effect))
+            {
+                if (MonsterDirectedAttacks.KtashVomitMortar(player, variety, level, effect, id) is { } mortar)
+                    kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(mortar) : ScaleAttack(mortar), 0)
+                        { ContinuationOnly = true });
+                continue;
+            }
+            if (variety.Row == 9377 && effect == MonsterDirectedAttacks.KtashFissureSlam)
+            {
+                var slam = MonsterDirectedAttacks.KtashSlamAttack(player, level, built with
+                {
+                    Effect = effect, Projectile = null, Ranged = true, Range = Math.Max(48, built.Range),
+                });
+                kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(slam) : ScaleAttack(slam), cooldown));
+                ushort impactId = (ushort)(0x4000 + kit.Count);
+                var impact = AttackFor(player, variety, level, MonsterDirectedAttacks.KtashFissureImpact, impactId) with
+                {
+                    Effect = MonsterDirectedAttacks.KtashFissureImpact, Projectile = null,
+                };
+                impact = MonsterDirectedAttacks.KtashSlamAttack(player, level, impact);
+                kit.Add(new(MonsterDirectedAttacks.KtashFissureImpact, modifiers is null ? ApplyNativeConversion(impact) : ScaleAttack(impact), 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
+            if (variety.Row == 1402 && effect == MonsterSkills.GraviciusFireTrigger
+                || variety.Row == 526 && effect == MonsterSkills.BroodLarvaTrigger)
+            {
+                var geometry = new MonsterSkillUse(MonsterSkillShape.TargetDebuff, 0, 0, new Dictionary<uint, int>());
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Use = geometry, Damage = DamagePacket.Empty, Range = 35,
+                    Seconds = catalog.CastTimeMs(effect) / 1000d,
+                }), Math.Max(cooldown, 7)));
+                continue;
+            }
+            if (IsMapDamageBeam(variety, effect))
+            {
+                double cast = catalog.CastTimeMs(effect) / 1000d;
+                double duration = MapDamageBeamSeconds(catalog, effect, level);
+                kit.Add(new(effect, attack with { Damage = DamagePacket.Empty, Spell = true, Ranged = true,
+                    Range = Math.Min(variety.AggroRange, MapDamageBeamReach), Seconds = cast + duration,
+                    Projectile = null }, Math.Max(cooldown, cast + duration + 4)));
+                continue;
+            }
+            if (variety.Row == 4144 && effect == MineBatRain)
+            {
+                kit.Add(new(effect, attack with { Damage = DamagePacket.Empty, Ranged = true, Range = 55,
+                    Seconds = catalog.CastTimeMs(effect) / 1000d }, Math.Max(cooldown, 14)));
+                continue;
+            }
+            if (TowerPair.EmpowerSkill(variety, effect))
+            {
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                double duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                if (duration <= 0) continue;
+                kit.Add(new(effect, attack with
+                {
+                    Effect = effect, Damage = DamagePacket.Empty, Projectile = null, Spell = true,
+                    Seconds = 2, Ranged = true, Range = 85,
+                    Use = new(MonsterSkillShape.TargetDebuff, 0, duration, stats),
+                }, duration + 2));
+                continue;
+            }
+            if (SentinelCascade.Handles(variety, effect))
+            {
+                if (SentinelCascade.Build(player, variety, level, effect, id) is { } cascade)
+                    kit.Add(new(effect, Scaled(cascade), Math.Max(cooldown, 4.5)) { CooldownGroup = 8476 });
+                continue;
+            }
+            if (SentinelCascade.IsChild(variety, effect)) continue;
+            if (GorulisSlide(variety, effect))
+            {
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                double duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Effect = effect, Range = 55, Ranged = true, Projectile = null,
+                    AreaRadius = AreaRadius(catalog, effect, level) ?? 12,
+                    AreaHitsAllPlayers = true,
+                    Use = new(MonsterSkillShape.Travel, 0, duration, stats),
+                }), Math.Max(cooldown, 9)) { MinRange = 10 });
+                continue;
+            }
+            if (TowerProjectiles(variety, effect))
+            {
+                bool levitating = effect == 6673;
+                string path = "Metadata/Projectiles/" + (levitating ? "ShavronneLevitatingProjectile" : "ShavronneProjectile");
+                if (catalog.Projectile(path) is not { } art) continue;
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                double radius = SkillArea.Radius(10, key => stats.GetValueOrDefault(key), spell: true);
+                var shot = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, true, 2)
+                {
+                    AreaRadius = radius,
+                    LandingArt = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/projectile_explode.ao",
+                };
+                var (min, max) = Monsters.BaseDamage(variety, level) ?? (8, 12);
+                var damage = attack.Damage.IsZero
+                    ? DamagePacket.Of(DamageType.Lightning, min * .9, max * .9) : attack.Damage;
+                double cast = catalog.CastTimeMs(effect) / 1000d;
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Damage = damage, Effect = effect, Spell = true, Seconds = cast, Range = 70,
+                    Ranged = true, AreaRadius = radius, Projectile = shot,
+                    Use = new(MonsterSkillShape.TargetDebuff, 0, cast, stats),
+                }), Math.Max(cooldown, cast + 5)) { CooldownGroup = 6715 });
+                continue;
+            }
+            if (TowerLevitation(variety, effect))
+            {
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                double radius = AreaRadius(catalog, effect, level)
+                    ?? SkillArea.Radius(18, key => stats.GetValueOrDefault(key), spell: false);
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d,
+                    AreaRadius = radius, Range = 52, Ranged = true, Projectile = null,
+                    AreaHitsAllPlayers = true,
+                    Use = new(MonsterSkillShape.TargetDebuff, 0, 0, stats),
+                }), Math.Max(cooldown, 11)));
+                continue;
+            }
+            if (TowerWallHook(variety, effect))
+            {
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Effect = effect, Projectile = null, Range = 60, Ranged = true, StationaryAttack = true,
+                    Use = new(MonsterSkillShape.TargetDebuff, 0, 0, new Dictionary<uint, int>()),
+                }), Math.Max(cooldown, 7)) { MinRange = 14, CooldownGroup = 6367 });
+                continue;
+            }
+            if (variety.Row == TowerPair.Bazur && effect is 6710 or 6712)
+            {
+                var slam = Shaped(player, variety, level, effect, attack) ?? (attack with
+                {
+                    AreaRadius = AreaRadius(catalog, effect, level) ?? 14,
+                    Range = Math.Max(attack.Range, 28), Ranged = true,
+                });
+                kit.Add(new(effect, Scaled(slam), Math.Max(cooldown, 6.5)) { CooldownGroup = 6710 });
+                continue;
+            }
+            if (StrandBladeFlurry(variety, effect))
+            {
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                double range = 2 * SkillArea.Radius(22, key => stats.GetValueOrDefault(key), spell: false);
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Effect = effect, Projectile = null, Range = range, Ranged = true,
+                    StationaryAttack = true, AreaHitsAllPlayers = true,
+                    Use = new(MonsterSkillShape.TargetDebuff, 0, 0, stats),
+                }), Math.Max(cooldown, 7)));
+                continue;
+            }
+            if (CariusEarthquake(variety, effect))
+            {
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                double radius = AreaRadius(catalog, effect, level)
+                    ?? SkillArea.Radius(16, stat => stats.GetValueOrDefault(stat), spell: false);
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Effect = effect, AreaRadius = radius, Range = Math.Max(10, radius * 2),
+                    Ranged = true, Projectile = null, AreaHitsAllPlayers = true,
+                }), Math.Max(cooldown, 6)));
+                continue;
+            }
+            if (CellsGhostBrutus(variety, effect))
+            {
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                double delay = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                if (delay <= 0) continue;
+                double radius = AreaRadius(catalog, effect, level) ?? 16;
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Effect = effect, Projectile = null, AreaRadius = radius, AreaAtSelf = false,
+                    Range = Math.Max(attack.Range, 55), Ranged = true,
+                    Strike = new(delay, RottingCoreSoulsEncounter.ShavBrutusPrepArt,
+                        RottingCoreSoulsEncounter.ShavBrutusBigArt, 1.3, StrikesTogether: false),
+                }), Math.Max(cooldown, 10.5)));
+                continue;
+            }
+            if (JeineiCloneArrows.Handles(variety, effect))
+            {
+                var cloneArrow = attack with
+                {
+                    Effect = effect, Ranged = true, Range = Math.Max(attack.Range, 50),
+                    Damage = DamagePacket.Empty, Projectile = null, Release = null, ReleaseEffect = null,
+                };
+                cloneArrow = effect == JeineiCloneArrows.Trap
+                    ? cloneArrow with { Trap = cloneArrow }
+                    : cloneArrow with { Use = new(MonsterSkillShape.TargetDebuff, 50, 0, new Dictionary<uint, int>()) };
+                kit.Add(new(effect, cloneArrow, Math.Max(cooldown, 5)));
+                continue;
+            }
+            if (variety.Row == TituciusCharge.MapVariety && TituciusCharge.IsCharge(effect))
+            {
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                double duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                var travelUse = new MonsterSkillUse(MonsterSkillShape.Travel, 0, duration, stats);
+                kit.Add(new(effect, Scaled(attack with { Use = travelUse, Range = 65, Ranged = true,
+                    Seconds = duration, AreaRadius = TituciusCharge.ImpactRadius }), Math.Max(cooldown, 7.5))
+                { MinRange = 8, CooldownGroup = TituciusCharge.FirstEffect });
+                continue;
+            }
+            if (OmniphobiaVomit.Handles(variety, effect))
+            {
+                if (effect == OmniphobiaVomit.Cast)
+                {
+                    var spray = new MonsterSkillUse(MonsterSkillShape.TargetDebuff, 0, 0, new Dictionary<uint, int>());
+                    kit.Add(new(effect, Scaled(attack with { Use = spray, Damage = DamagePacket.Empty, Range = 70,
+                        Seconds = catalog.CastTimeMs(effect) / 1000d }), Math.Max(cooldown, 6)));
+                }
+                else
+                {
+                    var mortar = Scaled(built with { Effect = effect, Use = null, Range = 70,
+                        Projectile = catalog.MonsterProjectile(effect) });
+                    int conversion = GolemData.Skill(catalog, effect, level).Stats
+                        .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToChaos);
+                    kit.Add(new(effect, mortar with { Damage = mortar.Damage.Convert(
+                        new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos, conversion)) }, 0)
+                    { ContinuationOnly = true });
+                }
+                continue;
+            }
+            if (OmniphobiaMelee.Handles(variety, effect))
+            {
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                if (OmniphobiaMelee.IsCast(effect))
+                {
+                    var aim = new MonsterSkillUse(MonsterSkillShape.TargetDebuff, 0, 0, stats);
+                    kit.Add(new(effect, Scaled(attack with { Use = aim, Damage = DamagePacket.Empty,
+                        Seconds = catalog.CastTimeMs(effect) / 1000d,
+                        Range = variety.AttackRange + stats.GetValueOrDefault(Stat.MeleeRangePlus) }), Math.Max(cooldown, 5)));
+                }
+                else
+                {
+                    kit.Add(new(effect, Scaled(built with { Effect = effect, Use = null, AreaHitsAllPlayers = true,
+                        AlwaysBleedsOnHit = stats.GetValueOrDefault(Stat.GlobalBleedOnHit) != 0 }), 0) { ContinuationOnly = true });
+                }
+                continue;
+            }
+            if (KosisLightning.Handles(variety, effect))
+            {
+                var lightning = new MonsterSkillUse(MonsterSkillShape.TargetDebuff, 0, 0,
+                    GolemData.Skill(catalog, effect, level).Stats);
+                kit.Add(new(effect, Scaled(attack with { Use = lightning, Damage = DamagePacket.Empty, Range = 110,
+                    Seconds = Math.Max(2.6, attack.Seconds) }), Math.Max(cooldown, 7)));
+                continue;
+            }
+            if (variety.Row == 8446 && effect is 11053 or 11054) continue;
+            if (KosisTeleport.Handles(variety, effect))
+            {
+                if (effect == KosisTeleport.Cast)
+                {
+                    var stats = GolemData.Skill(catalog, effect, level).Stats;
+                    var travel = new MonsterSkillUse(MonsterSkillShape.Travel, 0, 0, stats);
+                    kit.Add(new(effect, Scaled(attack with { Use = travel, Damage = DamagePacket.Empty,
+                        Seconds = catalog.CastTimeMs(effect) / 1000d, Range = MonsterSkills.TravelReach,
+                        CannotBeStunnedDuringAction = true }), cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
+                    { IsTeleport = true });
+                }
+                else
+                {
+                    int toChaos = GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToChaos);
+                    var scaledImpact = Scaled(built with { Effect = effect, Use = null, AreaHitsAllPlayers = true });
+                    kit.Add(new(effect, scaledImpact with { Damage = scaledImpact.Damage.Convert(
+                        new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos, toChaos)) }, 0)
+                    { ContinuationOnly = true });
+                }
+                continue;
+            }
+            if (KosisSwords.For(variety, effect) is { } sword && catalog.Projectile(sword.Projectile) is { } missile)
+            {
+                var shot = ArtShot(catalog, effect, level) ?? new SkillCatalog.MonsterProjectileInfo(
+                    missile.Id, missile.Speed, false, catalog.ProjectileContactCells(missile.Id) ?? 3);
+                kit.Add(new(effect, Scaled(attack with { Projectile = shot with { Count = 1 },
+                    Use = null, Range = 65 }), Math.Max(cooldown, 6)));
+                continue;
+            }
+            if (KosisDeathZones.Handles(variety, effect))
+            {
+                double duration = KosisDeathZones.CastSeconds(player, effect, level);
+                var deathZoneUse = new MonsterSkillUse(MonsterSkillShape.Self, 0, duration, new Dictionary<uint, int>());
+                kit.Add(new(effect, Scaled(attack with { Range = 65, Seconds = duration, Use = deathZoneUse,
+                    Damage = DamagePacket.Empty, CannotBeStunnedDuringAction = effect != KosisDeathZones.Detonate }),
+                    cooldown > 0 ? cooldown : 8));
+                continue;
+            }
+            if (variety.Row == 10536 && effect == SareshCleaveOrbs.Cast)
+            {
+                var orbUse = new MonsterSkillUse(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>());
+                kit.Add(new(effect, Scaled(attack with { Range = 35, Seconds = 1.3, Use = orbUse }),
+                    cooldown > 0 ? cooldown : 7));
+                continue;
+            }
+            if (variety.Row == 10536 && effect == SareshPillars.Start)
+            {
+                var pillarUse = new MonsterSkillUse(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>());
+                kit.Add(new(effect, Scaled(attack with { Range = 65, Seconds = 1.4, Use = pillarUse }),
+                    cooldown > 0 ? cooldown : 13));
+                continue;
+            }
+            if (SareshGroundBeam.Handles(variety, effect))
+            {
+                var groundUse = new MonsterSkillUse(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>());
+                kit.Add(new(effect, Scaled(attack with { Range = 65, Seconds = effect == SareshGroundBeam.Cast ? 2 : 1,
+                    Use = groundUse }), cooldown > 0 ? cooldown : 5));
+                continue;
+            }
+            if (variety.Row == 10482 && effect == EshEnergyEruption.Start)
+            {
+                var phaseUse = new MonsterSkillUse(MonsterSkillShape.Self, 85, EshEnergyEruption.Duration,
+                    new Dictionary<uint, int>());
+                kit.Add(new(effect, Scaled(attack with { Range = 85, Seconds = EshEnergyEruption.Duration,
+                    Use = phaseUse, CannotBeStunnedDuringAction = true }), cooldown > 0 ? cooldown : 16));
+                continue;
+            }
+            if (variety.Row == 10482 && effect == EshSpiderMines.Dash)
+            {
+                var phaseUse = new MonsterSkillUse(MonsterSkillShape.Travel, 55, EshSpiderMines.ActionSeconds,
+                    new Dictionary<uint, int>());
+                kit.Add(new(effect, Scaled(attack with { Range = 55, Seconds = EshSpiderMines.ActionSeconds, Use = phaseUse }),
+                    cooldown > 0 ? cooldown : 10));
+                continue;
+            }
+            if (variety.Row == 10485 && effect == TulIceShower.Start)
+            {
+                var ice = TulIceShower.Plan.Read();
+                var phaseUse = new MonsterSkillUse(MonsterSkillShape.Self, 0, ice.Duration, new Dictionary<uint, int>());
+                kit.Add(new(effect, Scaled(attack with { Use = phaseUse, Range = ice.Spread, Seconds = ice.Duration,
+                    CannotBeStunnedDuringAction = true }), cooldown > 0 ? cooldown : 14));
+                continue;
+            }
+            if (variety.Row == 10485 && effect == TulShield.Throw && ArtShot(catalog, effect, level) is { } shield)
+            {
+                attack = attack with
+                {
+                    Projectile = shield with { Variation = 0, Count = 1 },
+                    ReleaseEffect = effect,
+                    Release = MonsterReleaseFor(player, variety, effect, level, shield),
+                    Ranged = true,
+                };
+                var (shieldMinRange, shieldGroup) = KitSkillConstraints(catalog, effect, level, attack.Range);
+                kit.Add(new(effect, Scaled(attack), cooldown) { MinRange = shieldMinRange, CooldownGroup = shieldGroup });
+                continue;
+            }
+            if (talinBlast)
+            {
+                var (blastMinRange, blastGroup) = KitSkillConstraints(catalog, effect, level, attack.Range);
+                kit.Add(new(effect, Scaled(attack), cooldown) { MinRange = blastMinRange, CooldownGroup = blastGroup });
+                continue;
+            }
+            if (memoryPhase)
+            {
+                var phaseAttack = DistantMemory.PhaseAttack(player, variety, attack, effect);
+                var (phaseMinRange, phaseGroup) = KitSkillConstraints(catalog, effect, level, phaseAttack.Range);
+                kit.Add(new(effect, phaseAttack, Math.Max(cooldown, 8)) { MinRange = phaseMinRange, CooldownGroup = phaseGroup });
+                continue;
+            }
+            if (memoryQuicksand)
+            {
+                var sand = DistantMemory.QuicksandAttack(player, variety, level, attack, effect);
+                var (sandMinRange, sandGroup) = KitSkillConstraints(catalog, effect, level, sand.Range);
+                kit.Add(new(effect, Scaled(sand), cooldown) { MinRange = sandMinRange, CooldownGroup = sandGroup });
+                continue;
+            }
+            if (clayborneCyclone)
+            {
+                if (effect == ClayborneCyclone.Begin)
+                {
+                    var cycloneUse = new MonsterSkillUse(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>());
+                    kit.Add(new(effect, Scaled(attack with { Use = cycloneUse, Range = Math.Min(40, variety.AggroRange) }),
+                        cooldown > 0 ? cooldown : 5));
+                }
+                else
+                    kit.Add(new(effect, Scaled(attack with
+                    {
+                        AreaAtSelf = true, AreaHitsAllPlayers = true,
+                        AreaRadius = AreaRadius(catalog, effect, level) ?? 16,
+                    }), 0) { ContinuationOnly = true });
+                continue;
+            }
+            if (MonsterSkills.IsDaressoDodge(variety, effect))
+            {
+                var dodgeUse = new MonsterSkillUse(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>());
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Use = dodgeUse,
+                    Seconds = Math.Max(.35, catalog.CastTimeMs(effect) / 1000d),
+                    Range = Math.Min(40, variety.AggroRange),
+                    Damage = DamagePacket.Empty,
+                }), cooldown > 0 ? cooldown : 5));
+                continue;
+            }
+            if (ClayborneCyclone.IsIceSpin(variety, effect))
+            {
+                var iceSpinUse = new MonsterSkillUse(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>());
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Use = iceSpinUse,
+                    Range = Math.Min(40, variety.AggroRange),
+                    AreaAtSelf = true,
+                    AreaHitsAllPlayers = true,
+                    AreaRadius = AreaRadius(catalog, effect, level) ?? 12,
+                }), cooldown > 0 ? cooldown : 5));
+                continue;
+            }
+            bool trialmasterTether = TrialmasterTether.Handles(variety, effect);
+            bool syntheteMark = SyntheteMark.Handles(variety, effect);
+            if (syntheteMark && player.Layout.Id != SyntheteMark.Area) continue;
+            var resolvedUse = MonsterSkills.IsActonTwinRevive(variety, effect)
+                ? new MonsterSkillUse(MonsterSkillShape.Corpse, 0, 0, new Dictionary<uint, int>(), OnCorpse: true)
+                : oshabiSlam ? new MonsterSkillUse(MonsterSkillShape.Travel, 0, 0, new Dictionary<uint, int>())
+                : trialmasterTether ? TrialmasterTether.Use(catalog, level)
+                : syntheteMark ? SyntheteMark.Use(catalog, level)
+                : IsDarkSeawitchMine(variety, effect) ? DarkSeawitchMineUse(catalog, level)
+                : unique ? MonsterSkills.UseOf(catalog, effect, level) : null;
             if (resolvedUse is null && unique && keepUnshaped && catalog.HasType(effect, "Mark"))
             {
                 var markStats = GolemData.Skill(catalog, effect, level).Stats;
@@ -434,7 +1184,27 @@ public static class BossKits
                         ? Math.Max(attack.Range, Math.Min(variety.AggroRange, ActionClasses.SpellActionDistance(effect, UseStat)))
                         : Math.Max(variety.AggroRange, attack.Range);
                 attack = attack with { Use = use, Range = reach };
-                cooldown = isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
+                if (variety.Row == 1092 && effect == MonsterSkills.PoporoLightningPulse)
+                    attack = attack with { Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty };
+                if (variety.Row == 2606 && effect == MonsterSkills.HybridWidowWeb
+                    || variety.Row == 4907 && effect == MonsterSkills.LyciusWolfCast)
+                    attack = attack with { Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty };
+                if (oshabiSlam)
+                {
+                    var impact = AttackFor(player, variety, level, BossMoves.OshabiTeleportImpact, id);
+                    var geometry = ClientTables.TableOrNull("GeometryAttack")?.Row(518);
+                    attack = attack with
+                    {
+                        Seconds = Math.Max(.25, catalog.CastTimeMs(effect) / 1000d),
+                        Damage = impact.Damage,
+                        AreaRadius = geometry?.Int("__col6") is > 0 and var radius ? radius : 24,
+                        AreaHitsAllPlayers = true,
+                        CannotBeStunnedDuringAction = true,
+                    };
+                }
+                cooldown = variety.Row == 2606 && effect == MonsterSkills.HybridWidowWeb ? Math.Max(cooldown, 9)
+                    : trialmasterTether && cooldown > 0 ? cooldown
+                    : isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
                     : SkillCatalog.ActionTypeId(effect) == "Cyclone" ? Math.Max(cooldown, 5.0)
                     : BossMoves.IsMove(catalog, effect) ? (cooldown > 0 ? Math.Max(cooldown, 3) : BossMoves.MoveCooldown)
                     : use.Shape == MonsterSkillShape.Travel ? Math.Max(cooldown, 3)
@@ -442,7 +1212,7 @@ public static class BossKits
                 var (useMin, useGroup) = KitSkillConstraints(catalog, effect, level, reach);
                 kit.Add(new(effect, Scaled(attack), cooldown)
                 {
-                    TriggerThreshold = trigger, IsTeleport = isTeleport, IsBarrage = isBarrage,
+                    TriggerThreshold = trigger, TriggerTracksDot = triggerTracksDot, IsTeleport = isTeleport, IsBarrage = isBarrage,
                     MinRange = useMin, CooldownGroup = useGroup,
                 });
                 continue;
@@ -503,8 +1273,8 @@ public static class BossKits
                 cooldown = 3.0;
             kit.Add(new(effect, scaled, Math.Max(0, cooldown))
             {
-                TriggerThreshold = trigger, IsTeleport = isTeleport, IsBarrage = isBarrage,
-                MinRange = minRange, CooldownGroup = cdGroup,
+                TriggerThreshold = trigger, TriggerTracksDot = triggerTracksDot, CounterattackChance = counterattackChance,
+                IsTeleport = isTeleport, IsBarrage = isBarrage, MinRange = minRange, CooldownGroup = cdGroup,
             });
 
             MonsterAttack Scaled(MonsterAttack action)
@@ -532,6 +1302,20 @@ public static class BossKits
         }
         return kit;
     }
+
+    static bool CariusEarthquake(MonsterCatalog.Variety variety, int effect) =>
+        variety.Row == 5193 && effect == 6778;
+
+    static bool CellsGhostBrutus(MonsterCatalog.Variety variety, int effect) =>
+        variety.Row == 6171 && effect == 8514;
+
+    static bool BreachContinuation(MonsterCatalog.Variety variety, int effect) => variety.Row switch
+    {
+        10485 => effect is 8366 or 8368 or 8369 or 12795 or TulShield.Catch or TulIceShower.Geometry or TulIceShower.Impact,
+        10482 => effect is 8363 or 8364 or 8370 or 8371 or EshSpiderMines.Place or EshSpiderMines.Boom
+            or EshSpiderMines.Hit or EshEnergyEruption.Geometry or EshEnergyEruption.Impact,
+        _ => false,
+    };
 
     static bool KeepsCompanionUnshaped(SkillCatalog catalog, int effect)
     {
@@ -613,6 +1397,66 @@ public static class BossKits
         int Get(uint key) => stats.GetValueOrDefault(key);
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
         var kind = ActionClasses.OfEffect(effect);
+        if (effect == SpectralSawblade && catalog.Projectile("Metadata/Projectiles/SpectralSawbladeProjectile") is { } saw)
+            return attack with
+            {
+                Projectile = new(saw.Id, saw.Speed, false, 2), Use = null, Ranged = true,
+                Range = Math.Max(attack.Range, 55),
+            };
+        if (variety.Row == 5312 && effect == 6655 && catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is { } fireMortar)
+        {
+            int radius = ClientTables.TableOrEmpty("Projectiles").First("Id", fireMortar.Id)?.IntOrNull("CollisionRadius") ?? 1;
+            var mortar = new SkillCatalog.MonsterProjectileInfo(fireMortar.Id, fireMortar.Speed, true, radius)
+            {
+                AnimationKey = "SpellProjectile",
+                AreaRadius = SkillArea.Radius(12, Get, spell: true),
+            };
+            return attack with { Projectile = mortar, Ranged = true, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, mortar) };
+        }
+        string? effectId = catalog.EffectId(effect);
+        var groundSpec = ActionGround(effectId, kind);
+        if (variety.Row == 6087 && effect == BoneHuskConeMortar && catalog.Projectile("Metadata/Projectiles/BoneMortar") is { } bone)
+        {
+            var mortar = new SkillCatalog.MonsterProjectileInfo(bone.Id, bone.Speed, true, 2)
+            {
+                AnimationKey = "SpellProjectile",
+                Count = 1 + Get(Stat.NumberOfAdditionalProjectiles),
+                MinimumRange = Get(Stat.ProjectileMinimumRange),
+                SpreadRadius = Get(Stat.ProjectileSpreadRadius),
+                AreaRadius = SkillArea.Radius(12, Get, spell: true),
+                LandingArt = "Metadata/Effects/Spells/monsters_effects/breach/bone/bone_mortar/bonemortar_impact.ao",
+            };
+            return attack with { Ranged = true, Projectile = mortar, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, mortar) };
+        }
+        if (variety.Row == 4692 && effect == GladiatorIceCrash)
+            return attack with { StationaryAttack = true, Range = Math.Max(attack.Range, 18) };
+        if (variety.Row == 520 && effect == MonsterDirectedAttacks.AmarissaLance)
+            return attack with { Ranged = true, Range = ActionClasses.SpellActionDistance(effect, Get) };
+        if (variety.Row == 518 && effect == MonsterDirectedAttacks.AmbrosiaIncinerate)
+            return attack with { Ranged = true, Range = 25 };
+        if (variety.Row == 4281 && effect == 4746)
+        {
+            double radius = AreaRadius(catalog, effect, level) ?? 16;
+            return attack with { Range = radius, AreaRadius = radius, AreaAtSelf = true, AreaHitsAllPlayers = true };
+        }
+        if (variety.Row == 4409 && effect == MonsterDirectedAttacks.MalachaiWave
+            && ClientTables.TableOrNull("GeometryAttack")?.Row(405) is { } wave)
+            return attack with { Ranged = true, Range = wave.Int("__col6") };
+        if (catalog.EffectId(effect) == "MonsterShockNova")
+        {
+            int radius = SkillArea.Radius(26, Get, spell: true);
+            return attack with
+            {
+                AreaAtSelf = true,
+                AreaHitsAllPlayers = true,
+                AreaRadius = radius,
+                Range = radius,
+                ShockNovaRing = (SkillArea.Radius(13, Get, spell: true), SkillArea.Radius(20, Get, spell: true),
+                    Math.Max(0, 1 + Get(Stat.NewshocknovaFirstRingDamagePlusPctFinal) / 100d)),
+            };
+        }
         // The Sentry's Blast Rain uses the action radius and delayed ground impacts, not a direct weapon contact.
         if (effect == Game.KraitynSentryBlastRain && kind?.BaseRadius is int blastRainRadius && blastRainRadius > 0)
             return attack with
@@ -639,7 +1483,9 @@ public static class BossKits
                 AreaRadius = variety.AttackRange,
                 AreaAtSelf = true,
                 Damage = DamagePacket.Empty,
-                Release = new("blood_siphon_01", .59104 / 2.5, null, false),
+                Seconds = variety.Row == 9377 ? attack.Seconds * MonsterDirectedAttacks.KtashSiphonClipSeconds / 2.5 : attack.Seconds,
+                Release = new("blood_siphon_01", .59104 / (variety.Row == 9377
+                    ? MonsterDirectedAttacks.KtashSiphonClipSeconds : 2.5), null, false),
                 Debuffs = [new(drain, debuff, drainDuration / 1000d)],
             };
         }
@@ -669,6 +1515,12 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, projectile),
             };
         }
+        if (effect == HailrakeGlacialCascade)
+            return attack with
+            {
+                AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("GlacialCascade", Get), Get, spell: true),
+                AreaHitsAllPlayers = true,
+            };
         if (effect == BoarBanditReaveEffect)
         {
             int radius = SkillArea.Radius(22, Get, spell: false);
@@ -716,7 +1568,7 @@ public static class BossKits
                     radius * 0.42, duration),
             };
         }
-        if (effect == AurelioFrostbolt && catalog.Projectile("Metadata/Projectiles/FrostBolt") is { } frostbolt)
+        if ((effect == AurelioFrostbolt || IsPurunaBolt(effect)) && catalog.Projectile("Metadata/Projectiles/FrostBolt") is { } frostbolt)
         {
             var missile = new SkillCatalog.MonsterProjectileInfo(frostbolt.Id, frostbolt.Speed, false,
                 catalog.ProjectileContactCells(frostbolt.Id) ?? 2)
@@ -743,14 +1595,15 @@ public static class BossKits
         }
         if (effect == ExilePerforate)
             return attack with { AreaRadius = PerforateBloodBaseRadius };
-        if (effect == TempleScholarIncinerate && catalog.Projectile("Metadata/Projectiles/Flamethrower1") is { } firstFlame)
+        if (IsMonsterFlamethrower(effect) && catalog.Projectile("Metadata/Projectiles/Flamethrower1") is { } firstFlame)
         {
             var flame = new SkillCatalog.MonsterProjectileInfo(firstFlame.Id, firstFlame.Speed, false, 1);
             return attack with
             {
                 Projectile = flame, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, flame),
-                Seconds = TempleIncinerateStageCount * catalog.CastTimeMs(effect) / 1000d,
+                Seconds = catalog.CastTimeMs(effect) / 1000d
+                    * (effect == TempleScholarIncinerate ? TempleIncinerateStageCount : 1),
                 Range = variety.AttackRange,
             };
         }
@@ -783,9 +1636,31 @@ public static class BossKits
                 ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, spear),
             };
-        if (effect == 5215 && catalog.MonsterProjectile(effect) is { } mortar)
+        if (variety.Row == 2832 && effect == WurmSpitLaunch && ArtShot(catalog, effect, level) is { } spit)
+            return attack with
+            {
+                Damage = DamagePacket.Empty, Ranged = true, Range = Math.Max(40, attack.Range),
+                Projectile = spit, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, spit),
+            };
+        if (effect == 4440 && catalog.MonsterProjectile(effect) is { } web)
         {
-            var causticVolley = mortar with { SpreadRadians = Math.PI / 6 };
+            double webRadius = SkillArea.Radius(10, Get, spell: true);
+            double webSeconds = Get(Stat.BaseSkillEffectDuration) / 1000d;
+            var webStats = new Dictionary<uint, int>
+            {
+                [Stat.BaseMovementVelocityPlusPct] = Get(Stat.BaseMovementVelocityPlusPct)
+            };
+            return attack with
+            {
+                Ranged = true, Projectile = web, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, web),
+                Ground = new("WeaverWeb", 0, webStats, webRadius, webSeconds)
+            };
+        }
+        if (effect == 5215 && catalog.MonsterProjectile(effect) is { } causticMortar)
+        {
+            var causticVolley = causticMortar with { SpreadRadians = Math.PI / 6 };
             var groundAction = new ActionClasses.ActionClass("MortarWithGroundEffects")
                 { Ground = new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.ProjectileEnd) };
             int GroundStat(uint key) => key == Stat.BaseChaosDamageTakenPerMinute
@@ -810,10 +1685,8 @@ public static class BossKits
                 AftershockDamageFactor = Math.Max(0, 1 + aftershock / 100d),
             };
         }
-        bool nativeTrap = Get(Stat.IsTrap) != 0;
-        string? effectId = catalog.EffectId(effect);
-        var groundSpec = ActionGround(effectId, kind);
-        bool trapped = nativeTrap || catalog.HasType(effect, "Trapped") || Get(Stat.BaseSkillIsTrapped) != 0;
+        bool nativeTrap = Get(Stat.IsTrap) != 0 || Get(Stat.BaseSkillIsTrapped) != 0;
+        bool trapped = nativeTrap || catalog.HasType(effect, "Trapped");
         if (trapped && !setOff)
         {
             // A trap is thrown at the aim; what it plays when set off is the skill as any other use of it plays.
@@ -830,6 +1703,19 @@ public static class BossKits
                 ReleaseEffect = null,
                 AreaRadius = 0,
                 Ground = null,
+            };
+        }
+        if (setOff && variety.Row == 4688 && effect == FelixCausticTrap
+            && catalog.Projectile("Metadata/Projectiles/CausticArrow") is { } causticArrow)
+        {
+            var ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, spell: false);
+            return attack with
+            {
+                Projectile = new(causticArrow.Id, causticArrow.Speed, false, catalog.ProjectileContactCells(causticArrow.Id) ?? 1),
+                ReleaseEffect = effect,
+                Ground = ground,
+                Damage = attack.Damage.Convert(new DamageConversion().AddGain(DamageType.Physical, DamageType.Chaos,
+                    Get(Stat.PhysicalDamagePctToAddAsChaos))),
             };
         }
         var nativeDebuffs = NativeHitDebuffs(catalog, effect, Get);
@@ -876,7 +1762,9 @@ public static class BossKits
         }
         if (MonsterDirectedAttacks.Handles(effect))
             return attack with { Projectile = null, Stationary = true,
-                Range = effect == MonsterDirectedAttacks.BeastCleave ? 15 : attack.Range };
+                Range = effect == MonsterDirectedAttacks.BeastCleave ? 15
+                    : effect == MonsterDirectedAttacks.BroodWaterWave ? ActionClasses.SpellActionDistance(effect, Get)
+                    : attack.Range };
         if (attack.Storm is { CascadeCount: > 0 })
             return attack with { Projectile = null, Stationary = true };
         if (IsDelayedBlast(effectId))
@@ -903,6 +1791,11 @@ public static class BossKits
                 Ground = new("ChaosSandstorm", 0,
                     new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = damage }, sandstormRadius, duration / 1000d),
             };
+        }
+        if (effect == MinotaurSlamEffect)
+        {
+            double radius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(23, Get, spell: false);
+            return attack with { AreaRadius = radius, AreaHitsAllPlayers = true, Projectile = null, Stationary = true };
         }
         if (effectId == "PhoenixFirebomb" || effectId == "ExileDarkPact" && Get(Stat.SkeletalChainsNoMinionsTargetsSelf) != 0)
         {
@@ -986,8 +1879,8 @@ public static class BossKits
         bool ownArea = groundSpec?.At != ActionClasses.GroundAt.ProjectileEnd
             && (skillRadius > 0 || groundSpec?.At == groundAt);
         if (attack.Projectile is null && (groundSpec?.At == ActionClasses.GroundAt.ProjectileEnd || fromUser || attack.Ranged && !ownArea)
-            && ArtShot(catalog, effect, level) is { } shot)
-            attack = attack with { Projectile = shot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+            && ArtShot(catalog, effect, level) is { } artShot)
+            attack = attack with { Projectile = artShot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, artShot) };
         if (attack.Projectile is not null)
             return attack with { Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, spell) };
         if (fromUser)
@@ -1019,6 +1912,7 @@ public static class BossKits
                 AreaRadius = reach,
                 AreaAtSelf = selfArea,
                 Range = selfArea && !setOff ? reach : attack.Range,
+                Damage = effectId == "ScourgeFleshBossCastGroundEffect" ? DamagePacket.Empty : attack.Damage,
                 Ground = ground,
             };
             if (catalog.SameActionEffects(effect).Any(e => catalog.EffectId(e) == "StormCall"))
@@ -1041,6 +1935,7 @@ public static class BossKits
         "AtlasFrostboltVortex" => new("Maelstorm", Stat.GroundMaelstromArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "ChimeralFlameBreath" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "ChromeArcticBreath" => new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.ProjectileEnd),
+        "ScourgeFleshBossCastGroundEffect" => new("Blood", Stat.GroundBloodArtVariation, ActionClasses.GroundAt.Landing),
         "CastGroundEffectGoldenTar" => new("Tar", Stat.GroundTarArtVariation, ActionClasses.GroundAt.Landing),
         "ParasiticSquidGroundEffectTar" => new("Tar", Stat.GroundTarArtVariation, ActionClasses.GroundAt.Landing),
         // The slavers' net: no hit damage, each of its three shots leaves slowing tar where it ends (its stats:
@@ -1523,6 +2418,7 @@ public static class BossKits
         var kit = monster.Kit;
         int count = kit.Count;
         if (count == 0) return monster.Attack;
+        if (monster.Variety?.Row == 2597 && ShrinePietyAttack(monster) is { } formAttack) return formAttack;
 
         bool isArakaali = IsArakaaliPhase(monster);
         var context = new MonsterAbilityContext(player, monsterId, monster, now, distance, usable, cachedAreaLists,
@@ -1558,6 +2454,7 @@ public static class BossKits
         for (int i = 0; i < count; i++)
         {
             var entry = kit[i];
+            if (entry.ContinuationOnly || TulShield.Blocked(monster, entry.Effect)) continue;
             var atk = entry.Attack;
             // Cheap geometric & cooldown filters first before touching usability/corpse/summon queries.
             if (atk.Range < distance) continue;
@@ -1591,9 +2488,13 @@ public static class BossKits
 
     static bool IsSkillUsable(Player? player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, double now,
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
-        player is not null
-            ? MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
-            : usable is null || usable(attack);
+        (monster.Stage is null || monster.StageEffectApplied
+            || !BossFights.RequiresDrawnSword(monster.Variety?.Id, attack.Effect))
+        && (player is not null
+            ? (attack.Effect is int effect && BasilicaStatues.Skill(monster.Variety, effect)
+                ? BasilicaStatues.Usable(player, monster, effect)
+                : MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists))
+            : usable is null || usable(attack));
 
     // Per-monster kit state: walk-up/fight timers (NaN when unset), default-attack burst count, and pending teleport opener.
     sealed class KitState
@@ -1693,7 +2594,8 @@ public static class BossKits
         for (int i = 0; i < kit.Count; i++)
         {
             var entry = kit[i];
-            if (entry.TriggerThreshold != 0 || (isArakaali && !Arakaali.Allowed(monster, entry.Effect))) continue;
+            if (entry.ContinuationOnly || entry.TriggerThreshold != 0 || TulShield.Blocked(monster, entry.Effect)
+                || (isArakaali && !Arakaali.Allowed(monster, entry.Effect))) continue;
             var atk = entry.Attack;
             bool ok = IsSkillUsable(player, monsterId, monster, atk, now, usable, cachedAreaLists);
             bool noCooldown = entry.CooldownSeconds <= 0;

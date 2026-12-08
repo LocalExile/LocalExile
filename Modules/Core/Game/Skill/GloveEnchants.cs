@@ -294,7 +294,7 @@ public static partial class Game
             bool critical = critChance > 0
                 && RollCriticalStrike(player, critChance, gem.Stats, attack: isAttack, criticalRoll, playerStats);
             var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: isAttack, now, mods,
+                hitRolls.RollBeforeDamageMultiplier(packet, rng, critical), critical: critical, attack: isAttack, now, mods,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: !isAttack);
             if (critical)

@@ -147,7 +147,7 @@ public static partial class Game
         {
             var m = g.Monster;
             if (m.Dead || m.Life == 0 || m.Invulnerable || m.Effects[Stat.BaseCannotBeDamaged] != 0
-                || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning") continue;
+                || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning" or "SkitterFire") continue;
             if (EssenceAuraAt(player, state, m.Walk.Position(now), now) is not { } source)
             { state.MinionCarry.Remove(g.Id); continue; }
             double raw = m.MaxLife * source.Aura.ChaosLifePerMinute / 6000d;

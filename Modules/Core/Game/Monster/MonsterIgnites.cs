@@ -18,6 +18,8 @@ public static partial class Game
             Seconds = get(Stat.ApplyScorchInsteadOfIgnite) == 0 ? settings.Seconds * factor : 0,
             Loot = KillLootSupport.Read(get),
             PreventsWitherExpiry = get(Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0,
+            TakenAsChaos = get(Stat.EnemiesYouIgniteTakeChaosDamageFromIgniteInstead) != 0,
+            ElementalResistance = get(Stat.IgnitesAndChillApplyElementalResistancePlus),
         };
     }
 
@@ -72,7 +74,8 @@ public static partial class Game
         if (!m.Ignites.Add(now, ignite.DamagePerSecond, ignite.RemainingSeconds,
                 aggravated: false, spread: 0, damageTakenPct: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat),
                 malediction: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
-                    || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0)) return null;
+                    || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0,
+                elementalResistance: PlayerStat(player, Stat.IgnitesAndChillApplyElementalResistancePlus))) return null;
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
         m.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
@@ -80,6 +83,7 @@ public static partial class Game
         {
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
             ApplyPolaricAshOnIgniteLocked(player, m, now);
+            HerBlessingOnIgniteLocked(player, now);
         }
         ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
         return [];
@@ -192,10 +196,17 @@ public static partial class Game
         hand ??= context.Hand;
         var settings = IgniteSettingsFrom(rows, hand, get, player);
         int increasedAgainstChilled = get(Stat.IgniteDamagePlusPctVsChilledEnemies);
-        if (settings.Seconds <= 0 || increasedAgainstChilled == 0) return settings;
-        var chilled = AilmentPanelStats.Ignite(context, raw, conversion, damageStats,
-            additionalIncreased + increasedAgainstChilled);
-        return settings with { ChilledTarget = IgniteSettingsFrom(chilled, hand, get, player).Ranges };
+        if (settings.Seconds <= 0) return settings;
+        MonsterIgnites.DamageRanges Ranges(Func<uint, int> stats, long increase) =>
+            IgniteSettingsFrom(AilmentPanelStats.Ignite(context, raw, conversion, stats, increase), hand, get, player).Ranges;
+        if (increasedAgainstChilled != 0)
+            settings = settings with { ChilledTarget = Ranges(damageStats, additionalIncreased + increasedAgainstChilled) };
+        if (get(Stat.KeystoneSharedSuffering) == 0) return settings;
+        int AllDamage(uint stat) => stat == Stat.AllDamageCanIgnite ? 1 : damageStats(stat);
+        var shared = settings.AllDamage ? settings.Ranges : Ranges(AllDamage, additionalIncreased);
+        var sharedChilled = increasedAgainstChilled == 0 ? null : settings.AllDamage ? settings.ChilledTarget
+            : Ranges(AllDamage, additionalIncreased + increasedAgainstChilled);
+        return settings with { SharedSuffering = shared, SharedSufferingChilledTarget = sharedChilled };
     }
 
     static MonsterIgnites.Settings VoraciousFlame(MonsterIgnites.Settings settings, Func<uint, int> get)
@@ -287,6 +298,19 @@ public static partial class Game
             playerStats, null, spell: false, "main_hand");
     }
 
+    internal static MonsterIgnites.Settings IgniteFromStunningMeleeHit(Player player, SpawnedMonster target,
+        MonsterIgnites.Settings ignite, double now, ref StunHit stun)
+    {
+        if (stun.StunningMeleeIgniteMorePct == 0 || stun.Damage <= 0 || !ReferenceEquals(stun.Owner, player))
+            return ignite;
+        return HitReaction.ResolveContactStun(target, ref stun, now, AreaRng(player))
+            ? ignite.ScaleDamage(Math.Max(0, 1 + stun.StunningMeleeIgniteMorePct / 100d)) : ignite;
+    }
+
+    static bool CanIgniteWithSharedSuffering(Player player, MonsterIgnites.Settings settings, DamagePacket hit, double now) =>
+        settings.SharedSuffering is not null && player.ElementalAilments.ActiveIgnites(now) > 0
+        && (settings with { AllDamage = true }).CanIgnite(hit);
+
     // Called under the combat lock at an accepted hit that dealt fire damage and left the monster alive: the hit's ignite
     // (MonsterIgnites.TryApply, its duration less by the target's base_self_ignite_duration_-%), and the packets of the
     // monster's ignited buff, or null when it did not ignite.
@@ -307,8 +331,16 @@ public static partial class Game
     {
         igniteDps = 0;
         if (target.Invulnerable) return null;
-        if (settings.ChilledTarget is { } chilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
-            settings = settings.WithRanges(chilled);
+        bool sharedSuffering = playerIgnite && ownIgnite && player.ElementalAilments.ActiveIgnites(now) > 0
+            && (settings.SharedSuffering is not null
+                || (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.KeystoneSharedSuffering) != 0);
+        bool chilled = (settings.ChilledTarget is not null || settings.SharedSufferingChilledTarget is not null)
+            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
+        if (sharedSuffering && settings.SharedSuffering is { } shared)
+            settings = settings.WithRanges(chilled ? settings.SharedSufferingChilledTarget ?? shared : shared);
+        else if (chilled && settings.ChilledTarget is { } chilledRanges)
+            settings = settings.WithRanges(chilledRanges);
+        if (sharedSuffering) settings = settings with { Chance = 100 };
         if (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
         {
             var stats = playerStats ?? StatSourceValues(player);
@@ -329,9 +361,13 @@ public static partial class Game
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
         if (!target.Ignites.TryApply(settings, critical, now, e[Stat.AvoidIgnitePct],
-                e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0, player.IgniteRandom,
+                e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0
+                    || sharedSuffering && (e[Stat.ImmuneToElementalAilments] != 0
+                        || e[Stat.CannotReceiveElementalAilments] != 0), player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
                 player, malediction: maledictionIgnite)) return null;
+        if (sharedSuffering)
+            ApplyPlayerAilmentsLocked(player, now, ailments => ailments.Remove(now, PlayerElementalAilments.Kind.Ignite), playerStats);
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
         if (playerIgnite)
@@ -346,6 +382,7 @@ public static partial class Game
             if (ownIgnite)
             {
                 ApplyPolaricAshOnIgniteLocked(player, target, now);
+                HerBlessingOnIgniteLocked(player, now);
                 int leech = UtilityFlaskStat(player, Stat.LifeLeechExpectedIgniteDamagePermyriad);
                 if (leech > 0 && player.PlayerLife > 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
                     && target.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0)
@@ -447,13 +484,14 @@ public static partial class Game
     // MonsterKilled).
     public static Task BurnIgnited(Player player) =>
         TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites, (m, now) => MonsterDotTaken(m, DamageType.Fire, now),
-            "burnt to death by ignite");
+            "burnt to death by ignite", mixedIgnites: true);
 
     // One tick of a strongest-only set (ignites, bleeds: <paramref name="of"/>), <paramref name="factor"/> the monster's
     // mitigation of it, <paramref name="aggravated"/> the strongest aggravated bleed's extra share (MonsterIgnites.Advance).
     static async Task TickStrongestDots(Player player, HashSet<uint> activeSet,
         Func<SpawnedMonster, MonsterIgnites> of, Func<SpawnedMonster, double, double> factor, string died,
-        Func<SpawnedMonster, double, double>? aggravated = null, Action<SpawnedMonster, double>? settle = null, bool chaos = false)
+        Func<SpawnedMonster, double, double>? aggravated = null, Action<SpawnedMonster, double>? settle = null, bool chaos = false,
+        bool mixedIgnites = false)
     {
         if (activeSet.Count == 0) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool Unowned)>();
@@ -469,27 +507,37 @@ public static partial class Game
                 var set = of(m);
                 if (set.Idle) { (done ??= []).Add(id); continue; }
                 int damage = 0;
+                int chaosDamage = 0;
                 if (m.Dead || m.Life == 0) set.Clear();
                 else
                 {
                     double sample = now;
+                    bool mixed = mixedIgnites && set.MayDealChaos;
                     if (settle is not null) settle(m, now);
                     else if (MaimDotTaken.TryGetValue(m, out var maim))
                     {
                         if (maim.Overlaps(set.AccruedThrough, now))
                             foreach (double boundary in maim.Boundaries(set.AccruedThrough, now).Distinct().Order())
-                                set.Accrue(boundary, factor(m, Math.BitDecrement(boundary)));
+                            {
+                                double before = Math.BitDecrement(boundary);
+                                if (mixed) set.AccrueIgnite(boundary, factor(m, before), MonsterDotTaken(m, DamageType.Chaos, before));
+                                else set.Accrue(boundary, factor(m, before));
+                            }
                         sample = Math.BitDecrement(now);
                     }
                     bool shieldProtects = !chaos || m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
                         || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0;
                     double damageToKill = m.Life + (shieldProtects ? (double)MonsterEnergyShieldOf(m).Current : 0);
-                    damage = set.Advance(now, factor(m, sample), aggravated?.Invoke(m, sample) ?? 0, out _, damageToKill);
+                    if (mixed)
+                        (damage, chaosDamage) = set.AdvanceIgnite(now, factor(m, sample),
+                            MonsterDotTaken(m, DamageType.Chaos, sample), damageToKill);
+                    else damage = set.Advance(now, factor(m, sample), aggravated?.Invoke(m, sample) ?? 0, out _, damageToKill);
                 }
                 if (!set.Burning) EndDot(player, id, ref set.Buff, set.BuffSource);
                 if (set.Idle) (done ??= []).Add(id);
-                if (damage == 0) continue;
-                int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos, AreaTime(player));
+                int total = ActorScale.Saturate((long)damage + chaosDamage);
+                if (total == 0) continue;
+                int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, total, chaos ? total : chaosDamage, AreaTime(player));
                 bool stageStarts = false;
                 var spreadOwner = set.DamageSpreadOwner;
                 var owner = spreadOwner is null ? player : DotOwner(player, spreadOwner);
@@ -509,7 +557,7 @@ public static partial class Game
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
-                hits.Add((id, m, m.Life, damage, owner is null));
+                hits.Add((id, m, m.Life, total, owner is null));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }
             if (done is not null) foreach (uint id in done) activeSet.Remove(id);

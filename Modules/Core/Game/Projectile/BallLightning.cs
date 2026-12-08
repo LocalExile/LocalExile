@@ -11,6 +11,7 @@ public static partial class Game
     {
         2471 => "Metadata/Projectiles/BallLightningTemplar",
         5229 => "Metadata/Projectiles/EyeBallLightning",
+        8516 or 8517 or 8519 => HarbingerCatalog.BallLightningProjectile,
         _ => null,
     };
 

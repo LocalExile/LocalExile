@@ -41,6 +41,7 @@ public static partial class Game
             "Agony" => "Metadata/Monsters/SpiderPlated/HeraldOfAgonySpiderPlated",
             "SkitterCold" => "Metadata/Monsters/Skitterbot/SkitterbotCold",
             "SkitterLightning" => "Metadata/Monsters/Skitterbot/SkitterbotLightning",
+            "SkitterFire" => "Metadata/Monsters/Skitterbot/SkitterbotFire",
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         string path = ResolveReservationMinionCosmeticVariety(player, aura.SkillId, kind) ?? defaultPath;
@@ -48,7 +49,8 @@ public static partial class Game
         var supported = SupportedSkill(player, aura.SkillId);
         if (!supported.RequirementsMet) return;
         var playerStats = CharacterPlayerStats(player);
-        if (!DarkMonarchAllows(kind, playerStats)) return;
+        if (!DarkMonarchAllows(kind, playerStats)
+            || kind == "SkitterFire" && playerStats.GetValueOrDefault(Stat.SummonFireSkitterbot) == 0) return;
         int limit = kind == "Purity" ? PurityMinionLimit(supported, playerStats) : 1;
         if (limit <= 0) return;
         if (ReservationAura(player, aura.EffectId) is null) return;
@@ -102,7 +104,8 @@ public static partial class Game
             ownedEnergyShield: energyShield, damagedLife: pools.Fatal ? 1 : transportMaximum,
             ownedInitialDeath: pools.Fatal,
             ownedCurrent: () => ReservationAura(player, aura.EffectId)?.SkillId == aura.SkillId
-                && CanHaveOtherMinions(player) && DarkMonarchAllows(kind, StatSourceValues(player)),
+                && CanHaveOtherMinions(player) && DarkMonarchAllows(kind, StatSourceValues(player))
+                && (kind != "SkitterFire" || StatSourceValues(player).GetValueOrDefault(Stat.SummonFireSkitterbot) != 0),
             owned: (id, monster) =>
             {
                 double committed = AreaTime(player);
@@ -131,7 +134,7 @@ public static partial class Game
     {
         if (dies && !fighter.Monster.Dead && fighter.Monster.Life > 0)
             OwnedMinionDeathEffectsLocked(player, fighter, now);
-        ClearSkitterAuraLocked(fighter);
+        ClearSkitterAuraLocked(player, fighter, now);
         player.Reservations.Fighters.Remove(fighter.Id);
         player.Reservations.Until.Remove(fighter.Id);
         RemoveGolemLocked(player, fighter, now);
@@ -165,6 +168,9 @@ public static partial class Game
             bool refresh = now >= state.RefreshFightersAt;
             if (refresh) state.RefreshFightersAt = now + .5;
             var playerStats = refresh && state.Fighters.Count > 0 ? CharacterPlayerStats(player) : null;
+            if (playerStats is not null && playerStats.GetValueOrDefault(Stat.SummonFireSkitterbot) == 0)
+                foreach (var fire in state.Fighters.Values.Where(g => g.Definition.Kind == "SkitterFire").ToArray())
+                    RemoveReservationFighterLocked(player, fire, now, dies: false);
             if (playerStats is not null && ReservationAura(player, "HeraldOfPurity") is { } purity)
             {
                 int limit = PurityMinionLimit(SupportedSkill(player, purity.SkillId), playerStats);
@@ -210,6 +216,8 @@ public static partial class Game
         {
             await SummonReservationFighter(player, skitter, "SkitterCold");
             await SummonReservationFighter(player, skitter, "SkitterLightning");
+            if (StatSourceValues(player).GetValueOrDefault(Stat.SummonFireSkitterbot) != 0)
+                await SummonReservationFighter(player, skitter, "SkitterFire");
         }
     }
 
@@ -242,9 +250,13 @@ public static partial class Game
     public static int SkitterAilmentStat(GolemState.Golem fighter, uint name)
     {
         int Get(uint n) => GolemStat(fighter.Own, n) + GolemStat(fighter.Player, MinionStatId(n));
-        return name switch {
-            Stat.VirtualChillEffectPlusPct => Get(name) + Get(Stat.ChillEffectPlusPct) + Get(Stat.ColdAilmentEffectPlusPct) + Get(Stat.NonDamagingAilmentEffectPlusPct),
-            Stat.VirtualShockEffectPlusPct => Get(name) + Get(Stat.ShockEffectPlusPct) + Get(Stat.LightningAilmentEffectPlusPct) + Get(Stat.NonDamagingAilmentEffectPlusPct),
+        int nonDamaging = Get(Stat.NonDamagingAilmentEffectPlusPct)
+            + GolemStat(fighter.Player, Stat.SummonedSkitterbotsNonDamagingAilmentEffectPlusPct);
+        return name switch
+        {
+            Stat.VirtualChillEffectPlusPct => Get(name) + Get(Stat.ChillEffectPlusPct) + Get(Stat.ColdAilmentEffectPlusPct) + nonDamaging,
+            Stat.VirtualShockEffectPlusPct => Get(name) + Get(Stat.ShockEffectPlusPct) + Get(Stat.LightningAilmentEffectPlusPct) + nonDamaging,
+            Stat.VirtualScorchEffectPlusPct => Get(name) + Get(Stat.ScorchEffectPlusPct) + nonDamaging,
             _ => Get(name),
         };
     }

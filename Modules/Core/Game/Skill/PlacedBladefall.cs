@@ -2,14 +2,60 @@ using GameServer.Core.Projectiles;
 
 public static partial class Game
 {
+    const string BladefallVolleyArt = "Metadata/Effects/Spells/rain_of_blade_02/bladefall.ao";
+    const double BladefallVolleyInterval = .1;
+    const int BladefallVolleyGap = 8;
+
     static bool BladefallEffect(string? effect) => effect is "Bladefall" or "BladefallAltX" or "BladefallAltY";
+
+    static async Task ReleaseRavagerBladefall(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, (int X, int Y) from, (int X, int Y) aim)
+    {
+        var native = NativeMonsterSkillStats(SkillsFor(player), 5319, monster.Level);
+        int count = NativeMonsterStat(native, Stat.BladefallNumberOfVolleys);
+        int damagePerVolley = NativeMonsterStat(native, Stat.BladefallDamagePerStagePlusPctFinal);
+        double widthFactor = Math.Max(.05, 1 + NativeMonsterStat(native, Stat.BladefallWidthPlusPct) / 100d);
+        double radius = (attack.AreaRadius > 0 ? attack.AreaRadius : 14) * monster.Effects.AreaScaleFactor;
+        double width = radius * widthFactor;
+        var (dx, dy) = GroundSlamWave.Direction(from, aim);
+        var area = player.Area;
+        double start = AreaTime(player);
+        monster.BusyUntil = Math.Max(monster.BusyUntil, start + count * BladefallVolleyInterval + player.LockstepActionTail);
+        var effects = new List<CampaignBossHelpers.TimedEffect>();
+        try
+        {
+            for (int index = 0; index < count; index++)
+            {
+                double due = start + (index + 1) * BladefallVolleyInterval;
+                if (!await WaitMonsterActionTime(player, id, monster, action, due)) return;
+                double distance = index * BladefallVolleyGap;
+                var at = (X: aim.X + (int)Math.Round(dx * distance), Y: aim.Y + (int)Math.Round(dy * distance));
+                await CampaignBossHelpers.SpawnTimedEffect(player, effects, at, BladefallVolleyArt, due + .5);
+                var payload = attack with { Damage = attack.Damage.Scale(Math.Max(0, 1 + damagePerVolley * index / 100d)) };
+                foreach (var peer in AreaPlayers(player))
+                    await ArenaHazards.Hit(peer, id, monster, payload, Contains,
+                        () => ReferenceEquals(peer.Area, area) && MonsterActionCurrent(player, id, monster, action));
+
+                bool Contains((int X, int Y) point)
+                {
+                    double x = point.X - at.X, y = point.Y - at.Y;
+                    double along = (x * dx + y * dy) / radius;
+                    double across = (y * dx - x * dy) / width;
+                    return along * along + across * across <= 1;
+                }
+            }
+            await WaitMonsterActionTime(player, id, monster, action, start + count * BladefallVolleyInterval + .5);
+        }
+        finally
+        {
+            if (ReferenceEquals(player.Area, area))
+                await CampaignBossHelpers.ClearAllEffects(player, effects);
+        }
+    }
 
     public sealed partial class ProjectileSession
     {
         BladefallTrarthusState? placedBladefallBlades;
-        const string BladefallVolleyArt = "Metadata/Effects/Spells/rain_of_blade_02/bladefall.ao";
-        const double BladefallVolleyInterval = .1;
-        const int BladefallVolleyGap = 8;
 
         internal void SchedulePlacedBladefall(PlacedAreaHit placement, (int X, int Y) aim, Func<bool> current)
         {

@@ -237,6 +237,17 @@ public sealed partial class InstanceState
         return Map;
     }
 
+    int _areaLevelOverride;
+
+    public byte AreaLevelOverride
+    {
+        get => (byte)Volatile.Read(ref _areaLevelOverride);
+        set
+        {
+            if (value != 0) Interlocked.CompareExchange(ref _areaLevelOverride, value, 0);
+        }
+    }
+
     readonly Lock _areaStatsGate = new();
     IReadOnlyDictionary<uint, int>? _areaStats;
     IReadOnlyDictionary<uint, int>? _areaDisplayStats;

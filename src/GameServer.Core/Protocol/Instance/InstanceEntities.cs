@@ -963,6 +963,8 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     /// <summary>Set for a transition that leads within its own area (a map's boss arena gate): where it takes the player.
     /// Server side only; the blob names the area itself as the destination.</summary>
     public (int X, int Y)? TeleportTo { get; init; }
+    /// <summary>The server-side N of the generated layout's teleportN exit.</summary>
+    public int? TeleportNumber { get; init; }
 
     /// <summary>The tile object's own type when it was created as a plain AreaTransition (a quest exit such as
     /// Metadata/QuestObjects/Act4/AscentTransition, see AreaTransitionCatalog.Resolve): quest rules and NPC scripts name it.
@@ -1168,6 +1170,11 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
         ["Positioned", "Stats", "ObjectMagicProperties", "BaseEvents", "Pathfinding", "Buffs", "Life", "Animated",
          "Inventories", "Actor", "Monster"];
 
+    // Grandmaster types have PlayerClass and omit the ordinary Monster base's BaseEvents component.
+    static readonly string[] GrandmasterComponents =
+        ["Positioned", "Stats", "ObjectMagicProperties", "Pathfinding", "Buffs", "Life", "Animated",
+         "Inventories", "Actor", "Monster", "PlayerClass"];
+
     // Anomaly actors have an Actor and Life but no Monster variety or inventory component.
     public static IReadOnlyList<string> AnomalyComponents { get; } = Array.AsReadOnly(
         new[] { "Positioned", "Stats", "Buffs", "Life", "BaseEvents", "Animated", "Pathfinding", "StateMachine", "Actor" });
@@ -1208,19 +1215,26 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// the chain includes its base type; null or empty allows none.</param>
     public static bool CanSerialize(IReadOnlyList<string> components, bool haveStateMachine = false, IReadOnlyList<string>? chain = null) =>
         haveStateMachine && components.SequenceEqual(AnomalyComponents)
+        || components.SequenceEqual(GrandmasterComponents)
         || components.Count >= BaseComponents.Length && components.Take(BaseComponents.Length).SequenceEqual(BaseComponents)
         && components.Skip(BaseComponents.Length).All(c => (Extras.Contains(c) || c == "ControlZone" || IsLineageExtra(c, chain))
             && (c != "StateMachine" || haveStateMachine));
+
+    /// <summary>A non-actor ground effect backed by a Life component (such as WeaverWeb).</summary>
+    public static bool CanSerializeLifeEffect(IReadOnlyList<string> components) =>
+        components.Count == 7 && components[0] == "Positioned"
+        && components.ToHashSet().SetEquals(["Positioned", "Stats", "BaseEvents", "Buffs", "Life", "Animated", "DiesAfterTime"]);
 
     /// <summary>Non-monster actors use the same component readers without a Monster variety registration.</summary>
     public static bool CanSerializeActor(IReadOnlyList<string> components, bool haveStateMachine) =>
         components.Count > 0 && components[0] == "Positioned" && components.Contains("Actor") && components.Contains("Life")
         && components.All(c => BaseComponents.Contains(c) && c is not ("Monster" or "Inventories" or "ObjectMagicProperties")
-            || c is "InteractionAction" or "MinimapIcon" || c == "StateMachine" && haveStateMachine);
+            || c is "InteractionAction" or "MinimapIcon" or "Transitionable" || c == "StateMachine" && haveStateMachine);
 
     public byte[] Blob()
     {
-        if (!CanSerialize(Components, StateMachine is not null, Chain) && !CanSerializeActor(Components, StateMachine is not null))
+        if (!CanSerialize(Components, StateMachine is not null, Chain)
+            && !CanSerializeActor(Components, StateMachine is not null) && !CanSerializeLifeEffect(Components))
             throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
         w.U8(ObjectFlags);            // object flags
@@ -1590,6 +1604,41 @@ public sealed record BeamEffectObject(int StartGridX, int StartGridY, uint Start
         WriteBeamComponent(w);
         if (TransitionState is byte state) w.U8(state);
         w.U8(0);                                                        // tasks
+        return w.ToArray();
+    }
+}
+
+/// <summary>Esh's placed mine, with the Animated rig supplied by its native object type.</summary>
+public sealed record EshSpiderMineObject(int X, int Y)
+{
+    public const string TypePath = "Metadata/Monsters/BreachBossHandMage/SpiderMines";
+
+    public byte[] Blob()
+    {
+        var w = new BlobWriter();
+        w.U8(0).U8(0);
+        w.Positioned(X, Y, 0, 0);
+        w.U8(0); // Animated
+        w.U8(0); // Tasks
+        return w.ToArray();
+    }
+}
+
+/// <summary>The native Harvest root beam with its shared Oshabi colour and bloom states.</summary>
+public sealed record OshabiRootPathObject(BeamEffectObject Beam, StateMachineData States)
+{
+    public const string TypePath = "Metadata/MiscellaneousObjects/Harvest/RootPath/RootPathOshabi";
+    public const byte StateMachineComponentIndex = 4;
+
+    public byte[] Blob()
+    {
+        var w = new BlobWriter();
+        w.U8(0).U8(0);
+        w.Positioned(Beam.StartGridX, Beam.StartGridY, 0, 0);
+        w.U8(0); // Animated: the root path's own model.
+        Beam.WriteBeamComponent(w);
+        States.Write(w);
+        w.U8(0);
         return w.ToArray();
     }
 }

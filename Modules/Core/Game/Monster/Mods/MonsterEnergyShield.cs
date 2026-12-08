@@ -144,16 +144,20 @@ public static partial class Game
     /// <summary>Routes a damage-over-time tick through Energy Shield absorption: non-chaos DoTs deplete ES before Life
     /// and interrupt recharge; chaos DoTs interrupt recharge and bypass ES unless CI or Shavronne's-style non-bypass
     /// applies.</summary>
-    public static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, bool chaos, double now)
+    public static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, bool chaos, double now) =>
+        ApplyMonsterDotEnergyShieldLocked(area, m, damage, chaos ? damage : 0, now);
+
+    static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, int chaosDamage, double now)
     {
-        int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, m, damage, chaos ? damage : 0, now);
+        if (MapDamageCycleBlocksDamage(area, now)) return 0;
+        RecordDrowningDomainDotLocked(area, m, damage);
+        int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, m, damage, chaosDamage, now);
         if (lifeDamage > 0 && m.Kit.Count > 0 && !m.Invulnerable && !m.EntranceGrace)
             BossKits.TakeDamage(m, Math.Min(m.Life, (long)lifeDamage), dot: true);
         return lifeDamage;
     }
 
-    /// <summary>Advances a living monster's Energy Shield recharge and converted life regeneration.
-    /// Recharge starts after its post-hit delay. Converted regeneration runs during that delay.</summary>
+    /// <summary>Advances Energy Shield recharge and regeneration. Regeneration also runs during the post-hit recharge delay.</summary>
     public static void StepMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, double seconds, double now)
     {
         if (!HasAreaMonsterEs(area) || seconds <= 0 || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0) return;
@@ -166,14 +170,13 @@ public static partial class Game
         double rechargeRate = state.Max * MonsterEsBaseRechargeRatePerSecond
             * Math.Max(0, 1 + effects[Stat.EnergyShieldRechargeRatePlusPct] / 100.0);
         double recharge = state.RechargeCarry + rechargeRate * rechargeSeconds;
-        double regeneration = 0;
         int Get(uint key) => effects[key];
+        double perMinute = EnergyShield.RegenPerMinute(state.Max, Get);
         if (PanelStats.ZealotsOath(Get))
-        {
-            double perMinute = PanelStats.LifeRegeneration(Get, m.MaxLife, state.Max).EnergyShield;
-            if (perMinute > 0)
-                regeneration = state.RegenerationCarry + perMinute * (seconds - EnervationOverlap(m, from, now)) / 60d;
-        }
+            perMinute += PanelStats.LifeRegeneration(Get, m.MaxLife, state.Max).EnergyShield;
+        double regeneration = perMinute > 0
+            ? state.RegenerationCarry + perMinute * (seconds - EnervationOverlap(m, from, now)) / 60d
+            : 0;
 
         double rechargeWhole = Math.Truncate(recharge), regenerationWhole = Math.Truncate(regeneration);
         state.RechargeCarry = recharge - rechargeWhole;

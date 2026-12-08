@@ -64,4 +64,9 @@ static partial class Sirus
     // True once per instance, on the death that completes the last life phase.
     internal static bool ClaimRewards(Player c, SpawnedMonster m) =>
         OwnsKill(c, m.Variety) && m.Dead && m.LifePhases?.Completed == 3 && c.Instance.SetState(Flag("Rewards"));
+
+    internal static bool IsUberRewardRun(MapDevice.Run? run) =>
+        run is { Area.Id: Area } && (run.ItemRow == 4181 || run.Area.Level >= 85
+            || run.Mods.Get(global::Stat.MapUberSirusMeteorAmbush) > 0);
+
 }

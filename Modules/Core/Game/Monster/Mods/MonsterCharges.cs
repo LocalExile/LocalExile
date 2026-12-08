@@ -90,25 +90,53 @@ public static partial class Game
     public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1)
     {
         if (count <= 0 || m.Dead || m.Life == 0 || !m.Hostile) return;
+        int gained = ApplyMonsterChargeLocked(area, id, m, type, now, count);
+        if (gained > 0 && area is not null)
+            ShareSupremeGrandstandingChargesLocked(area, m.Walk.Position(now), type, gained, now);
+    }
+
+    public static void GrantCompanionChargeLocked(Player owner, uint id, SpawnedMonster monster, ChargeType type,
+        double now, int count)
+    {
+        if (count <= 0 || owner.Companion is not { } companion || companion.EntityId != id
+            || !ReferenceEquals(monster, companion.Monster) || !CompanionAliveInArea(owner, companion)) return;
+        int gained = ApplyMonsterChargeLocked(owner.Area, id, monster, type, now, count);
+        if (gained > 0)
+        {
+            ShareLinkedChargeLocked(owner, id, type, gained, now);
+            ShareSupremeGrandstandingChargesLocked(owner.Area, monster.Walk.Position(now), type, gained, now);
+        }
+    }
+
+    static int ApplyMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count)
+    {
         var state = GetOrCreateChargeState(m);
         double until = now + MonsterChargeDurationSeconds;
         int maximum = MonsterChargeMaximum(m, type);
+        int before;
+        int after;
         switch (type)
         {
             case ChargeType.Endurance:
-                state.Endurance = (int)Math.Min(maximum, (long)state.Endurance + count);
+                before = state.EnduranceUntil > now ? state.Endurance : 0;
+                state.Endurance = after = (int)Math.Min(maximum, (long)before + count);
                 state.EnduranceUntil = until;
                 break;
             case ChargeType.Frenzy:
-                state.Frenzy = (int)Math.Min(maximum, (long)state.Frenzy + count);
+                before = state.FrenzyUntil > now ? state.Frenzy : 0;
+                state.Frenzy = after = (int)Math.Min(maximum, (long)before + count);
                 state.FrenzyUntil = until;
                 break;
             case ChargeType.Power:
-                state.Power = (int)Math.Min(maximum, (long)state.Power + count);
+                before = state.PowerUntil > now ? state.Power : 0;
+                state.Power = after = (int)Math.Min(maximum, (long)before + count);
                 state.PowerUntil = until;
                 break;
+            default:
+                return 0;
         }
         SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: type);
+        return maximum > 0 ? Math.Max(1, after - before) : 0;
     }
 
     /// <summary>Called when a monster deals a hit (or casts a spell) on the player: triggers <c>of Frenzy</c>,
@@ -124,6 +152,8 @@ public static partial class Game
         {
             if (!protectedCharges) StealChargesOnMonsterHitLocked(player, id, m, victim: null, now, random);
             GainMonsterHitChargesLocked(player.Area, id, m, now, random);
+            if (PlayerStat(player, Stat.KeystoneMagneticCharge) != 0 && RandomRolls.Chance(10, 100, random))
+                GrantMonsterChargeLocked(player.Area, id, m, Charges.Types[random.Next(Charges.Types.Length)], now);
         }
 
         if (spell && e[Stat.GainXPowerChargesOnCastingASpell] is int spellPower and > 0)
@@ -220,6 +250,7 @@ public static partial class Game
 
     static (uint Life, bool StageStarts) TakeAreaDamageLocked(GameArea area, SpawnedMonster monster, int damage, double now)
     {
+        if (MapDamageCycleBlocksDamage(area, now)) return (monster.Life, false);
         uint before = monster.Life;
         var result = TakeDamageLocked(monster, damage, area);
         GainFrenzyFromQuarterLifeLostLocked(area, monster, before, result.Life, now);
@@ -307,14 +338,14 @@ public static partial class Game
         for (int i = 0; i < living.Count; i++)
         {
             var (id, m) = living[i];
-            if (!m.Hostile || m.Dead || m.Life == 0) continue;
+            if ((!m.Hostile && !m.IsAlliedCompanion) || m.Dead || m.Life == 0) continue;
 
-            bool hasEnduranceGen = m.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently] > 0;
+            bool hasEnduranceGen = m.Hostile && m.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently] > 0;
             bool hasState = MonsterCharges.TryGetValue(m, out var state);
             if (!hasState)
             {
                 bool hasDaemonMod = false;
-                if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare)
+                if (m.Hostile && m.Rarity is (MonsterRarity.Magic or MonsterRarity.Rare))
                 {
                     var modList = m.Mods.Mods;
                     for (int j = 0; j < modList.Count; j++)
@@ -350,7 +381,8 @@ public static partial class Game
             }
 
             // Charged / Enraging: periodically pulse charges to self and nearby living hostile allies.
-            if ((state.HasChargedMod || state.HasEnragingMod) && now - state.LastDaemonPulseAt >= MonsterDaemonChargeIntervalSeconds)
+            if (m.Hostile && (state.HasChargedMod || state.HasEnragingMod)
+                && now - state.LastDaemonPulseAt >= MonsterDaemonChargeIntervalSeconds)
             {
                 state.LastDaemonPulseAt = now;
                 var origin = m.Walk.Position(now);

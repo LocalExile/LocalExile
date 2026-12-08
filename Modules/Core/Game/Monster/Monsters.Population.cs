@@ -111,7 +111,21 @@ public static partial class Game
         bool useWetlandsFallback = false;
         // A boss a quest brings (an NPC that turns into it, a second form, an object's use: Quests.QuestSpawned) is not
         // placed with the area.
+        bool taxEncounter = layout.Id == DeathAndTaxes.Area && DeathAndTaxes.Markers(layout.Level?.RoomObjects) is not null;
+        bool cortex = layout.Id == CortexEncounter.Area && CortexEncounter.NormalPlan(player, layout.Level) is not null;
+        bool twilightTemple = layout.Id == TwilightTemple.Area && TwilightTemple.Plan(layout.Level?.RoomObjects).Length > 0;
+        bool cowardsTrial = layout.Id == CowardsTrial.Area && CowardsTrial.Plan(layout.Level?.RoomObjects).Length > 0;
+        bool machinarium = layout.Id == Machinarium.Area && Machinarium.Plan(layout.Level) is not null;
+        var vinktar = layout.Id == VinktarSquare.Area ? VinktarSquare.Plan(layout.Level) : null;
+        bool maoKunEncounter = layout.Id == MaoKun.Area && MaoKun.FindRoom(layout.Level?.RoomObjects) is not null;
         bool Spawnable(int row) => Monsters.Find(row.ToString()) is { Supported: true } v && Emerges.CanPlace(v)
+            && !(taxEncounter && DeathAndTaxes.IsAvatar(v.Id))
+            && !(cortex && v.Row == CortexEncounter.Venarius)
+            && !(twilightTemple && TwilightTemple.IsBoss(v.Row))
+            && !(cowardsTrial && v.Id == CowardsTrial.Boss)
+            && !(maoKunEncounter && v.Id == MaoKun.Boss)
+            && !(machinarium && v.Row == Machinarium.BossRow)
+            && !(vinktar is not null && (v.Row == VinktarSquare.AvatarRow || VinktarSquare.IsGuardian(v.Row)))
             && !(layout.Id == BossForms.MaelstromArea && v.Id == BossForms.MaelstromSecond)
             && (!quests.QuestSpawned(layout.Id, v.Id) || useWetlandsFallback && v.Id == RyslathaEncounter.Boss);
         // A boss's later form (Abberath2, Shakari2, Malachai's second form, The Depraved Trinity) comes with its fight.
@@ -145,9 +159,9 @@ public static partial class Game
         // re-entry or an activation never spawns them again.
         var safePoints = layout.AreaTransitions.Select(t => (t.Transition.GridX, t.Transition.GridY)).ToList();
         if (layout.Waypoint is { } wp) safePoints.Add((wp.GridX, wp.GridY));
-        var earlyMapMods = MapModsOf(player);
         bool isMapArea = MapDevices.IsMapArea(layout.Hash);
         bool allowRandomLeagues = AllowsRandomLeagueEncounters(player);
+        var earlyMapMods = MapModsOf(player);
         bool magicShrineGuards = earlyMapMods?.Get(Stat.MapShrinesHaveGuaranteedMagicPack) > 0;
         int extraShrinePackChance = earlyMapMods?.Get(Stat.MapShrinesAdditionalPackChancePct) ?? 0;
         var shrineGuards = allowRandomLeagues && ServerLevels.For(layout.Id, player.Seed) is { } shrineLevel
@@ -361,6 +375,16 @@ public static partial class Game
             spawns.AddRange(MapScarabBosses.Guards(player,
                 [.. MapShrines.Plan(shrineRooms.RoomObjects, walkable, player.Seed, mapMods).Select(p => (p.X, p.Y))], spawns, layout));
         spawns.AddRange(nests);
+        if (vinktar is not null)
+        {
+            int packId = spawns.Count == 0 ? 1 : spawns.Max(s => s.PackId) + 1;
+            foreach (var guard in vinktar.Guards)
+            {
+                var at = layout.Near((guard.Point.X, guard.Point.Y));
+                spawns.Add(new AreaPopulation.Spawn(guard.Row, at.X, at.Y, MonsterRarity.Unique, "Vinktar guardian")
+                    { PackId = packId++ });
+            }
+        }
         var directPlaced = new HashSet<(int Variety, int X, int Y)>();
         foreach (var chest in QuestsOf(player).Chests(layout.Id).Where(r => r.Guards is not null))
             foreach (var room in placedRooms.Where(r => !trialRooms.Contains(r) && r.Objects.Any(o => o.Type == chest.ChestType)))
