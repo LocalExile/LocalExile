@@ -85,7 +85,8 @@ public static partial class Game
         int handAccuracy = HandAccuracy(player, hand, character);
         int criticalChance = CriticalProhibited(player, attack: true)
             ? AttackBaseCriticalStrike.Chance(!weapon.Unarmed, HandWeaponCritical(player, hand, character),
-                player.Pools.CriticalStrikeChancePct + distiller.CriticalChancePct, RawCritical)
+                player.Pools.CriticalStrikeChancePct + distiller.CriticalChancePct
+                    + JewelRound5AttackCriticalChanceBonusPct(character, hand), RawCritical)
             : HandAttackCriticalChance(player, hand, character, 0, extraIncreasedCrit: distiller.CriticalChancePct);
         var ownStats = SkillsFor(player).EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2);
         if (distiller.Any) AddMasterDistillerStats(ownStats, distiller);
@@ -94,7 +95,9 @@ public static partial class Game
             : character;
         var impale = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon);
         var captured = OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
-            handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base);
+            handAccuracy, criticalChance,
+            ActorScale.Saturate((long)player.Pools.CriticalStrikeMultiplier + JewelRound5HandCriticalMultiplierBonus(shotCharacter, hand)),
+            impale.Base);
         bool wand = projectileId == OrdinaryRangedAttack.Wand;
         ArrowDistanceCritical? distanceCritical = null;
         int arrowDistanceCrit = Get(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases);

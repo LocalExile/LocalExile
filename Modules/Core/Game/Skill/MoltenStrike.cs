@@ -384,7 +384,7 @@ public static partial class Game
                 return ruthless.HitMore == 1 ? hit : hit.Scale(ruthless.HitMore);
             }
             var meleeHit = hasRandomElement ? DamagePacket.Empty : MeleeHit(default);
-            int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon);
+            int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon, hand: hand);
             var accuracy = SupportedAccuracy(player, skillId, hand, ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats));
             var leech = MasteryMechanics.WithClawHandGain(HitLeechSources(playerStats, true, skillStats, local, melee: true),
                 playerStats, attackSource, offHand);

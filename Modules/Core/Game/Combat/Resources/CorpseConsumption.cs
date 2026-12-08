@@ -19,6 +19,7 @@ static partial class Game
         player.RecentEvents.RecordAmount(StatConditions.ConsumedCorpse, now);
         QueueSoulwrestPhantasmLocked(player, corpse, now);
         NoteNecromancerCorpseConsumedLocked(player, now);
+        ApplyJewelRound5CorpseConsumedRecoveryLocked(player, CharacterPlayerStats(player));
     }
 
     /// <summary>The killing blow's corpse consumption: true when the corpse was consumed (the caller removes the corpse
