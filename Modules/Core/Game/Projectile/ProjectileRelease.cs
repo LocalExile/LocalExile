@@ -925,6 +925,9 @@ public static partial class Game
             };
         }
         if (hitAndAilmentMore != 1) shot = shot.ScaleHitAndAilmentDamage(hitAndAilmentMore);
+        if (effect is "FrostBolt" or "FrostBoltAltX" or "FrostBoltAltY" or "FrostBoltRoyale"
+            && Get(Stat.FrostboltProjectileAcceleration) is > 0 and var acceleration)
+            profile = profile with { Acceleration = profile.Speed * acceleration / 100d };
         if (VenomGyreEffect(effect) && totem is null && from is null && !fromMirage
             && sacrifice is { Triggered: false })
         {
