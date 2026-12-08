@@ -724,13 +724,12 @@ public static partial class Game
                 // blow from the parts: skill_area_of_effect_+% plus the blow's area, added (0x141b10be0, add at
                 // 0x141b10c69), times skill_area_of_effect_+%_final. The final makes that product the plain area times the
                 // blow's (live 2026-12-08: with the radius holding the blow the plain slams were drawn big, the blow small).
+                int increasedArea = SkillArea.Increased(AreaGet, spellArea);
                 int blowArea = Get(Stat.SupportAncestralSlamBigHitMaxCount) > 0 ? Get(Stat.SupportAncestralSlamBigHitAreaPlusPct) : 0;
                 if (blowArea != 0 && Stat.SkillAreaOfEffectPlusPctFinal is var finalKey)
                 {
-                    double partsIncreased = Math.Max(0.01,
-                        1 + (playerStats.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + blowArea) / 100.0);
-                    double radiusPart = Math.Max(0, 1 + SkillArea.RadiusPercent(AreaGet, spellArea, areaMore) / 100.0);
-                    double target = radiusPart * radiusPart * Math.Max(0, 1 + blowArea / 100.0);
+                    double partsIncreased = Math.Max(0.01, 1 + (increasedArea + blowArea) / 100.0);
+                    double target = SkillArea.Modifier(AreaGet, spellArea) * areaMore * Math.Max(0, 1 + blowArea / 100.0);
                     stats[finalKey] = (int)Math.Round((target / partsIncreased - 1) * 100);
                 }
                 if (Stat.ActiveSkillAreaOfEffectRadius is var finalRadius)
@@ -738,7 +737,7 @@ public static partial class Game
                 if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey)
                     stats[scaleKey] = SkillArea.RadiusPercent(AreaGet, spellArea, areaMore);
                 if (Stat.SkillAreaOfEffectPlusPct is var areaKey)
-                    stats[areaKey] = SkillArea.Increased(AreaGet, spellArea);
+                    stats[areaKey] = increasedArea;
             }
             // Fist of War's blow is the client's own: its ancestral_slam_big_hit_counter buff
             // keeps the charge (Buff+0x40), counts the interval from its list (Buff+0x80: interval ms, max count;
@@ -2014,11 +2013,13 @@ public static partial class Game
             return;
         }
         ushort action = SkillsFor(player).ActionHash(effect) is ushort h ? h : (ushort)0;
+        (ushort, ushort)? activeSkill = action != 0 ? (skillId, action) : null;
         var old = buffs.Get(player.Id, FistOfWarCounterBuffRow, player.Id, tag: skillId);
-        if (old?.List is [var ms, var max] && ms == (uint)intervalMs && max == (uint)maxCount) return;
+        if (old?.List is [var ms, var max] && ms == (uint)intervalMs && max == (uint)maxCount
+            && old.ActiveSkill == activeSkill) return;
         player.FistOfWarAt.Remove(skillId);
         buffs.Set(player.Id, new(FistOfWarCounterBuffRow, player.Id, SourceSkill: skillId,
-            ActiveSkill: action != 0 ? (skillId, action) : null, Stacks: (ushort)maxCount,
+            ActiveSkill: activeSkill, Stacks: (ushort)maxCount,
             List: [(uint)intervalMs, (uint)maxCount], Tag: skillId));
     }
 
@@ -2261,6 +2262,12 @@ public static partial class Game
         }
         ClearCooldownTriggersLocked(player, gone);
         ClearInstantBuffSkillsLocked(player, gone);
+        foreach (ushort goneId in gone)
+        {
+            player.FistOfWarAt.Remove(goneId);
+            if (player.Area.Buffs.Has(player.Id, FistOfWarCounterBuffRow, player.Id, tag: goneId))
+                player.Area.Buffs.Clear(player.Id, FistOfWarCounterBuffRow, player.Id, tag: goneId);
+        }
         if (CurrentEnergyBlade(player) is { } blade && gone.Contains(blade.Skill) && ClearEnergyBlade(player))
         {
             EnergyBladeChanged(player);
