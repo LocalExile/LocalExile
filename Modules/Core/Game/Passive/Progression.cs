@@ -1921,6 +1921,11 @@ public static partial class Game
         if (rechargeEvasion != 0)
             sources[Stat.EvasionRatingPlusPct] = ActorScale.Saturate(
                 (long)sources.GetValueOrDefault(Stat.EvasionRatingPlusPct) + rechargeEvasion);
+        int retaliationArmour = RetaliationArmour(player, sources, AreaTime(player));
+        ConditionalItemPools.GetOrCreateValue(player).AppliedRetaliationArmour = retaliationArmour;
+        if (retaliationArmour != 0)
+            sources[Stat.PhysicalDamageReductionRatingPlusPct] = ActorScale.Saturate(
+                (long)sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct) + retaliationArmour);
         var bonus = PassiveBonus(sources, weapons, snapshot.Attributes);
         int rageSpeed = sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPer5Rage);
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);

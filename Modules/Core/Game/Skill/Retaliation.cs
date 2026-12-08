@@ -101,6 +101,17 @@ public static partial class Game
         }
     }
 
+    // Retaliation Mastery: "increased Armour for each different Retaliation Skill you've used in the past 10 seconds".
+    const string RetaliationUseHistory = "retaliation_use_history";
+    const double RetaliationUseSeconds = 10;
+
+    static void RecordRetaliationUse(Player player, int effect, double now)
+    {
+        player.RecentEvents.RecordIndexed(RetaliationUseHistory, effect, now, RetaliationUseSeconds);
+        if (player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) is not (null or 0))
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
     static void SpendRetaliationWindow(Player player, RetaliationGate gate)
     {
         player.RecentEvents.Forget(gate.Event);

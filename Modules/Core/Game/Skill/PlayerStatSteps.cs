@@ -255,6 +255,9 @@ public static partial class Game
                     stats[NonInstantAttackMore] = (int)Math.Clamp((long)attackMorePerCast * casts.Total, -100, 30);
                 if (casts.Expiry is double pastCast) StatsChangeIn(pastCast - now);
             }
+            if (GetIn(stats, Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) != 0
+                && player.RecentEvents.CountIndexed(RetaliationUseHistory, now, RetaliationUseSeconds, 0).Expiry is double pastRetaliation)
+                StatsChangeIn(pastRetaliation - now);
             if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);

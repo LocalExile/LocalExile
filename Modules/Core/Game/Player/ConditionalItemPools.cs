@@ -329,6 +329,7 @@ public static partial class Game
         public int AppliedPoisonStacks = -1;
         public int AppliedStationaryArmour;
         public int AppliedRechargeEvasion;
+        public int AppliedRetaliationArmour;
         public long CheckedInventoryMutations = -1;
         public int CheckedPassivesCount = -1;
         public int CheckedTattooRevision = -1;
@@ -420,6 +421,14 @@ public static partial class Game
         return pct != 0 && player.RecentEvents.Happened(StatConditions.EnergyShieldRechargeStartedPast2Seconds, now) ? pct : 0;
     }
 
+    static int RetaliationArmour(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
+    {
+        int pct = sources?.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) ?? 0;
+        if (pct == 0) return 0;
+        int used = player.RecentEvents.CountIndexed(RetaliationUseHistory, now, RetaliationUseSeconds, 0).Distinct;
+        return ActorScale.Saturate((long)pct * used);
+    }
+
     // A changed condition must reach the final pools as well as the raw stat dictionary. Compare effective sources:
     // another hit can extend the same four-second window without requiring another pool build.
     public static bool EnsureConditionalItemPools(Player player)
@@ -442,7 +451,8 @@ public static partial class Game
         double now = AreaTime(player);
         int poisonStacks = player.IncomingAilments.PoisonStacks(now);
         bool sameStationaryArmour = state.AppliedStationaryArmour == StationaryArmour(player, cached?.Sources, now)
-            && state.AppliedRechargeEvasion == RechargeEvasion(player, cached?.Sources, now);
+            && state.AppliedRechargeEvasion == RechargeEvasion(player, cached?.Sources, now)
+            && state.AppliedRetaliationArmour == RetaliationArmour(player, cached?.Sources, now);
         // -1: the pools were never built through PoolsFor, which as before this record means "no poison seen" (the old
         // first-build shortcut required a zero count), not a change: a rebuild here would reset a fresh player's pools.
         bool samePoison = state.AppliedPoisonStacks < 0 ? poisonStacks == 0 : poisonStacks == state.AppliedPoisonStacks;
@@ -542,7 +552,8 @@ public static partial class Game
             ? current?.Sources.GetValueOrDefault(effectKey) ?? 0 : 0;
         bool sameOnslaughtEffect = state.AppliedOnslaughtEffect == onslaughtEffect;
         sameStationaryArmour = state.AppliedStationaryArmour == StationaryArmour(player, current?.Sources, now)
-            && state.AppliedRechargeEvasion == RechargeEvasion(player, current?.Sources, now);
+            && state.AppliedRechargeEvasion == RechargeEvasion(player, current?.Sources, now)
+            && state.AppliedRetaliationArmour == RetaliationArmour(player, current?.Sources, now);
         // ReferenceEquals(before, current) alone cannot tell a poison change apart: a cache hit returns
         // the same result object, so the poison count has to be checked against the pools' own record.
         if (current is null || !providersChanged && ReferenceEquals(before, current) && sameElusive && sameOnslaughtEffect
