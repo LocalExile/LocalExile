@@ -28,11 +28,14 @@ public static partial class Game
         if (player.PlayerLife == 0) return;
         string originalGate = blocked ? DivineRetributionOpportunity : VengefulCryOpportunity;
         var catalog = SkillsFor(player);
-        player.RecentEvents.Record(originalGate, now);
+        // Arsenal of Vengeance: damaging Retaliation Skills become Usable every sixth enemy hit instead. The block
+        // event is Divine Retribution's own gate (a damaging spell), so it is not recorded; Vengeful Cry's is.
+        bool arsenal = PlayerStatValues(player).GetValueOrDefault(Stat.KeystoneRetaliationHits) != 0;
+        if (!(arsenal && blocked)) player.RecentEvents.Record(originalGate, now);
         foreach (var gem in GemSkillEffects(player))
         {
             if (RetaliationOpportunity(catalog.EffectId(gem.Effect)) is not { } gate
-                || gate.OnBlock != blocked) continue;
+                || gate.OnBlock != blocked || arsenal && DamagingRetaliation(catalog, gem.Effect)) continue;
             OpenRetaliationWindow(player, catalog, gem, gate, now, originalGate);
         }
     }
@@ -54,6 +57,10 @@ public static partial class Game
         return true;
     }
 
+    // "Damaging" Retaliation Skills: attacks and spells that are not warcries (Vengeful Cry is a pure buff warcry).
+    static bool DamagingRetaliation(SkillCatalog catalog, int effect) =>
+        (catalog.IsAttack(effect) || catalog.IsSpell(effect)) && !catalog.IsWarcry(effect);
+
     // Retaliation Mastery: "10% chance when you use a Retaliation Skill for a different Retaliation Skill to become
     // Usable". Picks one other socketed Retaliation Skill that is not usable now and opens its window.
     static void GainRandomRetaliationRequirement(Player player, int usedEffect, double now)
@@ -72,6 +79,26 @@ public static partial class Game
         if (options is null) return;
         var (pick, pickGate) = options[AreaRng(player).Next(options.Count)];
         OpenRetaliationWindow(player, catalog, pick, pickGate, now);
+    }
+
+    // Arsenal of Vengeance: every sixth enemy hit (counted per area) opens the windows of damaging Retaliation Skills.
+    sealed class ArsenalHits { public GameArea? Area; public int Count; }
+    static readonly RuleTable<Player, ArsenalHits> ArsenalOfVengeanceHits = new();
+
+    static void CountArsenalHitLocked(Player player, double now)
+    {
+        if (PlayerStatValues(player).GetValueOrDefault(Stat.KeystoneRetaliationHits) == 0 || player.PlayerLife == 0) return;
+        var counter = ArsenalOfVengeanceHits.GetOrCreateValue(player);
+        var area = player.Area;
+        if (!ReferenceEquals(counter.Area, area)) (counter.Area, counter.Count) = (area, 0);
+        if (++counter.Count < 6) return;
+        counter.Count = 0;
+        var catalog = SkillsFor(player);
+        foreach (var gem in GemSkillEffects(player))
+        {
+            if (RetaliationOpportunity(catalog.EffectId(gem.Effect)) is { } gate && DamagingRetaliation(catalog, gem.Effect))
+                OpenRetaliationWindow(player, catalog, gem, gate, now);
+        }
     }
 
     static void SpendRetaliationWindow(Player player, RetaliationGate gate)

@@ -268,6 +268,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Sword Mastery makes off hand accuracy equal to main hand accuracy while wielding a sword.
   Attack Mastery removes damaging ailments on stance change and adds its stance skill cooldown.
   Retaliation Mastery's cost efficiency, debilitate on hit and random usable retaliation skill apply.
+  Arsenal of Vengeance makes damaging retaliation skills usable on every sixth enemy hit.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.

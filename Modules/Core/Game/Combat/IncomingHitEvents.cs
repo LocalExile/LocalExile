@@ -137,6 +137,7 @@ public static partial class Game
         if (enemy)
         {
             player.RecentEnemyHits.Record(now);
+            CountArsenalHitLocked(player, now);
             if (attack) player.RecentEvents.Record(EnemyAttackHit, now);
             if (damaged)
             {
