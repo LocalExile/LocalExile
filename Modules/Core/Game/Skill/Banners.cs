@@ -61,9 +61,8 @@ public static partial class Game
 
     static BannerState? GainValourLocked(Player player, IReadOnlyDictionary<uint, int> stats, int amount)
     {
-        if (amount <= 0 || !HasBannerSource(player)) return null;
-        if (Banners.TryGetValue(player, out var current) && current.Active is not null
-            && stats.GetValueOrDefault(Stat.CanGainBannerResourceWhileBannerIsPlaced) == 0) return null;
+        Banners.TryGetValue(player, out var current);
+        if (amount <= 0 || !CanGainBannerValour(HasBannerSource(player), current?.Active is not null, stats)) return null;
         var state = current ?? Banners.GetOrCreateValue(player);
         state.Valour = Math.Min(MaximumValour(stats), state.Valour
             + amount * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.BannerResourceGainedPlusPct) / 100d));

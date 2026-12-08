@@ -77,6 +77,7 @@ public static class AilmentPanelStats
         new(Stat.SupportBetterAilmentsAilmentDamagePlusPctFinal), new(Stat.SupportUnboundAilmentsAilmentDamagePlusPctFinal),
         new(Stat.SupportEfficacyDamageOverTimePlusPctFinal), new(Stat.SupportRapidDecayDamageOverTimePlusPctFinal),
         new(Stat.EssenceSupportDamageOverTimePlusPctFinal),
+        new(Stat.TricksterDamageOverTimePlusPctFinal),
         new(Stat.DebilitateDamagePlusPctFinal), new(Stat.SappedDamagePlusPctFinal),
         new(Stat.SupportBrutalityPhysicalDamagePlusPctFinal, DamageTypeHistory.Physical),
         new(Stat.SupportMaimChancePhysicalDamagePlusPctFinal, DamageTypeHistory.Physical),

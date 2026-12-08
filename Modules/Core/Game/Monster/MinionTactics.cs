@@ -101,6 +101,7 @@ public static partial class Game
         if (!ability.Attack.Spell && !ability.Attack.Secondary) chance += Current(Stat.AttacksChanceToTauntOnHitPct, Stat.MinionAttacksChanceToTauntOnHitPct);
         if (fighter.Definition.Kind == "Zombie") chance += GolemStat(fighter.Player, Stat.RaisedZombiePctChanceToTaunt);
         if (chance <= 0 || target.Effects[Stat.CannotBeTaunted] != 0
+            || MinionCannotTauntEnemies(fighter, own)
             || player.Summons.Definitions.GetValueOrDefault(fighter.Id) is { Targetable: false }
             || player.Minions.Random.Next(100) >= chance) return;
 
@@ -117,9 +118,11 @@ public static partial class Game
     static double TauntedHitAgainstMinion(Player player, uint attacker, SpawnedMonster source, GolemState.Golem target, double now)
     {
         if (source.TauntedUntil > now || DecoyTarget(source, now) is not null
-            || ActiveCompanionTaunter(player, source, now) is not null) return .9;
+            || ActiveCompanionTaunter(player, source, now) is not null)
+            return .9 * TauntedEnemyNonTauntTargetFactorForMinion(player, attacker, source, target, now);
         var taunter = ActiveMinionTaunter(player, attacker, source, now);
-        return taunter is not null && !ReferenceEquals(target, taunter) ? .9 : 1;
+        return taunter is not null && !ReferenceEquals(target, taunter)
+            ? .9 * TauntedEnemyNonTauntTargetFactorForMinion(player, attacker, source, target, now) : 1;
     }
 
     static GolemState.Golem? ActiveMinionTaunter(Player player, uint id, SpawnedMonster monster, double now) =>
