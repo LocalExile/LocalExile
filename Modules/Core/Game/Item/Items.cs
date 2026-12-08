@@ -2814,9 +2814,10 @@ public static partial class Game
         }
         // The currency and the changed item are saved together, with the quest flags the use sets (GameEvents.CurrencyQuestFlags).
         var useFlags = GameEvents.QuestFlagsOfCurrencyUse(player, used.Item);
+        var expected = type?.Id == CurrencyEffects.TaintedDivineTeardrop ? target.Item : null;
         bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
         if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal,
-            useEffect: type.Id != VaalCorruption.VolatileOrb)
+            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected)
             is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
         {
