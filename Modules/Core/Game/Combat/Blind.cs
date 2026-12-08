@@ -482,10 +482,15 @@ public static partial class Game
         if ((hand != AttackHand.Off || OffhandWeaponFor(player) is null) && Get(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0)
             return Get(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink);
         int weaponBase = hand == AttackHand.Main ? weapon.Critical : HandWeaponCritical(player, hand, playerStats);
+        int chance;
         if (extraBaseCrit == 0)
-            return AttackBaseCriticalStrike.Chance(!weapon.Unarmed, weaponBase, player.Pools.CriticalStrikeChancePct + extra, Get);
-        int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get) + extraBaseCrit);
-        return AttackBaseCriticalStrike.ChanceOfBase(basis, player.Pools.CriticalStrikeChancePct + extra, Get);
+            chance = AttackBaseCriticalStrike.Chance(!weapon.Unarmed, weaponBase, player.Pools.CriticalStrikeChancePct + extra, Get);
+        else
+        {
+            int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get) + extraBaseCrit);
+            chance = AttackBaseCriticalStrike.ChanceOfBase(basis, player.Pools.CriticalStrikeChancePct + extra, Get);
+        }
+        return TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, weapon.Melee, Get);
     }
 
     // A supported gem's chance against a Blinded target (its attack or spell base, the pooled and own increases).

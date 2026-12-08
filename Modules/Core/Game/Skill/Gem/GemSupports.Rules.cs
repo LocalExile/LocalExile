@@ -1844,6 +1844,7 @@ public static partial class Game
                 });
             }
             int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Player, Own);
+            chance = TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, skills.IsMelee(gem.Effect), Player, Own);
             // Power Siphon's "10% more Critical Strike Chance per Power Charge".
             if (Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon) is int siphon and not 0)
                 chance = (int)Math.Clamp(chance * (1 + (double)siphon * Player(Stat.CurrentPowerCharges) / 100), 0, 10_000);

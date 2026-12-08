@@ -14,7 +14,8 @@ public static class CriticalChanceFinal
 
     const uint SpellMore = Stat.AssassinAscendancySpellCriticalStrikeChancePlusPctFinal;
 
-    public static bool IsInput(uint name) => name == SpellMore || Sources.Contains(name);
+    public static bool IsInput(uint name) => name == SpellMore || Sources.Contains(name)
+        || TimelessAndRageMasteryMechanics.IsSecondSightCritInput(name);
 
     public static int Project(long basis, long increased, Func<uint, int> player, Func<uint, int>? skill) =>
         Project(basis, increased, player, skill, spell: false);
