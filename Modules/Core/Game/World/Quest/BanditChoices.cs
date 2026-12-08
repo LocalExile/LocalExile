@@ -58,6 +58,13 @@ public static partial class BanditChoices
 
     public static bool HasCompleted(Player player) => Finished(player.Character.HasQuestFlag);
 
+    /// <summary>The character's bandit choice for /passives, read from the reward flag (which a Book of Reform moves).</summary>
+    public static string DescribeFavour(Player player) =>
+        All.FirstOrDefault(b => player.Character.HasQuestFlag(b.Reward)) is { } helped ? $"Deal with the Bandits: helped {helped.Name}."
+        : player.Character.HasQuestFlag(EramirReward) ? "Deal with the Bandits: killed all three bandit lords (Eramir's reward)."
+        : HasCompleted(player) ? "Deal with the Bandits: no reward taken yet."
+        : "Deal with the Bandits: not completed.";
+
     // Built in the static constructor, not in field initialisers: the bandit table (BanditChoices.Table.cs) is another file
     // of this partial class, and a field initialiser that reads it can run before it is assigned.
     static readonly Dictionary<string, (string Flag, string Name)> BookOfReformTargets = new(StringComparer.Ordinal);
