@@ -528,8 +528,14 @@ public static partial class Game
             && ElusiveFactor(player) > 0)
             return 100;
         int reduction = SelfCriticalReduction(Get);
-        return attacker is not null && Get(Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy) is int modifier and not 0
-            && attacker.Poisons.Stacks(now) > 0 ? ActorScale.Saturate((long)reduction - modifier) : reduction;
+        if (attacker is null) return reduction;
+        long extra = 0;
+        if (Get(Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy) is int poisoned and not 0
+            && attacker.Poisons.Stacks(now) > 0) extra += poisoned;
+        // Curse Mastery: "You take 40% reduced Extra Damage from Critical Strikes by Cursed Enemies".
+        if (Get(Stat.ExtraDamageTakenFromCritPlusPctFromCursedEnemy) is int cursed and not 0
+            && attacker.HasCurses && attacker.Curses.HasActive(now)) extra += cursed;
+        return extra != 0 ? ActorScale.Saturate(reduction - extra) : reduction;
     }
 
     public static int SelfCriticalReduction(Func<uint, int> get) =>
