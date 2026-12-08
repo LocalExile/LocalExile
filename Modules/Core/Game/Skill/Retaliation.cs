@@ -87,7 +87,13 @@ public static partial class Game
 
     static void CountArsenalHitLocked(Player player, double now)
     {
-        if (PlayerStatValues(player).GetValueOrDefault(Stat.KeystoneRetaliationHits) == 0 || player.PlayerLife == 0) return;
+        if (PlayerStatValues(player).GetValueOrDefault(Stat.KeystoneRetaliationHits) == 0)
+        {
+            // Losing the keystone forgets the count, so taking it again starts from the first hit.
+            if (ArsenalOfVengeanceHits.TryGetValue(player, out var stale)) stale.Count = 0;
+            return;
+        }
+        if (player.PlayerLife == 0) return;
         var counter = ArsenalOfVengeanceHits.GetOrCreateValue(player);
         var area = player.Area;
         if (!ReferenceEquals(counter.Area, area)) (counter.Area, counter.Count) = (area, 0);
