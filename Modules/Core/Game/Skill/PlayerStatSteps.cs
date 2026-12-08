@@ -511,6 +511,7 @@ public static partial class Game
             {
                 AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
                 AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
+                ApplyJewelRound5UnholyMightStats(stats);
             }
             ApplyWiseOak(stats, running);
             if (player.FlaskGrounds.Consecrated

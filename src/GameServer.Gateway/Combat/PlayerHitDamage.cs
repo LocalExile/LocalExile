@@ -87,6 +87,13 @@ public static class PlayerHitDamage
         int attackFire = attack ? get(Stat.FireDamageWithAttackSkillsPlusPct) : 0,
             attackCold = attack ? get(Stat.ColdDamageWithAttackSkillsPlusPct) : 0,
             attackLightning = attack ? get(Stat.LightningDamageWithAttackSkillsPlusPct) : 0;
+        int spellPhysical = !secondary && spell ? get(Stat.PhysicalDamageWithSpellSkillsPlusPct) : 0,
+            spellFire = !secondary && spell ? get(Stat.FireDamageWithSpellSkillsPlusPct) : 0,
+            spellCold = !secondary && spell ? get(Stat.ColdDamageWithSpellSkillsPlusPct) : 0,
+            spellLightning = !secondary && spell ? get(Stat.LightningDamageWithSpellSkillsPlusPct) : 0,
+            spellChaos = !secondary && spell ? get(Stat.ChaosDamageWithSpellSkillsPlusPct) : 0,
+            attackSkillPhysical = !secondary && !spell ? get(Stat.PhysicalDamageWithAttackSkillsPlusPct) : 0,
+            attackSkillChaos = !secondary && !spell ? get(Stat.ChaosDamageWithAttackSkillsPlusPct) : 0;
         double charges = ChargeEffects.DamageMore(get, spell);
         double elementalMore = DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
         var result = DamagePacket.Empty;
@@ -112,6 +119,22 @@ public static class PlayerHitDamage
             if (additional.Cold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += additional.Cold;
             if (additional.Lightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += additional.Lightning;
             if (additional.Chaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += additional.Chaos;
+            if (!secondary)
+            {
+                if (spell)
+                {
+                    if (spellPhysical != 0 && physicalHistory) increased += spellPhysical;
+                    if (spellFire != 0 && (path.History & DamageTypeHistory.Fire) != 0) increased += spellFire;
+                    if (spellCold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += spellCold;
+                    if (spellLightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += spellLightning;
+                    if (spellChaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += spellChaos;
+                }
+                else
+                {
+                    if (attackSkillPhysical != 0 && physicalHistory) increased += attackSkillPhysical;
+                    if (attackSkillChaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += attackSkillChaos;
+                }
+            }
             if (!spell && !secondary)
                 increased += DamageStats.AttackStrengthBonus(get, melee, projectile, physicalHistory, wieldingWand, retaliation);
             if (additional.Typed is { } extra)

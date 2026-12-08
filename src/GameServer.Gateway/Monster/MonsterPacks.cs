@@ -631,6 +631,7 @@ public static class AreaPopulation
         /// <summary>The area's gaps have no bridges (Pillars of Arun): packs stand on all of its floor, not only where the
         /// arrival can walk.</summary>
         public bool UnbridgedGaps { get; init; }
+        public int UpgradeToMagic { get; init; }
 
         public double SizeOf(PackCatalog.Pack pack, double basis) =>
             Math.Max(.01, (basis > 0 ? basis : 1) + (AdditionalSize?.Invoke(pack) ?? 0));
@@ -1055,6 +1056,12 @@ public static class AreaPopulation
         }
         int scatteredStart = spawns.Count;
         int memberBudget = strand ? Math.Max(0, StrandMonsterTarget - 1 - scatteredStart) : int.MaxValue;
+        if (!strand && scale.UpgradeToMagic > 0)
+        {
+            var normal = Enumerable.Range(0, rarities.Count).Where(i => rarities[i] == MonsterRarity.Normal).ToList();
+            Shuffle(normal, rng);
+            foreach (int index in normal.Take(scale.UpgradeToMagic)) rarities[index] = MonsterRarity.Magic;
+        }
         int placedPacks = 0;
         for (int i = 0; i < plans.Count && spawns.Count - scatteredStart < memberBudget; i++)
         {
