@@ -212,6 +212,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Orb of Dominance** (live 2026-11-29): on influenced armour one influenced mod leaves and another goes a tier up,
   the top tier to its Elevated mod, by the client's InfluenceModUpgrades table (`OrbOfDominance` in the Core Game
   module); refusing corrupted and mirrored items is the general currency rule.
+- **Orb of Remembrance** (live 2026-12-09): a normal weapon, armour piece, amulet, ring, belt or quiver gets 10-100
+  Memory Strands, rerolled if it had some (`apply_zana_influence` in `CurrencyEffects`). The distribution is fitted
+  to 2255 measured 3.29 uses (estimated formula, see `Remembrance`). Strands do not yet affect anything (added mods
+  are not weighted toward higher tiers and do not consume them; no Orb of Unravelling).
 - **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets
   the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items, and influenced drops get an
   influenced affix. Docs: [13](../docs/protocol/13-items.md) §2f.
