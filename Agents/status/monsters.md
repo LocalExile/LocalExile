@@ -241,7 +241,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Known gap: no area spawns Kurgal yet, so the Eye of the Inevitable (and Zorath) needs a GM command.
   Zorath is immune for 15 s at half life (ESTIMATED; checked in the client)
   and drops one guaranteed unique plus Crystalfall Support (10%).
-  Known gap: the four Historic Abyss jewels have no mods in `unique_item_mods`.
+  The four Historic Abyss jewels and Reclaimed Malevolence carry their UniqueJewelAlternateTreeAbyss* mod
+  (tooltip checked in the client) and count against the one-Historic limit.
+  Known gap: their conquered passives are not applied on the server yet (only timeless jewels are).
 - Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`),
   Take Item/Rucksack, Rematch Warrants, temporary recruits, persistent 3-slot permanent roster (`Mercenary1..3`),
   full `CanMercenaryEquipItem` validation, companion owned-skills/weapon-scaled AI/auras/taunt/recoup/death/revive,

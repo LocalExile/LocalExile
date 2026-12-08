@@ -850,18 +850,19 @@ public static partial class Game
                 .Count(placed => placed.X != x && GrandSpectrum.IsSpectrum(placed.Item, jewelMods)) >= limit)
                 return $"only {limit} Grand Spectrum jewels can be socketed";
         }
-        if (TimelessJewelCatalog.IsTimeless(item, ItemsFor(player)))
+        if (TimelessJewelCatalog.IsHistoric(item, ItemsFor(player)))
         {
-            if (expansion) return "timeless jewels go in an ordinary passive tree socket";
+            if (expansion && TimelessJewelCatalog.IsTimeless(item, ItemsFor(player)))
+                return "timeless jewels go in an ordinary passive tree socket";
             int limit = ItemsFor(player).Limits.Get("timeless_jewel", SystemSettings.Default.TimelessJewelLimit);
             if (limit > 0)
             {
                 var items = ItemsOf(player);
                 int held = items.Items(PlayerInventories.PassiveJewels)
-                    .Count(i => i.X != x && TimelessJewelCatalog.IsTimeless(i.Item, ItemsFor(player)));
+                    .Count(i => i.X != x && TimelessJewelCatalog.IsHistoric(i.Item, ItemsFor(player)));
                 if (held >= limit) return limit == 1
-                    ? "only one Historic timeless jewel can be socketed"
-                    : $"only {limit} Historic timeless jewels can be socketed";
+                    ? "only one Historic jewel can be socketed"
+                    : $"only {limit} Historic jewels can be socketed";
             }
         }
         var radius = RadiusJewelCatalogue.ReadConversion(item, jewelMods);
