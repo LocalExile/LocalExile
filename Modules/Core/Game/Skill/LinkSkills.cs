@@ -94,7 +94,7 @@ public static partial class Game
             LinkedManaWaiverEnds.Remove(player);
             player.Links.PaidAt = now; // the cost runs from the first link
         }
-        foreach (var old in player.Links.All.Where(l => l.SkillId == skillId || l.Target == target).ToArray())
+        foreach (var old in LinksToReplaceForCastLocked(player, skillId, target, playerStats))
         {
             if (Player(Stat.NoManaCost) == 0) player.Links.ManaCarry += LinkManaDue(player, old, player.Links.PaidAt, now);
             EndLinkLocked(player, old, bytes);
@@ -141,6 +141,7 @@ public static partial class Game
         uint? buffDuration = infinite ? null : Buff.Seconds(seconds);
         player.Area.Buffs.Set(player.Id, new(rows.Source, player.Id, skillId, U68: buffDuration, Tag: link.SourceBuff));
         player.Area.Buffs.Set(target, new(rows.Target, player.Id, skillId, U68: buffDuration, Tag: link.TargetBuff));
+        LinkAdditionalRandomAlliesLocked(player, skillId, effectId, gem, rows, playerStats, now, infinite, seconds, paysLife, costPerMinute, bytes);
         if (!SkillsFor(player).IsInstant(gem.Effect))
             RecordNonInstantSpellUseLocked(player, gem.Effect, now);
         LinksChangedLocked(player);
@@ -381,6 +382,7 @@ public static partial class Game
     public static async Task LinkSkillsTick(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        StepGuardianNearbyChargesLocked(player, now);
         ExpireLinkedPeerFlasksLocked(player, now);
         if (player.Links.Count == 0 && player.Links.Flasks.Count == 0) { player.Links.PaidAt = now; return; }
         var playerStats = CharacterPlayerStats(player);
@@ -494,11 +496,13 @@ public static partial class Game
             EndLinkLocked(player, link, bytes);
             ended.Add($"{link.EffectId} on 0x{link.Target:x}: {why}");
         }
+        if (!died) TickLinkMasteryEffectsLocked(player, playerStats, now);
         if (died)
         {
             links.ManaCarry = 0;
             player.PlayerLife = 0;
             player.EnergyShield.Empty();
+            MarkLinkTargetDeathForXpWaiver(player);
         }
         if (ended.Count > 0) LinksChangedLocked(player);
         if (bytes.Count > 0) await Send(player, [.. bytes], $"0x01c2 links end: {string.Join("; ", ended)}");
