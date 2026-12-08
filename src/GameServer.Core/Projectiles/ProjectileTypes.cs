@@ -225,6 +225,8 @@ public sealed record ProjectileProfile(string Id)
     public bool DirectDamage { get; init; } = true;
     public int Pierce { get; init; }
     public int Fork { get; init; }
+    /// <summary>The distance from each flight's launch at which it spends a fork without needing a target.</summary>
+    public double ForkAfterDistance { get; init; }
     /// <summary>Half of the client's fork fan: two children at center -/+ 45 degrees (Agents/docs/re/projectiles/continuation-and-memory.md §8).</summary>
     public double ForkAngleRadians { get; init; } = Math.PI / 4;
     public bool PierceAllAfterFork { get; init; }
@@ -395,6 +397,7 @@ public sealed class ProjectileEntity
     public int Phase { get; internal set; }
     public double Remaining { get; internal set; }
     public double Distance { get; internal set; }
+    internal double DistanceAtSpawn;
     public double Speed { get; internal set; }
     public int Form { get; internal set; }
     public int GroundBounces { get; internal set; }

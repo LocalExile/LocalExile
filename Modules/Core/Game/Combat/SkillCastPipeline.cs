@@ -849,6 +849,13 @@ public static partial class Game
             return CompleteSupportedUse(ScheduleCallOfSteel(player, skillId, state.RecoveryGeneration, state.Current));
         if (gem.Name is not null && IsBladefallTrarthus(gem.Effect))
             return CompleteSupportedUse(await ActivateBladefallTrarthus(player, skillId));
+        if (state.VaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalRainOfArrowsEffect)
+        {
+            double attack = SupportedAttackSeconds(player, skillId, state.Sequence);
+            double release = (context.SwingAt ?? AreaTime(player)) + AttackReleaseDelay(AttackContactDelay(player, attack, false));
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalRainOfArrows(gem, state.To, state.Sequence, release,
+                () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
+        }
         if (state.VaalUse?.FireSacrifice is not null)
         {
             StartVaalRighteousFire(player, state.VaalUse);
