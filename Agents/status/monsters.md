@@ -205,9 +205,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   The client's side of Sirus (his action classes and the rows that pick his art) is in
   [game/sirus-client](../docs/game/sirus-client.md).
 - Dominus (Upper Sceptre of God): both forms fight to the end without a client crash (live 2026-11-05).
-  He swings `DominusLightningSlam` (bond, mark and souls effects are skipped, and his Chilling Bond raises no
-  generic totem: #1952); a far boss is created asleep and woken when the player comes near. Code:
-  `MavenNucleus.CombatEffect`, `MonsterTotemOf`, `SpawnMonster`.
+  He swings `DominusLightningSlam` (bond, mark and souls effects are skipped, and no generic-AI
+  `DominusChillingBond` totem is raised: #1952); a far boss is created asleep and woken when the player comes near.
+  The encounter's Chilling Bond raises its totems at once (3 for 10 s, the skill's stats in the client data), and
+  a player on a beam between two of them
+  holds the Cold Beam debuff (slow, cold degeneration); the beams are not drawn (the native bond cast crashes
+  the client), and the 16 s recast,
+  formation and beam width are estimated. Code: `MavenNucleus.CombatEffect`, `MonsterTotemOf`, `SpawnMonster`,
+  `DominusEncounter`.
   Blood Rain's Corrupted Blood clears on flask cleanse and respects the resulting protection window.
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
