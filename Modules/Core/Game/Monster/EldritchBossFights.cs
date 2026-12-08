@@ -786,6 +786,7 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
     readonly List<((int X, int Y) Where, uint Fx, double Until)> runes = [];
     double nextRuneTick;
+    readonly Dictionary<Player, ArenaHazards.Exposure> runeExposure = [];
 
     // Rolling Meteor (ball) phase with navigable lanes.
     bool meteorPhase;
@@ -814,37 +815,43 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             runes.Remove(rune);
             await RemoveEffect(rune.Fx);
         }
-        // Expire Cauterised Flesh stacks cleanly once their 8 s duration elapses.
+        bool runeTickDue = now >= nextRuneTick;
+        if (runeTickDue) nextRuneTick = now + 0.5;
         foreach (var peer in Present())
         {
-            var st = AtlasBosses.EffectsOf(peer);
-            if (st.SearingRuneStacks > 0 && now >= st.SearingRuneUntil)
+            var state = AtlasBosses.EffectsOf(peer);
+            bool inside = peer.PlayerLife > 0 && !InGracePeriod(peer) && InsideRune(peer.Walk.Position(now));
+            bool entered = inside && !state.OnSearingRune;
+            bool statsChanged = inside != state.OnSearingRune;
+            if (statsChanged)
             {
-                st.SearingRuneStacks = 0;
-                st.SearingRuneUntil = 0;
-                peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow);
-                peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow);
-                await RefreshPlayerStats(peer);
-            }
-        }
-        if (runes.Count > 0 && now >= nextRuneTick)
-        {
-            nextRuneTick = now + 0.7;
-            var runeHit = Attack(player, AtlasBosses.ExarchFireWallEffect);
-            var tick = runeHit with { Damage = runeHit.Damage.Scale(0.30) };
-            foreach (var peer in Watchers())
-            {
-                var pos = peer.Walk.Position(now);
-                if (runes.Any(r => Distance(pos, r.Where) <= 6))
+                state.OnSearingRune = inside;
+                if (inside) peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchSearingRuneRow, id));
+                else
                 {
-                    var st = AtlasBosses.EffectsOf(peer);
-                    st.SearingRuneStacks = Math.Min(10, st.SearingRuneStacks + 1);
-                    st.SearingRuneUntil = now + 8.0;
-                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchSearingRuneRow, id, U68: Buff.Seconds(4)));
-                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchCauterisedRow, id, Stacks: (ushort)st.SearingRuneStacks, U68: Buff.Seconds(8)));
-                    await RefreshPlayerStats(peer);
-                    await Hit(peer, tick, pos);
+                    peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow, id);
+                    runeExposure.Remove(peer);
                 }
+            }
+            if (inside)
+            {
+                statsChanged |= state.SearingRuneUntil <= now;
+                state.SearingRuneUntil = now + 8;
+                if (entered || runeTickDue)
+                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchCauterisedRow, id, U68: Buff.Seconds(8)));
+            }
+            else if (state.SearingRuneUntil > 0 && now >= state.SearingRuneUntil)
+            {
+                state.SearingRuneUntil = 0;
+                peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow, id);
+                statsChanged = true;
+            }
+            if (statsChanged) await RefreshPlayerStats(peer);
+            if (inside && runeTickDue)
+            {
+                if (!runeExposure.TryGetValue(peer, out var exposure)) runeExposure[peer] = exposure = new();
+                double firePerSecond = Attack(player, AtlasBosses.ExarchFireWallEffect).Damage.MaxTotal * 0.43;
+                await DamageOverTime(peer, exposure, DamagePacket.Of(DamageType.Fire, new(firePerSecond, firePerSecond)), now, InsideRune);
             }
         }
 
@@ -948,6 +955,8 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         }
     }
 
+    bool InsideRune((int X, int Y) at) => runes.Any(rune => Distance(at, rune.Where) <= 6);
+
     protected override async Task Intermission(Player player, double now)
     {
         if (!meteorPhase)
@@ -1016,15 +1025,16 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     {
         foreach (var rune in runes.ToArray()) await RemoveEffect(rune.Fx);
         runes.Clear();
+        runeExposure.Clear();
         foreach (var ball in balls.ToArray()) await RemoveEffect(ball.Fx);
         balls.Clear();
         foreach (var peer in Present())
         {
             var st = AtlasBosses.EffectsOf(peer);
-            st.SearingRuneStacks = 0;
+            st.OnSearingRune = false;
             st.SearingRuneUntil = 0;
-            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow);
-            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow);
+            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow, id);
+            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow, id);
             await RefreshPlayerStats(peer);
         }
     }

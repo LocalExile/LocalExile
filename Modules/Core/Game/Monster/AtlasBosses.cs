@@ -738,7 +738,7 @@ static class AtlasBosses
         public int AstralAvalancheStacks;
         public bool MavenNoRegenActive;
         public double MavenNoRegenUntil;
-        public int SearingRuneStacks;
+        public bool OnSearingRune;
         public double SearingRuneUntil;
         public bool EaterDrowning;
         /// <summary>In an Incarnation of Fear's orb: zangerboss_orb_degen's cannot_recover_life and no_energy_shield_recovery.</summary>
@@ -770,8 +770,16 @@ static class AtlasBosses
             sources[Stat.LifeRegenerationRatePlusPct] = sources.GetValueOrDefault(Stat.LifeRegenerationRatePlusPct) - 100;
             sources[Stat.EnergyShieldRegenerationRatePlusPct] = sources.GetValueOrDefault(Stat.EnergyShieldRegenerationRatePlusPct) - 100;
         }
-        if (state.SearingRuneStacks > 0 && state.SearingRuneUntil > now)
-            sources[Stat.BaseFireDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseFireDamageResistancePct) - Math.Min(state.SearingRuneStacks, 10) * 2;
+        if (state.OnSearingRune)
+        {
+            sources[Stat.CannotRecoverLife] = sources.GetValueOrDefault(Stat.CannotRecoverLife) + 1;
+            sources[Stat.NoEnergyShieldRecovery] = sources.GetValueOrDefault(Stat.NoEnergyShieldRecovery) + 1;
+        }
+        if (state.SearingRuneUntil > now)
+        {
+            sources[Stat.BaseMaximumFireDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseMaximumFireDamageResistancePct) - 5;
+            sources[Stat.TravelSkillCooldownSpeedPlusPctFinalFromFireRune] = -50;
+        }
         if (state.EaterDrowning)
             sources[Stat.MovementVelocityPlusPct] = sources.GetValueOrDefault(Stat.MovementVelocityPlusPct) - 35;
         if (state.FearOrbFire)
@@ -871,7 +879,7 @@ static class AtlasBosses
         state.AstralAvalancheStacks = 0;
         state.MavenNoRegenActive = false;
         state.MavenNoRegenUntil = 0;
-        state.SearingRuneStacks = 0;
+        state.OnSearingRune = false;
         state.SearingRuneUntil = 0;
         state.EaterDrowning = false;
         state.FearOrbFire = false;
@@ -879,7 +887,7 @@ static class AtlasBosses
         foreach (ushort row in new[] { ZanaBubbleBuffRow, HungerDrowningRow, BlackStarSunlightRow, BlackStarMoonlightRow,
             MavenPunishmentRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow, EaterDrowningRow,
             EaterLivewireRow, EaterLaserRow, DreadTraumaRow, NeglectBeamDebuffRow, FearBeamDebuffRow, FearOrbFireRow })
-            player.Area.Buffs.Clear(player.Id, row);
+            player.Area.Buffs.ClearRow(player.Id, row);
     }
 
     /// <summary>Clears Atlas effect state only for players currently in <paramref name="area"/>, so stopping one area's
