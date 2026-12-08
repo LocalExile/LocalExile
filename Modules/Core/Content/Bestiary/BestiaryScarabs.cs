@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Bestiary;
@@ -54,11 +55,18 @@ public static partial class BestiaryTables
     {
         if (PlanForOrdinary(areaId, level, random, stats) is not { } ordinary) return null;
         var reds = ordinary.Reds.ToList();
-        Add(Math.Max(0, stats.GetValueOrDefault(Stat.MapAdditionalRedBeasts)), redPool);
+        if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapRedBeastsSpawnedInPairsChancePct), 100, random))
+            reds.AddRange(ordinary.Reds);
+        int extra = Math.Max(0, stats.GetValueOrDefault(Stat.MapAdditionalRedBeasts));
+        if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAdditionalRedBeastChancePct), 100, random))
+            extra = (int)Math.Min(256, (long)extra + 1);
+        Add(extra, redPool);
         foreach (var lure in Lures) Add(Math.Max(0, stats.GetValueOrDefault(lure.Stat)), LurePool(lure.Family));
         if (stats.GetValueOrDefault(Stat.MapBestiaryAreaContainsBlackMorrigan) > 0 && BlackMorrigan is { } morrigan)
             reds.Add(morrigan);
-        return ordinary with { Reds = reds };
+        var yellow = ordinary.YellowPool.Count == 0 ? 0
+            : Math.Clamp((long)ordinary.Yellow + stats.GetValueOrDefault(Stat.MapEinharMissionAdditionalYellows), 0, 256);
+        return ordinary with { Reds = reds, Yellow = (int)yellow };
 
         void Add(int count, IReadOnlyList<RedKind> pool)
         {
