@@ -24,6 +24,9 @@ public static partial class Game
         foreach (string effect in new[] { "HolyFlameTotem", "HolyFlameTotemAltX", "HolyFlameTotemRoyale" })
             definitions[effect] = SkillProjectileDefinition(effect, holyFlameProjectile,
                 SkillProjectileParameters(effect, holyFlameProjectile));
+        const string lightningTrap = "Metadata/Projectiles/LightningTrap";
+        definitions["VaalLightningTrap"] = SkillProjectileDefinition("VaalLightningTrap", lightningTrap,
+            SkillProjectileParameters("VaalLightningTrap", lightningTrap));
         const string shrapnelBallista = "Metadata/Projectiles/CrossbowShotgunProjectile";
         definitions[SteelShrapnelBallistaEffect] = SkillProjectileDefinition(SteelShrapnelBallistaEffect, shrapnelBallista,
             SkillProjectileParameters(SteelShrapnelBallistaEffect, shrapnelBallista));

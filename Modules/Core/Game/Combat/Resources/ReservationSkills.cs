@@ -538,7 +538,11 @@ public static partial class Game
             TickHeraldHiveLocked(player, now);
             ReservationArcticTrailLocked(player, now);
             LeaveBootGroundsLocked(player, now);
-            if (IsMonsterRunner(player)) TickBootGroundsLocked(player, now);
+            if (IsMonsterRunner(player))
+            {
+                TickBootGroundsLocked(player, now);
+                TickPlayerShockedGroundsLocked(player, now);
+            }
             SpiderAspectTickLocked(player, now);
             MadnessExplosionsLocked(player, now);
         }

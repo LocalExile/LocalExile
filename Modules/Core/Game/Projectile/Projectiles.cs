@@ -1763,8 +1763,12 @@ public static partial class Game
                 else
                     flightRays[p.Id] = new ProjectileAimHeight.Ray(p.Position, p.Direction.Unit, currentSteps, 0);
             }
-            else if (value.Kind == ProjectileEventKind.End && flightRays.Remove(p.Id, out var removedRay))
-                endRay = removedRay;
+            else if (value.Kind == ProjectileEventKind.End)
+            {
+                if (flightRays.Remove(p.Id, out var removedRay))
+                    endRay = removedRay;
+                OnRound4ProjectileEndLocked(Player, value);
+            }
             // The client draws its own primary projectiles of a skill use; the server still simulates them (contacts,
             // areas and continuation children, which do get objects). Client-predicted zig-zag secondaries stay hidden too.
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.HideVisual) return;
