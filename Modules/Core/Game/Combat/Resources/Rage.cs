@@ -45,7 +45,8 @@ public static partial class Game
             stats[Stat.CastSpeedPlusPct] = ActorScale.Saturate(
                 (long)RageStat(stats, Stat.CastSpeedPlusPct) + rageAttackSpeed);
         long increased = (grantsCastSpeed ? 0L : rageAttackSpeed)
-            + CorpsePactSpeed(player, stats, AreaTime(player));
+            + CorpsePactSpeed(player, stats, AreaTime(player))
+            + LabBootEnchantMechanics.AttackSpeedOnKill(player, stats, AreaTime(player));
         if (RageStat(stats, Stat.AttackSpeedPlusPctPerMinionUpTo80Pct) is int perMinion and > 0)
             increased += Math.Min(80L, (long)perMinion * stats.GetValueOrDefault(Stat.NumberOfActiveMinions));
         if (increased != 0)

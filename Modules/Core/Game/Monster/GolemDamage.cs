@@ -249,7 +249,9 @@ public static partial class Game
             now: now, cannotCrit: MonsterAttackCannotCrit(player, source, attack),
             additionalCritical: BrittleCriticalChance(m, now), baseCritPermyriad: baseCrit)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
-                * TauntedHitAgainstMinion(player, attacker, source, g, now) * SigilEnemyDamageFactor(player, source, now)
+                * TauntedHitAgainstMinion(player, attacker, source, g, now)
+                * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)
+                * SigilEnemyDamageFactor(player, source, now)
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         if (!reflectedPhysical && source.Ignites.ActivePhysicalConversion(now) is > 0 and var conversion)
             rolled = rolled.Convert(DamageStats.Conversion(

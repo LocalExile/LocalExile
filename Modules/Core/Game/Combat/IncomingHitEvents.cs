@@ -155,7 +155,11 @@ public static partial class Game
         ResetFragileRegrowthOnHitLocked(player, now);
         RollMovementOnHitLocked(player);
         if (enemy && player.PlayerLife > 0) TriggerMaxLifeAoeFireWhenHitLocked(player, stats, now);
-        if (critical) player.LastCritTakenAt = now;
+        if (critical)
+        {
+            player.LastCritTakenAt = now;
+            player.RecentEvents.Record(LabBootEnchantMechanics.TakenCritRecently, now);
+        }
         if (blocked)
         {
             player.RecentEvents.Record(StatConditions.Blocked, now);
