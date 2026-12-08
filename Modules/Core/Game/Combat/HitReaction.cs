@@ -19,6 +19,8 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     public Action? OnStun { get; init; }
     public Action<double>? OnStunAt { get; init; }
     public Action<double>? OnStunDuration { get; init; }
+    /// <summary>The stun was already rolled for this hit and failed (see <see cref="Game.StunCullsLocked"/>).</summary>
+    public bool Failed { get; init; }
 }
 
 /// <summary>
@@ -44,7 +46,7 @@ public static class HitReaction
 
     public static double Chance(StunHit hit, double maxLife)
     {
-        if (hit.Damage <= 0) return 0;
+        if (hit.Damage <= 0 || hit.Failed) return 0;
         if (hit.Guaranteed) return 100;
         double reduction = hit.ThresholdReductionPct;
         if (reduction > 75) reduction = 75 + 25 * (reduction - 75) / (reduction - 50);
@@ -59,15 +61,22 @@ public static class HitReaction
         * (hit.Melee ? 1.5 : 1) / Math.Max(.01, 1 + m.Mods.Effects[Stat.BaseStunRecoveryPlusPct] / 100.0);
 
     /// <summary>Rolls the stun; true when a new recovery started (<c>FlinchUntil</c>), to present. Call in the area's frame.</summary>
-    public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
+    public static bool CanStun(SpawnedMonster m, double now)
     {
         if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || now < m.StunImmuneUntil) return false;
         // cannot_be_stunned_while_stunned (the Atlas Memory Incarnations): no stun lands, or extends one, during recovery.
         if (now < m.FlinchUntil && BossMods.NoStunWhileStunned(m.Variety)) return false;
         if (m.StunImmuneSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
             && now >= m.SwingOrderedAt && now < m.BusyUntil) return false;
-        double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
-        if (random.NextDouble() * 100 >= Chance(hit, threshold)) return false;
+        return true;
+    }
+
+    public static double Threshold(SpawnedMonster m) => m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
+
+    public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
+    {
+        if (!CanStun(m, now)) return false;
+        if (random.NextDouble() * 100 >= Chance(hit, Threshold(m))) return false;
         hit.OnStun?.Invoke();
         hit.OnStunAt?.Invoke(now);
         if (hit.Owner is { } owner)
@@ -145,6 +154,25 @@ public static partial class Game
         int? localStunReduction = null, string? weaponClass = null) =>
         OwnerStun(player, -1, m, damage, mitigated, melee, spell, critical, playerStats, own, lifeBefore,
             localStunReduction, weaponClass);
+
+    /// <summary>"Hits that Stun Enemies have Culling Strike": the stun is rolled here, ahead of the hit's damage, so the
+    /// same hit can cull. A success makes the stun certain and lifts the cull threshold to 10%; a failure cancels it.
+    /// Returns the cull to apply. Call under the Monsters lock.</summary>
+    public static Cull StunCullsLocked(ref StunHit stun, Cull cull, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? own, double now, Random random)
+    {
+        if (playerStats.GetValueOrDefault(Stat.StunsHaveCullingStrike) + (own?.GetValueOrDefault(Stat.StunsHaveCullingStrike) ?? 0) <= 0
+            || stun.Damage <= 0 || stun.Failed || cull.CannotKill)
+            return cull;
+        if (!HitReaction.CanStun(m, now)) return cull;
+        if (random.NextDouble() * 100 >= HitReaction.Chance(stun, HitReaction.Threshold(m)))
+        {
+            stun = stun with { Failed = true };
+            return cull;
+        }
+        stun = stun with { Guaranteed = true };
+        return cull with { Threshold = Math.Max(cull.Threshold, 10) };
+    }
 
     static StunHit OwnerStun(Player player, int effect, SpawnedMonster m, int damage, DamagePacket mitigated, bool melee,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own,
