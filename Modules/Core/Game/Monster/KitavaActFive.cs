@@ -188,10 +188,16 @@ static class KitavaActFive
         public async Task Bind(Player c)
         {
             players.RemoveAll(p => p.Closed || p.LeavingArea);
-            if (!players.Contains(c)) { players.Add(c); foreach (var fx in visuals) await CreateFx(c, fx); }
-            if (bound.Add(c) && Awake(c) && SkillsFor(c, body.Variety!, body.Level) is { } skills)
+            // A joining client is written the fight's effects by the area's own records (AreaObjectRecords.Join): creating
+            // them again here gave it a second 0x02bb for each, and a shared record for every other client too.
+            if (!players.Contains(c)) players.Add(c);
+            if (Awake(c) && bound.Add(c) && SkillsFor(c, body.Variety!, body.Level) is { } skills)
             {
-                await SendWorldRecord(c, id, InstanceEntities.PlayerSkillsChange(id, skills, []), "[Kitava A5] native actor skills");
+                // This player's own view of the fight: written to that player alone.
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = c;
+                try { await SendWorldRecord(c, id, InstanceEntities.PlayerSkillsChange(id, skills, []), "[Kitava A5] native actor skills"); }
+                finally { Program.ViewOf.Value = previousView; }
             }
         }
         Task All(uint target, byte[] bytes, bool actor = false) => All(target, new[] { bytes }, actor);
@@ -256,7 +262,8 @@ static class KitavaActFive
             {
                 initialized = true;
                 var sign = new Visual(c.TakeObjectId(), signAt, "Metadata/QuestObjects/Act5/SignOfPurity/SignOfPurity.ao", 0, double.PositiveInfinity);
-                signId = sign.Id; visuals.Add(sign); foreach (var p in Present) await CreateFx(p, sign);
+                // One shared create: every client in the area is written it in the frame (one per player gave each N).
+                signId = sign.Id; visuals.Add(sign); if (Present.FirstOrDefault() is { } any) await CreateFx(any, sign);
                 if (stage == 0)
                 {
                     body.EntranceGrace = true;
@@ -296,6 +303,7 @@ static class KitavaActFive
                     {
                         heart.Life = heart.MaxLife / 2;
                         heart.LifePhases!.Begin(heart.Life, heart.MaxLife); heart.LifePhases.Finish();
+                        await All(heartId, InstanceProtocol.LifeUpdate(heartId, heart.Life));
                     }
                 }
                 heart.EntranceGrace = false; heart.LifePhases ??= Phases(heart.Variety!);

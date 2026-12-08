@@ -177,16 +177,22 @@ sealed class Act2 : Act
                 On.Blocker(Caverns, Act2Objects.ApexDoorBlocker, 4, "a2b-SeenApexReward"),
                 On.Entered(AncientPyramid, "a2q8-SeenPyramid"),
                 On.Near(AncientPyramid, Act2Objects.DarkAltar, "a2q8-SeenAltar"),
-                On.Object(AncientPyramid, Act2Objects.DarkAltar, VaalOversoul.AltarUsed),
+                new ObjectRule(AncientPyramid, Act2Objects.DarkAltar, VaalOversoul.AltarUsed) { TransitionedTo = 2 },
                 On.UsedWith(AncientPyramid, Act2Objects.DarkAltar, ["a2q8-HaveApex"], "a2q8-PlacedApex", VaalOversoul.AltarUsed),
                 On.UsedWith(AncientPyramid, Act2Objects.DarkAltar, ["a2q8-PlacedApex"], VaalOversoul.AltarUsed),
                 On.Spawns(AncientPyramid, Act2Objects.DarkAltar, Act2Monsters.VaalOversoul),
                 On.Seen(AncientPyramid, Act2Monsters.VaalOversoul, "a2q8-SeenShadowMonster"),
                 On.Killed(AncientPyramid, Act2Monsters.VaalOversoul, "a2q8-KilledShadowMonster", "FinishedVaalOversoulQuest"),
-                On.Object(AncientPyramid, Act2Objects.PyramidDoor, VaalOversoul.Defeated),
+                // The door and the exit to The City of Sarn follow the character's kill, not this instance's 20 s death
+                // sequence (VaalOversoul.Defeated is an instance flag): a character who killed him and comes back in
+                // another instance (a relog, a death and a resurrect, a town portal, a party member's fresh instance, one
+                // that timed out) would else find the door shut and no exit, and would have to place The Apex and fight
+                // him again to reach Act 3. The client's own gate for The City of Sarn is the same flag (WorldAreas
+                // EndQuestFlags row 473), so an exit shown to a player who did not kill him would be refused anyway.
+                On.Object(AncientPyramid, Act2Objects.PyramidDoor, "a2q8-KilledShadowMonster"),
                 On.Object(AncientPyramid, "Metadata/QuestObjects/Inca/IncaBossRoomEffect", VaalOversoul.Defeated),
                 On.Object(AncientPyramid, "Metadata/QuestObjects/Inca/IncaPyramidRockSpawner", VaalOversoul.Defeated),
-                On.Exit(AncientPyramid, CityOfSarn, VaalOversoul.Defeated),
+                On.Exit(AncientPyramid, CityOfSarn, "FinishedVaalOversoulQuest"),
             },
         ];
 }

@@ -186,8 +186,12 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
     public (ushort Area, uint Ticket) AssignStart(LoginServerSession session, LoginLink link)
     {
         string character = session.CharacterName ?? "?";
-        // Explicitly selected homes take precedence; characters without a choice retain town progression.
-        ushort area = loginHideout?.Invoke(character) ?? WorldAreaTowns.LoginArea(session.CharacterLastTown, _towns);
+        // Explicitly selected homes take precedence only after the character has reached a town; pre-town characters
+        // (Twilight Strand, LastTown unset or not a known town) must never spawn in a hideout with no way out.
+        ushort town = WorldAreaTowns.LoginArea(session.CharacterLastTown, _towns);
+        ushort area = town != WorldAreaTowns.StartingAreaHash
+            ? loginHideout?.Invoke(character) ?? town
+            : town;
         if (accounts is not null)
         {
             var canonical = accounts.FindCharacter(character);
@@ -412,10 +416,16 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             case "list":
             {
                 var list = registry.List(req.Area, info.Character, info.League?.Name, info.League?.Ssf ?? false,
-                        info.CharacterId?.ToString("N"))
+                        info.CharacterId?.ToString("N"), req.Party)
                     .Select(i => new ControlInstance(i.Id, i.Created.ToUnixTimeSeconds(), (int)registry.TimeLeft(i).TotalSeconds, [.. i.Players]))
                     .ToList();
                 return new ControlResponse { Ok = true, Area = req.Area, IsTown = registry.IsTown(req.Area), Instances = list };
+            }
+            case "exists":
+            {
+                bool exists = req.Instance != 0 && registry.Exists(req.Instance, req.Area, info.Character,
+                    info.League?.Name, info.League?.Ssf ?? false, info.CharacterId?.ToString("N"));
+                return new ControlResponse { Ok = true, Area = req.Area, Instance = exists ? req.Instance : 0, Exists = exists };
             }
             case "transfer":
             {
@@ -428,8 +438,11 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                         || !string.Equals(link.Session.CharacterLeague?.Name, info.League?.Name, StringComparison.OrdinalIgnoreCase))
                         return new ControlResponse { Ok = false, Error = "login connection changed" };
                     inst = req.Instance != 0
-                        ? registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
-                            req.Area, info.CharacterId?.ToString("N"))
+                        ? (req.CheckVisibility || req.Party is not null
+                            ? registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
+                                req.Area, info.CharacterId?.ToString("N"), req.Party, checkVisibility: true)
+                            : registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
+                                req.Area, info.CharacterId?.ToString("N")))
                         : !string.IsNullOrWhiteSpace(req.Owner)
                             && !string.Equals(req.Owner, info.Character, StringComparison.OrdinalIgnoreCase)
                             ? registry.EnterPersonal(req.Area, info.Character, req.Owner, info.League?.Name, info.League?.Ssf ?? false,
@@ -497,6 +510,37 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                         if (_links.TryRemove(info.Character, out var link)) link.ClearSelection(info.Character);
                     }
                     registry.Leave(info.Instance, info.Character);
+                }
+                return new ControlResponse { Ok = true };
+            }
+            case "release":
+            {
+                // A destination ticket the move never used: the client closed or exited to character selection while
+                // "Entering <area>" was up, or the Gateway could not prepare the destination. Auth had already moved the
+                // character into the destination instance, so put it back into the instance it is still playing in
+                // (req.Instance / req.Area) and keep its login session: a "leave" for the newest ticket ends the session
+                // (_latest and _links), and every later area change is then refused with "login connection changed" until
+                // the player re-enters the character.
+                lock (_lifecycle)
+                {
+                    if (!_tickets.TryRemove(req.Ticket, out var released)) return new ControlResponse { Ok = true };
+                    bool back = req.Instance != 0 && registry.EnterExisting(req.Instance, released.Character, released.League?.Name,
+                        released.League?.Ssf ?? false, req.Area, released.CharacterId?.ToString("N")) is not null;
+                    if (!back) registry.Leave(released.Instance, released.Character);
+                    if (_latest.TryGetValue(released.Character, out uint latest) && latest == req.Ticket)
+                    {
+                        // The ticket the connection still holds: the newest other one of this character's login session.
+                        uint? held = _tickets.Where(kv => kv.Value.Character == released.Character && kv.Value.PlayTicket == released.PlayTicket)
+                            .OrderByDescending(kv => kv.Value.Issued).Select(kv => (uint?)kv.Key).FirstOrDefault();
+                        if (held is uint ticket) _latest[released.Character] = ticket;
+                        else
+                        {
+                            _latest.TryRemove(released.Character, out _);
+                            if (_links.TryRemove(released.Character, out var link)) link.ClearSelection(released.Character);
+                        }
+                    }
+                    Console.WriteLine($"[auth] {released.Character}: released unused ticket 0x{req.Ticket:x8}; " +
+                        (back ? $"back in instance {req.Instance}" : $"left instance {released.Instance}"));
                 }
                 return new ControlResponse { Ok = true };
             }

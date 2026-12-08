@@ -43,6 +43,7 @@ public static class WorldLoader
         Step("item types", () => Program.Items = new());
         if (Program.Items.Error is { } error) log?.Invoke($"[gateway] game data: item reference data unavailable: {error}");
         Step("item rolls", () => Program.Rolls = new(Program.Items));
+        Step("delve crafting tables", CurrencyEffects.LoadGameData);
         Step("crafting bench", () => Program.Bench = new(Program.Items, Program.Rolls));
         Step("passive tree", () => Program.Passives = new());
         Step("character stats", CharacterStats.LoadGameData);

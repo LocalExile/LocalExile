@@ -50,6 +50,31 @@ public sealed partial class DelveModule : IModule
     /// <summary>The Azurite Mine Encampment (<c>WorldAreas</c> Delve_Hub).</summary>
     public const ushort Hub = 0x8b9b;
     const string HubId = "Delve_Hub";
+    const string MineId = "Delve_Main";
+    const string NikoNpc = "Metadata/NPC/League/Delve/DelveMiner";
+    static readonly TownNpcs.Town HighgateAct4 = TownWith(0xb63e, new TownNpcs.Line(NikoNpc, 139, 361, 1.11794f));
+    static readonly TownNpcs.Town HighgateAct9 = TownWith(0x23f3, new TownNpcs.Line(NikoNpc, 164, 231, 1.00123f));
+    static readonly TownNpcs.Town Oriath = TownWith(0xf580, new TownNpcs.Line(NikoNpc, 321, 433, -0.598538f));
+    static readonly TownNpcs.Town KaruiShores = TownWith(0xb4e7, new TownNpcs.Line(NikoNpc, 636, 545, -0.983783f));
+
+    static TownNpcs.Town TownWith(ushort area, params TownNpcs.Line[] lines)
+    {
+        var town = TownNpcs.Of(area)!;
+        return new(area, town.AreaId, town.Parts[0].Room, lines);
+    }
+
+    static IReadOnlyList<NpcCatalog.Placement> ExtraTownNpcs(Player player)
+    {
+        var town = player.Layout.Hash switch
+        {
+            0xb63e => HighgateAct4,
+            0x23f3 => HighgateAct9,
+            0xf580 => Oriath,
+            0xb4e7 => KaruiShores,
+            _ => null,
+        };
+        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+    }
     /// <summary>Where a module saves the league account's equipment and sulphite.</summary>
     public const string EquipmentKey = "delve", SulphiteKey = "delve.sulphite", DepthKey = "delve.depth", ReturnAreaKey = "delve.return";
 
@@ -66,6 +91,7 @@ public sealed partial class DelveModule : IModule
     sealed class State
     {
         public uint Crawler;
+        public byte? CrawlerMinimapIndex;
         public (int X, int Y) CrawlerCell;
         public readonly List<uint> Blockers = [];
         public readonly List<uint> Attachments = [];
@@ -113,7 +139,8 @@ public sealed partial class DelveModule : IModule
 
     async Task VisitMineEncampment(Player player, string why)
     {
-        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite))
         {
             await PlayerOf(player).Tell("You must complete Niko's quests to unlock the Mine Encampment.");
@@ -222,6 +249,11 @@ public sealed partial class DelveModule : IModule
         RegisterTrips(module);
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) =>
             npc.Id.StartsWith("Metadata/NPC/League/Delve/", StringComparison.Ordinal));
+        GameEvents.ExtraTownNpcs.Add(module.Manifest.Id, ExtraTownNpcs);
+        GameEvents.PortalBlocked.Add(module.Manifest.Id, player => player.Layout.Id is MineId or HubId);
+        GameEvents.CheckpointResurrectBlocked.Add(module.Manifest.Id, player => player.Layout.Id == MineId);
+        GameEvents.ResurrectDestination.Add(module.Manifest.Id, (player, _) =>
+            player.Layout.Id == MineId ? new PendingTransfer(Hub, 0, false, AtWaypoint: true) : null);
         GameEvents.Packet(InstanceWaypoints.VisitDelveHubId).Add(module.Manifest.Id, async (player, _) =>
         {
             await VisitMineEncampment(player, "World panel Mine Encampment pin");
@@ -541,7 +573,7 @@ public sealed partial class DelveModule : IModule
             foreach (var (point, checkpointId, completed) in new[] { (rail.Points[0], id + 5, true), (rail.Points[^1], id + 4, savedDestination) })
             {
                 state.Checkpoints[checkpointId] = point;
-                await RemoveSceneObject(player, checkpointId);
+                await RemoveSceneObject(player, checkpointId, minimapIconComponent: 4);
                 await global::Game.SendWorldCreate(player, checkpointId, InstanceEntities.CreateObject(checkpointId, InstanceEntities.ObjectTypeHash(DelveMapViewerObject.MetadataPath),
                     new DelveCheckpointObject(point.X, point.Y, completed).Blob()), $"Delve checkpoint pad at {point}");
                 await global::Game.SendWorldRecord(player, checkpointId, InstanceProtocol.EnterWakeZone(checkpointId));
@@ -554,10 +586,14 @@ public sealed partial class DelveModule : IModule
             await ShowStartBoundary(player, state, rails!.Points[0]);
     }
 
-    static Task RemoveSceneObject(IPlayer modPlayer, uint id)
+    static Task RemoveSceneObject(IPlayer modPlayer, uint id) => RemoveSceneObject(modPlayer, id, null);
+
+    static async Task RemoveSceneObject(IPlayer modPlayer, uint id, byte? minimapIconComponent)
     {
         var player = PlayerOf(modPlayer);
-        return global::Game.SendWorldRemoval(player, id);
+        if (minimapIconComponent is byte mi)
+            await global::Game.SendWorldRecord(modPlayer, id, InstanceEntities.HideMinimapIcon(id, mi));
+        await global::Game.SendWorldRemoval(player, id);
     }
 
     async Task OpenChart(IModuleContext module, IPlayer player)
@@ -578,7 +614,8 @@ public sealed partial class DelveModule : IModule
     static async Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool roaming)
     {
         uint id = state.Crawler;
-        await RemoveSceneObject(player, id);
+        await RemoveSceneObject(player, id, state.CrawlerMinimapIndex ?? 4);
+        state.CrawlerMinimapIndex = roaming ? (byte)8 : (byte)4;
         foreach (uint part in Enumerable.Range(1, 3).Select(n => id + (uint)n))
             await RemoveSceneObject(player, part);
         state.Attachments.Clear();

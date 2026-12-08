@@ -9,6 +9,9 @@ public static partial class Game
     // Display-case items are strictly league-scoped in PersonalStashOf(player) so characters in different leagues
     // (Standard / Hardcore / SSF / Ruthless / Challenge) can never transfer items through a shared hideout.
     const string LeagueDisplayCasesKey = "game.hideout-display-cases.v1";
+    // Guild hideout display-case items are stored per league inside the guild hideout container so guild editing checks
+    // guild storage (never the officer's personal hideout) while preserving strict league isolation.
+    const string GuildDisplayCasesKey = "game.guild-hideout-display-cases.v1";
     public const int MaxHideoutDecorations = 750;
     public sealed record SavedHideoutDecoration(string Key, uint Hash, int X, int Y, float Rotation,
         byte Variation = 0, bool Mirrored = false);
@@ -54,6 +57,20 @@ public static partial class Game
         Console.WriteLine($"[hideout] initialized shared account home from {owner.Name}: {save.SelectedHideout}");
     });
 
+    /// <summary>Whether <paramref name="player"/> is currently inside a shared guild hideout instance.</summary>
+    public static bool IsGuildHideoutInstance(Player player) =>
+        !player.Character.Ssf
+        && HideoutCatalog.ByArea(player.Layout.Hash) is not null
+        && player.InstanceOwner is { Length: > 0 } owner
+        && owner.StartsWith("guild:", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether <paramref name="player"/> belongs to the guild that owns the guild hideout they are in.</summary>
+    public static bool SameGuildHideoutOwner(Player player) =>
+        IsGuildHideoutInstance(player)
+        && GameEvents.ResolveGuildStorageKey(player) is { Length: > 2 } key
+        && key.StartsWith("g:", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(player.InstanceOwner, "guild:" + key[2..], StringComparison.OrdinalIgnoreCase);
+
     static string? HideoutAccount(Player player, bool instanceOwner)
     {
         string character = instanceOwner ? player.InstanceOwner ?? CharacterName(player) : CharacterName(player);
@@ -76,6 +93,20 @@ public static partial class Game
 
     static AccountHideoutProfile? SharedHideout(Player player, bool instanceOwner = false, bool create = false) => Saves.Atomically<AccountHideoutProfile?>(() =>
     {
+        if (instanceOwner && IsGuildHideoutInstance(player))
+        {
+            string guildOwner = player.InstanceOwner!;
+            var guildStore = AccountStash.ForGuildData(guildOwner, ItemsFor(player));
+            string? guildText = guildStore.ModuleData(AccountHideoutKey);
+            if (guildText is null)
+            {
+                var initial = new AccountHideoutProfile(player.Layout.Id, guildOwner, [], [], UnlockedAreas: []);
+                guildStore.ChangeModuleData(AccountHideoutKey, prior => prior ?? JsonSerializer.Serialize(initial));
+                guildText = guildStore.ModuleData(AccountHideoutKey);
+            }
+            return JsonSerializer.Deserialize<AccountHideoutProfile>(guildText!)
+                ?? throw new InvalidDataException("The guild hideout profile is empty.");
+        }
         if (HideoutAccount(player, instanceOwner) is not { } account) return null;
         var stash = AccountStash.For(account, ItemsFor(player));
         string? text = stash.ModuleData(AccountHideoutKey);
@@ -97,8 +128,10 @@ public static partial class Game
         }
         var profile = JsonSerializer.Deserialize<AccountHideoutProfile>(text!)
             ?? throw new InvalidDataException("The account hideout profile is empty.");
+        // Only a character that has entered the world is given the account's home (see EnteredWorld): writing it for one
+        // that has not would create its save before the start kit.
         if (!instanceOwner && !string.IsNullOrWhiteSpace(profile.Area)
-            && CharacterSaves.Load(CharacterName(player))?.SelectedHideout != profile.Area)
+            && CharacterSaves.Load(CharacterName(player)) is { } own && EnteredWorld(own) && own.SelectedHideout != profile.Area)
             CharacterSaves.SetSelectedHideout(CharacterName(player), profile.Area);
         return profile;
     });
@@ -225,20 +258,37 @@ public static partial class Game
         return CreateAccountHideout(player, defaultArea);
     });
 
+    // Whether a character has reached a town and activated at least one waypoint, so it can leave a hideout again.
+    // Auth starts a character in the hideout its own save names (InstanceDirectory.AssignStart), so neither a
+    // never-logged-in alt nor a Twilight Strand alt with only its start kit / Strand visit may be given SelectedHideout.
+    static bool EnteredWorld(CharacterSaves.Save save) =>
+        save.Waypoints is { Count: > 0 };
+
     static void SynchronizeHomeSelection(string account, string area)
     {
         var store = new SqliteAccountStore(Saves.Db);
         if (store.FindAccount(account) is not { } identity) return;
         // Auth's existing home lookup remains compatible, including logins before a Game connection exists.
         foreach (var character in store.CharactersOf(identity.Id))
-            if (CharacterSaves.Load(character.Name)?.SelectedHideout != area)
+            if (CharacterSaves.Load(character.Name) is { } save && EnteredWorld(save) && save.SelectedHideout != area)
                 CharacterSaves.SetSelectedHideout(character.Name, area);
         foreach (var player in InGame.Keys.Where(c => string.Equals(c.Character.Account, account, StringComparison.OrdinalIgnoreCase)))
             player.Furniture = null;
     }
 
-    static void ChangeSharedHideout(Player player, Func<AccountHideoutProfile, AccountHideoutProfile> change) => Saves.Atomically(() =>
+    static void ChangeSharedHideout(Player player, Func<AccountHideoutProfile, AccountHideoutProfile> change, bool instanceOwner = false) => Saves.Atomically(() =>
     {
+        if (instanceOwner && IsGuildHideoutInstance(player))
+        {
+            string guildOwner = player.InstanceOwner!;
+            var guildProfile = SharedHideout(player, instanceOwner: true, create: true);
+            if (guildProfile is null) return;
+            AccountStash.ForGuildData(guildOwner, ItemsFor(player)).ChangeModuleData(AccountHideoutKey, text =>
+                JsonSerializer.Serialize(change(text is null ? guildProfile : JsonSerializer.Deserialize<AccountHideoutProfile>(text)!)));
+            foreach (var peer in InGame.Keys.Where(c => string.Equals(c.InstanceOwner, guildOwner, StringComparison.OrdinalIgnoreCase)))
+                peer.Furniture = null;
+            return;
+        }
         var profile = SharedHideout(player, create: true);
         if (profile is null || player.Character.Account is not { } account) return;
         AccountStash.For(account, ItemsFor(player)).ChangeModuleData(AccountHideoutKey, text =>
@@ -263,14 +313,18 @@ public static partial class Game
 
     public static void SetAccountHideoutPlacement(Player player, string area, string key, HideoutPlacement position)
     {
-        if (player.Character.Account is null) { CharacterSaves.SetHideoutPlacement(CharacterName(player), area, key, position); return; }
+        if (!IsGuildHideoutInstance(player) && player.Character.Account is null)
+        {
+            CharacterSaves.SetHideoutPlacement(CharacterName(player), area, key, position);
+            return;
+        }
         ChangeSharedHideout(player, p =>
         {
             var areas = new Dictionary<string, Dictionary<string, HideoutPlacement>>(p.Placements);
             var positions = areas.TryGetValue(area, out var old) ? new Dictionary<string, HideoutPlacement>(old) : [];
             positions[key] = position; areas[area] = positions;
             return p with { Placements = areas };
-        });
+        }, instanceOwner: true);
     }
 
     public static IReadOnlyList<CharacterSaves.SavedMonsterStatue> AccountMonsterStatues(Player player) =>
@@ -280,14 +334,18 @@ public static partial class Game
 
     public static void AddAccountMonsterStatue(Player player, CharacterSaves.SavedMonsterStatue statue)
     {
-        if (player.Character.Account is null) { CharacterSaves.AddMonsterStatue(CharacterName(player), player.Layout.Id, statue); return; }
+        if (!IsGuildHideoutInstance(player) && player.Character.Account is null)
+        {
+            CharacterSaves.AddMonsterStatue(CharacterName(player), player.Layout.Id, statue);
+            return;
+        }
         ChangeSharedHideout(player, p =>
         {
             var areas = new Dictionary<string, List<CharacterSaves.SavedMonsterStatue>>(p.Statues);
             var list = areas.TryGetValue(player.Layout.Id, out var old) ? new List<CharacterSaves.SavedMonsterStatue>(old) : [];
             list.Add(statue); areas[player.Layout.Id] = list;
             return p with { Statues = areas };
-        });
+        }, instanceOwner: true);
     }
 
     public static IReadOnlyList<SavedHideoutDecoration> AccountHideoutDecorations(Player player) =>
@@ -295,7 +353,7 @@ public static partial class Game
 
     public static bool AddAccountHideoutDecoration(Player player, string area, SavedHideoutDecoration decoration)
     {
-        if (player.Character.Account is null) return false;
+        if (!IsGuildHideoutInstance(player) && player.Character.Account is null) return false;
         bool added = false;
         ChangeSharedHideout(player, p =>
         {
@@ -306,14 +364,14 @@ public static partial class Game
             areas[area] = list;
             added = true;
             return p with { Decorations = areas };
-        });
+        }, instanceOwner: true);
         return added;
     }
 
     public static bool UpdateAccountHideoutDecoration(Player player, string area, string key, HideoutPlacement position,
         byte variation, bool mirrored)
     {
-        if (player.Character.Account is null) return false;
+        if (!IsGuildHideoutInstance(player) && player.Character.Account is null) return false;
         bool updated = false;
         ChangeSharedHideout(player, p =>
         {
@@ -326,13 +384,13 @@ public static partial class Game
             areas[area] = list;
             updated = true;
             return p with { Decorations = areas };
-        });
+        }, instanceOwner: true);
         return updated;
     }
 
     public static bool RemoveAccountHideoutDecoration(Player player, string area, string key)
     {
-        if (player.Character.Account is null || DisplayCaseHasStoredItem(player, area, key)) return false;
+        if ((!IsGuildHideoutInstance(player) && player.Character.Account is null) || DisplayCaseHasStoredItem(player, area, key)) return false;
         bool removed = false;
         ChangeSharedHideout(player, p =>
         {
@@ -342,13 +400,13 @@ public static partial class Game
             removed = true;
             var areas = new Dictionary<string, List<SavedHideoutDecoration>>(p.Decorations) { [area] = list };
             return p with { Decorations = areas };
-        });
+        }, instanceOwner: true);
         return removed;
     }
 
     public static bool ClearAccountHideoutDecorations(Player player, string area, bool resetPlacements)
     {
-        if (player.Character.Account is null || HideoutHasStoredDisplayCaseItems(player, area)) return false;
+        if ((!IsGuildHideoutInstance(player) && player.Character.Account is null) || HideoutHasStoredDisplayCaseItems(player, area)) return false;
         ChangeSharedHideout(player, p =>
         {
             var decorations = p.Decorations is null ? new Dictionary<string, List<SavedHideoutDecoration>>() : new(p.Decorations);
@@ -363,7 +421,7 @@ public static partial class Game
                 devices?.Remove(area);
             }
             return p with { Placements = placements, Decorations = decorations, MapDevices = devices };
-        });
+        }, instanceOwner: true);
         return true;
     }
 
@@ -376,7 +434,7 @@ public static partial class Game
     /// <summary>Saves the hideout's map device variant (null: back to the template's) and where the device stands.</summary>
     public static void SetAccountMapDevice(Player player, SavedHideoutDecoration? device, HideoutPlacement? at)
     {
-        if (player.Character.Account is null) return;
+        if (!IsGuildHideoutInstance(player) && player.Character.Account is null) return;
         ChangeSharedHideout(player, p =>
         {
             var devices = p.MapDevices is null ? new Dictionary<string, SavedHideoutDecoration>() : new(p.MapDevices);
@@ -385,7 +443,7 @@ public static partial class Game
             if (at is not null)
                 placements[player.Layout.Id] = new(placements.GetValueOrDefault(player.Layout.Id) ?? []) { [MapDeviceKey] = at };
             return p with { MapDevices = devices, Placements = placements };
-        });
+        }, instanceOwner: true);
     }
 
     public static ushort? AccountHideoutMusic(Player player, string? area = null)
@@ -397,14 +455,14 @@ public static partial class Game
 
     public static void SetAccountHideoutMusic(Player player, string area, ushort musicRow)
     {
-        if (player.Character.Account is null) return;
+        if (!IsGuildHideoutInstance(player) && player.Character.Account is null) return;
         ChangeSharedHideout(player, p =>
         {
             var music = p.Music is null ? new Dictionary<string, ushort>() : new(p.Music);
             if (musicRow == InstanceHideoutEditing.DefaultMusicRow) music.Remove(area);
             else music[area] = musicRow;
             return p with { Music = music };
-        });
+        }, instanceOwner: true);
     }
 
     /// <summary>Atomically replaces an area's saved custom decorations, functional placements and optional music row
@@ -418,7 +476,7 @@ public static partial class Game
         IReadOnlyDictionary<string, HideoutPlacement> placements,
         IReadOnlyList<SavedHideoutDecoration> decorations, ushort? musicRow, SavedHideoutDecoration? device) => Saves.Atomically(() =>
     {
-        if (player.Character.Account is null || HideoutHasStoredDisplayCaseItems(player, area)) return false;
+        if ((!IsGuildHideoutInstance(player) && player.Character.Account is null) || HideoutHasStoredDisplayCaseItems(player, area)) return false;
         if (decorations.Count > MaxHideoutDecorations) return false;
         ChangeSharedHideout(player, p =>
         {
@@ -444,7 +502,7 @@ public static partial class Game
             if (device is not null)
                 devices = new Dictionary<string, SavedHideoutDecoration>(devices ?? []) { [area] = device };
             return p with { Placements = nextPlacements, Decorations = nextDecorations, Music = nextMusic, MapDevices = devices };
-        });
+        }, instanceOwner: true);
         return true;
     });
 
@@ -452,6 +510,14 @@ public static partial class Game
         stash.ModuleData(LeagueDisplayCasesKey) is { } text
             ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>(text)
             : null;
+
+    static Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>? ReadGuildDisplayCaseMap(AccountStash guildStore) =>
+        guildStore.ModuleData(GuildDisplayCasesKey) is { } text
+            ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>>(text)
+            : null;
+
+    static string GuildDisplayCaseLeague(Player player) =>
+        string.IsNullOrWhiteSpace(player.Character.League) ? "Standard" : player.Character.League.Trim();
 
     static IEnumerable<AccountStash> AccountLeagueStashes(Player player)
     {
@@ -473,6 +539,11 @@ public static partial class Game
 
     public static bool DisplayCaseHasStoredItem(Player player, string area, string key)
     {
+        if (IsGuildHideoutInstance(player))
+        {
+            var guildMap = ReadGuildDisplayCaseMap(AccountStash.ForGuildData(player.InstanceOwner!, ItemsFor(player)));
+            return guildMap?.Values.Any(areas => areas.GetValueOrDefault(area)?.ContainsKey(key) == true) == true;
+        }
         if (player.Character.Account is null) return false;
         foreach (var stash in AccountLeagueStashes(player))
             if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area)?.ContainsKey(key) == true) return true;
@@ -481,18 +552,55 @@ public static partial class Game
 
     public static bool HideoutHasStoredDisplayCaseItems(Player player, string area)
     {
+        if (IsGuildHideoutInstance(player))
+        {
+            var guildMap = ReadGuildDisplayCaseMap(AccountStash.ForGuildData(player.InstanceOwner!, ItemsFor(player)));
+            return guildMap?.Values.Any(areas => areas.GetValueOrDefault(area) is { Count: > 0 }) == true;
+        }
         if (player.Character.Account is null) return false;
         foreach (var stash in AccountLeagueStashes(player))
             if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area) is { Count: > 0 }) return true;
         return false;
     }
 
-    public static CharacterSaves.SavedItem? AccountDisplayCaseItem(Player player, string area, string key) =>
-        player.Character.Account is null ? null
+    public static CharacterSaves.SavedItem? AccountDisplayCaseItem(Player player, string area, string key)
+    {
+        if (IsGuildHideoutInstance(player))
+        {
+            var guildMap = ReadGuildDisplayCaseMap(AccountStash.ForGuildData(player.InstanceOwner!, ItemsFor(player)));
+            if (guildMap is null) return null;
+            string league = GuildDisplayCaseLeague(player);
+            foreach (var (savedLeague, areas) in guildMap)
+                if (string.Equals(savedLeague, league, StringComparison.OrdinalIgnoreCase))
+                    return areas.GetValueOrDefault(area)?.GetValueOrDefault(key);
+            return null;
+        }
+        return player.Character.Account is null ? null
             : ReadDisplayCaseMap(PersonalStashOf(player))?.GetValueOrDefault(area)?.GetValueOrDefault(key);
+    }
 
     public static bool SetAccountDisplayCaseItem(Player player, string area, string key, CharacterSaves.SavedItem? item)
     {
+        if (IsGuildHideoutInstance(player))
+        {
+            string league = GuildDisplayCaseLeague(player);
+            return AccountStash.ForGuildData(player.InstanceOwner!, ItemsFor(player)).ChangeModuleData(GuildDisplayCasesKey, text =>
+            {
+                var byLeague = text is null
+                    ? new Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>(StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>(
+                        JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>>(text) ?? [],
+                        StringComparer.OrdinalIgnoreCase);
+                var cases = byLeague.TryGetValue(league, out var existingLeague)
+                    ? new Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>(existingLeague)
+                    : [];
+                var areaCases = cases.TryGetValue(area, out var old) ? new Dictionary<string, CharacterSaves.SavedItem>(old) : [];
+                if (item is null) areaCases.Remove(key); else areaCases[key] = item;
+                if (areaCases.Count == 0) cases.Remove(area); else cases[area] = areaCases;
+                if (cases.Count == 0) byLeague.Remove(league); else byLeague[league] = cases;
+                return JsonSerializer.Serialize(byLeague);
+            });
+        }
         if (player.Character.Account is null) return false;
         return PersonalStashOf(player).ChangeModuleData(LeagueDisplayCasesKey, text =>
         {

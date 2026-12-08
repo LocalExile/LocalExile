@@ -7,12 +7,15 @@
 /// its walk-map capture of every town has every plain doodad of the room at exactly <see cref="Room.Cell"/> and
 /// <see cref="Room.Angle"/> of its line. The server objects of those lines (the NPCs) are the server's to create, so they
 /// go through the same placement. The rows below copy the .arm lines; nothing is measured by eye.
-/// <para>Which NPCs: the campaign NPCs of the room (Metadata/NPC/Act*, Epilogue) and the Rogue Harbour's.
-/// The Betrayal module places town Jun from these rooms' transforms. Not placed here: other
-/// league NPCs (Einhar, Niko, Alva, the Expedition four, Divinia, Cassia, Tane, Johan), the Tutorial NPC and Letters of
-/// Exile, quest-stage variants (only the first one is placed: Lady Dialla before she withers, Lilly by her ship in act 6;
-/// a stage a quest's rules pick stands in the list with the others: Oriath Docks' BannonTown and InnocenceTown) and
-/// Kirac and the Karui Shores' HelenaIntro (ControlZone types, which NpcObject writes now; not placed yet).</para>
+/// <para>Which NPCs: the campaign NPCs of the room (Metadata/NPC/Act*, Epilogue), the Rogue Harbour's, Kingsmarch's, and
+/// the Monastery's hub NPCs. League NPCs that appear in campaign towns (Einhar, Niko, Alva, Kurai, Jun, Cassia, Divinia,
+/// the Expedition four, Act 6–10 Faustus) are contributed by their owning content modules via
+/// <see cref="GameEvents.ExtraTownNpcs"/> and <see cref="PlacementsFor(Player, Line[])"/> so leagues without those
+/// modules never spawn them. Not placed here: the Tutorial NPC and Letters of Exile (Metadata/NPC/Info), quest-stage
+/// variants (only the first one is placed: Lady Dialla before she withers, Lilly by her ship in act 6; a stage a quest's
+/// rules pick stands in the list with the others: Oriath Docks' BannonTown and InnocenceTown) and the league props of the
+/// same rooms' lines, which NPCs.dat has no row for (Metadata/NPC/League/Expedition/TownStash and TownDoodad*,
+/// Metadata/MiscellaneousObjects/Necropolis/NecropolisLocker).</para>
 /// <para>Several NPCs stand on cells the client's walk map marks blocked (on stalls, platforms and piers: Hargan in
 /// both Sarn Encampments, Grigor, Highgate's Petarus and Vanja and Tasuni in both acts, Act 6's Sin and Lilly, Act 7's
 /// and Act 8's Sin) or on edge cells (Tarkleigh, Eramir, Silk, Helena, Irasha …). They are placed as the room has them;
@@ -197,7 +200,7 @@ public static class TownNpcs
             new(Npc + "Act10/Lilly", 448, 364, -0.0830655f, Model: "Metadata/NPC/Act5/Lilly.ao"),
         ]),
         // epilogue.dgr: the nodes "fountain" and "entrance_04" (both I) among generated nodes; the client placed the rooms
-        // at (299, 299) and (161, 851) (seed 1). Commander Kirac (332, 380) is not placed yet.
+        // at (299, 299) and (161, 851) (seed 1).
         new(0xf580, "2_11_town",
         [
             new(new("Metadata/Terrain/Act11/Town/Rooms/Unique/fountain.arm", 575, 575, 0, 299, 299, Seed: 1),
@@ -208,6 +211,7 @@ public static class TownNpcs
                 new(Npc + "Epilogue/Weylam", 344, 359, -1.83259f, Model: "Metadata/NPC/Act6/RotTooth.ao"),
                 new(Npc + "Epilogue/Lilly", 339, 369, -0.523599f, Model: "Metadata/NPC/Act5/Lilly.ao"),
                 new(Npc + "Epilogue/Lani", 333, 343, -2.09439f),
+                new(Npc + "Epilogue/Kirac", 332, 380, -0.392529f),
             ]),
             // A version 31 room: its lines have no 0 before the angle. Helena as in the Karui Shores (state 2).
             new(new("Metadata/Terrain/Act11/Town/Rooms/Unique/entrance_04.arm", 851, 575, 0, 161, 851, Seed: 1),
@@ -299,6 +303,38 @@ public static class TownNpcs
     ];
 
     public static Town? Of(ushort area) => All.FirstOrDefault(t => t.Area == area);
+
+    /// <summary>Transforms module-owned room NPC lines for a town using that town's room placement (or dynamic rooms
+    /// from level generation). When <paramref name="arm"/> is omitted, uses the town's first room.</summary>
+    public static List<NpcCatalog.Placement> PlacementsFor(ushort area, uint seed,
+        IReadOnlyList<GameServer.Data.Terrain.Generation.PlacedArmRoom>? rooms,
+        IReadOnlyList<Line> lines, string? arm = null)
+    {
+        if (lines.Count == 0 || Of(area) is not { } town) return [];
+        var part = arm is null
+            ? town.Parts.FirstOrDefault()
+            : town.Parts.FirstOrDefault(p => string.Equals(p.Room.Arm, arm, StringComparison.OrdinalIgnoreCase));
+        if (part is null) return [];
+        var room = part.Room;
+        if (rooms is { Count: > 0 }
+            && rooms.FirstOrDefault(r => string.Equals(r.Path, room.Arm, StringComparison.OrdinalIgnoreCase)) is { } placed)
+        {
+            room = room with { OffsetX = placed.X, OffsetY = placed.Y, Code = placed.Code, Seed = null };
+        }
+        else if (room.Seed is uint known && known != seed)
+        {
+            return [];
+        }
+        return [.. new Part(room, [.. lines]).Placements()];
+    }
+
+    /// <summary>Transforms module-owned room NPC lines for the player's current town (its first room).</summary>
+    public static List<NpcCatalog.Placement> PlacementsFor(Player player, params Line[] lines) =>
+        PlacementsFor(player.Layout.Hash, player.Seed, player.Layout.Level?.Rooms, lines);
+
+    /// <summary>Transforms module-owned room NPC lines for a named room of the player's current town.</summary>
+    public static List<NpcCatalog.Placement> PlacementsFor(Player player, string arm, params Line[] lines) =>
+        PlacementsFor(player.Layout.Hash, player.Seed, player.Layout.Level?.Rooms, lines, arm);
 
     /// <summary>The model a town room gives an NPC whose type has none or another (for /npc), else null.</summary>
     public static string? ModelOf(string id) =>

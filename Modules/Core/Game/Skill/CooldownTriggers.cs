@@ -11,6 +11,9 @@ public static partial class Game
     {
         public readonly Dictionary<ushort, CooldownTrigger> Active = [];
         public readonly Dictionary<ushort, double> NextTriggerAt = [];
+        // What a wholesale end took (death, a town, an area change): the intent to run again once the character can, the
+        // way the auras keep theirs (CharacterSaves.ActiveAuras). A trigger the player turned off is not remembered.
+        public readonly List<CarriedCooldownTrigger> Remembered = [];
         public int Mana, Life;
     }
     sealed record CarriedCooldownTrigger(GemSkillIds.Gem Source, int Effect);
@@ -89,20 +92,62 @@ public static partial class Game
         GemSourceLifetimeCurrentLocked(player, id, trigger.Effect, trigger.Source)
         && SupportedSkill(player, id).RequirementsMet;
 
-    static void EndCooldownTrigger(Player player, CooldownTriggerState state, ushort id)
+    static string CooldownTriggerSaveKey(int effect, GemSkillIds.Gem source) =>
+        $"{effect}:{source.Host}:{source.Socket}";
+
+    static bool TryParseCooldownTriggerSaveKey(string raw, out int effect, out uint host, out int socket)
+    {
+        effect = 0; host = 0; socket = 0;
+        var parts = raw.Split(':');
+        return parts.Length == 3
+            && int.TryParse(parts[0], out effect)
+            && uint.TryParse(parts[1], out host)
+            && int.TryParse(parts[2], out socket);
+    }
+
+    static void EndCooldownTrigger(Player player, CooldownTriggerState state, ushort id, bool forgetSaved = false)
     {
         state.NextTriggerAt.Remove(id);
-        if (state.Active.Remove(id, out var held)) player.Area.Buffs.Clear(player.Id, held.Row, player.Id, tag: id);
+        if (state.Active.Remove(id, out var held))
+        {
+            player.Area.Buffs.Clear(player.Id, held.Row, player.Id, tag: id);
+            if (forgetSaved)
+                CharacterSaves.SetCooldownTriggerActive(CharacterName(player), CooldownTriggerSaveKey(held.Effect, held.Source.Key), false);
+        }
+    }
+
+    static void RememberCooldownTrigger(CooldownTriggerState state, CarriedCooldownTrigger entry)
+    {
+        if (!state.Remembered.Contains(entry)) state.Remembered.Add(entry);
+    }
+
+    static void PruneUnequippedRememberedLocked(Player player, CooldownTriggerState state)
+    {
+        if (state.Remembered.Count == 0 || player.Closed || player.LeavingArea) return;
+        var sources = PlayerSkillSourcesLocked(player);
+        for (int i = state.Remembered.Count - 1; i >= 0; i--)
+        {
+            var saved = state.Remembered[i];
+            if (sources.Any(s => s.Active && s.Effect == saved.Effect && s.Identity == saved.Source)) continue;
+            state.Remembered.RemoveAt(i);
+            CharacterSaves.SetCooldownTriggerActive(CharacterName(player), CooldownTriggerSaveKey(saved.Effect, saved.Source), false);
+        }
     }
 
     internal static bool ClearCooldownTriggersLocked(Player player, IReadOnlyCollection<ushort>? onlyIds = null)
     {
-        if (!CooldownTriggers.TryGetValue(player, out var state) || state.Active.Count == 0) return false;
+        if (!CooldownTriggers.TryGetValue(player, out var state)) return false;
+        if (onlyIds is not null) PruneUnequippedRememberedLocked(player, state);
+        if (state.Active.Count == 0) return false;
+        // The whole set ends (death, a town, an area change): what was running is remembered, not forgotten. A trigger
+        // whose gem left the equipment (onlyIds) is not, and neither is one the player turned off.
+        if (onlyIds is null)
+            foreach (var trigger in state.Active.Values) RememberCooldownTrigger(state, new(trigger.Source.Key, trigger.Effect));
         ushort[] targets = onlyIds is null
             ? [.. state.Active.Keys]
             : [.. state.Active.Keys.Where(onlyIds.Contains)];
         if (targets.Length == 0) return false;
-        foreach (ushort id in targets) EndCooldownTrigger(player, state, id);
+        foreach (ushort id in targets) EndCooldownTrigger(player, state, id, forgetSaved: onlyIds is not null);
         if (state.Active.Count == 0) { state.Mana = 0; state.Life = 0; }
         else (_, state.Mana, state.Life) = ReadCooldownTriggers(player, state);
         ClampReservedResources(player);
@@ -123,7 +168,7 @@ public static partial class Game
         if (buff.Row is not (AutomationBuffRow or AutoexertionBuffRow) || buff.Source != player.Id
             || !CooldownTriggers.TryGetValue(player, out var state)
             || !state.Active.TryGetValue(buff.SourceSkill, out var active) || active.Row != buff.Row) return false;
-        EndCooldownTrigger(player, state, buff.SourceSkill);
+        EndCooldownTrigger(player, state, buff.SourceSkill, forgetSaved: true);
         (_, state.Mana, state.Life) = ReadCooldownTriggers(player, state);
         ClampReservedResources(player);
         player.AuraStatsDirty = true;
@@ -175,23 +220,52 @@ public static partial class Game
 
     public static void CarryCooldownTriggers(Player player, uint ticket)
     {
-        if (player.Closed || player.RageRetired || player.PlayerLife == 0) return;
+        // Keep intent even on Resurrect in Town (when PlayerLife may have just transitioned from 0).
+        if (player.Closed || player.RageRetired) return;
         foreach (var (old, entry) in CarriedCooldownTriggers)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedCooldownTriggers.TryRemove(old, out _);
-        if (!CooldownTriggers.TryGetValue(player, out var state) || state.Active.Count == 0) return;
-        var active = state.Active.Values.Select(t => new CarriedCooldownTrigger(t.Source.Key, t.Effect)).ToArray();
+        if (!CooldownTriggers.TryGetValue(player, out var state) || state.Active.Count == 0 && state.Remembered.Count == 0) return;
+        var active = state.Active.Values.Select(t => new CarriedCooldownTrigger(t.Source.Key, t.Effect))
+            .Concat(state.Remembered).ToArray();
         if (active.Length > 0) CarriedCooldownTriggers.TryAdd(ticket, new(CharacterName(player), DateTime.UtcNow, active));
     }
 
     public static void RestoreCooldownTriggers(Player player)
     {
-        if (!CarriedCooldownTriggers.TryGetValue(player.Ticket, out var carry)
-            || carry.Character != CharacterName(player)
-            || !CarriedCooldownTriggers.TryRemove(new KeyValuePair<uint, CooldownTriggerTransfer>(player.Ticket, carry))) return;
-        if (player.PlayerLife == 0 || InTown(player) || DateTime.UtcNow - carry.At > TimeSpan.FromMinutes(5)) return;
-        var sources = PlayerSkillSourcesLocked(player);
+        CarriedCooldownTrigger[] toRestore;
+        if (CarriedCooldownTriggers.TryGetValue(player.Ticket, out var carry)
+            && carry.Character == CharacterName(player)
+            && CarriedCooldownTriggers.TryRemove(new KeyValuePair<uint, CooldownTriggerTransfer>(player.Ticket, carry)))
+        {
+            if (DateTime.UtcNow - carry.At > TimeSpan.FromMinutes(5)) return;
+            toRestore = carry.Active;
+        }
+        else
+        {
+            var savedKeys = CharacterSaves.RememberedCooldownTriggers(CharacterName(player));
+            if (savedKeys.Count == 0) return;
+            var sourcesForSave = PlayerSkillSourcesLocked(player);
+            var matched = new List<CarriedCooldownTrigger>();
+            foreach (string raw in savedKeys)
+            {
+                if (!TryParseCooldownTriggerSaveKey(raw, out int effect, out uint host, out int socket)) continue;
+                var source = sourcesForSave.FirstOrDefault(s => s.Active && s.Effect == effect
+                    && s.Identity.Host == host && s.Identity.Socket == socket);
+                if (source is not null) matched.Add(new(source.Identity, source.Effect));
+                else CharacterSaves.SetCooldownTriggerActive(CharacterName(player), raw, false);
+            }
+            if (matched.Count == 0) return;
+            toRestore = [.. matched];
+        }
         var state = CooldownTriggers.GetValue(player, static _ => new());
-        foreach (var saved in carry.Active)
+        if (player.PlayerLife == 0 || InTown(player))
+        {
+            // A town or a dead character cannot run them yet: the intent stays and the tick admits it when it can.
+            foreach (var entry in toRestore) RememberCooldownTrigger(state, entry);
+            return;
+        }
+        var sources = PlayerSkillSourcesLocked(player);
+        foreach (var saved in toRestore)
         {
             var source = sources.FirstOrDefault(s => s.Active && s.Effect == saved.Effect && s.Identity == saved.Source);
             if (source is null) continue;
@@ -230,7 +304,7 @@ public static partial class Game
             activated = !state.Active.ContainsKey(id);
             if (!activated)
             {
-                EndCooldownTrigger(player, state, id);
+                EndCooldownTrigger(player, state, id, forgetSaved: true);
                 (_, state.Mana, state.Life) = ReadCooldownTriggers(player, state);
             }
             else
@@ -246,6 +320,7 @@ public static partial class Game
                 }
                 state.Mana = mana;
                 state.Life = life;
+                CharacterSaves.SetCooldownTriggerActive(CharacterName(player), CooldownTriggerSaveKey(source.Effect, source.Identity), true);
                 player.Area.Buffs.Set(player.Id, CooldownTriggerBuff(player, id, trigger));
             }
             ClampReservedResources(player);
@@ -256,17 +331,68 @@ public static partial class Game
         return (true, activated);
     }
 
+    // Automation and Autoexertion are persistent buffs like the auras: what a death, a town or an area change ended comes
+    // back when the character can run it again, through the same admission as the player's own toggle.
+    static bool RestoreRememberedCooldownTriggersLocked(Player player, CooldownTriggerState state)
+    {
+        if (state.Remembered.Count == 0) return false;
+        if (player.PlayerLife == 0 || InTown(player))
+        {
+            PruneUnequippedRememberedLocked(player, state);
+            return false;
+        }
+        var remembered = state.Remembered.ToArray();
+        state.Remembered.Clear();
+        var sources = PlayerSkillSourcesLocked(player);
+        foreach (var saved in remembered)
+        {
+            var source = sources.FirstOrDefault(s => s.Active && s.Effect == saved.Effect && s.Identity == saved.Source);
+            if (source is null || state.Active.ContainsKey(source.Id)) continue;
+            ushort row = CooldownTriggerController(SkillsFor(player).EffectId(source.Effect));
+            if (row == 0) continue;
+            var trigger = new CooldownTrigger(row, source.Effect, CaptureGemSourceLifetimeLocked(player, source));
+            if (!CooldownTriggerCurrent(player, source.Id, trigger)) continue;
+            state.Active[source.Id] = trigger;
+        }
+        var (children, mana, life) = ReadCooldownTriggers(player, state);
+        foreach (var id in state.Active.Keys.ToArray())
+            if (!children.Any(c => c.Controller == id)) state.Active.Remove(id);
+        if (!FitsCooldownTriggerReservation(player, mana, life))
+        {
+            foreach (var (id, trigger) in state.Active.ToArray())
+                if (trigger.Row == AutoexertionBuffRow) state.Active.Remove(id);
+            (_, mana, life) = ReadCooldownTriggers(player, state);
+        }
+        state.Mana = mana;
+        state.Life = life;
+        if (state.Active.Count == 0) return false;
+        ClampReservedResources(player);
+        player.AuraStatsDirty = true;
+        player.Frames.Area?.Life.Changed(player);
+        PresentCooldownTriggersLocked(player);
+        return true;
+    }
+
     internal static async Task TickCooldownTriggers(Player player, double now)
     {
-        if (!CooldownTriggers.TryGetValue(player, out var state) || state.Active.Count == 0) return;
+        if (!CooldownTriggers.TryGetValue(player, out var state)
+            || state.Active.Count == 0 && state.Remembered.Count == 0) return;
         bool changed = false;
         using (ProjectileMutation(player, advance: false))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.Paused) return;
+            if (RestoreRememberedCooldownTriggersLocked(player, state)) changed = true;
             foreach (var (id, trigger) in state.Active.ToArray())
-                if (player.PlayerLife == 0 || !CooldownTriggerCurrent(player, id, trigger))
+                if (!CooldownTriggerCurrent(player, id, trigger))
                 {
                     changed = true;
+                    EndCooldownTrigger(player, state, id, forgetSaved: true);
+                }
+                else if (player.PlayerLife == 0)
+                {
+                    // Death ends the running instance; the intent stays, the way the auras' does.
+                    changed = true;
+                    RememberCooldownTrigger(state, new(trigger.Source.Key, trigger.Effect));
                     EndCooldownTrigger(player, state, id);
                 }
             var (children, mana, life) = ReadCooldownTriggers(player, state);
@@ -310,8 +436,7 @@ public static partial class Game
                 player.Frames.Area?.Life.Changed(player);
             }
 
-            if (!InTown(player) && HideoutCatalog.ByArea(player.Layout.Hash) is null
-                && WaypointCatalog.Areas.Find(player.Layout.Hash)?.Id != WaypointCatalog.Kingsmarch)
+            if (!InGracePeriod(player) && !IsNonCombatHub(player))
                 foreach (var child in children)
                     RunCooldownTriggerLocked(player, state, child.Controller, child.Trigger, child.Skill, child.Gem, child.Support, now);
         }

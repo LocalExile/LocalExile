@@ -31,6 +31,7 @@ public sealed class PantheonCatalog
         int VesselItemRow, int PanelRow, string UpgradeFlag, string Description)
     {
         public string? DowngradeFlag { get; init; }
+        public int LeagueQuestFlag { get; init; }
     }
 
     /// <summary>A panel row: its Id (TheBrineKing …), whether it is a major god, the flag that unlocks it, the god's name
@@ -131,6 +132,7 @@ public sealed class PantheonCatalog
                                     vesselId, itemRow, p, upgradeFlag, s.TextOrNull("CapturedMonsterDescription") ?? "")
                                 {
                                     DowngradeFlag = Flag(s.IntOrNull("QuestFlagDowngrade")),
+                                    LeagueQuestFlag = s.IntOrNull("__col6") ?? 0,
                                 });
                         }
                     }

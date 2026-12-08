@@ -238,7 +238,9 @@ public sealed partial class DeepwaterModule : IModule
             module.Log($"{PlayerOf(player).Character} <= 0x0183 World panel Deepwater pin (from object 0x{from:x}, u8 {flag})");
             // The u8 (1 with Ctrl held, which skips the client's "already there" test) is ignored, as for the other hub pins:
             // TravelTo opens no new instance, so on The Sovereign itself the click does nothing.
-            if (!Unlocked(player) || PlayerOf(player).AreaId == HubId) return true;
+            if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+                || !Unlocked(player) || PlayerOf(player).AreaId == HubId) return true;
             await TravelToHub(player, "World panel Deepwater pin");
             return true;
         });
@@ -246,7 +248,9 @@ public sealed partial class DeepwaterModule : IModule
         GameEvents.Packet(InstanceItems.CommandId).Add(id, async (player, bytes) =>
         {
             if (InstanceItems.ReadCommand(bytes).Id != InstanceItems.WarpToDeepwaterHubCommand) return false;
-            if (!Unlocked(player) || PlayerOf(player).AreaId == HubId) return true;
+            if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+                || !Unlocked(player) || PlayerOf(player).AreaId == HubId) return true;
             await TravelToHub(player, "/boat");
             return true;
         });

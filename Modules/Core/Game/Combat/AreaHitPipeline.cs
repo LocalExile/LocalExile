@@ -16,6 +16,23 @@ public static partial class Game
             // Stage 2: Contact geometry, delegated skill schedules & target selection
             if (!SelectAreaHitTargetsLocked(state)) return;
 
+            if (CampaignChests.HasBreakables(state.Player))
+            {
+                int breakRadius = state.Cleave is { } cleaveArea ? Math.Max(2, cleaveArea.Radius)
+                    : state.ReaveArc is { } reaveArea ? Math.Max(2, reaveArea.Radius)
+                    : state.Wave ? Math.Max(2, state.Radius)
+                    : state.Radius > 0 ? Math.Max(2, state.Radius)
+                    : Math.Max(2, MeleeSkillReach(state.Player, state.Weapon, state.Gem.Effect, state.SkillStats));
+                await GameEvents.RunBreakablesHit(state.Player, state.Centre, breakRadius);
+                if (state.Fissure && state.FissureEnd != default)
+                    await CampaignChests.BreakablesAlongSegment(state.Player, state.From, state.FissureEnd, Math.Max(3, state.Radius));
+                else if (state.Wave && state.WaveLength > 0)
+                    await CampaignChests.BreakablesAlongSegment(state.Player, state.From,
+                        ((int)Math.Round(state.From.X + state.WaveDir.X * state.WaveLength),
+                         (int)Math.Round(state.From.Y + state.WaveDir.Y * state.WaveLength)),
+                        Math.Max(4, state.Radius));
+            }
+
             // Stage 3-5: Sweep loop (Snapshot -> Hit -> Delivery), settlement & multi-strike chaining
             await ExecuteSweepLoopAsync(state);
             await SettleSweepAsync(state);
