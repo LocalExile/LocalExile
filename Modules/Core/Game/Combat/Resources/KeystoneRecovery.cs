@@ -21,7 +21,6 @@ public static partial class Game
                 stats.TryAdd(Stat.Regenerate1RagePerXManaRegeneration, 25);
             stats[Stat.NoManaRegeneration] = 1;
         }
-        TimelessAndRageMasteryMechanics.ApplyTimelessKeystoneStats(stats);
     }
 
     static int ChainbreakerRageCost(Func<uint, int> get)
