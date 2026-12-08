@@ -11,6 +11,7 @@ public static class MapScarabPacks
         Fragments = LoadFragments();
         CloisterPacks = LoadPacks(CountStat);
         IncursionPacks = LoadPacks(IncursionCountStat);
+        AtlasPacks = LoadPacks(Stat.MapContainsXAdditionalAtlasPacks);
     }
 
     public const string Cloister = "CloisterPacks", Incursion = "Incursion.Invasion", Adversaries = "Adversaries";
@@ -22,7 +23,7 @@ public static class MapScarabPacks
 
     static MapRunCatalog Fragments = default!;
     static MapRunCatalog LoadFragments() => MapRunCatalog.Load("data");
-    static IReadOnlyList<PackCatalog.Pack> CloisterPacks = default!, IncursionPacks = default!;
+    static IReadOnlyList<PackCatalog.Pack> CloisterPacks = default!, IncursionPacks = default!, AtlasPacks = default!;
 
     public static IReadOnlyList<PackCatalog.Pack> LoadPacks(uint countStat)
     {
@@ -86,6 +87,8 @@ public static class MapScarabPacks
             result.Add(new(Program.Stats.Name(CountStat), Packs, cloister, mods.PackSizeFactor));
         if (mods.Get(IncursionCountStat) is int incursion and > 0 && ReadyPacks(IncursionPacks))
             result.Add(new(Program.Stats.Name(IncursionCountStat), IncursionPacks, incursion, mods.PackSizeFactor));
+        if (mods.Get(Stat.MapContainsXAdditionalAtlasPacks) is int atlas and > 0 && ReadyPacks(AtlasPacks))
+            result.Add(new(Program.Stats.Name(Stat.MapContainsXAdditionalAtlasPacks), AtlasPacks, atlas, mods.PackSizeFactor));
         if (mods.Get(AdversariesCountStat) is int adversaries and > 0 && area is not null)
         {
             var packs = area.Scattered.Where(p => p.Weight > 0 && ReadyPacks([p.Pack])
