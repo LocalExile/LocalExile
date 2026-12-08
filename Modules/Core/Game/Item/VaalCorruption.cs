@@ -112,6 +112,9 @@ public static class VaalCorruption
         if (CurrencyEffects.IsMap(item, type))
             return CorruptMap(catalog, rolls, maps, type, item, random);
 
+        if (CurrencyEffects.IsExpeditionLogbook(item, type))
+            return type.CanBeCorrupted ? CorruptExpeditionLogbook(rolls, type, item, random) : null;
+
         if (type.Class is "Jewel" or "AbyssJewel")
             return type.CanBeCorrupted ? CorruptJewel(rolls, uniques, uniqueWeight, type, item, random) : null;
 
@@ -592,6 +595,26 @@ public static class VaalCorruption
         }
         return bricked;
     }
+
+    // Expedition Logbooks (Normal/Magic/Rare): 4 equal retail outcomes, preserving ExpeditionSaga areas & implicits:
+    //   0: no change
+    //   1: unidentified (keeping existing mods; Normal Logbooks stay identified as Normal items cannot be unidentified)
+    //   2: reroll rare (4-6 affixes)
+    //   3: 8-mod corrupted rare (4 prefixes + 4 suffixes)
+    static Item CorruptExpeditionLogbook(ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random) =>
+        random.Next(4) switch
+        {
+            0 => item with { Corrupted = true },
+            1 => item.Rarity == ItemRarity.Normal
+                ? item with { Corrupted = true }
+                : item with { Corrupted = true, Identified = false },
+            2 => rolls.Pool(type, item).Count > 0
+                ? rolls.Roll(item, ItemRarity.Rare, random, respectMetamods: false) with { Corrupted = true, Identified = true }
+                : item with { Corrupted = true, Identified = true },
+            _ => rolls.Pool(type, item).Count > 0
+                ? rolls.Roll(item, ItemRarity.Rare, random, shape: (8, 4), respectMetamods: false) with { Corrupted = true, Identified = true }
+                : item with { Corrupted = true, Identified = true },
+        };
 
     // Maps & MapKeys (Normal/Magic/Rare/Unique):
     // Non-unique 4 equal outcomes:

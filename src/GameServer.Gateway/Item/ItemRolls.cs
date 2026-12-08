@@ -589,16 +589,17 @@ public sealed class ItemRolls
 
     bool MirrorTarget(ItemCatalog.BaseType type)
     {
-        if (type.CanBeMirrored || type.Components.Contains("Flask")) return true;
+        if (type.CanBeMirrored || type.Components.Contains("Flask") || type.Components.Contains("ExpeditionSaga")) return true;
         if (!type.Components.Contains("Map") && !type.Components.Contains("MapKey")) return false;
         return _mirrorMapTypes.Contains(type.Hash);
     }
 
-    /// <summary>Mirror of Kalandra: a mirrored copy of non-unique equipment, a flask or a tier 1-16 map, not corrupted, mirrored or
-    /// unmodifiable, with every property kept (mods and their values, fractured mods, quality, sockets, links, socketed
-    /// gems, name). The original stays as it was; the caller puts the copy on the cursor.</summary>
+    /// <summary>Mirror of Kalandra: a mirrored copy of non-unique equipment, a flask, a tier 1-16 map or an Expedition
+    /// Logbook, not corrupted, mirrored, split or unmodifiable, with every property kept (mods and their values,
+    /// fractured mods, quality, sockets, links, socketed gems, name, ExpeditionSaga). The original stays as it was;
+    /// the caller puts the copy on the cursor.</summary>
     public Item? Mirror(Item item) =>
-        item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
+        item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted && !item.Split
         && TryModifiable(item, out var type) && MirrorTarget(type)
             ? item with { Mirrored = true, Sockets = ClearMirroredGemBindings(item.Sockets) } : null;
 
@@ -630,6 +631,24 @@ public sealed class ItemRolls
                 }
             }
             return map with { Corrupted = true, Identified = true };
+        }
+        if (CurrencyEffects.IsExpeditionLogbook(item, type))
+        {
+            if (item.Corrupted || item.Mirrored || item.Vestigial || !type.CanBeCorrupted || !TryModifiable(item, out _))
+                return null;
+            return random.Next(4) switch
+            {
+                0 => item with { Corrupted = true },
+                1 => item.Rarity == ItemRarity.Normal
+                    ? item with { Corrupted = true }
+                    : item with { Corrupted = true, Identified = false },
+                2 => Pool(type, item).Count > 0
+                    ? Roll(item, ItemRarity.Rare, random, respectMetamods: false) with { Corrupted = true, Identified = true }
+                    : item with { Corrupted = true, Identified = true },
+                _ => Pool(type, item).Count > 0
+                    ? Roll(item, ItemRarity.Rare, random, shape: (8, 4), respectMetamods: false) with { Corrupted = true, Identified = true }
+                    : item with { Corrupted = true, Identified = true },
+            };
         }
         bool target = item.Components.Contains("Weapon") || item.Components.Contains("Armour") ||
             type.Class is "Ring" or "Amulet" or "Belt";
@@ -838,12 +857,46 @@ public sealed class ItemRolls
     }
 
     /// <summary>Blessed Orb: every implicit mod keeps its place and tier and rerolls only its values within the tier, as
-    /// <see cref="Reforge"/> does for explicits; explicit, enchant and other mods stay. Null when the item has no implicit
+    /// <see cref="Reforge"/> does for explicits; explicit, enchant and other mods stay. Also rerolls the numeric values
+    /// of per-area implicits on items carrying <see cref="Item.ExpeditionSaga"/>. Null when the item has no implicit
     /// mod (nothing is spent).</summary>
-    public Item? Bless(Item item, Random rng, UniqueCatalog.StatRoll? own = null) =>
-        item.Vestigial || !item.Mods.Any(m => m.Section == ModSection.Implicit) ? null
-        : item with { Mods = [.. item.Mods.Select(m => m.Section == ModSection.Implicit && catalog.Mods.ByHash(m.Hash) is not null
-            ? Reroll(m, rng, own) : m)] };
+    public Item? Bless(Item item, Random rng, UniqueCatalog.StatRoll? own = null)
+    {
+        if (item.Vestigial || Unmodifiable(item)) return null;
+        bool hasItemImplicits = item.Mods.Any(m => m.Section == ModSection.Implicit);
+        bool hasSagaImplicits = item.ExpeditionSaga is { Areas.Count: > 0 } saga
+            && saga.Areas.Any(a => a.Implicits.Any(m => catalog.Mods.ByHash(m.Hash) is not null));
+        if (!hasItemImplicits && !hasSagaImplicits) return null;
+        var result = item;
+        if (hasItemImplicits)
+            result = result with
+            {
+                Mods = [.. item.Mods.Select(m => m.Section == ModSection.Implicit && catalog.Mods.ByHash(m.Hash) is not null
+                    ? Reroll(m, rng, own) : m)],
+            };
+        if (hasSagaImplicits)
+        {
+            var areas = new ExpeditionSagaArea[item.ExpeditionSaga!.Areas.Count];
+            for (int i = 0; i < areas.Length; i++)
+            {
+                var area = item.ExpeditionSaga.Areas[i];
+                if (area.Implicits.Count == 0)
+                {
+                    areas[i] = area;
+                    continue;
+                }
+                var implicits = new ItemMod[area.Implicits.Count];
+                for (int j = 0; j < implicits.Length; j++)
+                {
+                    var m = area.Implicits[j];
+                    implicits[j] = catalog.Mods.ByHash(m.Hash) is not null ? Reroll(m, rng, own) : m;
+                }
+                areas[i] = area with { Implicits = implicits };
+            }
+            result = result with { ExpeditionSaga = item.ExpeditionSaga with { Areas = areas } };
+        }
+        return result;
+    }
 
     /// <summary>One more explicit affix, drawn by weight from the base's pool at its item level: no family already on the
     /// item and at most <paramref name="maxEach"/> prefixes / suffixes. The old mods stay; null when nothing fits.</summary>
