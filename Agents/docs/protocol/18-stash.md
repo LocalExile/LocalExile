@@ -283,8 +283,12 @@ item moved into or out of a tab (0x28, 0x2a, 0xe0, 0xe3). Stacks merge into a ta
   Allflame uses columns 3–10 of row 1; reusing row 0 collides with Vaal fragments and leaves Allflame empty.
   With kind `0x14` the client draws its own card collection (Size slider, Show filter) and every held card with
   its count over the set, including more than a set (live 2026-11-14: "1/4", then "5/4" with the full-set border, for
-  A Chilling Wind). Under the generic kind it showed a card only once its set was complete (live 2026-10-28). Unique (4), Breach (22) and Ultimatum (14) tabs exist but take nothing yet (`StashRules.NotShown`: uniques
-  are keyed by unique names and the server has none; 3.29.3b has no breach or ultimatum layout table). The starter tabs
+  A Chilling Wind). Under the generic kind it showed a card only once its set was complete (live 2026-10-28). Breach (22) takes Wombgifts on hidden pages: `StashViewBreachsNS::GenerateExpectedSubStashKeys` (0x140b27440, 3.29)
+  expects keys `(page << 56) | group`, group 0x01/0x11/0x21/0x31 for the Provisioning/Lavish/Ancient/Mysterious
+  Wombgift (switch on the base's HASH32), page 0-5 (0x142481d00 answers 6 for stash type 22). Unique (4) and Ultimatum
+  (14) tabs exist but take nothing yet (`StashRules.NotShown`: uniques
+  are keyed by unique names and the server has none; 3.29.3b has no ultimatum layout table). Breach is in `NotShown`
+  too, because its items go to the hidden pages, not to a shown grid. The starter tabs
   are four normal tabs "1"-"4", as the real game's, then the premium and special ones; a stash saved before gets the
   missing ones
   appended.
