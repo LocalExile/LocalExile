@@ -165,6 +165,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadSelfBuffSkillsData();
         Rules.LoadPactConditionData();
         Rules.LoadMapAreaStats();
+        global::Game.LoadSynthesisPool();
         AtlasKeystoneMechanics.LoadGameData();
         Rules.LoadAchievementsData();
     }
@@ -357,6 +358,17 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::DoedreCurseZones.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DoedreCurseZones.Leaving(player));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::BrineKing.Area, global::BrineKing.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::UniqueMapFloors.CowardsTrial, global::UniqueMapFloors.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::UniqueMapFloors.ObasTrove, global::UniqueMapFloors.Tick));
+        GameEvents.MapObjectiveCompleted.Add(id, (player, _) => global::Game.CompleteMapRun(player));
+        global::Machinarium.Register(id);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Machinarium.Area, global::Machinarium.Tick));
+        GameEvents.ObjectUse.Add(id, global::Machinarium.Use);
+        GameEvents.Kill.Add(id, global::Machinarium.OnKill);
+        GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Game.MapModExtrasTick(player)));
+        GameEvents.Kill.Add(id, global::Game.MapRestlessDead);
+        GameEvents.MonsterHitTaken.Add(id, global::Game.MapRandomCurseOnHit);
+        GameEvents.Kill.Add(id, global::Game.MapSynthesisKill);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VaalOversoul.Area, global::VaalOversoul.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DepravedTrinity.Area, global::DepravedTrinity.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Arakaali.Area, global::Arakaali.Tick));

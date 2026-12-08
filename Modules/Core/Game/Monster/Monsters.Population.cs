@@ -113,6 +113,8 @@ public static partial class Game
         // placed with the area.
         bool Spawnable(int row) => Monsters.Find(row.ToString()) is { Supported: true } v && Emerges.CanPlace(v)
             && !(layout.Id == BossForms.MaelstromArea && v.Id == BossForms.MaelstromSecond)
+            // The Apex Assembly rises once its three arms are augmented (Machinarium.cs).
+            && !Machinarium.HoldsBoss(layout.Id, v.Id)
             && (!quests.QuestSpawned(layout.Id, v.Id) || useWetlandsFallback && v.Id == RyslathaEncounter.Boss);
         // A boss's later form (Abberath2, Shakari2, Malachai's second form, The Depraved Trinity) comes with its fight.
         area = AreaPopulation.LaterForms(area, row => Monsters.Find(row.ToString()) is { } v ? (v.Id, v.Name) : null);
@@ -281,7 +283,8 @@ public static partial class Game
             scatterable: scatterable,
             localTransitions: localTransitions,
             additionalPacks: [.. MapScarabPacks.Requests(mapMods, area), .. MapInfluence.Requests(mapMods), .. MapStatMonsters.Requests(mapMods)],
-            ordinaryPacks: mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0,
+            // "Area contains no monsters" (Monstrous Treasure; Vaults of Atziri's display_map_no_monsters).
+            ordinaryPacks: mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0 && mapMods?.Get(Stat.DisplayMapNoMonsters) is not > 0,
             grounds: layout.Level?.Grounds);
         if (subAreaRecords.Count > 0 && ClientTables.Has("WorldAreas"))
         {
@@ -345,6 +348,9 @@ public static partial class Game
         // "Area is inhabited by …" and "Area contains …" map stats (MapInhabitants, AdditionalMonstersFromMapStats).
         if (isMapArea) spawns = MapStatMonsters.Apply(spawns, mapMods, player.Seed, (layout.SpawnX, layout.SpawnY),
             (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0), notes);
+        // The Synthesis mods' pack upgrades and duplicated rares (MapModExtras.cs).
+        if (isMapArea) spawns = MapSynthesisPacks(spawns, mapMods, player.Seed,
+            (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0));
         // Twinned doubles the area's own bosses, not the shrines' Atlas guards.
         spawns = WithTwinBosses(spawns, mapMods).ToList();
         if (isMapArea)
@@ -352,6 +358,9 @@ public static partial class Game
             spawns = MapScarabBosses.ReplacePacks(spawns, mapMods, player.Seed,
                 (x, y, clearance) => layout.WalkableFor(x, y, clearance), notes);
             MapStatMonsters.AddUnstableTentacleFiends(spawns, mapMods, player.Seed,
+                (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
+                    && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
+            MapStatMonsters.AddTotems(spawns, mapMods, player.Seed,
                 (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
                     && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
             MapStatMonsters.AddSynthesisBoss(spawns, area.Bosses, mapMods, player.Seed, layout.WalkableFor);

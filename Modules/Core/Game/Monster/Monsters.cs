@@ -569,6 +569,16 @@ public static partial class Game
         SpawnPackMonster(0, player, variety, level, rarity, x, y, alone: false, unrisen: false,
             extraMods: extraMods, ownedCurrent: current, bulk: true, register: register);
 
+    static readonly Dictionary<uint, int>[] RandomImmunityEffects =
+    [
+        new() { [Stat.BaseCannotBeIgnited] = 1 },
+        new() { [Stat.BaseCannotBeChilled] = 1 },
+        new() { [Stat.BaseCannotBeFrozen] = 1 },
+        new() { [Stat.BaseCannotBeShocked] = 1 },
+        new() { [Stat.CannotBePoisoned] = 1 },
+        new() { [Stat.BaseCannotBeStunned] = 1 },
+    ];
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -657,8 +667,14 @@ public static partial class Game
         if (freshMods && auras.Stats is { Count: > 0 }) mods = mods with { Effects = mods.Effects.Combine(auras.Stats) };
         // Additional encounter scaling composes with rolled rarity and map effects.
         if (extraMods is not null) mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
-        if (!friendly && MapModsOf(player) is { } mapMods && MapMonsterEffects(mapMods) is { Count: > 0 } mapStats)
-            mods = mods with { Effects = mods.Effects.Combine(mapStats) };
+        if (!friendly && MapModsOf(player) is { } mapMods)
+        {
+            if (MapMonsterEffects(mapMods) is { Count: > 0 } mapStats)
+                mods = mods with { Effects = mods.Effects.Combine(mapStats) };
+            // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
+            if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
+                mods = mods with { Effects = mods.Effects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]) };
+        }
         // Full life: the client derives the base from the level (MonsterCatalog.BaseLife); the mods' maximum goes on its Stats.
         // A unique map boss also has the map's and the map-boss table's life and damage increases (MonsterMapBossDifficulty
         // and MonsterMapDifficulty): level 83 is 20.73× life, 1.15× damage.

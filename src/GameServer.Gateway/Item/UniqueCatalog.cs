@@ -104,6 +104,7 @@ public sealed partial class UniqueCatalog
     // ("Demigod's Immortality ").
     public static string NameKey(string name) => name.Trim().Replace('\u2019', '\'').Replace('\u2018', '\'').Replace('\u02bc', '\'') switch
     {
+        "Maelstrom of Chaos" => "Maelström of Chaos",
         "Rigwald's Charge" => "Rigvald's Charge",
         "The Broken Elegy" => "Broken Elegy",
         "The Goddess Unleashed" => "The GoddessUnleashed",
@@ -274,7 +275,8 @@ public sealed partial class UniqueCatalog
     public IReadOnlyList<(string Name, Item? Item)> CollectionItems(Random random)
     {
         var result = All.Select(d => (d.Name, Item: Create(d, random))).ToList();
-        result.AddRange(items.MapStock.Where(m => m.Item.Rarity == ItemRarity.Unique)
+        var listed = All.Select(d => NameKey(d.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        result.AddRange(items.MapStock.Where(m => m.Item.Rarity == ItemRarity.Unique && !listed.Contains(NameKey(m.Name)))
             .Select(m => (m.Name, (Item?)m.Item)));
         return result;
     }
@@ -283,9 +285,20 @@ public sealed partial class UniqueCatalog
     /// a unique with several bases ("Grand Spectrum Cobalt Jewel"), then the first containing it.</summary>
     /// <summary>A legendary map (UniqueMaps) by name: the named-map catalogue builds it on 3.29's tier-1 map base. Null
     /// when no unique map has that name. Its visual identity keys its map tab page (#477).</summary>
-    public Item? NamedMap(string name) =>
-        items.MapStock.FirstOrDefault(e => e.Item.Rarity == ItemRarity.Unique
+    public Item? NamedMap(string name) => NamedMap(name, Random.Shared);
+
+    /// <summary><see cref="NamedMap(string)"/> with its mods rolled by <paramref name="random"/>.</summary>
+    public Item? NamedMap(string name, Random? random)
+    {
+        // The catalogue's unique map (world.db unique_items) carries its fixed explicit mods; the named-map stock is the
+        // bare identity, for a map the catalogue does not list.
+        if (All.FirstOrDefault(d => d.BaseTypeId.StartsWith("Metadata/Items/Maps/", StringComparison.Ordinal)
+                && NameKey(d.Name).Equals(NameKey(name), StringComparison.OrdinalIgnoreCase)) is { } definition
+            && Create(definition, random ?? Random.Shared) is { } created)
+            return created with { Identified = true };
+        return items.MapStock.FirstOrDefault(e => e.Item.Rarity == ItemRarity.Unique
             && NameKey(e.Name).Equals(NameKey(name), StringComparison.OrdinalIgnoreCase)) is { } entry ? entry.Item : null;
+    }
 
     public Definition? Find(string name)
     {
@@ -487,6 +500,9 @@ public sealed partial class UniqueCatalog
         !mod.RangeOverridden(stat) && definition.Ranges?.FirstOrDefault(range => range.Mod == mod.Id && range.Stat == stat
             && range.Implicit == (section == ModSection.Implicit)) is { } own ? (own.Min, own.Max) : null;
 
+    /// <summary>The name of the unique an item is (a unique map on any tier key too); null for any other item.</summary>
+    public string? NameOf(Item item) => DefinitionOf(item)?.Name;
+
     /// <summary>The rolls of the unique an item is, for currency that rerolls its values; null for any other item.</summary>
     public StatRoll? RollsOf(Item item) =>
         DefinitionOf(item) is { } definition ? (mod, section, stat) => RollOf(definition, mod, section, stat) : null;
@@ -494,7 +510,12 @@ public sealed partial class UniqueCatalog
     /// <summary>The definition a unique item was made from (its base type and name word), or null.</summary>
     public Definition? DefinitionOf(Item item) =>
         item.Rarity == ItemRarity.Unique ? All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } baseType
-            && baseType.Hash == item.TypeHash && Identity(d, baseType) is { } id && item.NameWords.Contains(id.Word)) : null;
+            && (baseType.Hash == item.TypeHash || SameMapKeyClass(baseType, item.TypeHash))
+            && Identity(d, baseType) is { } id && item.NameWords.Contains(id.Word)) : null;
+
+    // A unique map is catalogued on the tier-1 key but drops on the key of any tier.
+    bool SameMapKeyClass(ItemCatalog.BaseType catalogued, uint itemType) =>
+        catalogued.Class == "MapKey" && items.ByHash(itemType) is { Class: "MapKey" };
 
     /// <summary>Ancient Orb ("Reforges a unique equipment as another of the same item class"): another unique of the class,
     /// by <paramref name="weight"/> (ItemDrops.UniqueWeight: a Mageblood stays rare), keeping the item's level, quality,

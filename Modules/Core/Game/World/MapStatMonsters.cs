@@ -123,6 +123,40 @@ public static class MapStatMonsters
         spawns.AddRange(arrivals.Select(s => s with { PackId = groups[s.PackId - 1].PackId }));
     }
 
+    /// <summary>The Grinning and Vaal Totems of "Area contains many Totems" (<c>map_packs_are_totems</c>: the map mod and
+    /// Whakawairua Tuahu). No client table names its monsters, so these are the support totems of the
+    /// <c>Metadata/Monsters/Totems/TotemMonster*</c> family.</summary>
+    static readonly string[] MapTotems =
+    [
+        "Metadata/Monsters/Totems/TotemSlowPlayer", "Metadata/Monsters/Totems/TotemMonsterHealthRegen",
+        "Metadata/Monsters/Totems/TotemMonsterDamage", "Metadata/Monsters/Totems/TotemMonsterSpeed",
+    ];
+
+    /// <summary>One or two totems with each of the area's ordinary packs, at its rarity and in its pack.</summary>
+    public static void AddTotems(List<AreaPopulation.Spawn> spawns, MapMods? mods, uint seed, Func<int, int, bool> walkable)
+    {
+        if (mods?.Get(Stat.MapPacksAreTotems) is not > 0) return;
+        var totems = MapTotems.Select(Monsters.Find).OfType<MonsterCatalog.Variety>().Where(v => v.Supported).ToArray();
+        if (totems.Length == 0) return;
+
+        var rng = new Random(unchecked((int)(seed ^ 0x544f544d)));
+        var groups = spawns.Where(s => s.PackId > 0).GroupBy(s => s.PackId)
+            .Where(g => g.All(s => s.Rarity != MonsterRarity.Unique
+                && (!s.Pack.Contains('/') || s.Pack.StartsWith(InhabitantLabel, StringComparison.Ordinal))))
+            .Select(g => g.First()).ToArray();
+        var rows = totems.Select(t => t.Row).ToHashSet();
+        var requests = groups.Select(s =>
+        {
+            var picks = Enumerable.Range(0, 1 + rng.Next(2)).Select(_ => (totems[rng.Next(totems.Length)].Row, 1)).ToArray();
+            var pack = new PackCatalog.Pack(-1, "MapStatMonster/Totems", picks.Length, picks.Length, 0, 0,
+                [], picks, new Dictionary<int, int>()) { FixedEntries = picks };
+            return (pack, s.X, s.Y, MonsterRarity.Normal);
+        }).ToArray();
+        var arrivals = AreaPopulation.AtPacks(requests, walkable, rows.Contains, rng.Next(),
+            occupied: spawns.Select(s => (s.X, s.Y)));
+        spawns.AddRange(arrivals.Select(s => s with { PackId = groups[s.PackId - 1].PackId }));
+    }
+
     public static void AddSynthesisBoss(List<AreaPopulation.Spawn> spawns, IReadOnlyList<int> areaBosses,
         MapMods? mods, uint seed, Func<int, int, int, bool> walkable)
     {
