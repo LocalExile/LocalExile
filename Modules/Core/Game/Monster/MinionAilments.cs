@@ -87,7 +87,8 @@ public static partial class Game
             Min = profile.Ignite.Min * igniteMore, Max = profile.Ignite.Max * igniteMore,
             CriticalMin = profile.Ignite.CriticalMin * igniteMore, CriticalMax = profile.Ignite.CriticalMax * igniteMore,
         };
-        if (target.Ignites.TryApply(ignite, critical, now, target.Effects[Stat.AvoidIgnitePct],
+        if (target.Ignites.TryApply(ignite, critical, now,
+            target.Effects[Stat.AvoidIgnitePct] + target.Effects[Stat.AvoidAllElementalStatusPct],
             target.Effects[Stat.ImmuneToIgnite] != 0 || target.Effects[Stat.CannotBeIgnited] != 0, AreaRng(player)))
         {
             if (controlledBlaze)

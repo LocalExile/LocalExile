@@ -180,7 +180,9 @@ public static partial class Game
             "Flammability" => get(Stat.VirtualUnaffectedByFlammability) != 0,
             "Frostbite" => get(Stat.VirtualUnaffectedByFrostbite) != 0,
             "Conductivity" => get(Stat.VirtualUnaffectedByConductivity) != 0,
-            "Enfeeble" => get(Stat.VirtualUnaffectedByEnfeeble) != 0,
+            "Enfeeble" => get(Stat.VirtualUnaffectedByEnfeeble) != 0
+                || get(Stat.UnaffectedByEnfeebleWhileAffectedByGrace) != 0
+                    && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Grace"),
             _ => false,
         })
             return true;

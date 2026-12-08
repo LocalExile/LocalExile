@@ -116,6 +116,7 @@ public static class StrongboxLoot
             rules.EquipmentRarityMultiplier);
         double uniqueDropScale = SystemSettings.Default.DropUniqueChanceMultiplier * SystemSettings.Default.DropMultiplier("unique_rarity");
         var result = new List<ItemDrops.Drop>();
+        int mapTier = Stat("map_tier");
         bool supportsOnly = boxStat("chest_drops_only_support_gems") != 0;
         ItemCatalog.BaseType[] bases = box.Kind switch
         {
@@ -123,7 +124,12 @@ public static class StrongboxLoot
             Contents.Weapon => Bases(t => t.Components.Contains("Weapon")),
             Contents.Jewellery => Bases(t => JewelleryClasses.Contains(t.Class)),
             Contents.Jewel => [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class is "Jewel" or "AbyssJewel")],
-            Contents.Flask => [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class.EndsWith("Flask", StringComparison.Ordinal))],
+            Contents.Flask => boxStat("chest_drops_only_hybrid_flasks") != 0
+                ? catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class == "HybridFlask").ToArray() is { Length: > 0 } hybrids
+                    ? hybrids
+                    : [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.Class == "HybridFlask")]
+                : [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level
+                    && t.Class.EndsWith("Flask", StringComparison.Ordinal))],
             _ => [],
         };
         // "All contained Scarabs are the same type" (Operative's): one scarab type for the box.
@@ -173,6 +179,16 @@ public static class StrongboxLoot
         AddCards(boxStat("chest_drop_additional_unique_item_divination_cards"), r => r.Kind == "unique");
         AddCards(boxStat("chest_drop_additional_corrupted_item_divination_cards"), r => r.Corrupted);
         AddCards(boxStat("chest_drop_additional_currency_item_divination_cards"), r => r.Kind == "currency");
+        for (int i = 0; i < boxStat("chest_drop_additional_divination_cards_from_current_world_area"); i++)
+        {
+            if (RollAreaCard() is { } areaCard) result.Add(areaCard);
+        }
+        if (boxStat("chest_drop_additional_divination_cards_from_same_set") is int sameSetCount and > 0
+            && RollAreaCard() is { } sameSetCard)
+        {
+            for (int i = 0; i < sameSetCount; i++)
+                result.Add(new(ItemCatalog.Create(sameSetCard.Type) with { StackSize = 1 }, sameSetCard.Type));
+        }
         var flasks = catalog.All.Where(t => t.Supported && ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class == "UtilityFlask").ToArray();
         for (int i = 0; i < boxStat("chest_drops_additional_utility_flasks") && flasks.Length > 0; i++)
         {
@@ -259,13 +275,17 @@ public static class StrongboxLoot
         result.AddRange(copies.Select(c => mirrored && c.Type.MaxStack <= 1 ? c with { Item = c.Item with { Mirrored = true } } : c));
         return result;
 
+        ItemDrops.Drop? RollAreaCard() =>
+            drops.Card(rng, level, player.Layout.Id, mapTier, factors: null, context: boxContext)
+            ?? drops.Card(rng, level, factors: null, context: boxContext);
+
         ItemDrops.Drop? One()
         {
             switch (box.Kind)
             {
                 case Contents.Card:
                     if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
-                    return drops.Card(rng, level, factors: null, context: boxContext);
+                    return RollAreaCard();
                 case Contents.Scarab:
                 {
                     if (ScarabsDisabled(stats)) return null;
