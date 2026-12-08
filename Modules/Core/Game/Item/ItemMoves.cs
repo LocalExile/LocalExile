@@ -744,21 +744,36 @@ public static class ItemMoves
     /// something is held while <paramref name="held"/> is set.</summary>
     public static (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? Use(PlayerInventories items, AccountStash stash,
         Spot used, Spot target, Item? change, Item? held) =>
-        Saves.Atomically<(InventoryItem?, InventoryItem?, InventoryItem?)?>(() =>
+        Saves.Atomically(() => UseInTransaction(items, stash, used, target, change, held, expected: null, destroy: false));
+
+    // The caller owns the transaction so a failure after consumption rolls back before it handles the refusal.
+    internal static (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? UseInTransaction(PlayerInventories items, AccountStash stash,
+        Spot used, Spot target, Item? change, Item? held, Item? expected, bool destroy)
+    {
+        if (used == target || change is null && held is null && !destroy) return null;
+        InventoryItem? Find(Spot s) => s.Tab is int t
+            ? t >= 0 && t < stash.Count ? stash.Inventory(t).Items.FirstOrDefault(i => i.Id == s.Id) : null
+            : items.Items(s.Row).FirstOrDefault(i => i.Id == s.Id);
+        if (Find(used) is null || Find(target) is not { } current
+            || expected is not null && !ReferenceEquals(current.Item, expected)) return null;
+        if (target.Tab is null && items.IsOffered(target.Id)) return null;
+        if (held is not null && items.Items(Cursor).Count > 0) return null;
+        if (!TakeOne(items, stash, used, out var left)) return null;
+        InventoryItem? changed = null;
+        if (destroy)
         {
-            if (used == target) return null;
-            if (change is null && held is null || !Present(items, stash, used) || !Present(items, stash, target)) return null;
-            if (target.Tab is null && items.IsOffered(target.Id)) return null;
-            if (held is not null && items.Items(Cursor).Count > 0) return null;
-            if (!TakeOne(items, stash, used, out var left)) return null;
-            InventoryItem? changed = null;
-            if (change is not null)
-            {
-                changed = target.Tab is int targetTab ? stash.Change(targetTab, target.Id, _ => change) : items.Change(target.Row, target.Id, _ => change);
-                if (changed is null) return null;
-            }
-            return (left, changed, held is null ? null : items.Add(Cursor, 0, 0, held));
-        });
+            var removed = target.Tab is int tab ? stash.Take(tab, target.Id) : items.Remove(target.Row, target.Id);
+            if (removed is null) throw new CurrencyTargetChanged();
+        }
+        else if (change is not null)
+        {
+            changed = target.Tab is int tab ? stash.Change(tab, target.Id, _ => change) : items.Change(target.Row, target.Id, _ => change);
+            if (changed is null) throw new CurrencyTargetChanged();
+        }
+        return (left, changed, held is null ? null : items.Add(Cursor, 0, 0, held));
+    }
+
+    internal sealed class CurrencyTargetChanged : Exception { }
 
     /// <summary>A currency item used on two items, the first consumed (an Awakener's Orb's donor, C→S 0x73), each in a
     /// character inventory or a stash tab: one leaves the currency's stack, <paramref name="consumed"/> is gone and

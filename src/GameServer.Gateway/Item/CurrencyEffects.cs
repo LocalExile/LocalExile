@@ -117,12 +117,13 @@ public static class CurrencyEffects
     public const string TaintedArmourersScrap = "Metadata/Items/Currency/CurrencyHellscapeArmourQuality";
     public const string TaintedBlacksmithsWhetstone = "Metadata/Items/Currency/CurrencyHellscapeWeaponQuality";
     public const string TaintedCatalyst = "Metadata/Items/Currency/CurrencyJewelleryQualityVaal";
+    public const string TaintedMythicOrb = "Metadata/Items/Currency/CurrencyHellscapeUpgradeToUnique";
 
     /// <summary>The Tainted (Scourge) currencies this class applies: the ordinary effect, but only on a corrupted item.</summary>
     public static readonly IReadOnlySet<string> TaintedIds = new HashSet<string>
     {
         TaintedChaosOrb, TaintedExaltedOrb, TaintedChromaticOrb, TaintedOrbOfFusing, TaintedJewellersOrb,
-        TaintedArmourersScrap, TaintedBlacksmithsWhetstone, TaintedCatalyst,
+        TaintedArmourersScrap, TaintedBlacksmithsWhetstone, TaintedCatalyst, TaintedMythicOrb,
     };
 
     /// <summary>Tainted currency (the client's CurrencyItems descriptions): only on a corrupted item, which stays
@@ -443,7 +444,7 @@ public static class CurrencyEffects
             or GemcuttersPrism or FacetorsLens or FracturingOrb or CartographersChisel or EldritchChaosOrb or EldritchExaltedOrb
             or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfRemembrance or OrbOfConflict or OrbOfDominance
             or TaintedChaosOrb or TaintedExaltedOrb or TaintedChromaticOrb or TaintedOrbOfFusing or TaintedJewellersOrb
-            or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst
+            or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst or TaintedMythicOrb
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
             or LesserEldritchEmber or GreaterEldritchEmber or GrandEldritchEmber or ExceptionalEldritchEmber
             or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling;
