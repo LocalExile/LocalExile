@@ -28,6 +28,8 @@ public static partial class Game
             or VaalImmortalCallEffect or VaalArcticArmourEffect or VaalRejuvenationTotemEffect or VaalRighteousFireEffect
             or "VaalHaste" or "VaalSmite" or "VaalHeavyStrike" or VaalMoltenShellEffect or VaalLightningWarpEffect
             or VaalAncestralWarchiefEffect or "VaalDetonateDead" or VaalArcEffect or VaalBladeVortexEffect or VaalVenomGyreEffect or VaalReapEffect
+            or VaalBurningArrowEffect or VaalCausticArrowEffect or VaalLightningArrowEffect or VaalPowerSiphonEffect
+            or VaalSpectralThrowEffect or VaalSplitArrowEffect or VaalRainOfArrowsEffect
             or VaalFlameblastEffect or VaalBlightEffect or VaalIceShotEffect
             || IsVaalMinion(id) || TimedVaalAuraBuffRows.ContainsKey(id);
     }

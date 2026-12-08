@@ -46,7 +46,7 @@ public static class GatewayProjectileSkillProfiles
     internal static bool IsBlazingSalvo(string? effect) => effect is "BlazingSalvo" or "BlazingSalvoRoyale";
     internal static bool IsSpark(string? effect) => effect is "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark";
     internal static bool IsSelfThrownSpectralWeapon(string? effect) =>
-        effect is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowRoyale";
+        effect is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowRoyale" or Game.VaalSpectralThrowEffect;
     internal static bool IsSpectralThrowTrap(string? effect) => effect == "SpectralThrowAltY";
     // Only the versions that have the extra-targets area: the base skill, its AltY variant, the
     // Royale effect and the Vaal skill all carry the Area type and grant the extra-targets stat.
@@ -106,6 +106,17 @@ public static class GatewayProjectileSkillProfiles
         else if (IsEssenceDrain(effect))
             p = p with { EndArea = new(EssenceDrainBurstStage, 0) { ExcludeContactTarget = true, ReplacesDirectContact = false },
                 EndAreaReasons = ImpactStops };
+        else if (effect == Game.VaalBurningArrowEffect && get(Stat.VaalBurningArrowExplodeOnHit) != 0)
+            p = p with
+            {
+                ContactArea = new("vaal-burning-arrow-explosion", 0)
+                {
+                    CentreOnContactTarget = true,
+                    ExcludeContactTarget = true,
+                    RequiresEnemyHit = true,
+                },
+                ContactAreaReplacesDirectContact = true,
+            };
         else if (Game.IsCreepingFrost(effect))
             p = p with { EndArea = new("creeping-frost-burst", 0), EndAreaReasons = TerminalStops };
         else if (IsBlazingSalvo(effect))
@@ -214,7 +225,7 @@ public static class GatewayProjectileSkillProfiles
             p = p with { Lobbed = true, LobbedEnemyContacts = true, CannotReturn = true };
         else if (IsHolyFlameTotem(effect))
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)), Pierce = -1, CannotReturn = true };
-        else if (IsCausticArrow(effect))
+        else if (IsCausticArrow(effect) && effect != Game.VaalCausticArrowEffect)
             p = p with
             {
                 ContactArea = new("caustic-arrow-explosion", 0) { ExcludeContactTarget = true },
@@ -290,6 +301,8 @@ public static class GatewayProjectileSkillProfiles
         if (nova && get(Stat.SupportParallelProjectileNumberOfPointsPerSide) == 0)
             p = p with { NativeVolley = new() { Nova = true } };
         p = GatewayProjectileModifiers.Resolve(p, get, attack, arrows, skillExtraProjectiles: extraProjectiles, skillPierce: pierce);
+        if (effect == Game.VaalSplitArrowEffect)
+            p = p with { ForkAfterDistance = Math.Max(0, get(Stat.ProjectilesForkAfterTravelingXUnitsDistance)) };
         if (Game.IsSpectralHelix(effect)) p = Game.SpectralHelixProfile(p, get);
         if (effect == "SoulrendAltY") p = SoulrendSpiral(p, get);
         if (Game.MovingBallLightning(effect)) p = Game.BallLightningPulses(effect, p, get);
@@ -326,12 +339,13 @@ public static class GatewayProjectileSkillProfiles
         if (effect == "HolyFlameTotemAltX" && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Spectral Throw pierces every enemy and flies back to the thrower, hitting again on the way back.
-        if (effect is "SpectralThrow" or "SpectralThrowRoyale" || IsSpectralThrowTrap(effect))
+        if (effect is "SpectralThrow" or "SpectralThrowRoyale" or Game.VaalSpectralThrowEffect || IsSpectralThrowTrap(effect))
         {
             int repeatMs = get(Stat.SpectralThrowForgetHitListTimeOverride);
             p = p with { Pierce = -1, Returns = true,
                 HitRule = repeatMs > 0
-                    ? new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(repeatMs / 1000d))
+                    ? new(effect == Game.VaalSpectralThrowEffect ? ProjectileHitScope.Projectile : ProjectileHitScope.Emission,
+                        ProjectileRepeat.Window, ProjectileRuntime.Time(repeatMs / 1000d))
                     : p.HitRule };
         }
         if (effect == "SpectralThrowAltX")
@@ -534,6 +548,9 @@ public static class GatewayProjectileSkillProfiles
         if (IsLightningArrow(effect) && p.ContactTargets is { } targets)
             return p with { ContactTargets = targets with
                 { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 18), get, spell, areaMore) } };
+        if (effect == Game.VaalBurningArrowEffect && p.ContactArea is { } burningArrow)
+            return p with { ContactArea = burningArrow with
+                { Radius = SkillArea.Radius(SkillArea.BaseRadius(effect, get), get, spell, areaMore) } };
         if (effect == Game.SpectrumHitEffect && p.ContactArea is { } spectrum)
             return p with { ContactArea = spectrum with { Radius = SkillArea.Radius(SkillArea.BaseRadius(effect, get), get, spell, areaMore) } };
         if (IsIceShot(effect) && p.ContactArea is { } iceCone)
