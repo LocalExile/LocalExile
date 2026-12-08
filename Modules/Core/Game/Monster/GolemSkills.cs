@@ -113,6 +113,7 @@ public static partial class Game
                     "skill_area_of_effect_+%" or "area_of_effect_+%" => Stat.BaseSkillAreaOfEffectPlusPct,
                     "actor_scale_+%" => Stat.BaseActorScalePlusPct,
                     "chance_to_ignite_%" => Stat.BaseChanceToIgnitePct,
+                    "aggravate_bleeding_on_attack_hit_chance_%" => Stat.BaseAggravateBleedingOnAttackHitChancePct,
                     var plain => Stat.Of(plain),
                 };
             else if (key is Stat.EnergyShieldPlusPctFinalForMinion or Stat.MinionsHaveNoArmourOrEnergyShield)
@@ -139,6 +140,7 @@ public static partial class Game
                     Stat.MinionMaimOnHitPct => Stat.MinionMaimOnHitPct,
                     Stat.MinionSpellSuppressionChancePct => Stat.BaseSpellSuppressionChancePct,
                     Stat.MinionActorScalePlusPct => Stat.BaseActorScalePlusPct,
+                    Stat.MinionAggravateBleedingOnAttackHitChancePct => Stat.BaseAggravateBleedingOnAttackHitChancePct,
                     _ => Stat.Of(name),
                 };
             }
