@@ -189,7 +189,9 @@ public sealed class CurrencyExchangeModule : IModule
 
     const string BaselineLeague = "Baseline";
 
-    ExchangeRates BaselineRates(ExchangeItems items)
+    /// <summary>The built-in baseline price of every exchange item, built once; the fallback for rates files that do
+    /// not price an item (see <see cref="WithUnpricedAtBaseline"/>).</summary>
+    Dictionary<string, ExchangePrice> BaselinePricesOf(ExchangeItems items)
     {
         lock (_ratesLock)
         {
@@ -208,11 +210,20 @@ public sealed class CurrencyExchangeModule : IModule
                 }
                 _baselinePrices = prices;
             }
+            return _baselinePrices;
+        }
+    }
+
+    ExchangeRates BaselineRates(ExchangeItems items)
+    {
+        var prices = BaselinePricesOf(items);
+        lock (_ratesLock)
+        {
             long hour = ExchangeRates.QuantizeHour(Now);
             return new ExchangeRates(hour, BaselineLeague, new Dictionary<string, Dictionary<string, ExchangePrice>>(StringComparer.Ordinal)
             {
-                [ExchangeRates.Standard] = _baselinePrices,
-                [BaselineLeague] = _baselinePrices,
+                [ExchangeRates.Standard] = prices,
+                [BaselineLeague] = prices,
             }, Hours: 1);
         }
     }
@@ -252,8 +263,20 @@ public sealed class CurrencyExchangeModule : IModule
         if (rates.Current != BaselineLeague && Now - rates.SourceHour > options.MaxRateAgeDays * 86400) return null;
         var league = player.League == ExchangeRates.Standard ? options.StandardPrices : options.LeaguePrices;
         return rates.Prices(league == ExchangeRatesLeague.Standard) is { } prices
-            ? new(rates, prices, hash => items.ByHash.TryGetValue(hash, out var row) ? row.Id : null, options.SpreadScale, options.VolumeShare,
+            ? new(rates, WithUnpricedAtBaseline(items, prices), hash => items.ByHash.TryGetValue(hash, out var row) ? row.Id : null, options.SpreadScale, options.VolumeShare,
                 options.PatientRange, options.PatientSpeed, options.CatchUpHours) : null;
+    }
+
+    /// <summary>The digests only price what the live league trades, which leaves
+    /// items of this client's exchange with no market at all (the 3.29 scarab families, the shard currencies; live 2026-12-01,
+    /// a Horned Scarab of Glittering): those trade at the built-in baseline.</summary>
+    Dictionary<string, ExchangePrice> WithUnpricedAtBaseline(ExchangeItems items, Dictionary<string, ExchangePrice> prices)
+    {
+        var baseline = BaselinePricesOf(items);
+        if (baseline.All(p => prices.ContainsKey(p.Key))) return prices;
+        var merged = new Dictionary<string, ExchangePrice>(prices, StringComparer.Ordinal);
+        foreach (var price in baseline) merged.TryAdd(price.Key, price.Value);
+        return merged;
     }
 
     ExchangeBook BookOf(IPlayer player) => ExchangeBook.Parse(WorldOf(player).AccountData.Get(SaveKey));
