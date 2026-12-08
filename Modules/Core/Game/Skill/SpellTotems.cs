@@ -11,6 +11,9 @@ public static partial class Game
         GatewayProjectileSkillProfiles.IsHolyFlameTotem(SkillsFor(player).EffectId(effect));
     sealed class TotemChannel { public bool Active; public ushort Sequence; }
     static readonly RuleTable<TotemState.Totem, TotemChannel> TotemChannels = new();
+    sealed class CrabWalkTrack { public bool Following; public (int X, int Y) LastGoal; public double NextMove; }
+    static readonly RuleTable<TotemState.Totem, CrabWalkTrack> CrabWalkTracks = new();
+    const double CrabFollowDistance = 12, CrabLeashRange = 150, CrabFollowRepathSeconds = 0.4, CrabFollowRepathDrift = 8;
     sealed record TotemSkillSource(SupportedGem Skill, GemSourceLifetimes.SourceLifetime? Lifetime);
     static readonly RuleTable<TotemState.Totem, TotemSkillSource> TotemSources = new();
     sealed record FormationTarget((int X, int Y) At);
@@ -247,7 +250,9 @@ public static partial class Game
             cannotUseSpectreCorpses: GolemStat(skill.Stats, Stat.CannotUseSpectreCorpses) != 0);
         if (corpse is null && GolemStat(stats, Stat.OfferingSkillsDoNotRequireCorpses) == 0)
         {
-            totem.NextCast = now + .25;
+            if (totem.Movement is not { } movement
+                || !TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes))
+                totem.NextCast = now + .25;
             return;
         }
         if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
@@ -269,6 +274,87 @@ public static partial class Game
         });
     }
 
+    static (int X, int Y) CrabFollowCellLocked(Player player, TotemState.Totem totem, (int X, int Y) owner)
+    {
+        int size = Math.Max(0, totem.BodySize);
+        int radius = Math.Max(4, size + LivingCollision.PlayerSize + 2);
+        bool Floor(int x, int y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y));
+        var blockers = player.MonsterPlacementBlockers(totem.Id);
+        int w = player.Layout.GridW > 0 ? player.Layout.GridW : int.MaxValue;
+        int h = player.Layout.GridH > 0 ? player.Layout.GridH : int.MaxValue;
+        ReadOnlySpan<(int Dx, int Dy)> dirs =
+            [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+        int start = (int)(totem.Id % 8);
+        for (int i = 0; i < 8; i++)
+        {
+            var (dx, dy) = dirs[(start + i) % 8];
+            int cx = owner.X + dx * radius, cy = owner.Y + dy * radius;
+            if (CollisionEscape.Clear((cx, cy), w, h, Floor, blockers, moverSize: size))
+                return (cx, cy);
+        }
+        return NextToPlayer(player, size, totem.Id);
+    }
+
+    static bool TryOrderCrabMoveLocked(Player player, TotemState.Totem totem, TotemState.WalkState movement,
+        (int X, int Y) to, double now, WorldRecordBuilder bytes, bool following, (int X, int Y)? fallbackToOwner = null)
+    {
+        int size = Math.Max(0, totem.BodySize);
+        bool CanStand((int X, int Y) cell) => !player.Barrier.Contains(cell)
+            && player.Layout.WalkableFor(cell.X, cell.Y, size);
+        if (!CanStand(to))
+        {
+            var nearTo = player.Layout.Near(to);
+            if (CanStand(nearTo)) to = nearTo;
+            else if (fallbackToOwner is { } fb && CanStand(fb)) to = fb;
+            else return false;
+        }
+        var walk = movement.Path;
+        var from = walk.Position(now);
+        if (to == from) return false;
+        bool lockstep = player.Connection.LockstepClient;
+        if (lockstep && !LockstepTakesMove(from, to)) return false;
+        var saved = walk.Save();
+        var start = walk.Order(to.X, to.Y, now);
+        if (walk.Destination == start && fallbackToOwner is { } owner && owner != to && owner != from
+            && CanStand(owner) && (!lockstep || LockstepTakesMove(from, owner)))
+        {
+            walk.Restore(saved);
+            start = walk.Order(owner.X, owner.Y, now);
+            to = owner;
+        }
+        if (walk.Destination == start || (lockstep && !LockstepTakesMove(start, to)))
+        {
+            walk.Restore(saved);
+            return false;
+        }
+        var track = CrabWalkTracks.GetValue(totem, static _ => new());
+        track.Following = following;
+        track.LastGoal = to;
+        track.NextMove = now + CrabFollowRepathSeconds;
+        bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, start.X, start.Y, to.X, to.Y,
+            0x2909, ++totem.Sequence, player.MonsterOrderFlags));
+        return true;
+    }
+
+    static bool TryFollowOwnerCrabLocked(Player player, TotemState.Totem totem, TotemState.WalkState movement,
+        (int X, int Y) ownerAt, double now, WorldRecordBuilder bytes, bool repathWhileMoving = false)
+    {
+        if (Dist(totem.At, ownerAt) <= CrabFollowDistance) return false;
+        var track = CrabWalkTracks.GetValue(totem, static _ => new());
+        if (now < track.NextMove) return false;
+        var goal = CrabFollowCellLocked(player, totem, ownerAt);
+        if (repathWhileMoving && Dist(track.LastGoal, goal) < CrabFollowRepathDrift)
+        {
+            // Goal unchanged: wait a full repath interval before rebuilding the blocker frame again.
+            track.NextMove = now + CrabFollowRepathSeconds;
+            return false;
+        }
+        if (TryOrderCrabMoveLocked(player, totem, movement, goal, now, bytes, following: true, fallbackToOwner: ownerAt))
+            return true;
+        track.NextMove = now + 0.5;
+        return false;
+    }
+
     static void TickSpellTotemsLocked(Player player, WorldRecordBuilder bytes)
     {
         double now = AreaTime(player);
@@ -280,15 +366,35 @@ public static partial class Game
                 player.RemoveBlocker(totem.Id);
                 StopTotemChannel(totem, bytes);
                 TotemChannels.Remove(totem);
+                CrabWalkTracks.Remove(totem);
                 RetireWinterOrbTotem(player, totem);
                 MarkPlayerStats(player, PlayerStatStep.TotemAura);
                 PresentNearby(player);
                 continue;
             }
             var movement = totem.Movement;
-            if (player.Paused || now < totem.NextCast || movement?.Path.Moving(now) == true) continue;
+            if (player.Paused || now < totem.NextCast) continue;
             // A lockstep client's totem exists from the end of the frame its create is written in: no order before that.
             if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(totem.Id).IsReady) continue;
+            if (movement is not null)
+            {
+                var ownerAt = player.Walk.Position(now);
+                if (Dist(totem.At, ownerAt) > CrabLeashRange)
+                {
+                    var at = NextToPlayer(player, totem.BodySize, totem.Id);
+                    totem.Relocate(at);
+                    if (CrabWalkTracks.TryGetValue(totem, out var leashTrack)) { leashTrack.Following = false; leashTrack.NextMove = now; }
+                    bytes.World(totem.Id, InstanceProtocol.Teleport(totem.Id, at.X, at.Y));
+                    continue;
+                }
+                if (movement.Path.Moving(now))
+                {
+                    if (CrabWalkTracks.TryGetValue(totem, out var moveTrack) && moveTrack.Following && now >= moveTrack.NextMove)
+                        TryFollowOwnerCrabLocked(player, totem, movement, ownerAt, now, bytes, repathWhileMoving: true);
+                    continue;
+                }
+                if (CrabWalkTracks.TryGetValue(totem, out var idleTrack)) idleTrack.Following = false;
+            }
             // Focused Ballista: due, but no owner attack to spend, no attack. It spends one when due, found a target or not.
             if (!FocusedBallistaMayAttack(player, totem)) continue;
             using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
@@ -303,12 +409,22 @@ public static partial class Game
             if (effect == CorpseBodyswapEffect)
             {
                 CastCorpseBodyswapTotem(player, totem, now, bytes);
+                if (movement is not null && now >= totem.NextCast)
+                    TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
             if (VoidSphereEffect(effect) && player.ProjectileRuntime is { Active: true } sphereRuntime
-                && sphereRuntime.HasVoidSphere(totem.Id)) continue;
+                && sphereRuntime.HasVoidSphere(totem.Id))
+            {
+                if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
+                continue;
+            }
             if (effect == "OrbOfStorms" && player.ProjectileRuntime is { Active: true } stormRuntime
-                && stormRuntime.HasStormOrb(totem.Id)) continue;
+                && stormRuntime.HasStormOrb(totem.Id))
+            {
+                if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
+                continue;
+            }
             if (effect == BloodOfferingEffect)
             {
                 ScheduleBloodOfferingTotem(player, totem, range, now, bytes);
@@ -317,6 +433,8 @@ public static partial class Game
             if (effect == BodyswapSacrificeEffect)
             {
                 ScheduleBodyswapTotem(player, totem, now, bytes);
+                if (movement is not null && now >= totem.NextCast)
+                    TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
             bool daggerDetonation = effect == BladeBlastDaggerDetonation;
@@ -348,18 +466,16 @@ public static partial class Game
                 if (!ClientPathfinder.InReach(totem.At, target.Pos, 0, reach, tolerance, player.Layout.Sight, 1))
                 {
                     var walk = movement.Path;
+                    var saved = walk.Save();
                     var (start, end, _) = walk.Approach(target.Pos.X, target.Pos.Y, Math.Max(1, reach - 1), now, tolerance);
-                    if (start != end)
+                    if (player.Connection.LockstepClient && start != end && !LockstepTakesMove(start, end) && reach > 4)
                     {
-                        // The generic Move action takes one destination; server and client follow that same order.
-                        walk.Order(end.X, end.Y, now);
-                        if (walk.Destination != start)
-                        {
-                            bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, start.X, start.Y, end.X, end.Y,
-                                0x2909, ++totem.Sequence, player.MonsterOrderFlags));
-                            continue;
-                        }
+                        walk.Restore(saved);
+                        (start, end, _) = walk.Approach(target.Pos.X, target.Pos.Y, Math.Max(1, reach - 4), now, tolerance);
                     }
+                    walk.Restore(saved);
+                    if (start != end && TryOrderCrabMoveLocked(player, totem, movement, end, now, bytes, following: false))
+                        continue;
                     // Try again if something moved and opened a route.
                     totem.NextCast = now + .25;
                     continue;
@@ -369,6 +485,7 @@ public static partial class Game
                 || TotemCastSeconds(player, totem.SkillId) is not double seconds)
             {
                 if (nativeChannel) StopTotemChannel(totem, bytes);
+                if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
             var aim = formation?.At ?? (nova || target.Monster is null ? totem.At : target.Pos);
@@ -380,7 +497,11 @@ public static partial class Game
             {
                 var spell = SupportedSkill(player, totem.SkillId);
                 if (SummonCorpse(player, totem.At, 0, range,
-                    GolemStat(spell.Stats, Stat.CannotUseSpectreCorpses) != 0, family: summon.Family) is not { } corpse) continue;
+                    GolemStat(spell.Stats, Stat.CannotUseSpectreCorpses) != 0, family: summon.Family) is not { } corpse)
+                {
+                    if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
+                    continue;
+                }
                 summonTarget = player.Area.Monsters.First(p => ReferenceEquals(p.Value, corpse)).Key;
                 aim = corpse.Walk.Position(now);
             }
@@ -388,7 +509,11 @@ public static partial class Game
             {
                 if (AnimatedItems(player, summon, SupportedSkill(player, totem.SkillId), totem.At, 0, null, range) is not { } source
                     || summon.Family == "AnimatedGuardian" && source.Ground is null
-                        && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == summon.Family && !g.Monster.Dead)) continue;
+                        && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == summon.Family && !g.Monster.Dead))
+                {
+                    if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
+                    continue;
+                }
                 summonTarget = source.Id;
                 aim = source.Ground is { } item ? (item.GridX, item.GridY) : source.BladeAt ?? totem.At;
             }
@@ -405,6 +530,7 @@ public static partial class Game
                 if (!totem.Cooldown.TryUse(now, cooldown))
                 {
                     if (nativeChannel) StopTotemChannel(totem, bytes);
+                    if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                     continue;
                 }
             }
