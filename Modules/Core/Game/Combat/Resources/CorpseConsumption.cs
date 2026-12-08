@@ -38,8 +38,8 @@ static partial class Game
         if (LifeRecovery.NonLeechBlocked(key => playerStats.GetValueOrDefault(key))) return true;
         var session = LeechOf(player);
         uint before = player.PlayerLife;
-        player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife,
-            (long)player.PlayerLife + player.PlayerMaxLife * (long)CorpseKillLifePct / 100);
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
+            player.PlayerMaxLife * (long)CorpseKillLifePct / 100, ref session.LifeInstantCarry);
         session.InstantLifeChanged |= before != player.PlayerLife;
         return true;
     }

@@ -1854,6 +1854,13 @@ when the skill starts (`Game.LandsAtAim`); keeping the starting cell made later 
 (live 2026-10-23). A resync follows at the end of the action ([07](07-latency-visibility-movement.md) §5).
 Shield Charge instead walks there at its charge speed and hits on the way (§10k).
 
+**Whirling Blades** (ActionTypes `BladeFlurry`, an old name: Blade Flurry itself is `ChargedAttackChannelled`) travels
+the aim's distance clamped to 40 … 55 cells (25 and 55 for its monster variants, `skill_behaviour_variation` 2 and 1),
+then stops before the first cell the player cannot stand on (setup `0x141b5cc70`). Its start check (`0x141b5dfe0`)
+refuses a use whose line meets such a cell within the weapon's reach plus the player's size, or a ground aim beyond
+120 cells; the client discards a refused use. Live 2026-12-08: the client discarded 9 uses into walls and 7 past 120
+cells, and after both changes all 56 landings of a session matched the server's within 2 cells.
+
 **Leap Slam** (ActionTypes `LeapSlam` 0x9779) resolves its range independently of its damage radius.
 `0x1412fafd0` gives range 60, or 30 for `skill_behaviour_variation` 2 (Groundbreaking, from GrantedEffects.SkillID).
 `0x1419fe630` scales the aim delta by `range / max(length - 1, 0)` when beyond range, rounding components with
@@ -1869,8 +1876,11 @@ For total base duration B, final hand speed S and action speed A, the clip durat
 local speed, before final speed (ordinary Leap Slam adds 550, Groundbreaking adds none).
 The native startup skip seeks to `leave_ground - 0.01` animation seconds (`0x141944380`), not immediately to impact.
 It requires behaviour other than 2, the character's skipping flag, and no active `instant_movement_skill_delay`
-buff belonging to another action (`0x1419fda80`, `0x141944d40`). The server does not create that buff yet; its official
-refresh/expiry policy is unknown, so current eligible uses skip startup without claiming the official recovery cadence.
+buff belonging to another action (`0x1419fda80`, `0x141944d40`). Flame Dash skips the same way (`0x141d397d6`).
+The client never creates that buff. The Gateway grants it for the use's own attack or cast time, after GGG's statement
+(Jatin_GGG, forum thread 2537995): movement skills are instant when first used and have their cast time when used
+consecutively, until a delay that attack or cast speed shortens (`MovementSkillDelay.cs`).
+Played live 2026-12-08 (held and repeated Flame Dash, Leap Slam): no end lag or snap back after a repeat.
 
 Landing occupancy is separate from a successful hit: `0x1419fe0f0` pushes overlapping enemy centers apart by
 source size + target size + 2, even without a hit roll. The server uses that geometry with its existing walkability,
@@ -3155,6 +3165,16 @@ that cancels the end animation preserves the arrival hit. A queued follow-up pre
 **Maximum distance.** The setup stops a charge aimed further away at 75 cells × (1 + `shield_charge_range_+%` / 100)
 (integer, `(100 + range) * 75 / 100`) along the aim; the Gateway clamps its walk the same way. The setup also adds
 `shield_charge_extra_distance` past the aim, and uses 14 cells instead while its +0x2d0 is below +0x2d4 (not read).
+
+**Walk-up.** Without flag 0x0001 the client walks a charge up first, as an attack's walk-up
+([07](07-latency-visibility-movement.md) §5): max range the maximum distance less one, precision the player's size + 1,
+and the line tested on the walk grid (layer 0) instead of the projectile grid. At a point the tolerance is 1 when the
+aim's cell has a walk value of 1 or more, else −1 (range alone: a charge into a wall goes at once and stops there); at
+a monster it is the monster's size. Live 2026-12-08: the client walked around a bonfire and a corner before charging,
+and the Gateway's goal test agreed with all 130 of the client's that a probe logged.
+A stats message during the charge changes only its speed: the client lays a walk again only for an active MoveTo
+(`0x141ea3840` tests Pathfinding `+0x54c` bit 0), and the charge's own speed message, just after it starts, had laid
+the server's charge again from a cell along it, clipping walls the client went past.
 
 `ShieldCrushAltX` uses a separate fire range. Its level 20 stat set gives 389-583 base off-hand fire damage
 and 16-24 added fire damage per 15 armour on the equipped shield.

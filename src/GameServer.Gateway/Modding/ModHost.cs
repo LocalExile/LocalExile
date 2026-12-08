@@ -823,7 +823,8 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             {
                 if (mod.Unloaded) throw new InvalidOperationException($"mod {mod.Manifest.Id} is unloaded");
                 mod.ProvidesRules = true;
-                ServerLeagues.AddRules(mod.Manifest.Id, rules);
+                if (host.IsHostOfModules) ServerLeagues.AddRules(mod.Manifest.Id, rules);
+                else ServerLeagues.AddOutsideRules(mod.Manifest.Id, rules);
             }
         }
 

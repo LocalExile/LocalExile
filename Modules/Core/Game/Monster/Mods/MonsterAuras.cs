@@ -12,6 +12,7 @@ using GameServer.Core.World;
 //       of Hindering (MonsterModHinderAura, radius 30 -> -30% movement speed Hinder debuff)
 //       Temporal (MonsterModTemporalAura, radius 32 -> Proximity Shield + -25% action speed bubble)
 //       Siphoning (MonsterModManaSiphonAura, ring 12..35 cells -> lightning DoT + 10%/s mana drain)
+//       Executioner's Presence (MonsterModPreventRecoveryAura, radius 30 -> cannot recover Life or ES above 50%)
 // All state lives in RuleTables for hot-reload and multi-instance safety, with zero hot-path overhead when no aura
 // carrier is present in the area.
 public static partial class Game
@@ -64,6 +65,7 @@ public static partial class Game
         Smothered = 1 << 18,       // Tormented Embezzler's recovery debuff
         DamageTaken = 1 << 19,     // Endless Pain pop-up totem: increased damage taken in its aura
         MovementHazard = 1 << 20,  // Endless Hazard pop-up totem: the icon of its movement-skill damage aura
+        Executioner = 1 << 21,     // Executioner's Presence: nearby players cannot recover Life or ES above 50%
     }
 
     sealed class MonsterAuraState
@@ -93,6 +95,8 @@ public static partial class Game
         public uint DamageTakenCaster, HazardCaster;
         public readonly object HazardHolder = new();
         public readonly object DamageTakenHolder = new();
+        public bool Executioner;
+        public readonly object ExecutionerHolder = new();
         public bool Temporal;
         public bool TotemSlowed;
         public readonly object HinderHolder = new();
@@ -101,6 +105,8 @@ public static partial class Game
         public uint TemporalChainsCaster;
         public readonly object TemporalChainsHolder = new();
         public SpawnedMonster? SiphonSource;
+        // Whether the published stats carry the siphon's mana recovery block (mana_recovery_per_minute 0, ClientStats).
+        public bool SiphonBlockPublished;
         public double SiphonDps;
         public double SiphonManaCarry;
         public GameArea? PrideArea;
@@ -119,8 +125,10 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> TotemSlowPlayerStats =
         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -25 };
 
-    sealed record SmotheredAura(ushort Hash, ushort Buff, int Radius, IReadOnlyDictionary<uint, int> Stats);
-    static SmotheredAura? EmbezzlerAura;
+    /// <summary>A monster mod aura that holds its BuffTemplates debuff, with the mod's stats, on players within the
+    /// template's AuraRadius.</summary>
+    sealed record PlayerDebuffAura(ushort Hash, ushort Buff, int Radius, IReadOnlyDictionary<uint, int> Stats);
+    static PlayerDebuffAura? EmbezzlerAura, ExecutionerAura;
 
     static ushort _auraSpeedHash, _auraDamageHash, _auraAccCritHash, _auraEsHash, _auraHinderHash,
         _auraTemporalHash, _auraHealHash, _auraConsecratedHash, _auraSiphonHash, _auraEsImplicitHash;
@@ -139,14 +147,18 @@ public static partial class Game
         _auraConsecratedHash = HashOf("MonsterModConsecratedGround");
         _auraSiphonHash = HashOf("MonsterModManaSiphonAura");
         _auraEsImplicitHash = HashOf("MonsterImplicitAuraEnergyShield1");
-        EmbezzlerAura = null;
-        if (MonsterModRolls.Mods.ById("TormentSpiritEmbezzler") is { Hash: > 0, BuffTemplate: int row } mod
+        EmbezzlerAura = DebuffAuraOf("TormentSpiritEmbezzler");
+        // archnemesis_executioner (BuffDefinitions 1995), radius 30, archnemesis_cannot_recover_life_or_energy_shield_above_% 50.
+        ExecutionerAura = DebuffAuraOf("MonsterModPreventRecoveryAura");
+    }
+
+    static PlayerDebuffAura? DebuffAuraOf(string modId)
+    {
+        if (MonsterModRolls.Mods.ById(modId) is { Hash: > 0, BuffTemplate: int row } mod
             && ClientTables.TableOrNull("BuffTemplates")?.Row(row) is { } template
             && template.IntOrNull("BuffDefinitionsKey") is int buff && template.Int("AuraRadius") is > 0 and var radius)
-        {
-            var stats = mod.Stats.ToDictionary(s => s.Id, s => s.Min);
-            EmbezzlerAura = new(mod.Hash, checked((ushort)buff), radius, stats);
-        }
+            return new(mod.Hash, checked((ushort)buff), radius, mod.Stats.ToDictionary(s => s.Id, s => s.Min));
+        return null;
     }
 
     static MonsterAuraFlags DetectCarrierFlags(SpawnedMonster m)
@@ -192,6 +204,7 @@ public static partial class Game
                 else if (h == _auraConsecratedHash) flags |= MonsterAuraFlags.Consecrated;
                 else if (h == _auraSiphonHash) flags |= MonsterAuraFlags.ManaSiphon;
                 else if (h == EmbezzlerAura?.Hash) flags |= MonsterAuraFlags.Smothered;
+                else if (h == ExecutionerAura?.Hash) flags |= MonsterAuraFlags.Executioner;
             }
         }
 
@@ -403,7 +416,7 @@ public static partial class Game
                 QueueClearPlayerMonsterAuras(player);
                 continue;
             }
-            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0, damageTakenCaster = 0, hazardCaster = 0;
+            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0, damageTakenCaster = 0, hazardCaster = 0, executionerCaster = 0;
             int damageTakenPct = 0;
             IReadOnlyDictionary<uint, int>? hazardStats = null;
             IReadOnlyDictionary<uint, int>? temporalChainsStats = null;
@@ -417,7 +430,8 @@ public static partial class Game
                 {
                     var carrier = carriers[c];
                     if ((carrier.Flags & (MonsterAuraFlags.Hinder | MonsterAuraFlags.Temporal | MonsterAuraFlags.ManaSiphon
-                        | MonsterAuraFlags.TotemSlow | MonsterAuraFlags.Pride | MonsterAuraFlags.TemporalChains | MonsterAuraFlags.Smothered | MonsterAuraFlags.DamageTaken | MonsterAuraFlags.MovementHazard)) == 0) continue;
+                        | MonsterAuraFlags.TotemSlow | MonsterAuraFlags.Pride | MonsterAuraFlags.TemporalChains | MonsterAuraFlags.Smothered | MonsterAuraFlags.DamageTaken | MonsterAuraFlags.MovementHazard
+                        | MonsterAuraFlags.Executioner)) == 0) continue;
                     double dx = pat.X - carrier.At.X, dy = pat.Y - carrier.At.Y;
                     double d2 = dx * dx + dy * dy;
                     if (hinderCaster == 0 && (carrier.Flags & MonsterAuraFlags.Hinder) != 0 && d2 <= HinderAuraRadius * HinderAuraRadius)
@@ -426,6 +440,10 @@ public static partial class Game
                         && !carrier.Monster.WorldHidden && EmbezzlerAura is { } smothered
                         && d2 <= (double)smothered.Radius * smothered.Radius)
                         smotheredCaster = carrier.Id;
+                    if (executionerCaster == 0 && (carrier.Flags & MonsterAuraFlags.Executioner) != 0
+                        && !carrier.Monster.WorldHidden && ExecutionerAura is { } executioner
+                        && d2 <= (double)executioner.Radius * executioner.Radius)
+                        executionerCaster = carrier.Id;
                     if (temporalCaster == 0 && (carrier.Flags & MonsterAuraFlags.Temporal) != 0 && d2 <= TemporalBubbleRadius * TemporalBubbleRadius)
                         temporalCaster = carrier.Id;
                     if (slowTotem == 0 && (carrier.Flags & MonsterAuraFlags.TotemSlow) != 0 && d2 <= 50 * 50)
@@ -463,7 +481,7 @@ public static partial class Game
                 foreach (var (source, contact) in prideSources)
                     if (contact.Seen != now) prideSources.Remove(source);
             if (hinderCaster == 0 && temporalCaster == 0 && slowTotem == 0 && temporalChainsCaster == 0
-                && smotheredCaster == 0 && damageTakenCaster == 0 && hazardCaster == 0 && siphonSource is null && exp is null)
+                && smotheredCaster == 0 && damageTakenCaster == 0 && hazardCaster == 0 && executionerCaster == 0 && siphonSource is null && exp is null)
                 continue;
             exp ??= PlayerMonsterAuraExposures.GetValue(player, _ => new PlayerAuraExposure());
             if (FlaskMovementImmune(player, HinderedBuffRow, AreaTime(player))) hinderCaster = 0;
@@ -545,8 +563,20 @@ public static partial class Game
                 exp.HazardCaster = 0;
                 _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HazardHolder));
             }
+            if (executionerCaster != 0 && !exp.Executioner && ExecutionerAura is { } executionerAura)
+            {
+                exp.Executioner = true;
+                _ = AreaFrames.Start(() => HoldPlayerDebuff(player, exp.ExecutionerHolder, executionerAura.Buff,
+                    executionerCaster, executionerAura.Stats));
+            }
+            else if (executionerCaster == 0 && exp.Executioner)
+            {
+                exp.Executioner = false;
+                _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.ExecutionerHolder));
+            }
             StepTemporalChainsTotem(player, exp, temporalChainsCaster, temporalChainsStats, now);
             exp.SiphonSource = player.Immune ? null : siphonSource;
+            PublishManaSiphonBlock(player, exp);
             if (exp.SiphonSource is { } siphoner && seconds > 0)
             {
                 StepManaSiphonLocked(player, siphoner, exp, seconds, now);
@@ -791,6 +821,17 @@ public static partial class Game
         }
     }
 
+    // The client steps its mana globe by mana_recovery_per_minute and reads no siphon: on a change the stats go out again,
+    // with the rate 0 while the ring blocks mana recovery, and the pools once (ClientStats).
+    static void PublishManaSiphonBlock(Player player, PlayerAuraExposure exp)
+    {
+        bool blocks = SiphonBlocksManaRecovery(player);
+        if (blocks == exp.SiphonBlockPublished) return;
+        exp.SiphonBlockPublished = blocks;
+        if (player.Closed || player.LeavingArea) return;
+        _ = AreaFrames.Start(() => SendCharacterStats(player, PlayerStatChange.Panel));
+    }
+
     static void QueueClearPlayerMonsterAuras(Player player)
     {
         if (!PlayerMonsterAuraExposures.TryGetValue(player, out var exp)) return;
@@ -802,10 +843,12 @@ public static partial class Game
         if (exp.Smothered) { exp.Smothered = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.SmotheredHolder)); }
         if (exp.DamageTakenCaster != 0) { exp.DamageTakenCaster = 0; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.DamageTakenHolder)); }
         if (exp.HazardCaster != 0) { exp.HazardCaster = 0; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HazardHolder)); }
+        if (exp.Executioner) { exp.Executioner = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.ExecutionerHolder)); }
         StepTemporalChainsTotem(player, exp, 0, null, 0);
         exp.SiphonSource = null;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
+        PublishManaSiphonBlock(player, exp);
     }
 
     /// <summary>Awaited cleanup on <see cref="GameEvents.PlayerLeaving"/> so monster aura debuffs and Mana Siphoner
@@ -822,6 +865,8 @@ public static partial class Game
         exp.HazardCaster = 0;
         bool releaseDamageTaken = exp.DamageTakenCaster != 0;
         exp.DamageTakenCaster = 0;
+        bool releaseExecutioner = exp.Executioner;
+        exp.Executioner = false;
         bool releaseTemporal = exp.Temporal;
         bool releaseTotemSlow = exp.TotemSlowed;
         bool releaseTemporalChains = exp.TemporalChainsCaster != 0;
@@ -830,12 +875,14 @@ public static partial class Game
         exp.TotemSlowed = false;
         exp.TemporalChainsCaster = 0;
         exp.SiphonSource = null;
+        exp.SiphonBlockPublished = false;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
         if (releaseHinder) await ReleasePlayerDebuff(player, exp.HinderHolder);
         if (releaseSmothered) await ReleasePlayerDebuff(player, exp.SmotheredHolder);
         if (releaseHazard) await ReleasePlayerDebuff(player, exp.HazardHolder);
         if (releaseDamageTaken) await ReleasePlayerDebuff(player, exp.DamageTakenHolder);
+        if (releaseExecutioner) await ReleasePlayerDebuff(player, exp.ExecutionerHolder);
         if (releaseTemporal) await ReleasePlayerDebuff(player, exp.TemporalHolder);
         if (releaseTotemSlow) await ReleasePlayerDebuff(player, exp.TotemSlowHolder);
         if (releaseTemporalChains) await ReleasePlayerDebuff(player, exp.TemporalChainsHolder);

@@ -150,6 +150,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§4â€“5, [20](../docs/protocol/20-damage.md) Â§2h.
 - Armour, Evasion and Energy Shield from passives and equipment, Iron Reflexes and Chaos Inoculation. A change of
   maximum Energy Shield keeps the current percentage.
+  "+X to Armour and Evasion Rating" adds X to both ratings.
   Docs: [11](../docs/protocol/11-skills.md) Â§4, [13](../docs/protocol/13-items.md) Â§2.
 - Gem skills, their projectiles and triggered releases, including linked summons and Desecrate's corpses and chaos
   ground.
@@ -258,6 +259,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Acrobatics, The Agnostic, Solipsism, Runebinder, Ghost Dance, Divine Shield, Imbalanced Guard, Wicked Ward,
   Corrupted Soul and Transcendence resolve their defences and drawbacks (not checked live).
   Two-handed melee and mace stun modifiers, and doubled stun duration, apply on qualifying hits.
+- Ghost Dance and Divine Shield stop Energy Shield recharge, regeneration, leech and instant gains at Evasion or Armour
+  (moving Armour while walking), and send the client a 0 recovery rate there so its globe stops at the ceiling.
+  Shrine, daemon, essence and Breach hits feed Divine Shield and use a Ghost Shroud.
+  "Cannot Recover Energy Shield", "Cannot gain Energy Shield" and the no-recharge map mod stop recharge.
+  Feast of Flesh recovers through the shared Life and mana rules (Petrified Blood, Vaal Pact, no mana recovery).
+- "Cannot Recover Life or Energy Shield above 50%" from Valdo's Ritual map mod (inside a Ritual) and Executioner's
+  Presence (radius 30 debuff) caps every Life and Energy Shield recovery, instant flasks included (not checked live).
+  The client's Life rate goes out as 0 at the cap.
 
 - Summoned followers stop pathless walk orders and retry when a route becomes available.
 - Spell-totem summons keep their minion identity instead of inheriting their summoning skill's totem flags.
@@ -285,6 +294,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Incoming bleed/poison and qualified Elusive (#504). Docs: [20](../docs/protocol/20-damage.md).
 - Divine Blessing (including March of the Legion) pays a one-time cost and grants one temporary Blessing;
   Vaal Haste has a soul-paid temporary aura. Smite has separate melee/lightning hits and a timed on-hit aura.
+  Renewing the same Smite aura resets its countdown and sends any changed skill records and Vaal soul budgets.
   Smite impacts and Vaal Haste's speed buff are verified live; complete build and party parity remain partial.
 - Elemental Hit (melee): chooses one element per swing and filters damage after conversion, then hits the area around
   a successful strike. A pre-existing ailment of the chosen element increases the radius. The selected element agrees
@@ -339,6 +349,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Attack-speed admission and projectile speed for gem attacks. Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - An attack walks up as far as the client's action does, slams and sweeps by their area.
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md) §5.
+- Lockstep travel skills: Flame Dash and Leap Slam skip their start-up only when first used, spells and Shield Charge
+  walk up as the client does, and Whirling Blades lands and refuses uses as the client does.
+  Docs: [11](../docs/protocol/11-skills.md) §9a and §10k, [07](../docs/protocol/07-latency-visibility-movement.md) §5.
 - Skill area and duration scaling: the player's increased area counted once at every area site, type-scoped area,
   supports' more or less area, Duration masteries and warcry and Vaal duration (not checked live).
   Docs: [11](../docs/protocol/11-skills.md) Â§12.
@@ -860,7 +873,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Native boss ailment chances and modifiers feed the ordinary hit application, with one avoidance roll per kind.
   Docs: [20](../docs/protocol/20-damage.md),
   [Gambler](../docs/game/gambler.md), [Polytheist](../docs/game/polytheist.md).
-- Continuous life and mana recovery. Docs: [20](../docs/protocol/20-damage.md), "Continuous resource updates".
+- Continuous life and mana recovery.
+  The mana globe holds while Soul Catcher or a Mana Siphoner blocks mana recovery (not checked live).
+  Docs: [20](../docs/protocol/20-damage.md), "Continuous resource updates".
 - Consecrated ground while stationary. Docs: [13](../docs/protocol/13-items.md) Â§8a,
   [Paladin](../docs/game/paladin.md).
 - The player's debuffs on monsters: taunt, enemy auras, Intimidate, Unnerve and Wither.

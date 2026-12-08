@@ -78,6 +78,16 @@ public sealed class MonsterModEffects
 
     public int this[uint stat] => ids.GetValueOrDefault(stat);
 
+    /// <summary>Moves "+X to Armour and Evasion Rating" (<c>base_physical_damage_reduction_and_evasion_rating</c>) into
+    /// both base ratings, which the defence and hit code read. Removes the combined stat, so folding twice adds nothing.</summary>
+    public static void FoldArmourAndEvasion(Dictionary<uint, int> stats)
+    {
+        if (!stats.Remove(Stat.BasePhysicalDamageReductionAndEvasionRating, out int both) || both == 0) return;
+        stats[Stat.BasePhysicalDamageReductionRating] =
+            ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + both);
+        stats[Stat.BaseEvasionRating] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseEvasionRating) + both);
+    }
+
     /// <summary>These effects with another set's stats added on top; absent stats stay absent.</summary>
     public MonsterModEffects Plus(MonsterModEffects other)
     {
@@ -513,6 +523,9 @@ public sealed class MonsterModCatalog
         "MonsterModLunarisTouched", "MonsterModSolarisTouched", "MonsterModArakaaliTouched",
         "MonsterModBrineKingTouched", "MonsterModTukohamaTouched", "MonsterModAbberathTouched",
         "MonsterModShakariTouched", "MonsterModInnocenceTouched", "MonsterModKitavaTouched",
+        "MonsterModBurningGroundOnDeath", "MonsterModBurningGroundOnDeathSanctum", "MonsterModBurningGroundTrail",
+        "MonsterModChilledGroundOnDeath", "MonsterModShockedGroundOnDeath", "MonsterModShockedGroundTrail",
+        "MonsterModApplyRandomMark",
     ];
 
     /// <summary>Whether a monster mod can be honoured (the pool's filter, and the PR's table). A mod with a buff, a

@@ -107,11 +107,18 @@ public static partial class Game
         var state = TemporaryAuraStates.GetOrCreateValue(player);
         if (!vaal && state.Active.Values.Any(a => a.Aura.EffectId == "Smite" && a.Until > now
             && SkillsFor(player).IsVaal(a.Aura.Effect))) return;
-        StartTemporaryAuraLocked(player, id, "Smite", 1171, seconds, blessing: false);
+        // A repeat still renews the buff and its duration. Only the same live source and effect
+        // may omit the forced skill-list resend when the client already has the current records.
+        var before = state.Active.GetValueOrDefault(id);
+        bool wasCurrent = before is not null && before.Until > now && !before.Blessing && !state.StatsPending
+            && !player.AuraStatsDirty && ReferenceEquals(player.Auras.GetValueOrDefault(id), before.Aura)
+            && SameTriggerSource(before.Source, skill);
+        var aura = StartTemporaryAuraLocked(player, id, "Smite", 1171, seconds, blessing: false);
+        bool renewed = wasCurrent && SameAuraEffect(before!.Aura, aura);
         session.Enqueue(async () =>
         {
             await SendOwnAuraChanges(player);
-            await SendCharacterStats(player, PlayerStatChange.Auras);
+            await SendCharacterStats(player, PlayerStatChange.Auras, renewedAura: renewed);
         });
     }
 }

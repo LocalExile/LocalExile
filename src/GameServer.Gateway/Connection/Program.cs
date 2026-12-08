@@ -27,8 +27,10 @@ using GameServer.Core;
 // GameServer.Auth. Auth control: 127.0.0.1:Game_AUTH_CONTROL_PORT (20495); without it every ticket gets Lioneye's Watch.
 
 // The client tables (ClientTables) are in data/client.db, built and brought up to date from sql/ before anything reads
-// them (Agents/docs/dev/databases.md). Its lines go to standard error: the commands below print JSON.
-try { GameServer.Storage.SqlUpdater.Update(ClientTables.DefaultPath, "client", log: Console.Error.WriteLine); }
+// them (Agents/docs/dev/databases.md). Its lines go to the server log; for the commands below, which print JSON on
+// standard output, to standard error. A server run's standard error holds only failures (live.ps1 stops on any line).
+Action<string> sqlLog = args.Length == 0 ? Console.WriteLine : Console.Error.WriteLine;
+try { GameServer.Storage.SqlUpdater.Update(ClientTables.DefaultPath, "client", log: sqlLog); }
 catch (Exception e) when (e is GameServer.Storage.SqlUpdateException or IOException or Microsoft.Data.Sqlite.SqliteException)
 {
     Console.Error.WriteLine($"[gateway] {ClientTables.DefaultPath} can't be built: {e.Message}");

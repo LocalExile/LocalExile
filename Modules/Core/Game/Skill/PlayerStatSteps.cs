@@ -126,11 +126,15 @@ public static partial class Game
             {
                 AddTo(stats, Stat.MapPlayersNoRegenerationIncludingEs, map.Get(Stat.MapPlayersNoRegenerationIncludingEs));
                 AddTo(stats, Stat.CannotInflictExposure, map.Get(Stat.MapPlayerCannotExpose));
+                AddTo(stats, Stat.MapPlayerCannotRechargeEnergyShield, map.Get(Stat.MapPlayerCannotRechargeEnergyShield));
                 AddTo(stats, Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal,
                     map.Get(Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal));
                 AddTo(stats, Stat.MapPlayersSkillAreaOfEffectPlusPctFinal, map.Get(Stat.MapPlayersSkillAreaOfEffectPlusPctFinal));
                 AddTo(stats, Stat.MapPlayerMaximumLeechRatePlusPct, map.Get(Stat.MapPlayerMaximumLeechRatePlusPct));
                 AddTo(stats, Stat.BuffTimePassedPlusPctOnlyBuffCategory, map.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory));
+                // Valdo's Ritual map mod: read with is_in_ritual by PetrifiedBlood.RecoveryCeilingPct.
+                AddTo(stats, Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct,
+                    map.Get(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct));
                 if (map.Get(Stat.MapPlayerActionSpeedPlusPctPerRecentSkillUse) != 0)
                     MarkLaterStep(player, PlayerStatStep.TailCritical);
             }

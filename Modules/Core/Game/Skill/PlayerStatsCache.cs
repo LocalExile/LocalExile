@@ -81,6 +81,7 @@ public static partial class Game
         public PlayerStatChange? Publish;
         // The graph's values changed: the stats (and the skills that follow them) go to the client.
         public bool PublishValues;
+        public bool RenewedAura;
         // The values or a condition changed: PlayerStatsUpdated runs after the step.
         public volatile bool Updated;
         public Task Publishing = Task.CompletedTask;
@@ -211,18 +212,21 @@ public static partial class Game
 
     // In an area's frames: marks the steps that read the change and asks the Stats phase to publish the panel
     // (SendCharacterStats); false off the frames, which publish at once.
-    static bool PublishByFrame(Player player, PlayerStatChange change)
+    static bool PublishByFrame(Player player, PlayerStatChange change, bool renewedAura = false)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return false;
         foreach (var step in PlayerStatChangeReaders[(int)change]) graph.MarkRule((int)step);
         if (change == PlayerStatChange.Build)
             foreach (var input in BuildInputs) graph.MarkInput((int)input);
-        // Only a build or an aura can change the skill set, the reservations or the bar: they take the full publication
-        // (PublishCharacterStats). Any other change is new values (PublishStatValues, which takes the full one itself when
-        // the skill set changed after all).
+        // A build or an aura may change skills, reservations or the bar. A renewal can omit an unchanged
+        // skill list only when no other change has requested the full resync.
         lock (frame)
-            if (change is PlayerStatChange.Build or PlayerStatChange.Auras) frame.Publish ??= change;
-            else frame.PublishValues = true;
+            if (change == PlayerStatChange.Build || change == PlayerStatChange.Auras && !renewedAura) frame.Publish ??= change;
+            else
+            {
+                frame.PublishValues = true;
+                frame.RenewedAura |= renewedAura;
+            }
         return true;
     }
 
@@ -291,23 +295,29 @@ public static partial class Game
         long conditions = ManaState(player)
             | (player.PlayerLife == 0 ? 8L : 0) | (CriticalOnLowLife(player, stats) ? 16L : 0)
             | (CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats) ? 32L : 0)
-            | (PetrifiedBloodCapped(player, stats) ? 64L : 0)
+            | (LifeRecoveryCapped(player, stats) ? 64L : 0)
             | (player.Walk.Moving(AreaTime(player)) ? 128L : 0);
         if (Interlocked.Exchange(ref frame.Conditions, conditions) == conditions) return;
         frame.Updated = true;
         foreach (var step in ConditionReaders) graph.MarkRule((int)step);
     }
 
-    static bool PetrifiedBloodCapped(Player player, IReadOnlyDictionary<uint, int> stats)
+    // Life at Petrified Blood's Low Life boundary or a "cannot recover above X%" ceiling (Valdo's Ritual, Executioner's
+    // Presence), within the snapshot's margin: crossing either changes the life_recovery_per_minute the snapshot sends.
+    static bool LifeRecoveryCapped(Player player, IReadOnlyDictionary<uint, int> stats)
     {
-        if (!player.PetrifiedBlood.Active || player.PlayerLife == 0) return false;
+        if (player.PlayerLife == 0) return false;
+        int ceilingPct = PetrifiedBlood.RecoveryCeilingPct(stats);
+        if (!player.PetrifiedBlood.Active && ceilingPct >= 100) return false;
         var recoveryGet = PanelStats.WhileMoving(name => name is var key ? stats.GetValueOrDefault(key) : 0,
             player.Walk.Moving(AreaTime(player)));
         var (lifeRegenPerMinute, _) = PanelStats.LifeRegeneration(
             recoveryGet, player.Pools.Life, player.Pools.EnergyShield,
             LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name)));
         uint margin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute / 60);
-        return (long)player.PlayerLife + margin >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100);
+        return player.PetrifiedBlood.Active
+                && (long)player.PlayerLife + margin >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100)
+            || PetrifiedBlood.LifeCeilingReached(player, player.PlayerLife, ceilingPct, margin);
     }
 
     static readonly bool VerifyFrameStats = Environment.GetEnvironmentVariable("Game_STATS_FRAME_VERIFY") == "1";
@@ -425,15 +435,19 @@ public static partial class Game
         }
         RunStatPresentations(player);
         PlayerStatChange? why;
+        bool renewedAura;
         lock (frame)
         {
             if (built || skillHooksChanged || quantitiesChanged) frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
-            (why, frame.Publish, frame.PublishValues) = (frame.Publish, null, false);
+            renewedAura = frame.RenewedAura && frame.Publish is null;
+            why = renewedAura ? PlayerStatChange.Auras : frame.Publish;
+            frame.Publish = null;
+            frame.RenewedAura = frame.PublishValues = false;
             frame.Published++;
         }
         frame.Publishing = AsPlayer(player, updates, () => why is { } asked
-            ? PublishCharacterStats(player, asked)
+            ? PublishCharacterStats(player, asked, renewedAura)
             : PublishStatValues(player));
     }
 

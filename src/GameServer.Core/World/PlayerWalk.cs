@@ -15,7 +15,7 @@ namespace GameServer.Core.World;
 public sealed class PlayerWalk
 {
     private readonly Func<int, int, bool> _walkable;
-    private readonly Func<int, int, int>? _sight;
+    private readonly Func<int, int, int>? _sight, _ground;
     private readonly Func<IReadOnlyList<ClientPathfinder.Blocker>> _blockers;
     private readonly int _w, _h, _size;
     private readonly ClientPathfinder.SearchLimit _limit;
@@ -44,6 +44,9 @@ public sealed class PlayerWalk
     // The current order's precision (MoveTo +0x528): the projectile grid value its line to the target needs; 1 again once
     // a search above 1 found nothing (0x141e82010), for the rest of the order.
     private int _precision = 1;
+    // The order's line layer (MoveTo's +0x178): the projectile grid (1), or the walk grid (0) when this is set.
+    private bool _onGround;
+    private Func<int, int, int>? Grid => _onGround ? _ground : _sight;
     // The client's step accumulator (+0x244) on a walker that a stop left standing mid-step. The stop waits for the
     // frame's steps (0x141e38420), and the tick after them clears only the step time (0x141e35a50), so the time since
     // the last step stays; a forced set keeps it on a standing walker (0x141e34b40 zeroes it only on one under way), and
@@ -67,15 +70,24 @@ public sealed class PlayerWalk
     /// <param name="speed">Walking speed in cells per second (Pathfinding base_speed 37 × movement speed).</param>
     /// <param name="blockers">The blocking objects now standing (NPCs, the stash).</param>
     /// <param name="size">The mover's Positioned size (object_size − 1: the player is 1).</param>
+    /// <param name="ground">The walk grid's values (layer 0), for an order that tests its line there
+    /// (<see cref="Approach"/> with walkGrid).</param>
     /// <param name="limit">The client's search budget for this mover: the player's by default, a monster's by its rarity.</param>
     /// <param name="sight">The projectile grid (the client's walk layer 1, 0 … 5): what an order's line to its target is
     /// tested on (<see cref="ClientPathfinder.InReach"/>). Null: no line test, any cell in range is a goal.</param>
     public PlayerWalk(int x, int y, double speed, Func<int, int, bool>? walkable = null, int width = 4096, int height = 4096,
         Func<IReadOnlyList<ClientPathfinder.Blocker>>? blockers = null, int size = 1,
         ClientPathfinder.SearchLimit limit = ClientPathfinder.SearchLimit.Player, Func<int, int, int>? sight = null)
+        : this(x, y, speed, walkable, width, height, blockers, size, limit, sight, ground: null) { }
+
+    public PlayerWalk(int x, int y, double speed, Func<int, int, bool>? walkable, int width, int height,
+        Func<IReadOnlyList<ClientPathfinder.Blocker>>? blockers, int size,
+        ClientPathfinder.SearchLimit limit, Func<int, int, int>? sight,
+        Func<int, int, int>? ground)
     {
         _walkable = walkable ?? ((_, _) => true);
         _sight = sight;
+        _ground = ground;
         _blockers = blockers ?? (() => []);
         (_w, _h, _size, _limit) = (width, height, size, limit);
         _speed = speed;
@@ -279,17 +291,20 @@ public sealed class PlayerWalk
     public bool OnFrames(double now) => FrameOf?.Invoke(now) is not null;
 
     /// <summary>Paths again to the current order's target from where the walk ended, at <paramref name="at"/>.</summary>
-    public (int X, int Y) Repath(double at) => Walk(_target, _maxRange, _tolerance, at, _precision);
+    public (int X, int Y) Repath(double at) => Walk(_target, _maxRange, _tolerance, at, _precision, _onGround);
 
     /// <summary>Whether a cell meets the current order's goal for a target (0x141e81950, what the client's action tests
     /// before it swings): within <paramref name="reach"/> of it, the target's size (<paramref name="tolerance"/>, −1 for
     /// none) widening the reach, and with the line to the target's body on the projectile grid at the order's precision
     /// (<see cref="ClientPathfinder.InReach"/>).</summary>
     public bool InReachOf((int X, int Y) from, (int X, int Y) target, int reach, int tolerance) =>
-        ClientPathfinder.InReach(from, target, 0, reach, tolerance, _sight, _precision);
+        ClientPathfinder.InReach(from, target, 0, reach, tolerance, Grid, _precision);
 
     /// <summary>The current order's precision (MoveTo +0x528): 1 again once a search above 1 found nothing.</summary>
     public int Precision => _precision;
+
+    /// <summary>Whether the current order tests its line on the walk grid (layer 0) rather than the projectile grid (layer 1).</summary>
+    public bool WalkGrid => _onGround;
 
     /// <summary>The target's cell the current order last searched toward (MoveTo +0x550, which 0x141e82010 stores).</summary>
     public (int X, int Y) SearchedFor => _target;
@@ -313,9 +328,28 @@ public sealed class PlayerWalk
         var left = _segments[i];
         var end = _segments[last].Cells[^1];
         if (end == here) return;
-        float step = StepTime(here, end);
+        // A charge is the mover's direct move, not a MoveTo: the client lays its piece again only for an active MoveTo
+        // (0x141ea3840 tests the Pathfinding's +0x54c bit 0 before 0x141e81de0), so a charge keeps its line and only its
+        // speed changes. Live 2026-12-08: the charge's own speed message laid a charge again from a cell along it, and the
+        // new line clipped a wall the client's went past.
+        (int X, int Y)[] cells;
+        float step;
+        if (ChargesThrough)
+        {
+            var rest = new List<(int X, int Y)>();
+            for (int j = i; j <= last; j++) rest.AddRange(_segments[j].Cells);
+            int at = rest.IndexOf(here);
+            cells = rest.Skip(at + 1).ToArray();
+            if (cells.Length == 0) return;
+            step = StepTime(_segments[i].From, end);
+        }
+        else
+        {
+            cells = ClientPathfinder.LineRest(here, end);
+            step = StepTime(here, end);
+        }
         double start = now < left.T0 ? left.T0 : left.Joined ? now : now - fraction * step;
-        var walk = new List<Segment>(_segments.Count - last) { new(here, ClientPathfinder.LineRest(here, end), start, step) };
+        var walk = new List<Segment>(_segments.Count - last) { new(here, cells, start, step) };
         for (int j = last + 1; j < _segments.Count; j++)
         {
             var next = _segments[j];
@@ -375,19 +409,21 @@ public sealed class PlayerWalk
         readonly (double At, double Cells) _distance;
         readonly (double, double) _kept;
         readonly int _maxRange, _tolerance, _precision;
-        readonly bool _reached, _goalReached, _walksThrough, _chargesThrough, _slides;
+        readonly bool _reached, _goalReached, _walksThrough, _chargesThrough, _slides, _onGround;
 
         internal Snapshot(PlayerWalk w)
         {
             _travel = w._travel;
             _distance = w._distance;
             _facing = w._facing;
+            _onGround = w._onGround;
             (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision, _reached, _goalReached, _walksThrough, _chargesThrough, _slides) =
                 (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision, w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides);
         }
 
         internal void Into(PlayerWalk w)
         {
+            w._onGround = _onGround;
             (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision) =
                 (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision);
             (w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides) = (_reached, _goalReached, _walksThrough, _chargesThrough, _slides);
@@ -558,9 +594,13 @@ public sealed class PlayerWalk
     /// stop to the target must hold (1 for a melee attack, 3 for a bow's), when the walk has the grid.
     /// </summary>
     public ((int X, int Y) Here, (int X, int Y) Stop, double At) Approach(int targetX, int targetY, double reach, double now,
-        int tolerance = -1, int precision = 1)
+        int tolerance = -1, int precision = 1) =>
+        Approach(targetX, targetY, reach, now, tolerance, precision, walkGrid: false);
+
+    public ((int X, int Y) Here, (int X, int Y) Stop, double At) Approach(int targetX, int targetY, double reach, double now,
+        int tolerance, int precision, bool walkGrid)
     {
-        var here = Walk((targetX, targetY), (int)reach, tolerance, now, precision);
+        var here = Walk((targetX, targetY), (int)reach, tolerance, now, precision, walkGrid);
         return (here, Destination, ArrivesAt);
     }
 
@@ -664,7 +704,8 @@ public sealed class PlayerWalk
         return here;
     }
 
-    private (int X, int Y) Walk((int X, int Y) target, int maxRange, int tolerance, double now, int precision = 1)
+    private (int X, int Y) Walk((int X, int Y) target, int maxRange, int tolerance, double now, int precision = 1,
+        bool walkGrid = false)
     {
         now = Frame(now);
         var here = At(now, out double fraction);
@@ -675,19 +716,21 @@ public sealed class PlayerWalk
         }
         var bodies = _blockers();
         _precision = precision;
+        _onGround = walkGrid;
+        var grid = Grid;
         // MoveTo tries the goal where the walker stands first (0x141e81950): in range with the line to the target's body,
         // there is nothing to walk.
-        bool reached = ClientPathfinder.InReach(here, target, 0, maxRange, tolerance, _sight, precision);
+        bool reached = ClientPathfinder.InReach(here, target, 0, maxRange, tolerance, grid, precision);
         List<(int X, int Y)> path = [];
         if (!reached)
         {
-            path = ClientPathfinder.FindPath(here, target, _walkable, _w, _h, bodies, _size, 0, maxRange, tolerance, _limit, _sight, precision, out reached);
+            path = ClientPathfinder.FindPath(here, target, _walkable, _w, _h, bodies, _size, 0, maxRange, tolerance, _limit, grid, precision, out reached);
             // Nothing found at a precision above 1: the goal is tried where the walker stands at 1, which the order then
             // keeps (0x141e82010); the client shoots from here when that holds.
             if (!reached && path.Count == 0 && precision > 1)
             {
                 _precision = 1;
-                reached = ClientPathfinder.InReach(here, target, 0, maxRange, tolerance, _sight, 1);
+                reached = ClientPathfinder.InReach(here, target, 0, maxRange, tolerance, grid, 1);
             }
         }
         (_target, _maxRange, _tolerance) = (target, maxRange, tolerance);

@@ -960,6 +960,8 @@ public sealed class LockstepAttack(int action, uint targetId, SpawnedMonster? ta
     public bool InPlace { get; init; }
     // MoveTo's max range (+0x524, the weapon's range less one), the target's size (+0x52d) and the precision (+0x528).
     public int Reach { get; } = reach;
+    // MoveTo's line layer (+0x52c, the action's +0x178): the walk grid when set, else the projectile grid.
+    public bool WalkGrid { get; init; }
     public int Tolerance { get; } = tolerance;
     public int Precision { get; } = precision;
     // How long the swing holds the player from the end of the frame it began in (LockstepAttackCutIn and the tail),
@@ -969,6 +971,9 @@ public sealed class LockstepAttack(int action, uint targetId, SpawnedMonster? ta
     public Func<double>? GroundAttackSeconds { get; init; }
     // Full attack duration delegate used to clamp LockstepBusyUntil when a walk-up reaches its swing.
     public Func<double>? AttackSeconds { get; init; }
+    // Run in the frame the walk-up reaches its goal, with the action's start there: a use that is not a swing (a spell
+    // walked up to its range) sets its own hold.
+    public Action<double>? OnSwing { get; init; }
     // Placed where its 0x1ab went out and not decided yet: the step pass tests its goal every frame.
     public bool Open;
     // When MoveTo's search timer (+0x55c) last started (Game.StepWalkUp).
@@ -1464,7 +1469,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         var l = Layout;
         Func<int, int, bool>? walkable = l.Walkable is { } w ? (cx, cy) => w(cx, cy) && (Barrier is not { Count: > 0 } b || !b.Contains((cx, cy))) : null;
         return new(l.SpawnX, l.SpawnY, Program.WalkSpeed, walkable, l.GridW > 0 ? l.GridW : 4096, l.GridH > 0 ? l.GridH : 4096,
-            () => Blockers, sight: l.Sight) { FrameOf = LockstepFrameOf, TrackDistance = true };
+            () => Blockers, 1, ClientPathfinder.SearchLimit.Player, l.Sight, l.Ground) { FrameOf = LockstepFrameOf, TrackDistance = true };
     }
     /// <summary>True when C→S 0x7d's tile hash differed from the server's generated <see cref="ServerLevels.Level.TileHash"/>.</summary>
     public bool LevelDesynced { get; set; }
