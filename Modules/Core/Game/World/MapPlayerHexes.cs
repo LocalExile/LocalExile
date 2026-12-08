@@ -62,7 +62,8 @@ public static partial class Game
                     "Flammability" => Get(Stat.VirtualUnaffectedByFlammability) != 0,
                     "Frostbite" => Get(Stat.VirtualUnaffectedByFrostbite) != 0,
                     "Conductivity" => Get(Stat.VirtualUnaffectedByConductivity) != 0,
-                    "Enfeeble" => Get(Stat.VirtualUnaffectedByEnfeeble) != 0,
+                    "Enfeeble" => Get(Stat.VirtualUnaffectedByEnfeeble) != 0
+                        || Get(Stat.UnaffectedByEnfeebleWhileAffectedByGrace) != 0 && HasAura("Grace"),
                     _ => false,
                 }) continue;
 
