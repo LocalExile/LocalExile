@@ -627,12 +627,13 @@ public sealed class RecombinatorService(IOperationsHost host)
         // Item.FracturedIndexes counts the first FracturedCount explicits. The other input's fractured mods come out ordinary.
         // Matched by the base's own roll (the same Values list, which `with { Section = ... }` keeps), not by hash:
         // the other input's same-tier roll of that mod must not take the fractured mark.
-        var fracturedLeft = chosenBase.FracturedIndexes().Select(i => chosenBase.Mods[i].Values).ToList();
+        // The mod's hash is matched too: rolls without values can share one empty list.
+        var fracturedLeft = chosenBase.FracturedIndexes().Select(i => chosenBase.Mods[i]).ToList();
         var fracturedKept = new List<ItemMod>();
         var ordinary = new List<ItemMod>(explicits.Count);
         foreach (var m in explicits)
         {
-            int at = fracturedLeft.FindIndex(v => ReferenceEquals(v, m.Values));
+            int at = fracturedLeft.FindIndex(f => f.Hash == m.Hash && ReferenceEquals(f.Values, m.Values));
             if (at >= 0) { fracturedLeft.RemoveAt(at); fracturedKept.Add(m); }
             else ordinary.Add(m);
         }
