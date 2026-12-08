@@ -3955,6 +3955,7 @@ public static partial class Game
                 Get(WardBreakEffects.StunRecoverySource));
             if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
                 AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
+            StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         }
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
         int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);

@@ -4415,6 +4415,7 @@ public static partial class Game
             Get(WardBreakEffects.StunRecoverySource));
         if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
             AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
+        StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
         int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);
         bool wasCharging = IsShieldChargeActive(player);
@@ -4437,11 +4438,15 @@ public static partial class Game
         return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds);
     }
 
-    public static Task SendPlayerHitRecovery(Player player,
-        PlayerRecoveryIntent recovery) => SendWorldRecord(player, player.Id, [], "0x01d1 player TakeHit recovery", atGate: () =>
+    public static async Task SendPlayerHitRecovery(Player player, PlayerRecoveryIntent recovery)
+    {
+        await SendWorldRecord(player, player.Id, [], "0x01d1 player TakeHit recovery", atGate: () =>
         {
             return PlayerHitRecoveryRecordLocked(player, recovery, AreaTime(player));
         });
+        // Stun Mastery's stuns of nearby enemies queue their 0x1d1s on the minion outbox.
+        if (CurrentGameWork && player.Minions.OutputQueue.Count > 0) await PublishMinionOutcomes(player);
+    }
 
     // The recovery's 0x1d1, written in its send gate (under conn.Monsters). The client's TakeHit handler (0x141e9c700) ends
     // the player's current action, and on a lockstep client nothing takes the walk up again: it stops after the steps of
