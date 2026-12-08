@@ -539,6 +539,7 @@ public static partial class Game
             ReservationArcticTrailLocked(player, now);
             LeaveBootGroundsLocked(player, now);
             if (IsMonsterRunner(player)) TickBootGroundsLocked(player, now);
+            TickPlayerShockedGroundsLocked(player, now);
             SpiderAspectTickLocked(player, now);
             MadnessExplosionsLocked(player, now);
         }
