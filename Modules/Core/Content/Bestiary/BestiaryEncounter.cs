@@ -212,7 +212,8 @@ public sealed partial class BestiaryEncounter
         {
             if (Monsters.All[row] is not { Supported: true } variety) return;
             uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true, extraMods: rageMods);
-            if (id != 0 && player.Area.Monsters.TryGetValue(id, out var body))
+            if (id != 0 && (player.Area.Monsters.TryGetValue(id, out var body)
+                || player.Area.DormantMonsters.TryGetValue(id, out body)))
             {
                 run.Add(id, body, red);
                 if (rageStacks > 0) player.Area.Buffs.Set(id, new(2426, id, Stacks: (ushort)rageStacks));
