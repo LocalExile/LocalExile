@@ -190,6 +190,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Opt-in compiled quantity formulas (`Formula`, `Quantities`, `fx_quantities`) preserve retail C# defaults under
+  `formula = 'code'` and allow league-scoped runtime overrides with `float32`, IEEE-754 double division, and bounded
+  parser depth (28 live-wired formulas verified against C# parity and Gateway tests).
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 
