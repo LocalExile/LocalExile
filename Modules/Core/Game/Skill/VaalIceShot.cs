@@ -80,7 +80,9 @@ public static partial class Game
                 Runtime.Schedule(Runtime.Now + i * stagger, () =>
                 {
                     if (sharpshooters != squad) return;
-                    if (Runtime.Now >= squad.Expires || Player.PlayerLife == 0)
+                    if (Runtime.Now >= squad.Expires || Player.PlayerLife == 0
+                        || !WeaponProfileFor(Player, activeSet: true).Bow
+                        || !SameTriggerSource(squad.Source, SupportedSkill(Player, squad.Skill)))
                     {
                         EndSharpshooters();
                         return;
@@ -95,7 +97,12 @@ public static partial class Game
                     var crit = CaptureSkillCriticalRoll(Player, squad.Skill);
                     var use = CaptureGemProjectile(Player, this, squad.Skill, gem, aim, crit, from: from,
                         capturedSkill: captured, fromMirage: true);
-                    Runtime.Release(use with { Seed = ++seed, Payload = MirageOffense(Player, (ProjectileOffense)use.Payload!) });
+                    var emitter = new ProjectileActorKey(actor, Player.ProjectileEpoch);
+                    Runtime.Release(use with
+                    {
+                        Emitter = emitter, ReturnAnchor = emitter, Seed = ++seed,
+                        Payload = MirageOffense(Player, (ProjectileOffense)use.Payload!),
+                    });
                 });
             }
         }
