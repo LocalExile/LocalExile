@@ -2052,8 +2052,12 @@ public static partial class Game
         int extraCommanderRes = Math.Max(0, ownCommanderRes - auraCommanderRes);
         int sentinelChaos = 0;
         foreach (var sentinel in minionAuras)
+        {
+            if (sentinel.PoolBonus is { } poolBonus)
+                aura = AuraCatalog.CombineAuraPoolBonuses(aura, poolBonus);
             foreach (var (key, value) in sentinel.Stats)
                 if (key == Stat.BaseChaosDamageResistancePct) sentinelChaos += value;
+        }
         int CatInput(uint key) => sources.GetValueOrDefault(key);
         var cat = CatAspectPhaseStatsLocked(player, bonus.AuraEffectPct, CatInput);
         bool ignoreAttributeRequirements = EquipmentStat(Stat.KeystoneSupremeProdigy) != 0;

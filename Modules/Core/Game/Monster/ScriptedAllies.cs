@@ -58,6 +58,18 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> casterStats, bool aura = false) =>
         ApplyCurseDataLocked(player, target, skillId, curseEffect, curseStats, now, aura, casterStats, casterId: casterId);
 
+    /// <summary>Removes a scripted ally's aura hex from a hostile monster when it leaves range or the ally ends.</summary>
+    public static void ScriptedAllyRemoveCurseLocked(Player player, uint casterId, SpawnedMonster target,
+        string curseEffect, double now)
+    {
+        if (!target.HasCurses || !target.Curses.All.ContainsKey((casterId, curseEffect))) return;
+        target.Curses.Remove(casterId, curseEffect);
+        if (target.Curses.Presented.Remove((casterId, curseEffect), out var old))
+            player.Area.Buffs.Clear(target.ObjectId, old.Row, old.BuffCaster, tag: old.Buff);
+        target.PresentationChanged?.Invoke();
+        ReleaseEndedDoomBlastsLocked(player, target, now);
+    }
+
     /// <summary>Shared hostile contacts include the player's ordinary hit defences and owned fighters.</summary>
     public static Task ScriptedEnemyContact(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
         Func<(int X, int Y), bool> inside, Func<bool> current, double minionFactor = 1) =>
